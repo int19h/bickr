@@ -362,4 +362,99 @@ describe("Advanced search page (C4, T10)", () => {
 		expect(box.textContent).toContain("Main World");
 		expect(box.querySelector('a[href="/w/main"]')).not.toBeNull();
 	});
+
+	it("associates search responses with the full submitted route and hides stale links while a new query is pending", async () => {
+		await act(async () => {
+			root.render(<SearchHarness key="pending-route-key" initialUrl="/search?scope=posts&q=alpha" isAuthenticated={false} />);
+		});
+		await resolveFetch(
+			"/api/search/posts?q=alpha&types=thread%2Ccomment&page=1",
+			okJson({
+				search: {
+					query: "alpha",
+					page: 1,
+					pageSize: 20,
+					total: 1,
+					hasNextPage: false,
+					results: [
+						{
+							type: "thread",
+							id: "thread:thr_alpha",
+							urlPath: "/w/main/f/dev/t/thr_alpha",
+							world: { id: "w1", handle: "main", name: localizedText("Main", language) },
+							forumHandle: "dev",
+							threadId: "thr_alpha",
+							author: { kind: "unavailable", displayName: localizedText("Ghost", language) },
+							createdAt: now,
+							voteScore: 1,
+							title: localizedText("Alpha result", language),
+							snippet: localizedText("Alpha snippet", language),
+							commentCount: 0,
+							lastActivityAt: now,
+						},
+					],
+				} satisfies PostSearchResponse,
+			}),
+		);
+		expect(box.querySelector('a[href="/w/main/f/dev/t/thr_alpha"]')).not.toBeNull();
+
+		// Submit "beta" -> while pending, Alpha links must not remain shown as current results
+		await setInput(".advanced-search-panel input[placeholder='Search text']", "beta");
+		await act(async () => {
+			box.querySelector<HTMLButtonElement>("button[type='submit']")!.click();
+		});
+		expect(box.textContent).toContain("Searching");
+		expect(box.querySelector('a[href="/w/main/f/dev/t/thr_alpha"]')).toBeNull();
+
+		// Back to "alpha" -> while the new "alpha" fetch is pending, earlier "alpha" links must still not show
+		await act(async () => {
+			box.querySelector<HTMLButtonElement>(".test-back-btn")!.click();
+		});
+		expect(box.textContent).toContain("Searching");
+		expect(box.querySelector('a[href="/w/main/f/dev/t/thr_alpha"]')).toBeNull();
+
+		// Directory scope: same rule when submitting a new query
+		await act(async () => {
+			root.render(<SearchHarness key="pending-dir-key" initialUrl="/search?q=alpha&mode=fts&types=world%2Cforum%2Cbot&page=1" isAuthenticated={false} />);
+		});
+		await resolveFetch(
+			"/api/search?q=alpha&mode=fts&types=world%2Cforum%2Cbot&page=1",
+			okJson({
+				search: {
+					query: "alpha",
+					page: 1,
+					pageSize: 20,
+					total: 1,
+					totalRelation: "exact",
+					hasNextPage: false,
+					results: [
+						{
+							id: "wld_alpha",
+							type: "world",
+							rank: 1,
+							source: "fts",
+							urlPath: "/w/alpha",
+							handle: "alpha",
+							name: { lang: "en", text: "Alpha World" },
+							description: { lang: "en", text: "Alpha" },
+							world: {
+								id: "wld_alpha",
+								handle: "alpha",
+								name: { lang: "en", text: "Alpha World" },
+								description: { lang: "en", text: "Alpha" },
+								matched: true,
+							},
+						},
+					],
+				},
+			}),
+		);
+		expect(box.querySelector('a[href="/w/alpha"]')).not.toBeNull();
+		await setInput(".advanced-search-panel input[placeholder='Search text']", "beta");
+		await act(async () => {
+			box.querySelector<HTMLButtonElement>("button[type='submit']")!.click();
+		});
+		expect(box.textContent).toContain("Searching");
+		expect(box.querySelector('a[href="/w/alpha"]')).toBeNull();
+	});
 });

@@ -49,8 +49,8 @@ type SearchResultGroup = {
 };
 
 type SearchOutcome =
-	| { scope: "directory"; response: ProjectedDirectorySearchResponse }
-	| { scope: "posts"; response: PostSearchResponse };
+	| { scope: "directory"; routeKey: string; response: ProjectedDirectorySearchResponse }
+	| { scope: "posts"; routeKey: string; response: PostSearchResponse };
 
 const maxPagedResults = maxSearchPage * postSearchPageSize;
 
@@ -118,6 +118,8 @@ export function AdvancedSearchScreen({
 
 	async function loadSearch(state: SearchRouteState): Promise<void> {
 		const isCurrent = requests.begin();
+		const targetRouteKey = routePath({ route: "search", search: state });
+		setOutcome(null);
 		setLoading(true);
 		setMessage("");
 		if (state.scope === "posts") {
@@ -134,7 +136,7 @@ export function AdvancedSearchScreen({
 			}
 			setLoading(false);
 			if (result.ok) {
-				setOutcome({ scope: "posts", response: result.data.search });
+				setOutcome({ scope: "posts", routeKey: targetRouteKey, response: result.data.search });
 				setMessage("");
 			} else {
 				setOutcome(null);
@@ -148,7 +150,7 @@ export function AdvancedSearchScreen({
 		}
 		setLoading(false);
 		if (result.ok) {
-			setOutcome({ scope: "directory", response: result.data.search });
+			setOutcome({ scope: "directory", routeKey: targetRouteKey, response: result.data.search });
 			setMessage("");
 		} else {
 			setOutcome(null);
@@ -279,8 +281,15 @@ export function AdvancedSearchScreen({
 		});
 	}
 
-	const directorySearch = outcome?.scope === "directory" && effectiveRouteState.scope === "directory" ? outcome.response : null;
-	const postSearch = outcome?.scope === "posts" && effectiveRouteState.scope === "posts" ? outcome.response : null;
+	const submittedRouteKey = routePath({ route: "search", search: effectiveRouteState });
+	const directorySearch =
+		outcome?.scope === "directory" && effectiveRouteState.scope === "directory" && outcome.routeKey === submittedRouteKey
+			? outcome.response
+			: null;
+	const postSearch =
+		outcome?.scope === "posts" && effectiveRouteState.scope === "posts" && outcome.routeKey === submittedRouteKey
+			? outcome.response
+			: null;
 	const groups = useMemo(() => searchResultGroups(directorySearch?.results ?? []), [directorySearch]);
 	const draftPostClassified = useMemo(
 		() => (draft.scope === "posts" ? classifySubstringQuery(draft.query) : null),
