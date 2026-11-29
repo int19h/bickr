@@ -1,10 +1,10 @@
 import { ok } from "@bickr/shared/api";
-import type { SearchResponse } from "@bickr/shared/model";
 import {
 	normalizeSearchFilters,
 	parseSearchMode,
 	parseSearchPage,
 	parseSearchTypes,
+	parseSemanticSearchEnvelope,
 	projectDirectorySearchResponse,
 	searchEntitiesText,
 } from "@bickr/shared/search";
@@ -24,12 +24,9 @@ export const onRequestGet: PagesFunction<AppEnv> = async ({ env, request }) => {
 			if (!upstream.ok) {
 				return upstream;
 			}
-			const payload = await upstream.json() as { ok?: boolean; data?: { search?: SearchResponse } };
-			if (!payload?.ok || !payload.data?.search) {
-				return ok({ search: null });
-			}
+			const search = parseSemanticSearchEnvelope(await upstream.json());
 			// Project the semantic response by name so internal coordinator fields never leak.
-			return ok({ search: projectDirectorySearchResponse(payload.data.search) });
+			return ok({ search: projectDirectorySearchResponse(search) });
 		}
 		const page = parseSearchPage(url.searchParams.get("page"));
 		const types = parseSearchTypes(url.searchParams.get("types"));

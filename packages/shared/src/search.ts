@@ -1599,6 +1599,44 @@ function retrySearchBinding<T>(operation: string, run: () => Promise<T>): Promis
 	});
 }
 
+export type InvalidSemanticSearchResponseCause =
+	| "non_object_payload"
+	| "unsuccessful_envelope"
+	| "missing_search";
+
+export class InvalidSemanticSearchResponseError extends Error {
+	readonly code = "server_error" as const;
+	readonly status = 502 as const;
+	readonly causeKind: InvalidSemanticSearchResponseCause;
+
+	constructor(
+		causeKind: InvalidSemanticSearchResponseCause,
+		message = "Semantic search returned an invalid response.",
+	) {
+		super(message);
+		this.name = "InvalidSemanticSearchResponseError";
+		this.causeKind = causeKind;
+	}
+}
+
+export function parseSemanticSearchEnvelope(payload: unknown): SearchResponse {
+	if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+		throw new InvalidSemanticSearchResponseError("non_object_payload");
+	}
+	const envelope = payload as { ok?: unknown; data?: unknown };
+	if (envelope.ok !== true) {
+		throw new InvalidSemanticSearchResponseError("unsuccessful_envelope");
+	}
+	if (!envelope.data || typeof envelope.data !== "object" || Array.isArray(envelope.data)) {
+		throw new InvalidSemanticSearchResponseError("missing_search");
+	}
+	const data = envelope.data as { search?: unknown };
+	if (!data.search || typeof data.search !== "object" || Array.isArray(data.search)) {
+		throw new InvalidSemanticSearchResponseError("missing_search");
+	}
+	return data.search as SearchResponse;
+}
+
 export function projectDirectorySearchResult(
 	result: SearchResult | { type?: unknown },
 ): SearchResult | { kind: "unsupported_result" } {

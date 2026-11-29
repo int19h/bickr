@@ -1,6 +1,7 @@
 import { BodySizeLimitError, BodyReadTimeoutError } from "@bickr/shared/bounded-body";
 import { fail } from "@bickr/shared/api";
 import { RepositoryError } from "@bickr/shared/repository";
+import { InvalidSemanticSearchResponseError } from "@bickr/shared/search";
 import { InputError } from "@bickr/shared/validation";
 import { AuthRequiredError, ProfileIncompleteError } from "./_auth";
 
@@ -16,6 +17,9 @@ export function pageErrorResponse(error: unknown): Response {
 	}
 	if (error instanceof InputError) {
 		return fail("bad_request", error.message, 400);
+	}
+	if (error instanceof InvalidSemanticSearchResponseError) {
+		return fail(error.code, error.message, error.status);
 	}
 
 	if (error instanceof BodySizeLimitError) return fail("bad_request", "The request body is too large.", 413);

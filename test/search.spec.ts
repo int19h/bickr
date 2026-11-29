@@ -855,5 +855,32 @@ describe("Search", () => {
 			ok: true,
 			data: { search: { query: "long", total: 1, results: [{ type: "forum", handle: "long-desc" }] } },
 		});
+
+		// Broken semantic service response (missing data.search) returns a bounded server error, never ok({ search: null })
+		const brokenSemanticRes = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long&mode=semantic", {
+					headers: { cookie },
+				}),
+				{},
+				{
+					AGENT_RUNTIME: {
+						fetch: async () =>
+							Response.json({
+								ok: true,
+								data: { coordinator: "internal-coordinator-id" },
+							}),
+					} as unknown as Fetcher,
+				},
+			),
+		);
+		expect(brokenSemanticRes.status).toBe(502);
+		const brokenText = await brokenSemanticRes.text();
+		expect(brokenText).not.toContain("coordinator");
+		expect(JSON.parse(brokenText)).toEqual({
+			ok: false,
+			error: "server_error",
+			message: "Semantic search returned an invalid response.",
+		});
 	});
 });

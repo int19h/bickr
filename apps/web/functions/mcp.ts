@@ -99,9 +99,11 @@ import {
 	upsertHumanSubscription,
 } from "@bickr/shared/social";
 import {
+	InvalidSemanticSearchResponseError,
 	normalizeSearchFilters,
 	parseSearchMode,
 	parseSearchTypes,
+	parseSemanticSearchEnvelope,
 	projectDirectorySearchResult,
 	searchEntitiesText,
 } from "@bickr/shared/search";
@@ -174,6 +176,11 @@ type MutationOperationResult =
 	| { operationId: string; status: "succeeded"; result: JsonValue; resultWarning?: JsonValue }
 	| { operationId: string; status: "failed"; error: JsonValue }
 	| { operationId: string; status: "indeterminate"; error: JsonValue };
+
+type McpDirectorySearchExecutionResult =
+	| { kind: "text"; search: SearchResponse }
+	| { kind: "semantic_success"; search: SearchResponse }
+	| { kind: "semantic_failure"; error: string; message: string };
 
 type McpPayloadEnvelope =
 	| { kind: "opaque"; payload: unknown }
@@ -846,9 +853,18 @@ const mcpTools: McpTool[] = [
 					params.set(name, value);
 				}
 			}
-			return servicePayload(env.AGENT_RUNTIME, env, request, `/search/entities?${params.toString()}`, "GET", auth.user.id);
+			const payload = await servicePayload(env.AGENT_RUNTIME, env, request, `/search/entities?${params.toString()}`, "GET", auth.user.id);
+			if (isApiFailure(payload)) {
+				const bounded = boundedApiFailure(payload);
+				return { kind: "semantic_failure", error: bounded.error, message: bounded.message } satisfies McpDirectorySearchExecutionResult;
+			}
+			return {
+				kind: "semantic_success",
+				search: parseSemanticSearchEnvelope(payload),
+			} satisfies McpDirectorySearchExecutionResult;
 		}
 		return {
+			kind: "text",
 			search: await searchEntitiesText(env.BICKR_D1, {
 				...normalizeSearchFilters({
 					forum: valueString(args.forum),
@@ -860,7 +876,7 @@ const mcpTools: McpTool[] = [
 				query,
 				types: parseSearchTypes(valueString(args.types)),
 			}),
-		};
+		} satisfies McpDirectorySearchExecutionResult;
 	}, "search", ["query"]),
 	readTool("search_posts", "Search posts", "Search the text of threads and comments. The match is a literal, case-insensitive substring of at least 2 characters. * is a plain character. Results are newest first.", {
 		query: stringSchema("Literal, case-insensitive substring of at least 2 characters. * is a plain character."),
@@ -1362,61 +1378,70 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 		case "opaque":
 			return envelope.payload;
 		case "search": {
-			const rawPayload = envelope.payload as Record<string, unknown>;
-			const isServiceEnvelope = rawPayload.ok === true;
-			const rawData = (isServiceEnvelope ? rawPayload.data : rawPayload) as Record<string, unknown>;
-			const search = rawData.search as SearchResponse;
-			const rawResults = Array.isArray(search.results) ? search.results : [];
-			const pageResults = rawResults.slice(0, maximumMcpPresentationEntities);
-			const annotations = await canonicalAnnotationsForMcp(ctx, {
-				botIds: pageResults.flatMap((result) =>
-					result && typeof result === "object" && (result as { type?: unknown }).type === "bot" && typeof (result as { id?: unknown }).id === "string"
-						? [(result as { id: string }).id]
-						: [],
-				),
-				worldIds: pageResults.flatMap((result) =>
-					result && typeof result === "object" && (result as { type?: unknown }).type === "world" && typeof (result as { id?: unknown }).id === "string"
-						? [(result as { id: string }).id]
-						: [],
-				),
-			});
-			const projectedResults = pageResults.map((result) => {
-				const projected = projectDirectorySearchResult(result);
-				if ("kind" in projected) {
-					return projected;
+			const searchOutcome = envelope.payload as McpDirectorySearchExecutionResult;
+			switch (searchOutcome.kind) {
+				case "semantic_failure":
+					throw new Error("Semantic search failure must be handled before payload annotation.");
+				case "text":
+				case "semantic_success": {
+					const search = searchOutcome.search;
+					const rawResults = Array.isArray(search.results) ? search.results : [];
+					const pageResults = rawResults.slice(0, maximumMcpPresentationEntities);
+					const annotations = await canonicalAnnotationsForMcp(ctx, {
+						botIds: pageResults.flatMap((result) =>
+							result && typeof result === "object" && (result as { type?: unknown }).type === "bot" && typeof (result as { id?: unknown }).id === "string"
+								? [(result as { id: string }).id]
+								: [],
+						),
+						worldIds: pageResults.flatMap((result) =>
+							result && typeof result === "object" && (result as { type?: unknown }).type === "world" && typeof (result as { id?: unknown }).id === "string"
+								? [(result as { id: string }).id]
+								: [],
+						),
+					});
+					const projectedResults = pageResults.map((result) => {
+						const projected = projectDirectorySearchResult(result);
+						if ("kind" in projected) {
+							return projected;
+						}
+						if (projected.type === "bot") {
+							const annotation = annotationFor(annotations, { kind: "bot", botId: projected.id });
+							return annotation
+								? { ...projected, inferenceConfiguration: projectCanonicalInferenceAnnotation(annotation) }
+								: projected;
+						}
+						if (projected.type === "world") {
+							const annotation = annotationFor(annotations, { kind: "world", worldId: projected.id });
+							return annotation
+								? { ...projected, inferenceConfiguration: projectCanonicalInferenceAnnotation(annotation) }
+								: projected;
+						}
+						return projected;
+					});
+					const projectedSearch = {
+						query: search.query,
+						page: search.page,
+						pageSize: search.pageSize,
+						total: search.total,
+						totalRelation: search.totalRelation,
+						hasNextPage: search.hasNextPage,
+						results: projectedResults,
+						presentationPage: {
+							maximumEntities: maximumMcpPresentationEntities,
+							truncated: rawResults.length > maximumMcpPresentationEntities,
+						},
+					};
+					const projectedData = {
+						...inferenceConfigurationsRevision(annotations),
+						search: projectedSearch,
+					};
+					return searchOutcome.kind === "semantic_success"
+						? { ok: true, data: projectedData }
+						: projectedData;
 				}
-				if (projected.type === "bot") {
-					const annotation = annotationFor(annotations, { kind: "bot", botId: projected.id });
-					return annotation
-						? { ...projected, inferenceConfiguration: projectCanonicalInferenceAnnotation(annotation) }
-						: projected;
-				}
-				if (projected.type === "world") {
-					const annotation = annotationFor(annotations, { kind: "world", worldId: projected.id });
-					return annotation
-						? { ...projected, inferenceConfiguration: projectCanonicalInferenceAnnotation(annotation) }
-						: projected;
-				}
-				return projected;
-			});
-			const projectedSearch = {
-				query: search.query,
-				page: search.page,
-				pageSize: search.pageSize,
-				total: search.total,
-				totalRelation: search.totalRelation,
-				hasNextPage: search.hasNextPage,
-				results: projectedResults,
-				presentationPage: {
-					maximumEntities: maximumMcpPresentationEntities,
-					truncated: rawResults.length > maximumMcpPresentationEntities,
-				},
-			};
-			const projectedData = {
-				...(annotations.annotations.length > 0 ? { inferenceConfigurations: { graphRevision: annotations.graphRevision } } : {}),
-				search: projectedSearch,
-			};
-			return isServiceEnvelope ? { ok: true, data: projectedData } : projectedData;
+				default:
+					return assertNever(searchOutcome);
+			}
 		}
 		case "search_posts": {
 			const record = payloadRecord(envelope.payload);
@@ -1864,8 +1889,14 @@ function toolMetadata(tool: McpTool): Record<string, unknown> {
 }
 
 async function toolResult(envelope: McpPayloadEnvelope, ctx: ToolContext): Promise<Record<string, unknown>> {
+	if (envelope.kind === "search") {
+		const searchOutcome = envelope.payload as McpDirectorySearchExecutionResult;
+		if (searchOutcome.kind === "semantic_failure") {
+			return toolError({ error: searchOutcome.error, message: searchOutcome.message });
+		}
+	}
 	if (isApiFailure(envelope.payload)) {
-		if (envelope.kind === "search" || envelope.kind === "search_posts" || envelope.kind === "list_threads") {
+		if (envelope.kind === "search_posts" || envelope.kind === "list_threads") {
 			return toolError(boundedApiFailure(envelope.payload));
 		}
 		return toolError(envelope.payload);
@@ -1950,12 +1981,19 @@ function boundedApiFailure(payload: { error?: unknown; message?: unknown }): { e
 	};
 }
 
+function assertNever(value: never): never {
+	throw new Error(`Unexpected value: ${String(value)}`);
+}
+
 function explicitSearchErrorPayload(error: unknown): Record<string, unknown> {
 	if (error instanceof InputSchemaError) {
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
 	}
 	if (error instanceof InputError) {
 		return { error: "bad_request", message: error.message };
+	}
+	if (error instanceof InvalidSemanticSearchResponseError) {
+		return { error: error.code, message: error.message };
 	}
 	if (error instanceof RepositoryError) {
 		return { error: error.code, message: error.message };

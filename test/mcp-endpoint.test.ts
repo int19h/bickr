@@ -2714,6 +2714,31 @@ describe("MCP endpoint", () => {
 		});
 		expect(failResult.content[0]!.text).not.toMatch(/LEAK_/);
 
+		// 2b. Broken semantic success envelope (missing data.search) returns a bounded server_error
+		const brokenSemanticService = {
+			fetch: async () => Response.json({
+				ok: true,
+				data: { coordinator: { secret: "LEAK_BROKEN_COORD" } },
+			}),
+		};
+		const brokenRes = await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 21,
+			method: "tools/call",
+			params: { name: "search", arguments: { query: "bot", mode: "semantic" } },
+		}, { AGENT_RUNTIME: brokenSemanticService, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
+		const brokenResult = (await jsonResponse(brokenRes)).result as {
+			isError: boolean;
+			structuredContent: Record<string, unknown>;
+			content: Array<{ text: string }>;
+		};
+		expect(brokenResult.isError).toBe(true);
+		expect(brokenResult.structuredContent).toEqual({
+			error: "server_error",
+			message: "Semantic search returned an invalid response.",
+		});
+		expect(brokenResult.content[0]!.text).not.toMatch(/LEAK_|coordinator/i);
+
 		// 3. InputError -> bad_request on search, search_posts, and list_threads
 		const d1AccessToken = await issueAccessToken(testEnv.BICKR_KV, ["bickr.read"]);
 		const callTool = async (name: string, args: Record<string, unknown>) => {
