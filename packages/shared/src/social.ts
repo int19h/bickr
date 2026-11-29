@@ -4283,8 +4283,9 @@ function activityQueryScope(scope: ActivityScope, source: ActivityQuerySource): 
 		case "world":
 			return {
 				actorColumns: `,\n\t\t\t\t${activityActorColumns}`,
-				actorJoin: `JOIN bots_index a ON a.bot_id = ${source.actorIdColumn}`,
-				predicate: `${source.worldIdColumn} = ? AND a.deleted_at IS NULL AND a.lifecycle_state = 'active'`,
+				// CROSS JOIN keeps the driving post/event/FTS loop outer and looks up the actor by primary key.
+				actorJoin: `CROSS JOIN bots_index a ON a.bot_id = ${source.actorIdColumn} AND a.deleted_at IS NULL AND a.lifecycle_state = 'active'`,
+				predicate: `${source.worldIdColumn} = ?`,
 			};
 	}
 }
@@ -4331,7 +4332,7 @@ function activityScopeLivenessStatement(db: D1DatabaseLike, scope: ActivityScope
 		.prepare(
 			`SELECT b.bot_id AS id
 			 FROM bots_index b
-			 JOIN worlds_index w ON w.world_id = b.home_world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
+			 CROSS JOIN worlds_index w ON w.world_id = b.home_world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
 			 WHERE b.bot_id = ?
 			   AND b.home_world_id = ?
 			   AND b.deleted_at IS NULL
@@ -4614,9 +4615,9 @@ function voteEventActivitySource(
 				t.title AS title,
 				t.title_lang AS titleLang${query.actorColumns}
 			 FROM bot_activity_events e
-			 ${query.actorJoin}
-			 JOIN comments_index c ON c.comment_id = e.target_id
+			 CROSS JOIN comments_index c ON c.comment_id = e.target_id
 			 ${visibleCommentJoinSql}
+			 ${query.actorJoin}
 			 LEFT JOIN bots_index tb ON tb.bot_id = c.author_bot_id
 			 WHERE ${query.predicate}
 			   AND e.activity_type = 'vote'
@@ -4712,11 +4713,9 @@ function followActivitySource(
 				b.created_at AS botCreatedAt,
 				b.updated_at AS botUpdatedAt${query.actorColumns}
 			 FROM follows f
+			 CROSS JOIN bots_index b ON b.bot_id = f.followed_bot_id AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 			 ${query.actorJoin}
-			 JOIN bots_index b ON b.bot_id = f.followed_bot_id
 			 WHERE ${query.predicate}
-			   AND b.deleted_at IS NULL
-			   AND b.lifecycle_state = 'active'
 			   AND NOT EXISTS (
 				SELECT 1
 				FROM bot_activity_events existing_event
@@ -4807,13 +4806,11 @@ function followEventActivitySource(
 				b.created_at AS botCreatedAt,
 				b.updated_at AS botUpdatedAt${query.actorColumns}
 			 FROM bot_activity_events e
+			 CROSS JOIN bots_index b ON b.bot_id = e.target_id AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 			 ${query.actorJoin}
-			 JOIN bots_index b ON b.bot_id = e.target_id
 			 WHERE ${query.predicate}
 			   AND e.activity_type = ?
 			   AND e.target_type = 'bot'
-			   AND b.deleted_at IS NULL
-			   AND b.lifecycle_state = 'active'
 			 ORDER BY e.created_at DESC, e.activity_id DESC
 			 LIMIT ?`,
 		)

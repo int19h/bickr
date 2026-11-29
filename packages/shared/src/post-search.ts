@@ -6,9 +6,9 @@ import {
 	substringResidualSql,
 	type PostSearchType,
 	type SubstringSearchQuery,
-	visibleReplyJoinSql,
+	visibleCommentJoinClause,
 	visibleReplyWhereSql,
-	visibleThreadJoinSql,
+	visibleThreadJoinClause,
 	visibleThreadWhereSql,
 } from "./indexed-substring-search";
 import {
@@ -171,37 +171,44 @@ type SqlArm = {
 };
 
 function buildArmFilters(
+	source: "thread" | "comment",
 	authorIdColumn: "t.author_bot_id" | "c.author_bot_id",
 	filters: { worldHandle?: string; forumHandle?: string; authorHandle?: string },
 ): {
+	visibilityJoin: string;
 	authorJoin: string;
-	authorBinds: unknown[];
-	whereClauses: string[];
-	whereBinds: unknown[];
+	joinBinds: unknown[];
 } {
+	const joinOptions = {
+		forumHandleFilter: Boolean(filters.forumHandle),
+		worldHandleFilter: Boolean(filters.worldHandle),
+	};
+	const visibilityJoin =
+		source === "thread"
+			? visibleThreadJoinClause(joinOptions)
+			: visibleCommentJoinClause(joinOptions);
 	const authorJoin = filters.authorHandle
-		? `JOIN bots_index b ON b.bot_id = ${authorIdColumn} AND b.deleted_at IS NULL AND b.lifecycle_state = 'active' AND b.handle = ?`
+		? `CROSS JOIN bots_index b ON b.bot_id = ${authorIdColumn} AND b.deleted_at IS NULL AND b.lifecycle_state = 'active' AND b.handle = ?`
 		: `LEFT JOIN bots_index b ON b.bot_id = ${authorIdColumn} AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'`;
-	const authorBinds = filters.authorHandle ? [filters.authorHandle] : [];
-	const whereClauses: string[] = [];
-	const whereBinds: unknown[] = [];
-	if (filters.worldHandle) {
-		whereClauses.push("w.handle = ?");
-		whereBinds.push(filters.worldHandle);
-	}
+	const joinBinds: unknown[] = [];
 	if (filters.forumHandle) {
-		whereClauses.push("f.handle = ?");
-		whereBinds.push(filters.forumHandle);
+		joinBinds.push(filters.forumHandle);
 	}
-	return { authorJoin, authorBinds, whereClauses, whereBinds };
+	if (filters.worldHandle) {
+		joinBinds.push(filters.worldHandle);
+	}
+	if (filters.authorHandle) {
+		joinBinds.push(filters.authorHandle);
+	}
+	return { visibilityJoin, authorJoin, joinBinds };
 }
 
 function buildThreadSearchArm(
 	search: SubstringSearchQuery,
 	filters: { worldHandle?: string; forumHandle?: string; authorHandle?: string },
 ): SqlArm {
-	const parts = buildArmFilters("t.author_bot_id", filters);
-	const conditions = [visibleThreadWhereSql, substringResidualSql("t"), ...parts.whereClauses];
+	const parts = buildArmFilters("thread", "t.author_bot_id", filters);
+	const conditions = [visibleThreadWhereSql, substringResidualSql("t")];
 	const sql = `SELECT
 		('thread:' || t.thread_id) AS id,
 		'thread' AS type,
@@ -230,12 +237,12 @@ function buildThreadSearchArm(
 		t.author_display_name_lang AS storedAuthorDisplayNameLang,
 		t.author_handle AS storedAuthorHandle
 	 ${substringCandidateFromSql("thread", search)}
-	 ${visibleThreadJoinSql}
+	 ${parts.visibilityJoin}
 	 ${parts.authorJoin}
 	 WHERE ${conditions.join(" AND ")}`;
 	return {
 		sql,
-		binds: [search.match, ...parts.authorBinds, search.text, ...parts.whereBinds],
+		binds: [search.match, ...parts.joinBinds, search.text],
 	};
 }
 
@@ -243,8 +250,8 @@ function buildCommentSearchArm(
 	search: SubstringSearchQuery,
 	filters: { worldHandle?: string; forumHandle?: string; authorHandle?: string },
 ): SqlArm {
-	const parts = buildArmFilters("c.author_bot_id", filters);
-	const conditions = [visibleReplyWhereSql, substringResidualSql("c"), ...parts.whereClauses];
+	const parts = buildArmFilters("comment", "c.author_bot_id", filters);
+	const conditions = [visibleReplyWhereSql, substringResidualSql("c")];
 	const sql = `SELECT
 		('comment:' || c.comment_id) AS id,
 		'comment' AS type,
@@ -273,12 +280,12 @@ function buildCommentSearchArm(
 		NULL AS storedAuthorDisplayNameLang,
 		c.author_handle AS storedAuthorHandle
 	 ${substringCandidateFromSql("comment", search)}
-	 ${visibleReplyJoinSql}
+	 ${parts.visibilityJoin}
 	 ${parts.authorJoin}
 	 WHERE ${conditions.join(" AND ")}`;
 	return {
 		sql,
-		binds: [search.match, ...parts.authorBinds, search.text, ...parts.whereBinds],
+		binds: [search.match, ...parts.joinBinds, search.text],
 	};
 }
 

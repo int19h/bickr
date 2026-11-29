@@ -164,13 +164,32 @@ export function substringResidualSql(alias: "t" | "c"): string {
 	return `instr(${alias}.search_text, ?) > 0`;
 }
 
-export const visibleThreadJoinSql = `JOIN forums_index f ON f.forum_id = t.forum_id AND f.deleted_at IS NULL
-	JOIN worlds_index w ON w.world_id = t.world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'`;
+// CROSS JOIN locks SQLite's join order so the driving table (FTS candidates or
+// a scoped post/event index) stays the outer loop and each visibility join
+// reads one row by primary key, even when sqlite_stat1 statistics are stale.
+export function visibleThreadJoinClause(options?: {
+	forumHandleFilter?: boolean;
+	worldHandleFilter?: boolean;
+}): string {
+	const forumFilter = options?.forumHandleFilter ? " AND f.handle = ?" : "";
+	const worldFilter = options?.worldHandleFilter ? " AND w.handle = ?" : "";
+	return `CROSS JOIN forums_index f ON f.forum_id = t.forum_id AND f.deleted_at IS NULL${forumFilter}
+	CROSS JOIN worlds_index w ON w.world_id = t.world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'${worldFilter}`;
+}
+
+export function visibleCommentJoinClause(options?: {
+	forumHandleFilter?: boolean;
+	worldHandleFilter?: boolean;
+}): string {
+	return `CROSS JOIN threads_index t ON t.thread_id = c.thread_id
+	${visibleThreadJoinClause(options)}`;
+}
+
+export const visibleThreadJoinSql = visibleThreadJoinClause();
 
 export const visibleThreadWhereSql = `t.deleted_at IS NULL`;
 
-export const visibleCommentJoinSql = `JOIN threads_index t ON t.thread_id = c.thread_id
-	${visibleThreadJoinSql}`;
+export const visibleCommentJoinSql = visibleCommentJoinClause();
 
 export const visibleCommentWhereSql = `c.deleted_at IS NULL AND ${visibleThreadWhereSql}`;
 
