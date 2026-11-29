@@ -45,6 +45,7 @@ export type ForumThreadRefreshOptions = {
 	sort?: string;
 	page?: number;
 	query?: string;
+	cancelPending?: boolean;
 };
 
 export type ForumShownPagination = ForumThreadPagination & {
@@ -130,11 +131,14 @@ function ForumPageContent({
 	const canModerateForum = Boolean(currentUserId && (world.createdByUserId === currentUserId || forum.createdByUserId === currentUserId));
 
 	const classifiedSearch = useMemo(() => classifySubstringQuery(search), [search]);
+	const queryInvalid = classifiedSearch.kind === "invalid";
 	const effectiveQuery = classifiedSearch.kind === "accepted" ? classifiedSearch.query.text : "";
 	const queryTooShort = classifiedSearch.kind === "too_short";
 
 	const searchDebounceRef = useRef<number | null>(null);
-	const previousEffectiveQueryRef = useRef("");
+	const previousEffectiveQueryRef = useRef<string | null>("");
+	const loadingRef = useRef(loading);
+	loadingRef.current = loading;
 	const onIntentChangeRef = useRef(onIntentChange);
 	const onRefreshRef = useRef(onRefresh);
 	onIntentChangeRef.current = onIntentChange;
@@ -150,6 +154,15 @@ function ForumPageContent({
 	useEffect(() => () => cancelPendingSearchTimer(), []);
 
 	useEffect(() => {
+		if (queryInvalid) {
+			const hadPending = searchDebounceRef.current !== null || loadingRef.current;
+			cancelPendingSearchTimer();
+			onIntentChangeRef.current?.({ cancelPending: true });
+			if (hadPending) {
+				previousEffectiveQueryRef.current = null;
+			}
+			return;
+		}
 		if (effectiveQuery === previousEffectiveQueryRef.current) {
 			return;
 		}
@@ -164,7 +177,7 @@ function ForumPageContent({
 			searchDebounceRef.current = null;
 			void onRefreshRef.current({ page: 1, query: effectiveQuery });
 		}, searchDebounceMs);
-	}, [effectiveQuery]);
+	}, [effectiveQuery, queryInvalid]);
 
 	useEffect(() => {
 		setActivityNotice(null);
@@ -307,9 +320,12 @@ function ForumPageContent({
 						placeholder={`Search thread titles and opening posts in f/${forum.handle}`}
 						value={search}
 					/>
-					{loading && (effectiveQuery || shownQuery) && <span className="mini-status">Searching</span>}
+					{loading && !queryInvalid && (effectiveQuery || shownQuery) && <span className="mini-status">Searching</span>}
 				</div>
-				{queryTooShort && (
+				{queryInvalid && (
+					<div className="forum-search-hint" role="alert">Search text cannot contain a NUL character.</div>
+				)}
+				{!queryInvalid && queryTooShort && (
 					<div className="forum-search-hint">Type at least 2 characters to search.</div>
 				)}
 				{effectiveQuery && (

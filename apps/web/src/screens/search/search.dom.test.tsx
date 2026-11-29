@@ -287,5 +287,10 @@ describe("Advanced search page (C4, T10)", () => {
 		);
 		expect(box.textContent).not.toContain("Stale first A failure");
 		expect(box.textContent).toContain("No results match this search.");
+
+		// Typing NUL in the post form shows the NUL error under the box and disables submit
+		await setInput(".advanced-search-panel input[placeholder='Search text']", "alpha\u0000");
+		expect(box.textContent).toContain("Search text cannot contain a NUL character.");
+		expect(box.querySelector<HTMLButtonElement>("button[type='submit']")?.disabled).toBe(true);
 	});
 });

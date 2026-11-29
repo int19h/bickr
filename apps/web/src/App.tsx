@@ -937,7 +937,16 @@ function App() {
 		return result.data.groups;
 	}
 
-	function updateForumThreadIntent(forumId: string, options: { sort?: string; page?: number; query?: string }): void {
+	function updateForumThreadIntent(
+		forumId: string,
+		options: { sort?: string; page?: number; query?: string; cancelPending?: boolean },
+	): void {
+		const nextGeneration = (threadPageRequests.current.get(forumId) ?? 0) + 1;
+		threadPageRequests.current.set(forumId, nextGeneration);
+		if (options.cancelPending) {
+			setThreadLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
+			return;
+		}
 		const requested = requestedThreadViewByForumRef.current[forumId];
 		const shown = threadPagesByForumRef.current[forumId];
 		requestedThreadViewByForumRef.current[forumId] = {
@@ -945,8 +954,6 @@ function App() {
 			page: options.page ?? requested?.page ?? shown?.currentPage ?? 1,
 			query: options.query !== undefined ? options.query : (requested?.query ?? shown?.query ?? ""),
 		};
-		const nextGeneration = (threadPageRequests.current.get(forumId) ?? 0) + 1;
-		threadPageRequests.current.set(forumId, nextGeneration);
 	}
 
 	async function loadThreads(

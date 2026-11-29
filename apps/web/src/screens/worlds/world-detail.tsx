@@ -454,7 +454,10 @@ export function WorldDetail({
 											<span className="activity-search-status" role="status">Searching</span>
 										)}
 									</div>
-									{activityState.queryTooShort && (
+									{activityState.queryInvalid && (
+										<div className="activity-search-hint" role="alert">Search text cannot contain a NUL character.</div>
+									)}
+									{!activityState.queryInvalid && activityState.queryTooShort && (
 										<div className="activity-search-hint">Type at least 2 characters to search.</div>
 									)}
 								</div>

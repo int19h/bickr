@@ -68,6 +68,7 @@ export type ActivityFeedState<TFeed extends BotActivityFeed | WorldActivityFeed>
 	status: ActivityFeedStatus;
 	error: string;
 	queryTooShort: boolean;
+	queryInvalid: boolean;
 };
 
 const searchDebounceMs = 250;
@@ -85,6 +86,7 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 	);
 	const effectiveQuery = classified.kind === "accepted" ? classified.query.text : "";
 	const queryTooShort = isSearchableActivityKind(kind) && classified.kind === "too_short";
+	const queryInvalid = isSearchableActivityKind(kind) && classified.kind === "invalid";
 
 	const requestKey = useMemo<ActivityRequestKey>(
 		() => ({ basePath, kind, query: effectiveQuery, refreshKey }),
@@ -107,6 +109,15 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 	const previousKeyRef = useRef<ActivityRequestKey | null>(null);
 
 	useEffect(() => {
+		if (queryInvalid) {
+			// A NUL query cancels any pending timer and invalidates any request in
+			// flight without sending a replacement request; shown rows remain.
+			requests.invalidate();
+			return () => {
+				requests.invalidate();
+			};
+		}
+
 		const previous = previousKeyRef.current;
 		previousKeyRef.current = requestKey;
 
@@ -162,7 +173,7 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 			window.clearTimeout(timer);
 			requests.invalidate();
 		};
-	}, [requestKey, requestKeyId, requests]);
+	}, [requestKey, requestKeyId, queryInvalid, requests]);
 
 	const scopeMatches = Boolean(
 		stored.resultKey
@@ -170,14 +181,14 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 		&& stored.resultKey.kind === requestKey.kind,
 	);
 	const settledForCurrent = stored.settledKeyId === requestKeyId;
-	const status: ActivityFeedStatus = settledForCurrent
+	const status: ActivityFeedStatus = queryInvalid || settledForCurrent
 		? "idle"
 		: scopeMatches && stored.result
 			? "refreshing"
 			: "initial";
 	const visibleResult = scopeMatches ? stored.result : null;
 	const visibleResultKey = scopeMatches ? stored.resultKey : null;
-	const visibleError = settledForCurrent ? stored.error : "";
+	const visibleError = !queryInvalid && settledForCurrent ? stored.error : "";
 
 	return {
 		result: visibleResult,
@@ -186,5 +197,6 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 		status,
 		error: visibleError,
 		queryTooShort,
+		queryInvalid,
 	};
 }

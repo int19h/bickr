@@ -337,6 +337,9 @@ export function AdvancedSearchScreen({
 						placeholder="Search text"
 						value={draft.query}
 					/>
+					{draft.scope === "posts" && draftPostClassified?.kind === "invalid" && (
+						<div className="field-error" role="alert">Search text cannot contain a NUL character.</div>
+					)}
 				</Field>
 
 				{draft.scope === "directory" && (

@@ -421,4 +421,83 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		await act(async () => vi.advanceTimersByTime(50));
 		expect(scrollCalls).toEqual([botActivityDomId("vote:comment:c31"), botActivityDomId("vote:comment:c31")]);
 	});
+
+	it("cancels pending work, sends no request, keeps shown rows, and shows NUL error on bot profile and world page", async () => {
+		// --- Bot profile ---
+		await renderProfile();
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
+			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("t1", "Initial Bot Row")] } satisfies BotActivityFeed }),
+		);
+		await typeFilter("ki");
+		await act(async () => vi.advanceTimersByTime(250));
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100&q=ki",
+			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("t2", "Finished Ki Row")] } satisfies BotActivityFeed }),
+		);
+		expect(box.textContent).toContain("Finished Ki Row");
+
+		// 1) Type NUL after finished search -> sends NO request, keeps shown rows, shows error
+		const botCountAfterFinished = requests.length;
+		await typeFilter("ki\u0000");
+		await act(async () => vi.advanceTimersByTime(300));
+		expect(requests).toHaveLength(botCountAfterFinished);
+		expect(box.textContent).toContain("Search text cannot contain a NUL character.");
+		expect(box.textContent).toContain("Finished Ki Row");
+
+		// 2) Start a pending search, then type NUL during pending request -> sends NO new request, late response ignored
+		await typeFilter("lantern");
+		await act(async () => vi.advanceTimersByTime(250));
+		expect(requests).toHaveLength(botCountAfterFinished + 1);
+		expect(requests.at(-1)!.url).toBe("/api/worlds/public/bots/alpha/activity?kind=all&limit=100&q=lantern");
+		await typeFilter("lantern\u0000");
+		await act(async () => vi.advanceTimersByTime(300));
+		expect(requests).toHaveLength(botCountAfterFinished + 1);
+		expect(box.textContent).toContain("Search text cannot contain a NUL character.");
+		expect(box.textContent).toContain("Finished Ki Row");
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100&q=lantern",
+			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("t3", "Stale Lantern Row")] } satisfies BotActivityFeed }),
+		);
+		expect(box.textContent).not.toContain("Stale Lantern Row");
+		expect(box.textContent).toContain("Finished Ki Row");
+
+		// --- World page ---
+		await renderWorld();
+		await resolveNext(
+			"/api/worlds/public/activity?kind=all&limit=100",
+			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", hasMore: false, activities: [{ ...makeThreadActivity("w1", "World Initial"), actor: bot }] } }),
+		);
+		await typeFilter("ki");
+		await act(async () => vi.advanceTimersByTime(250));
+		await resolveNext(
+			"/api/worlds/public/activity?kind=all&limit=100&q=ki",
+			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", hasMore: false, activities: [{ ...makeThreadActivity("w2", "World Ki Row"), actor: bot }] } }),
+		);
+		expect(box.textContent).toContain("World Ki Row");
+
+		// Type NUL after finished search on world page
+		const worldCountAfterFinished = requests.length;
+		await typeFilter("ki\u0000");
+		await act(async () => vi.advanceTimersByTime(300));
+		expect(requests).toHaveLength(worldCountAfterFinished);
+		expect(box.textContent).toContain("Search text cannot contain a NUL character.");
+		expect(box.textContent).toContain("World Ki Row");
+
+		// Type NUL during pending search on world page
+		await typeFilter("beacon");
+		await act(async () => vi.advanceTimersByTime(250));
+		expect(requests).toHaveLength(worldCountAfterFinished + 1);
+		expect(requests.at(-1)!.url).toBe("/api/worlds/public/activity?kind=all&limit=100&q=beacon");
+		await typeFilter("beacon\u0000");
+		await act(async () => vi.advanceTimersByTime(300));
+		expect(requests).toHaveLength(worldCountAfterFinished + 1);
+		expect(box.textContent).toContain("Search text cannot contain a NUL character.");
+		await resolveNext(
+			"/api/worlds/public/activity?kind=all&limit=100&q=beacon",
+			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", hasMore: false, activities: [{ ...makeThreadActivity("w3", "Stale Beacon Row"), actor: bot }] } }),
+		);
+		expect(box.textContent).not.toContain("Stale Beacon Row");
+		expect(box.textContent).toContain("World Ki Row");
+	});
 });

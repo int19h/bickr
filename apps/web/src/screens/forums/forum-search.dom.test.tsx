@@ -144,6 +144,11 @@ function ForumAppHarness({
 	}, [currentUserId]);
 
 	function updateIntent(forumId: string, options: ForumThreadRefreshOptions) {
+		threadPageRequests.current.set(forumId, (threadPageRequests.current.get(forumId) ?? 0) + 1);
+		if (options.cancelPending) {
+			setLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
+			return;
+		}
 		const req = requestedRef.current[forumId];
 		const shown = shownRef.current[forumId];
 		requestedRef.current[forumId] = {
@@ -151,7 +156,6 @@ function ForumAppHarness({
 			page: options.page ?? req?.page ?? shown?.currentPage ?? 1,
 			query: options.query !== undefined ? options.query : (req?.query ?? shown?.query ?? ""),
 		};
-		threadPageRequests.current.set(forumId, (threadPageRequests.current.get(forumId) ?? 0) + 1);
 	}
 
 	async function loadThreads(targetForum: ForumSummary, options?: ForumThreadRefreshOptions): Promise<ThreadSummary[]> {
@@ -511,5 +515,60 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 			}),
 		);
 		expect(box.textContent).toContain("Guest Visible Thread");
+	});
+
+	it("cancels pending work, sends no request, keeps shown threads, and shows NUL error on forum page", async () => {
+		await act(async () => {
+			root.render(<ForumAppHarness activeForum={forum} currentUserId={null} route="forum" />);
+		});
+		await resolveFetch(
+			"/api/worlds/public/forums/general/threads?sort=hot&page=1&limit=40",
+			okJson({
+				threads: [makeThread("thr_1", "Initial Forum Thread")],
+				loadedAt: now,
+				pagination: { currentPage: 1, pageCount: 1, pageSize: 40, total: 1, offset: 0, hasMore: false },
+			}),
+		);
+		// Finished search for "lantern"
+		await setSearchInput("lantern");
+		await act(async () => vi.advanceTimersByTime(250));
+		await resolveFetch(
+			"/api/worlds/public/forums/general/threads?sort=hot&page=1&limit=40&q=lantern",
+			okJson({
+				threads: [makeThread("thr_2", "Lantern Match Thread")],
+				loadedAt: now,
+				pagination: { currentPage: 1, pageCount: 1, pageSize: 40, total: 1, offset: 0, hasMore: false },
+			}),
+		);
+		expect(box.textContent).toContain("Lantern Match Thread");
+		expect(pendingFetches).toHaveLength(0);
+
+		// 1) Type NUL after finished search -> no request sent, shown rows stay, NUL message shows
+		await setSearchInput("lantern\u0000");
+		await act(async () => vi.advanceTimersByTime(300));
+		expect(pendingFetches).toHaveLength(0);
+		expect(box.textContent).toContain("Search text cannot contain a NUL character.");
+		expect(box.textContent).toContain("Lantern Match Thread");
+
+		// 2) Type NUL during a pending in-flight search -> cancels pending request, sends no new request, late response ignored
+		await setSearchInput("beacon");
+		await act(async () => vi.advanceTimersByTime(250));
+		expect(pendingFetches).toHaveLength(1);
+		expect(pendingFetches[0]!.url).toBe("/api/worlds/public/forums/general/threads?sort=hot&page=1&limit=40&q=beacon");
+		await setSearchInput("beacon\u0000");
+		await act(async () => vi.advanceTimersByTime(300));
+		expect(pendingFetches).toHaveLength(1);
+		expect(box.textContent).toContain("Search text cannot contain a NUL character.");
+		expect(box.textContent).toContain("Lantern Match Thread");
+		await resolveFetch(
+			"/api/worlds/public/forums/general/threads?sort=hot&page=1&limit=40&q=beacon",
+			okJson({
+				threads: [makeThread("thr_3", "Stale Beacon Thread")],
+				loadedAt: now,
+				pagination: { currentPage: 1, pageCount: 1, pageSize: 40, total: 1, offset: 0, hasMore: false },
+			}),
+		);
+		expect(box.textContent).not.toContain("Stale Beacon Thread");
+		expect(box.textContent).toContain("Lantern Match Thread");
 	});
 });
