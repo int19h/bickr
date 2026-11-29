@@ -81,7 +81,7 @@ import {
 	storedNotificationEvent,
 	type NotificationProfileRef,
 	type RequiredLocalizedText,
-	type SearchThreadResult,
+	type ThreadSearchHit,
 	isSpotlightStaleReadCause,
 	maxSpotlightSendBots,
 	spotlightDeliveryCompletedStatuses,
@@ -361,7 +361,7 @@ type ThreadSummaryRow = Omit<ThreadSummary, "authorAvatarCrop" | "authorDisplayN
 	lockCommentLimit: number | null;
 	inferenceAttributionJson?: string | null;
 };
-type SearchThreadResultRow = Omit<SearchThreadResult, "authorAvatarCrop" | "authorDisplayName" | "title" | "snippet"> & {
+type SearchThreadResultRow = Omit<ThreadSearchHit, "authorAvatarCrop" | "authorDisplayName" | "title" | "snippet"> & {
 	authorAvatarCrop: string | null;
 	authorDisplayName: string;
 	authorDisplayNameLang: string | null;
@@ -437,7 +437,7 @@ function threadSummaryFromRow(row: ThreadSummaryRow): ThreadSummary {
 	};
 }
 
-function searchThreadResultFromRow(row: SearchThreadResultRow): SearchThreadResult {
+function searchThreadResultFromRow(row: SearchThreadResultRow): ThreadSearchHit {
 	const crop = cropFromIndex(row.authorAvatarCrop);
 	const {
 		authorAvatarCrop: _authorAvatarCrop,
@@ -4160,7 +4160,7 @@ export async function searchThreads(
 	query: string,
 	limit = 20,
 	now = new Date().toISOString(),
-): Promise<SearchThreadResult[]> {
+): Promise<ThreadSearchHit[]> {
 	const search = substringSearchQuery(query);
 	if (!search) {
 		return [];

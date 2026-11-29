@@ -46,6 +46,7 @@ import type {
 import { internalServiceAuthHeader } from "@bickr/shared/internal-service";
 import { parseSearchMode } from "@bickr/shared/search";
 import { kvKeys } from "@bickr/shared/storage";
+import { InputError } from "@bickr/shared/validation";
 
 describe("Search", () => {
 
@@ -213,7 +214,8 @@ describe("Search", () => {
 		expect(suggestionsPayload.data.results.map((result) => `${result.type}:${"handle" in result ? result.handle : ""}`)).not.toContain("forum:release-sage");
 
 		expect(parseSearchMode(undefined)).toBe("fts");
-		expect(parseSearchMode("text")).toBe("fts");
+		expect(() => parseSearchMode("text")).toThrow(InputError);
+		expect(() => parseSearchMode("text")).toThrow("Unknown search mode: text.");
 
 		const publicDefaultFts = await searchRoute(
 			contextFor<typeof searchRoute>(
@@ -728,5 +730,130 @@ describe("Search", () => {
 		const secondPass = await reindexSearchVectors(testEnv.BICKR_D1, env, 250);
 		expect(secondPass).toMatchObject({ budgetExhausted: false, done: true });
 		expect(secondPass.attempted).toBeGreaterThanOrEqual(3);
+	});
+
+	it("handles 60-character queries, rejects oversized wildcards and mode=text, preserves out-of-range total, bounds page 500/501, and hides semantic coordinator (T7, D4)", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const longToken = "x".repeat(60);
+		const forumResponse = await createForum(
+			contextFor<typeof createForum>(
+				jsonRequest(
+					"http://example.com/api/worlds/patch-notes/forums",
+					"POST",
+					{ handle: "long-desc", description: `Forum describing ${longToken} in full detail` },
+					cookie,
+				),
+				{ worldHandle: "patch-notes" },
+			),
+		);
+		expect(forumResponse.status).toBe(201);
+
+		// 60-character query succeeds in substring and fts modes
+		for (const mode of ["substring", "fts"] as const) {
+			const res = await searchRoute(
+				contextFor<typeof searchRoute>(
+					new Request(`http://example.com/api/search?q=${encodeURIComponent(longToken)}&mode=${mode}&types=forum`),
+				),
+			);
+			expect(res.status, mode).toBe(200);
+			const payload = await res.json() as { data: { search: SearchResponse } };
+			expect(payload.data.search.results.map((r) => r.type === "forum" ? r.handle : "")).toContain("long-desc");
+		}
+
+		// Wildcard over 50 bytes gives 400
+		const overWildcard = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request(`http://example.com/api/search?q=${encodeURIComponent(`${"a".repeat(49)}*`)}&mode=substring`),
+			),
+		);
+		expect(overWildcard.status).toBe(400);
+
+		// mode=text gives 400
+		const badMode = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long&mode=text"),
+			),
+		);
+		expect(badMode.status).toBe(400);
+
+		// Page past end returns empty results with true total; page 500 ok, page 501 -> 400
+		const pagePastEnd = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long-desc&mode=substring&types=forum&page=500"),
+			),
+		);
+		expect(pagePastEnd.status).toBe(200);
+		expect(await pagePastEnd.json()).toMatchObject({
+			ok: true,
+			data: { search: { page: 500, total: 1, hasNextPage: false, results: [] } },
+		});
+
+		const page501 = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long-desc&mode=substring&types=forum&page=501"),
+			),
+		);
+		expect(page501.status).toBe(400);
+
+		// Semantic HTTP route projects response by name and strips internal coordinator field
+		const semanticRes = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long&mode=semantic", {
+					headers: { cookie },
+				}),
+				{},
+				{
+					AGENT_RUNTIME: {
+						fetch: async () =>
+							Response.json({
+								ok: true,
+								data: {
+									coordinator: "internal-coordinator-id",
+									extraTop: "leak",
+									search: {
+										query: "long",
+										page: 1,
+										pageSize: 20,
+										total: 1,
+										totalRelation: "exact",
+										hasNextPage: false,
+										secretSearchField: "leak",
+										results: [
+											{
+												type: "forum",
+												id: "frm_1",
+												rank: 1,
+												score: 0.9,
+												source: "semantic",
+												urlPath: "/w/patch-notes/f/long-desc",
+												handle: "long-desc",
+												description: { text: "Desc", lang: "en", secretTextField: "leak" },
+												secretResultField: "leak",
+												world: {
+													id: "wld_1",
+													handle: "patch-notes",
+													name: { text: "Patch Notes", lang: "en" },
+													description: { text: "Desc", lang: "en" },
+													matched: false,
+													secretWorldField: "leak",
+												},
+											},
+										],
+									},
+								},
+							}),
+					} as unknown as Fetcher,
+				},
+			),
+		);
+		expect(semanticRes.status).toBe(200);
+		const semanticText = await semanticRes.text();
+		expect(semanticText).not.toContain("coordinator");
+		expect(semanticText).not.toContain("leak");
+		expect(JSON.parse(semanticText)).toMatchObject({
+			ok: true,
+			data: { search: { query: "long", total: 1, results: [{ type: "forum", handle: "long-desc" }] } },
+		});
 	});
 });

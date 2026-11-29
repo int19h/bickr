@@ -56,6 +56,7 @@
 		"./personal-forum-description-sweep": "./src/personal-forum-description-sweep.ts",
 		"./personal-forums": "./src/personal-forums.ts",
 		"./posting": "./src/posting.ts",
+		"./post-search": "./src/post-search.ts",
 		"./thread-policy": "./src/thread-policy.ts",
 		"./repository": "./src/repository.ts",
 		"./runtime-diagnostics": "./src/runtime-diagnostics.ts",

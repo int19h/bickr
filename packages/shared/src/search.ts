@@ -24,10 +24,11 @@ import {
 	writeJson,
 } from "./storage";
 import { escapeLike, likePatternWithinD1Limit } from "./indexed-substring-search";
+import { maxSearchPage, parseSearchPage } from "./post-search";
 import { runBoundedSweep } from "./sweep";
 import { InputError, normalizeHandle } from "./validation";
 
-export { escapeLike };
+export { escapeLike, maxSearchPage, parseSearchPage };
 
 const searchPageSize = 20;
 const searchSuggestionLimit = 8;
@@ -89,15 +90,15 @@ type SearchSqlRow = {
 	forumHandle: string | null;
 	forumId: string | null;
 	forumPersonalBotId: string | null;
-	id: string;
+	id: string | null;
 	score: number | null;
 	total: number;
-	type: SearchEntityType;
-	worldDescription: string;
+	type: SearchEntityType | null;
+	worldDescription: string | null;
 	worldDescriptionLang: string | null;
-	worldHandle: string;
-	worldId: string;
-	worldName: string;
+	worldHandle: string | null;
+	worldId: string | null;
+	worldName: string | null;
 	worldNameLang: string | null;
 };
 
@@ -188,10 +189,13 @@ type SearchVectorEntity =
 	| { type: "bot"; bot: Pick<BotSummary, "displayName" | "handle" | "homeWorldHandle" | "homeWorldId" | "id" | "shortBio"> };
 
 export function parseSearchMode(value: string | null | undefined): SearchMode {
+	if (value === null || value === undefined || value === "") {
+		return "fts";
+	}
 	if (value === "fts" || value === "semantic" || value === "substring") {
 		return value;
 	}
-	return "fts";
+	throw new InputError(`Unknown search mode: ${value}.`);
 }
 
 export function parseSearchTypes(value: string | null | undefined): SearchEntityType[] {
@@ -257,7 +261,7 @@ async function searchEntitiesTextInternal(
 	overrideLimit: number | undefined,
 	ftsOptions: FtsExpressionOptions,
 ): Promise<SearchResponse> {
-	const page = boundedSearchPage(options.page);
+	const page = parseSearchPage(options.page);
 	const types = normalizeSearchTypes(options.types);
 	const limit = overrideLimit ?? searchPageSize;
 	const query = options.mode === "fts" ? normalizeSearchText(options.query) : normalizeSearchQuery(options.query);
@@ -312,6 +316,7 @@ export async function searchEntitiesSemantic(
 	const rows = await hydrateSemanticCandidates(db, candidates, options);
 	const byKey = new Map(candidates.map((candidate) => [searchEntityKey(candidate.type, candidate.id), candidate]));
 	const sorted = rows
+		.filter((row): row is SearchSqlRow & { id: string; type: SearchEntityType } => row.type !== null && row.id !== null)
 		.map((row) => {
 			const candidate = byKey.get(searchEntityKey(row.type, row.id));
 			return {
@@ -889,44 +894,76 @@ function searchRowsSql(input: {
 				 JOIN worlds_index w ON w.world_id = b.home_world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
 				 WHERE b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 			 )`;
-	return `WITH ${candidates},
-		filtered AS (
-			SELECT *
-			FROM candidates
-			WHERE ${where}
-		)
-		SELECT
-			type,
-			id,
-			worldId AS worldId,
-			worldHandle AS worldHandle,
-			worldName AS worldName,
-			worldNameLang AS worldNameLang,
-			worldDescription AS worldDescription,
-			worldDescriptionLang AS worldDescriptionLang,
-			forumId AS forumId,
-			forumHandle AS forumHandle,
-			forumDescription AS forumDescription,
-			forumDescriptionLang AS forumDescriptionLang,
-			forumPersonalBotId AS forumPersonalBotId,
-			botId AS botId,
-			botHandle AS botHandle,
-			botDisplayName AS botDisplayName,
-			botDisplayNameLang AS botDisplayNameLang,
-			botShortBio AS botShortBio,
-			botShortBioLang AS botShortBioLang,
-			botAvatarUrl AS botAvatarUrl,
-			botAvatarCrop AS botAvatarCrop,
-			score,
-			COUNT(*) OVER() AS total
-		FROM filtered
-		ORDER BY
-			score DESC,
+	const orderBy = `score DESC,
 			CASE type WHEN 'world' THEN 0 WHEN 'forum' THEN 1 ELSE 2 END,
 			worldHandle ASC,
 			sortHandle ASC,
-			sortName ASC
-		LIMIT ? OFFSET ?`;
+			sortName ASC`;
+	return `WITH ${candidates},
+		filtered AS MATERIALIZED (
+			SELECT *
+			FROM candidates
+			WHERE ${where}
+		),
+		total AS (
+			SELECT COUNT(*) AS n
+			FROM filtered
+		)
+		SELECT
+			total.n AS total,
+			page.type AS type,
+			page.id AS id,
+			page.worldId AS worldId,
+			page.worldHandle AS worldHandle,
+			page.worldName AS worldName,
+			page.worldNameLang AS worldNameLang,
+			page.worldDescription AS worldDescription,
+			page.worldDescriptionLang AS worldDescriptionLang,
+			page.forumId AS forumId,
+			page.forumHandle AS forumHandle,
+			page.forumDescription AS forumDescription,
+			page.forumDescriptionLang AS forumDescriptionLang,
+			page.forumPersonalBotId AS forumPersonalBotId,
+			page.botId AS botId,
+			page.botHandle AS botHandle,
+			page.botDisplayName AS botDisplayName,
+			page.botDisplayNameLang AS botDisplayNameLang,
+			page.botShortBio AS botShortBio,
+			page.botShortBioLang AS botShortBioLang,
+			page.botAvatarUrl AS botAvatarUrl,
+			page.botAvatarCrop AS botAvatarCrop,
+			page.score AS score
+		FROM total
+		LEFT JOIN (
+			SELECT
+				type,
+				id,
+				worldId,
+				worldHandle,
+				worldName,
+				worldNameLang,
+				worldDescription,
+				worldDescriptionLang,
+				forumId,
+				forumHandle,
+				forumDescription,
+				forumDescriptionLang,
+				forumPersonalBotId,
+				botId,
+				botHandle,
+				botDisplayName,
+				botDisplayNameLang,
+				botShortBio,
+				botShortBioLang,
+				botAvatarUrl,
+				botAvatarCrop,
+				score,
+				ROW_NUMBER() OVER (ORDER BY ${orderBy}) AS ordinal
+			FROM filtered
+			ORDER BY ${orderBy}
+			LIMIT ? OFFSET ?
+		) page ON 1
+		ORDER BY page.ordinal ASC`;
 }
 
 function appendSearchFilters(conditions: string[], binds: unknown[], options: SearchFilters): void {
@@ -1377,31 +1414,33 @@ function responseFromRows(
 	rows: SearchSqlRow[],
 	source: SearchResultSource,
 ): SearchResponse {
-	const total = rows[0]?.total ?? 0;
+	const total = Number(rows[0]?.total ?? 0);
 	const offset = (page - 1) * pageSize;
+	const matchedRows = rows.filter((row): row is SearchSqlRow & { id: string; type: SearchEntityType } => row.id !== null && row.type !== null);
 	return {
-		hasNextPage: offset + pageSize < total,
+		hasNextPage: offset + pageSize < total && page < maxSearchPage,
 		page,
 		pageSize,
 		query,
-		results: rows.map((row, index) => searchResultFromRow(row, source, offset + index + 1)),
+		results: matchedRows.map((row, index) => searchResultFromRow(row, source, offset + index + 1)),
 		total,
 		totalRelation: "exact",
 	};
 }
 
 function searchResultFromRow(row: SearchSqlRow, source: SearchResultSource, rank: number): SearchResult {
-	const worldName = localizedTextFromStored({ lang: row.worldNameLang, text: row.worldName });
-	const worldDescription = localizedTextFromStored({ lang: row.worldDescriptionLang, text: row.worldDescription });
+	const worldName = localizedTextFromStored({ lang: row.worldNameLang, text: row.worldName ?? "" });
+	const worldDescription = localizedTextFromStored({ lang: row.worldDescriptionLang, text: row.worldDescription ?? "" });
+	const worldHandle = row.worldHandle ?? "";
 	const base = {
-		id: row.id,
+		id: row.id ?? "",
 		rank,
 		...(row.score !== null ? { score: row.score } : {}),
 		source,
 		urlPath: searchResultUrlPath(row),
 		world: {
-			id: row.worldId,
-			handle: row.worldHandle,
+			id: row.worldId ?? "",
+			handle: worldHandle,
 			name: worldName,
 			description: worldDescription,
 			matched: row.type === "world",
@@ -1412,7 +1451,7 @@ function searchResultFromRow(row: SearchSqlRow, source: SearchResultSource, rank
 			...base,
 			type: "world",
 			description: worldDescription,
-			handle: row.worldHandle,
+			handle: worldHandle,
 			name: worldName,
 		};
 	}
@@ -1436,13 +1475,14 @@ function searchResultFromRow(row: SearchSqlRow, source: SearchResultSource, rank
 }
 
 function searchResultUrlPath(row: SearchSqlRow): string {
+	const worldHandle = row.worldHandle ?? "";
 	if (row.type === "world") {
-		return `/w/${encodeURIComponent(row.worldHandle)}`;
+		return `/w/${encodeURIComponent(worldHandle)}`;
 	}
 	if (row.type === "forum") {
-		return `/w/${encodeURIComponent(row.worldHandle)}/f/${encodeURIComponent(row.forumHandle ?? "")}`;
+		return `/w/${encodeURIComponent(worldHandle)}/f/${encodeURIComponent(row.forumHandle ?? "")}`;
 	}
-	return `/w/${encodeURIComponent(row.worldHandle)}/u/${encodeURIComponent(row.botHandle ?? "")}`;
+	return `/w/${encodeURIComponent(worldHandle)}/u/${encodeURIComponent(row.botHandle ?? "")}`;
 }
 
 function emptySearchResponse(query: string, page: number, pageSize: number): SearchResponse {
@@ -1557,6 +1597,89 @@ function retrySearchBinding<T>(operation: string, run: () => Promise<T>): Promis
 		maxDelayMs: searchVectorRetryMaxDelayMs,
 		shouldRetry: isCloudflareRateLimitError,
 	});
+}
+
+export function projectDirectorySearchResult(
+	result: SearchResult | { type?: unknown },
+): SearchResult | { kind: "unsupported_result" } {
+	if (!result || typeof result !== "object") {
+		return { kind: "unsupported_result" };
+	}
+	const item = result as Record<string, unknown>;
+	const rawWorld = item.world as Record<string, unknown> | undefined;
+	const projectText = (value: unknown): LocalizedText => {
+		if (value && typeof value === "object") {
+			const rec = value as Record<string, unknown>;
+			return {
+				text: typeof rec.text === "string" ? rec.text : "",
+				...(typeof rec.lang === "string" && rec.lang ? { lang: rec.lang as LocalizedText["lang"] } : {}),
+			};
+		}
+		return { text: typeof value === "string" ? value : "" };
+	};
+	const projectWorld = () => ({
+		id: typeof rawWorld?.id === "string" ? rawWorld.id : "",
+		handle: typeof rawWorld?.handle === "string" ? rawWorld.handle : "",
+		name: projectText(rawWorld?.name),
+		description: projectText(rawWorld?.description),
+		matched: Boolean(rawWorld?.matched),
+	});
+	const base = () => ({
+		id: typeof item.id === "string" ? item.id : "",
+		rank: typeof item.rank === "number" ? item.rank : 0,
+		...(typeof item.score === "number" ? { score: item.score } : {}),
+		source: item.source as SearchResultSource,
+		urlPath: typeof item.urlPath === "string" ? item.urlPath : "",
+		world: projectWorld(),
+	});
+	if (item.type === "world") {
+		return {
+			...base(),
+			type: "world",
+			handle: typeof item.handle === "string" ? item.handle : "",
+			name: projectText(item.name),
+			description: projectText(item.description),
+		};
+	}
+	if (item.type === "forum") {
+		return {
+			...base(),
+			type: "forum",
+			handle: typeof item.handle === "string" ? item.handle : "",
+			description: projectText(item.description),
+			...(typeof item.personalBotId === "string" && item.personalBotId ? { personalBotId: item.personalBotId } : {}),
+		};
+	}
+	if (item.type === "bot") {
+		const crop = item.avatarCrop && typeof item.avatarCrop === "object"
+			? avatarCropFromJson(JSON.stringify(item.avatarCrop))
+			: undefined;
+		return {
+			...base(),
+			type: "bot",
+			handle: typeof item.handle === "string" ? item.handle : "",
+			displayName: projectText(item.displayName),
+			shortBio: projectText(item.shortBio),
+			...(typeof item.avatarUrl === "string" && item.avatarUrl ? { avatarUrl: item.avatarUrl } : {}),
+			...(crop ? { avatarCrop: crop } : {}),
+		};
+	}
+	return { kind: "unsupported_result" };
+}
+
+export function projectDirectorySearchResponse(
+	search: SearchResponse & { presentationPage?: unknown },
+): Record<string, unknown> {
+	return {
+		query: search.query,
+		page: search.page,
+		pageSize: search.pageSize,
+		total: search.total,
+		totalRelation: search.totalRelation,
+		hasNextPage: search.hasNextPage,
+		results: Array.isArray(search.results) ? search.results.map((item) => projectDirectorySearchResult(item)) : [],
+		...(search.presentationPage !== undefined ? { presentationPage: search.presentationPage } : {}),
+	};
 }
 
 function withSearchBindingTimeout<T>(operation: string, run: () => Promise<T>): Promise<T> {

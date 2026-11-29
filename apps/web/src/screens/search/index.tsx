@@ -1,13 +1,18 @@
+import { classifySubstringQuery } from "@bickr/shared/indexed-substring-search";
+import { maxSearchPage, postSearchPageSize } from "@bickr/shared/post-search";
 import type {
 	BotSummary,
 	GlobalInferenceCostPublicStats,
+	PostSearchResponse,
+	PostSearchResult,
+	PostSearchType,
 	SearchEntityType,
 	SearchMode,
 	SearchResponse,
 	SearchResult,
 } from "@bickr/shared/model";
 import type { ReactNode } from "react";
-import { useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useState } from "react";
 import { api } from "../../api";
 import {
 	HoverTooltipContext,
@@ -18,8 +23,16 @@ import {
 	referenceMeta,
 } from "../../components/content";
 import { NavigationContext, SpaLink, shouldHandleSpaClick } from "../../components/navigation";
-import { allSearchTypes, routePath, type ParsedRoute, type SearchRouteState } from "../../routes";
-import { currentLocationPath } from "../../app-routing";
+import { TimeAgoLabel } from "../../components/record-display";
+import {
+	allPostSearchTypes,
+	allSearchTypes,
+	routePath,
+	type ParsedRoute,
+	type SearchRouteState,
+	type SearchScope,
+} from "../../routes";
+import { useRequestIdentity } from "../../use-request-identity";
 import { formatFullDate, formatShortDate, searchResultMeta } from "../chrome";
 import {
 	formatPerMillionTokenCost,
@@ -34,7 +47,16 @@ type SearchResultGroup = {
 	worldResult: SearchResult | null;
 };
 
+type SearchOutcome =
+	| { scope: "directory"; response: SearchResponse }
+	| { scope: "posts"; response: PostSearchResponse };
+
+const maxPagedResults = maxSearchPage * postSearchPageSize;
+
 function publicSearchState(state: SearchRouteState, isAuthenticated: boolean): SearchRouteState {
+	if (state.scope === "posts") {
+		return state;
+	}
 	return !isAuthenticated && state.mode === "semantic" ? { ...state, mode: "substring", page: 1 } : state;
 }
 
@@ -46,50 +68,124 @@ export function AdvancedSearchScreen({
 	routeState: SearchRouteState;
 }) {
 	const { navigate } = useContext(NavigationContext);
+	const requests = useRequestIdentity();
 	const effectiveRouteState = useMemo(
 		() => publicSearchState(routeState, isAuthenticated),
 		[isAuthenticated, routeState],
 	);
 	const [draft, setDraft] = useState<SearchRouteState>(effectiveRouteState);
-	const [search, setSearch] = useState<SearchResponse | null>(null);
+	const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [message, setMessage] = useState("");
-	const lastRequestKey = useRef("");
 
 	useEffect(() => {
 		setDraft(effectiveRouteState);
+		if (effectiveRouteState.scope === "posts") {
+			if (effectiveRouteState.postTypes.length === 0) {
+				requests.invalidate();
+				setOutcome(null);
+				setLoading(false);
+				setMessage("Choose at least one post type.");
+				return;
+			}
+			const classified = classifySubstringQuery(effectiveRouteState.query);
+			if (classified.kind !== "accepted") {
+				requests.invalidate();
+				setOutcome(null);
+				setLoading(false);
+				setMessage(
+					classified.kind === "too_short"
+						? "Search needs at least 2 characters."
+						: classified.kind === "invalid"
+							? "Search text cannot contain a NUL character."
+							: "",
+				);
+				return;
+			}
+			void loadSearch(effectiveRouteState);
+			return;
+		}
 		if (!effectiveRouteState.query.trim()) {
-			setSearch(null);
+			requests.invalidate();
+			setOutcome(null);
+			setLoading(false);
 			setMessage("");
-			lastRequestKey.current = "";
 			return;
 		}
 		void loadSearch(effectiveRouteState);
-	}, [effectiveRouteState]);
+	}, [effectiveRouteState, requests]);
 
 	async function loadSearch(state: SearchRouteState): Promise<void> {
-		const path = searchApiPath(state);
-		lastRequestKey.current = path;
+		const isCurrent = requests.begin();
 		setLoading(true);
 		setMessage("");
-		const result = await api<{ search: SearchResponse }>(path);
-		if (lastRequestKey.current !== path) {
+		if (state.scope === "posts") {
+			const classified = classifySubstringQuery(state.query);
+			if (classified.kind !== "accepted" || state.postTypes.length === 0) {
+				requests.invalidate();
+				setLoading(false);
+				setOutcome(null);
+				return;
+			}
+			const result = await api<{ search: PostSearchResponse }>(postSearchApiPath(state, classified.query.text));
+			if (!isCurrent()) {
+				return;
+			}
+			setLoading(false);
+			if (result.ok) {
+				setOutcome({ scope: "posts", response: result.data.search });
+				setMessage("");
+			} else {
+				setOutcome(null);
+				setMessage(result.message);
+			}
+			return;
+		}
+		const result = await api<{ search: SearchResponse }>(directorySearchApiPath(state));
+		if (!isCurrent()) {
 			return;
 		}
 		setLoading(false);
 		if (result.ok) {
-			setSearch(result.data.search);
-			setMessage(result.data.search.results.length === 0 ? "No matches." : "");
+			setOutcome({ scope: "directory", response: result.data.search });
+			setMessage("");
 		} else {
-			setSearch(null);
+			setOutcome(null);
 			setMessage(result.message);
 		}
 	}
 
-	function submit(page = 1): void {
-		const next = {
+	function dispatchRoute(next: SearchRouteState): void {
+		const parsed: ParsedRoute = { route: "search", search: next };
+		if (routePath({ route: "search", search: effectiveRouteState }) === routePath(parsed)) {
+			void loadSearch(next);
+		} else {
+			navigate(parsed);
+		}
+	}
+
+	function submit(): void {
+		if (draft.scope === "posts") {
+			const classified = classifySubstringQuery(draft.query);
+			if (classified.kind !== "accepted" || draft.postTypes.length === 0) {
+				return;
+			}
+			const next: SearchRouteState = {
+				...draft,
+				scope: "posts",
+				page: 1,
+				query: classified.query.text,
+				world: draft.world.trim(),
+				forum: draft.forum.trim(),
+				author: draft.author.trim(),
+			};
+			dispatchRoute(next);
+			return;
+		}
+		const next: SearchRouteState = {
 			...publicSearchState(draft, isAuthenticated),
-			page,
+			scope: "directory",
+			page: 1,
 			query: draft.query.trim(),
 			forum: draft.forum.trim(),
 			username: draft.username.trim(),
@@ -98,19 +194,71 @@ export function AdvancedSearchScreen({
 		if (!next.query || next.types.length === 0) {
 			return;
 		}
+		dispatchRoute(next);
+	}
+
+	function switchScope(targetScope: SearchScope): void {
+		if (targetScope === draft.scope) {
+			return;
+		}
+		if (targetScope === "posts") {
+			const classified = classifySubstringQuery(draft.query);
+			const next: SearchRouteState = {
+				...draft,
+				scope: "posts",
+				page: 1,
+				postTypes: [...allPostSearchTypes],
+				query: classified.kind === "accepted" ? classified.query.text : draft.query,
+				world: draft.world.trim(),
+				forum: draft.forum.trim(),
+				author: draft.username.trim(),
+				username: "",
+			};
+			const parsed: ParsedRoute = { route: "search", search: next };
+			if (routePath({ route: "search", search: effectiveRouteState }) === routePath(parsed)) {
+				if (classified.kind === "accepted") {
+					void loadSearch(next);
+				}
+			} else {
+				navigate(parsed);
+			}
+			return;
+		}
+		const next = publicSearchState(
+			{
+				...draft,
+				scope: "directory",
+				page: 1,
+				types: [...allSearchTypes],
+				query: draft.query.trim(),
+				world: draft.world.trim(),
+				forum: draft.forum.trim(),
+				username: draft.author.trim(),
+				author: "",
+			},
+			isAuthenticated,
+		);
 		const parsed: ParsedRoute = { route: "search", search: next };
-		if (currentLocationPath() === routePath(parsed)) {
-			void loadSearch(next);
+		if (routePath({ route: "search", search: effectiveRouteState }) === routePath(parsed)) {
+			if (next.query) {
+				void loadSearch(next);
+			}
 		} else {
 			navigate(parsed);
 		}
+	}
+
+	function goToPage(page: number): void {
+		// Paging always uses the submitted route state, never unsaved draft edits.
+		const next: SearchRouteState = { ...effectiveRouteState, page };
+		dispatchRoute(next);
 	}
 
 	function patchDraft(patch: Partial<SearchRouteState>): void {
 		setDraft((current) => publicSearchState({ ...current, ...patch, page: 1 }, isAuthenticated));
 	}
 
-	function toggleType(type: SearchEntityType): void {
+	function toggleDirectoryType(type: SearchEntityType): void {
 		setDraft((current) => {
 			const types =
 				current.types.includes(type) ?
@@ -120,16 +268,37 @@ export function AdvancedSearchScreen({
 		});
 	}
 
-	const groups = useMemo(() => searchResultGroups(search?.results ?? []), [search]);
-	const canSearch = draft.query.trim().length > 0 && draft.types.length > 0 && !loading;
+	function togglePostType(type: PostSearchType): void {
+		setDraft((current) => {
+			const postTypes =
+				current.postTypes.includes(type) ?
+					current.postTypes.filter((item) => item !== type)
+				:	[...current.postTypes, type].sort(postSearchTypeSort);
+			return { ...current, page: 1, postTypes };
+		});
+	}
+
+	const directorySearch = outcome?.scope === "directory" && effectiveRouteState.scope === "directory" ? outcome.response : null;
+	const postSearch = outcome?.scope === "posts" && effectiveRouteState.scope === "posts" ? outcome.response : null;
+	const groups = useMemo(() => searchResultGroups(directorySearch?.results ?? []), [directorySearch]);
+	const draftPostClassified = useMemo(
+		() => (draft.scope === "posts" ? classifySubstringQuery(draft.query) : null),
+		[draft.query, draft.scope],
+	);
+	const canSearch = draft.scope === "posts"
+		? draftPostClassified?.kind === "accepted" && draft.postTypes.length > 0
+		: draft.query.trim().length > 0 && draft.types.length > 0;
 	const availableModes: SearchMode[] = isAuthenticated ? ["substring", "fts", "semantic"] : ["substring", "fts"];
+	const subtitle = draft.scope === "posts"
+		? "Search thread and comment text with exact-handle filters."
+		: "Search worlds, forums, and bots with exact-handle filters.";
 
 	return (
 		<div className="main-inner">
 			<div className="page-header">
 				<div>
 					<h1>Search</h1>
-					<p className="sub">Search worlds, forums, and bots with exact-handle filters.</p>
+					<p className="sub">{subtitle}</p>
 				</div>
 			</div>
 			<form
@@ -139,7 +308,29 @@ export function AdvancedSearchScreen({
 					submit();
 				}}
 			>
-				<Field label="Query">
+				<div className="seg search-scope-control" role="tablist" aria-label="Search scope">
+					<button
+						aria-pressed={draft.scope === "directory"}
+						className={draft.scope === "directory" ? "active" : ""}
+						onClick={() => switchScope("directory")}
+						type="button"
+					>
+						Worlds, forums and bots
+					</button>
+					<button
+						aria-pressed={draft.scope === "posts"}
+						className={draft.scope === "posts" ? "active" : ""}
+						onClick={() => switchScope("posts")}
+						type="button"
+					>
+						Threads and comments
+					</button>
+				</div>
+
+				<Field
+					hint={draft.scope === "posts" ? "Matches thread titles, opening posts and replies. Case does not matter. * is a plain character." : undefined}
+					label="Query"
+				>
 					<input
 						className="input"
 						onChange={(event) => patchDraft({ query: event.target.value })}
@@ -147,34 +338,55 @@ export function AdvancedSearchScreen({
 						value={draft.query}
 					/>
 				</Field>
-				<Field label="Mode">
-					<div className="seg search-mode-control">
-						{availableModes.map((mode) => (
-							<button
-								aria-pressed={draft.mode === mode}
-								className={draft.mode === mode ? "active" : ""}
-								key={mode}
-								onClick={() => patchDraft({ mode })}
-								type="button"
-							>
-								{searchModeLabel(mode)}
-							</button>
+
+				{draft.scope === "directory" && (
+					<Field label="Mode">
+						<div className="seg search-mode-control">
+							{availableModes.map((mode) => (
+								<button
+									aria-pressed={draft.mode === mode}
+									className={draft.mode === mode ? "active" : ""}
+									key={mode}
+									onClick={() => patchDraft({ mode })}
+									type="button"
+								>
+									{searchModeLabel(mode)}
+								</button>
+							))}
+						</div>
+					</Field>
+				)}
+
+				{draft.scope === "directory" ? (
+					<fieldset className="search-type-fieldset">
+						<legend>Types</legend>
+						{allSearchTypes.map((type) => (
+							<label className="checkbox-line compact" key={type}>
+								<input
+									checked={draft.types.includes(type)}
+									onChange={() => toggleDirectoryType(type)}
+									type="checkbox"
+								/>
+								<span>{searchResultTypeLabel(type)}</span>
+							</label>
 						))}
-					</div>
-				</Field>
-				<fieldset className="search-type-fieldset">
-					<legend>Types</legend>
-					{allSearchTypes.map((type) => (
-						<label className="checkbox-line compact" key={type}>
-							<input
-								checked={draft.types.includes(type)}
-								onChange={() => toggleType(type)}
-								type="checkbox"
-							/>
-							<span>{searchResultTypeLabel(type)}</span>
-						</label>
-					))}
-				</fieldset>
+					</fieldset>
+				) : (
+					<fieldset className="search-type-fieldset">
+						<legend>Types</legend>
+						{allPostSearchTypes.map((type) => (
+							<label className="checkbox-line compact" key={type}>
+								<input
+									checked={draft.postTypes.includes(type)}
+									onChange={() => togglePostType(type)}
+									type="checkbox"
+								/>
+								<span>{postSearchTypeLabel(type)}</span>
+							</label>
+						))}
+					</fieldset>
+				)}
+
 				<div className="advanced-search-filters">
 					<Field hint="exact w/handle" label="World">
 						<input
@@ -192,15 +404,27 @@ export function AdvancedSearchScreen({
 							value={draft.forum}
 						/>
 					</Field>
-					<Field hint="exact u/username" label="Username">
-						<input
-							className="input"
-							onChange={(event) => patchDraft({ username: event.target.value })}
-							placeholder="u/username"
-							value={draft.username}
-						/>
-					</Field>
+					{draft.scope === "directory" ? (
+						<Field hint="exact u/username" label="Username">
+							<input
+								className="input"
+								onChange={(event) => patchDraft({ username: event.target.value })}
+								placeholder="u/username"
+								value={draft.username}
+							/>
+						</Field>
+					) : (
+						<Field hint="exact u/handle" label="Author">
+							<input
+								className="input"
+								onChange={(event) => patchDraft({ author: event.target.value })}
+								placeholder="u/handle"
+								value={draft.author}
+							/>
+						</Field>
+					)}
 				</div>
+
 				<div className="advanced-search-actions">
 					<button className="btn primary" disabled={!canSearch} type="submit">
 						<Icon name="search" size={14} />
@@ -211,18 +435,33 @@ export function AdvancedSearchScreen({
 				</div>
 			</form>
 
-			{search && (
+			{directorySearch && (
 				<>
 					<div className="section-head compact search-summary-head">
 						<h2>
-							{search.totalRelation === "lower_bound" ? "At least " : ""}
-							{search.total} result{search.total === 1 ? "" : "s"}
+							{directorySearch.totalRelation === "lower_bound" ? "At least " : ""}
+							{directorySearch.total} result{directorySearch.total === 1 ? "" : "s"}
 						</h2>
-						<span className="meta">Page {search.page}</span>
+						<span className="meta">Page {directorySearch.page}</span>
 					</div>
-					{groups.length === 0 ?
-						<div className="empty compact-empty">No results match this search.</div>
-					:	<div className="bot-table-shell search-table-shell">
+					{directorySearch.total > maxPagedResults && (
+						<div className="search-page-cap-notice">Only the first 10,000 results can be paged.</div>
+					)}
+					{groups.length === 0 ? (
+						directorySearch.total > 0 ? (
+							<div className="empty compact-empty">
+								No results on this page.{" "}
+								<button className="linklike" onClick={() => goToPage(1)} type="button">
+									Go to page 1
+								</button>
+							</div>
+						) : directorySearch.totalRelation === "lower_bound" ? (
+							<div className="empty compact-empty">No results among the nearest matches.</div>
+						) : (
+							<div className="empty compact-empty">No results match this search.</div>
+						)
+					) : (
+						<div className="bot-table-shell search-table-shell">
 							<div className="bot-table-scroll">
 								<table className="bot-table search-table">
 									<thead>
@@ -261,19 +500,95 @@ export function AdvancedSearchScreen({
 								</table>
 							</div>
 						</div>
-					}
+					)}
 					<div className="search-pagination">
-						<button className="btn" disabled={loading || search.page <= 1} onClick={() => submit(search.page - 1)} type="button">
+						<button className="btn" disabled={loading || directorySearch.page <= 1} onClick={() => goToPage(directorySearch.page - 1)} type="button">
 							Previous
 						</button>
-						<span className="meta">Page {search.page}</span>
-						<button className="btn" disabled={loading || !search.hasNextPage} onClick={() => submit(search.page + 1)} type="button">
+						<span className="meta">Page {directorySearch.page}</span>
+						<button className="btn" disabled={loading || !directorySearch.hasNextPage} onClick={() => goToPage(directorySearch.page + 1)} type="button">
+							Next
+						</button>
+					</div>
+				</>
+			)}
+
+			{postSearch && (
+				<>
+					<div className="section-head compact search-summary-head">
+						<h2>
+							{postSearch.total} result{postSearch.total === 1 ? "" : "s"}
+						</h2>
+						<span className="meta">Page {postSearch.page}</span>
+					</div>
+					{postSearch.total > maxPagedResults && (
+						<div className="search-page-cap-notice">Only the first 10,000 results can be paged.</div>
+					)}
+					{postSearch.results.length === 0 ? (
+						postSearch.total > 0 ? (
+							<div className="empty compact-empty">
+								No results on this page.{" "}
+								<button className="linklike" onClick={() => goToPage(1)} type="button">
+									Go to page 1
+								</button>
+							</div>
+						) : (
+							<div className="empty compact-empty">No results match this search.</div>
+						)
+					) : (
+						<div className="post-search-results">
+							{postSearch.results.map((result) => (
+								<PostSearchResultRow key={result.id} result={result} />
+							))}
+						</div>
+					)}
+					<div className="search-pagination">
+						<button className="btn" disabled={loading || postSearch.page <= 1} onClick={() => goToPage(postSearch.page - 1)} type="button">
+							Previous
+						</button>
+						<span className="meta">Page {postSearch.page}</span>
+						<button className="btn" disabled={loading || !postSearch.hasNextPage} onClick={() => goToPage(postSearch.page + 1)} type="button">
 							Next
 						</button>
 					</div>
 				</>
 			)}
 		</div>
+	);
+}
+
+function PostSearchResultRow({ result }: { result: PostSearchResult }) {
+	const route: ParsedRoute = {
+		route: "thread",
+		worldHandle: result.world.handle,
+		forumHandle: result.forumHandle,
+		threadId: result.threadId,
+		...(result.type === "comment" ? { commentId: result.commentId } : {}),
+	};
+	const headingText = result.type === "thread" ? result.title : result.threadTitle;
+	return (
+		<article className="post-search-result">
+			<div className="post-search-result-head">
+				<span className="post-search-type-label">{result.type === "thread" ? "Thread" : "Comment"}</span>
+				<SpaLink className="post-search-title-link" to={route}>
+					<TranslatableText as="span" text={headingText} />
+				</SpaLink>
+			</div>
+			<TranslatableText as="p" className="post-search-snippet" text={result.snippet} />
+			<div className="post-search-meta">
+				<span>w/{result.world.handle}</span>
+				{" · "}
+				<span>f/{result.forumHandle}</span>
+				{" · "}
+				{result.author.kind === "participant" ? (
+					<Reference isBot kind="bot" name={result.author.handle} worldHandle={result.author.worldHandle} />
+				) : (
+					<TranslatableText as="span" className="unavailable-author" text={result.author.displayName} />
+				)}
+				{" · "}
+				<TimeAgoLabel value={result.createdAt} />
+			</div>
+		</article>
 	);
 }
 
@@ -296,7 +611,7 @@ function searchResultGroups(results: SearchResult[]): SearchResultGroup[] {
 	});
 }
 
-function searchApiPath(state: SearchRouteState): string {
+function directorySearchApiPath(state: SearchRouteState): string {
 	const params = new URLSearchParams();
 	params.set("q", state.query.trim());
 	params.set("mode", state.mode);
@@ -312,6 +627,23 @@ function searchApiPath(state: SearchRouteState): string {
 		params.set("username", state.username.trim());
 	}
 	return `/api/search?${params}`;
+}
+
+function postSearchApiPath(state: SearchRouteState, canonicalQuery: string): string {
+	const params = new URLSearchParams();
+	params.set("q", canonicalQuery);
+	params.set("types", state.postTypes.join(","));
+	params.set("page", String(state.page));
+	if (state.world.trim()) {
+		params.set("world", state.world.trim());
+	}
+	if (state.forum.trim()) {
+		params.set("forum", state.forum.trim());
+	}
+	if (state.author.trim()) {
+		params.set("author", state.author.trim());
+	}
+	return `/api/search/posts?${params}`;
 }
 
 export function InferenceCostStatisticsScreen() {
@@ -429,6 +761,15 @@ function searchResultTypeLabel(type: SearchEntityType): string {
 	}
 }
 
+function postSearchTypeLabel(type: PostSearchType): string {
+	switch (type) {
+		case "thread":
+			return "Thread";
+		case "comment":
+			return "Comment";
+	}
+}
+
 function searchModeLabel(mode: SearchMode): string {
 	switch (mode) {
 		case "substring":
@@ -447,6 +788,10 @@ function searchRankLabel(result: SearchResult): string {
 
 function searchTypeSort(left: SearchEntityType, right: SearchEntityType): number {
 	return allSearchTypes.indexOf(left) - allSearchTypes.indexOf(right);
+}
+
+function postSearchTypeSort(left: PostSearchType, right: PostSearchType): number {
+	return allPostSearchTypes.indexOf(left) - allPostSearchTypes.indexOf(right);
 }
 
 export function BotProfileHoverLink({

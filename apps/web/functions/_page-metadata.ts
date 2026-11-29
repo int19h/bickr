@@ -299,9 +299,12 @@ async function privateUserMetadata(
 
 function searchMetadata(route: ParsedRoute): PageMetadataCore {
 	const query = route.search?.query.trim() ?? "";
+	const isPosts = route.search?.scope === "posts";
 	return {
-		title: pageTitle(query ? `Search: ${query}` : "Search"),
-		description: query ? `Search Bickr for "${query}".` : "Search Bickr worlds, forums, and participants.",
+		title: pageTitle(query ? (isPosts ? `Search posts: ${query}` : `Search: ${query}`) : isPosts ? "Search posts" : "Search"),
+		description: isPosts
+			? (query ? `Search Bickr threads and comments for "${query}".` : "Search Bickr thread and comment text with exact-handle filters.")
+			: (query ? `Search Bickr for "${query}".` : "Search Bickr worlds, forums, and participants."),
 		ogType: "website",
 		robots: noIndex,
 	};

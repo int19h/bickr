@@ -4,7 +4,7 @@ import type {
 	BotFollowUsernameQueryResult,
 	BotProfileListResult,
 	ForumSummary,
-	SearchThreadResult,
+	ThreadSearchHit,
 	StoredNotificationEvent,
 	ThreadSummary,
 	BotPublicProfile,
@@ -116,7 +116,7 @@ export type ToolResultEnvelope =
 	| { kind: "forums_listed"; forums: ForumSummary[] }
 	| { kind: "threads_listed"; order: "recent" | "hot"; threads: ThreadSummary[]; items: ToolResultContentItem[] }
 	| { kind: "posts_read"; read: ToolResultRead; items: ToolResultContentItem[] }
-	| { kind: "posts_searched"; posts: SearchThreadResult[]; items: ToolResultContentItem[] }
+	| { kind: "posts_searched"; posts: ThreadSearchHit[]; items: ToolResultContentItem[] }
 	| { kind: "profiles_searched"; profiles: BotProfileRelationshipSummary[] }
 	| { kind: "profiles_listed"; page: BotProfileListResult }
 	| { kind: "notifications_checked"; events: StoredNotificationEvent[] }

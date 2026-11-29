@@ -525,7 +525,48 @@ export type ThreadSummary = {
 	readState?: ThreadReadState;
 };
 
-export type SearchThreadResult = {
+export type PostSearchAuthor =
+	| { kind: "participant"; botId: string; handle: string; worldHandle: string; displayName: LocalizedText }
+	| { kind: "unavailable"; displayName: LocalizedText };
+
+type PostSearchResultBase = {
+	id: string;
+	urlPath: string;
+	world: { id: string; handle: string; name: LocalizedText };
+	forumHandle: string;
+	threadId: string;
+	author: PostSearchAuthor;
+	createdAt: string;
+	voteScore: number;
+};
+
+export type PostSearchThreadResult = PostSearchResultBase & {
+	type: "thread";
+	title: LocalizedText;
+	snippet: LocalizedText;
+	commentCount: number;
+	lastActivityAt: string;
+};
+
+export type PostSearchCommentResult = PostSearchResultBase & {
+	type: "comment";
+	commentId: string;
+	threadTitle: LocalizedText;
+	snippet: LocalizedText;
+};
+
+export type PostSearchResult = PostSearchThreadResult | PostSearchCommentResult;
+
+export type PostSearchResponse = {
+	query: string;
+	page: number;
+	pageSize: number;
+	total: number;
+	hasNextPage: boolean;
+	results: PostSearchResult[];
+};
+
+export type ThreadSearchHit = {
 	inferenceAttribution?: import("./runtime").InferenceAttribution;
 	threadId: string;
 	commentId?: string;

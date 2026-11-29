@@ -53,7 +53,7 @@ import {
 	type CommentDocument,
 	type LocalizedText,
 	type RequiredLocalizedText,
-	type SearchThreadResult,
+	type ThreadSearchHit,
 	type ThreadDocument,
 	type ThreadSummary,
 } from '@bickr/shared/model';
@@ -733,7 +733,7 @@ export class RuntimeTools {
 		return threads.map((thread) => withAuthorFollowStatus(thread, botId, followed));
 	}
 
-	private async annotateSearchThreadsFollowStatus<T extends SearchThreadResult>(
+	private async annotateSearchThreadsFollowStatus<T extends ThreadSearchHit>(
 		botId: string,
 		threads: T[],
 	): Promise<Array<T & { authorFollowing?: boolean }>> {
@@ -949,7 +949,7 @@ function threadSummaryContentItem(thread: ThreadSummary): ToolResultContentItem 
 	};
 }
 
-function searchThreadContentItems(result: SearchThreadResult): ToolResultContentItem[] {
+function searchThreadContentItems(result: ThreadSearchHit): ToolResultContentItem[] {
 	return [
 		{ kind: 'thread', id: result.threadId, title: result.title, forumHandle: result.forumHandle },
 		...(result.commentId ? [{
