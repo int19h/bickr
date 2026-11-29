@@ -2781,7 +2781,7 @@ describe("MCP endpoint", () => {
 						},
 					});
 				}
-				return canonicalAnnotationService([]).fetch(input);
+				return canonicalAnnotationService([]).fetch(input instanceof Request ? input : new Request(input));
 			},
 		};
 		const futureKindRes = await callMcp(kv, accessToken, {

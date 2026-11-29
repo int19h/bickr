@@ -36,7 +36,7 @@ import {
 	textValue,
 } from "../../ui";
 import { TimeAgoLabel, sortByHandle } from "../../components/record-display";
-import { isSearchableActivityKind, type ActivityKind } from "@bickr/shared/activity-kinds";
+import { isSearchableActivityKind } from "@bickr/shared/activity-kinds";
 import { BotPublicProfileCard, matchesBotProfileFilter } from "../humans/public-profile";
 import { NotificationsScreen, type LoadHumanNotifications } from "../notifications";
 import type { SubscriptionTarget } from "../subscriptions";

@@ -608,7 +608,7 @@ function PostSearchResultRow({ result }: { result: PostSearchResult }) {
 function searchResultGroups(results: readonly ProjectedDirectorySearchResult[]): SearchResultGroup[] {
 	const groups = new Map<string, SearchResultGroup>();
 	for (const result of results) {
-		if ("kind" in result && result.kind === "unsupported_result") {
+		if ("kind" in result) {
 			continue;
 		}
 		const group = groups.get(result.world.id) ?? { rows: [], world: result.world, worldResult: null };

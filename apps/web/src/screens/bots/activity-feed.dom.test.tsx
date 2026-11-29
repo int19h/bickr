@@ -506,13 +506,13 @@ describe("Activity feeds DOM behavior (T10)", () => {
 			...bot,
 			id: "bot_b",
 			handle: "beta",
-			displayName: { lang: "en", text: "Beta" },
+			displayName: { lang: language, text: "Beta" },
 		};
 		const worldB: WorldView = {
 			...world,
 			id: "wld_b",
 			handle: "other",
-			name: { lang: "en", text: "Other World" },
+			name: { lang: language, text: "Other World" },
 		};
 
 		// 1. Bot A -> Threads + "needle" -> switch to Bot B

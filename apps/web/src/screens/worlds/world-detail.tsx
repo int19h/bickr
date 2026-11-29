@@ -48,7 +48,7 @@ import {
 } from "../../components/record-display";
 import { isValidHandle, slugify } from "../bots/bot-drafts";
 import { visibleForums } from "../../app-records";
-import { isSearchableActivityKind, type ActivityKind } from "@bickr/shared/activity-kinds";
+import { isSearchableActivityKind } from "@bickr/shared/activity-kinds";
 import type { LoadHumanNotifications } from "../notifications";
 import type { SubscriptionTarget } from "../subscriptions";
 import {
