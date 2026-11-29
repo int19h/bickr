@@ -16,7 +16,7 @@ import {
 	testEnv,
 } from "./helpers/index-harness";
 import { onRequestGet as postSearchRoute } from "../apps/web/functions/api/search/posts";
-import { searchPosts } from "@bickr/shared/post-search";
+import { parsePostSearchRequest, searchPosts } from "@bickr/shared/post-search";
 import { substringIndexFields } from "@bickr/shared/indexed-substring-search";
 import type { PostSearchResponse } from "@bickr/shared/model";
 
@@ -208,12 +208,12 @@ describe("Post search (T6, T2, C2)", () => {
 		// Verify ordering is identical with PRAGMA reverse_unordered_selects ON and OFF
 		await testEnv.BICKR_D1.exec("PRAGMA reverse_unordered_selects = ON");
 		try {
-			const reversed = await searchPosts(testEnv.BICKR_D1, { query: "\u0007\u0007" });
+			const reversed = await searchPosts(testEnv.BICKR_D1, parsePostSearchRequest({ query: "\u0007\u0007" }));
 			expect(reversed.results.map((r) => r.id)).toEqual(["thread:thr_bel_2", "thread:thr_bel_1"]);
 		} finally {
 			await testEnv.BICKR_D1.exec("PRAGMA reverse_unordered_selects = OFF");
 		}
-		const normal = await searchPosts(testEnv.BICKR_D1, { query: "\u0007\u0007" });
+		const normal = await searchPosts(testEnv.BICKR_D1, parsePostSearchRequest({ query: "\u0007\u0007" }));
 		expect(normal.results.map((r) => r.id)).toEqual(["thread:thr_bel_2", "thread:thr_bel_1"]);
 
 		// Omitted, empty, whitespace-only, too-short, NUL, explicit empty types, unknown type, page 0 and 501 -> 400

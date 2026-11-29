@@ -11,7 +11,7 @@ import {
 	searchThreads,
 	worldActivityFeedByHandle,
 } from "./social";
-import { searchPosts } from "./post-search";
+import { parsePostSearchRequest, searchPosts } from "./post-search";
 import { compareUtf8Bytes, substringIndexFields, substringSearchQuery } from "./indexed-substring-search";
 import { kvKeys, type D1DatabaseLike, type D1PreparedStatementLike, type KVNamespaceLike } from "./storage";
 
@@ -399,7 +399,7 @@ describe("T3 candidate-driven plans and activity kind indexes", () => {
 			// 4. Post search (thread + comment merged)
 			fixture.planEntries.length = 0;
 			fixture.resetCounters();
-			const posts = await searchPosts(fixture.db, { query: item.query, types: ["thread", "comment"], page: 1 });
+			const posts = await searchPosts(fixture.db, parsePostSearchRequest({ query: item.query, types: "thread,comment", page: 1 }));
 			expect(posts.total, `posts:${item.label}`).toBe(item.expectHit ? 2 : 0);
 			if (!item.expectHit) expect(fixture.counts().instrCalls, `posts:${item.label}`).toBe(0);
 			const postPlan = fixture.planEntries.find((e) => e.sql.includes(item.threadFts) && e.sql.includes(item.commentFts));

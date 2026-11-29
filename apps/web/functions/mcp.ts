@@ -18,7 +18,6 @@ import {
 import type { InferenceSource } from "@bickr/shared/inference-configuration";
 import {
 	classifySubstringQuery,
-	requireAcceptedSubstringQuery,
 	requiredSubstringSearchQuery,
 } from "@bickr/shared/indexed-substring-search";
 import {
@@ -57,8 +56,7 @@ import {
 	type WorldSummary,
 } from "@bickr/shared/model";
 import {
-	normalizePostSearchFilters,
-	parsePostSearchTypes,
+	parsePostSearchRequest,
 	parseSearchPage,
 	projectPostSearchResponse,
 	searchPosts,
@@ -886,23 +884,16 @@ const mcpTools: McpTool[] = [
 		author: stringSchema("Optional exact author handle."),
 		page: integerSchema("Result page."),
 	}, async ({ env }, args) => {
-		const rawQuery = typeof args.query === "string" ? args.query : "";
-		const query = requireAcceptedSubstringQuery(classifySubstringQuery(rawQuery));
-		const rawTypes = args.types === undefined || args.types === null ? null : String(args.types);
-		const types = parsePostSearchTypes(rawTypes);
-		const page = parseSearchPage(args.page === undefined || args.page === null ? null : String(args.page));
-		const filters = normalizePostSearchFilters({
+		const parsed = parsePostSearchRequest({
+			query: typeof args.query === "string" ? args.query : "",
+			types: args.types === undefined || args.types === null ? null : String(args.types),
 			world: valueString(args.world),
 			forum: valueString(args.forum),
 			author: valueString(args.author),
+			page: args.page === undefined || args.page === null ? null : String(args.page),
 		});
 		return {
-			search: await searchPosts(env.BICKR_D1, {
-				...filters,
-				page,
-				query: query.text,
-				types,
-			}),
+			search: await searchPosts(env.BICKR_D1, parsed),
 		};
 	}, "search_posts", ["query"]),
 	readTool("export_thread", "Export thread", "Export one Bickr thread as structured data.", { ref: stringSchema("Thread reference.") }, async ({ env }, args) => ({

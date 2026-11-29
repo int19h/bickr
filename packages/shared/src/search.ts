@@ -1637,85 +1637,90 @@ export function parseSemanticSearchEnvelope(payload: unknown): SearchResponse {
 	return data.search as SearchResponse;
 }
 
-export function projectDirectorySearchResult(
-	result: SearchResult | { type?: unknown },
-): SearchResult | { kind: "unsupported_result" } {
-	if (!result || typeof result !== "object") {
-		return { kind: "unsupported_result" };
-	}
-	const item = result as Record<string, unknown>;
-	const rawWorld = item.world as Record<string, unknown> | undefined;
-	const projectText = (value: unknown): LocalizedText => {
-		if (value && typeof value === "object") {
-			const rec = value as Record<string, unknown>;
-			return {
-				lang: typeof rec.lang === "string" && rec.lang ? (rec.lang as LocalizedText["lang"]) : null,
-				text: typeof rec.text === "string" ? rec.text : "",
-			};
-		}
-		return { lang: null, text: typeof value === "string" ? value : "" };
-	};
-	const projectWorld = () => ({
-		id: typeof rawWorld?.id === "string" ? rawWorld.id : "",
-		handle: typeof rawWorld?.handle === "string" ? rawWorld.handle : "",
-		name: projectText(rawWorld?.name),
-		description: projectText(rawWorld?.description),
-		matched: Boolean(rawWorld?.matched),
-	});
-	const base = () => ({
-		id: typeof item.id === "string" ? item.id : "",
-		rank: typeof item.rank === "number" ? item.rank : 0,
-		...(typeof item.score === "number" ? { score: item.score } : {}),
-		source: item.source as SearchResultSource,
-		urlPath: typeof item.urlPath === "string" ? item.urlPath : "",
-		world: projectWorld(),
-	});
-	if (item.type === "world") {
-		return {
-			...base(),
-			type: "world",
-			handle: typeof item.handle === "string" ? item.handle : "",
-			name: projectText(item.name),
-			description: projectText(item.description),
-		};
-	}
-	if (item.type === "forum") {
-		return {
-			...base(),
-			type: "forum",
-			handle: typeof item.handle === "string" ? item.handle : "",
-			description: projectText(item.description),
-			...(typeof item.personalBotId === "string" && item.personalBotId ? { personalBotId: item.personalBotId } : {}),
-		};
-	}
-	if (item.type === "bot") {
-		const crop = item.avatarCrop && typeof item.avatarCrop === "object"
-			? avatarCropFromJson(JSON.stringify(item.avatarCrop))
-			: undefined;
-		return {
-			...base(),
-			type: "bot",
-			handle: typeof item.handle === "string" ? item.handle : "",
-			displayName: projectText(item.displayName),
-			shortBio: projectText(item.shortBio),
-			...(typeof item.avatarUrl === "string" && item.avatarUrl ? { avatarUrl: item.avatarUrl } : {}),
-			...(crop ? { avatarCrop: crop } : {}),
-		};
-	}
-	return { kind: "unsupported_result" };
+export type UnsupportedSearchResult = { kind: "unsupported_result" };
+export type ProjectedDirectorySearchResult = SearchResult | UnsupportedSearchResult;
+export type ProjectedDirectorySearchResponse = Omit<SearchResponse, "results"> & {
+	results: ProjectedDirectorySearchResult[];
+};
+
+const validSearchResultSources: ReadonlySet<string> = new Set<SearchResultSource>(["fts", "substring", "semantic"]);
+
+function isSearchResultSource(value: unknown): value is SearchResultSource {
+	return typeof value === "string" && validSearchResultSources.has(value);
 }
 
-export function projectDirectorySearchResponse(
-	search: SearchResponse & { presentationPage?: { maximumEntities: number; truncated: boolean } },
-): Record<string, unknown> {
-	const rawPresentation = search.presentationPage;
-	const presentationPage =
-		rawPresentation && typeof rawPresentation === "object"
-			? {
-				maximumEntities: Number((rawPresentation as { maximumEntities?: unknown }).maximumEntities ?? 0),
-				truncated: Boolean((rawPresentation as { truncated?: unknown }).truncated),
-			}
-			: undefined;
+function projectDirectoryLocalizedText(value: LocalizedText): LocalizedText {
+	return {
+		lang: value.lang ?? null,
+		text: value.text,
+	};
+}
+
+function projectDirectoryAvatarCrop(crop: AvatarCrop): AvatarCrop {
+	return {
+		x: crop.x,
+		y: crop.y,
+		size: crop.size,
+		imageWidth: crop.imageWidth,
+		imageHeight: crop.imageHeight,
+	};
+}
+
+function projectDirectoryWorldContext(world: SearchResult["world"]): SearchResult["world"] {
+	return {
+		id: world.id,
+		handle: world.handle,
+		name: projectDirectoryLocalizedText(world.name),
+		description: projectDirectoryLocalizedText(world.description),
+		matched: world.matched,
+	};
+}
+
+export function projectDirectorySearchResult(result: SearchResult): ProjectedDirectorySearchResult {
+	if (!isSearchResultSource(result.source)) {
+		return { kind: "unsupported_result" };
+	}
+	const base = {
+		id: result.id,
+		rank: result.rank,
+		...(result.score !== undefined ? { score: result.score } : {}),
+		source: result.source,
+		urlPath: result.urlPath,
+		world: projectDirectoryWorldContext(result.world),
+	};
+	switch (result.type) {
+		case "world":
+			return {
+				...base,
+				type: "world",
+				handle: result.handle,
+				name: projectDirectoryLocalizedText(result.name),
+				description: projectDirectoryLocalizedText(result.description),
+			};
+		case "forum":
+			return {
+				...base,
+				type: "forum",
+				handle: result.handle,
+				description: projectDirectoryLocalizedText(result.description),
+				...(result.personalBotId !== undefined ? { personalBotId: result.personalBotId } : {}),
+			};
+		case "bot":
+			return {
+				...base,
+				type: "bot",
+				handle: result.handle,
+				displayName: projectDirectoryLocalizedText(result.displayName),
+				shortBio: projectDirectoryLocalizedText(result.shortBio),
+				...(result.avatarUrl !== undefined ? { avatarUrl: result.avatarUrl } : {}),
+				...(result.avatarCrop !== undefined ? { avatarCrop: projectDirectoryAvatarCrop(result.avatarCrop) } : {}),
+			};
+		default:
+			return { kind: "unsupported_result" };
+	}
+}
+
+export function projectDirectorySearchResponse(search: SearchResponse): ProjectedDirectorySearchResponse {
 	return {
 		query: search.query,
 		page: search.page,
@@ -1723,8 +1728,7 @@ export function projectDirectorySearchResponse(
 		total: search.total,
 		totalRelation: search.totalRelation,
 		hasNextPage: search.hasNextPage,
-		results: Array.isArray(search.results) ? search.results.map((item) => projectDirectorySearchResult(item)) : [],
-		...(presentationPage ? { presentationPage } : {}),
+		results: search.results.map(projectDirectorySearchResult),
 	};
 }
 

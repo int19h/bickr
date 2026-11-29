@@ -29,14 +29,40 @@ export { maxSearchPage, postSearchTypes, type PostSearchType };
 
 export const postSearchPageSize = 20;
 
-export type PostSearchOptions = {
-	query: string;
-	types?: readonly PostSearchType[];
-	worldHandle?: string;
-	forumHandle?: string;
-	authorHandle?: string;
-	page?: number;
+export type PostSearchRequest = {
+	readonly query: SubstringSearchQuery;
+	readonly types: readonly PostSearchType[];
+	readonly worldHandle?: string;
+	readonly forumHandle?: string;
+	readonly authorHandle?: string;
+	readonly page: number;
 };
+
+export type PostSearchRawInput = {
+	query: string | null | undefined;
+	types?: string | null | undefined;
+	world?: string | null | undefined;
+	forum?: string | null | undefined;
+	author?: string | null | undefined;
+	page?: string | number | null | undefined;
+};
+
+export function parsePostSearchRequest(input: PostSearchRawInput): PostSearchRequest {
+	const query = requireAcceptedSubstringQuery(classifySubstringQuery(input.query));
+	const types = parsePostSearchTypes(input.types);
+	const page = parseSearchPage(input.page);
+	const filters = normalizePostSearchFilters({
+		world: input.world,
+		forum: input.forum,
+		author: input.author,
+	});
+	return {
+		query,
+		types,
+		...filters,
+		page,
+	};
+}
 
 type PostSearchRow = {
 	totalCount: number;
@@ -258,23 +284,13 @@ function buildCommentSearchArm(
 
 export async function searchPosts(
 	db: D1DatabaseLike,
-	options: PostSearchOptions,
+	request: PostSearchRequest,
 ): Promise<PostSearchResponse> {
-	const search = requireAcceptedSubstringQuery(classifySubstringQuery(options.query));
-	const page = parseSearchPage(options.page);
-	const types = options.types ? [...new Set(options.types)] : [...postSearchTypes];
-	if (types.length === 0) {
-		throw new InputError("Choose at least one post type.");
-	}
-	for (const type of types) {
-		if (!(postSearchTypes as readonly string[]).includes(type)) {
-			throw new InputError(`Unknown post search type: ${type}.`);
-		}
-	}
+	const { query: search, types, page } = request;
 	const filters = {
-		...(options.worldHandle ? { worldHandle: normalizePrefixedHandle(options.worldHandle, ["w/"]) } : {}),
-		...(options.forumHandle ? { forumHandle: normalizePrefixedHandle(options.forumHandle, ["f/"]) } : {}),
-		...(options.authorHandle ? { authorHandle: normalizePrefixedHandle(options.authorHandle, ["u/", "@"]) } : {}),
+		...(request.worldHandle ? { worldHandle: request.worldHandle } : {}),
+		...(request.forumHandle ? { forumHandle: request.forumHandle } : {}),
+		...(request.authorHandle ? { authorHandle: request.authorHandle } : {}),
 	};
 
 	const arms: SqlArm[] = [];
@@ -405,72 +421,74 @@ export function projectLocalizedText(value: LocalizedText): LocalizedText {
 	};
 }
 
-export function projectPostSearchAuthor(author: PostSearchAuthor): PostSearchAuthor {
-	if (author.kind === "participant") {
-		return {
-			kind: "participant",
-			botId: author.botId,
-			handle: author.handle,
-			worldHandle: author.worldHandle,
-			displayName: projectLocalizedText(author.displayName),
-		};
-	}
-	return {
-		kind: "unavailable",
-		displayName: projectLocalizedText(author.displayName),
-	};
+function assertNeverPostSearch(value: never): never {
+	throw new Error(`Unexpected post search value: ${String(value)}`);
 }
 
-export function projectPostSearchResult(
-	result: PostSearchResult | { type?: unknown },
-): PostSearchResult | { kind: "unsupported_result" } {
-	if (!result || typeof result !== "object") {
-		return { kind: "unsupported_result" };
+export function projectPostSearchAuthor(author: PostSearchAuthor): PostSearchAuthor {
+	switch (author.kind) {
+		case "participant":
+			return {
+				kind: "participant",
+				botId: author.botId,
+				handle: author.handle,
+				worldHandle: author.worldHandle,
+				displayName: projectLocalizedText(author.displayName),
+			};
+		case "unavailable":
+			return {
+				kind: "unavailable",
+				displayName: projectLocalizedText(author.displayName),
+			};
+		default:
+			return assertNeverPostSearch(author);
 	}
-	if (result.type === "thread") {
-		const item = result as PostSearchThreadResult;
-		return {
-			type: "thread",
-			id: item.id,
-			urlPath: item.urlPath,
-			world: {
-				id: item.world.id,
-				handle: item.world.handle,
-				name: projectLocalizedText(item.world.name),
-			},
-			forumHandle: item.forumHandle,
-			threadId: item.threadId,
-			author: projectPostSearchAuthor(item.author),
-			createdAt: item.createdAt,
-			voteScore: item.voteScore,
-			title: projectLocalizedText(item.title),
-			snippet: projectLocalizedText(item.snippet),
-			commentCount: item.commentCount,
-			lastActivityAt: item.lastActivityAt,
-		};
+}
+
+export function projectPostSearchResult(result: PostSearchResult): PostSearchResult {
+	switch (result.type) {
+		case "thread":
+			return {
+				type: "thread",
+				id: result.id,
+				urlPath: result.urlPath,
+				world: {
+					id: result.world.id,
+					handle: result.world.handle,
+					name: projectLocalizedText(result.world.name),
+				},
+				forumHandle: result.forumHandle,
+				threadId: result.threadId,
+				author: projectPostSearchAuthor(result.author),
+				createdAt: result.createdAt,
+				voteScore: result.voteScore,
+				title: projectLocalizedText(result.title),
+				snippet: projectLocalizedText(result.snippet),
+				commentCount: result.commentCount,
+				lastActivityAt: result.lastActivityAt,
+			};
+		case "comment":
+			return {
+				type: "comment",
+				id: result.id,
+				urlPath: result.urlPath,
+				world: {
+					id: result.world.id,
+					handle: result.world.handle,
+					name: projectLocalizedText(result.world.name),
+				},
+				forumHandle: result.forumHandle,
+				threadId: result.threadId,
+				commentId: result.commentId,
+				author: projectPostSearchAuthor(result.author),
+				createdAt: result.createdAt,
+				voteScore: result.voteScore,
+				threadTitle: projectLocalizedText(result.threadTitle),
+				snippet: projectLocalizedText(result.snippet),
+			};
+		default:
+			return assertNeverPostSearch(result);
 	}
-	if (result.type === "comment") {
-		const item = result as PostSearchCommentResult;
-		return {
-			type: "comment",
-			id: item.id,
-			urlPath: item.urlPath,
-			world: {
-				id: item.world.id,
-				handle: item.world.handle,
-				name: projectLocalizedText(item.world.name),
-			},
-			forumHandle: item.forumHandle,
-			threadId: item.threadId,
-			commentId: item.commentId,
-			author: projectPostSearchAuthor(item.author),
-			createdAt: item.createdAt,
-			voteScore: item.voteScore,
-			threadTitle: projectLocalizedText(item.threadTitle),
-			snippet: projectLocalizedText(item.snippet),
-		};
-	}
-	return { kind: "unsupported_result" };
 }
 
 export function projectPostSearchResponse(response: PostSearchResponse): PostSearchResponse {
@@ -480,6 +498,6 @@ export function projectPostSearchResponse(response: PostSearchResponse): PostSea
 		pageSize: response.pageSize,
 		total: response.total,
 		hasNextPage: response.hasNextPage,
-		results: response.results.map((item) => projectPostSearchResult(item)) as PostSearchResult[],
+		results: response.results.map(projectPostSearchResult),
 	};
 }
