@@ -12,13 +12,6 @@ export function isD1UniqueConstraintError(error: unknown): boolean {
 }
 
 export function isD1RollbackError(error: unknown): boolean {
-	if (!error || typeof error !== "object") {
-		return false;
-	}
-	// node:sqlite attaches ERR_SQLITE_ERROR for statement/transaction errors.
-	if ((error as { code?: unknown }).code === "ERR_SQLITE_ERROR") {
-		return true;
-	}
 	if (!(error instanceof Error)) {
 		return false;
 	}

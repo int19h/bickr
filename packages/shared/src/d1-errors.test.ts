@@ -19,7 +19,7 @@ describe("isD1UniqueConstraintError", () => {
 describe("isD1RollbackError", () => {
 	it("matches SQLite/D1 rollback errors and leaves transport failures unknown", () => {
 		expect(isD1RollbackError(new Error("D1_ERROR: trigger aborted: SQLITE_CONSTRAINT"))).toBe(true);
-		expect(isD1RollbackError(Object.assign(new Error("constraint failed"), { code: "ERR_SQLITE_ERROR" }))).toBe(true);
+		expect(isD1RollbackError(new Error("D1_ERROR: FOREIGN KEY constraint failed"))).toBe(true);
 		expect(isD1RollbackError(new Error("connection lost"))).toBe(false);
 		expect(isD1RollbackError(new Error("D1_ERROR: network failure"))).toBe(false);
 	});

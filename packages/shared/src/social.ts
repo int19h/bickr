@@ -900,16 +900,6 @@ export type ForumThreadPagination = {
 	hasMore: boolean;
 };
 
-export async function countThreads(
-	db: D1DatabaseLike,
-	forumId: string,
-	options: Pick<ListThreadsOptions, "sort" | "now" | "search"> = {},
-): Promise<number> {
-	const resolved = resolveListThreadsOptions(options);
-	const row = await buildCountThreadsStatement(db, forumId, resolved).first<{ count: number }>();
-	return row?.count ?? 0;
-}
-
 export async function listThreadsWithReadState(
 	db: D1DatabaseLike,
 	forumId: string,

@@ -5,7 +5,6 @@ import { fileURLToPath, URL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	botActivityFeedByHandle,
-	countThreads,
 	listThreads,
 	listThreadsPageWithReadState,
 	refreshThreadHotScores,
@@ -353,18 +352,20 @@ describe("T3 candidate-driven plans and activity kind indexes", () => {
 		for (const item of cases) {
 			const term = substringSearchQuery(item.query)!;
 
-			// 1. Forum recent + hot + count + page
+			// 1. Forum recent + hot + count + page (via listThreadsPageWithReadState batch)
 			fixture.planEntries.length = 0;
 			fixture.resetCounters();
 			const recentThreads = await listThreads(fixture.db, "forum", { sort: "recent", limit: 20, now, search: term });
 			const hotThreads = await listThreads(fixture.db, "forum", { sort: "hot", limit: 20, now, search: term });
-			const totalCount = await countThreads(fixture.db, "forum", { sort: "recent", now, search: term });
-			const pageWithRead = await listThreadsPageWithReadState(fixture.db, "forum", "usr_test", { sort: "hot", limit: 20, offset: 0, now, search: term });
+			const recentPageWithRead = await listThreadsPageWithReadState(fixture.db, "forum", "usr_test", { sort: "recent", limit: 20, offset: 0, now, search: term });
+			const hotPageWithRead = await listThreadsPageWithReadState(fixture.db, "forum", "usr_test", { sort: "hot", limit: 20, offset: 0, now, search: term });
 			expect(recentThreads.length, item.label).toBe(item.expectHit ? 1 : 0);
 			expect(hotThreads.length, item.label).toBe(item.expectHit ? 1 : 0);
-			expect(totalCount, item.label).toBe(item.expectHit ? 1 : 0);
-			expect(pageWithRead.total, item.label).toBe(item.expectHit ? 1 : 0);
+			expect(recentPageWithRead.total, item.label).toBe(item.expectHit ? 1 : 0);
+			expect(hotPageWithRead.total, item.label).toBe(item.expectHit ? 1 : 0);
 			if (!item.expectHit) expect(fixture.counts().instrCalls, item.label).toBe(0);
+			const forumCountPlans = fixture.planEntries.filter((e) => e.sql.includes("COUNT(*)") && e.sql.includes(item.threadFts));
+			expect(forumCountPlans.length, `count plans for ${item.label}`).toBe(2);
 			for (const entry of fixture.planEntries.filter((e) => e.sql.includes(item.threadFts))) {
 				assertCandidateDrivenPlan(entry.details, item.threadFts, "t");
 			}
