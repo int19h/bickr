@@ -25,7 +25,7 @@ import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "
 import { insertHumanNotification, type HumanNotificationInput } from "./human-notifications";
 import { storedInferenceAttribution } from "./inference-attribution";
 import type { InferenceAttribution } from "./model";
-import { isD1RollbackError, isD1UniqueConstraintError } from "./d1-errors";
+import { isD1KnownNonCommitError, isD1UniqueConstraintError } from "./d1-errors";
 import { deterministicId, formatCommentRef, formatThreadRef, isMadeId, isShortContentId, makeId, makeShortContentId, parseObjectRef, type ContentRef } from "./ids";
 import { entityIndexVersions } from "./index-versions";
 import { legacyToolResultEnvelope } from "./legacy-tool-result-adapter";
@@ -3512,7 +3512,7 @@ export async function followBot(
 	try {
 		batchResults = await db.batch([followStatement, eventStatement]);
 	} catch (cause) {
-		if (isD1RollbackError(cause)) {
+		if (isD1KnownNonCommitError(cause)) {
 			throw rolledBackFollowError(cause);
 		}
 		throw cause;
@@ -3595,7 +3595,7 @@ export async function unfollowBot(
 	try {
 		batchResults = await db.batch([unfollowStatement, eventStatement]);
 	} catch (cause) {
-		if (isD1RollbackError(cause)) {
+		if (isD1KnownNonCommitError(cause)) {
 			throw rolledBackFollowError(cause);
 		}
 		throw cause;

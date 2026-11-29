@@ -211,6 +211,22 @@ it.each(['follow', 'unfollow'] as const)('builds both %s batch statements before
 	expect(markedRollback).toBe(true);
 	expect(rollbackBatch).toHaveBeenCalledTimes(1);
 
+	// Phase 1b: documented D1 pre-execution refusals -> same typed non-commit cause.
+	for (const message of [
+		'D1_ERROR: Cannot resolve D1 DB due to transient issue on remote node.',
+		'D1 DB is overloaded. Too many requests queued.',
+	]) {
+		const refusalCause = new Error(message);
+		const refusalDb = {
+			prepare: () => rollbackStmt,
+			batch: vi.fn(async () => { throw refusalCause; }),
+		} as unknown as RuntimeToolsRuntime['env']['BICKR_D1'];
+		await expect(mutation(kv, refusalDb, bot.id, 'bot_target')).rejects.toMatchObject({
+			details: { followCause: 'batch_rolled_back' },
+			cause: refusalCause,
+		});
+	}
+
 	// Phase 2: lost response during batch -> rethrown as unknown (neither rollback nor committed).
 	const lostCause = new Error('connection lost');
 	const lostBatch = vi.fn(async () => { throw lostCause; });

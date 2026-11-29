@@ -102,7 +102,17 @@ describe('per-target batch outcomes', () => {
 			...targets.map((target): [string, unknown] => [kvKeys.bot(target.id), target]),
 		]);
 
-		async function runFollowPhase(phase: 'rollback' | 'lost' | 'post_batch' | 'noop' | 'skip_then_refused' | 'skip_then_changed') {
+		async function runFollowPhase(
+			phase:
+				| 'rollback'
+				| 'transient_refusal'
+				| 'queue_overflow'
+				| 'lost'
+				| 'post_batch'
+				| 'noop'
+				| 'skip_then_refused'
+				| 'skip_then_changed',
+		) {
 			let batchCall = 0;
 			const statement = {
 				bind: () => statement,
@@ -157,6 +167,8 @@ describe('per-target batch outcomes', () => {
 						return [{ success: true, results: [] }];
 					}
 					if (phase === 'rollback') throw new Error('D1_ERROR: SQLITE_CONSTRAINT');
+					if (phase === 'transient_refusal') throw new Error('D1_ERROR: Cannot resolve D1 DB due to transient issue on remote node.');
+					if (phase === 'queue_overflow') throw new Error('D1 DB is overloaded. Too many requests queued.');
 					if (phase === 'lost') throw new Error('connection lost');
 					if (batchCall > 1) throw new Error('notify batch failed');
 					return [{ success: true }, { success: true, results: [{ activityId: 'act_1' }] }];
@@ -200,6 +212,14 @@ describe('per-target batch outcomes', () => {
 		const rollbackErr = await runFollowPhase('rollback').catch((e) => e) as ToolBatchOutcomeError;
 		expect(rollbackErr).toBeInstanceOf(ToolBatchOutcomeError);
 		expect(rollbackErr.items.map((item) => item.kind)).toEqual(['refused', 'not_attempted']);
+
+		const transientErr = await runFollowPhase('transient_refusal').catch((e) => e) as ToolBatchOutcomeError;
+		expect(transientErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(transientErr.items.map((item) => item.kind)).toEqual(['refused', 'not_attempted']);
+
+		const queueErr = await runFollowPhase('queue_overflow').catch((e) => e) as ToolBatchOutcomeError;
+		expect(queueErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(queueErr.items.map((item) => item.kind)).toEqual(['refused', 'not_attempted']);
 
 		const lostErr = await runFollowPhase('lost').catch((e) => e) as ToolBatchOutcomeError;
 		expect(lostErr).toBeInstanceOf(ToolBatchOutcomeError);
