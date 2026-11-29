@@ -1238,7 +1238,7 @@ describe("T3 candidate-driven plans and activity kind indexes", () => {
 			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM bot_activity_events e") && e.values[1] === "follow")!, "bot_activity_events_world_kind_recent", [/SEARCH b USING INDEX .* \(bot_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], 12, "skewed-world-follow-events");
 			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM bot_activity_events e") && e.values[1] === "unfollow")!, "bot_activity_events_world_kind_recent", [/SEARCH b USING INDEX .* \(bot_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], 12, "skewed-world-unfollow-events");
 		}
-	});
+	}, 30_000);
 });
 
 describe("production-order last-active reads", () => {

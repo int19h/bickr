@@ -48,10 +48,11 @@ import {
 	botGroupWithBots,
 	findKnownBot,
 	hasOwn,
+	isWorldScopedRoute,
 	publicUserFromProfile,
 	renameThreadDocuments,
-	renameThreadSummaries,
 	profileWithPreservedTranslationInference,
+	routeWithRenamedForum,
 	routeWithRenamedWorld,
 	sortBotsForCascadeDelete,
 	throwApiError,
@@ -217,25 +218,86 @@ function App() {
 	const initialRoute = useMemo(() => parseBrowserRoute(), []);
 	const [initializing, setInitializing] = useState(true);
 	const [session, setSession] = useState<SessionState>({ authenticated: false, user: null });
-	const [worlds, setWorlds] = useState<WorldListSummary[]>([]);
-	const [forumsByWorld, setForumsByWorld] = useState<Record<string, ForumSummary[]>>({});
+	const [worlds, setWorldsState] = useState<WorldListSummary[]>([]);
+	const worldsRef = useRef<WorldListSummary[]>([]);
+	function setWorlds(
+		next: WorldListSummary[] | ((current: WorldListSummary[]) => WorldListSummary[]),
+	): void {
+		const resolved = typeof next === "function" ? next(worldsRef.current) : next;
+		worldsRef.current = resolved;
+		setWorldsState(resolved);
+	}
+	const [forumsByWorld, setForumsByWorldState] = useState<Record<string, ForumSummary[]>>({});
+	const forumsByWorldRef = useRef<Record<string, ForumSummary[]>>({});
+	function setForumsByWorld(
+		next: Record<string, ForumSummary[]> | ((current: Record<string, ForumSummary[]>) => Record<string, ForumSummary[]>),
+	): void {
+		const resolved = typeof next === "function" ? next(forumsByWorldRef.current) : next;
+		forumsByWorldRef.current = resolved;
+		setForumsByWorldState(resolved);
+	}
 	const [bots, setBots] = useState<BotSummary[]>([]);
 	const [botsByWorld, setBotsByWorld] = useState<Record<string, BotSummary[]>>({});
 	const [botGroupsByWorld, setBotGroupsByWorld] = useState<Record<string, BotGroupSummary[]>>({});
-	const threadPageRequests = useRef(new Map<string, number>());
-	const inFlightThreadRequestByForumRef = useRef<Record<string, { generation: number; sort: string; page: number; query: string }>>({});
-	const requestedThreadViewByForumRef = useRef<Record<string, { sort: string; page: number; query: string; invalid?: boolean }>>({});
-	const storedUnfilteredViewByForumRef = useRef<Record<string, { sort: string; page: number }>>({});
-	const threadPagesByForumRef = useRef<Record<string, ForumThreadPagination & { sort: string; query: string }>>({});
-	const activeForumVisitRef = useRef<{ forumId: string; visitId: number; viewerGeneration: number } | null>(null);
+	/*
+	 * Forum visit state invariants:
+	 * - One record owns the active forum visit: { visitId, viewerGeneration, forumId,
+	 *   requested, shown, pendingRequestId }.
+	 * - visitId and request IDs come from monotonic lifetime counters that never reset,
+	 *   not even on a viewer change.
+	 * - ForumPage is keyed by visitId, so starting a new visit for any reason remounts
+	 *   the child and resets its draft, debounce timer, and selection together (B2.3).
+	 * - Every async completion resolves the current forum by stable ID from
+	 *   forumsByWorldRef and the current route from currentRouteRef/liveParsedRoute(),
+	 *   never from handles captured before an await.
+	 * - A list request may write visit state only if its visitId and requestId are
+	 *   still current; its finally block clears pendingRequestId only if that exact
+	 *   requestId is still pending on that visit.
+	 * - On a forum or world rename, replace only the handle in the full parsed current
+	 *   route (preserving drawing, inference, run, page, view, and all other fields),
+	 *   and if the current visit shows the renamed forum or a forum of the renamed
+	 *   world, invalidate older requests and reload its requested view under the
+	 *   canonical handles.
+	 * - Mutation refreshes resolve the forum by stable ID and reload the current
+	 *   visit's requested query, sort, and page under its current handles.
+	 */
+	type ForumVisitRequestedView = {
+		sort: string;
+		page: number;
+		query: string;
+		invalid: boolean;
+	};
+	type ForumVisitShownState = {
+		threads: ThreadSummary[];
+		pagination: ForumThreadPagination & { sort: string; query: string };
+		loadedAt: string;
+	};
+	type ForumVisitState = {
+		visitId: number;
+		viewerGeneration: number;
+		forumId: string;
+		requested: ForumVisitRequestedView;
+		shown: ForumVisitShownState | null;
+		pendingRequestId: number | null;
+	};
+	const [forumVisit, setForumVisitState] = useState<ForumVisitState | null>(null);
+	const forumVisitRef = useRef<ForumVisitState | null>(null);
+	function setForumVisit(
+		next: ForumVisitState | null | ((current: ForumVisitState | null) => ForumVisitState | null),
+	): ForumVisitState | null {
+		const resolved = typeof next === "function" ? next(forumVisitRef.current) : next;
+		forumVisitRef.current = resolved;
+		setForumVisitState(resolved);
+		return resolved;
+	}
 	const nextForumVisitIdRef = useRef(0);
+	const nextForumRequestIdRef = useRef(0);
+	const storedUnfilteredViewByForumRef = useRef<Record<string, { sort: string; page: number }>>({});
 	const viewerGenerationRef = useRef(0);
 	const [viewerGeneration, setViewerGeneration] = useState(0);
-	const [threadPagesByForum, setThreadPagesByForum] = useState<Record<string, ForumThreadPagination & { sort: string; query: string }>>({});
 	const [forumRestoredSortById, setForumRestoredSortById] = useState<Record<string, string>>({});
-	const [threadLoadingByForum, setThreadLoadingByForum] = useState<Record<string, boolean>>({});
-	const [threadsByForum, setThreadsByForum] = useState<Record<string, ThreadSummary[]>>({});
 	const [threadDocuments, setThreadDocuments] = useState<Record<string, ThreadDocument>>({});
+	const currentRouteRef = useRef<ParsedRoute>(initialRoute);
 	const [route, setRoute] = useState<Route>(initialRoute.route);
 	const [activeWorldHandle, setActiveWorldHandle] = useState<string | null>(
 		initialRoute.worldHandle ?? null,
@@ -266,7 +328,6 @@ function App() {
 	const [threadLoading, setThreadLoading] = useState(false);
 	const [themePreference, setThemePreference] = useState<ThemePreference>(() => readThemePreference());
 	const [fontScalePercent, setFontScalePercent] = useState<FontScalePercent>(() => readStoredFontScalePercent());
-	const [forumLoadedAtById, setForumLoadedAtById] = useState<Record<string, string>>({});
 	const [threadLoadedAtById, setThreadLoadedAtById] = useState<Record<string, string>>({});
 	const [freshThreadRequestVersion, setFreshThreadRequestVersion] = useState(0);
 	const [threadActivityCheckVersionById, setThreadActivityCheckVersionById] = useState<Record<string, number>>({});
@@ -364,74 +425,58 @@ function App() {
 	const isAuthenticated = Boolean(currentUser);
 	const previousViewerIdRef = useRef<string | null>(currentViewerId);
 
-	type ForumVisitToken = {
-		forumId: string;
-		visitId: number;
-		viewerGeneration: number;
-	};
-
-	function currentForumVisit(): ForumVisitToken | null {
-		return routeRef.current === "forum" ? activeForumVisitRef.current : null;
+	function findWorldById(worldId: string): WorldListSummary | null {
+		return worldsRef.current.find((world) => world.id === worldId) ?? null;
 	}
 
-	function isForumVisitActive(
-		visit: ForumVisitToken | null,
-		expectedForumId?: string,
-	): visit is ForumVisitToken {
-		const active = currentForumVisit();
-		if (!visit || !active) {
-			return false;
+	function findForumById(forumId: string): ForumSummary | null {
+		for (const world of worldsRef.current) {
+			const found = (forumsByWorldRef.current[world.handle] ?? []).find((item) => item.id === forumId);
+			if (found) {
+				return found.worldHandle === world.handle ? found : { ...found, worldHandle: world.handle };
+			}
 		}
-		if (expectedForumId !== undefined && active.forumId !== expectedForumId) {
-			return false;
+		for (const list of Object.values(forumsByWorldRef.current)) {
+			const found = list.find((item) => item.id === forumId);
+			if (found) {
+				return found;
+			}
 		}
-		return (
-			active.forumId === visit.forumId
-			&& active.visitId === visit.visitId
-			&& active.viewerGeneration === visit.viewerGeneration
-			&& viewerGenerationRef.current === visit.viewerGeneration
-		);
+		return null;
 	}
 
-	function clearForumVisitState(forumId: string): void {
-		delete inFlightThreadRequestByForumRef.current[forumId];
-		const nextPages = { ...threadPagesByForumRef.current };
-		delete nextPages[forumId];
-		threadPagesByForumRef.current = nextPages;
-		setThreadPagesByForum((current) => {
-			if (!(forumId in current)) return current;
-			const next = { ...current };
-			delete next[forumId];
-			return next;
-		});
-		setThreadsByForum((current) => {
-			if (!(forumId in current)) return current;
-			const next = { ...current };
-			delete next[forumId];
-			return next;
-		});
-		setForumLoadedAtById((current) => {
-			if (!(forumId in current)) return current;
-			const next = { ...current };
-			delete next[forumId];
-			return next;
-		});
+	function findForumByRoute(parsed: ParsedRoute): ForumSummary | null {
+		if (!parsed.worldHandle || !parsed.forumHandle) {
+			return null;
+		}
+		return (forumsByWorldRef.current[parsed.worldHandle] ?? []).find(
+			(item) => item.handle === parsed.forumHandle,
+		) ?? null;
+	}
+
+	function liveParsedRoute(): ParsedRoute {
+		const current = currentRouteRef.current;
+		if (current.route === "bot-loop") {
+			const browser = parseBrowserRoute();
+			if (browser.route === "bot-loop") {
+				return {
+					...current,
+					inferenceSource: browser.inferenceSource,
+					loopPage: browser.loopPage,
+					loopView: browser.loopView,
+				};
+			}
+		}
+		return current;
 	}
 
 	function resetForumStateForViewerChange(): void {
 		viewerGenerationRef.current += 1;
 		setViewerGeneration(viewerGenerationRef.current);
-		threadPageRequests.current.clear();
-		inFlightThreadRequestByForumRef.current = {};
-		requestedThreadViewByForumRef.current = {};
+		// Monotonic lifetime visitId and requestId counters are never reset.
 		storedUnfilteredViewByForumRef.current = {};
-		threadPagesByForumRef.current = {};
-		activeForumVisitRef.current = null;
-		setThreadsByForum({});
-		setThreadPagesByForum({});
 		setForumRestoredSortById({});
-		setForumLoadedAtById({});
-		setThreadLoadingByForum({});
+		setForumVisit(null);
 	}
 
 	useEffect(() => {
@@ -542,23 +587,17 @@ function App() {
 	);
 	const activeForums = activeWorld ? (forumsByWorld[activeWorld.handle] ?? []) : [];
 	const activeForum = activeForums.find((forum) => forum.handle === activeForumHandle) ?? null;
-	const activeForumIdRef = useRef<string | null>(null);
-	activeForumIdRef.current = activeForum?.id ?? null;
-	const currentRouteStateRef = useRef<ParsedRoute>(initialRoute);
-	currentRouteStateRef.current = {
-		route,
-		worldHandle: activeWorldHandle ?? undefined,
-		forumHandle: activeForumHandle ?? undefined,
-		threadId: activeThreadId ?? undefined,
-		commentId: activeCommentId ?? undefined,
-		botHandle: activeBotHandle ?? undefined,
-		botProfileTab: activeBotProfileTab,
-		botActivityId: activeBotActivityId ?? undefined,
-		worldTab: activeWorldTab,
-	};
+	const activeForumVisit =
+		route === "forum"
+		&& activeForum
+		&& forumVisit
+		&& forumVisit.forumId === activeForum.id
+		&& forumVisit.viewerGeneration === viewerGeneration
+			? forumVisit
+			: null;
 	const activeBots = activeWorld ? (botsByWorld[activeWorld.handle] ?? bots.filter((bot) => bot.homeWorldHandle === activeWorld.handle)) : [];
 	const activeBotGroups = activeWorld ? (botGroupsByWorld[activeWorld.handle] ?? []) : [];
-	const activeThreads = activeForum ? (threadsByForum[activeForum.id] ?? []) : [];
+	const activeThreads = activeForumVisit?.shown?.threads ?? [];
 	const activeThread = activeThreadId ? (threadDocuments[activeThreadId] ?? null) : null;
 	const activeBot = useMemo(() => {
 		if (!activeWorld || !activeBotHandle) {
@@ -683,39 +722,35 @@ function App() {
 			return undefined;
 		}
 		const forumId = activeForum.id;
-		const visitId = nextForumVisitIdRef.current + 1;
-		nextForumVisitIdRef.current = visitId;
-		activeForumVisitRef.current = {
-			forumId,
-			visitId,
-			viewerGeneration: viewerGenerationRef.current,
-		};
+		const visitId = ++nextForumVisitIdRef.current;
 		const stored = storedUnfilteredViewByForumRef.current[forumId];
-		// Entering a forum loads the last unfiltered sort and page with an empty query (B2.3).
-		void loadThreads(activeForum, {
+		const initialRequested: ForumVisitRequestedView = {
 			sort: stored?.sort ?? "hot",
 			page: stored?.page ?? 1,
 			query: "",
+			invalid: false,
+		};
+		setForumVisit({
+			visitId,
+			viewerGeneration: viewerGenerationRef.current,
+			forumId,
+			requested: initialRequested,
+			shown: null,
+			pendingRequestId: null,
+		});
+		// Entering a forum loads the last unfiltered sort and page with an empty query (B2.3).
+		void loadThreads(forumId, {
+			sort: initialRequested.sort,
+			page: initialRequested.page,
+			query: "",
 		});
 		return () => {
-			if (activeForumVisitRef.current?.visitId === visitId) {
-				activeForumVisitRef.current = null;
-			}
-			// A forum's shown rows, pagination, and loaded-at live only as long as its
-			// visit. Keep only the stored unfiltered view (sort and page) for re-entry.
-			const nextGeneration = (threadPageRequests.current.get(forumId) ?? 0) + 1;
-			threadPageRequests.current.set(forumId, nextGeneration);
-			setThreadLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
-			const storedAfter = storedUnfilteredViewByForumRef.current[forumId];
-			requestedThreadViewByForumRef.current[forumId] = {
-				sort: storedAfter?.sort ?? "hot",
-				page: storedAfter?.page ?? 1,
-				query: "",
-				invalid: false,
-			};
-			clearForumVisitState(forumId);
+			// Ending a visit drops its shown rows, pagination, loaded-at, and pending
+			// request together. Keep only the stored unfiltered view (sort and page)
+			// for re-entry.
+			setForumVisit((current) => (current?.visitId === visitId ? null : current));
 		};
-	}, [route, activeForum?.id, activeForum?.worldHandle, viewerGeneration]);
+	}, [route, activeForum?.id, viewerGeneration]);
 
 	useEffect(() => {
 		if ((route === "thread" || activeCommentId) && activeForum && activeThreadId) {
@@ -725,6 +760,9 @@ function App() {
 	}, [route, activeForum?.id, activeThreadId, activeCommentId, freshThreadRequestVersion]);
 
 	function applyRoute(parsed: ParsedRoute): void {
+		currentRouteRef.current = parsed;
+		routeRef.current = parsed.route;
+		activeThreadIdRef.current = parsed.threadId ?? null;
 		setRoute(parsed.route);
 		setActiveWorldHandle(parsed.worldHandle ?? null);
 		setActiveForumHandle(parsed.forumHandle ?? null);
@@ -749,7 +787,7 @@ function App() {
 		const nextPath = routePath(parsed);
 		if (currentLocationPath() !== nextPath) {
 			if (replace) {
-				window.history.replaceState(null, "", nextPath);
+				window.history.replaceState(window.history.state, "", nextPath);
 			} else {
 				window.history.pushState(null, "", nextPath);
 			}
@@ -905,7 +943,7 @@ function App() {
 				return;
 			}
 			if (route === "forum" && activeForum) {
-				await loadThreads(activeForum);
+				await loadThreads(activeForum.id);
 				return;
 			}
 			if (
@@ -1009,6 +1047,9 @@ function App() {
 			reportError(result.message);
 			return [];
 		}
+		if (worldsRef.current.length > 0 && !worldsRef.current.some((world) => world.handle === worldHandle)) {
+			return [];
+		}
 		setForumsByWorld((current) => ({ ...current, [worldHandle]: result.data.forums }));
 		setWorlds((current) =>
 			current.map((world) =>
@@ -1054,77 +1095,119 @@ function App() {
 		forumId: string,
 		options: { sort?: string; page?: number; query?: string; invalid?: boolean },
 	): void {
-		const nextGeneration = (threadPageRequests.current.get(forumId) ?? 0) + 1;
-		threadPageRequests.current.set(forumId, nextGeneration);
-		const requested = requestedThreadViewByForumRef.current[forumId];
-		const shown = threadPagesByForumRef.current[forumId];
-		if (options.invalid) {
-			setThreadLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
-			requestedThreadViewByForumRef.current[forumId] = {
-				sort: requested?.sort ?? shown?.sort ?? "hot",
-				page: requested?.page ?? shown?.currentPage ?? 1,
-				query: shown?.query ?? "",
-				invalid: true,
-			};
+		const current = forumVisitRef.current;
+		if (!current || current.forumId !== forumId || routeRef.current !== "forum") {
 			return;
 		}
-		requestedThreadViewByForumRef.current[forumId] = {
-			sort: options.sort ?? requested?.sort ?? shown?.sort ?? "hot",
-			page: options.page ?? requested?.page ?? shown?.currentPage ?? 1,
-			query: options.query !== undefined ? options.query : (requested?.query ?? shown?.query ?? ""),
-			invalid: options.query !== undefined ? false : Boolean(requested?.invalid),
-		};
+		const shownPage = current.shown?.pagination;
+		// Advance the monotonic request counter and clear pendingRequestId so any
+		// older in-flight list response for this visit cannot land after a newer edit.
+		nextForumRequestIdRef.current += 1;
+		if (options.invalid) {
+			setForumVisit({
+				...current,
+				requested: {
+					sort: current.requested.sort ?? shownPage?.sort ?? "hot",
+					page: current.requested.page ?? shownPage?.currentPage ?? 1,
+					query: shownPage?.query ?? "",
+					invalid: true,
+				},
+				pendingRequestId: null,
+			});
+			return;
+		}
+		setForumVisit({
+			...current,
+			requested: {
+				sort: options.sort ?? current.requested.sort ?? shownPage?.sort ?? "hot",
+				page: options.page ?? current.requested.page ?? shownPage?.currentPage ?? 1,
+				query: options.query !== undefined ? options.query : (current.requested.query ?? shownPage?.query ?? ""),
+				invalid: options.query !== undefined ? false : current.requested.invalid,
+			},
+			pendingRequestId: null,
+		});
+	}
+
+	function reloadForumVisitAfterRename(forumId: string): void {
+		const current = forumVisitRef.current;
+		if (!current || routeRef.current !== "forum" || current.forumId !== forumId) {
+			return;
+		}
+		// Invalidate any older in-flight request issued against the previous handle.
+		nextForumRequestIdRef.current += 1;
+		if (current.requested.invalid) {
+			setForumVisit({
+				...current,
+				pendingRequestId: null,
+			});
+			return;
+		}
+		void loadThreads(forumId, {
+			sort: current.requested.sort,
+			page: current.requested.page,
+			query: current.requested.query,
+		});
 	}
 
 	async function loadThreads(
-		forum: ForumSummary,
+		forumId: string,
 		options?: { sort?: string; page?: number; query?: string },
 	): Promise<ThreadSummary[]> {
-		const startedVisit = currentForumVisit();
-		if (!isForumVisitActive(startedVisit, forum.id)) {
+		const currentVisit = forumVisitRef.current;
+		if (!currentVisit || currentVisit.forumId !== forumId || routeRef.current !== "forum") {
 			return [];
 		}
-		const requested = requestedThreadViewByForumRef.current[forum.id];
-		if (requested?.invalid && options?.query === undefined) {
+		if (currentVisit.requested.invalid && options?.query === undefined) {
 			// While the search box holds invalid input (NUL), no refresh path
 			// (sort, paging, banner, top-bar refresh, or post/delete refresh) may dispatch.
 			return [];
 		}
-		const shown = threadPagesByForumRef.current[forum.id];
-		const selectedSort = options?.sort ?? requested?.sort ?? shown?.sort ?? "hot";
-		const selectedQuery = options?.query !== undefined ? options.query : (requested?.query ?? shown?.query ?? "");
+		if (!findForumById(forumId)) {
+			return [];
+		}
+		const startedVisitId = currentVisit.visitId;
+		const startedViewerGen = currentVisit.viewerGeneration;
+		const shownPage = currentVisit.shown?.pagination;
+		const selectedSort = options?.sort ?? currentVisit.requested.sort ?? shownPage?.sort ?? "hot";
+		const selectedQuery = options?.query !== undefined ? options.query : (currentVisit.requested.query ?? shownPage?.query ?? "");
 		// Keep a requested query/sort across refresh and banners (B2.1), while
 		// preserving the committed page when an uncommitted page click is still
 		// in flight (or failed) unless the query itself changed (which starts on page 1).
 		const selectedPage =
 			options?.page ??
-			(selectedQuery !== (shown?.query ?? "") ? 1 : (shown?.currentPage ?? requested?.page ?? 1));
-		requestedThreadViewByForumRef.current[forum.id] = {
-			sort: selectedSort,
-			page: selectedPage,
-			query: selectedQuery,
-			invalid: false,
-		};
-		const generation = (threadPageRequests.current.get(forum.id) ?? 0) + 1;
-		threadPageRequests.current.set(forum.id, generation);
-		inFlightThreadRequestByForumRef.current[forum.id] = {
-			generation,
-			sort: selectedSort,
-			page: selectedPage,
-			query: selectedQuery,
-		};
-		const clearInFlightIfCurrent = () => {
-			if (inFlightThreadRequestByForumRef.current[forum.id]?.generation === generation) {
-				delete inFlightThreadRequestByForumRef.current[forum.id];
-			}
-		};
-		const isCurrent = () =>
-			threadPageRequests.current.get(forum.id) === generation
-			&& isForumVisitActive(startedVisit, forum.id);
+			(selectedQuery !== (shownPage?.query ?? "") ? 1 : (shownPage?.currentPage ?? currentVisit.requested.page ?? 1));
+		const requestId = ++nextForumRequestIdRef.current;
 
-		setThreadLoadingByForum((current) => ({ ...current, [forum.id]: true }));
+		setForumVisit({
+			...currentVisit,
+			requested: {
+				sort: selectedSort,
+				page: selectedPage,
+				query: selectedQuery,
+				invalid: false,
+			},
+			pendingRequestId: requestId,
+		});
+
+		const isCurrent = () => {
+			const live = forumVisitRef.current;
+			return Boolean(
+				live
+				&& routeRef.current === "forum"
+				&& live.visitId === startedVisitId
+				&& live.viewerGeneration === startedViewerGen
+				&& viewerGenerationRef.current === startedViewerGen
+				&& live.forumId === forumId
+				&& live.pendingRequestId === requestId,
+			);
+		};
 
 		const fetchPage = (pageNumber: number) => {
+			// Always resolve canonical handles by stable ID right before sending.
+			const canonicalForum = findForumById(forumId);
+			if (!canonicalForum) {
+				return Promise.resolve({ ok: false as const, status: 404, message: "Forum not found." });
+			}
 			const params = new URLSearchParams({
 				sort: selectedSort,
 				page: String(pageNumber),
@@ -1134,7 +1217,7 @@ function App() {
 				params.set("q", selectedQuery);
 			}
 			return api<{ threads: ThreadSummary[]; loadedAt: string; pagination: ForumThreadPagination }>(
-				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads?${params.toString()}`,
+				`/api/worlds/${encodeURIComponent(canonicalForum.worldHandle)}/forums/${encodeURIComponent(canonicalForum.handle)}/threads?${params.toString()}`,
 			);
 		};
 
@@ -1159,41 +1242,61 @@ function App() {
 					if (!isCurrent()) return [];
 				}
 			}
-		} finally {
-			clearInFlightIfCurrent();
-		}
 
-		setThreadLoadingByForum((current) => ({ ...current, [forum.id]: false }));
-		if (!result.ok) {
-			reportError(result.message);
-			return [];
-		}
-		const shownPage = {
-			...result.data.pagination,
-			sort: selectedSort,
-			query: selectedQuery,
-		};
-		requestedThreadViewByForumRef.current[forum.id] = {
-			sort: selectedSort,
-			page: shownPage.currentPage,
-			query: selectedQuery,
-			invalid: false,
-		};
-		if (selectedQuery === "") {
-			// Only an unfiltered list updates the stored page/sort restored on re-entry.
-			storedUnfilteredViewByForumRef.current[forum.id] = {
+			if (!result.ok) {
+				reportError(result.message);
+				return [];
+			}
+
+			const responseData = result.data;
+			const shownPageResult = {
+				...responseData.pagination,
 				sort: selectedSort,
-				page: shownPage.currentPage,
+				query: selectedQuery,
 			};
-			setForumRestoredSortById((current) => (
-				current[forum.id] === selectedSort ? current : { ...current, [forum.id]: selectedSort }
-			));
+			if (selectedQuery === "") {
+				// Only an unfiltered list updates the stored page/sort restored on re-entry.
+				storedUnfilteredViewByForumRef.current[forumId] = {
+					sort: selectedSort,
+					page: shownPageResult.currentPage,
+				};
+				setForumRestoredSortById((current) => (
+					current[forumId] === selectedSort ? current : { ...current, [forumId]: selectedSort }
+				));
+			}
+			setForumVisit((live) => {
+				if (
+					!live
+					|| live.visitId !== startedVisitId
+					|| live.viewerGeneration !== startedViewerGen
+					|| live.pendingRequestId !== requestId
+				) {
+					return live;
+				}
+				return {
+					...live,
+					requested: {
+						sort: selectedSort,
+						page: shownPageResult.currentPage,
+						query: selectedQuery,
+						invalid: false,
+					},
+					shown: {
+						threads: responseData.threads,
+						pagination: shownPageResult,
+						loadedAt: responseData.loadedAt,
+					},
+					pendingRequestId: null,
+				};
+			});
+			return responseData.threads;
+		} finally {
+			setForumVisit((live) =>
+				live && live.visitId === startedVisitId && live.pendingRequestId === requestId
+					? { ...live, pendingRequestId: null }
+					: live,
+			);
 		}
-		threadPagesByForumRef.current = { ...threadPagesByForumRef.current, [forum.id]: shownPage };
-		setThreadsByForum((current) => ({ ...current, [forum.id]: result.data.threads }));
-		setThreadPagesByForum((current) => ({ ...current, [forum.id]: shownPage }));
-		setForumLoadedAtById((current) => ({ ...current, [forum.id]: result.data.loadedAt }));
-		return result.data.threads;
 	}
 
 	async function loadThread(
@@ -1602,15 +1705,17 @@ function App() {
 				body: input,
 			}));
 			const savedWorld = result.data.world;
-			const renamed = savedWorld.handle !== worldHandle;
+			const previousWorldHandle = findWorldById(savedWorld.id)?.handle ?? worldHandle;
+			const renamed = savedWorld.handle !== previousWorldHandle;
+			const liveRoute = liveParsedRoute();
 			setWorlds((current) =>
 				current.map((world) => world.id === savedWorld.id ? { ...world, ...savedWorld } : world),
 			);
 			if (renamed) {
 				setForumsByWorld((current) => {
 					const next = { ...current };
-					const renamedForums = next[worldHandle]?.map((forum) => ({ ...forum, worldHandle: savedWorld.handle }));
-					delete next[worldHandle];
+					const renamedForums = next[previousWorldHandle]?.map((forum) => ({ ...forum, worldHandle: savedWorld.handle }));
+					delete next[previousWorldHandle];
 					if (renamedForums) {
 						next[savedWorld.handle] = renamedForums;
 					}
@@ -1618,8 +1723,8 @@ function App() {
 				});
 				setBotsByWorld((current) => {
 					const next = { ...current };
-					const renamedBots = next[worldHandle]?.map((bot) => ({ ...bot, homeWorldHandle: savedWorld.handle }));
-					delete next[worldHandle];
+					const renamedBots = next[previousWorldHandle]?.map((bot) => ({ ...bot, homeWorldHandle: savedWorld.handle }));
+					delete next[previousWorldHandle];
 					if (renamedBots) {
 						next[savedWorld.handle] = renamedBots;
 					}
@@ -1627,30 +1732,26 @@ function App() {
 				});
 				setBotGroupsByWorld((current) => {
 					const next = { ...current };
-					const renamedGroups = next[worldHandle];
-					delete next[worldHandle];
+					const renamedGroups = next[previousWorldHandle];
+					delete next[previousWorldHandle];
 					if (renamedGroups) {
 						next[savedWorld.handle] = renamedGroups;
 					}
 					return next;
 				});
 				setBots((current) =>
-					current.map((bot) => bot.homeWorldHandle === worldHandle ? { ...bot, homeWorldHandle: savedWorld.handle } : bot),
+					current.map((bot) => bot.homeWorldHandle === previousWorldHandle ? { ...bot, homeWorldHandle: savedWorld.handle } : bot),
 				);
-				setThreadDocuments((current) => renameThreadDocuments(current, { worldHandle, nextWorldHandle: savedWorld.handle }));
-				const liveRoute = currentRouteStateRef.current;
-				const isWorldScopedRoute =
-					liveRoute.route === "world"
-					|| liveRoute.route === "world-edit"
-					|| liveRoute.route === "world-avatar"
-					|| liveRoute.route === "forum"
-					|| liveRoute.route === "thread"
-					|| liveRoute.route === "bot-profile"
-					|| liveRoute.route === "bot-avatar"
-					|| liveRoute.route === "bot-loop"
-					|| liveRoute.route === "bot-edit";
-				if (isWorldScopedRoute && liveRoute.worldHandle === worldHandle) {
+				setThreadDocuments((current) =>
+					renameThreadDocuments(current, { worldHandle: previousWorldHandle, nextWorldHandle: savedWorld.handle }),
+				);
+				if (isWorldScopedRoute(liveRoute.route) && liveRoute.worldHandle === previousWorldHandle) {
 					navigate(routeWithRenamedWorld(liveRoute, savedWorld.handle), true);
+				}
+				const liveVisit = forumVisitRef.current;
+				const liveVisitForum = liveVisit ? findForumById(liveVisit.forumId) : null;
+				if (liveVisitForum && liveVisitForum.worldId === savedWorld.id) {
+					reloadForumVisitAfterRename(liveVisitForum.id);
 				}
 			}
 			return `Saved world ${savedWorld.handle}.`;
@@ -1665,30 +1766,32 @@ function App() {
 			await runApiAction(throwApiError, () => api<{ world: WorldSummary }>(`/api/worlds/${encodeURIComponent(world.handle)}`, {
 				method: "DELETE",
 			}));
+			const canonicalWorldHandle = findWorldById(world.id)?.handle ?? world.handle;
+			const liveRoute = liveParsedRoute();
 			setWorlds((current) => current.filter((item) => item.id !== world.id));
 			setForumsByWorld((current) => {
 				const next = { ...current };
-				delete next[world.handle];
+				delete next[canonicalWorldHandle];
 				return next;
 			});
 			setBotsByWorld((current) => {
 				const next = { ...current };
-				delete next[world.handle];
+				delete next[canonicalWorldHandle];
 				return next;
 			});
 			setBotGroupsByWorld((current) => {
 				const next = { ...current };
-				delete next[world.handle];
+				delete next[canonicalWorldHandle];
 				return next;
 			});
-			if (activeWorldHandle === world.handle) {
+			if (isWorldScopedRoute(liveRoute.route) && liveRoute.worldHandle === canonicalWorldHandle) {
 				navigate({ route: "worlds" });
 			}
 			// Deleting a world removes its fixed configuration and every fixed
 			// configuration of the participants it took with it, so the account's
 			// translation annotation is reread for the repaired ancestry.
 			void loadUserProfile();
-			return `Deleted world ${world.handle}.`;
+			return `Deleted world ${canonicalWorldHandle}.`;
 		});
 	}
 
@@ -1719,68 +1822,62 @@ function App() {
 		if (!profileReadyFor("editing forums")) {
 			return false;
 		}
-		const startedVisit = currentForumVisit();
 		return submit(async () => {
+			const requestForum = findForumById(forum.id) ?? forum;
 			const result = await runApiAction(throwApiError, () => api<{ forum: ForumSummary }>(
-				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
+				`/api/worlds/${encodeURIComponent(requestForum.worldHandle)}/forums/${encodeURIComponent(requestForum.handle)}`,
 				{
 					method: "PATCH",
 					body: input,
 				},
 			));
 			const savedForum = result.data.forum;
-			const renamed = savedForum.handle !== forum.handle;
+			const previousForum = findForumById(savedForum.id) ?? requestForum;
+			const canonicalWorldHandle =
+				findWorldById(savedForum.worldId)?.handle
+				?? previousForum.worldHandle
+				?? savedForum.worldHandle;
+			const canonicalSavedForum: ForumSummary = {
+				...savedForum,
+				worldHandle: canonicalWorldHandle,
+			};
+			const renamed = canonicalSavedForum.handle !== previousForum.handle;
+			const liveRoute = liveParsedRoute();
+			const liveForum = findForumByRoute(liveRoute);
 			setForumsByWorld((current) => ({
 				...current,
-				[forum.worldHandle]: (current[forum.worldHandle] ?? []).map((item) =>
-					item.id === forum.id ? savedForum : item,
+				[canonicalWorldHandle]: (current[canonicalWorldHandle] ?? []).map((item) =>
+					item.id === canonicalSavedForum.id ? canonicalSavedForum : item,
 				),
 			}));
 			if (renamed) {
-				if (isForumVisitActive(startedVisit, forum.id)) {
-					// Invalidate any in-flight list request sent against the old forum handle
-					// so its stale rows cannot revert the renamed forum links, and reissue a
-					// replacement against the renamed handle when a request was pending.
-					const currentGen = threadPageRequests.current.get(forum.id) ?? 0;
-					const pendingRequest = inFlightThreadRequestByForumRef.current[forum.id];
-					const hasActivePendingRequest = Boolean(
-						pendingRequest
-						&& pendingRequest.generation === currentGen
-						&& !requestedThreadViewByForumRef.current[forum.id]?.invalid,
-					);
-					threadPageRequests.current.set(forum.id, currentGen + 1);
-					delete inFlightThreadRequestByForumRef.current[forum.id];
-					setThreadsByForum((current) =>
-						renameThreadSummaries(current, { forumId: forum.id, forumHandle: forum.handle, nextForumHandle: savedForum.handle }),
-					);
-					if (hasActivePendingRequest && pendingRequest) {
-						const requested = requestedThreadViewByForumRef.current[forum.id];
-						void loadThreads(savedForum, {
-							sort: requested?.sort ?? pendingRequest.sort,
-							page: requested?.page ?? pendingRequest.page,
-							query: requested?.query ?? pendingRequest.query,
-						});
-					}
-				}
 				setThreadDocuments((current) =>
-					renameThreadDocuments(current, { forumId: forum.id, forumHandle: forum.handle, nextForumHandle: savedForum.handle }),
+					renameThreadDocuments(current, {
+						forumId: canonicalSavedForum.id,
+						forumHandle: previousForum.handle,
+						nextForumHandle: canonicalSavedForum.handle,
+					}),
 				);
-				if (routeRef.current === route && activeForum?.id === forum.id) {
+				if ((liveRoute.route === "forum" || liveRoute.route === "thread") && liveForum?.id === canonicalSavedForum.id) {
+					navigate(routeWithRenamedForum(liveRoute, canonicalWorldHandle, canonicalSavedForum.handle), true);
+				} else if (routeRef.current === route && activeForum?.id === canonicalSavedForum.id) {
+					// Pre-existing redirect from an unrelated forum; left unchanged per Round 7 scope rule.
 					navigate(
 						route === "thread" && activeThreadId ?
 							{
 								route: "thread",
-								worldHandle: savedForum.worldHandle,
-								forumHandle: savedForum.handle,
+								worldHandle: canonicalWorldHandle,
+								forumHandle: canonicalSavedForum.handle,
 								threadId: activeThreadId,
 								...(activeCommentId ? { commentId: activeCommentId } : {}),
 							}
-						:	{ route: "forum", worldHandle: savedForum.worldHandle, forumHandle: savedForum.handle },
+						:	{ route: "forum", worldHandle: canonicalWorldHandle, forumHandle: canonicalSavedForum.handle },
 						true,
 					);
 				}
+				reloadForumVisitAfterRename(canonicalSavedForum.id);
 			}
-			return `Saved forum ${savedForum.handle}.`;
+			return `Saved forum ${canonicalSavedForum.handle}.`;
 		});
 	}
 
@@ -1790,27 +1887,35 @@ function App() {
 		}
 		const startedViewerGen = viewerGenerationRef.current;
 		return submit(async () => {
+			const requestForum = findForumById(forum.id) ?? forum;
 			await runApiAction(throwApiError, () => api<{ forum: ForumSummary }>(
-				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
+				`/api/worlds/${encodeURIComponent(requestForum.worldHandle)}/forums/${encodeURIComponent(requestForum.handle)}`,
 				{ method: "DELETE" },
 			));
 			if (viewerGenerationRef.current !== startedViewerGen) {
-				return `Deleted forum ${forum.handle}.`;
+				return `Deleted forum ${requestForum.handle}.`;
 			}
-			setWorlds((current) => adjustWorldCounts(current, forum.worldHandle, { forumCount: -1 }));
+			const currentForum = findForumById(forum.id) ?? requestForum;
+			const canonicalWorldHandle =
+				currentForum.worldHandle
+				?? findWorldById(currentForum.worldId)?.handle
+				?? forum.worldHandle;
+			const liveRoute = liveParsedRoute();
+			const liveForum = findForumByRoute(liveRoute);
+			setWorlds((current) => adjustWorldCounts(current, canonicalWorldHandle, { forumCount: -1 }));
 			setForumsByWorld((current) => ({
 				...current,
-				...(hasOwn(current, forum.worldHandle) ?
-					{ [forum.worldHandle]: (current[forum.worldHandle] ?? []).filter((item) => item.id !== forum.id) }
+				...(hasOwn(current, canonicalWorldHandle) ?
+					{ [canonicalWorldHandle]: (current[canonicalWorldHandle] ?? []).filter((item) => item.id !== forum.id) }
 				:	{}),
 			}));
 			if (
-				(routeRef.current === "forum" || routeRef.current === "thread")
-				&& activeForumIdRef.current === forum.id
+				(liveRoute.route === "forum" || liveRoute.route === "thread")
+				&& liveForum?.id === forum.id
 			) {
-				navigate({ route: "world", worldHandle: currentRouteStateRef.current.worldHandle ?? forum.worldHandle });
+				navigate({ route: "world", worldHandle: canonicalWorldHandle });
 			}
-			return `Deleted forum ${forum.handle}.`;
+			return `Deleted forum ${currentForum.handle}.`;
 		});
 	}
 
@@ -1955,11 +2060,12 @@ function App() {
 			return false;
 		}
 		const startedViewerGen = viewerGenerationRef.current;
-		const startedVisit = currentForumVisit();
+		const startedVisitId = routeRef.current === "forum" ? (forumVisitRef.current?.visitId ?? null) : null;
 		const startedOnThreadDetail = routeRef.current === "thread" && activeThreadIdRef.current === thread.id;
 		return submit(async () => {
+			const requestForum = findForumById(forum.id) ?? forum;
 			await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
-				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}`,
+				`/api/worlds/${encodeURIComponent(requestForum.worldHandle)}/forums/${encodeURIComponent(requestForum.handle)}/threads/${encodeURIComponent(thread.id)}`,
 				{ method: "DELETE" },
 			));
 			if (viewerGenerationRef.current !== startedViewerGen) {
@@ -1971,16 +2077,25 @@ function App() {
 				delete next[thread.id];
 				return next;
 			});
+			const canonicalForum = findForumById(forum.id) ?? requestForum;
 			if (startedOnThreadDetail) {
 				if (routeRef.current === "thread" && activeThreadIdRef.current === thread.id) {
 					// Returning to the forum route runs the forum entry effect once for the new visit.
-					navigate({ route: "forum", worldHandle: forum.worldHandle, forumHandle: forum.handle });
+					navigate({ route: "forum", worldHandle: canonicalForum.worldHandle, forumHandle: canonicalForum.handle });
 				}
 				return "Deleted thread.";
 			}
-			if (isForumVisitActive(startedVisit, forum.id)) {
-				// Still on the originating visit: refresh the active list, pagination, and loaded-at together.
-				await loadThreads(forum);
+			const liveVisit = forumVisitRef.current;
+			if (
+				startedVisitId !== null
+				&& routeRef.current === "forum"
+				&& liveVisit
+				&& liveVisit.visitId === startedVisitId
+				&& liveVisit.viewerGeneration === startedViewerGen
+				&& liveVisit.forumId === forum.id
+			) {
+				// Still on the originating visit: refresh using the forum's current canonical handles.
+				await loadThreads(forum.id);
 			}
 			return "Deleted thread.";
 		});
@@ -1992,8 +2107,9 @@ function App() {
 		}
 		const startedViewerGen = viewerGenerationRef.current;
 		return submit(async () => {
+			const requestForum = findForumById(forum.id) ?? forum;
 			const result = await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
-				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}/comments/${encodeURIComponent(comment.id)}`,
+				`/api/worlds/${encodeURIComponent(requestForum.worldHandle)}/forums/${encodeURIComponent(requestForum.handle)}/threads/${encodeURIComponent(thread.id)}/comments/${encodeURIComponent(comment.id)}`,
 				{ method: "DELETE" },
 			));
 			if (viewerGenerationRef.current !== startedViewerGen) {
@@ -2015,8 +2131,9 @@ function App() {
 		const startedViewerGen = viewerGenerationRef.current;
 		let saved: ThreadDocument | null = null;
 		await submit(async () => {
+			const requestForum = findForumById(forum.id) ?? forum;
 			const result = await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
-				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}/comments/${encodeURIComponent(comment.id)}`,
+				`/api/worlds/${encodeURIComponent(requestForum.worldHandle)}/forums/${encodeURIComponent(requestForum.handle)}/threads/${encodeURIComponent(thread.id)}/comments/${encodeURIComponent(comment.id)}`,
 				{ method: "PATCH", body: { body, expectedBody } },
 			));
 			if (viewerGenerationRef.current !== startedViewerGen) {
@@ -2076,11 +2193,12 @@ function App() {
 					);
 				}
 				if (routeRef.current === route && activeBot?.id === savedBot.id && (route === "bot-profile" || route === "bot-avatar" || route === "bot-loop" || route === "bot-edit")) {
+					const liveRoute = liveParsedRoute();
 					navigate({
+						...liveRoute,
 						route,
 						worldHandle: savedBot.homeWorldHandle,
 						botHandle: savedBot.handle,
-						...(route === "bot-profile" ? { botProfileTab: activeBotProfileTab, botActivityId: activeBotActivityId ?? undefined } : {}),
 					}, true);
 				}
 			}
@@ -2559,25 +2677,26 @@ function App() {
 								Only this world's owner can generate its avatar.
 							</PermissionState>
 					)}
-					{route === "forum" && activeWorld && activeForum && (
+					{route === "forum" && activeWorld && activeForum && activeForumVisit && (
 						<ForumPage
+							key={activeForumVisit.visitId}
+							visitId={activeForumVisit.visitId}
 							forum={activeForum}
 							currentUserId={currentUser?.id ?? null}
-							loadedAt={forumLoadedAtById[activeForum.id]}
-							loading={Boolean(threadLoadingByForum[activeForum.id])}
+							loadedAt={activeForumVisit.shown?.loadedAt}
+							loading={activeForumVisit.pendingRequestId !== null}
 							onDeleteForum={deleteForum}
 							onDeleteThread={(thread) => deleteThread(activeForum, thread)}
 							onIntentChange={(intent) => updateForumThreadIntent(activeForum.id, intent)}
 							onReference={openReference}
-							onRefresh={(options) => loadThreads(activeForum, options)}
-							pagination={threadPagesByForum[activeForum.id]}
+							onRefresh={(options) => loadThreads(activeForum.id, options)}
+							pagination={activeForumVisit.shown?.pagination}
 							restoredSort={forumRestoredSortById[activeForum.id]}
 							onToggleSubscription={toggleSubscription}
 							onUpdateForum={updateForum}
 							ownedBots={currentUser ? bots : []}
 							subscribed={currentUser ? isSubscribed("forum", activeForum.id) : false}
 							threads={activeThreads}
-							viewerKey={viewerGeneration}
 							world={activeWorld}
 						/>
 					)}

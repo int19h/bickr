@@ -70,10 +70,10 @@ function ForumDescription({
 	);
 }
 
-/** Each item owns its drafts, dialogs, and pending requests. */
-export function ForumPage(props: Parameters<typeof ForumPageContent>[0] & { viewerKey?: number }) {
-	const { viewerKey = 0, ...rest } = props;
-	return <ForumPageContent key={`${viewerKey}:${props.forum.id}`} {...rest} />;
+/** Each visit owns its drafts, dialogs, selection, and pending timers. */
+export function ForumPage(props: Parameters<typeof ForumPageContent>[0] & { visitId?: number; viewerKey?: number }) {
+	const { visitId, viewerKey = 0, ...rest } = props;
+	return <ForumPageContent key={visitId !== undefined ? `visit:${visitId}` : `${viewerKey}:${props.forum.id}`} {...rest} />;
 }
 
 const searchDebounceMs = 250;
@@ -417,6 +417,7 @@ function ForumPageContent({
 				{threads.map((thread) => (
 					<ForumThreadRow
 						checked={Boolean(selected[thread.id])}
+						forumHandle={forum.handle}
 						key={thread.id}
 						onCheck={canUseAccountActions ? (checked) => setSelected((current) => ({ ...current, [thread.id]: checked })) : undefined}
 						onDelete={
@@ -426,6 +427,7 @@ function ForumPageContent({
 						}
 						onReference={onReference}
 						thread={thread}
+						worldHandle={forum.worldHandle}
 					/>
 				))}
 			</div>
@@ -493,16 +495,20 @@ function ForumPageContent({
 
 function ForumThreadRow({
 	checked,
+	forumHandle,
 	onCheck,
 	onDelete,
 	onReference,
 	thread,
+	worldHandle,
 }: {
 	checked?: boolean;
+	forumHandle: string;
 	onCheck?: (checked: boolean) => void;
 	onDelete?: () => void;
 	onReference: OpenReference;
 	thread: ThreadSummary;
+	worldHandle: string;
 }) {
 	const readState = thread.readState;
 	return (
@@ -512,8 +518,8 @@ function ForumThreadRow({
 				title={textValue(thread.title)}
 				to={{
 					route: "thread",
-					worldHandle: thread.worldHandle,
-					forumHandle: thread.forumHandle,
+					worldHandle,
+					forumHandle,
 					threadId: thread.id,
 				}}
 			>
@@ -544,8 +550,8 @@ function ForumThreadRow({
 						className="thread-title-link"
 						to={{
 							route: "thread",
-							worldHandle: thread.worldHandle,
-							forumHandle: thread.forumHandle,
+							worldHandle,
+							forumHandle,
 							threadId: thread.id,
 						}}
 					>
@@ -563,7 +569,7 @@ function ForumThreadRow({
 						onReference={onReference}
 						rich
 						text={{ ...thread.bodyPreview, text: markdownPreview(thread.bodyPreview.text) }}
-						worldHandle={thread.worldHandle}
+						worldHandle={worldHandle}
 					/>
 				</div>
 				<div className="meta">
@@ -572,7 +578,7 @@ function ForumThreadRow({
 						<AuthorReference
 							displayName={thread.authorDisplayName}
 							handle={thread.authorHandle}
-							onOpen={() => onReference("bot", thread.authorHandle, { worldHandle: thread.worldHandle })}
+							onOpen={() => onReference("bot", thread.authorHandle, { worldHandle })}
 						/>
 						<InferenceBadge attribution={thread.inferenceAttribution} />
 					</span>

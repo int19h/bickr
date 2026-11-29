@@ -14,12 +14,11 @@ import type {
 	ForumSummary,
 	PublicUser,
 	ThreadDocument,
-	ThreadSummary,
 	UserProfile,
 	WorldListSummary,
 	WorldSummary,
 } from "@bickr/shared/model";
-import type { ParsedRoute } from "./routes";
+import type { ParsedRoute, Route } from "./routes";
 import { formatExactTokenCount } from "./screens/bots/token-usage";
 import { textValue } from "./ui";
 
@@ -119,26 +118,6 @@ export function sortBotsForCascadeDelete(bots: BotSummary[]): BotSummary[] {
 	return [...bots].sort((left, right) => depth(right) - depth(left));
 }
 
-export function renameThreadSummaries(
-	current: Record<string, ThreadSummary[]>,
-	rename: {
-		forumId: string;
-		forumHandle: string;
-		nextForumHandle: string;
-	},
-): Record<string, ThreadSummary[]> {
-	return Object.fromEntries(
-		Object.entries(current).map(([forumId, threads]) => [
-			forumId,
-			threads.map((thread) =>
-				thread.forumId === rename.forumId && thread.forumHandle === rename.forumHandle ?
-					{ ...thread, forumHandle: rename.nextForumHandle }
-				:	thread,
-			),
-		]),
-	);
-}
-
 export function renameThreadDocuments(
 	current: Record<string, ThreadDocument>,
 	rename: {
@@ -193,41 +172,39 @@ export function botAuthoredCommentWithAvatar(comment: CommentDocument, avatarUrl
 	return next;
 }
 
-export function routeWithRenamedWorld(current: ParsedRoute, nextWorldHandle: string): ParsedRoute {
-	switch (current.route) {
+export function isWorldScopedRoute(route: Route): boolean {
+	switch (route) {
 		case "world":
-			return { route: "world", worldHandle: nextWorldHandle, worldTab: current.worldTab };
 		case "world-edit":
-			return { route: "world-edit", worldHandle: nextWorldHandle };
 		case "world-avatar":
-			return { route: "world-avatar", worldHandle: nextWorldHandle };
 		case "forum":
-			return { route: "forum", worldHandle: nextWorldHandle, forumHandle: current.forumHandle };
 		case "thread":
-			return {
-				route: "thread",
-				worldHandle: nextWorldHandle,
-				forumHandle: current.forumHandle,
-				threadId: current.threadId,
-				commentId: current.commentId,
-			};
 		case "bot-profile":
-			return {
-				route: "bot-profile",
-				worldHandle: nextWorldHandle,
-				botHandle: current.botHandle,
-				botProfileTab: current.botProfileTab,
-				botActivityId: current.botActivityId,
-			};
 		case "bot-avatar":
-			return { route: "bot-avatar", worldHandle: nextWorldHandle, botHandle: current.botHandle };
 		case "bot-loop":
-			return { route: "bot-loop", worldHandle: nextWorldHandle, botHandle: current.botHandle };
 		case "bot-edit":
-			return { route: "bot-edit", worldHandle: nextWorldHandle, botHandle: current.botHandle };
+			return true;
 		default:
-			return { route: "world", worldHandle: nextWorldHandle };
+			return false;
 	}
+}
+
+export function routeWithRenamedWorld(current: ParsedRoute, nextWorldHandle: string): ParsedRoute {
+	if (isWorldScopedRoute(current.route)) {
+		return { ...current, worldHandle: nextWorldHandle };
+	}
+	return { route: "world", worldHandle: nextWorldHandle };
+}
+
+export function routeWithRenamedForum(
+	current: ParsedRoute,
+	nextWorldHandle: string,
+	nextForumHandle: string,
+): ParsedRoute {
+	if (current.route === "forum" || current.route === "thread") {
+		return { ...current, worldHandle: nextWorldHandle, forumHandle: nextForumHandle };
+	}
+	return { route: "forum", worldHandle: nextWorldHandle, forumHandle: nextForumHandle };
 }
 
 export function adjustWorldCounts(
