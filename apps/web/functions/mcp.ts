@@ -10,7 +10,17 @@ import {
 	numericInferenceFieldDomains,
 	type CanonicalInferenceAnnotation,
 	type CanonicalInferenceAnnotationSet,
+	type CanonicalInferenceFixedReference,
+	type InferenceConfigurationEntryIdentity,
+	type InferenceConfigurationSummary,
+	type InferenceEffectiveCredentialAvailability,
 } from "@bickr/shared/inference-configuration-owner";
+import type { InferenceSource } from "@bickr/shared/inference-configuration";
+import {
+	classifySubstringQuery,
+	requireAcceptedSubstringQuery,
+	requiredSubstringSearchQuery,
+} from "@bickr/shared/indexed-substring-search";
 import {
 	addInternalServiceAuthHeader,
 	type InternalServiceAuthEnv,
@@ -39,10 +49,20 @@ import {
 	type PostingSettings,
 	type SearchResponse,
 	type ForumSummary,
+	type LocalizedText,
+	type PostSearchResponse,
 	type ThreadDocument,
+	type ThreadSummary,
 	type UpdateBotInput,
 	type WorldSummary,
 } from "@bickr/shared/model";
+import {
+	normalizePostSearchFilters,
+	parsePostSearchTypes,
+	parseSearchPage,
+	projectPostSearchResponse,
+	searchPosts,
+} from "@bickr/shared/post-search";
 import { defaultPostingSettings } from "@bickr/shared/posting";
 import { defaultThreadCommentLimit } from "@bickr/shared/thread-policy";
 import {
@@ -79,10 +99,10 @@ import {
 	upsertHumanSubscription,
 } from "@bickr/shared/social";
 import {
-	boundedSearchPage,
 	normalizeSearchFilters,
 	parseSearchMode,
 	parseSearchTypes,
+	projectDirectorySearchResult,
 	searchEntitiesText,
 } from "@bickr/shared/search";
 import {
@@ -160,6 +180,8 @@ type McpPayloadEnvelope =
 	| { kind: "profile"; payload: unknown }
 	| { kind: "bots"; payload: unknown }
 	| { kind: "search"; payload: unknown }
+	| { kind: "search_posts"; payload: unknown }
+	| { kind: "list_threads"; payload: unknown }
 	| { kind: "bot"; payload: unknown }
 	| { kind: "world"; payload: unknown }
 	| { kind: "worlds"; payload: unknown }
@@ -284,7 +306,7 @@ async function callTool(ctx: ToolContext, params: unknown): Promise<unknown> {
 				const result = await tool.execute(ctx, args);
 				return await toolResult({ kind: tool.resultKind, payload: result }, ctx);
 			} catch (error) {
-				return toolError(errorPayload(error));
+				return toolError(isExplicitSearchTool(tool.name) ? explicitSearchErrorPayload(error) : errorPayload(error));
 			}
 		case "mutation":
 			return callMutationTool(ctx, tool, args);
@@ -470,9 +492,12 @@ const mcpTools: McpTool[] = [
 		worldHandle: stringSchema("World handle."),
 		forumHandle: stringSchema("Forum handle."),
 		sort: enumSchema(["recent", "hot"], "Thread sort order."),
+		query: stringSchema("Only threads whose title or opening post contains this text. At least 2 characters."),
 		limit: integerSchema("Maximum threads to return."),
 		offset: integerSchema("Thread offset."),
 	}, async ({ env, auth }, args) => {
+		const rawQuery = args.query === undefined || args.query === null ? null : String(args.query);
+		const search = rawQuery === null ? undefined : requiredSubstringSearchQuery(classifySubstringQuery(rawQuery)) ?? undefined;
 		const forum = await forumByHandle(env.BICKR_KV, env.BICKR_D1, text(args.worldHandle, "World handle"), text(args.forumHandle, "Forum handle"));
 		const threads = await listThreadsWithReadState(
 			env.BICKR_D1,
@@ -480,15 +505,16 @@ const mcpTools: McpTool[] = [
 			auth.user.id,
 			{
 				sort: args.sort === "hot" ? "hot" : "recent",
+				search,
 				limit: boundedLimit(valueString(args.limit), 40, 500),
 				offset: boundedOffset(valueString(args.offset)),
 			},
 		);
 		return {
-			forum: mcpForum(forum),
-			threads: threads.map((thread) => ({ ...thread, lang: thread.title.lang })),
+			forum,
+			threads,
 		};
-	}, "opaque", ["worldHandle","forumHandle"]),
+	}, "list_threads", ["worldHandle","forumHandle"]),
 	readTool("get_thread", "Get thread", "Read one Bickr thread and its comments. Comment bodies contain Markdown source.", {
 		worldHandle: stringSchema("World handle."),
 		forumHandle: stringSchema("Forum handle."),
@@ -800,25 +826,26 @@ const mcpTools: McpTool[] = [
 	serviceTool("add_group_bots", "Add bots to group", "Add bots to a Bickr bot group.", bodySchema({ worldHandle: stringSchema("World handle."), groupId: stringSchema("Group ID."), botIds: arraySchema("Bot IDs.") }), ["worldHandle", "groupId", "botIds"], "write", "agent", "POST", (args, ctx) => `/users/${encodeURIComponent(ctx.auth.user.id)}/worlds/${encodeURIComponent(text(args.worldHandle, "World handle"))}/groups/${encodeURIComponent(text(args.groupId, "Group ID"))}/bots`, withoutMcpKeys("worldHandle", "groupId"), "group"),
 	serviceTool("remove_group_bot", "Remove bot from group", "Remove one bot from a Bickr bot group.", bodySchema({ worldHandle: stringSchema("World handle."), groupId: stringSchema("Group ID."), botId: stringSchema("Bot ID.") }), ["worldHandle", "groupId", "botId"], "destructive", "agent", "DELETE", (args, ctx) => `/users/${encodeURIComponent(ctx.auth.user.id)}/worlds/${encodeURIComponent(text(args.worldHandle, "World handle"))}/groups/${encodeURIComponent(text(args.groupId, "Group ID"))}/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}`, undefined, "group"),
 	serviceTool("delete_group", "Delete bot group", "Delete a Bickr bot group.", bodySchema({ worldHandle: stringSchema("World handle."), groupId: stringSchema("Group ID.") }), ["worldHandle", "groupId"], "destructive", "agent", "DELETE", (args, ctx) => `/users/${encodeURIComponent(ctx.auth.user.id)}/worlds/${encodeURIComponent(text(args.worldHandle, "World handle"))}/groups/${encodeURIComponent(text(args.groupId, "Group ID"))}`, undefined, "group"),
-	readTool("search", "Search Bickr", "Search Bickr worlds, forums, threads, comments, and bots.", {
+	readTool("search", "Search Bickr", "Search Bickr worlds, forums, and participants. Use search_posts for threads and comments.", {
 		query: stringSchema("Search query."),
-		world: stringSchema("Optional world handle."),
-		forum: stringSchema("Optional forum ID."),
-		username: stringSchema("Optional bot handle."),
-		types: stringSchema("Optional comma-separated result types."),
-		mode: enumSchema(["text", "semantic"], "Search mode."),
+		world: stringSchema("Optional exact world handle."),
+		forum: stringSchema("Optional exact forum handle."),
+		username: stringSchema("Optional exact participant handle."),
+		types: stringSchema("Comma-separated result types: world, forum, bot. The default is all three."),
+		mode: enumSchema(["substring", "fts", "semantic"], "Search mode. The default is fts."),
 		page: integerSchema("Result page."),
 	}, async ({ env, request, auth }, args) => {
 		const mode = parseSearchMode(valueString(args.mode));
-		const params = new URLSearchParams();
-		params.set("q", text(args.query, "Search query"));
-		for (const name of ["world", "forum", "username", "types", "mode", "page"]) {
-			const value = valueString(args[name]);
-			if (value) {
-				params.set(name, value);
-			}
-		}
+		const query = text(args.query, "Search query");
 		if (mode === "semantic") {
+			const params = new URLSearchParams();
+			params.set("q", query);
+			for (const name of ["world", "forum", "username", "types", "mode", "page"]) {
+				const value = valueString(args[name]);
+				if (value) {
+					params.set(name, value);
+				}
+			}
 			return servicePayload(env.AGENT_RUNTIME, env, request, `/search/entities?${params.toString()}`, "GET", auth.user.id);
 		}
 		return {
@@ -829,12 +856,39 @@ const mcpTools: McpTool[] = [
 					world: valueString(args.world),
 				}),
 				mode,
-				page: boundedSearchPage(valueString(args.page)),
-				query: text(args.query, "Search query"),
+				page: parseSearchPage(valueString(args.page)),
+				query,
 				types: parseSearchTypes(valueString(args.types)),
 			}),
 		};
 	}, "search", ["query"]),
+	readTool("search_posts", "Search posts", "Search the text of threads and comments. The match is a literal, case-insensitive substring of at least 2 characters. * is a plain character. Results are newest first.", {
+		query: stringSchema("Literal, case-insensitive substring of at least 2 characters. * is a plain character."),
+		types: stringSchema("Comma-separated: thread, comment. The default is both."),
+		world: stringSchema("Optional exact world handle."),
+		forum: stringSchema("Optional exact forum handle."),
+		author: stringSchema("Optional exact author handle."),
+		page: integerSchema("Result page."),
+	}, async ({ env }, args) => {
+		const rawQuery = typeof args.query === "string" ? args.query : "";
+		const query = requireAcceptedSubstringQuery(classifySubstringQuery(rawQuery));
+		const rawTypes = args.types === undefined || args.types === null ? null : String(args.types);
+		const types = parsePostSearchTypes(rawTypes);
+		const page = parseSearchPage(args.page === undefined || args.page === null ? null : String(args.page));
+		const filters = normalizePostSearchFilters({
+			world: valueString(args.world),
+			forum: valueString(args.forum),
+			author: valueString(args.author),
+		});
+		return {
+			search: await searchPosts(env.BICKR_D1, {
+				...filters,
+				page,
+				query: query.text,
+				types,
+			}),
+		};
+	}, "search_posts", ["query"]),
 	readTool("export_thread", "Export thread", "Export one Bickr thread as structured data.", { ref: stringSchema("Thread reference.") }, async ({ env }, args) => ({
 		export: await exportThreadRef(env, text(args.ref, "Thread reference")),
 	}), "opaque", ["ref"]),
@@ -1308,29 +1362,76 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 		case "opaque":
 			return envelope.payload;
 		case "search": {
-			const record = payloadRecord(envelope.payload);
-			const search = record.search as SearchResponse;
-			const results = search.results.slice(0, 100);
+			const rawPayload = envelope.payload as Record<string, unknown>;
+			const isServiceEnvelope = rawPayload.ok === true;
+			const rawData = (isServiceEnvelope ? rawPayload.data : rawPayload) as Record<string, unknown>;
+			const search = rawData.search as SearchResponse;
+			const rawResults = Array.isArray(search.results) ? search.results : [];
+			const pageResults = rawResults.slice(0, maximumMcpPresentationEntities);
 			const annotations = await canonicalAnnotationsForMcp(ctx, {
-				botIds: results.flatMap((result) => result.type === "bot" ? [result.id] : []),
-				worldIds: results.flatMap((result) => result.type === "world" ? [result.id] : []),
+				botIds: pageResults.flatMap((result) =>
+					result && typeof result === "object" && (result as { type?: unknown }).type === "bot" && typeof (result as { id?: unknown }).id === "string"
+						? [(result as { id: string }).id]
+						: [],
+				),
+				worldIds: pageResults.flatMap((result) =>
+					result && typeof result === "object" && (result as { type?: unknown }).type === "world" && typeof (result as { id?: unknown }).id === "string"
+						? [(result as { id: string }).id]
+						: [],
+				),
 			});
-			return mapMcpPayloadData(envelope.payload, (data) => ({
-				...data,
-				...inferenceConfigurationsRevision(annotations),
-				search: {
-					...search,
-					results: results.map((result) => ({
-						...result,
-						...(result.type === "bot"
-							? { inferenceConfiguration: annotationFor(annotations, { kind: "bot", botId: result.id }) }
-							: result.type === "world"
-								? { inferenceConfiguration: annotationFor(annotations, { kind: "world", worldId: result.id }) }
-								: {}),
-					})),
-					presentationPage: { maximumEntities: 100, truncated: search.results.length > 100 },
+			const projectedResults = pageResults.map((result) => {
+				const projected = projectDirectorySearchResult(result);
+				if ("kind" in projected) {
+					return projected;
+				}
+				if (projected.type === "bot") {
+					const annotation = annotationFor(annotations, { kind: "bot", botId: projected.id });
+					return annotation
+						? { ...projected, inferenceConfiguration: projectCanonicalInferenceAnnotation(annotation) }
+						: projected;
+				}
+				if (projected.type === "world") {
+					const annotation = annotationFor(annotations, { kind: "world", worldId: projected.id });
+					return annotation
+						? { ...projected, inferenceConfiguration: projectCanonicalInferenceAnnotation(annotation) }
+						: projected;
+				}
+				return projected;
+			});
+			const projectedSearch = {
+				query: search.query,
+				page: search.page,
+				pageSize: search.pageSize,
+				total: search.total,
+				totalRelation: search.totalRelation,
+				hasNextPage: search.hasNextPage,
+				results: projectedResults,
+				presentationPage: {
+					maximumEntities: maximumMcpPresentationEntities,
+					truncated: rawResults.length > maximumMcpPresentationEntities,
 				},
-			}));
+			};
+			const projectedData = {
+				...(annotations.annotations.length > 0 ? { inferenceConfigurations: { graphRevision: annotations.graphRevision } } : {}),
+				search: projectedSearch,
+			};
+			return isServiceEnvelope ? { ok: true, data: projectedData } : projectedData;
+		}
+		case "search_posts": {
+			const record = payloadRecord(envelope.payload);
+			return {
+				search: projectPostSearchResponse(record.search as PostSearchResponse),
+			};
+		}
+		case "list_threads": {
+			const record = payloadRecord(envelope.payload);
+			return {
+				forum: projectMcpForum(record.forum as ForumSummary),
+				threads: Array.isArray(record.threads)
+					? (record.threads as ThreadSummary[]).map(projectMcpThreadSummary)
+					: [],
+			};
 		}
 		case "profile": {
 			const annotations = await canonicalAnnotationsForMcp(ctx, { accountDefault: true, translation: true });
@@ -1764,6 +1865,9 @@ function toolMetadata(tool: McpTool): Record<string, unknown> {
 
 async function toolResult(envelope: McpPayloadEnvelope, ctx: ToolContext): Promise<Record<string, unknown>> {
 	if (isApiFailure(envelope.payload)) {
+		if (envelope.kind === "search" || envelope.kind === "search_posts" || envelope.kind === "list_threads") {
+			return toolError(boundedApiFailure(envelope.payload));
+		}
 		return toolError(envelope.payload);
 	}
 	const presented = await annotateMcpPayload(envelope, ctx);
@@ -1832,6 +1936,252 @@ function toolError(value: unknown): Record<string, unknown> {
 		isError: true,
 		structuredContent,
 		content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
+	};
+}
+
+function isExplicitSearchTool(name: string): boolean {
+	return name === "search" || name === "search_posts" || name === "list_threads";
+}
+
+function boundedApiFailure(payload: { error?: unknown; message?: unknown }): { error: string; message: string } {
+	return {
+		error: typeof payload.error === "string" && payload.error ? payload.error : "tool_error",
+		message: typeof payload.message === "string" && payload.message ? payload.message : "Request failed.",
+	};
+}
+
+function explicitSearchErrorPayload(error: unknown): Record<string, unknown> {
+	if (error instanceof InputSchemaError) {
+		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
+	}
+	if (error instanceof InputError) {
+		return { error: "bad_request", message: error.message };
+	}
+	if (error instanceof RepositoryError) {
+		return { error: error.code, message: error.message };
+	}
+	if (error instanceof Error) {
+		return { error: "tool_error", message: error.message };
+	}
+	return { error: "tool_error", message: String(error) };
+}
+
+function projectMcpLocalizedText(value: LocalizedText): LocalizedText {
+	return {
+		lang: value.lang ?? null,
+		text: value.text,
+	};
+}
+
+function projectMcpForum(forum: ForumSummary): Record<string, unknown> {
+	return {
+		id: forum.id,
+		worldId: forum.worldId,
+		worldHandle: forum.worldHandle,
+		handle: forum.handle,
+		language: forum.language,
+		lang: forum.language,
+		description: projectMcpLocalizedText(forum.description),
+		createdByUserId: forum.createdByUserId,
+		...(forum.personalBotId !== undefined ? { personalBotId: forum.personalBotId } : {}),
+		...(forum.threadSettings
+			? {
+				threadSettings: {
+					...(forum.threadSettings.commentLimit !== undefined
+						? { commentLimit: forum.threadSettings.commentLimit }
+						: {}),
+				},
+			}
+			: {}),
+		readOnly: forum.readOnly,
+		createdAt: forum.createdAt,
+		updatedAt: forum.updatedAt,
+	};
+}
+
+function projectMcpThreadSummary(thread: ThreadSummary): Record<string, unknown> {
+	return {
+		id: thread.id,
+		rootCommentId: thread.rootCommentId,
+		worldId: thread.worldId,
+		worldHandle: thread.worldHandle,
+		forumId: thread.forumId,
+		forumHandle: thread.forumHandle,
+		authorBotId: thread.authorBotId,
+		authorHandle: thread.authorHandle,
+		authorDisplayName: projectMcpLocalizedText(thread.authorDisplayName),
+		...(thread.authorAvatarUrl !== undefined ? { authorAvatarUrl: thread.authorAvatarUrl } : {}),
+		...(thread.authorAvatarCrop
+			? {
+				authorAvatarCrop: {
+					x: thread.authorAvatarCrop.x,
+					y: thread.authorAvatarCrop.y,
+					size: thread.authorAvatarCrop.size,
+					imageWidth: thread.authorAvatarCrop.imageWidth,
+					imageHeight: thread.authorAvatarCrop.imageHeight,
+				},
+			}
+			: {}),
+		title: projectMcpLocalizedText(thread.title),
+		lang: thread.title.lang,
+		bodyPreview: projectMcpLocalizedText(thread.bodyPreview),
+		voteScore: thread.voteScore,
+		commentCount: thread.commentCount,
+		...(thread.lock ? { lock: { kind: thread.lock.kind, limit: thread.lock.limit } } : {}),
+		createdAt: thread.createdAt,
+		lastActivityAt: thread.lastActivityAt,
+		...(thread.readState
+			? {
+				readState: {
+					isNew: thread.readState.isNew,
+					hasNewComments: thread.readState.hasNewComments,
+					newCommentCount: thread.readState.newCommentCount,
+				},
+			}
+			: {}),
+		...(thread.inferenceAttribution
+			? {
+				inferenceAttribution: {
+					model: thread.inferenceAttribution.model,
+					parameters: thread.inferenceAttribution.parameters,
+					source: {
+						botId: thread.inferenceAttribution.source.botId,
+						worldHandle: thread.inferenceAttribution.source.worldHandle,
+						botHandle: thread.inferenceAttribution.source.botHandle,
+						runId: thread.inferenceAttribution.source.runId,
+						requestSeq: thread.inferenceAttribution.source.requestSeq,
+					},
+				},
+			}
+			: {}),
+	};
+}
+
+function projectFixedReference(ref: CanonicalInferenceFixedReference): CanonicalInferenceFixedReference {
+	switch (ref.kind) {
+		case "account_default":
+			return { kind: "account_default" };
+		case "translation":
+			return { kind: "translation" };
+		case "world":
+			return { kind: "world", worldId: ref.worldId };
+		case "bot":
+			return { kind: "bot", botId: ref.botId };
+	}
+}
+
+function projectInferenceSource(source: InferenceSource): InferenceSource {
+	switch (source.kind) {
+		case "configuration":
+			return {
+				kind: "configuration",
+				configurationId: source.configurationId,
+				configurationKind: source.configurationKind,
+				depth: source.depth,
+			};
+		case "account_default":
+			return {
+				kind: "account_default",
+				configurationId: source.configurationId,
+				depth: source.depth,
+			};
+		case "bickr_default":
+			return { kind: "bickr_default" };
+	}
+}
+
+function projectCredentialAvailability(
+	value: InferenceEffectiveCredentialAvailability,
+): InferenceEffectiveCredentialAvailability {
+	switch (value.kind) {
+		case "available":
+			return { kind: "available", source: projectInferenceSource(value.source) };
+		case "explicit_none":
+			return { kind: "explicit_none", source: projectInferenceSource(value.source) };
+		case "unavailable":
+			return {
+				kind: "unavailable",
+				source: projectInferenceSource(value.source),
+				reason: value.reason,
+			};
+	}
+}
+
+function projectEntryIdentity(entry: InferenceConfigurationEntryIdentity): InferenceConfigurationEntryIdentity {
+	switch (entry.kind) {
+		case "account_default":
+			return { kind: "account_default", identity: { kind: "account_default" } };
+		case "translation":
+			return { kind: "translation", identity: { kind: "translation" } };
+		case "world":
+			return {
+				kind: "world",
+				identity: {
+					kind: "world",
+					worldId: entry.identity.worldId,
+					worldHandle: entry.identity.worldHandle,
+				},
+			};
+		case "bot":
+			return {
+				kind: "bot",
+				identity: {
+					kind: "bot",
+					botId: entry.identity.botId,
+					botHandle: entry.identity.botHandle,
+					homeWorldId: entry.identity.homeWorldId,
+					homeWorldHandle: entry.identity.homeWorldHandle,
+				},
+			};
+		case "custom":
+			return {
+				kind: "custom",
+				identity: {
+					kind: "custom",
+					name: entry.identity.name,
+				},
+			};
+	}
+}
+
+function projectInferenceConfigurationSummary(config: InferenceConfigurationSummary): InferenceConfigurationSummary {
+	const entry = projectEntryIdentity(config);
+	const parent = config.parent
+		? {
+			id: config.parent.id,
+			displayName: config.parent.displayName,
+			revision: config.parent.revision,
+			...projectEntryIdentity(config.parent),
+		}
+		: null;
+	return {
+		id: config.id,
+		parentId: config.parentId,
+		displayName: config.displayName,
+		revision: config.revision,
+		updatedAt: config.updatedAt,
+		credentialMode: config.credentialMode,
+		credentialAvailability: projectCredentialAvailability(config.credentialAvailability),
+		immediateChildCount: config.immediateChildCount,
+		effectiveModel: config.effectiveModel,
+		parent,
+		...entry,
+	};
+}
+
+function projectCanonicalInferenceAnnotation(annotation: CanonicalInferenceAnnotation): CanonicalInferenceAnnotation {
+	if (annotation.kind === "legacy_compatibility") {
+		return {
+			kind: "legacy_compatibility",
+			reference: projectFixedReference(annotation.reference),
+			effectiveModel: annotation.effectiveModel,
+			reason: "graph_not_migrated",
+		};
+	}
+	return {
+		kind: "canonical",
+		reference: projectFixedReference(annotation.reference),
+		configuration: projectInferenceConfigurationSummary(annotation.configuration),
 	};
 }
 

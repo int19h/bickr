@@ -1611,11 +1611,11 @@ export function projectDirectorySearchResult(
 		if (value && typeof value === "object") {
 			const rec = value as Record<string, unknown>;
 			return {
+				lang: typeof rec.lang === "string" && rec.lang ? (rec.lang as LocalizedText["lang"]) : null,
 				text: typeof rec.text === "string" ? rec.text : "",
-				...(typeof rec.lang === "string" && rec.lang ? { lang: rec.lang as LocalizedText["lang"] } : {}),
 			};
 		}
-		return { text: typeof value === "string" ? value : "" };
+		return { lang: null, text: typeof value === "string" ? value : "" };
 	};
 	const projectWorld = () => ({
 		id: typeof rawWorld?.id === "string" ? rawWorld.id : "",
@@ -1668,8 +1668,16 @@ export function projectDirectorySearchResult(
 }
 
 export function projectDirectorySearchResponse(
-	search: SearchResponse & { presentationPage?: unknown },
+	search: SearchResponse & { presentationPage?: { maximumEntities: number; truncated: boolean } },
 ): Record<string, unknown> {
+	const rawPresentation = search.presentationPage;
+	const presentationPage =
+		rawPresentation && typeof rawPresentation === "object"
+			? {
+				maximumEntities: Number((rawPresentation as { maximumEntities?: unknown }).maximumEntities ?? 0),
+				truncated: Boolean((rawPresentation as { truncated?: unknown }).truncated),
+			}
+			: undefined;
 	return {
 		query: search.query,
 		page: search.page,
@@ -1678,7 +1686,7 @@ export function projectDirectorySearchResponse(
 		totalRelation: search.totalRelation,
 		hasNextPage: search.hasNextPage,
 		results: Array.isArray(search.results) ? search.results.map((item) => projectDirectorySearchResult(item)) : [],
-		...(search.presentationPage !== undefined ? { presentationPage: search.presentationPage } : {}),
+		...(presentationPage ? { presentationPage } : {}),
 	};
 }
 

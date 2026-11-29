@@ -14,6 +14,7 @@ import {
 import {
 	localizedText,
 	localizedTextFromStored,
+	maxSearchPage,
 	type LocalizedText,
 	type PostSearchAuthor,
 	type PostSearchCommentResult,
@@ -24,10 +25,9 @@ import {
 import type { D1DatabaseLike } from "./storage";
 import { InputError, normalizeHandle } from "./validation";
 
-export { postSearchTypes, type PostSearchType };
+export { maxSearchPage, postSearchTypes, type PostSearchType };
 
 export const postSearchPageSize = 20;
-export const maxSearchPage = 500;
 
 export type PostSearchOptions = {
 	query: string;
@@ -400,8 +400,8 @@ function postSearchResultFromRow(row: PostSearchRow): PostSearchResult {
 
 export function projectLocalizedText(value: LocalizedText): LocalizedText {
 	return {
+		lang: value.lang ?? null,
 		text: value.text,
-		...(value.lang ? { lang: value.lang } : {}),
 	};
 }
 

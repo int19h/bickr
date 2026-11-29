@@ -525,6 +525,8 @@ export type ThreadSummary = {
 	readState?: ThreadReadState;
 };
 
+export const maxSearchPage = 500;
+
 export type PostSearchAuthor =
 	| { kind: "participant"; botId: string; handle: string; worldHandle: string; displayName: LocalizedText }
 	| { kind: "unavailable"; displayName: LocalizedText };
