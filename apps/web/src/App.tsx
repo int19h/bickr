@@ -364,7 +364,36 @@ function App() {
 	const isAuthenticated = Boolean(currentUser);
 	const previousViewerIdRef = useRef<string | null>(currentViewerId);
 
-	function invalidateForumPageCache(forumId: string): void {
+	type ForumVisitToken = {
+		forumId: string;
+		visitId: number;
+		viewerGeneration: number;
+	};
+
+	function currentForumVisit(): ForumVisitToken | null {
+		return routeRef.current === "forum" ? activeForumVisitRef.current : null;
+	}
+
+	function isForumVisitActive(
+		visit: ForumVisitToken | null,
+		expectedForumId?: string,
+	): visit is ForumVisitToken {
+		const active = currentForumVisit();
+		if (!visit || !active) {
+			return false;
+		}
+		if (expectedForumId !== undefined && active.forumId !== expectedForumId) {
+			return false;
+		}
+		return (
+			active.forumId === visit.forumId
+			&& active.visitId === visit.visitId
+			&& active.viewerGeneration === visit.viewerGeneration
+			&& viewerGenerationRef.current === visit.viewerGeneration
+		);
+	}
+
+	function clearForumVisitState(forumId: string): void {
 		const nextPages = { ...threadPagesByForumRef.current };
 		delete nextPages[forumId];
 		threadPagesByForumRef.current = nextPages;
@@ -375,6 +404,12 @@ function App() {
 			return next;
 		});
 		setThreadsByForum((current) => {
+			if (!(forumId in current)) return current;
+			const next = { ...current };
+			delete next[forumId];
+			return next;
+		});
+		setForumLoadedAtById((current) => {
 			if (!(forumId in current)) return current;
 			const next = { ...current };
 			delete next[forumId];
@@ -650,9 +685,8 @@ function App() {
 			if (activeForumVisitRef.current?.visitId === visitId) {
 				activeForumVisitRef.current = null;
 			}
-			// Leaving a forum invalidates pending requests, discards any requested
-			// query/invalid state, and drops shown filtered rows and counts so neither
-			// a late response nor a post-exit mutation callback can restore an old search.
+			// A forum's shown rows, pagination, and loaded-at live only as long as its
+			// visit. Keep only the stored unfiltered view (sort and page) for re-entry.
 			const nextGeneration = (threadPageRequests.current.get(forumId) ?? 0) + 1;
 			threadPageRequests.current.set(forumId, nextGeneration);
 			setThreadLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
@@ -663,10 +697,7 @@ function App() {
 				query: "",
 				invalid: false,
 			};
-			const shown = threadPagesByForumRef.current[forumId];
-			if (shown?.query) {
-				invalidateForumPageCache(forumId);
-			}
+			clearForumVisitState(forumId);
 		};
 	}, [route, activeForum?.id, viewerGeneration]);
 
@@ -1033,6 +1064,10 @@ function App() {
 		forum: ForumSummary,
 		options?: { sort?: string; page?: number; query?: string },
 	): Promise<ThreadSummary[]> {
+		const startedVisit = currentForumVisit();
+		if (!isForumVisitActive(startedVisit, forum.id)) {
+			return [];
+		}
 		const requested = requestedThreadViewByForumRef.current[forum.id];
 		if (requested?.invalid && options?.query === undefined) {
 			// While the search box holds invalid input (NUL), no refresh path
@@ -1047,7 +1082,7 @@ function App() {
 		// in flight (or failed) unless the query itself changed (which starts on page 1).
 		const selectedPage =
 			options?.page ??
-			(selectedQuery !== (shown?.query ?? "") ? 1 : (shown?.currentPage ?? 1));
+			(selectedQuery !== (shown?.query ?? "") ? 1 : (shown?.currentPage ?? requested?.page ?? 1));
 		requestedThreadViewByForumRef.current[forum.id] = {
 			sort: selectedSort,
 			page: selectedPage,
@@ -1056,16 +1091,9 @@ function App() {
 		};
 		const generation = (threadPageRequests.current.get(forum.id) ?? 0) + 1;
 		threadPageRequests.current.set(forum.id, generation);
-		const viewerGen = viewerGenerationRef.current;
-		const visitAtStart =
-			activeForumVisitRef.current?.forumId === forum.id ? activeForumVisitRef.current.visitId : null;
 		const isCurrent = () =>
-			viewerGenerationRef.current === viewerGen
-			&& threadPageRequests.current.get(forum.id) === generation
-			&& (visitAtStart === null || (
-				activeForumVisitRef.current?.forumId === forum.id
-				&& activeForumVisitRef.current?.visitId === visitAtStart
-			));
+			threadPageRequests.current.get(forum.id) === generation
+			&& isForumVisitActive(startedVisit, forum.id);
 
 		setThreadLoadingByForum((current) => ({ ...current, [forum.id]: true }));
 
@@ -1476,6 +1504,7 @@ function App() {
 		if (!profileReadyFor("editing bots")) {
 			return null;
 		}
+		const startedVisit = currentForumVisit();
 		let spread: BotTickSpreadResult | null = null;
 		const ok = await submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ spread: BotTickSpreadResult }>("/api/me/bots/spread-ticks", {
@@ -1483,7 +1512,7 @@ function App() {
 				body: { botIds: selectedBots.map((bot) => bot.id) },
 			}));
 			spread = result.data.spread;
-			applySavedBots(spread.bots);
+			applySavedBots(spread.bots, startedVisit);
 			const skipped = spread.skipped.paused + spread.skipped.running + spread.skipped.changed;
 			return `Spread ticks for ${spread.scheduled.length} bot${spread.scheduled.length === 1 ? "" : "s"}${skipped ? `; ${skipped} unchanged` : ""}.`;
 		});
@@ -1536,6 +1565,7 @@ function App() {
 		if (!profileReadyFor("editing worlds")) {
 			return false;
 		}
+		const startedVisit = currentForumVisit();
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ world: WorldSummary }>(`/api/worlds/${encodeURIComponent(worldHandle)}`, {
 				method: "PATCH",
@@ -1577,9 +1607,11 @@ function App() {
 				setBots((current) =>
 					current.map((bot) => bot.homeWorldHandle === worldHandle ? { ...bot, homeWorldHandle: savedWorld.handle } : bot),
 				);
-				setThreadsByForum((current) => renameThreadSummaries(current, { worldHandle, nextWorldHandle: savedWorld.handle }));
+				if (isForumVisitActive(startedVisit)) {
+					setThreadsByForum((current) => renameThreadSummaries(current, { worldHandle, nextWorldHandle: savedWorld.handle }));
+				}
 				setThreadDocuments((current) => renameThreadDocuments(current, { worldHandle, nextWorldHandle: savedWorld.handle }));
-				if (activeWorldHandle === worldHandle) {
+				if (routeRef.current === route && activeWorldHandle === worldHandle) {
 					navigate(routeWithRenamedWorld(
 						{
 							route,
@@ -1662,6 +1694,7 @@ function App() {
 		if (!profileReadyFor("editing forums")) {
 			return false;
 		}
+		const startedVisit = currentForumVisit();
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ forum: ForumSummary }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
@@ -1679,13 +1712,15 @@ function App() {
 				),
 			}));
 			if (renamed) {
-				setThreadsByForum((current) =>
-					renameThreadSummaries(current, { forumId: forum.id, forumHandle: forum.handle, nextForumHandle: savedForum.handle }),
-				);
+				if (isForumVisitActive(startedVisit, forum.id)) {
+					setThreadsByForum((current) =>
+						renameThreadSummaries(current, { forumId: forum.id, forumHandle: forum.handle, nextForumHandle: savedForum.handle }),
+					);
+				}
 				setThreadDocuments((current) =>
 					renameThreadDocuments(current, { forumId: forum.id, forumHandle: forum.handle, nextForumHandle: savedForum.handle }),
 				);
-				if (activeForum?.id === forum.id) {
+				if (routeRef.current === route && activeForum?.id === forum.id) {
 					navigate(
 						route === "thread" && activeThreadId ?
 							{
@@ -1709,6 +1744,7 @@ function App() {
 			return false;
 		}
 		const startedViewerGen = viewerGenerationRef.current;
+		const startedVisit = currentForumVisit();
 		return submit(async () => {
 			await runApiAction(throwApiError, () => api<{ forum: ForumSummary }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
@@ -1724,8 +1760,8 @@ function App() {
 					{ [forum.worldHandle]: (current[forum.worldHandle] ?? []).filter((item) => item.id !== forum.id) }
 				:	{}),
 			}));
-			invalidateForumPageCache(forum.id);
-			if (activeForum?.id === forum.id) {
+			if (isForumVisitActive(startedVisit, forum.id)) {
+				clearForumVisitState(forum.id);
 				navigate({ route: "world", worldHandle: forum.worldHandle });
 			}
 			return `Deleted forum ${forum.handle}.`;
@@ -1873,8 +1909,7 @@ function App() {
 			return false;
 		}
 		const startedViewerGen = viewerGenerationRef.current;
-		const startedForumVisit =
-			activeForumVisitRef.current?.forumId === forum.id ? activeForumVisitRef.current : null;
+		const startedVisit = currentForumVisit();
 		const startedOnThreadDetail = routeRef.current === "thread" && activeThreadIdRef.current === thread.id;
 		return submit(async () => {
 			await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
@@ -1890,33 +1925,16 @@ function App() {
 				delete next[thread.id];
 				return next;
 			});
-			const viewingTargetForum =
-				routeRef.current === "forum" && activeForumVisitRef.current?.forumId === forum.id;
-			const isSameForumVisit = Boolean(
-				startedForumVisit
-				&& viewingTargetForum
-				&& activeForumVisitRef.current?.visitId === startedForumVisit.visitId,
-			);
 			if (startedOnThreadDetail) {
-				// Invalidate off-screen rows and pagination together so a failed re-entry
-				// never shows a stale count with empty rows, without altering a newer active visit.
-				if (!viewingTargetForum) {
-					invalidateForumPageCache(forum.id);
-				}
 				if (routeRef.current === "thread" && activeThreadIdRef.current === thread.id) {
 					// Returning to the forum route runs the forum entry effect once for the new visit.
 					navigate({ route: "forum", worldHandle: forum.worldHandle, forumHandle: forum.handle });
 				}
 				return "Deleted thread.";
 			}
-			if (isSameForumVisit) {
-				// Still on the originating visit: keep rows and pagination paired until refresh completes.
+			if (isForumVisitActive(startedVisit, forum.id)) {
+				// Still on the originating visit: refresh the active list, pagination, and loaded-at together.
 				await loadThreads(forum);
-				return "Deleted thread.";
-			}
-			if (!viewingTargetForum) {
-				// Off-screen cache from an ended visit: invalidate rows and pagination together.
-				invalidateForumPageCache(forum.id);
 			}
 			return "Deleted thread.";
 		});
@@ -1927,6 +1945,7 @@ function App() {
 			return false;
 		}
 		const startedViewerGen = viewerGenerationRef.current;
+		const startedVisit = currentForumVisit();
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}/comments/${encodeURIComponent(comment.id)}`,
@@ -1936,21 +1955,23 @@ function App() {
 				return "Deleted comment.";
 			}
 			setThreadDocuments((current) => ({ ...current, [result.data.thread.id]: result.data.thread }));
-			setThreadsByForum((current) => {
-				if (!(forum.id in current)) return current;
-				return {
-					...current,
-					[forum.id]: current[forum.id]!.map((item) =>
-						item.id === result.data.thread.id ?
-							{
-								...item,
-								commentCount: result.data.thread.commentCount,
-								lastActivityAt: result.data.thread.lastActivityAt,
-							}
-						:	item,
-					),
-				};
-			});
+			if (isForumVisitActive(startedVisit, forum.id)) {
+				setThreadsByForum((current) => {
+					if (!(forum.id in current)) return current;
+					return {
+						...current,
+						[forum.id]: current[forum.id]!.map((item) =>
+							item.id === result.data.thread.id ?
+								{
+									...item,
+									commentCount: result.data.thread.commentCount,
+									lastActivityAt: result.data.thread.lastActivityAt,
+								}
+							:	item,
+						),
+					};
+				});
+			}
 			return "Deleted comment.";
 		});
 	}
@@ -1988,6 +2009,7 @@ function App() {
 		if (!profileReadyFor("editing bots")) {
 			return false;
 		}
+		const startedVisit = currentForumVisit();
 		const previousBot = findKnownBot(botId, bots, botsByWorld);
 		const previousPersonalForum =
 			previousBot ?
@@ -2002,7 +2024,7 @@ function App() {
 			}));
 			const savedBot = result.data.bot;
 			const renamed = Boolean(previousBot && previousBot.handle !== savedBot.handle);
-			applySavedBots([savedBot, ...(result.data.affectedBots ?? [])]);
+			applySavedBots([savedBot, ...(result.data.affectedBots ?? [])], startedVisit);
 			if (previousBot) {
 				setForumsByWorld((current) => ({
 					...current,
@@ -2018,13 +2040,15 @@ function App() {
 						),
 				}));
 				if (renamed && previousPersonalForum) {
-					setThreadsByForum((current) =>
-						renameThreadSummaries(current, {
-							forumId: previousPersonalForum.id,
-							forumHandle: previousPersonalForum.handle,
-							nextForumHandle: savedBot.handle,
-						}),
-					);
+					if (isForumVisitActive(startedVisit, previousPersonalForum.id)) {
+						setThreadsByForum((current) =>
+							renameThreadSummaries(current, {
+								forumId: previousPersonalForum.id,
+								forumHandle: previousPersonalForum.handle,
+								nextForumHandle: savedBot.handle,
+							}),
+						);
+					}
 					setThreadDocuments((current) =>
 						renameThreadDocuments(current, {
 							forumId: previousPersonalForum.id,
@@ -2033,7 +2057,7 @@ function App() {
 						}),
 					);
 				}
-				if (activeBot?.id === savedBot.id && (route === "bot-profile" || route === "bot-avatar" || route === "bot-loop" || route === "bot-edit")) {
+				if (routeRef.current === route && activeBot?.id === savedBot.id && (route === "bot-profile" || route === "bot-avatar" || route === "bot-loop" || route === "bot-edit")) {
 					navigate({
 						route,
 						worldHandle: savedBot.homeWorldHandle,
@@ -2050,11 +2074,12 @@ function App() {
 		if (!profileReadyFor("editing bots")) {
 			return false;
 		}
+		const startedVisit = currentForumVisit();
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<BotMutationResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/clone/unlink`, {
 				method: "POST",
 			}));
-			applySavedBots([result.data.bot, ...(result.data.affectedBots ?? [])]);
+			applySavedBots([result.data.bot, ...(result.data.affectedBots ?? [])], startedVisit);
 			return `Unlinked bot ${result.data.bot.handle}.`;
 		});
 	}
@@ -2063,11 +2088,12 @@ function App() {
 		if (!profileReadyFor("editing bots")) {
 			return false;
 		}
+		const startedVisit = currentForumVisit();
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<BotMutationResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/clone/relink`, {
 				method: "POST",
 			}));
-			applySavedBots([result.data.bot, ...(result.data.affectedBots ?? [])]);
+			applySavedBots([result.data.bot, ...(result.data.affectedBots ?? [])], startedVisit);
 			return `Relinked bot ${result.data.bot.handle}.`;
 		});
 	}
@@ -2076,18 +2102,19 @@ function App() {
 		if (!profileReadyFor("editing bots")) {
 			return false;
 		}
+		const startedVisit = currentForumVisit();
 		return submit(async () => {
 			const target = botAvatarTarget(bot);
 			const result = await runApiAction(throwApiError, () => api<BotMutationResponse>(target.endpoints.clear, {
 				method: "DELETE",
 			}));
-			applySavedBots([result.data.bot, ...(result.data.affectedBots ?? [])]);
+			applySavedBots([result.data.bot, ...(result.data.affectedBots ?? [])], startedVisit);
 			return `Deleted avatar for ${result.data.bot.handle}.`;
 		});
 	}
 
 	function applySavedBot(savedBot: BotSummary, affectedBots: BotSummary[] = []): void {
-		applySavedBots([savedBot, ...affectedBots]);
+		applySavedBots([savedBot, ...affectedBots], null);
 	}
 
 	function applySavedWorld(savedWorld: WorldSummary): void {
@@ -2096,7 +2123,7 @@ function App() {
 		);
 	}
 
-	function applySavedBots(savedBots: BotSummary[]): void {
+	function applySavedBots(savedBots: BotSummary[], expectedVisit: ForumVisitToken | null = null): void {
 		if (savedBots.length === 0) {
 			return;
 		}
@@ -2134,9 +2161,12 @@ function App() {
 			}
 			return next;
 		});
+		const canPatchForumRows = isForumVisitActive(expectedVisit);
 		for (const savedBot of savedBots) {
 			const avatarUrl = savedBot.avatarUrl;
-			setThreadsByForum((current) => avatarUrl ? updateThreadSummaryAuthorAvatar(current, savedBot.id, avatarUrl, savedBot.avatarCrop) : current);
+			if (canPatchForumRows && avatarUrl) {
+				setThreadsByForum((current) => updateThreadSummaryAuthorAvatar(current, savedBot.id, avatarUrl, savedBot.avatarCrop));
+			}
 			setThreadDocuments((current) => avatarUrl ? updateThreadDocumentAuthorAvatar(current, savedBot.id, avatarUrl, savedBot.avatarCrop) : current);
 		}
 	}
