@@ -222,6 +222,28 @@ describe("Advanced search page (C4, T10)", () => {
 				} satisfies PostSearchResponse,
 			}),
 		);
+		// Switching back to directory applies the guest semantic rule (falls back from semantic to substring)
+		await act(async () => {
+			const dirBtn = [...box.querySelectorAll<HTMLButtonElement>(".search-scope-control button")].find((b) =>
+				b.textContent?.includes("Worlds, forums and bots"),
+			)!;
+			dirBtn.click();
+		});
+		expect(pendingFetches.some((f) => f.url === "/api/search?q=ki&mode=substring&types=world%2Cforum%2Cbot&page=1")).toBe(true);
+		await resolveFetch(
+			"/api/search?q=ki&mode=substring&types=world%2Cforum%2Cbot&page=1",
+			okJson({
+				search: {
+					query: "ki",
+					page: 1,
+					pageSize: 20,
+					total: 0,
+					totalRelation: "exact",
+					hasNextPage: false,
+					results: [],
+				},
+			}),
+		);
 
 		// Direct scope=posts URL at page 500 with 10,001 matches -> Next disabled + cap notice + empty page with positive total
 		await act(async () => {

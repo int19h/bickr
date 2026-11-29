@@ -621,7 +621,7 @@ function App() {
 		setActiveBotHandle(parsed.botHandle ?? null);
 		setActiveBotProfileTab(parsed.route === "bot-profile" ? parsed.botProfileTab ?? "activity" : "activity");
 		setActiveBotActivityId(parsed.route === "bot-profile" ? parsed.botActivityId ?? null : null);
-		if (parsed.route === "bot-profile" && (parsed.botActivityId || parsed.botProfileTab === "activity")) {
+		if (parsed.route === "bot-profile" && parsed.botActivityId) {
 			setActivityNavigationGeneration((current) => current + 1);
 		}
 		setActiveConfigurationId(parsed.configurationId ?? null);
@@ -1259,6 +1259,9 @@ function App() {
 		const parsed = notificationRoute(notification);
 		if (parsed.route === "thread" && parsed.threadId) {
 			requestFreshThread(parsed.threadId);
+		}
+		if (parsed.route === "bot-profile" && !parsed.botActivityId) {
+			setActivityNavigationGeneration((current) => current + 1);
 		}
 		navigate(parsed);
 		await loadHumanNotifications("unread");
