@@ -14,6 +14,9 @@ export const participantListLimits = {
 	defaultActivity: 10, maximumActivity: 20, maximumNoteFilters: 10,
 } as const;
 
+/** Hot sort includes threads active within this rolling window. */
+export const hotThreadWindowDays = 7;
+
 /**
  * The version of the drawing preview renderer: the snapshot page and the
  * screenshot options. It is part of the cache key of every preview image, so

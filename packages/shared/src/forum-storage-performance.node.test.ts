@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { refreshThreadHotScores, searchForumThreads } from "./social";
+import { listThreads, refreshThreadHotScores, searchThreads } from "./social";
 import { substringIndexFields, substringSearchQuery } from "./indexed-substring-search";
 import type { D1DatabaseLike, D1PreparedStatementLike } from "./storage";
 
@@ -130,7 +130,8 @@ describe("indexed forum substrings", () => {
 		const fixture = await database(size);
 		for (const query of ["unmatched-token", "zz", "😀"]) {
 			fixture.resetCounters();
-			expect(await searchForumThreads(fixture.db, "forum", query, 20, now)).toEqual([]);
+			expect(await listThreads(fixture.db, "forum", { sort: "recent", limit: 20, now, search: substringSearchQuery(query) })).toEqual([]);
+			expect(await searchThreads(fixture.db, "world", query, 20, now)).toEqual([]);
 			expect(fixture.counts().instrCalls).toBe(0);
 		}
 		expect(fixture.plans.some((plan) => /VIRTUAL TABLE INDEX .*M/.test(plan))).toBe(true);
@@ -149,13 +150,18 @@ describe("indexed forum substrings", () => {
 		fixture.comment("orphan", "deleted", "hidden needle");
 		for (const query of ["FOO", "%_", '\\"', "NEAR", "😀", "東京", "😀 東", 'foo%_\\"NEAR', "root-only", "needle", "fo", "東京 suffix", "😀😃", "éü", "i̇"]) {
 			const term = substringSearchQuery(query)!;
-			const expectedThreads = fixture.sqlite.prepare(`SELECT root_comment_id AS commentId FROM threads_index
+			const expectedForumThreads = fixture.sqlite.prepare(`SELECT thread_id AS id FROM threads_index
 				WHERE forum_id = 'forum' AND deleted_at IS NULL AND instr(search_text, ?) > 0 ORDER BY last_activity_at DESC LIMIT 20`).all(term.text);
-			const expectedReplies = fixture.sqlite.prepare(`SELECT c.comment_id AS commentId FROM comments_index c JOIN threads_index t ON t.thread_id = c.thread_id
-				WHERE c.forum_id = 'forum' AND c.deleted_at IS NULL AND t.deleted_at IS NULL AND c.is_root = 0
+			const actualForumThreads = await listThreads(fixture.db, "forum", { sort: "recent", limit: 20, now, search: term });
+			expect(actualForumThreads.map((row) => row.id), `forum:${query}`).toEqual(expectedForumThreads.map((row) => row.id));
+
+			const expectedWorldThreads = fixture.sqlite.prepare(`SELECT root_comment_id AS commentId FROM threads_index
+				WHERE world_id = 'world' AND deleted_at IS NULL AND instr(search_text, ?) > 0 ORDER BY last_activity_at DESC LIMIT 20`).all(term.text);
+			const expectedWorldReplies = fixture.sqlite.prepare(`SELECT c.comment_id AS commentId FROM comments_index c JOIN threads_index t ON t.thread_id = c.thread_id
+				WHERE c.world_id = 'world' AND c.deleted_at IS NULL AND t.deleted_at IS NULL AND c.is_root = 0
 				AND instr(c.search_text, ?) > 0 ORDER BY c.created_at DESC LIMIT 20`).all(term.text);
-			const actual = await searchForumThreads(fixture.db, "forum", query, 20, now);
-			expect(actual.map((row) => row.commentId), query).toEqual([...expectedThreads, ...expectedReplies].slice(0, 20).map((row) => row.commentId));
+			const actualWorld = await searchThreads(fixture.db, "world", query, 20, now);
+			expect(actualWorld.map((row) => row.commentId), `world:${query}`).toEqual([...expectedWorldThreads, ...expectedWorldReplies].slice(0, 20).map((row) => row.commentId));
 		}
 	});
 
@@ -180,17 +186,17 @@ describe("indexed forum substrings", () => {
 	it("updates both indexes with edits, soft deletion, restoration, and hard deletion", async () => {
 		const fixture = await database();
 		fixture.thread("edit", "before zz");
-		expect(await searchForumThreads(fixture.db, "forum", "zz")).toHaveLength(1);
+		expect(await listThreads(fixture.db, "forum", { search: substringSearchQuery("zz") })).toHaveLength(1);
 		fixture.sqlite.prepare("UPDATE threads_index SET search_text = 'after yy', search_short_tokens = ? WHERE thread_id = 'edit'").run(substringIndexFields("after yy").shortTokens);
-		expect(await searchForumThreads(fixture.db, "forum", "before")).toHaveLength(0);
-		expect(await searchForumThreads(fixture.db, "forum", "zz")).toHaveLength(0);
-		expect(await searchForumThreads(fixture.db, "forum", "yy")).toHaveLength(1);
+		expect(await listThreads(fixture.db, "forum", { search: substringSearchQuery("before") })).toHaveLength(0);
+		expect(await listThreads(fixture.db, "forum", { search: substringSearchQuery("zz") })).toHaveLength(0);
+		expect(await listThreads(fixture.db, "forum", { search: substringSearchQuery("yy") })).toHaveLength(1);
 		fixture.sqlite.prepare("UPDATE threads_index SET deleted_at = ? WHERE thread_id = 'edit'").run(now);
-		expect(await searchForumThreads(fixture.db, "forum", "after")).toHaveLength(0);
+		expect(await listThreads(fixture.db, "forum", { search: substringSearchQuery("after") })).toHaveLength(0);
 		fixture.sqlite.exec("UPDATE threads_index SET deleted_at = NULL WHERE thread_id = 'edit'");
-		expect(await searchForumThreads(fixture.db, "forum", "after")).toHaveLength(1);
+		expect(await listThreads(fixture.db, "forum", { search: substringSearchQuery("after") })).toHaveLength(1);
 		fixture.sqlite.exec("DELETE FROM threads_index WHERE thread_id = 'edit'");
-		expect(await searchForumThreads(fixture.db, "forum", "yy")).toHaveLength(0);
+		expect(await listThreads(fixture.db, "forum", { search: substringSearchQuery("yy") })).toHaveLength(0);
 	});
 });
 

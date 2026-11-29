@@ -1,4 +1,5 @@
-import type { SearchEntityType, SearchMode } from "@bickr/shared/model";
+import { postSearchTypes } from "@bickr/shared/indexed-substring-search";
+import type { PostSearchType, SearchEntityType, SearchMode } from "@bickr/shared/model";
 
 export type Route =
 	| "worlds"
@@ -27,11 +28,16 @@ export type Route =
 export type WorldTab = "forums" | "bots" | "groups" | "activity" | "notifications" | "lore";
 export type BotProfileTab = "activity" | "follows" | "notifications" | "notes";
 
+export type SearchScope = "directory" | "posts";
+
 export type SearchRouteState = {
+	author: string;
 	forum: string;
 	mode: SearchMode;
 	page: number;
+	postTypes: PostSearchType[];
 	query: string;
+	scope: SearchScope;
 	types: SearchEntityType[];
 	username: string;
 	world: string;
@@ -100,12 +106,16 @@ export type PublicRouteNormalization = {
 };
 
 export const allSearchTypes = ["world", "forum", "bot"] as const satisfies readonly SearchEntityType[];
+export const allPostSearchTypes = [...postSearchTypes] as const satisfies readonly PostSearchType[];
 
 export const defaultSearchRouteState: SearchRouteState = {
+	author: "",
 	forum: "",
 	mode: "fts",
 	page: 1,
+	postTypes: [...allPostSearchTypes],
 	query: "",
+	scope: "directory",
 	types: [...allSearchTypes],
 	username: "",
 	world: "",
@@ -338,7 +348,7 @@ export function normalizeLoggedOutRoute(parsed: ParsedRoute): PublicRouteNormali
 			}
 			return { route: parsed };
 		case "search":
-			if (parsed.search?.mode === "semantic") {
+			if (parsed.search?.scope !== "posts" && parsed.search?.mode === "semantic") {
 				return {
 					route: { ...parsed, search: { ...parsed.search, mode: "fts", page: 1 } },
 					status: "Sign in to use semantic search.",
@@ -379,12 +389,16 @@ function botProfileRoutePath(parsed: ParsedRoute): string {
 
 function searchRouteStateFromSearch(search: string): SearchRouteState {
 	const params = new URLSearchParams(search);
+	const scope: SearchScope = params.get("scope") === "posts" ? "posts" : "directory";
 	return {
+		author: params.get("author") ?? "",
 		forum: params.get("forum") ?? "",
 		mode: searchModeFromParam(params.get("mode")),
 		page: positivePage(params.get("page")),
+		postTypes: scope === "posts" ? postSearchTypesFromParam(params.get("types")) : [...allPostSearchTypes],
 		query: params.get("q") ?? "",
-		types: searchTypesFromParam(params.get("types")),
+		scope,
+		types: scope === "directory" ? searchTypesFromParam(params.get("types")) : [...allSearchTypes],
 		username: params.get("username") ?? "",
 		world: params.get("world") ?? "",
 	};
@@ -393,13 +407,20 @@ function searchRouteStateFromSearch(search: string): SearchRouteState {
 function searchRoutePath(state: SearchRouteState | undefined): string {
 	const params = new URLSearchParams();
 	const next = state ?? defaultSearchRouteState;
-	if (next.query.trim()) {
-		params.set("q", next.query.trim());
+	if (next.scope === "posts") {
+		params.set("scope", "posts");
+	}
+	if (next.scope === "posts" ? next.query.length > 0 : next.query.trim()) {
+		params.set("q", next.scope === "posts" ? next.query : next.query.trim());
 	}
 	if (next.mode !== "fts") {
 		params.set("mode", next.mode);
 	}
-	if (!sameSearchTypes(next.types, allSearchTypes)) {
+	if (next.scope === "posts") {
+		if (!samePostSearchTypes(next.postTypes, allPostSearchTypes)) {
+			params.set("types", next.postTypes.join(","));
+		}
+	} else if (!sameSearchTypes(next.types, allSearchTypes)) {
 		params.set("types", next.types.join(","));
 	}
 	if (next.page > 1) {
@@ -411,7 +432,11 @@ function searchRoutePath(state: SearchRouteState | undefined): string {
 	if (next.forum.trim()) {
 		params.set("forum", next.forum.trim());
 	}
-	if (next.username.trim()) {
+	if (next.scope === "posts") {
+		if (next.author.trim()) {
+			params.set("author", next.author.trim());
+		}
+	} else if (next.username.trim()) {
 		params.set("username", next.username.trim());
 	}
 	const query = params.toString();
@@ -435,7 +460,29 @@ function searchTypesFromParam(value: string | null): SearchEntityType[] {
 	return next.length > 0 ? next : [...allSearchTypes];
 }
 
+function postSearchTypesFromParam(value: string | null): PostSearchType[] {
+	if (value === null) {
+		return [...allPostSearchTypes];
+	}
+	// An explicitly empty `types` parameter is preserved so the UI asks the reader
+	// to choose at least one post type without firing a request.
+	if (value.trim() === "") {
+		return [];
+	}
+	const next: PostSearchType[] = [];
+	for (const type of value.split(",").map((item) => item.trim())) {
+		if ((allPostSearchTypes as readonly string[]).includes(type) && !next.includes(type as PostSearchType)) {
+			next.push(type as PostSearchType);
+		}
+	}
+	return next.length > 0 ? next : [...allPostSearchTypes];
+}
+
 function sameSearchTypes(left: readonly SearchEntityType[], right: readonly SearchEntityType[]): boolean {
+	return left.length === right.length && left.every((type) => right.includes(type));
+}
+
+function samePostSearchTypes(left: readonly PostSearchType[], right: readonly PostSearchType[]): boolean {
 	return left.length === right.length && left.every((type) => right.includes(type));
 }
 

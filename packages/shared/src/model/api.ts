@@ -387,6 +387,7 @@ export type PublicBotEffectiveModel = {
 	effectiveModel: string;
 };
 
+export type { PostSearchType } from "../indexed-substring-search";
 export type SearchEntityType = "world" | "forum" | "bot";
 export type SearchMode = "substring" | "fts" | "semantic";
 export type SearchResultSource = "substring" | "fts" | "semantic";

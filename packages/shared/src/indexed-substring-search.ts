@@ -1,5 +1,8 @@
 import { InputError } from "./validation";
 
+export const postSearchTypes = ["thread", "comment"] as const;
+export type PostSearchType = (typeof postSearchTypes)[number];
+
 export type SubstringSearchQuery = { kind: "trigram" | "short"; match: string; text: string };
 
 export type SubstringQueryInput =

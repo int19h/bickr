@@ -478,9 +478,11 @@ const mcpTools: McpTool[] = [
 			env.BICKR_D1,
 			forum.id,
 			auth.user.id,
-			args.sort === "hot" ? "hot" : "recent",
-			boundedLimit(valueString(args.limit), 40, 500),
-			boundedOffset(valueString(args.offset)),
+			{
+				sort: args.sort === "hot" ? "hot" : "recent",
+				limit: boundedLimit(valueString(args.limit), 40, 500),
+				offset: boundedOffset(valueString(args.offset)),
+			},
 		);
 		return {
 			forum: mcpForum(forum),

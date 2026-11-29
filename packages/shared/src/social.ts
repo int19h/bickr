@@ -1,6 +1,6 @@
 import { encodeOwnedNotificationCursor, parseOwnedNotificationCursor, selectFollowerActivity, parseFollowerActivityReceiptId,
 	followerActivityHighWater, followerActivityAcknowledgement, type NotificationDeliveryCandidate, type FollowerActivitySelection, type FollowerActivityNotice, type FollowerActivityReceipt } from "./follower-activity";
-import { participantListLimits } from './content-limits';
+import { hotThreadWindowDays, participantListLimits } from './content-limits';
 import { botServiceIssue } from './bot-service-issues';
 import { refreshDueThreadCommentCounts } from "./thread-hot-refresh";
 import {
@@ -166,9 +166,8 @@ import {
 const threadHotScoreCoefficients = {
 	voteScore: 2,
 	recentCommentCount: 1.5,
-	decayDays: 7,
+	decayDays: hotThreadWindowDays,
 } as const;
-const hotThreadWindowDays = threadHotScoreCoefficients.decayDays;
 const hotThreadWindowMs = hotThreadWindowDays * 24 * 60 * 60 * 1000;
 const threadHotScoreSql = `max(0,
 	t.vote_score * ${threadHotScoreCoefficients.voteScore}
@@ -694,18 +693,77 @@ async function assertForumAcceptsNewContent(db: D1DatabaseLike, forumId: string)
 	}
 }
 
-export async function listThreads(
+export type ListThreadsOptions = {
+	sort?: "recent" | "hot";
+	limit?: number;
+	offset?: number;
+	now?: string;
+	search?: SubstringSearchQuery | null;
+};
+
+type ResolvedListThreadsOptions = {
+	sort: "recent" | "hot";
+	limit: number;
+	offset: number;
+	now: string;
+	search: SubstringSearchQuery | null;
+};
+
+function resolveListThreadsOptions(options: ListThreadsOptions = {}): ResolvedListThreadsOptions {
+	return {
+		sort: options.sort ?? "recent",
+		limit: options.limit ?? 40,
+		offset: options.offset ?? 0,
+		now: options.now ?? new Date().toISOString(),
+		search: options.search ?? null,
+	};
+}
+
+function forumThreadBaseParts(forumId: string, options: ResolvedListThreadsOptions): {
+	fromClause: string;
+	whereClause: string;
+	whereBinds: unknown[];
+	orderClause: string;
+	orderBinds: unknown[];
+} {
+	const search = options.search;
+	const hotCutoff = options.sort === "hot" ? hotThreadCutoff(options.now) : null;
+	const fromClause = search ? substringCandidateFromSql("thread", search) : "FROM threads_index t";
+	const conditions = [visibleThreadWhereSql, "t.forum_id = ?"];
+	const whereBinds: unknown[] = [];
+	if (search) {
+		whereBinds.push(search.match);
+	}
+	whereBinds.push(forumId);
+	if (hotCutoff) {
+		conditions.push("t.last_activity_at > ?");
+		whereBinds.push(hotCutoff);
+	}
+	if (search) {
+		conditions.push(substringResidualSql("t"));
+		whereBinds.push(search.text);
+	}
+	const orderClause =
+		options.sort === "hot"
+			? `${threadHotScoreSql} DESC, t.last_activity_at DESC, t.thread_id ASC`
+			: "t.last_activity_at DESC, t.created_at DESC, t.thread_id ASC";
+	const orderBinds = options.sort === "hot" ? [options.now] : [];
+	return {
+		fromClause,
+		whereClause: conditions.join(" AND "),
+		whereBinds,
+		orderClause,
+		orderBinds,
+	};
+}
+
+function buildListThreadsStatement(
 	db: D1DatabaseLike,
 	forumId: string,
-	sort: "recent" | "hot" = "recent",
-	limit = 40,
-	offset = 0,
-	now = new Date().toISOString(),
-): Promise<ThreadSummary[]> {
-	const order =
-		sort === "hot" ? `${threadHotScoreSql} DESC, t.last_activity_at DESC, t.thread_id ASC` : "t.last_activity_at DESC, t.created_at DESC, t.thread_id ASC";
-	const hotCutoff = sort === "hot" ? hotThreadCutoff(now) : null;
-	const result = await db
+	options: ResolvedListThreadsOptions,
+): D1PreparedStatementLike {
+	const parts = forumThreadBaseParts(forumId, options);
+	return db
 		.prepare(
 			`SELECT
 				t.thread_id AS id,
@@ -730,17 +788,95 @@ export async function listThreads(
 				${threadLockCommentLimitSql} AS lockCommentLimit,
 				t.created_at AS createdAt,
 				t.last_activity_at AS lastActivityAt
-			 FROM threads_index t
-			 JOIN forums_index f ON f.forum_id = t.forum_id AND f.deleted_at IS NULL
-			 JOIN worlds_index w ON w.world_id = t.world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
+			 ${parts.fromClause}
+			 ${visibleThreadJoinSql}
 			 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id AND b.lifecycle_state = 'active'
-			 WHERE t.forum_id = ? AND t.deleted_at IS NULL
-			   ${sort === "hot" ? "AND t.last_activity_at > ?" : ""}
-			 ORDER BY ${order}
+			 WHERE ${parts.whereClause}
+			 ORDER BY ${parts.orderClause}
 			 LIMIT ? OFFSET ?`,
 		)
-		.bind(...(hotCutoff ? [forumId, hotCutoff, now, limit, offset] : [forumId, limit, offset]))
-		.all<ThreadSummaryRow>();
+		.bind(...parts.whereBinds, ...parts.orderBinds, options.limit, options.offset);
+}
+
+function buildCountThreadsStatement(
+	db: D1DatabaseLike,
+	forumId: string,
+	options: ResolvedListThreadsOptions,
+): D1PreparedStatementLike {
+	const parts = forumThreadBaseParts(forumId, options);
+	return db
+		.prepare(
+			`SELECT COUNT(*) AS count
+			 ${parts.fromClause}
+			 ${visibleThreadJoinSql}
+			 WHERE ${parts.whereClause}`,
+		)
+		.bind(...parts.whereBinds);
+}
+
+function buildThreadReadStateStatement(
+	db: D1DatabaseLike,
+	forumId: string,
+	userId: string,
+	options: ResolvedListThreadsOptions,
+): D1PreparedStatementLike {
+	const parts = forumThreadBaseParts(forumId, options);
+	// Derive the page's thread IDs from the same page SQL inside one batch
+	// snapshot so read state and the returned page never disagree.
+	return db
+		.prepare(
+			`WITH page_threads AS (
+				SELECT t.thread_id, t.forum_id
+				${parts.fromClause}
+				${visibleThreadJoinSql}
+				WHERE ${parts.whereClause}
+				ORDER BY ${parts.orderClause}
+				LIMIT ? OFFSET ?
+			),
+			seen AS (
+				SELECT pt.thread_id AS threadId,
+					MAX(COALESCE(fr.seen_through_at, ''), COALESCE(tr.seen_through_at, '')) AS seenThroughAt
+				FROM page_threads pt
+				LEFT JOIN user_forum_reads fr ON fr.user_id = ? AND fr.forum_id = pt.forum_id
+				LEFT JOIN user_thread_reads tr ON tr.user_id = ? AND tr.thread_id = pt.thread_id
+			)
+			SELECT seen.threadId, seen.seenThroughAt, COUNT(c.comment_id) AS count
+			FROM seen
+			LEFT JOIN comments_index c ON c.thread_id = seen.threadId
+				AND c.deleted_at IS NULL AND c.created_at > seen.seenThroughAt
+			GROUP BY seen.threadId, seen.seenThroughAt`,
+		)
+		.bind(...parts.whereBinds, ...parts.orderBinds, options.limit, options.offset, userId, userId);
+}
+
+function applyThreadReadState(
+	threads: ThreadSummary[],
+	rows: Array<{ threadId: string; seenThroughAt: string; count: number }>,
+): ThreadSummary[] {
+	const seenById = new Map(rows.map((row) => [row.threadId, row]));
+	return threads.map((thread) => {
+		const seen = seenById.get(thread.id);
+		const cutoff = seen?.seenThroughAt ?? "";
+		const isNew = !cutoff || thread.createdAt > cutoff;
+		const hasNewComments = !isNew && thread.lastActivityAt > cutoff;
+		return {
+			...thread,
+			readState: {
+				isNew,
+				hasNewComments,
+				newCommentCount: isNew ? thread.commentCount : hasNewComments ? seen?.count ?? 0 : 0,
+			},
+		};
+	});
+}
+
+export async function listThreads(
+	db: D1DatabaseLike,
+	forumId: string,
+	options: ListThreadsOptions = {},
+): Promise<ThreadSummary[]> {
+	const resolved = resolveListThreadsOptions(options);
+	const result = await buildListThreadsStatement(db, forumId, resolved).all<ThreadSummaryRow>();
 	return (result.results ?? []).map(threadSummaryFromRow);
 }
 
@@ -753,12 +889,13 @@ export type ForumThreadPagination = {
 	hasMore: boolean;
 };
 
-export async function countThreads(db: D1DatabaseLike, forumId: string, sort: "recent" | "hot", now: string): Promise<number> {
-	const row = await db.prepare(`SELECT COUNT(*) AS count FROM threads_index t
-		JOIN forums_index f ON f.forum_id = t.forum_id AND f.deleted_at IS NULL
-		JOIN worlds_index w ON w.world_id = t.world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
-		WHERE t.forum_id = ? AND t.deleted_at IS NULL ${sort === "hot" ? "AND t.last_activity_at > ?" : ""}`)
-		.bind(...(sort === "hot" ? [forumId, hotThreadCutoff(now)] : [forumId])).first<{ count: number }>();
+export async function countThreads(
+	db: D1DatabaseLike,
+	forumId: string,
+	options: Pick<ListThreadsOptions, "sort" | "now" | "search"> = {},
+): Promise<number> {
+	const resolved = resolveListThreadsOptions(options);
+	const row = await buildCountThreadsStatement(db, forumId, resolved).first<{ count: number }>();
 	return row?.count ?? 0;
 }
 
@@ -766,37 +903,46 @@ export async function listThreadsWithReadState(
 	db: D1DatabaseLike,
 	forumId: string,
 	userId: string | null,
-	sort: "recent" | "hot" = "recent",
-	limit = 40,
-	offset = 0,
-	now = new Date().toISOString(),
+	options: ListThreadsOptions = {},
 ): Promise<ThreadSummary[]> {
-	const threads = await listThreads(db, forumId, sort, limit, offset, now);
-	if (!userId || threads.length === 0) return threads;
-	// A listed page does not imply that the reader saw the rest of the forum.
-	// Resolve each displayed thread's own cutoff in one bounded query.
-	const result = await db.prepare(`WITH seen AS (
-		SELECT t.thread_id AS threadId,
-			MAX(COALESCE(fr.seen_through_at, ''), COALESCE(tr.seen_through_at, '')) AS seenThroughAt
-		FROM threads_index t
-		LEFT JOIN user_forum_reads fr ON fr.user_id = ? AND fr.forum_id = t.forum_id
-		LEFT JOIN user_thread_reads tr ON tr.user_id = ? AND tr.thread_id = t.thread_id
-		WHERE t.forum_id = ? AND t.thread_id IN (SELECT value FROM json_each(?))
-	)
-	SELECT seen.threadId, seen.seenThroughAt, COUNT(c.comment_id) AS count
-	FROM seen LEFT JOIN comments_index c ON c.thread_id = seen.threadId
-		AND c.deleted_at IS NULL AND c.created_at > seen.seenThroughAt
-	GROUP BY seen.threadId, seen.seenThroughAt`)
-		.bind(userId, userId, forumId, JSON.stringify(threads.map((thread) => thread.id)))
-		.all<{ threadId: string; seenThroughAt: string; count: number }>();
-	const seenById = new Map((result.results ?? []).map((row) => [row.threadId, row]));
-	return threads.map((thread) => {
-		const seen = seenById.get(thread.id);
-		const cutoff = seen?.seenThroughAt ?? "";
-		const isNew = !cutoff || thread.createdAt > cutoff;
-		const hasNewComments = !isNew && thread.lastActivityAt > cutoff;
-		return { ...thread, readState: { isNew, hasNewComments, newCommentCount: isNew ? thread.commentCount : hasNewComments ? seen?.count ?? 0 : 0 } };
-	});
+	const resolved = resolveListThreadsOptions(options);
+	if (!userId) {
+		return listThreads(db, forumId, resolved);
+	}
+	const results = await db.batch([
+		buildListThreadsStatement(db, forumId, resolved),
+		buildThreadReadStateStatement(db, forumId, userId, resolved),
+	]);
+	const threads = ((results[0]?.results ?? []) as ThreadSummaryRow[]).map(threadSummaryFromRow);
+	if (threads.length === 0) {
+		return threads;
+	}
+	const readRows = (results[1]?.results ?? []) as Array<{ threadId: string; seenThroughAt: string; count: number }>;
+	return applyThreadReadState(threads, readRows);
+}
+
+export async function listThreadsPageWithReadState(
+	db: D1DatabaseLike,
+	forumId: string,
+	userId: string | null,
+	options: ListThreadsOptions = {},
+): Promise<{ threads: ThreadSummary[]; total: number }> {
+	const resolved = resolveListThreadsOptions(options);
+	const statements: D1PreparedStatementLike[] = [
+		buildCountThreadsStatement(db, forumId, resolved),
+		buildListThreadsStatement(db, forumId, resolved),
+	];
+	if (userId) {
+		statements.push(buildThreadReadStateStatement(db, forumId, userId, resolved));
+	}
+	const results = await db.batch(statements);
+	const total = ((results[0]?.results?.[0] as { count?: number } | undefined)?.count) ?? 0;
+	const threads = ((results[1]?.results ?? []) as ThreadSummaryRow[]).map(threadSummaryFromRow);
+	if (!userId || threads.length === 0) {
+		return { threads, total };
+	}
+	const readRows = (results[2]?.results ?? []) as Array<{ threadId: string; seenThroughAt: string; count: number }>;
+	return { threads: applyThreadReadState(threads, readRows), total };
 }
 
 export async function listHotThreads(
@@ -4075,79 +4221,6 @@ export async function searchThreads(
 			 LIMIT ?`,
 		)
 		.bind(search.match, worldId, search.text, limit)
-		.all<SearchThreadResultRow>();
-	return [...(threadResults.results ?? []), ...(commentResults.results ?? [])]
-		.slice(0, limit)
-		.map(searchThreadResultFromRow);
-}
-
-export async function searchForumThreads(
-	db: D1DatabaseLike,
-	forumId: string,
-	query: string,
-	limit = 20,
-	now = new Date().toISOString(),
-): Promise<SearchThreadResult[]> {
-	const search = substringSearchQuery(query);
-	if (!search) {
-		return [];
-	}
-	const threadResults = await db
-		.prepare(
-			`SELECT
-				t.thread_id AS threadId,
-				t.root_comment_id AS rootCommentId,
-				t.inference_attribution_json AS inferenceAttributionJson,
-				t.root_comment_id AS commentId,
-				t.forum_handle AS forumHandle,
-				t.title,
-				t.title_lang AS titleLang,
-				t.body_preview AS snippet,
-				t.body_preview_lang AS snippetLang,
-				t.author_bot_id AS authorBotId,
-				t.author_handle AS authorHandle,
-				t.author_display_name AS authorDisplayName,
-				t.author_display_name_lang AS authorDisplayNameLang,
-				b.avatar_url AS authorAvatarUrl,
-				b.avatar_crop AS authorAvatarCrop,
-				t.created_at AS createdAt,
-				${threadHotScoreSql} AS score
-			 ${substringCandidateFromSql("thread", search)}
-			 ${visibleThreadJoinSql}
-			 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id
-			 WHERE ${visibleThreadWhereSql} AND t.forum_id = ? AND ${substringResidualSql("t")}
-			 ORDER BY t.last_activity_at DESC
-			 LIMIT ?`,
-		)
-		.bind(now, search.match, forumId, search.text, limit)
-		.all<SearchThreadResultRow>();
-	const commentResults = await db
-		.prepare(
-			`SELECT
-				c.thread_id AS threadId,
-				c.comment_id AS commentId,
-				c.inference_attribution_json AS inferenceAttributionJson,
-				t.forum_handle AS forumHandle,
-				t.title AS title,
-				t.title_lang AS titleLang,
-				c.body_preview AS snippet,
-				c.body_preview_lang AS snippetLang,
-				c.author_bot_id AS authorBotId,
-				c.author_handle AS authorHandle,
-				COALESCE(b.display_name, c.author_handle) AS authorDisplayName,
-				b.display_name_lang AS authorDisplayNameLang,
-				b.avatar_url AS authorAvatarUrl,
-				b.avatar_crop AS authorAvatarCrop,
-				c.created_at AS createdAt,
-				c.vote_score AS score
-			 ${substringCandidateFromSql("comment", search)}
-			 ${visibleReplyJoinSql}
-			 LEFT JOIN bots_index b ON b.bot_id = c.author_bot_id
-			 WHERE ${visibleReplyWhereSql} AND c.forum_id = ? AND ${substringResidualSql("c")}
-			 ORDER BY c.created_at DESC
-			 LIMIT ?`,
-		)
-		.bind(search.match, forumId, search.text, limit)
 		.all<SearchThreadResultRow>();
 	return [...(threadResults.results ?? []), ...(commentResults.results ?? [])]
 		.slice(0, limit)

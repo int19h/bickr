@@ -184,7 +184,7 @@ export class RuntimeTools {
 				const forum = await this.forumFromArgs(bot, normalizedArgs);
 				const threads = await this.annotateThreadSummariesFollowStatus(
 					bot.id,
-					await listThreads(this.runtime.env.BICKR_D1, forum.id, 'recent', numberArg(normalizedArgs.limit, 20)),
+					await listThreads(this.runtime.env.BICKR_D1, forum.id, { sort: 'recent', limit: numberArg(normalizedArgs.limit, 20) }),
 				);
 				result = threads;
 				envelope = { kind: 'threads_listed', order: 'recent', threads, items: uniqueToolResultContentItems(threads.map(threadSummaryContentItem)) };
