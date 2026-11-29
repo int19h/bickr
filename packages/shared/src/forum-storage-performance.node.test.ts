@@ -693,6 +693,10 @@ describe("T3 candidate-driven plans and activity kind indexes", () => {
 				`INSERT INTO bot_activity_events (activity_id, world_id, bot_id, activity_type, target_type, target_id, created_at)
 				 VALUES ('act_follow_1', 'world', 'bot', 'follow', 'bot', 'other_b_0', ?)`,
 			).run("2026-09-30T01:00:00.000Z");
+			fixture.sqlite.prepare(
+				`INSERT INTO bot_activity_events (activity_id, world_id, bot_id, activity_type, target_type, target_id, created_at)
+				 VALUES ('act_unfollow_1', 'world', 'bot', 'unfollow', 'bot', 'other_b_0', ?)`,
+			).run("2026-09-30T02:00:00.000Z");
 			fixture.sqlite.exec("COMMIT");
 
 			if (statsMode === "fresh_analyze") {
@@ -822,46 +826,75 @@ describe("T3 candidate-driven plans and activity kind indexes", () => {
 				assertChain(fixture.planEntries[1]!.details, commentFts, [...commentKeyChain, optionalBotLookup], `bot-tool:${termText}:comment`);
 			}
 
-			// 5. Unfiltered activity feeds (bot & world) and unfiltered forum lists (recent & hot)
+			// 5. Unfiltered activity feeds (bot & world, including follow/unfollow events) and unfiltered forum lists (recent & hot)
+			const assertNoBloomOrFullSort = (entry: { sql: string; values: unknown[]; details: string[] }, label: string) => {
+				expect(entry.details.some((d) => d.includes("BLOOM FILTER")), `${statsMode}:${label}: BLOOM FILTER in ${entry.details.join(" -> ")}`).toBe(false);
+				expect(entry.details.some((d) => d.includes("USE TEMP B-TREE FOR ORDER BY")), `${statsMode}:${label}: full ORDER BY sort in ${entry.details.join(" -> ")}`).toBe(false);
+				const opcodes = fixture.sqlite
+					.prepare(`EXPLAIN ${entry.sql}`)
+					.all(...(entry.values as []))
+					.map((row) => String(row.opcode));
+				expect(
+					opcodes.filter((op) => op === "FilterAdd" || op === "Filter" || op === "OpenAutoindex" || op === "SorterOpen"),
+					`${statsMode}:${label}: forbidden bytecode opcodes`,
+				).toEqual([]);
+			};
+
 			fixture.planEntries.length = 0;
 			const botAll = await botActivityFeedByHandle(kv, fixture.db, "world", "bot", { kind: "all", limit: 20 });
-			expect(botAll.activities.length).toBeGreaterThan(0);
-			const botThreadPlan = fixture.planEntries.find((e) => e.sql.includes("FROM threads_index t"))!.details;
-			const botCommentPlan = fixture.planEntries.find((e) => e.sql.includes("FROM comments_index c"))!.details;
-			const botVotePlan = fixture.planEntries.find((e) => e.sql.includes("e.activity_type = 'vote'"))!.details;
-			const botLegacyFollowPlan = fixture.planEntries.find((e) => e.sql.includes("FROM follows f"))!.details;
-			for (const [label, details] of [
-				["unfiltered-bot-thread", botThreadPlan],
-				["unfiltered-bot-comment", botCommentPlan],
-				["unfiltered-bot-vote", botVotePlan],
-				["unfiltered-bot-follow", botLegacyFollowPlan],
+			expect(botAll.activities.map((a) => a.id)).toContain("act_follow_1");
+			expect(botAll.activities.map((a) => a.id)).toContain("act_unfollow_1");
+			const botThreadEntry = fixture.planEntries.find((e) => e.sql.includes("FROM threads_index t"))!;
+			const botCommentEntry = fixture.planEntries.find((e) => e.sql.includes("FROM comments_index c"))!;
+			const botVoteEntry = fixture.planEntries.find((e) => e.sql.includes("e.activity_type = 'vote'"))!;
+			const botLegacyFollowEntry = fixture.planEntries.find((e) => e.sql.includes("FROM follows f"))!;
+			const botFollowEventEntry = fixture.planEntries.find((e) => e.sql.includes("FROM bot_activity_events e") && e.values[1] === "follow")!;
+			const botUnfollowEventEntry = fixture.planEntries.find((e) => e.sql.includes("FROM bot_activity_events e") && e.values[1] === "unfollow")!;
+			for (const [label, entry] of [
+				["unfiltered-bot-thread", botThreadEntry],
+				["unfiltered-bot-comment", botCommentEntry],
+				["unfiltered-bot-vote", botVoteEntry],
+				["unfiltered-bot-legacy-follow", botLegacyFollowEntry],
+				["unfiltered-bot-follow-event", botFollowEventEntry],
+				["unfiltered-bot-unfollow-event", botUnfollowEventEntry],
 			] as const) {
-				assertNoTableScans(details, label);
+				assertNoTableScans(entry.details, label);
+				assertNoBloomOrFullSort(entry, label);
 			}
-			assertChain(botThreadPlan, /SEARCH t USING INDEX threads_index_author_activity/, [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/], "unfiltered-bot-thread");
-			assertChain(botCommentPlan, /SEARCH c USING INDEX comments_index_author_activity/, [/SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, ...optionalParentChain], "unfiltered-bot-comment");
-			assertChain(botVotePlan, /SEARCH e USING INDEX bot_activity_events_bot_kind_recent/, [/SEARCH c USING INDEX .* \(comment_id=\?\)/, /SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH tb USING INDEX .* \(bot_id=\?\) LEFT-JOIN/], "unfiltered-bot-vote");
-			assertChain(botLegacyFollowPlan, /SEARCH f USING INDEX follows_follower_activity/, [], "unfiltered-bot-follow");
+			assertChain(botThreadEntry.details, /SEARCH t USING INDEX threads_index_author_activity/, [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/], "unfiltered-bot-thread");
+			assertChain(botCommentEntry.details, /SEARCH c USING INDEX comments_index_author_activity/, [/SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, ...optionalParentChain], "unfiltered-bot-comment");
+			assertChain(botVoteEntry.details, /SEARCH e USING INDEX bot_activity_events_bot_kind_recent/, [/SEARCH c USING INDEX .* \(comment_id=\?\)/, /SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH tb USING INDEX .* \(bot_id=\?\) LEFT-JOIN/], "unfiltered-bot-vote");
+			assertChain(botLegacyFollowEntry.details, /SEARCH f USING INDEX follows_follower_activity/, [/SEARCH existing_event USING COVERING INDEX bot_activity_events_actor_target/, /SEARCH b USING INDEX .* \(bot_id=\?\)/], "unfiltered-bot-legacy-follow");
+			assertChain(botFollowEventEntry.details, /SEARCH e USING INDEX bot_activity_events_bot_kind_recent/, [/SEARCH b USING INDEX .* \(bot_id=\?\)/], "unfiltered-bot-follow-event");
+			assertChain(botUnfollowEventEntry.details, /SEARCH e USING INDEX bot_activity_events_bot_kind_recent/, [/SEARCH b USING INDEX .* \(bot_id=\?\)/], "unfiltered-bot-unfollow-event");
 
 			fixture.planEntries.length = 0;
 			const worldAll = await worldActivityFeedByHandle(fixture.db, "world", "world", { kind: "all", limit: 20 });
-			expect(worldAll.activities.length).toBeGreaterThan(0);
-			const worldThreadPlan = fixture.planEntries.find((e) => e.sql.includes("FROM threads_index t"))!.details;
-			const worldCommentPlan = fixture.planEntries.find((e) => e.sql.includes("FROM comments_index c"))!.details;
-			const worldVotePlan = fixture.planEntries.find((e) => e.sql.includes("e.activity_type = 'vote'"))!.details;
-			const worldLegacyFollowPlan = fixture.planEntries.find((e) => e.sql.includes("FROM follows f"))!.details;
-			for (const [label, details] of [
-				["unfiltered-world-thread", worldThreadPlan],
-				["unfiltered-world-comment", worldCommentPlan],
-				["unfiltered-world-vote", worldVotePlan],
-				["unfiltered-world-follow", worldLegacyFollowPlan],
+			expect(worldAll.activities.map((a) => a.id)).toContain("act_follow_1");
+			expect(worldAll.activities.map((a) => a.id)).toContain("act_unfollow_1");
+			const worldThreadEntry = fixture.planEntries.find((e) => e.sql.includes("FROM threads_index t"))!;
+			const worldCommentEntry = fixture.planEntries.find((e) => e.sql.includes("FROM comments_index c"))!;
+			const worldVoteEntry = fixture.planEntries.find((e) => e.sql.includes("e.activity_type = 'vote'"))!;
+			const worldLegacyFollowEntry = fixture.planEntries.find((e) => e.sql.includes("FROM follows f"))!;
+			const worldFollowEventEntry = fixture.planEntries.find((e) => e.sql.includes("FROM bot_activity_events e") && e.values[1] === "follow")!;
+			const worldUnfollowEventEntry = fixture.planEntries.find((e) => e.sql.includes("FROM bot_activity_events e") && e.values[1] === "unfollow")!;
+			for (const [label, entry] of [
+				["unfiltered-world-thread", worldThreadEntry],
+				["unfiltered-world-comment", worldCommentEntry],
+				["unfiltered-world-vote", worldVoteEntry],
+				["unfiltered-world-legacy-follow", worldLegacyFollowEntry],
+				["unfiltered-world-follow-event", worldFollowEventEntry],
+				["unfiltered-world-unfollow-event", worldUnfollowEventEntry],
 			] as const) {
-				assertNoTableScans(details, label);
+				assertNoTableScans(entry.details, label);
+				assertNoBloomOrFullSort(entry, label);
 			}
-			assertChain(worldThreadPlan, /SEARCH t USING INDEX threads_index_world_activity/, [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], "unfiltered-world-thread");
-			assertChain(worldCommentPlan, /SEARCH c USING INDEX comments_index_world_activity/, [/SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/, ...optionalParentChain], "unfiltered-world-comment");
-			assertChain(worldVotePlan, /SEARCH e USING INDEX bot_activity_events_world_kind_recent/, [/SEARCH c USING INDEX .* \(comment_id=\?\)/, /SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/, /SEARCH tb USING INDEX .* \(bot_id=\?\) LEFT-JOIN/], "unfiltered-world-vote");
-			assertChain(worldLegacyFollowPlan, /SEARCH f USING INDEX follows_world_activity/, [], "unfiltered-world-follow");
+			assertChain(worldThreadEntry.details, /SEARCH t USING INDEX threads_index_world_activity/, [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], "unfiltered-world-thread");
+			assertChain(worldCommentEntry.details, /SEARCH c USING INDEX comments_index_world_activity/, [/SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/, ...optionalParentChain], "unfiltered-world-comment");
+			assertChain(worldVoteEntry.details, /SEARCH e USING INDEX bot_activity_events_world_kind_recent/, [/SEARCH c USING INDEX .* \(comment_id=\?\)/, /SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/, /SEARCH tb USING INDEX .* \(bot_id=\?\) LEFT-JOIN/], "unfiltered-world-vote");
+			assertChain(worldLegacyFollowEntry.details, /SEARCH f USING INDEX follows_world_activity/, [/SEARCH existing_event USING COVERING INDEX bot_activity_events_actor_target/, /SEARCH b USING INDEX .* \(bot_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], "unfiltered-world-legacy-follow");
+			assertChain(worldFollowEventEntry.details, /SEARCH e USING INDEX bot_activity_events_world_kind_recent/, [/SEARCH b USING INDEX .* \(bot_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], "unfiltered-world-follow-event");
+			assertChain(worldUnfollowEventEntry.details, /SEARCH e USING INDEX bot_activity_events_world_kind_recent/, [/SEARCH b USING INDEX .* \(bot_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], "unfiltered-world-unfollow-event");
 
 			for (const sort of ["recent", "hot"] as const) {
 				fixture.planEntries.length = 0;
@@ -869,7 +902,9 @@ describe("T3 candidate-driven plans and activity kind indexes", () => {
 				expect(pageRes.threads.length).toBeGreaterThan(0);
 				expect(fixture.planEntries).toHaveLength(3);
 				const [countPlan, pagePlan, readPlan] = fixture.planEntries.map((e) => e.details);
-				const forumAnchor = /SEARCH t USING INDEX threads_index_forum_(?:hot|activity)/;
+				const forumAnchor = sort === "hot"
+					? /SEARCH t USING INDEX threads_index_forum_hot/
+					: /SEARCH t USING INDEX threads_index_forum_activity/;
 				assertNoTableScans(countPlan!, `unfiltered-forum-count:${sort}`);
 				assertChain(countPlan!, forumAnchor, [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/], `unfiltered-forum-count:${sort}`);
 				assertNoTableScans(pagePlan!, `unfiltered-forum-page:${sort}`);
