@@ -608,8 +608,13 @@ export type BotActivityItem = { inferenceAttribution?: import("./runtime").Infer
 
 );
 
+export type { ActivityKind, ActivityRequest, SearchableActivityKind } from "../activity-kinds";
+import type { ActivityKind } from "../activity-kinds";
+
 export type BotActivityFeed = {
 	bot: BotPublicProfile;
+	kind: ActivityKind;
+	hasMore: boolean;
 	activities: BotActivityItem[];
 };
 
@@ -619,6 +624,8 @@ export type WorldActivityItem = BotActivityItem & {
 
 export type WorldActivityFeed = {
 	world: Pick<WorldSummary, "id" | "handle">;
+	kind: ActivityKind;
+	hasMore: boolean;
 	activities: WorldActivityItem[];
 };
 

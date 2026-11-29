@@ -49,18 +49,19 @@ import {
 } from "../../components/record-display";
 import { isValidHandle, slugify } from "../bots/bot-drafts";
 import { visibleForums } from "../../app-records";
-import type { BotActivityKindFilter } from "../bots/activity-feed";
+import { isSearchableActivityKind, type ActivityKind } from "@bickr/shared/activity-kinds";
 import type { LoadHumanNotifications } from "../notifications";
 import type { SubscriptionTarget } from "../subscriptions";
 import {
 	BotActivityList,
-	botActivityEmptyMessage,
-	botActivityKindCount,
-	botActivityKindCounts,
 	botActivityKindOptions,
-	matchesBotActivityFilter,
-	matchesBotActivityKind,
 } from "../bots";
+import {
+	activityEmptyMessage,
+	activityFooterMessage,
+	activitySearchPlaceholder,
+	useActivityFeed,
+} from "../bots/use-activity-feed";
 import { BotGroupsTab } from "./groups";
 
 const NotificationsScreen = lazyWithRetry(() =>
@@ -136,11 +137,8 @@ export function WorldDetail({
 	const [forumFilter, setForumFilter] = useState("");
 	const [botFilter, setBotFilter] = useState("");
 	const [groupFilter, setGroupFilter] = useState("");
-	const [activityFeed, setActivityFeed] = useState<WorldActivityFeed | null>(null);
 	const [activityFilter, setActivityFilter] = useState("");
-	const [activityKindFilter, setActivityKindFilter] = useState<BotActivityKindFilter>("all");
-	const [activityLoading, setActivityLoading] = useState(false);
-	const [activityError, setActivityError] = useState("");
+	const [activityKindFilter, setActivityKindFilter] = useState<ActivityKind>("all");
 	const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 	const [worldAvatarFailed, setWorldAvatarFailed] = useState(false);
 
@@ -157,28 +155,8 @@ export function WorldDetail({
 		setWorldAvatarFailed(false);
 	}, [world.avatarUrl]);
 
-	useEffect(() => {
-		let cancelled = false;
-		setActivityLoading(true);
-		setActivityError("");
-		setActivityFeed(null);
-		void api<{ feed: WorldActivityFeed }>(
-			`/api/worlds/${encodeURIComponent(world.handle)}/activity?limit=100`,
-		).then((result) => {
-			if (cancelled) {
-				return;
-			}
-			if (result.ok) {
-				setActivityFeed(result.data.feed);
-			} else {
-				setActivityError(result.message);
-			}
-			setActivityLoading(false);
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [world.handle]);
+	const activityBasePath = `/api/worlds/${encodeURIComponent(world.handle)}/activity`;
+	const activityState = useActivityFeed<WorldActivityFeed>(activityBasePath, activityKindFilter, activityFilter, 0);
 
 	const publicForums = useMemo(
 		() => sortByHandle(visibleForums(forums)),
@@ -192,15 +170,13 @@ export function WorldDetail({
 		() => sortBotsForCards(bots.filter((bot) => matchesFilter(botFilter, bot.handle, bot.displayName, bot.shortBio))),
 		[botFilter, bots],
 	);
-	const activities = activityFeed?.activities ?? [];
-	const activityKindCounts = useMemo(() => botActivityKindCounts(activities), [activities]);
-	const filteredActivities = useMemo(
-		() => activities
-			.filter((activity) => matchesBotActivityKind(activityKindFilter, activity))
-			.filter((activity) => matchesBotActivityFilter(activityFilter, activity)),
-		[activityFilter, activityKindFilter, activities],
-	);
-	const activityEmptyMessage = botActivityEmptyMessage(activityFilter, activityKindFilter);
+	const activities = activityState.result?.activities ?? [];
+	const shownKind = activityState.resultKey?.kind ?? activityKindFilter;
+	const shownHasQuery = Boolean(activityState.resultKey?.query);
+	const emptyMessage = activityEmptyMessage(shownKind, shownHasQuery);
+	const footerMessage = activityFooterMessage(activities.length, Boolean(activityState.result?.hasMore), shownHasQuery);
+	const showActivitySearch = isSearchableActivityKind(activityKindFilter);
+	const activitySearchLabel = activitySearchPlaceholder(activityKindFilter);
 	const canUseAccountActions = Boolean(currentUserId);
 	const ownedBotCount = currentUserId ? bots.filter((bot) => bot.ownerUserId === currentUserId).length : 0;
 	const ownedForumCount = currentUserId ? publicForums.filter((forum) => forum.createdByUserId === currentUserId).length : 0;
@@ -331,7 +307,7 @@ export function WorldDetail({
 					aria-selected={tab === "activity"}
 					role="tab"
 				>
-					Activity <span className="count">{activities.length}</span>
+					Activity
 				</SpaLink>
 				{canUseAccountActions && (
 					<SpaLink
@@ -458,27 +434,39 @@ export function WorldDetail({
 								{botActivityKindOptions.map((option) => (
 									<button
 										aria-pressed={activityKindFilter === option.id}
-										disabled={option.id !== "all" && botActivityKindCount(activityKindCounts, option.id, activities) === 0}
 										key={option.id}
 										onClick={() => setActivityKindFilter(option.id)}
 										type="button"
 									>
-										{option.label} <span className="count">{botActivityKindCount(activityKindCounts, option.id, activities)}</span>
+										{option.label}
 									</button>
 								))}
 							</div>
-							<FilterBox
-								label="Search activity"
-								onChange={setActivityFilter}
-								placeholder="Search activity"
-								value={activityFilter}
-							/>
+							{showActivitySearch && (
+								<div className="activity-search-field">
+									<div className="activity-search-row">
+										<FilterBox
+											label={activitySearchLabel}
+											onChange={setActivityFilter}
+											placeholder={activitySearchLabel}
+											value={activityFilter}
+										/>
+										{activityState.status === "refreshing" && (
+											<span className="activity-search-status" role="status">Searching</span>
+										)}
+									</div>
+									{activityState.queryTooShort && (
+										<div className="activity-search-hint">Type at least 2 characters to search.</div>
+									)}
+								</div>
+							)}
 						</div>
 						<BotActivityList
-							activities={filteredActivities}
-							emptyMessage={activityEmptyMessage}
-							error={activityError}
-							loading={activityLoading}
+							activities={activities}
+							emptyMessage={emptyMessage}
+							error={activityState.error}
+							footerMessage={footerMessage}
+							loading={activityState.status === "initial"}
 							onReference={onReference}
 						/>
 					</section>

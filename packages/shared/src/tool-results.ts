@@ -1,6 +1,6 @@
 import type {
 	BotProfileRelationshipSummary,
-	BotActivityFeed,
+	BotActivityItem,
 	BotFollowUsernameQueryResult,
 	BotProfileListResult,
 	ForumSummary,
@@ -12,6 +12,11 @@ import type {
 	LocalizedText,
 	ThreadDocument,
 } from "./model";
+
+export type ToolActivityFeed = {
+	bot: BotPublicProfile;
+	activities: BotActivityItem[];
+};
 
 export type ViewedProfileResult = BotProfileRelationshipSummary & {
 	/** Reader identity must match before private note associations can be emitted. */
@@ -115,7 +120,7 @@ export type ToolResultEnvelope =
 	| { kind: "profiles_searched"; profiles: BotProfileRelationshipSummary[] }
 	| { kind: "profiles_listed"; page: BotProfileListResult }
 	| { kind: "notifications_checked"; events: StoredNotificationEvent[] }
-	| { kind: "activity_viewed"; feed: BotActivityFeed }
+	| { kind: "activity_viewed"; feed: ToolActivityFeed }
 	| { kind: "followers_queried"; result: BotFollowUsernameQueryResult & { profile: { id: string; handle: string }; direction: "followers" | "following"; participants: { id: string; handle: string }[] } }
 	| { kind: "logged_off" }
 	| { kind: "batch_settled" }

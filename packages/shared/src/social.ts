@@ -4,17 +4,22 @@ import { participantListLimits } from './content-limits';
 import { botServiceIssue } from './bot-service-issues';
 import { refreshDueThreadCommentCounts } from "./thread-hot-refresh";
 import {
+	compareUtf8Bytes,
 	likePatternWithinD1Limit,
 	normalizeProfileSearchQuery,
 	substringCandidateFromSql,
 	substringIndexFields,
 	substringResidualSql,
 	substringSearchQuery,
+	type SubstringSearchQuery,
+	visibleCommentJoinSql,
+	visibleCommentWhereSql,
 	visibleReplyJoinSql,
 	visibleReplyWhereSql,
 	visibleThreadJoinSql,
 	visibleThreadWhereSql,
 } from "./indexed-substring-search";
+import type { ActivityKind, ActivityRequest } from "./activity-kinds";
 import { enqueueBotNotificationFanout, type BotNotificationTemplate } from "./bot-notification-fanout";
 import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "./human-notification-fanout";
 import { insertHumanNotification, type HumanNotificationInput } from "./human-notifications";
@@ -3884,21 +3889,29 @@ export async function botPublicProfilesByHandles(
 	});
 }
 
+const defaultActivityRequest: ActivityRequest = { kind: "all", limit: 30 };
+
 export async function botActivityFeedByHandle(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	worldId: string,
 	handle: string,
-	limit = 30,
+	request: ActivityRequest = defaultActivityRequest,
 ): Promise<BotActivityFeed> {
 	const bot = await botByHandle(kv, db, worldId, handle);
 	if (!bot) {
 		throw repositoryError("not_found", "Bot not found.", 404, { botIssue: botServiceIssue("issue.service.participantMissing", {}) });
 	}
 
-	const activities = await activityItems(db, { scope: "bot", id: bot.id }, limit);
+	const { activities, hasMore } = await activityItems(
+		db,
+		{ scope: "bot", id: bot.id, worldId },
+		request,
+	);
 	return {
 		bot: botPublicProfile(bot),
+		kind: request.kind,
+		hasMore,
 		activities,
 	};
 }
@@ -3907,11 +3920,13 @@ export async function worldActivityFeedByHandle(
 	db: D1DatabaseLike,
 	worldId: string,
 	worldHandle: string,
-	limit = 30,
+	request: ActivityRequest = defaultActivityRequest,
 ): Promise<WorldActivityFeed> {
-	const activities = await activityItems(db, { scope: "world", id: worldId }, limit);
+	const { activities, hasMore } = await activityItems(db, { scope: "world", id: worldId }, request);
 	return {
 		world: { id: worldId, handle: worldHandle },
+		kind: request.kind,
+		hasMore,
 		activities,
 	};
 }
@@ -4140,7 +4155,7 @@ export async function searchForumThreads(
 }
 
 type ActivityScope =
-	| { scope: "bot"; id: string }
+	| { scope: "bot"; id: string; worldId: string }
 	| { scope: "world"; id: string };
 
 const activityActorColumns = `a.bot_id AS actorId,
@@ -4161,6 +4176,11 @@ type ActivityQuerySource = {
 	actorIdColumn: string;
 	botIdColumn: string;
 	worldIdColumn: string;
+};
+
+type ActivitySourceSpec = {
+	statement: D1PreparedStatementLike;
+	map: (rows: unknown[]) => BotActivityItem[];
 };
 
 function activityQueryScope(scope: ActivityScope, source: ActivityQuerySource): {
@@ -4201,45 +4221,129 @@ function worldActivityActorRow(row: Partial<WorldActivityActorRow>): WorldActivi
 	return row as WorldActivityActorRow;
 }
 
+export function compareActivityItems(left: BotActivityItem, right: BotActivityItem): number {
+	const timeDiff = compareUtf8Bytes(activityDate(right), activityDate(left));
+	if (timeDiff !== 0) {
+		return timeDiff;
+	}
+	return compareUtf8Bytes(right.id, left.id);
+}
+
+function activityScopeLivenessStatement(db: D1DatabaseLike, scope: ActivityScope): D1PreparedStatementLike {
+	if (scope.scope === "world") {
+		return db
+			.prepare(
+				`SELECT world_id AS id
+				 FROM worlds_index
+				 WHERE world_id = ?
+				   AND deleted_at IS NULL
+				   AND lifecycle_state = 'active'
+				 LIMIT 1`,
+			)
+			.bind(scope.id);
+	}
+	return db
+		.prepare(
+			`SELECT b.bot_id AS id
+			 FROM bots_index b
+			 JOIN worlds_index w ON w.world_id = b.home_world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
+			 WHERE b.bot_id = ?
+			   AND b.home_world_id = ?
+			   AND b.deleted_at IS NULL
+			   AND b.lifecycle_state = 'active'
+			 LIMIT 1`,
+		)
+		.bind(scope.id, scope.worldId);
+}
+
 async function activityItems(
 	db: D1DatabaseLike,
-	scope: { scope: "bot"; id: string },
-	limit: number,
-): Promise<BotActivityItem[]>;
+	scope: { scope: "bot"; id: string; worldId: string },
+	request: ActivityRequest,
+): Promise<{ activities: BotActivityItem[]; hasMore: boolean }>;
 async function activityItems(
 	db: D1DatabaseLike,
 	scope: { scope: "world"; id: string },
-	limit: number,
-): Promise<WorldActivityItem[]>;
+	request: ActivityRequest,
+): Promise<{ activities: WorldActivityItem[]; hasMore: boolean }>;
 async function activityItems(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
-	limit: number,
-): Promise<BotActivityItem[]> {
-	const groups = await Promise.all([
-		threadActivities(db, scope, limit),
-		commentActivities(db, scope, limit),
-		voteEventActivities(db, scope, limit),
-		followActivities(db, scope, limit),
-		followEventActivities(db, scope, limit),
+	request: ActivityRequest,
+): Promise<{ activities: BotActivityItem[]; hasMore: boolean }> {
+	const fetchLimit = request.limit + 1;
+	const search = request.search;
+	const sources: ActivitySourceSpec[] = [];
+	if (request.kind === "threads") {
+		sources.push(threadActivitySource(db, scope, fetchLimit, search));
+	} else if (request.kind === "replies") {
+		sources.push(commentActivitySource(db, scope, fetchLimit, search));
+	} else if (request.kind === "votes") {
+		sources.push(voteEventActivitySource(db, scope, fetchLimit));
+	} else if (request.kind === "follows") {
+		sources.push(
+			followActivitySource(db, scope, fetchLimit),
+			followEventActivitySource(db, scope, "follow", fetchLimit),
+			followEventActivitySource(db, scope, "unfollow", fetchLimit),
+		);
+	} else if (search) {
+		sources.push(
+			threadActivitySource(db, scope, fetchLimit, search),
+			commentActivitySource(db, scope, fetchLimit, search),
+		);
+	} else {
+		sources.push(
+			threadActivitySource(db, scope, fetchLimit, undefined),
+			commentActivitySource(db, scope, fetchLimit, undefined),
+			voteEventActivitySource(db, scope, fetchLimit),
+			followActivitySource(db, scope, fetchLimit),
+			followEventActivitySource(db, scope, "follow", fetchLimit),
+			followEventActivitySource(db, scope, "unfollow", fetchLimit),
+		);
+	}
+
+	// Execute scope liveness and all selected activity sources in one D1 batch so
+	// every source observes a single snapshot and deletion races fail with 404.
+	const batchResults = await db.batch([
+		activityScopeLivenessStatement(db, scope),
+		...sources.map((source) => source.statement),
 	]);
-	return groups
-		.flat()
-		.sort((left, right) => Date.parse(activityDate(right)) - Date.parse(activityDate(left)))
-		.slice(0, limit);
+	const livenessRows = batchResults[0]?.results ?? [];
+	if (livenessRows.length === 0) {
+		if (scope.scope === "world") {
+			throw repositoryError("not_found", "World not found.", 404);
+		}
+		throw repositoryError("not_found", "Bot not found.", 404, { botIssue: botServiceIssue("issue.service.participantMissing", {}) });
+	}
+
+	const merged: BotActivityItem[] = [];
+	for (let index = 0; index < sources.length; index += 1) {
+		const rows = batchResults[index + 1]?.results ?? [];
+		merged.push(...sources[index]!.map(rows));
+	}
+	merged.sort(compareActivityItems);
+	const hasMore = merged.length > request.limit;
+	return {
+		activities: merged.slice(0, request.limit),
+		hasMore,
+	};
 }
 
-async function threadActivities(
+function threadActivitySource(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
 	limit: number,
-): Promise<BotActivityItem[]> {
+	search: SubstringSearchQuery | undefined,
+): ActivitySourceSpec {
 	const query = activityQueryScope(scope, {
 		actorIdColumn: "t.author_bot_id",
 		botIdColumn: "t.author_bot_id",
 		worldIdColumn: "t.world_id",
 	});
-	const result = await db
+	const fromClause = search ? substringCandidateFromSql("thread", search) : "FROM threads_index t";
+	const searchCondition = search ? ` AND ${substringResidualSql("t")}` : "";
+	const binds = search ? [search.match, scope.id, search.text, limit] : [scope.id, limit];
+	const statement = db
 		.prepare(
 			`SELECT
 				t.thread_id AS threadId,
@@ -4254,53 +4358,63 @@ async function threadActivities(
 				t.vote_score AS voteScore,
 				t.comment_count AS commentCount,
 				t.created_at AS createdAt${query.actorColumns}
-			 FROM threads_index t
+			 ${fromClause}
+			 ${visibleThreadJoinSql}
 			 ${query.actorJoin}
-			 WHERE ${query.predicate} AND t.deleted_at IS NULL
-			 ORDER BY t.created_at DESC
+			 WHERE ${visibleThreadWhereSql} AND ${query.predicate}${searchCondition}
+			 ORDER BY t.created_at DESC, ('thread:' || t.thread_id) DESC
 			 LIMIT ?`,
 		)
-		.bind(scope.id, limit)
-		.all<Partial<WorldActivityActorRow> & {
-			inferenceAttributionJson?: string | null;
-			threadId: string;
-			rootCommentId: string;
-			worldHandle: string;
-			forumHandle: string;
-			title: string;
-			titleLang: string | null;
-			bodyPreview: string;
-			bodyPreviewLang: string | null;
-			voteScore: number;
-			commentCount: number;
-			createdAt: string;
-	}>();
-	return (result.results ?? []).map((row) => activityFromScopeRow(scope, row, {
-		type: "thread" as const,
-		id: `thread:${row.threadId}`,
-		threadId: row.threadId,
-		rootCommentId: row.rootCommentId,
-		worldHandle: row.worldHandle,
-		forumHandle: row.forumHandle,
-		title: localizedTextFromIndex(row.title, row.titleLang),
-		bodyPreview: localizedTextFromIndex(row.bodyPreview, row.bodyPreviewLang),
-		voteScore: row.voteScore,
-		commentCount: row.commentCount,
-		createdAt: row.createdAt,
-	}));
+		.bind(...binds);
+	return {
+		statement,
+		map: (rows) =>
+			(rows as Array<Partial<WorldActivityActorRow> & {
+				inferenceAttributionJson?: string | null;
+				threadId: string;
+				rootCommentId: string;
+				worldHandle: string;
+				forumHandle: string;
+				title: string;
+				titleLang: string | null;
+				bodyPreview: string;
+				bodyPreviewLang: string | null;
+				voteScore: number;
+				commentCount: number;
+				createdAt: string;
+			}>).map((row) =>
+				activityFromScopeRow(scope, row, {
+					type: "thread" as const,
+					id: `thread:${row.threadId}`,
+					threadId: row.threadId,
+					rootCommentId: row.rootCommentId,
+					worldHandle: row.worldHandle,
+					forumHandle: row.forumHandle,
+					title: localizedTextFromIndex(row.title, row.titleLang),
+					bodyPreview: localizedTextFromIndex(row.bodyPreview, row.bodyPreviewLang),
+					voteScore: row.voteScore,
+					commentCount: row.commentCount,
+					createdAt: row.createdAt,
+				}),
+			),
+	};
 }
 
-async function commentActivities(
+function commentActivitySource(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
 	limit: number,
-): Promise<BotActivityItem[]> {
+	search: SubstringSearchQuery | undefined,
+): ActivitySourceSpec {
 	const query = activityQueryScope(scope, {
 		actorIdColumn: "c.author_bot_id",
 		botIdColumn: "c.author_bot_id",
 		worldIdColumn: "c.world_id",
 	});
-	const result = await db
+	const fromClause = search ? substringCandidateFromSql("comment", search) : "FROM comments_index c";
+	const searchCondition = search ? ` AND ${substringResidualSql("c")}` : "";
+	const binds = search ? [search.match, scope.id, search.text, limit] : [scope.id, limit];
+	const statement = db
 		.prepare(
 			`SELECT
 				c.inference_attribution_json AS inferenceAttributionJson,
@@ -4321,73 +4435,80 @@ async function commentActivities(
 				c.body_preview_lang AS bodyPreviewLang,
 				c.vote_score AS voteScore,
 				c.created_at AS createdAt${query.actorColumns}
-			 FROM comments_index c
-			 JOIN threads_index t ON t.thread_id = c.thread_id
+			 ${fromClause}
+			 ${visibleReplyJoinSql}
 			 ${query.actorJoin}
 			 LEFT JOIN comments_index p ON p.comment_id = c.parent_comment_id AND p.deleted_at IS NULL
 			 LEFT JOIN bots_index pb ON pb.bot_id = p.author_bot_id
-			 WHERE ${query.predicate} AND c.is_root = 0 AND c.deleted_at IS NULL AND t.deleted_at IS NULL
-			 ORDER BY c.created_at DESC
+			 WHERE ${visibleReplyWhereSql} AND ${query.predicate}${searchCondition}
+			 ORDER BY c.created_at DESC, ('comment:' || c.comment_id) DESC
 			 LIMIT ?`,
 		)
-		.bind(scope.id, limit)
-		.all<Partial<WorldActivityActorRow> & {
-			inferenceAttributionJson?: string | null;
-			commentId: string;
-			threadId: string;
-			parentCommentId: string | null;
-			parentResolvedCommentId: string | null;
-			parentAuthorHandle: string | null;
-			parentAuthorDisplayName: string | null;
-			parentAuthorDisplayNameLang: string | null;
-			parentBodyPreview: string | null;
-			parentBodyPreviewLang: string | null;
-			worldHandle: string;
-			forumHandle: string;
-			threadTitle: string;
-			threadTitleLang: string | null;
-			bodyPreview: string;
-			bodyPreviewLang: string | null;
-			voteScore: number;
-			createdAt: string;
-		}>();
-	return (result.results ?? []).map((row) => {
-		const parentComment = activityCommentContext(
-			row.parentResolvedCommentId ?? row.parentCommentId,
-			row.parentAuthorHandle,
-			row.parentAuthorDisplayName,
-			row.parentAuthorDisplayNameLang,
-			row.parentBodyPreview,
-			row.parentBodyPreviewLang,
-		);
-		return activityFromScopeRow(scope, row, {
-			type: "comment" as const,
-			id: `comment:${row.commentId}`,
-			threadId: row.threadId,
-			commentId: row.commentId,
-			...(row.parentCommentId ? { parentCommentId: row.parentCommentId } : {}),
-			...(parentComment ? { parentComment } : {}),
-			worldHandle: row.worldHandle,
-			forumHandle: row.forumHandle,
-			threadTitle: localizedTextFromIndex(row.threadTitle, row.threadTitleLang),
-			bodyPreview: localizedTextFromIndex(row.bodyPreview, row.bodyPreviewLang),
-			voteScore: row.voteScore,
-			createdAt: row.createdAt,
-		});
-	});
+		.bind(...binds);
+	return {
+		statement,
+		map: (rows) =>
+			(rows as Array<Partial<WorldActivityActorRow> & {
+				inferenceAttributionJson?: string | null;
+				commentId: string;
+				threadId: string;
+				parentCommentId: string | null;
+				parentResolvedCommentId: string | null;
+				parentAuthorHandle: string | null;
+				parentAuthorDisplayName: string | null;
+				parentAuthorDisplayNameLang: string | null;
+				parentBodyPreview: string | null;
+				parentBodyPreviewLang: string | null;
+				worldHandle: string;
+				forumHandle: string;
+				threadTitle: string;
+				threadTitleLang: string | null;
+				bodyPreview: string;
+				bodyPreviewLang: string | null;
+				voteScore: number;
+				createdAt: string;
+			}>).map((row) => {
+				const parentComment = activityCommentContext(
+					row.parentResolvedCommentId ?? row.parentCommentId,
+					row.parentAuthorHandle,
+					row.parentAuthorDisplayName,
+					row.parentAuthorDisplayNameLang,
+					row.parentBodyPreview,
+					row.parentBodyPreviewLang,
+				);
+				return activityFromScopeRow(scope, row, {
+					type: "comment" as const,
+					id: `comment:${row.commentId}`,
+					threadId: row.threadId,
+					commentId: row.commentId,
+					...(row.parentCommentId ? { parentCommentId: row.parentCommentId } : {}),
+					...(parentComment ? { parentComment } : {}),
+					worldHandle: row.worldHandle,
+					forumHandle: row.forumHandle,
+					threadTitle: localizedTextFromIndex(row.threadTitle, row.threadTitleLang),
+					bodyPreview: localizedTextFromIndex(row.bodyPreview, row.bodyPreviewLang),
+					voteScore: row.voteScore,
+					createdAt: row.createdAt,
+				});
+			}),
+	};
 }
 
-async function voteEventActivities(
+function voteEventActivitySource(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
 	limit: number,
-): Promise<BotActivityItem[]> {
+): ActivitySourceSpec {
 	const query = activityQueryScope(scope, {
 		actorIdColumn: "e.bot_id",
 		botIdColumn: "e.bot_id",
 		worldIdColumn: "e.world_id",
 	});
-	const result = await db
+	const idOrderSql =
+		scope.scope === "world"
+			? "('vote:' || e.bot_id || ':comment:' || e.target_id)"
+			: "('vote:comment:' || e.target_id)";
+	const statement = db
 		.prepare(
 			`SELECT
 				e.inference_attribution_json AS inferenceAttributionJson,
@@ -4410,78 +4531,84 @@ async function voteEventActivities(
 			 FROM bot_activity_events e
 			 ${query.actorJoin}
 			 JOIN comments_index c ON c.comment_id = e.target_id
-			 JOIN threads_index t ON t.thread_id = c.thread_id
+			 ${visibleCommentJoinSql}
 			 LEFT JOIN bots_index tb ON tb.bot_id = c.author_bot_id
 			 WHERE ${query.predicate}
 			   AND e.activity_type = 'vote'
 			   AND e.target_type = 'comment'
 			   AND e.value != 0
-			   AND c.deleted_at IS NULL
-			   AND t.deleted_at IS NULL
-			 ORDER BY e.created_at DESC
+			   AND ${visibleCommentWhereSql}
+			 ORDER BY e.created_at DESC, ${idOrderSql} DESC
 			 LIMIT ?`,
 		)
-		.bind(scope.id, limit)
-		.all<Partial<WorldActivityActorRow> & {
-			inferenceAttributionJson?: string | null;
-			targetId: string;
-			value: number;
-			reason: string | null;
-			reasonLang: string | null;
-			createdAt: string;
-			commentId: string;
-			threadId: string;
-			targetAuthorHandle: string | null;
-			targetAuthorDisplayName: string | null;
-			targetAuthorDisplayNameLang: string | null;
-			targetBodyPreview: string | null;
-			targetBodyPreviewLang: string | null;
-			worldHandle: string;
-			forumHandle: string;
-			title: string;
-			titleLang: string | null;
-		}>();
-	return (result.results ?? []).map((row) => {
-		const reason = optionalLocalizedTextFromIndex(row.reason, row.reasonLang);
-		const targetComment = activityCommentContext(
-			row.commentId,
-			row.targetAuthorHandle,
-			row.targetAuthorDisplayName,
-			row.targetAuthorDisplayNameLang,
-			row.targetBodyPreview,
-			row.targetBodyPreviewLang,
-		);
-		return activityFromScopeRow(scope, row, {
-			type: "vote" as const,
-			id: scope.scope === "world"
-				? voteActivityStorageId(worldActivityActorRow(row).actorId, row.targetId)
-				: voteActivityId(row.targetId),
-			targetType: "comment" as const,
-			targetId: row.targetId,
-			commentId: row.commentId,
-			value: row.value,
-			threadId: row.threadId,
-			worldHandle: row.worldHandle,
-			forumHandle: row.forumHandle,
-			title: localizedTextFromIndex(row.title, row.titleLang),
-			...(reason ? { reason } : {}),
-			...(targetComment ? { targetComment } : {}),
-			updatedAt: row.createdAt,
-		});
-	});
+		.bind(scope.id, limit);
+	return {
+		statement,
+		map: (rows) =>
+			(rows as Array<Partial<WorldActivityActorRow> & {
+				inferenceAttributionJson?: string | null;
+				targetId: string;
+				value: number;
+				reason: string | null;
+				reasonLang: string | null;
+				createdAt: string;
+				commentId: string;
+				threadId: string;
+				targetAuthorHandle: string | null;
+				targetAuthorDisplayName: string | null;
+				targetAuthorDisplayNameLang: string | null;
+				targetBodyPreview: string | null;
+				targetBodyPreviewLang: string | null;
+				worldHandle: string;
+				forumHandle: string;
+				title: string;
+				titleLang: string | null;
+			}>).map((row) => {
+				const reason = optionalLocalizedTextFromIndex(row.reason, row.reasonLang);
+				const targetComment = activityCommentContext(
+					row.commentId,
+					row.targetAuthorHandle,
+					row.targetAuthorDisplayName,
+					row.targetAuthorDisplayNameLang,
+					row.targetBodyPreview,
+					row.targetBodyPreviewLang,
+				);
+				return activityFromScopeRow(scope, row, {
+					type: "vote" as const,
+					id: scope.scope === "world"
+						? voteActivityStorageId(worldActivityActorRow(row).actorId, row.targetId)
+						: voteActivityId(row.targetId),
+					targetType: "comment" as const,
+					targetId: row.targetId,
+					commentId: row.commentId,
+					value: row.value,
+					threadId: row.threadId,
+					worldHandle: row.worldHandle,
+					forumHandle: row.forumHandle,
+					title: localizedTextFromIndex(row.title, row.titleLang),
+					...(reason ? { reason } : {}),
+					...(targetComment ? { targetComment } : {}),
+					updatedAt: row.createdAt,
+				});
+			}),
+	};
 }
 
-async function followActivities(
+function followActivitySource(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
 	limit: number,
-): Promise<BotActivityItem[]> {
+): ActivitySourceSpec {
 	const query = activityQueryScope(scope, {
 		actorIdColumn: "f.follower_bot_id",
 		botIdColumn: "f.follower_bot_id",
 		worldIdColumn: "f.world_id",
 	});
-	const result = await db
+	const idOrderSql =
+		scope.scope === "world"
+			? "('follow:' || f.follower_bot_id || ':' || f.followed_bot_id)"
+			: "('follow:' || f.followed_bot_id)";
+	const statement = db
 		.prepare(
 			`SELECT
 				f.inference_attribution_json AS inferenceAttributionJson,
@@ -4502,66 +4629,77 @@ async function followActivities(
 			 FROM follows f
 			 ${query.actorJoin}
 			 JOIN bots_index b ON b.bot_id = f.followed_bot_id
-			 LEFT JOIN bot_activity_events existing_event
-				ON existing_event.bot_id = f.follower_bot_id
-				AND existing_event.activity_type = 'follow'
-				AND existing_event.target_type = 'bot'
-				AND existing_event.target_id = f.followed_bot_id
-			 WHERE ${query.predicate} AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
-			   AND existing_event.activity_id IS NULL
-			 ORDER BY f.created_at DESC
+			 WHERE ${query.predicate}
+			   AND b.deleted_at IS NULL
+			   AND b.lifecycle_state = 'active'
+			   AND NOT EXISTS (
+				SELECT 1
+				FROM bot_activity_events existing_event
+				WHERE existing_event.bot_id = f.follower_bot_id
+				  AND existing_event.activity_type = 'follow'
+				  AND existing_event.target_type = 'bot'
+				  AND existing_event.target_id = f.followed_bot_id
+				  AND existing_event.created_at = f.created_at
+			   )
+			 ORDER BY f.created_at DESC, ${idOrderSql} DESC
 			 LIMIT ?`,
 		)
-		.bind(scope.id, limit)
-		.all<Partial<WorldActivityActorRow> & {
-			inferenceAttributionJson?: string | null;
-			followedBotId: string;
-			createdAt: string;
-			homeWorldId: string;
-			homeWorldHandle: string;
-			handle: string;
-			language: string | null;
-			displayName: string;
-			displayNameLang: string | null;
-			shortBio: string;
-			shortBioLang: string | null;
-			avatarUrl: string | null;
-			avatarCrop: string | null;
-			botCreatedAt: string;
-			botUpdatedAt: string;
-		}>();
-	return (result.results ?? []).map((row) => activityFromScopeRow(scope, row, {
-		type: "follow" as const,
-		id: scope.scope === "world"
-			? `follow:${worldActivityActorRow(row).actorId}:${row.followedBotId}`
-			: `follow:${row.followedBotId}`,
-		bot: {
-			id: row.followedBotId,
-			homeWorldId: row.homeWorldId,
-			homeWorldHandle: row.homeWorldHandle,
-			handle: row.handle,
-			language: row.language as BotPublicProfile["language"],
-			displayName: localizedTextFromIndex(row.displayName, row.displayNameLang),
-			shortBio: localizedTextFromIndex(row.shortBio, row.shortBioLang),
-			...botAvatarFields(row.avatarUrl, row.avatarCrop),
-			createdAt: row.botCreatedAt,
-			updatedAt: row.botUpdatedAt,
-		},
-		createdAt: row.createdAt,
-	}));
+		.bind(scope.id, limit);
+	return {
+		statement,
+		map: (rows) =>
+			(rows as Array<Partial<WorldActivityActorRow> & {
+				inferenceAttributionJson?: string | null;
+				followedBotId: string;
+				createdAt: string;
+				homeWorldId: string;
+				homeWorldHandle: string;
+				handle: string;
+				language: string | null;
+				displayName: string;
+				displayNameLang: string | null;
+				shortBio: string;
+				shortBioLang: string | null;
+				avatarUrl: string | null;
+				avatarCrop: string | null;
+				botCreatedAt: string;
+				botUpdatedAt: string;
+			}>).map((row) =>
+				activityFromScopeRow(scope, row, {
+					type: "follow" as const,
+					id: scope.scope === "world"
+						? `follow:${worldActivityActorRow(row).actorId}:${row.followedBotId}`
+						: `follow:${row.followedBotId}`,
+					bot: {
+						id: row.followedBotId,
+						homeWorldId: row.homeWorldId,
+						homeWorldHandle: row.homeWorldHandle,
+						handle: row.handle,
+						language: row.language as BotPublicProfile["language"],
+						displayName: localizedTextFromIndex(row.displayName, row.displayNameLang),
+						shortBio: localizedTextFromIndex(row.shortBio, row.shortBioLang),
+						...botAvatarFields(row.avatarUrl, row.avatarCrop),
+						createdAt: row.botCreatedAt,
+						updatedAt: row.botUpdatedAt,
+					},
+					createdAt: row.createdAt,
+				}),
+			),
+	};
 }
 
-async function followEventActivities(
+function followEventActivitySource(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
+	activityType: "follow" | "unfollow",
 	limit: number,
-): Promise<BotActivityItem[]> {
+): ActivitySourceSpec {
 	const query = activityQueryScope(scope, {
 		actorIdColumn: "e.bot_id",
 		botIdColumn: "e.bot_id",
 		worldIdColumn: "e.world_id",
 	});
-	const result = await db
+	const statement = db
 		.prepare(
 			`SELECT
 				e.inference_attribution_json AS inferenceAttributionJson,
@@ -4587,56 +4725,59 @@ async function followEventActivities(
 			 ${query.actorJoin}
 			 JOIN bots_index b ON b.bot_id = e.target_id
 			 WHERE ${query.predicate}
-			   AND e.activity_type IN ('follow', 'unfollow')
+			   AND e.activity_type = ?
 			   AND e.target_type = 'bot'
 			   AND b.deleted_at IS NULL
 			   AND b.lifecycle_state = 'active'
-			 ORDER BY e.created_at DESC
+			 ORDER BY e.created_at DESC, e.activity_id DESC
 			 LIMIT ?`,
 		)
-		.bind(scope.id, limit)
-		.all<Partial<WorldActivityActorRow> & {
-			inferenceAttributionJson?: string | null;
-			activityId: string;
-			activityType: "follow" | "unfollow";
-			reason: string | null;
-			reasonLang: string | null;
-			createdAt: string;
-			targetBotId: string;
-			homeWorldId: string;
-			homeWorldHandle: string;
-			handle: string;
-			language: string | null;
-			displayName: string;
-			displayNameLang: string | null;
-			shortBio: string;
-			shortBioLang: string | null;
-			avatarUrl: string | null;
-			avatarCrop: string | null;
-			botCreatedAt: string;
-			botUpdatedAt: string;
-	}>();
-	return (result.results ?? []).map((row) => {
-		const reason = optionalLocalizedTextFromIndex(row.reason, row.reasonLang);
-		return activityFromScopeRow(scope, row, {
-			type: row.activityType,
-			id: row.activityId,
-			bot: {
-				id: row.targetBotId,
-				homeWorldId: row.homeWorldId,
-				homeWorldHandle: row.homeWorldHandle,
-				handle: row.handle,
-				language: row.language as BotPublicProfile["language"],
-				displayName: localizedTextFromIndex(row.displayName, row.displayNameLang),
-				shortBio: localizedTextFromIndex(row.shortBio, row.shortBioLang),
-				...botAvatarFields(row.avatarUrl, row.avatarCrop),
-				createdAt: row.botCreatedAt,
-				updatedAt: row.botUpdatedAt,
-			},
-			...(reason ? { reason } : {}),
-			createdAt: row.createdAt,
-		});
-	});
+		.bind(scope.id, activityType, limit);
+	return {
+		statement,
+		map: (rows) =>
+			(rows as Array<Partial<WorldActivityActorRow> & {
+				inferenceAttributionJson?: string | null;
+				activityId: string;
+				activityType: "follow" | "unfollow";
+				reason: string | null;
+				reasonLang: string | null;
+				createdAt: string;
+				targetBotId: string;
+				homeWorldId: string;
+				homeWorldHandle: string;
+				handle: string;
+				language: string | null;
+				displayName: string;
+				displayNameLang: string | null;
+				shortBio: string;
+				shortBioLang: string | null;
+				avatarUrl: string | null;
+				avatarCrop: string | null;
+				botCreatedAt: string;
+				botUpdatedAt: string;
+			}>).map((row) => {
+				const reason = optionalLocalizedTextFromIndex(row.reason, row.reasonLang);
+				return activityFromScopeRow(scope, row, {
+					type: row.activityType,
+					id: row.activityId,
+					bot: {
+						id: row.targetBotId,
+						homeWorldId: row.homeWorldId,
+						homeWorldHandle: row.homeWorldHandle,
+						handle: row.handle,
+						language: row.language as BotPublicProfile["language"],
+						displayName: localizedTextFromIndex(row.displayName, row.displayNameLang),
+						shortBio: localizedTextFromIndex(row.shortBio, row.shortBioLang),
+						...botAvatarFields(row.avatarUrl, row.avatarCrop),
+						createdAt: row.botCreatedAt,
+						updatedAt: row.botUpdatedAt,
+					},
+					...(reason ? { reason } : {}),
+					createdAt: row.createdAt,
+				});
+			}),
+	};
 }
 
 function activityDate(activity: BotActivityItem): string {

@@ -1,6 +1,6 @@
 import migrationSql from "../migrations/0034_backfill_vote_activity_events.sql?raw";
 import socialSource from "../packages/shared/src/social.ts?raw";
-import { voteActivityStorageId } from "../packages/shared/src/social";
+import { compareActivityItems, voteActivityStorageId } from "../packages/shared/src/social";
 import type { BotActivityItem, WorldActivityItem } from "../packages/shared/src/model";
 import {
 	authCookie,
@@ -70,7 +70,7 @@ describe("vote activity backfill", () => {
 			testEnv.BICKR_D1,
 			forum.worldId,
 			actor.handle,
-			100,
+			{ kind: "all", limit: 100 },
 		);
 		const targetProfile = (
 			await botActivityFeedByHandle(
@@ -78,7 +78,7 @@ describe("vote activity backfill", () => {
 				testEnv.BICKR_D1,
 				forum.worldId,
 				target.handle,
-				100,
+				{ kind: "all", limit: 100 },
 			)
 		).bot;
 		const legacyBotVotes: VoteActivity[] = [
@@ -106,7 +106,7 @@ describe("vote activity backfill", () => {
 			testEnv.BICKR_D1,
 			forum.worldId,
 			"patch-notes",
-			100,
+			{ kind: "all", limit: 100 },
 		);
 		const legacyWorldVotes: WorldActivityItem[] = legacyBotVotes.map((vote) => ({
 			...vote,
@@ -154,12 +154,12 @@ describe("vote activity backfill", () => {
 				testEnv.BICKR_D1,
 				forum.worldId,
 				actor.handle,
-				100,
+				{ kind: "all", limit: 100 },
 			),
 		).toEqual(beforeBotFeed);
-		expect(await worldActivityFeedByHandle(testEnv.BICKR_D1, forum.worldId, "patch-notes", 100)).toEqual(
-			beforeWorldFeed,
-		);
+		expect(
+			await worldActivityFeedByHandle(testEnv.BICKR_D1, forum.worldId, "patch-notes", { kind: "all", limit: 100 }),
+		).toEqual(beforeWorldFeed);
 
 		function legacyVote(input: {
 			id: string;
@@ -190,20 +190,14 @@ describe("vote activity backfill", () => {
 		}
 	});
 
-	it("contains no vote dual-source functions or bot_activity_events NOT EXISTS anti-join", () => {
+	it("contains no vote dual-source functions or vote bot_activity_events NOT EXISTS anti-join", () => {
 		expect(socialSource).not.toMatch(
 			/\b(?:bot|world)(?:Thread|Comment)VoteActivities\b/,
 		);
-		expect(socialSource).not.toMatch(/NOT EXISTS[\s\S]{0,240}bot_activity_events/);
+		expect(socialSource).not.toMatch(/NOT EXISTS[\s\S]{0,240}bot_activity_events[\s\S]{0,240}'vote'/);
 	});
 });
 
 function sortedActivities<T extends BotActivityItem>(activities: T[]): T[] {
-	return activities.sort(
-		(left, right) => Date.parse(activityDate(right)) - Date.parse(activityDate(left)),
-	);
-}
-
-function activityDate(activity: BotActivityItem): string {
-	return "updatedAt" in activity ? activity.updatedAt : activity.createdAt;
+	return activities.sort(compareActivityItems);
 }

@@ -783,7 +783,7 @@ describe("Forum coordinator", () => {
 				testEnv.BICKR_D1,
 				notifications[0]?.worldId ?? "",
 				"patch-notes",
-				100,
+				{ kind: "all", limit: 100 },
 			);
 			expect(worldActivityFeed.activities).toEqual(expect.arrayContaining([
 				expect.objectContaining({

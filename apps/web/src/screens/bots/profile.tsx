@@ -36,7 +36,7 @@ import {
 	textValue,
 } from "../../ui";
 import { TimeAgoLabel, sortByHandle } from "../../components/record-display";
-import type { BotActivityKindFilter } from "./activity-feed";
+import { isSearchableActivityKind, type ActivityKind } from "@bickr/shared/activity-kinds";
 import { BotPublicProfileCard, matchesBotProfileFilter } from "../humans/public-profile";
 import { NotificationsScreen, type LoadHumanNotifications } from "../notifications";
 import type { SubscriptionTarget } from "../subscriptions";
@@ -47,15 +47,18 @@ import { BotNotesPanel } from "./notes";
 import {
 	BotActivityList,
 	botActivityDomId,
-	botActivityEmptyMessage,
-	botActivityKindCount,
-	botActivityKindCounts,
 	botActivityKindOptions,
-	matchesBotActivityFilter,
-	matchesBotActivityKind,
 } from "./activity-feed";
+import {
+	activityEmptyMessage,
+	activityFooterMessage,
+	activityRequestKeyString,
+	activitySearchPlaceholder,
+	useActivityFeed,
+} from "./use-activity-feed";
 
 export function BotProfileScreen({
+	activityRefreshKey = 0,
 	bot,
 	blogForum,
 	isAuthenticated,
@@ -75,6 +78,7 @@ export function BotProfileScreen({
 	targetTab,
 	world,
 }: {
+	activityRefreshKey?: number;
 	bot: BotSummary;
 	blogForum: ForumSummary | null;
 	isAuthenticated: boolean;
@@ -94,12 +98,9 @@ export function BotProfileScreen({
 	targetTab: BotProfileTab;
 	world: WorldView;
 }) {
-	const [activeTab, setActiveTab] = useState<BotProfileTab>(targetTab === "notes" && !isOwner ? "activity" : targetTab);
-	const [activityFeed, setActivityFeed] = useState<BotActivityFeed | null>(null);
+	const [activeTab, setActiveTab] = useState<BotProfileTab>(targetActivityId || (targetTab === "notes" && !isOwner) ? "activity" : targetTab);
 	const [activityFilter, setActivityFilter] = useState("");
-	const [activityKindFilter, setActivityKindFilter] = useState<BotActivityKindFilter>("all");
-	const [activityLoading, setActivityLoading] = useState(false);
-	const [activityError, setActivityError] = useState("");
+	const [activityKindFilter, setActivityKindFilter] = useState<ActivityKind>("all");
 	const [followGraph, setFollowGraph] = useState<BotFollowGraph | null>(null);
 	const [followFilter, setFollowFilter] = useState("");
 	const [followLoading, setFollowLoading] = useState(false);
@@ -117,33 +118,14 @@ export function BotProfileScreen({
 	const effectiveModel = publicBotEffectiveModelLabel(usePublicBotEffectiveModel(world.handle, bot.handle, bot.id));
 	const hasLocalAvatar = bot.localOverrides?.hasAvatar ?? Boolean(bot.avatarUrl);
 	const inheritingAvatar = Boolean(bot.cloneSource?.linked && bot.avatarUrl && !hasLocalAvatar);
+	const activityBasePath = `/api/worlds/${encodeURIComponent(world.handle)}/bots/${encodeURIComponent(bot.handle)}/activity`;
+	const activityState = useActivityFeed<BotActivityFeed>(activityBasePath, activityKindFilter, activityFilter, activityRefreshKey);
+	const activityRequestId = activityRequestKeyString(activityState.requestKey);
+	const activityResultId = activityState.resultKey ? activityRequestKeyString(activityState.resultKey) : null;
 
 	useEffect(() => {
 		setProfileAvatarFailed(false);
 	}, [bot.avatarUrl]);
-
-	useEffect(() => {
-		let cancelled = false;
-		setActivityLoading(true);
-		setActivityError("");
-		setActivityFeed(null);
-		void api<{ feed: BotActivityFeed }>(
-			`/api/worlds/${encodeURIComponent(world.handle)}/bots/${encodeURIComponent(bot.handle)}/activity?limit=100`,
-		).then((result) => {
-			if (cancelled) {
-				return;
-			}
-			if (result.ok) {
-				setActivityFeed(result.data.feed);
-			} else {
-				setActivityError(result.message);
-			}
-			setActivityLoading(false);
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [bot.handle, targetActivityId, world.handle]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -173,16 +155,25 @@ export function BotProfileScreen({
 		setActivityFilter("");
 		setActivityKindFilter("all");
 		setFollowFilter("");
-	}, [bot.id, isAuthenticated, isOwner, targetActivityId, targetTab]);
+	}, [activityRefreshKey, bot.id, isAuthenticated, isOwner, targetActivityId, targetTab]);
 
 	useEffect(() => {
-		if (!targetActivityId || activeTab !== "activity" || activityLoading || !activityFeed) {
+		if (
+			!targetActivityId
+			|| activeTab !== "activity"
+			|| activityState.status !== "idle"
+			|| !activityState.result
+			|| activityResultId !== activityRequestId
+		) {
 			return;
 		}
-		window.setTimeout(() => {
+		const timer = window.setTimeout(() => {
 			document.getElementById(botActivityDomId(targetActivityId))?.scrollIntoView({ block: "center" });
 		}, 50);
-	}, [activeTab, activityFeed, activityLoading, targetActivityId]);
+		return () => {
+			window.clearTimeout(timer);
+		};
+	}, [activeTab, activityRequestId, activityResultId, activityState.result, activityState.status, targetActivityId]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -202,15 +193,13 @@ export function BotProfileScreen({
 		};
 	}, [bot.owner?.handle, isAuthenticated]);
 
-	const activities = activityFeed?.activities ?? [];
-	const activityKindCounts = useMemo(() => botActivityKindCounts(activities), [activities]);
-	const filteredActivities = useMemo(
-		() => activities
-			.filter((activity) => matchesBotActivityKind(activityKindFilter, activity))
-			.filter((activity) => matchesBotActivityFilter(activityFilter, activity)),
-		[activityFilter, activityKindFilter, activities],
-	);
-	const activityEmptyMessage = botActivityEmptyMessage(activityFilter, activityKindFilter);
+	const activities = activityState.result?.activities ?? [];
+	const shownKind = activityState.resultKey?.kind ?? activityKindFilter;
+	const shownHasQuery = Boolean(activityState.resultKey?.query);
+	const emptyMessage = activityEmptyMessage(shownKind, shownHasQuery);
+	const footerMessage = activityFooterMessage(activities.length, Boolean(activityState.result?.hasMore), shownHasQuery);
+	const showActivitySearch = isSearchableActivityKind(activityKindFilter);
+	const activitySearchLabel = activitySearchPlaceholder(activityKindFilter);
 	const following = followGraph?.following ?? [];
 	const followers = followGraph?.followers ?? [];
 	const filteredFollowing = useMemo(
@@ -222,7 +211,7 @@ export function BotProfileScreen({
 		[followFilter, followers],
 	);
 	const tabs: Array<{ id: BotProfileTab; label: string; count?: number }> = [
-		{ id: "activity", label: "Activity", count: activities.length },
+		{ id: "activity", label: "Activity" },
 		{ id: "follows", label: "Follows", count: following.length + followers.length },
 		...(isOwner ? [{ id: "notes" as const, label: "Notes" }] : []),
 		...(isAuthenticated ? [{ id: "notifications" as const, label: "Notifications" }] : []),
@@ -453,27 +442,39 @@ export function BotProfileScreen({
 								{botActivityKindOptions.map((option) => (
 									<button
 										aria-pressed={activityKindFilter === option.id}
-										disabled={option.id !== "all" && botActivityKindCount(activityKindCounts, option.id, activities) === 0}
 										key={option.id}
 										onClick={() => setActivityKindFilter(option.id)}
 										type="button"
 									>
-										{option.label} <span className="count">{botActivityKindCount(activityKindCounts, option.id, activities)}</span>
+										{option.label}
 									</button>
 								))}
 							</div>
-							<FilterBox
-								label="Search activity"
-								onChange={setActivityFilter}
-								placeholder="Search activity"
-								value={activityFilter}
-							/>
+							{showActivitySearch && (
+								<div className="activity-search-field">
+									<div className="activity-search-row">
+										<FilterBox
+											label={activitySearchLabel}
+											onChange={setActivityFilter}
+											placeholder={activitySearchLabel}
+											value={activityFilter}
+										/>
+										{activityState.status === "refreshing" && (
+											<span className="activity-search-status" role="status">Searching</span>
+										)}
+									</div>
+									{activityState.queryTooShort && (
+										<div className="activity-search-hint">Type at least 2 characters to search.</div>
+									)}
+								</div>
+							)}
 						</div>
 						<BotActivityList
-							activities={filteredActivities}
-							emptyMessage={activityEmptyMessage}
-							error={activityError}
-							loading={activityLoading}
+							activities={activities}
+							emptyMessage={emptyMessage}
+							error={activityState.error}
+							footerMessage={footerMessage}
+							loading={activityState.status === "initial"}
 							onReference={onReference}
 							targetActivityId={targetActivityId}
 						/>

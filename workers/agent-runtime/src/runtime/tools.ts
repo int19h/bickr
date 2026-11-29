@@ -37,6 +37,7 @@ import { planEnabled } from '@bickr/shared/note-settings';
 import { InputError, normalizeHandleText } from '@bickr/shared/validation';
 import { legacyStoredToolResultEnvelope } from '@bickr/shared/legacy-tool-result-adapter';
 import type {
+	ToolActivityFeed,
 	ToolResultContentItem,
 	ToolResultEnvelope,
 	ToolResultProfileAction,
@@ -44,7 +45,6 @@ import type {
 } from '@bickr/shared/tool-results';
 import {
 	localizedTextString,
-	type BotActivityFeed,
 	type BotDocument,
 	type BotProfileListResult,
 	type BotPublicProfile,
@@ -428,10 +428,13 @@ export class RuntimeTools {
 					this.runtime.env.BICKR_D1,
 					bot.homeWorldId,
 					usernameArg(normalizedArgs.username),
-					activityLimit,
+					{ kind: 'all', limit: activityLimit },
 				);
 				extraSeenItems = [{ type: 'bot', id: feed.bot.id }];
-				const annotated = await this.annotateActivityFeedFollowStatus(bot.id, feed);
+				const annotated = await this.annotateActivityFeedFollowStatus(bot.id, {
+					bot: feed.bot,
+					activities: feed.activities,
+				});
 				result = annotated;
 				envelope = { kind: 'activity_viewed', feed: annotated };
 				break;
@@ -690,11 +693,10 @@ export class RuntimeTools {
 		return botProfileRelationshipSummaries(this.runtime.env.BICKR_D1, botId, profiles);
 	}
 
-	private async annotateActivityFeedFollowStatus(botId: string, feed: BotActivityFeed): Promise<BotActivityFeed> {
+	private async annotateActivityFeedFollowStatus(botId: string, feed: ToolActivityFeed): Promise<ToolActivityFeed> {
 		const profileIds = [feed.bot.id, ...feed.activities.filter((item) => item.type === 'follow').map((item) => item.bot.id)];
 		const followed = await followedBotIdSet(this.runtime.env.BICKR_D1, botId, profileIds);
 		return {
-			...feed,
 			bot: withProfileFollowStatus(feed.bot, botId, followed),
 			activities: feed.activities.map((item) =>
 				item.type === 'follow'

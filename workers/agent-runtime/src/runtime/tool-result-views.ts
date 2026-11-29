@@ -264,7 +264,7 @@ function activityComment(source: import('@bickr/shared/model').BotActivityCommen
 	const username = `u/${source.authorHandle}`;
 	return { id: source.commentId, ...(source.authorHandle ? { author: ref('participant', context.contentIdentities?.authorsByCommentId.get(source.commentId) ?? context.references.get(username) ?? '', source.authorHandle) } : {}), ...(activityBodyPreview(source.bodyPreview) ? { bodyPreview: activityBodyPreview(source.bodyPreview) } : {}) };
 }
-async function activityFeed(feed: import('@bickr/shared/model').BotActivityFeed, context: ViewBuildContext, common: ViewBase): Promise<ActivityFeedView> {
+async function activityFeed(feed: import('@bickr/shared/tool-results').ToolActivityFeed, context: ViewBuildContext, common: ViewBase): Promise<ActivityFeedView> {
 	const forum = (handle: string | undefined, threadId: string | undefined): ResultEntityReference | undefined => handle ? ref('forum', context.contentIdentities?.forumsByThreadId.get(threadId ?? '') ?? context.references.get(`f/${handle}`) ?? '', handle) : undefined;
 	const activities: ActivityView[] = await sequential(feed.activities, async item => {
 		switch (item.type) {

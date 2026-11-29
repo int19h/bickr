@@ -4,16 +4,24 @@ import { worldActivityFeedByHandle } from "@bickr/shared/social";
 import { normalizeHandleParam } from "@bickr/shared/validation";
 import { type AppEnv } from "../../_auth";
 import { pageErrorResponse } from "../../_errors";
-import { boundedLimit } from "../../_query";
+import { parseActivityRequest } from "../../_query";
 
 export const onRequestGet: PagesFunction<AppEnv, "worldHandle"> = async ({ env, params, request }) => {
 	try {
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
+		const activityRequest = parseActivityRequest(new URL(request.url));
 		const world = await worldByHandle(env.BICKR_D1, worldHandle);
-		const url = new URL(request.url);
-		const limit = boundedLimit(url.searchParams.get("limit"));
+		const feed = await worldActivityFeedByHandle(env.BICKR_D1, world.id, world.handle, activityRequest);
 		return ok({
-			feed: await worldActivityFeedByHandle(env.BICKR_D1, world.id, world.handle, limit),
+			feed: {
+				world: {
+					id: feed.world.id,
+					handle: feed.world.handle,
+				},
+				kind: feed.kind,
+				hasMore: feed.hasMore,
+				activities: feed.activities,
+			},
 		});
 	} catch (error) {
 		return pageErrorResponse(error);

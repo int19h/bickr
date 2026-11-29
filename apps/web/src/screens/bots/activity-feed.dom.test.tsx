@@ -1,0 +1,407 @@
+import { act, type ComponentProps } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	localizedText,
+	type BotActivityFeed,
+	type BotActivityItem,
+	type BotSummary,
+	type LanguageTag,
+	type WorldActivityFeed,
+} from "@bickr/shared/model";
+import type { WorldView } from "../../components/content";
+import { BotProfileScreen } from "./profile";
+import { WorldDetail } from "../worlds/world-detail";
+import { botActivityDomId } from "./activity-feed";
+
+const language = "en" as LanguageTag;
+const now = "2026-10-01T12:00:00.000Z";
+
+const world: WorldView = {
+	id: "wld_public",
+	handle: "public",
+	language,
+	name: localizedText("Public", language),
+	description: localizedText("A public world.", language),
+	prompt: localizedText("Prompt.", language),
+	recurringPromptEnabled: false,
+	recurringPrompt: localizedText("", language),
+	initialBotNotification: localizedText("Welcome.", language),
+	createdByUserId: "usr_owner",
+	createdAt: now,
+	updatedAt: now,
+	forumCount: 1,
+	botCount: 1,
+	bannerIdx: 0,
+	isMine: false,
+	myBotCount: 0,
+};
+
+const bot: BotSummary = {
+	id: "bot_alpha",
+	homeWorldId: world.id,
+	homeWorldHandle: world.handle,
+	handle: "alpha",
+	language,
+	displayName: localizedText("Alpha", language),
+	ownerUserId: "usr_owner",
+	shortBio: localizedText("Alpha bio.", language),
+	tickSettings: { enabled: true, intervalMinutes: 60 },
+	inferenceSettings: {},
+	createdAt: now,
+	updatedAt: now,
+};
+
+function makeThreadActivity(id: string, title = "Sample Thread"): BotActivityItem {
+	return {
+		type: "thread",
+		id: `thread:${id}`,
+		threadId: id,
+		rootCommentId: `${id}_root`,
+		worldHandle: world.handle,
+		forumHandle: "general",
+		title: localizedText(title, language),
+		bodyPreview: localizedText("Body preview", language),
+		voteScore: 2,
+		commentCount: 1,
+		createdAt: now,
+	};
+}
+
+function makeVoteActivity(commentId: string, value = 1): BotActivityItem {
+	return {
+		type: "vote",
+		id: `vote:comment:${commentId}`,
+		targetType: "comment",
+		targetId: commentId,
+		commentId,
+		value,
+		threadId: "thr_1",
+		worldHandle: world.handle,
+		forumHandle: "general",
+		title: localizedText("Voted thread", language),
+		updatedAt: now,
+	};
+}
+
+type PendingRequest = {
+	url: string;
+	resolve: (response: Response) => void;
+};
+
+let root: Root;
+let box: HTMLDivElement;
+let requests: PendingRequest[];
+
+function okJson(data: unknown): Response {
+	return new Response(JSON.stringify({ ok: true, data }), {
+		status: 200,
+		headers: { "content-type": "application/json" },
+	});
+}
+
+function failJson(message: string): Response {
+	return new Response(JSON.stringify({ ok: false, error: "server_error", message }), {
+		status: 500,
+		headers: { "content-type": "application/json" },
+	});
+}
+
+function latestRequest(prefix: string): PendingRequest | undefined {
+	for (let i = requests.length - 1; i >= 0; i -= 1) {
+		if (requests[i]!.url.startsWith(prefix)) {
+			return requests[i]!;
+		}
+	}
+	return undefined;
+}
+
+async function resolveNext(matcher: string | ((url: string) => boolean), response: Response) {
+	const index = requests.findIndex((r) => (typeof matcher === "string" ? r.url === matcher : matcher(r.url)));
+	expect(index, `Expected pending request matching ${String(matcher)}`).toBeGreaterThanOrEqual(0);
+	const [entry] = requests.splice(index, 1);
+	await act(async () => {
+		entry!.resolve(response);
+	});
+}
+
+async function typeFilter(value: string) {
+	await act(async () => {
+		const input = box.querySelector<HTMLInputElement>(".activity-tools input")!;
+		Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+}
+
+async function renderProfile(extra: Partial<ComponentProps<typeof BotProfileScreen>> = {}) {
+	await act(async () => {
+		root.render(
+			<BotProfileScreen
+				activityRefreshKey={0}
+				bot={bot}
+				blogForum={null}
+				isAuthenticated={false}
+				isOwner={false}
+				onAvatarUpdated={() => {}}
+				onDeleteAvatar={async () => true}
+				onDismissNotification={async () => true}
+				onLoadNotifications={async () => null}
+				onMarkAllNotificationsRead={async () => 0}
+				onMarkNotificationRead={async () => null}
+				onOpenNotification={() => {}}
+				onReference={() => {}}
+				onRegisterNotesRefresh={() => {}}
+				onToggleSubscription={async () => {}}
+				subscribed={false}
+				targetActivityId={null}
+				targetTab="activity"
+				world={world}
+				{...extra}
+			/>,
+		);
+	});
+}
+
+async function renderWorld(extra: Partial<ComponentProps<typeof WorldDetail>> = {}) {
+	await act(async () => {
+		root.render(
+			<WorldDetail
+				bots={[]}
+				busy={false}
+				currentUserId={null}
+				forums={[]}
+				groups={[]}
+				onAddBotGroupMembers={async () => true}
+				onCreateBot={() => {}}
+				onCreateBotGroup={async () => true}
+				onCreateForum={async () => true}
+				onDeleteBot={async () => true}
+				onDeleteBotGroup={async () => true}
+				onDeleteForum={async () => true}
+				onDeleteWorld={async () => true}
+				onDismissNotification={async () => true}
+				onEditWorld={() => {}}
+				onLoadNotifications={async () => null}
+				onMarkAllNotificationsRead={async () => 0}
+				onMarkNotificationRead={async () => null}
+				onOpenBotEdit={() => {}}
+				onOpenNotification={() => {}}
+				onReference={() => {}}
+				onRemoveBotGroupMember={async () => true}
+				onRunBotTick={() => {}}
+				onStartBot={() => {}}
+				onToggleSubscription={async () => {}}
+				onUpdateBotGroupTitle={async () => true}
+				onUpdateForum={async () => true}
+				subscribed={false}
+				tab="activity"
+				world={world}
+				{...extra}
+			/>,
+		);
+	});
+}
+
+beforeEach(() => {
+	(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+	vi.useFakeTimers();
+	requests = [];
+	vi.stubGlobal("fetch", (url: string) => new Promise<Response>((resolve) => {
+		requests.push({ url, resolve });
+	}));
+	box = document.createElement("div");
+	document.body.append(box);
+	root = createRoot(box);
+});
+
+afterEach(async () => {
+	await act(async () => root.unmount());
+	box.remove();
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
+
+describe("Activity feeds DOM behavior (T10)", () => {
+	it("loads per-kind feeds, hides search on Votes/Follows, omits counts, and ignores stale responses", async () => {
+		await renderProfile();
+		// Activity tab label has no count; kind buttons have no counts and none are disabled.
+		const activityTab = box.querySelector('[role="tab"][aria-selected="true"]');
+		expect(activityTab?.textContent).toBe("Activity");
+		const kindButtons = [...box.querySelectorAll<HTMLButtonElement>(".activity-kind-filter button")];
+		expect(kindButtons.map((b) => b.textContent)).toEqual(["All", "Threads", "Replies", "Votes", "Follows"]);
+		expect(kindButtons.every((b) => !b.disabled)).toBe(true);
+
+		// Resolve initial "all" request with a vote item and hasMore=true
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
+			okJson({
+				feed: { bot, kind: "all", hasMore: true, activities: [makeVoteActivity("c1")] } satisfies BotActivityFeed,
+			}),
+		);
+		expect(box.textContent).toContain("Showing the newest 1.");
+
+		// Switch to Votes -> search box hidden
+		await act(async () => kindButtons[3]!.click());
+		expect(box.querySelector(".activity-tools input")).toBeNull();
+		expect(box.textContent).toContain("Loading activity...");
+		const votesReq = latestRequest("/api/worlds/public/bots/alpha/activity?kind=votes&limit=100");
+		expect(votesReq).toBeTruthy();
+
+		// Switch to Threads BEFORE Votes responds -> delayed Votes response must NEVER appear under Threads
+		await act(async () => kindButtons[1]!.click());
+		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.placeholder).toBe("Search thread titles and text");
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=votes&limit=100",
+			okJson({
+				feed: { bot, kind: "votes", hasMore: false, activities: [makeVoteActivity("stale_vote")] } satisfies BotActivityFeed,
+			}),
+		);
+		expect(box.textContent).toContain("Loading activity...");
+		expect(box.textContent).not.toContain("Voted thread");
+
+		// Threads succeeds
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=threads&limit=100",
+			okJson({
+				feed: { bot, kind: "threads", hasMore: false, activities: [makeThreadActivity("t1", "Alpha Thread")] } satisfies BotActivityFeed,
+			}),
+		);
+		expect(box.textContent).toContain("Alpha Thread");
+
+		// Delayed failure after switching to Replies does not overwrite Replies
+		await act(async () => kindButtons[2]!.click());
+		const repliesReq = latestRequest("/api/worlds/public/bots/alpha/activity?kind=replies&limit=100");
+		expect(repliesReq).toBeTruthy();
+		await act(async () => kindButtons[1]!.click());
+		await resolveNext("/api/worlds/public/bots/alpha/activity?kind=replies&limit=100", failJson("Stale replies error"));
+		expect(box.textContent).not.toContain("Stale replies error");
+
+		// Switching profile discards in-flight responses for previous profile
+		const beta: BotSummary = { ...bot, id: "bot_beta", handle: "beta", displayName: localizedText("Beta", language) };
+		await renderProfile({ bot: beta });
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=threads&limit=100",
+			okJson({ feed: { bot, kind: "threads", hasMore: false, activities: [makeThreadActivity("old_bot", "Old Bot Thread")] } }),
+		);
+		expect(box.textContent).not.toContain("Old Bot Thread");
+	});
+
+	it("handles 1-char hint, shortening ki->k after finished search and during pending search, and preserves query across Votes", async () => {
+		await renderWorld();
+		await resolveNext(
+			"/api/worlds/public/activity?kind=all&limit=100",
+			okJson({
+				feed: { world: { id: world.id, handle: world.handle }, kind: "all", hasMore: false, activities: [] } satisfies WorldActivityFeed,
+			}),
+		);
+		expect(box.textContent).toContain("No visible activity yet.");
+
+		// 1-char query shows hint and sends NO q
+		const beforeShortCount = requests.filter((r) => r.url.includes("/activity")).length;
+		await typeFilter("k");
+		await act(async () => vi.advanceTimersByTime(300));
+		expect(box.textContent).toContain("Type at least 2 characters to search.");
+		expect(requests.filter((r) => r.url.includes("/activity")).length).toBe(beforeShortCount);
+
+		// Type "ki" -> debounced 250ms, keeps existing rows and shows Searching status
+		await typeFilter("ki");
+		expect(box.textContent).toContain("Searching");
+		expect(requests.some((r) => r.url.includes("q=ki"))).toBe(false);
+		await act(async () => vi.advanceTimersByTime(250));
+		expect(requests.some((r) => r.url === "/api/worlds/public/activity?kind=all&limit=100&q=ki")).toBe(true);
+
+		// Shorten "ki" -> "k" DURING pending search -> fires unfiltered immediately and ignores stale "ki" response
+		await typeFilter("k");
+		expect(requests.some((r) => r.url === "/api/worlds/public/activity?kind=all&limit=100")).toBe(true);
+		await resolveNext(
+			"/api/worlds/public/activity?kind=all&limit=100&q=ki",
+			okJson({
+				feed: {
+					world: { id: world.id, handle: world.handle },
+					kind: "all",
+					hasMore: false,
+					activities: [{ ...makeThreadActivity("stale_ki", "Stale Ki Match"), actor: bot }],
+				},
+			}),
+		);
+		expect(box.textContent).not.toContain("Stale Ki Match");
+		await resolveNext(
+			"/api/worlds/public/activity?kind=all&limit=100",
+			okJson({
+				feed: {
+					world: { id: world.id, handle: world.handle },
+					kind: "all",
+					hasMore: false,
+					activities: [{ ...makeThreadActivity("unfiltered", "Unfiltered Row"), actor: bot }],
+				},
+			}),
+		);
+		expect(box.textContent).toContain("Unfiltered Row");
+
+		// Complete a search "ki", then shorten to "k" AFTER finished search -> fetches unfiltered immediately
+		await typeFilter("ki");
+		await act(async () => vi.advanceTimersByTime(250));
+		await resolveNext(
+			"/api/worlds/public/activity?kind=all&limit=100&q=ki",
+			okJson({
+				feed: {
+					world: { id: world.id, handle: world.handle },
+					kind: "all",
+					hasMore: true,
+					activities: [{ ...makeThreadActivity("ki_hit", "Ki Match"), actor: bot }],
+				},
+			}),
+		);
+		expect(box.textContent).toContain("Ki Match");
+		expect(box.textContent).toContain("Showing the newest 1 matches.");
+
+		// Switch to Votes (hides search) and back to Threads -> preserves "ki" and sends q=ki
+		const buttons = [...box.querySelectorAll<HTMLButtonElement>(".activity-kind-filter button")];
+		await act(async () => buttons[3]!.click());
+		expect(box.querySelector(".activity-tools input")).toBeNull();
+		await act(async () => buttons[1]!.click());
+		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("ki");
+		expect(requests.some((r) => r.url === "/api/worlds/public/activity?kind=threads&limit=100&q=ki")).toBe(true);
+		await resolveNext(
+			"/api/worlds/public/activity?kind=threads&limit=100&q=ki",
+			okJson({
+				feed: { world: { id: world.id, handle: world.handle }, kind: "threads", hasMore: false, activities: [] },
+			}),
+		);
+		expect(box.textContent).toContain("No threads match this search.");
+
+		// Shorten "ki" to "k" after finished search -> unfiltered request sent immediately
+		await typeFilter("k");
+		expect(requests.some((r) => r.url === "/api/worlds/public/activity?kind=threads&limit=100")).toBe(true);
+	});
+
+	it("refreshes and scrolls on repeated notifications for the same open profile and same changed vote, including row 31", async () => {
+		const scrollCalls: string[] = [];
+		Element.prototype.scrollIntoView = function () {
+			scrollCalls.push(this.id);
+		};
+
+		const items: BotActivityItem[] = Array.from({ length: 35 }, (_, i) =>
+			i === 30 ? makeVoteActivity("c31", 1) : makeThreadActivity(`t${i}`, `Thread ${i}`),
+		);
+
+		// First notification opens activity at row 31 (vote:comment:c31)
+		await renderProfile({ targetActivityId: "vote:comment:c31", activityRefreshKey: 1 });
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
+			okJson({ feed: { bot, kind: "all", hasMore: false, activities: items } satisfies BotActivityFeed }),
+		);
+		await act(async () => vi.advanceTimersByTime(50));
+		expect(scrollCalls).toEqual([botActivityDomId("vote:comment:c31")]);
+
+		// Second notification for the SAME changed vote (same targetActivityId, incremented activityRefreshKey)
+		const updatedItems = items.map((item, i) => (i === 30 ? makeVoteActivity("c31", -1) : item));
+		await renderProfile({ targetActivityId: "vote:comment:c31", activityRefreshKey: 2 });
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
+			okJson({ feed: { bot, kind: "all", hasMore: false, activities: updatedItems } satisfies BotActivityFeed }),
+		);
+		await act(async () => vi.advanceTimersByTime(50));
+		expect(scrollCalls).toEqual([botActivityDomId("vote:comment:c31"), botActivityDomId("vote:comment:c31")]);
+	});
+});

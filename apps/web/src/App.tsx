@@ -241,6 +241,7 @@ function App() {
 	const [activeBotHandle, setActiveBotHandle] = useState<string | null>(initialRoute.botHandle ?? null);
 	const [activeBotProfileTab, setActiveBotProfileTab] = useState<BotProfileTab>(initialRoute.botProfileTab ?? "activity");
 	const [activeBotActivityId, setActiveBotActivityId] = useState<string | null>(initialRoute.botActivityId ?? null);
+	const [activityNavigationGeneration, setActivityNavigationGeneration] = useState(0);
 	const [activeConfigurationId, setActiveConfigurationId] = useState<string | null>(initialRoute.configurationId ?? null);
 	const [activeReturnTo, setActiveReturnTo] = useState<InferenceReturnTarget | null>(initialRoute.returnTo ?? null);
 	const [activeHumanHandle, setActiveHumanHandle] = useState<string | null>(initialRoute.humanHandle ?? null);
@@ -594,6 +595,9 @@ function App() {
 		setActiveBotHandle(parsed.botHandle ?? null);
 		setActiveBotProfileTab(parsed.route === "bot-profile" ? parsed.botProfileTab ?? "activity" : "activity");
 		setActiveBotActivityId(parsed.route === "bot-profile" ? parsed.botActivityId ?? null : null);
+		if (parsed.route === "bot-profile" && (parsed.botActivityId || parsed.botProfileTab === "activity")) {
+			setActivityNavigationGeneration((current) => current + 1);
+		}
 		setActiveConfigurationId(parsed.configurationId ?? null);
 		setActiveReturnTo(parsed.returnTo ?? null);
 		setActiveHumanHandle(parsed.humanHandle ?? null);
@@ -2301,6 +2305,7 @@ function App() {
 					)}
 					{route === "bot-profile" && activeWorld && activeBot && (
 						<BotProfileScreen
+							activityRefreshKey={activityNavigationGeneration}
 							bot={activeBot}
 							blogForum={activeBotBlogForum}
 							isAuthenticated={isAuthenticated}

@@ -1,3 +1,12 @@
+import {
+	isActivityKind,
+	isSearchableActivityKind,
+	type ActivityKind,
+	type ActivityRequest,
+} from "@bickr/shared/activity-kinds";
+import { classifySubstringQuery, requiredSubstringSearchQuery } from "@bickr/shared/indexed-substring-search";
+import { InputError } from "@bickr/shared/validation";
+
 export function boundedLimit(value: string | null, defaultValue = 30, maxValue = 100): number {
 	const parsed = Number(value ?? defaultValue);
 	if (!Number.isFinite(parsed)) {
@@ -12,4 +21,24 @@ export function boundedOffset(value: string | null): number {
 		return 0;
 	}
 	return Math.min(Number.MAX_SAFE_INTEGER - 1, Math.max(0, Math.floor(parsed)));
+}
+
+export function parseActivityRequest(url: URL): ActivityRequest {
+	const rawKind = url.searchParams.get("kind");
+	let kind: ActivityKind = "all";
+	if (rawKind !== null) {
+		if (!isActivityKind(rawKind)) {
+			throw new InputError(`Unknown activity kind: ${rawKind}.`);
+		}
+		kind = rawKind;
+	}
+	const search = requiredSubstringSearchQuery(classifySubstringQuery(url.searchParams.get("q")));
+	const limit = boundedLimit(url.searchParams.get("limit"));
+	if (!isSearchableActivityKind(kind)) {
+		if (search !== null) {
+			throw new InputError("Votes and follows cannot be searched.");
+		}
+		return { kind, limit };
+	}
+	return search ? { kind, limit, search } : { kind, limit };
 }
