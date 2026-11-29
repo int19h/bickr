@@ -923,7 +923,7 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 				batch: async (stmts: Array<{ sql?: string }>) =>
 					stmts.map((s) => {
 						const sql = s.sql ?? '';
-						if (/FROM bots_index b\s+JOIN worlds_index/i.test(sql)) {
+						if (/FROM bots_index b\s+(?:CROSS\s+)?JOIN worlds_index/i.test(sql)) {
 							return { success: true, results: [{ ok: 1 }] };
 						}
 						if (/FROM threads_index/i.test(sql)) {

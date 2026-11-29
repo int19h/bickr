@@ -1819,7 +1819,7 @@ export function projectDirectorySearchResult(raw: unknown): ProjectedDirectorySe
 				handle: raw.handle,
 				displayName,
 				shortBio,
-				...(raw.avatarUrl !== undefined ? { avatarUrl: raw.avatarUrl } : {}),
+				...(typeof raw.avatarUrl === "string" ? { avatarUrl: raw.avatarUrl } : {}),
 				...(avatarCrop !== undefined ? { avatarCrop } : {}),
 			};
 		}
