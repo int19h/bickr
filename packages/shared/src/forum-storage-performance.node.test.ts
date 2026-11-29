@@ -880,6 +880,330 @@ describe("T3 candidate-driven plans and activity kind indexes", () => {
 			}
 		},
 	);
+
+	it("keeps pinned scope-and-time indexes, early LIMIT termination, and zero Bloom filters under fresh ANALYZE on busy worlds, participants, and skewed events", async () => {
+		const isoAt = (offsetSeconds: number) => new Date(Date.UTC(2026, 10, 20) + offsetSeconds * 1000).toISOString();
+		const seedTs = "2026-11-29T12:00:00.000Z";
+		const indexed = substringIndexFields("activity body");
+
+		const createBusyFixture = async () => {
+			const fixture = await database(0);
+			fixture.sqlite.exec("DELETE FROM threads_index; DELETE FROM comments_index; DELETE FROM bot_activity_events; DELETE FROM follows;");
+			let evalCalls = 0;
+			fixture.sqlite.function("count_eval", { deterministic: false }, (value) => {
+				evalCalls += 1;
+				return value;
+			});
+			const makeKv = (botIds: string[]) => {
+				const kvStore = new Map<string, unknown>();
+				kvStore.set(kvKeys.world("world"), {
+					id: "world",
+					type: "world",
+					schemaVersion: 1,
+					revision: 1,
+					handle: "world",
+					language: "en",
+					name: { lang: "en", text: "World" },
+					description: { lang: "en", text: "World" },
+					prompt: { lang: "en", text: "" },
+					recurringPromptEnabled: false,
+					recurringPrompt: { lang: "en", text: "" },
+					initialBotNotification: { lang: "en", text: "" },
+					createdByUserId: "usr_test",
+					createdAt: seedTs,
+					updatedAt: seedTs,
+				});
+				for (const botId of botIds) {
+					kvStore.set(kvKeys.bot(botId), {
+						id: botId,
+						type: "bot",
+						schemaVersion: 1,
+						revision: 1,
+						homeWorldId: "world",
+						homeWorldHandle: "world",
+						ownerUserId: "usr_test",
+						handle: botId,
+						language: "en",
+						includeLanguageInSystemPrompt: false,
+						displayName: { lang: "en", text: botId },
+						shortBio: { lang: "en", text: "" },
+						prompt: { lang: "en", text: "" },
+						tick: { enabled: false, intervalMinutes: 60 },
+						toolSettings: {},
+						createdAt: seedTs,
+						updatedAt: seedTs,
+					});
+				}
+				return {
+					async get(key: string, type?: string | { type?: string }) {
+						const value = kvStore.get(key);
+						if (value === undefined) return null;
+						const wantsJson = type === "json" || (typeof type === "object" && type !== null && type.type === "json");
+						return wantsJson ? value : JSON.stringify(value);
+					},
+				} as unknown as KVNamespaceLike;
+			};
+			const assertBoundedSource = (
+				entry: { sql: string; values: unknown[]; details: string[] },
+				expectedIndex: string,
+				expectedJoinRegexes: RegExp[],
+				maxEvaluatedRows: number,
+				label: string,
+			) => {
+				expect(entry.details.some((d) => d.includes(`USING INDEX ${expectedIndex}`)), `${label}: expected ${expectedIndex} in ${entry.details.join(" -> ")}`).toBe(true);
+				expect(entry.details.some((d) => d.includes("USE TEMP B-TREE FOR ORDER BY")), `${label}: unexpected full ORDER BY sort in ${entry.details.join(" -> ")}`).toBe(false);
+				expect(entry.details.some((d) => d.includes("BLOOM FILTER")), `${label}: unexpected BLOOM FILTER in ${entry.details.join(" -> ")}`).toBe(false);
+				for (const regex of expectedJoinRegexes) {
+					expect(entry.details.some((d) => regex.test(d)), `${label}: missing ${regex} in ${entry.details.join(" -> ")}`).toBe(true);
+				}
+				const opcodes = fixture.sqlite
+					.prepare(`EXPLAIN ${entry.sql}`)
+					.all(...(entry.values as []))
+					.map((row) => String(row.opcode));
+				expect(
+					opcodes.filter((op) => op === "FilterAdd" || op === "Filter" || op === "OpenAutoindex" || op === "SorterOpen"),
+					`${label}: forbidden bytecode opcodes`,
+				).toEqual([]);
+				// Measure actual rows entering projection/sorting via count_eval(1) on the
+				// exact production SQL (confirming the plan is unchanged). Under a full sort,
+				// SQLite evaluates all 4,000 or 10,000 rows; under early LIMIT 11 termination,
+				// it stops after at most 12 rows (11 output rows + 1 timestamp boundary check).
+				const instrumentedSql = entry.sql.replace(/^\s*SELECT\b/i, "SELECT count_eval(1) AS __eval,");
+				const instrumentedPlan = fixture.sqlite
+					.prepare(`EXPLAIN QUERY PLAN ${instrumentedSql}`)
+					.all(...(entry.values as []))
+					.map((row) => String(row.detail));
+				expect(instrumentedPlan, `${label}: instrumented plan drifted`).toEqual(entry.details);
+				evalCalls = 0;
+				const rows = fixture.sqlite.prepare(instrumentedSql).all(...(entry.values as []));
+				expect(rows.length, `${label}: LIMIT row count`).toBeGreaterThan(0);
+				expect(evalCalls, `${label}: evaluated rows should match early LIMIT termination`).toBeLessThanOrEqual(maxEvaluatedRows);
+			};
+			return { fixture, makeKv, assertBoundedSource };
+		};
+
+		// 1. Busy world: 4,000 participants, 4,000 threads, 4,000 replies, 4,000 legacy follows, distinct timestamps, fresh ANALYZE
+		{
+			const { fixture, assertBoundedSource } = await createBusyFixture();
+			fixture.sqlite.exec("BEGIN");
+			const insClaim = fixture.sqlite.prepare(`INSERT INTO entity_lifecycle_identity_claims
+				(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+				VALUES ('bot_handle', 'world', ?, 'bot', ?, 'usr_test', 'active', ?, ?)`);
+			const insBot = fixture.sqlite.prepare(`INSERT INTO bots_index
+				(bot_id, home_world_id, home_world_handle, handle, display_name, owner_user_id, short_bio, created_at, updated_at, lifecycle_state)
+				VALUES (?, 'world', 'world', ?, ?, 'usr_test', '', ?, ?, 'active')`);
+			const insThread = fixture.sqlite.prepare(`INSERT INTO threads_index
+				(thread_id, root_comment_id, world_id, world_handle, forum_id, forum_handle, author_bot_id, author_handle,
+				 author_display_name, title, body_preview, search_text, search_short_tokens, vote_score, comment_count, created_at, last_activity_at)
+				VALUES (?, ?, 'world', 'world', 'forum', 'forum', ?, ?, ?, 'Title', 'Body', ?, ?, 1, 1, ?, ?)`);
+			const insComment = fixture.sqlite.prepare(`INSERT INTO comments_index
+				(comment_id, thread_id, world_id, forum_id, author_bot_id, author_handle, body_preview, search_text, search_short_tokens, vote_score, created_at, is_root)
+				VALUES (?, ?, 'world', 'forum', ?, ?, 'Reply', ?, ?, 0, ?, 0)`);
+			const insFollow = fixture.sqlite.prepare(`INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at) VALUES ('world', ?, ?, ?)`);
+			for (let i = 0; i < 4000; i += 1) {
+				const botId = `bw-${String(i).padStart(4, "0")}`;
+				const threadId = `thread-${String(i).padStart(4, "0")}`;
+				const replyId = `reply-${String(i).padStart(4, "0")}`;
+				const tTs = isoAt(2 * i);
+				const rTs = isoAt(2 * i + 1);
+				insClaim.run(botId, botId, seedTs, seedTs);
+				insBot.run(botId, botId, botId, seedTs, seedTs);
+				insThread.run(threadId, `${threadId}-root`, botId, botId, botId, indexed.searchText, indexed.shortTokens, tTs, rTs);
+				insComment.run(replyId, threadId, botId, botId, indexed.searchText, indexed.shortTokens, rTs);
+				insFollow.run(botId, `bw-${String((i + 1) % 4000).padStart(4, "0")}`, tTs);
+			}
+			fixture.sqlite.exec("COMMIT");
+			fixture.sqlite.exec("ANALYZE");
+
+			const expectedTop10Threads = Array.from({ length: 10 }, (_, k) => `thread:thread-${String(3999 - k).padStart(4, "0")}`);
+			const expectedTop10Replies = Array.from({ length: 10 }, (_, k) => `comment:reply-${String(3999 - k).padStart(4, "0")}`);
+			const expectedTop10Follows = Array.from({ length: 10 }, (_, k) => {
+				const idx = 3999 - k;
+				return `follow:bw-${String(idx).padStart(4, "0")}:bw-${String((idx + 1) % 4000).padStart(4, "0")}`;
+			});
+
+			fixture.planEntries.length = 0;
+			const wThreads = await worldActivityFeedByHandle(fixture.db, "world", "world", { kind: "threads", limit: 10 });
+			expect(wThreads.hasMore).toBe(true);
+			expect(wThreads.activities.map((a) => a.id)).toEqual(expectedTop10Threads);
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM threads_index t"))!, "threads_index_world_activity", [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], 12, "busy-world-threads");
+
+			fixture.planEntries.length = 0;
+			const wReplies = await worldActivityFeedByHandle(fixture.db, "world", "world", { kind: "replies", limit: 10 });
+			expect(wReplies.hasMore).toBe(true);
+			expect(wReplies.activities.map((a) => a.id)).toEqual(expectedTop10Replies);
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM comments_index c"))!, "comments_index_world_activity", [/SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], 12, "busy-world-replies");
+
+			fixture.planEntries.length = 0;
+			const wFollows = await worldActivityFeedByHandle(fixture.db, "world", "world", { kind: "follows", limit: 10 });
+			expect(wFollows.hasMore).toBe(true);
+			expect(wFollows.activities.map((a) => a.id)).toEqual(expectedTop10Follows);
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM follows f"))!, "follows_world_activity", [/SEARCH b USING INDEX .* \(bot_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], 12, "busy-world-legacy-follows");
+
+			fixture.planEntries.length = 0;
+			const fRecent = await listThreadsPageWithReadState(fixture.db, "forum", "usr_test", { sort: "recent", limit: 10, offset: 0, now: seedTs });
+			expect(fRecent.threads.map((t) => t.id)).toEqual(Array.from({ length: 10 }, (_, k) => `thread-${String(3999 - k).padStart(4, "0")}`));
+			expect(fixture.planEntries[0]!.details.some((d) => d.includes("USING INDEX threads_index_forum_activity"))).toBe(true);
+			expect(fixture.planEntries[0]!.details.some((d) => d.includes("BLOOM FILTER"))).toBe(false);
+			assertBoundedSource(fixture.planEntries[1]!, "threads_index_forum_activity", [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH b USING INDEX .* \(bot_id=\?\) LEFT-JOIN/], 12, "busy-forum-recent-page");
+			expect(fixture.planEntries[2]!.details.some((d) => d.includes("USING INDEX threads_index_forum_activity"))).toBe(true);
+			expect(fixture.planEntries[2]!.details.some((d) => d.includes("BLOOM FILTER"))).toBe(false);
+			expect(
+				fixture.sqlite.prepare(`EXPLAIN ${fixture.planEntries[2]!.sql}`).all(...(fixture.planEntries[2]!.values as []))
+					.map((row) => String(row.opcode))
+					.filter((op) => op === "FilterAdd" || op === "Filter" || op === "OpenAutoindex"),
+			).toEqual([]);
+		}
+
+		// 2. Busy single participant: one author owns all 4,000 threads, 4,000 replies, and 3,999 legacy follows, distinct timestamps, fresh ANALYZE
+		{
+			const { fixture, makeKv, assertBoundedSource } = await createBusyFixture();
+			fixture.sqlite.exec("BEGIN");
+			const insClaim = fixture.sqlite.prepare(`INSERT INTO entity_lifecycle_identity_claims
+				(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+				VALUES ('bot_handle', 'world', ?, 'bot', ?, 'usr_test', 'active', ?, ?)`);
+			const insBot = fixture.sqlite.prepare(`INSERT INTO bots_index
+				(bot_id, home_world_id, home_world_handle, handle, display_name, owner_user_id, short_bio, created_at, updated_at, lifecycle_state)
+				VALUES (?, 'world', 'world', ?, ?, 'usr_test', '', ?, ?, 'active')`);
+			const insThread = fixture.sqlite.prepare(`INSERT INTO threads_index
+				(thread_id, root_comment_id, world_id, world_handle, forum_id, forum_handle, author_bot_id, author_handle,
+				 author_display_name, title, body_preview, search_text, search_short_tokens, vote_score, comment_count, created_at, last_activity_at)
+				VALUES (?, ?, 'world', 'world', 'forum', 'forum', 'solo-0000', 'solo-0000', 'solo-0000', 'Title', 'Body', ?, ?, 1, 1, ?, ?)`);
+			const insComment = fixture.sqlite.prepare(`INSERT INTO comments_index
+				(comment_id, thread_id, world_id, forum_id, author_bot_id, author_handle, body_preview, search_text, search_short_tokens, vote_score, created_at, is_root)
+				VALUES (?, ?, 'world', 'forum', 'solo-0000', 'solo-0000', 'Reply', ?, ?, 0, ?, 0)`);
+			const insFollow = fixture.sqlite.prepare(`INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at) VALUES ('world', 'solo-0000', ?, ?)`);
+			for (let i = 0; i < 4000; i += 1) {
+				const botId = `solo-${String(i).padStart(4, "0")}`;
+				const threadId = `sthread-${String(i).padStart(4, "0")}`;
+				const replyId = `sreply-${String(i).padStart(4, "0")}`;
+				const tTs = isoAt(2 * i);
+				const rTs = isoAt(2 * i + 1);
+				insClaim.run(botId, botId, seedTs, seedTs);
+				insBot.run(botId, botId, botId, seedTs, seedTs);
+				insThread.run(threadId, `${threadId}-root`, indexed.searchText, indexed.shortTokens, tTs, rTs);
+				insComment.run(replyId, threadId, indexed.searchText, indexed.shortTokens, rTs);
+				if (i > 0) {
+					insFollow.run(botId, tTs);
+				}
+			}
+			fixture.sqlite.exec("COMMIT");
+			fixture.sqlite.exec("ANALYZE");
+			const kv = makeKv(["solo-0000"]);
+
+			const expectedTop10Threads = Array.from({ length: 10 }, (_, k) => `thread:sthread-${String(3999 - k).padStart(4, "0")}`);
+			const expectedTop10Replies = Array.from({ length: 10 }, (_, k) => `comment:sreply-${String(3999 - k).padStart(4, "0")}`);
+			const expectedTop10Follows = Array.from({ length: 10 }, (_, k) => `follow:solo-${String(3999 - k).padStart(4, "0")}`);
+
+			fixture.planEntries.length = 0;
+			const bThreads = await botActivityFeedByHandle(kv, fixture.db, "world", "solo-0000", { kind: "threads", limit: 10 });
+			expect(bThreads.hasMore).toBe(true);
+			expect(bThreads.activities.map((a) => a.id)).toEqual(expectedTop10Threads);
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM threads_index t"))!, "threads_index_author_activity", [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/], 12, "busy-bot-threads");
+
+			fixture.planEntries.length = 0;
+			const bReplies = await botActivityFeedByHandle(kv, fixture.db, "world", "solo-0000", { kind: "replies", limit: 10 });
+			expect(bReplies.hasMore).toBe(true);
+			expect(bReplies.activities.map((a) => a.id)).toEqual(expectedTop10Replies);
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM comments_index c"))!, "comments_index_author_activity", [/SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/], 12, "busy-bot-replies");
+
+			fixture.planEntries.length = 0;
+			const bFollows = await botActivityFeedByHandle(kv, fixture.db, "world", "solo-0000", { kind: "follows", limit: 10 });
+			expect(bFollows.hasMore).toBe(true);
+			expect(bFollows.activities.map((a) => a.id)).toEqual(expectedTop10Follows);
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM follows f"))!, "follows_follower_activity", [/SEARCH b USING INDEX .* \(bot_id=\?\)/], 12, "busy-bot-legacy-follows");
+		}
+
+		// 3. Skewed events: 1 participant with 10,000 votes/follows/unfollows + 10,000 other participants with 1 each (60,000 events), distinct timestamps, fresh ANALYZE
+		{
+			const { fixture, makeKv, assertBoundedSource } = await createBusyFixture();
+			fixture.sqlite.exec("BEGIN");
+			const insClaim = fixture.sqlite.prepare(`INSERT INTO entity_lifecycle_identity_claims
+				(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+				VALUES ('bot_handle', 'world', ?, 'bot', ?, 'usr_test', 'active', ?, ?)`);
+			const insBot = fixture.sqlite.prepare(`INSERT INTO bots_index
+				(bot_id, home_world_id, home_world_handle, handle, display_name, owner_user_id, short_bio, created_at, updated_at, lifecycle_state)
+				VALUES (?, 'world', 'world', ?, ?, 'usr_test', '', ?, ?, 'active')`);
+			for (let i = 0; i < 11000; i += 1) {
+				const botId = `evb-${String(i).padStart(5, "0")}`;
+				insClaim.run(botId, botId, seedTs, seedTs);
+				insBot.run(botId, botId, botId, seedTs, seedTs);
+			}
+			fixture.sqlite.prepare(`INSERT INTO threads_index
+				(thread_id, root_comment_id, world_id, world_handle, forum_id, forum_handle, author_bot_id, author_handle,
+				 author_display_name, title, body_preview, search_text, search_short_tokens, vote_score, comment_count, created_at, last_activity_at)
+				VALUES ('ev-t0', 'ev-t0-root', 'world', 'world', 'forum', 'forum', 'evb-00000', 'evb-00000', 'evb-00000', 'T', 'B', ?, ?, 1, 1, ?, ?)`)
+				.run(indexed.searchText, indexed.shortTokens, seedTs, seedTs);
+			const insComment = fixture.sqlite.prepare(`INSERT INTO comments_index
+				(comment_id, thread_id, world_id, forum_id, author_bot_id, author_handle, body_preview, search_text, search_short_tokens, vote_score, created_at, is_root)
+				VALUES (?, 'ev-t0', 'world', 'forum', 'evb-00000', 'evb-00000', 'Body', ?, ?, 0, ?, 0)`);
+			for (let i = 0; i < 20000; i += 1) {
+				insComment.run(`evc-${String(i).padStart(5, "0")}`, indexed.searchText, indexed.shortTokens, seedTs);
+			}
+			const insEvent = fixture.sqlite.prepare(`INSERT INTO bot_activity_events
+				(activity_id, world_id, bot_id, activity_type, target_type, target_id, value, created_at)
+				VALUES (?, 'world', ?, ?, ?, ?, ?, ?)`);
+			for (let i = 0; i < 10000; i += 1) {
+				const targetBot = `evb-${String(i % 1000).padStart(5, "0")}`;
+				const otherActor = `evb-${String(1000 + i).padStart(5, "0")}`;
+				insEvent.run(`hot-vote-${String(i).padStart(5, "0")}`, "evb-00000", "vote", "comment", `evc-${String(i).padStart(5, "0")}`, 1, isoAt(6 * i));
+				insEvent.run(`hot-follow-${String(i).padStart(5, "0")}`, "evb-00000", "follow", "bot", targetBot, null, isoAt(6 * i + 1));
+				insEvent.run(`hot-unfollow-${String(i).padStart(5, "0")}`, "evb-00000", "unfollow", "bot", targetBot, null, isoAt(6 * i + 2));
+				insEvent.run(`oth-vote-${String(i).padStart(5, "0")}`, otherActor, "vote", "comment", `evc-${String(10000 + i).padStart(5, "0")}`, 1, isoAt(6 * i + 3));
+				insEvent.run(`oth-follow-${String(i).padStart(5, "0")}`, otherActor, "follow", "bot", targetBot, null, isoAt(6 * i + 4));
+				insEvent.run(`oth-unfollow-${String(i).padStart(5, "0")}`, otherActor, "unfollow", "bot", targetBot, null, isoAt(6 * i + 5));
+			}
+			fixture.sqlite.exec("COMMIT");
+			fixture.sqlite.exec("ANALYZE");
+			const kv = makeKv(["evb-00000"]);
+
+			// Bot votes
+			fixture.planEntries.length = 0;
+			const bVotes = await botActivityFeedByHandle(kv, fixture.db, "world", "evb-00000", { kind: "votes", limit: 10 });
+			expect(bVotes.hasMore).toBe(true);
+			expect(bVotes.activities.map((a) => a.id)).toEqual(Array.from({ length: 10 }, (_, k) => `vote:comment:evc-${String(9999 - k).padStart(5, "0")}`));
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("e.activity_type = 'vote'"))!, "bot_activity_events_bot_kind_recent", [/SEARCH c USING INDEX .* \(comment_id=\?\)/, /SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/], 12, "skewed-bot-votes");
+
+			// Bot follows + unfollows
+			fixture.planEntries.length = 0;
+			const bFollows = await botActivityFeedByHandle(kv, fixture.db, "world", "evb-00000", { kind: "follows", limit: 10 });
+			expect(bFollows.hasMore).toBe(true);
+			expect(bFollows.activities.map((a) => a.id)).toEqual([
+				"hot-unfollow-09999", "hot-follow-09999",
+				"hot-unfollow-09998", "hot-follow-09998",
+				"hot-unfollow-09997", "hot-follow-09997",
+				"hot-unfollow-09996", "hot-follow-09996",
+				"hot-unfollow-09995", "hot-follow-09995",
+			]);
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM bot_activity_events e") && e.values[1] === "follow")!, "bot_activity_events_bot_kind_recent", [/SEARCH b USING INDEX .* \(bot_id=\?\)/], 12, "skewed-bot-follow-events");
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM bot_activity_events e") && e.values[1] === "unfollow")!, "bot_activity_events_bot_kind_recent", [/SEARCH b USING INDEX .* \(bot_id=\?\)/], 12, "skewed-bot-unfollow-events");
+
+			// World votes
+			fixture.planEntries.length = 0;
+			const wVotes = await worldActivityFeedByHandle(fixture.db, "world", "world", { kind: "votes", limit: 10 });
+			expect(wVotes.hasMore).toBe(true);
+			expect(wVotes.activities.map((a) => a.id)).toEqual([
+				"vote:evb-10999:comment:evc-19999", "vote:evb-00000:comment:evc-09999",
+				"vote:evb-10998:comment:evc-19998", "vote:evb-00000:comment:evc-09998",
+				"vote:evb-10997:comment:evc-19997", "vote:evb-00000:comment:evc-09997",
+				"vote:evb-10996:comment:evc-19996", "vote:evb-00000:comment:evc-09996",
+				"vote:evb-10995:comment:evc-19995", "vote:evb-00000:comment:evc-09995",
+			]);
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("e.activity_type = 'vote'"))!, "bot_activity_events_world_kind_recent", [/SEARCH c USING INDEX .* \(comment_id=\?\)/, /SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], 12, "skewed-world-votes");
+
+			// World follows + unfollows (formerly triggered two Bloom filter scans over 11,000 participants!)
+			fixture.planEntries.length = 0;
+			const wFollows = await worldActivityFeedByHandle(fixture.db, "world", "world", { kind: "follows", limit: 10 });
+			expect(wFollows.hasMore).toBe(true);
+			expect(wFollows.activities.map((a) => a.id)).toEqual([
+				"oth-unfollow-09999", "oth-follow-09999", "hot-unfollow-09999", "hot-follow-09999",
+				"oth-unfollow-09998", "oth-follow-09998", "hot-unfollow-09998", "hot-follow-09998",
+				"oth-unfollow-09997", "oth-follow-09997",
+			]);
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM bot_activity_events e") && e.values[1] === "follow")!, "bot_activity_events_world_kind_recent", [/SEARCH b USING INDEX .* \(bot_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], 12, "skewed-world-follow-events");
+			assertBoundedSource(fixture.planEntries.find((e) => e.sql.includes("FROM bot_activity_events e") && e.values[1] === "unfollow")!, "bot_activity_events_world_kind_recent", [/SEARCH b USING INDEX .* \(bot_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], 12, "skewed-world-unfollow-events");
+		}
+	});
 });
 
 describe("production-order last-active reads", () => {

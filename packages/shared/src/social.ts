@@ -739,7 +739,15 @@ function forumThreadBaseParts(forumId: string, options: ResolvedListThreadsOptio
 } {
 	const search = options.search;
 	const hotCutoff = options.sort === "hot" ? hotThreadCutoff(options.now) : null;
-	const fromClause = search ? substringCandidateFromSql("thread", search) : "FROM threads_index t";
+	// Pin the forum scope-and-time index on unfiltered reads so fresh statistics
+	// cannot replace it with a table scan or the wrong sort index:
+	// - threads_index_forum_activity (forum_id, deleted_at, last_activity_at) for recent
+	// - threads_index_forum_hot (forum_id, deleted_at, last_activity_at DESC, ...) for hot
+	const unfilteredFromClause =
+		options.sort === "hot"
+			? "FROM threads_index t INDEXED BY threads_index_forum_hot"
+			: "FROM threads_index t INDEXED BY threads_index_forum_activity";
+	const fromClause = search ? substringCandidateFromSql("thread", search) : unfilteredFromClause;
 	const conditions = [visibleThreadWhereSql, "t.forum_id = ?"];
 	const whereBinds: unknown[] = [];
 	if (search) {
@@ -801,7 +809,7 @@ function buildListThreadsStatement(
 				t.last_activity_at AS lastActivityAt
 			 ${parts.fromClause}
 			 ${visibleThreadJoinSql}
-			 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id AND b.lifecycle_state = 'active'
+			 LEFT JOIN bots_index b ON b.bot_id IN (t.author_bot_id) AND b.lifecycle_state = 'active'
 			 WHERE ${parts.whereClause}
 			 ORDER BY ${parts.orderClause}
 			 LIMIT ? OFFSET ?`,
@@ -4191,7 +4199,7 @@ export async function searchThreads(
 				t.thread_id AS sortId
 			 ${substringCandidateFromSql("thread", search)}
 			 ${visibleThreadJoinSql}
-			 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id
+			 LEFT JOIN bots_index b ON b.bot_id IN (t.author_bot_id)
 			 WHERE ${visibleThreadWhereSql} AND t.world_id = ? AND ${substringResidualSql("t")}
 			 ORDER BY t.last_activity_at DESC, t.thread_id DESC
 			 LIMIT ?`,
@@ -4221,7 +4229,7 @@ export async function searchThreads(
 				c.comment_id AS sortId
 			 ${substringCandidateFromSql("comment", search)}
 			 ${visibleReplyJoinSql}
-			 LEFT JOIN bots_index b ON b.bot_id = c.author_bot_id
+			 LEFT JOIN bots_index b ON b.bot_id IN (c.author_bot_id)
 			 WHERE ${visibleReplyWhereSql} AND c.world_id = ? AND ${substringResidualSql("c")}
 			 ORDER BY c.created_at DESC, c.comment_id DESC
 			 LIMIT ?`,
@@ -4283,8 +4291,9 @@ function activityQueryScope(scope: ActivityScope, source: ActivityQuerySource): 
 		case "world":
 			return {
 				actorColumns: `,\n\t\t\t\t${activityActorColumns}`,
-				// CROSS JOIN keeps the driving post/event/FTS loop outer and looks up the actor by primary key.
-				actorJoin: `CROSS JOIN bots_index a ON a.bot_id = ${source.actorIdColumn} AND a.deleted_at IS NULL AND a.lifecycle_state = 'active'`,
+				// CROSS JOIN keeps the driving post/event/FTS loop outer; singleton IN (...)
+				// performs a primary-key lookup per row without triggering a whole-table Bloom filter.
+				actorJoin: `CROSS JOIN bots_index a ON a.bot_id IN (${source.actorIdColumn}) AND a.deleted_at IS NULL AND a.lifecycle_state = 'active'`,
 				predicate: `${source.worldIdColumn} = ?`,
 			};
 	}
@@ -4426,7 +4435,15 @@ function threadActivitySource(
 		botIdColumn: "t.author_bot_id",
 		worldIdColumn: "t.world_id",
 	});
-	const fromClause = search ? substringCandidateFromSql("thread", search) : "FROM threads_index t";
+	// Pin the scope-and-time index on unfiltered reads so fresh statistics cannot
+	// switch to a full table scan + temp sort instead of early LIMIT termination:
+	// - threads_index_author_activity (author_bot_id, deleted_at, created_at)
+	// - threads_index_world_activity (world_id, deleted_at, created_at)
+	const unfilteredFromClause =
+		scope.scope === "bot"
+			? "FROM threads_index t INDEXED BY threads_index_author_activity"
+			: "FROM threads_index t INDEXED BY threads_index_world_activity";
+	const fromClause = search ? substringCandidateFromSql("thread", search) : unfilteredFromClause;
 	const searchCondition = search ? ` AND ${substringResidualSql("t")}` : "";
 	const binds = search ? [search.match, scope.id, search.text, limit] : [scope.id, limit];
 	const statement = db
@@ -4497,7 +4514,15 @@ function commentActivitySource(
 		botIdColumn: "c.author_bot_id",
 		worldIdColumn: "c.world_id",
 	});
-	const fromClause = search ? substringCandidateFromSql("comment", search) : "FROM comments_index c";
+	// Pin the scope-and-time index on unfiltered reads so fresh statistics cannot
+	// fall back to SCAN c + TEMP B-TREE FOR ORDER BY:
+	// - comments_index_author_activity (author_bot_id, deleted_at, created_at)
+	// - comments_index_world_activity (world_id, deleted_at, created_at)
+	const unfilteredFromClause =
+		scope.scope === "bot"
+			? "FROM comments_index c INDEXED BY comments_index_author_activity"
+			: "FROM comments_index c INDEXED BY comments_index_world_activity";
+	const fromClause = search ? substringCandidateFromSql("comment", search) : unfilteredFromClause;
 	const searchCondition = search ? ` AND ${substringResidualSql("c")}` : "";
 	const binds = search ? [search.match, scope.id, search.text, limit] : [scope.id, limit];
 	const statement = db
@@ -4524,8 +4549,8 @@ function commentActivitySource(
 			 ${fromClause}
 			 ${visibleReplyJoinSql}
 			 ${query.actorJoin}
-			 LEFT JOIN comments_index p ON p.comment_id = c.parent_comment_id AND p.deleted_at IS NULL
-			 LEFT JOIN bots_index pb ON pb.bot_id = p.author_bot_id
+			 LEFT JOIN comments_index p ON p.comment_id IN (c.parent_comment_id) AND p.deleted_at IS NULL
+			 LEFT JOIN bots_index pb ON pb.bot_id IN (p.author_bot_id)
 			 WHERE ${visibleReplyWhereSql} AND ${query.predicate}${searchCondition}
 			 ORDER BY c.created_at DESC, ('comment:' || c.comment_id) DESC
 			 LIMIT ?`,
@@ -4594,6 +4619,14 @@ function voteEventActivitySource(
 		scope.scope === "world"
 			? "('vote:' || e.bot_id || ':comment:' || e.target_id)"
 			: "('vote:comment:' || e.target_id)";
+	// Pin the scope-kind-time index so fresh statistics on skewed actors cannot
+	// select bot_activity_events_actor_target (which sorts the whole history):
+	// - bot_activity_events_bot_kind_recent (bot_id, activity_type, created_at)
+	// - bot_activity_events_world_kind_recent (world_id, activity_type, created_at)
+	const eventFromClause =
+		scope.scope === "bot"
+			? "FROM bot_activity_events e INDEXED BY bot_activity_events_bot_kind_recent"
+			: "FROM bot_activity_events e INDEXED BY bot_activity_events_world_kind_recent";
 	const statement = db
 		.prepare(
 			`SELECT
@@ -4614,11 +4647,11 @@ function voteEventActivitySource(
 				t.forum_handle AS forumHandle,
 				t.title AS title,
 				t.title_lang AS titleLang${query.actorColumns}
-			 FROM bot_activity_events e
-			 CROSS JOIN comments_index c ON c.comment_id = e.target_id
+			 ${eventFromClause}
+			 CROSS JOIN comments_index c ON c.comment_id IN (e.target_id)
 			 ${visibleCommentJoinSql}
 			 ${query.actorJoin}
-			 LEFT JOIN bots_index tb ON tb.bot_id = c.author_bot_id
+			 LEFT JOIN bots_index tb ON tb.bot_id IN (c.author_bot_id)
 			 WHERE ${query.predicate}
 			   AND e.activity_type = 'vote'
 			   AND e.target_type = 'comment'
@@ -4694,6 +4727,14 @@ function followActivitySource(
 		scope.scope === "world"
 			? "('follow:' || f.follower_bot_id || ':' || f.followed_bot_id)"
 			: "('follow:' || f.followed_bot_id)";
+	// Pin the scope-and-time index on legacy follows so fresh statistics cannot
+	// drop created_at ordering for a full sort:
+	// - follows_follower_activity (follower_bot_id, created_at)
+	// - follows_world_activity (world_id, created_at)
+	const followFromClause =
+		scope.scope === "bot"
+			? "FROM follows f INDEXED BY follows_follower_activity"
+			: "FROM follows f INDEXED BY follows_world_activity";
 	const statement = db
 		.prepare(
 			`SELECT
@@ -4712,8 +4753,8 @@ function followActivitySource(
 				b.avatar_crop AS avatarCrop,
 				b.created_at AS botCreatedAt,
 				b.updated_at AS botUpdatedAt${query.actorColumns}
-			 FROM follows f
-			 CROSS JOIN bots_index b ON b.bot_id = f.followed_bot_id AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
+			 ${followFromClause}
+			 CROSS JOIN bots_index b ON b.bot_id IN (f.followed_bot_id) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 			 ${query.actorJoin}
 			 WHERE ${query.predicate}
 			   AND NOT EXISTS (
@@ -4783,6 +4824,16 @@ function followEventActivitySource(
 		botIdColumn: "e.bot_id",
 		worldIdColumn: "e.world_id",
 	});
+	// Pin the scope-kind-time index so fresh statistics cannot choose
+	// bot_activity_events_actor_target (sorting the entire history), and use
+	// singleton IN (...) on target/actor bot_id joins so SQLite reads one row by
+	// key per event without building whole-table Bloom filters over bots_index:
+	// - bot_activity_events_bot_kind_recent (bot_id, activity_type, created_at)
+	// - bot_activity_events_world_kind_recent (world_id, activity_type, created_at)
+	const eventFromClause =
+		scope.scope === "bot"
+			? "FROM bot_activity_events e INDEXED BY bot_activity_events_bot_kind_recent"
+			: "FROM bot_activity_events e INDEXED BY bot_activity_events_world_kind_recent";
 	const statement = db
 		.prepare(
 			`SELECT
@@ -4805,8 +4856,8 @@ function followEventActivitySource(
 				b.avatar_crop AS avatarCrop,
 				b.created_at AS botCreatedAt,
 				b.updated_at AS botUpdatedAt${query.actorColumns}
-			 FROM bot_activity_events e
-			 CROSS JOIN bots_index b ON b.bot_id = e.target_id AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
+			 ${eventFromClause}
+			 CROSS JOIN bots_index b ON b.bot_id IN (e.target_id) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 			 ${query.actorJoin}
 			 WHERE ${query.predicate}
 			   AND e.activity_type = ?

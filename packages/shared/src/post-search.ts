@@ -185,8 +185,8 @@ function buildArmFilters(
 			? visibleThreadJoinClause(joinOptions)
 			: visibleCommentJoinClause(joinOptions);
 	const authorJoin = filters.authorHandle
-		? `CROSS JOIN bots_index b ON b.bot_id = ${authorIdColumn} AND b.deleted_at IS NULL AND b.lifecycle_state = 'active' AND b.handle = ?`
-		: `LEFT JOIN bots_index b ON b.bot_id = ${authorIdColumn} AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'`;
+		? `CROSS JOIN bots_index b ON b.bot_id IN (${authorIdColumn}) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active' AND b.handle = ?`
+		: `LEFT JOIN bots_index b ON b.bot_id IN (${authorIdColumn}) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'`;
 	const joinBinds: unknown[] = [];
 	if (filters.forumHandle) {
 		joinBinds.push(filters.forumHandle);

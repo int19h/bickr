@@ -165,23 +165,24 @@ export function substringResidualSql(alias: "t" | "c"): string {
 }
 
 // CROSS JOIN locks SQLite's join order so the driving table (FTS candidates or
-// a scoped post/event index) stays the outer loop and each visibility join
-// reads one row by primary key, even when sqlite_stat1 statistics are stale.
+// a scoped post/event index) stays the outer loop, while singleton IN (...)
+// predicates keep primary-key lookups without triggering SQLite Bloom filters
+// that would scan an entire joined dimension table before returning a small page.
 export function visibleThreadJoinClause(options?: {
 	forumHandleFilter?: boolean;
 	worldHandleFilter?: boolean;
 }): string {
 	const forumFilter = options?.forumHandleFilter ? " AND f.handle = ?" : "";
 	const worldFilter = options?.worldHandleFilter ? " AND w.handle = ?" : "";
-	return `CROSS JOIN forums_index f ON f.forum_id = t.forum_id AND f.deleted_at IS NULL${forumFilter}
-	CROSS JOIN worlds_index w ON w.world_id = t.world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'${worldFilter}`;
+	return `CROSS JOIN forums_index f ON f.forum_id IN (t.forum_id) AND f.deleted_at IS NULL${forumFilter}
+	CROSS JOIN worlds_index w ON w.world_id IN (t.world_id) AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'${worldFilter}`;
 }
 
 export function visibleCommentJoinClause(options?: {
 	forumHandleFilter?: boolean;
 	worldHandleFilter?: boolean;
 }): string {
-	return `CROSS JOIN threads_index t ON t.thread_id = c.thread_id
+	return `CROSS JOIN threads_index t ON t.thread_id IN (c.thread_id)
 	${visibleThreadJoinClause(options)}`;
 }
 
