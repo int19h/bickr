@@ -227,9 +227,12 @@ function App() {
 	const requestedThreadViewByForumRef = useRef<Record<string, { sort: string; page: number; query: string; invalid?: boolean }>>({});
 	const storedUnfilteredViewByForumRef = useRef<Record<string, { sort: string; page: number }>>({});
 	const threadPagesByForumRef = useRef<Record<string, ForumThreadPagination & { sort: string; query: string }>>({});
+	const activeForumVisitRef = useRef<{ forumId: string; visitId: number; viewerGeneration: number } | null>(null);
+	const nextForumVisitIdRef = useRef(0);
 	const viewerGenerationRef = useRef(0);
 	const [viewerGeneration, setViewerGeneration] = useState(0);
 	const [threadPagesByForum, setThreadPagesByForum] = useState<Record<string, ForumThreadPagination & { sort: string; query: string }>>({});
+	const [forumRestoredSortById, setForumRestoredSortById] = useState<Record<string, string>>({});
 	const [threadLoadingByForum, setThreadLoadingByForum] = useState<Record<string, boolean>>({});
 	const [threadsByForum, setThreadsByForum] = useState<Record<string, ThreadSummary[]>>({});
 	const [threadDocuments, setThreadDocuments] = useState<Record<string, ThreadDocument>>({});
@@ -241,6 +244,10 @@ function App() {
 		initialRoute.forumHandle ?? null,
 	);
 	const [activeThreadId, setActiveThreadId] = useState<string | null>(initialRoute.threadId ?? null);
+	const routeRef = useRef(route);
+	routeRef.current = route;
+	const activeThreadIdRef = useRef(activeThreadId);
+	activeThreadIdRef.current = activeThreadId;
 	const [activeCommentId, setActiveCommentId] = useState<string | null>(initialRoute.commentId ?? null);
 	const [activeDrawing, setActiveDrawing] = useState<DrawingRef | null>(initialRoute.drawing ?? null);
 	const [activeBotHandle, setActiveBotHandle] = useState<string | null>(initialRoute.botHandle ?? null);
@@ -364,8 +371,10 @@ function App() {
 		requestedThreadViewByForumRef.current = {};
 		storedUnfilteredViewByForumRef.current = {};
 		threadPagesByForumRef.current = {};
+		activeForumVisitRef.current = null;
 		setThreadsByForum({});
 		setThreadPagesByForum({});
+		setForumRestoredSortById({});
 		setForumLoadedAtById({});
 		setThreadLoadingByForum({});
 	}
@@ -605,6 +614,13 @@ function App() {
 			return undefined;
 		}
 		const forumId = activeForum.id;
+		const visitId = nextForumVisitIdRef.current + 1;
+		nextForumVisitIdRef.current = visitId;
+		activeForumVisitRef.current = {
+			forumId,
+			visitId,
+			viewerGeneration: viewerGenerationRef.current,
+		};
 		const stored = storedUnfilteredViewByForumRef.current[forumId];
 		// Entering a forum loads the last unfiltered sort and page with an empty query (B2.3).
 		void loadThreads(activeForum, {
@@ -613,15 +629,22 @@ function App() {
 			query: "",
 		});
 		return () => {
-			// Leaving a forum invalidates pending requests and drops any shown filtered
-			// rows and count so old filtered matches never appear on the next entry.
+			if (activeForumVisitRef.current?.visitId === visitId) {
+				activeForumVisitRef.current = null;
+			}
+			// Leaving a forum invalidates pending requests, discards any requested
+			// query/invalid state, and drops shown filtered rows and counts so neither
+			// a late response nor a post-exit mutation callback can restore an old search.
 			const nextGeneration = (threadPageRequests.current.get(forumId) ?? 0) + 1;
 			threadPageRequests.current.set(forumId, nextGeneration);
 			setThreadLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
-			const requested = requestedThreadViewByForumRef.current[forumId];
-			if (requested?.invalid) {
-				requestedThreadViewByForumRef.current[forumId] = { ...requested, invalid: false };
-			}
+			const storedAfter = storedUnfilteredViewByForumRef.current[forumId];
+			requestedThreadViewByForumRef.current[forumId] = {
+				sort: storedAfter?.sort ?? "hot",
+				page: storedAfter?.page ?? 1,
+				query: "",
+				invalid: false,
+			};
 			const shown = threadPagesByForumRef.current[forumId];
 			if (shown?.query) {
 				const nextPages = { ...threadPagesByForumRef.current };
@@ -1030,8 +1053,15 @@ function App() {
 		const generation = (threadPageRequests.current.get(forum.id) ?? 0) + 1;
 		threadPageRequests.current.set(forum.id, generation);
 		const viewerGen = viewerGenerationRef.current;
+		const visitAtStart =
+			activeForumVisitRef.current?.forumId === forum.id ? activeForumVisitRef.current.visitId : null;
 		const isCurrent = () =>
-			viewerGenerationRef.current === viewerGen && threadPageRequests.current.get(forum.id) === generation;
+			viewerGenerationRef.current === viewerGen
+			&& threadPageRequests.current.get(forum.id) === generation
+			&& (visitAtStart === null || (
+				activeForumVisitRef.current?.forumId === forum.id
+				&& activeForumVisitRef.current?.visitId === visitAtStart
+			));
 
 		setThreadLoadingByForum((current) => ({ ...current, [forum.id]: true }));
 
@@ -1091,6 +1121,9 @@ function App() {
 				sort: selectedSort,
 				page: shownPage.currentPage,
 			};
+			setForumRestoredSortById((current) => (
+				current[forum.id] === selectedSort ? current : { ...current, [forum.id]: selectedSort }
+			));
 		}
 		threadPagesByForumRef.current = { ...threadPagesByForumRef.current, [forum.id]: shownPage };
 		setThreadsByForum((current) => ({ ...current, [forum.id]: result.data.threads }));
@@ -1835,11 +1868,18 @@ function App() {
 		if (!profileReadyFor("deleting threads")) {
 			return false;
 		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedForumVisit =
+			activeForumVisitRef.current?.forumId === forum.id ? activeForumVisitRef.current : null;
+		const startedOnThreadDetail = activeThreadIdRef.current === thread.id;
 		return submit(async () => {
 			await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}`,
 				{ method: "DELETE" },
 			));
+			if (viewerGenerationRef.current !== startedViewerGen) {
+				return "Deleted thread.";
+			}
 			setThreadsByForum((current) => ({
 				...current,
 				[forum.id]: (current[forum.id] ?? []).filter((item) => item.id !== thread.id),
@@ -1849,10 +1889,21 @@ function App() {
 				delete next[thread.id];
 				return next;
 			});
-			if (activeThreadId === thread.id) {
-				navigate({ route: "forum", worldHandle: forum.worldHandle, forumHandle: forum.handle });
+			if (startedOnThreadDetail) {
+				if (routeRef.current === "thread" && activeThreadIdRef.current === thread.id) {
+					// Returning to the forum route runs the forum entry effect once for the new visit.
+					navigate({ route: "forum", worldHandle: forum.worldHandle, forumHandle: forum.handle });
+				}
+				return "Deleted thread.";
 			}
-			await loadThreads(forum);
+			if (
+				startedForumVisit
+				&& routeRef.current === "forum"
+				&& activeForumVisitRef.current?.forumId === forum.id
+				&& activeForumVisitRef.current?.visitId === startedForumVisit.visitId
+			) {
+				await loadThreads(forum);
+			}
 			return "Deleted thread.";
 		});
 	}
@@ -1861,11 +1912,15 @@ function App() {
 		if (!profileReadyFor("deleting comments")) {
 			return false;
 		}
+		const startedViewerGen = viewerGenerationRef.current;
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}/comments/${encodeURIComponent(comment.id)}`,
 				{ method: "DELETE" },
 			));
+			if (viewerGenerationRef.current !== startedViewerGen) {
+				return "Deleted comment.";
+			}
 			setThreadDocuments((current) => ({ ...current, [result.data.thread.id]: result.data.thread }));
 			setThreadsByForum((current) => ({
 				...current,
@@ -1891,12 +1946,16 @@ function App() {
 		if (!profileReadyFor("editing comments")) {
 			return null;
 		}
+		const startedViewerGen = viewerGenerationRef.current;
 		let saved: ThreadDocument | null = null;
 		await submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}/comments/${encodeURIComponent(comment.id)}`,
 				{ method: "PATCH", body: { body, expectedBody } },
 			));
+			if (viewerGenerationRef.current !== startedViewerGen) {
+				return "Saved the comment.";
+			}
 			saved = result.data.thread;
 			setThreadDocuments((current) => ({ ...current, [result.data.thread.id]: result.data.thread }));
 			return "Saved the comment.";
@@ -2445,6 +2504,7 @@ function App() {
 							onReference={openReference}
 							onRefresh={(options) => loadThreads(activeForum, options)}
 							pagination={threadPagesByForum[activeForum.id]}
+							restoredSort={forumRestoredSortById[activeForum.id]}
 							onToggleSubscription={toggleSubscription}
 							onUpdateForum={updateForum}
 							ownedBots={currentUser ? bots : []}

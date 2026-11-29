@@ -655,55 +655,73 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 			await act(async () => {
 				root.render(<App />);
 			});
-			// Initial unfiltered page 1, then move to unfiltered page 2 (stored unfiltered page = 2)
+			// Initial unfiltered Hot page 1, switch to New (recent) page 1, then page 2 (stored unfiltered sort=recent, page=2)
 			expect(threadRequests).toHaveLength(1);
 			expect(threadRequests[0]!.url.search).toBe("?sort=hot&page=1&limit=40");
 			await answerThread(0, { ok: true, threads: [makeThread("thr_u1", "Unfiltered Page 1")], currentPage: 1, pageCount: 2, total: 80 });
 			await act(async () => {
-				const page2Btn = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "2")!;
-				page2Btn.click();
+				const newBtn = [...box.querySelectorAll<HTMLButtonElement>(".forum-head .actions .seg button")].find((b) => b.textContent?.trim() === "New")!;
+				newBtn.click();
 			});
-			expect(threadRequests[1]!.url.search).toBe("?sort=hot&page=2&limit=40");
-			await answerThread(1, { ok: true, threads: [makeThread("thr_u2", "Unfiltered Page 2")], currentPage: 2, pageCount: 2, total: 80 });
-
-			// Filter to "needle" with 41 matches -> page 1 -> page 2
-			await setSearchInput("needle");
-			await act(async () => vi.advanceTimersByTime(250));
-			expect(threadRequests[2]!.url.search).toBe("?sort=hot&page=1&limit=40&q=needle");
-			await answerThread(2, { ok: true, threads: [makeThread("thr_n1", "Needle Page 1")], currentPage: 1, pageCount: 2, total: 41 });
+			expect(threadRequests[1]!.url.search).toBe("?sort=recent&page=1&limit=40");
+			await answerThread(1, { ok: true, threads: [makeThread("thr_r1", "Recent Page 1")], currentPage: 1, pageCount: 2, total: 80 });
 			await act(async () => {
 				const page2Btn = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "2")!;
 				page2Btn.click();
 			});
-			expect(threadRequests[3]!.url.search).toBe("?sort=hot&page=2&limit=40&q=needle");
-			await answerThread(3, { ok: true, threads: [makeThread("thr_n2", "Needle Page 2")], currentPage: 2, pageCount: 2, total: 41 });
+			expect(threadRequests[2]!.url.search).toBe("?sort=recent&page=2&limit=40");
+			await answerThread(2, { ok: true, threads: [makeThread("thr_u2", "Unfiltered Page 2")], currentPage: 2, pageCount: 2, total: 80 });
+
+			// Filter to "needle" with 41 matches under Hot -> page 1 -> page 2
+			await setSearchInput("needle");
+			await act(async () => vi.advanceTimersByTime(250));
+			expect(threadRequests[3]!.url.search).toBe("?sort=recent&page=1&limit=40&q=needle");
+			await answerThread(3, { ok: true, threads: [makeThread("thr_n1", "Needle Page 1")], currentPage: 1, pageCount: 2, total: 41 });
+			await act(async () => {
+				const hotBtn = [...box.querySelectorAll<HTMLButtonElement>(".forum-head .actions .seg button")].find((b) => b.textContent?.trim() === "Hot")!;
+				hotBtn.click();
+			});
+			expect(threadRequests[4]!.url.search).toBe("?sort=hot&page=1&limit=40&q=needle");
+			await answerThread(4, { ok: true, threads: [makeThread("thr_nh1", "Needle Hot Page 1")], currentPage: 1, pageCount: 2, total: 41 });
+			await act(async () => {
+				const page2Btn = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "2")!;
+				page2Btn.click();
+			});
+			expect(threadRequests[5]!.url.search).toBe("?sort=hot&page=2&limit=40&q=needle");
+			await answerThread(5, { ok: true, threads: [makeThread("thr_n2", "Needle Page 2")], currentPage: 2, pageCount: 2, total: 41 });
 			expect(box.textContent).toContain("41 matching threads");
 			expect(box.textContent).toContain("Needle Page 2");
 
-			// Leave and return: must request stored unfiltered page 2 with NO query, and show loading (not stale filtered rows/count)
+			// Leave and return: must request stored unfiltered sort=recent, page=2 with NO query, show New selected & loading (no stale filtered rows/count)
 			await leaveAndReenter();
-			expect(threadRequests).toHaveLength(5);
-			expect(threadRequests[4]!.url.search).toBe("?sort=hot&page=2&limit=40");
+			expect(threadRequests).toHaveLength(7);
+			expect(threadRequests[6]!.url.search).toBe("?sort=recent&page=2&limit=40");
 			expect(box.querySelector<HTMLInputElement>(".forum-search input")?.value).toBe("");
 			expect(box.textContent).toContain("Loading threads");
 			expect(box.textContent).not.toContain("41 matching threads");
 			expect(box.textContent).not.toContain("Needle Page 2");
+			const sortButtonsWhileLoading = [...box.querySelectorAll<HTMLButtonElement>(".forum-head .actions .seg button")];
+			expect(sortButtonsWhileLoading.find((b) => b.textContent?.trim() === "Hot")?.getAttribute("aria-pressed")).toBe("false");
+			expect(sortButtonsWhileLoading.find((b) => b.textContent?.trim() === "New")?.getAttribute("aria-pressed")).toBe("true");
 
-			// Fail the re-entry request: must show error and still NO stale filtered rows/count
-			await answerThread(4, { ok: false, message: "Re-entry failed" });
+			// Fail the re-entry request: must show error, keep New selected, and still NO stale filtered rows/count
+			await answerThread(6, { ok: false, message: "Re-entry failed" });
 			expect(box.textContent).toContain("Re-entry failed");
 			expect(box.textContent).not.toContain("41 matching threads");
 			expect(box.textContent).not.toContain("Needle Page 2");
+			const sortButtonsAfterFailure = [...box.querySelectorAll<HTMLButtonElement>(".forum-head .actions .seg button")];
+			expect(sortButtonsAfterFailure.find((b) => b.textContent?.trim() === "Hot")?.getAttribute("aria-pressed")).toBe("false");
+			expect(sortButtonsAfterFailure.find((b) => b.textContent?.trim() === "New")?.getAttribute("aria-pressed")).toBe("true");
 
 			// Within one visit, after a successful page, a failed subsequent request keeps the last successful page (B2.1)
 			await setSearchInput("beacon");
 			await act(async () => vi.advanceTimersByTime(250));
-			await answerThread(5, { ok: true, threads: [makeThread("thr_b1", "Beacon Page 1")], currentPage: 1, pageCount: 2, total: 41 });
+			await answerThread(7, { ok: true, threads: [makeThread("thr_b1", "Beacon Page 1")], currentPage: 1, pageCount: 2, total: 41 });
 			await act(async () => {
 				const page2Btn = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "2")!;
 				page2Btn.click();
 			});
-			await answerThread(6, { ok: false, message: "Page 2 failed" });
+			await answerThread(8, { ok: false, message: "Page 2 failed" });
 			expect(box.textContent).toContain("Page 2 failed");
 			expect(box.textContent).toContain("Beacon Page 1");
 		} finally {
@@ -839,6 +857,140 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 			await act(async () => vi.advanceTimersByTime(250));
 			expect(threadListRequests).toHaveLength(countWhileInvalid + 1);
 			expect(threadListRequests.at(-1)!.search).toBe("?sort=hot&page=1&limit=40&q=fresh");
+		} finally {
+			window.history.replaceState(null, "", oldPath);
+			Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia });
+		}
+	});
+
+	it("does not refresh a discarded forum search when a delete finishes after leaving the forum", async () => {
+		const oldPath = window.location.pathname;
+		const originalMatchMedia = window.matchMedia;
+		Object.defineProperty(window, "matchMedia", {
+			configurable: true,
+			value: () => ({
+				matches: false,
+				media: "",
+				onchange: null,
+				addListener() {},
+				removeListener() {},
+				addEventListener() {},
+				removeEventListener() {},
+				dispatchEvent() { return false; },
+			}),
+		});
+		const threadListRequests: URL[] = [];
+		const pendingThreadLists: Array<{ url: URL; resolve: (res: Response) => void }> = [];
+		const pendingDeletes: Array<{ url: URL; resolve: (res: Response) => void }> = [];
+		vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname.endsWith("/threads") && (!init?.method || init.method === "GET")) {
+				threadListRequests.push(url);
+				return new Promise<Response>((resolve) => {
+					pendingThreadLists.push({ url, resolve });
+				});
+			}
+			if (init?.method === "DELETE" && url.pathname.includes("/threads/")) {
+				return new Promise<Response>((resolve) => {
+					pendingDeletes.push({ url, resolve });
+				});
+			}
+			const data =
+				url.pathname === "/api/session"
+					? { authenticated: true, user: { id: "usr_owner", handle: "owner", displayName: "Owner", profileComplete: true } }
+				: url.pathname === "/api/me/profile"
+					? { profile: { id: "usr_owner", handle: "owner", displayName: localizedText("Owner", language), language, profileComplete: true, inferenceSettings: {} } }
+				: url.pathname === "/api/worlds" ? { worlds: [world] }
+				: url.pathname === "/api/bots" ? { bots: [] }
+				: url.pathname === "/api/me/notifications" ? { notifications: [], unreadCount: 0 }
+				: url.pathname === "/api/me/subscriptions" ? { subscriptions: [] }
+				: url.pathname.endsWith("/forums") ? { forums: [forum] }
+				: url.pathname.endsWith("/bots") ? { bots: [] }
+				: url.pathname.endsWith("/groups") ? { groups: [] }
+				: {};
+			return Promise.resolve(okJson(data));
+		});
+		const answerLatest = async (payload: { ok: true; threads: ThreadSummary[]; total?: number } | { ok: false; message: string }) => {
+			const entry = pendingThreadLists.pop()!;
+			await act(async () => {
+				entry.resolve(
+					payload.ok
+						? okJson({
+							threads: payload.threads,
+							loadedAt: now,
+							pagination: {
+								currentPage: 1,
+								pageCount: 1,
+								pageSize: 40,
+								total: payload.total ?? payload.threads.length,
+								offset: 0,
+								hasMore: false,
+							},
+						})
+						: failJson(payload.message),
+				);
+				await Promise.resolve();
+			});
+		};
+
+		try {
+			window.history.replaceState(null, "", "/w/public/f/general");
+			await act(async () => {
+				root.render(<App />);
+			});
+			await answerLatest({ ok: true, threads: [makeThread("thr_init", "Initial Thread")] });
+
+			// Search for "alpha"
+			await setSearchInput("alpha");
+			await act(async () => vi.advanceTimersByTime(250));
+			expect(threadListRequests.at(-1)!.search).toBe("?sort=hot&page=1&limit=40&q=alpha");
+			await answerLatest({ ok: true, threads: [makeThread("thr_alpha", "Alpha Match")] });
+			expect(box.textContent).toContain("1 matching thread");
+			expect(box.textContent).toContain("Alpha Match");
+
+			// Start deleting thr_alpha (hold the DELETE response)
+			await act(async () => {
+				const delBtn = box.querySelector<HTMLButtonElement>(".thread-row button[title='Delete thread'], .thread-row button.danger, .thread-row button[aria-label*='Delete']")
+					?? [...box.querySelectorAll<HTMLButtonElement>(".thread-row button")].find((b) => b.textContent?.includes("Delete"))!;
+				delBtn.click();
+			});
+			await act(async () => {
+				const confirmBtn = [...box.querySelectorAll<HTMLButtonElement>(".modal button.danger, [role='dialog'] button.danger, .modal button")].find((b) => b.textContent?.includes("Delete"))!;
+				confirmBtn.click();
+			});
+			expect(pendingDeletes).toHaveLength(1);
+
+			// Navigate away to the world before DELETE completes
+			await act(async () => {
+				box.querySelector<HTMLAnchorElement>(".forum-head .crumb a")!.click();
+			});
+			expect(window.location.pathname).toBe("/w/public");
+			const threadRequestsBeforeDeleteResolved = threadListRequests.length;
+
+			// Let DELETE finish while away -> MUST NOT send a filtered refresh GET!
+			await act(async () => {
+				pendingDeletes.pop()!.resolve(okJson({ deleted: true }));
+				await Promise.resolve();
+			});
+			expect(threadListRequests).toHaveLength(threadRequestsBeforeDeleteResolved);
+
+			// Return to the forum and hold the unfiltered entry request
+			const open = [...box.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.trim() === "Open")!;
+			await act(async () => {
+				open.click();
+			});
+			expect(threadListRequests).toHaveLength(threadRequestsBeforeDeleteResolved + 1);
+			expect(threadListRequests.at(-1)!.search).toBe("?sort=hot&page=1&limit=40");
+			expect(box.querySelector<HTMLInputElement>(".forum-search input")?.value).toBe("");
+			expect(box.textContent).toContain("Loading threads");
+			expect(box.textContent).not.toContain("1 matching thread");
+			expect(box.textContent).not.toContain("Alpha Match");
+
+			// Fail the entry request -> still no stale filtered rows or count
+			await answerLatest({ ok: false, message: "Entry failed" });
+			expect(box.textContent).toContain("Entry failed");
+			expect(box.textContent).not.toContain("1 matching thread");
+			expect(box.textContent).not.toContain("Alpha Match");
 		} finally {
 			window.history.replaceState(null, "", oldPath);
 			Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia });

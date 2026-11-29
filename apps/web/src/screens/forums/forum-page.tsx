@@ -91,6 +91,7 @@ function ForumPageContent({
 	onToggleSubscription,
 	onUpdateForum,
 	pagination,
+	restoredSort,
 	ownedBots,
 	subscribed,
 	threads,
@@ -106,6 +107,7 @@ function ForumPageContent({
 	onReference: OpenReference;
 	onRefresh: (options?: ForumThreadRefreshOptions) => Promise<ThreadSummary[]>;
 	pagination?: ForumShownPagination;
+	restoredSort?: string;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
 	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
 	ownedBots: BotSummary[];
@@ -115,7 +117,7 @@ function ForumPageContent({
 }) {
 	const activityRequests = useRequestIdentity();
 	const [search, setSearch] = useState("");
-	const sort = pagination?.sort ?? "hot";
+	const sort = pagination?.sort ?? restoredSort ?? "hot";
 	const page = pagination?.currentPage ?? 1;
 	const shownQuery = pagination?.query ?? "";
 	const shownTotal = pagination?.total ?? threads.length;
