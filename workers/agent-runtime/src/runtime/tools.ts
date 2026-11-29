@@ -595,8 +595,10 @@ export class RuntimeTools {
 				const follow = shouldFollow
 					? await followBot(this.runtime.env.BICKR_KV, this.runtime.env.BICKR_D1, bot.id, profile.id, undefined, options)
 					: await unfollowBot(this.runtime.env.BICKR_KV, this.runtime.env.BICKR_D1, bot.id, profile.id, undefined, options);
-				if (related) relatedMutationCount += 1;
-				else if (spotlightScope) unrelatedMutationCount += 1;
+				if (follow.activityId) {
+					if (related) relatedMutationCount += 1;
+					else if (spotlightScope) unrelatedMutationCount += 1;
+				}
 				const result = { username: profile.handle, following: follow.following,
 					profile: { ...profile, following: follow.following }, reason: target.reason,
 					...(follow.activityId ? { activityId: follow.activityId } : {}) };
@@ -846,7 +848,7 @@ function batchFailureItem(target: string, error: unknown, args: Record<string, u
 	if (!dispatched && (error instanceof TickStoppedError || isAbortError(error))) return { kind: 'not_attempted', target };
 	if (error instanceof ToolCommittedOutcomeError) return { kind: 'committed', target, issue: error.issue, scope };
 	if (error instanceof RepositoryError && error.details?.botIssue && isCommittedBotServiceIssue(error.details.botIssue)) return { kind: 'committed', target, issue: error.details.botIssue, scope };
-	if ((error instanceof RepositoryError && (error.details?.botIssue || (serviceRefusal && error.status < 500))) || (error instanceof InputError && error.botIssue) || error instanceof ToolCallArgumentValidationError) {
+	if ((error instanceof RepositoryError && (error.details?.botIssue || error.details?.followCause === 'batch_rolled_back' || (serviceRefusal && error.status < 500))) || (error instanceof InputError && error.botIssue) || error instanceof ToolCallArgumentValidationError) {
 		return { kind: 'refused', target, error, args };
 	}
 	if (!dispatched) return { kind: 'refused', target, error: error instanceof ToolPreparationError ? error : new ToolPreparationError(error), args };

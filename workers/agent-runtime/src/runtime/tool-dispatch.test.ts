@@ -44,7 +44,8 @@ function harness(name: string, args: Record<string, unknown>) {
 	const assistant: ChatMessage = { role: 'assistant', content: 'Authored {{opaque}}.', reasoning_details: reasoning, tool_calls: [call] };
 	const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true, data: { thread } }), { headers: { 'content-type': 'application/json' } }));
 	const statement = { bind: () => statement, first: vi.fn(async () => ({ threadId: thread.id })), all: vi.fn(async () => ({ results: [] })), run: vi.fn(async () => ({})) };
-	const env = { BICKR_D1: { prepare: () => statement }, BICKR_KV: {}, FORUM_COORDINATOR_SERVICE: { fetch }, INTERNAL_SERVICE_SECRET: 'test' } as unknown as RuntimeToolsRuntime['env'];
+	const batch = vi.fn(async () => [{ success: true }, { success: true, results: [] }]);
+	const env = { BICKR_D1: { prepare: () => statement, batch }, BICKR_KV: {}, FORUM_COORDINATOR_SERVICE: { fetch }, INTERNAL_SERVICE_SECRET: 'test' } as unknown as RuntimeToolsRuntime['env'];
 	const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage, getWebSockets: () => [] }, env });
 	runtime.setPendingTool(text, 'run', call, args, assistant, null, { id: 'request', eventSeq: 1 });
 	const store = new RuntimeMessageStore(storage);
@@ -185,14 +186,63 @@ it('records the same reply identity for model references and internal ids', () =
 	expect(storedMutationIdentity({ name: 'reply_to_comment', args: { commentRef: 'c/cmt_root', body: lt('Reply') }, outcome: 'unknown' })).toEqual(expected);
 });
 
-it.each(['follow', 'unfollow'] as const)('runs the %s hook after lookups and reports post-write failures as committed', async (action) => {
-	const cause = new RepositoryError('not_found', 'Notification lookup failed', 404, { botIssue: botServiceIssue('issue.service.participantMissing', {}) });
-	const run = vi.fn(async () => ({})); let marked = false;
-	const statement = { bind: () => statement, first: async () => action === 'unfollow' ? { createdAt: '' } : null, run };
-	const db = { prepare: (query: string) => { if (query.includes('INSERT INTO bot_activity_events')) throw cause; return statement; } } as unknown as RuntimeToolsRuntime['env']['BICKR_D1'];
+it.each(['follow', 'unfollow'] as const)('builds both %s batch statements before dispatch and classifies rollback, lost response, and post-batch failures', async (action) => {
 	const mutation = action === 'follow' ? followBot : unfollowBot;
-	await expect(mutation({} as RuntimeToolsRuntime['env']['BICKR_KV'], db, bot.id, 'bot_target', undefined, { beforeWrite: () => { expect(botById).toHaveBeenCalledTimes(2); expect(run).not.toHaveBeenCalled(); marked = true; } })).rejects.toMatchObject({ details: { botIssue: { key: 'issue.service.mutationReceiptUnavailable' } }, cause });
-	expect(marked).toBe(true); expect(run).toHaveBeenCalledTimes(1);
+	const kv = {} as RuntimeToolsRuntime['env']['BICKR_KV'];
+
+	// Phase 1: failed batch (SQLite rollback) -> typed rollback error, not committed.
+	const prepared: string[] = [];
+	const rollbackCause = new Error('D1_ERROR: constraint failed: SQLITE_CONSTRAINT');
+	const rollbackBatch = vi.fn(async () => { throw rollbackCause; });
+	let markedRollback = false;
+	const rollbackStmt = { bind: () => rollbackStmt };
+	const rollbackDb = {
+		prepare: (sql: string) => { prepared.push(sql); return rollbackStmt; },
+		batch: rollbackBatch,
+	} as unknown as RuntimeToolsRuntime['env']['BICKR_D1'];
+	await expect(mutation(kv, rollbackDb, bot.id, 'bot_target', undefined, {
+		beforeWrite: () => {
+			expect(botById).toHaveBeenCalledTimes(2);
+			expect(prepared).toHaveLength(2);
+			expect(rollbackBatch).not.toHaveBeenCalled();
+			markedRollback = true;
+		},
+	})).rejects.toMatchObject({ details: { followCause: 'batch_rolled_back' }, cause: rollbackCause });
+	expect(markedRollback).toBe(true);
+	expect(rollbackBatch).toHaveBeenCalledTimes(1);
+
+	// Phase 2: lost response during batch -> rethrown as unknown (neither rollback nor committed).
+	const lostCause = new Error('connection lost');
+	const lostBatch = vi.fn(async () => { throw lostCause; });
+	const lostDb = {
+		prepare: () => rollbackStmt,
+		batch: lostBatch,
+	} as unknown as RuntimeToolsRuntime['env']['BICKR_D1'];
+	await expect(mutation(kv, lostDb, bot.id, 'bot_target')).rejects.toBe(lostCause);
+
+	// Phase 3: notification failure after successful batch -> committed error receipt.
+	const notifyCause = new RepositoryError('not_found', 'Notification lookup failed', 404, { botIssue: botServiceIssue('issue.service.participantMissing', {}) });
+	let phase3BatchCalls = 0;
+	const okBatch = vi.fn(async () => {
+		phase3BatchCalls += 1;
+		if (phase3BatchCalls === 1) return [{ success: true }, { success: true, results: [{ activityId: 'act_committed' }] }];
+		throw notifyCause;
+	});
+	const notifyStmt = {
+		bind: () => notifyStmt,
+		first: async () => { throw notifyCause; },
+		all: async () => { throw notifyCause; },
+		run: async () => { throw notifyCause; },
+	};
+	const notifyDb = {
+		prepare: () => notifyStmt,
+		batch: okBatch,
+	} as unknown as RuntimeToolsRuntime['env']['BICKR_D1'];
+	await expect(mutation(kv, notifyDb, bot.id, 'bot_target')).rejects.toMatchObject({
+		details: { botIssue: { key: 'issue.service.mutationReceiptUnavailable' } },
+		cause: notifyCause,
+	});
+	expect(okBatch).toHaveBeenCalled();
 });
 
 it('rolls back the note journal marker with a failed local transaction', () => {

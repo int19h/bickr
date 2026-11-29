@@ -20,7 +20,7 @@ import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "
 import { insertHumanNotification, type HumanNotificationInput } from "./human-notifications";
 import { storedInferenceAttribution } from "./inference-attribution";
 import type { InferenceAttribution } from "./model";
-import { isD1UniqueConstraintError } from "./d1-errors";
+import { isD1RollbackError, isD1UniqueConstraintError } from "./d1-errors";
 import { deterministicId, formatCommentRef, formatThreadRef, isMadeId, isShortContentId, makeId, makeShortContentId, parseObjectRef, type ContentRef } from "./ids";
 import { entityIndexVersions } from "./index-versions";
 import { legacyToolResultEnvelope } from "./legacy-tool-result-adapter";
@@ -3325,31 +3325,49 @@ export async function followBot(
 	const followed = await botById(kv, db, followedBotId);
 	assertBotInWorld(follower, followed.homeWorldId);
 
-	const existing = await db
-		.prepare(`SELECT created_at AS createdAt FROM follows WHERE follower_bot_id = ? AND followed_bot_id = ?`)
-		.bind(followerBotId, followedBotId)
-		.first<{ createdAt: string }>();
-	let activityId: string | undefined;
-	if (!existing) {
-		const statement = db
-			.prepare(
-				`INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at, inference_attribution_json)
-				 VALUES (?, ?, ?, ?, ?)`,
+	const candidateActivityId = makeId("act");
+	const reason = options.reason ? localizedTextFromStored(options.reason) : null;
+	const attributionJson = options.inferenceAttribution ? JSON.stringify(options.inferenceAttribution) : null;
+	const followStatement = db
+		.prepare(
+			`INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at, inference_attribution_json)
+			 VALUES (?, ?, ?, ?, ?)
+			 ON CONFLICT (follower_bot_id, followed_bot_id) DO NOTHING`,
+		)
+		.bind(follower.homeWorldId, followerBotId, followedBotId, now, attributionJson);
+	const eventStatement = db
+		.prepare(
+			`INSERT INTO bot_activity_events (
+				activity_id, world_id, bot_id, activity_type, target_type, target_id,
+				value, reason, reason_lang, created_at, inference_attribution_json
 			)
-			.bind(follower.homeWorldId, followerBotId, followedBotId, now, options.inferenceAttribution ? JSON.stringify(options.inferenceAttribution) : null);
-		options.beforeWrite?.();
-		await statement.run();
+			SELECT ?, ?, ?, 'follow', 'bot', ?, NULL, ?, ?, ?, ?
+			WHERE changes() = 1
+			RETURNING activity_id AS activityId`,
+		)
+		.bind(
+			candidateActivityId,
+			follower.homeWorldId,
+			follower.id,
+			followed.id,
+			reason?.text ?? null,
+			reason?.lang ?? null,
+			now,
+			attributionJson,
+		);
+	options.beforeWrite?.();
+	let batchResults: D1Result[];
+	try {
+		batchResults = await db.batch([followStatement, eventStatement]);
+	} catch (cause) {
+		if (isD1RollbackError(cause)) {
+			throw rolledBackFollowError(cause);
+		}
+		throw cause;
+	}
+	const activityId = (batchResults[1]?.results?.[0] as { activityId?: string } | undefined)?.activityId;
+	if (activityId) {
 		try {
-			activityId = await insertBotActivityEvent(db, {
-				worldId: follower.homeWorldId,
-				botId: follower.id,
-				activityType: "follow",
-				targetType: "bot",
-				targetId: followed.id,
-				reason: options.reason,
-				inferenceAttribution: options.inferenceAttribution,
-				now,
-			});
 			// Follows are the followee's news only; who else follows the follower is
 			// not. That fan-out is gone, so the payload needs nothing but the actor.
 			const notificationRecipients = newNotificationRecipientDrafts();
@@ -3393,28 +3411,46 @@ export async function unfollowBot(
 	const follower = await botById(kv, db, followerBotId);
 	const followed = await botById(kv, db, followedBotId);
 	assertBotInWorld(follower, followed.homeWorldId);
-	const existing = await db
-		.prepare(`SELECT created_at AS createdAt FROM follows WHERE follower_bot_id = ? AND followed_bot_id = ?`)
-		.bind(followerBotId, followedBotId)
-		.first<{ createdAt: string }>();
-	const statement = db
+
+	const candidateActivityId = makeId("act");
+	const reason = options.reason ? localizedTextFromStored(options.reason) : null;
+	const attributionJson = options.inferenceAttribution ? JSON.stringify(options.inferenceAttribution) : null;
+	const unfollowStatement = db
 		.prepare(`DELETE FROM follows WHERE follower_bot_id = ? AND followed_bot_id = ?`)
 		.bind(followerBotId, followedBotId);
+	const eventStatement = db
+		.prepare(
+			`INSERT INTO bot_activity_events (
+				activity_id, world_id, bot_id, activity_type, target_type, target_id,
+				value, reason, reason_lang, created_at, inference_attribution_json
+			)
+			SELECT ?, ?, ?, 'unfollow', 'bot', ?, NULL, ?, ?, ?, ?
+			WHERE changes() = 1
+			RETURNING activity_id AS activityId`,
+		)
+		.bind(
+			candidateActivityId,
+			follower.homeWorldId,
+			follower.id,
+			followed.id,
+			reason?.text ?? null,
+			reason?.lang ?? null,
+			now,
+			attributionJson,
+		);
 	options.beforeWrite?.();
-	await statement.run();
-	let activityId: string | undefined;
-	if (existing) {
+	let batchResults: D1Result[];
+	try {
+		batchResults = await db.batch([unfollowStatement, eventStatement]);
+	} catch (cause) {
+		if (isD1RollbackError(cause)) {
+			throw rolledBackFollowError(cause);
+		}
+		throw cause;
+	}
+	const activityId = (batchResults[1]?.results?.[0] as { activityId?: string } | undefined)?.activityId;
+	if (activityId) {
 		try {
-			activityId = await insertBotActivityEvent(db, {
-				worldId: follower.homeWorldId,
-				botId: follower.id,
-				activityType: "unfollow",
-				targetType: "bot",
-				targetId: followed.id,
-				reason: options.reason,
-				inferenceAttribution: options.inferenceAttribution,
-				now,
-			});
 			// The mirror of the follow notification: the followee is told, and the
 			// follower's own followers are not. Losing a follower is news the
 			// participant can act on; a third party's unfollow was noise.
@@ -3448,7 +3484,14 @@ export async function unfollowBot(
 	};
 }
 
-// The relationship write returned. Later notification failures cannot undo it.
+// The atomic relationship + event batch failed and rolled back in SQLite/D1.
+function rolledBackFollowError(cause: unknown): RepositoryError {
+	const error = repositoryError("server_error", "The follow change failed and rolled back.", 500, { followCause: "batch_rolled_back" });
+	error.cause = cause;
+	return error;
+}
+
+// The atomic relationship + event batch committed. Later notification failures cannot undo it.
 function committedFollowError(cause: unknown): RepositoryError {
 	const error = repositoryError("server_error", "The follow change committed, but Bickr could not complete its receipt.", 503, { botIssue: botServiceIssue("issue.service.mutationReceiptUnavailable", {}) });
 	error.cause = cause;

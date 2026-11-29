@@ -4,6 +4,7 @@ import { RuntimeTools, type RuntimeToolsRuntime } from './tools';
 import { ToolBatchOutcomeError, type ToolBatchOutcomeItem, ToolCommittedOutcomeError, ToolOutcomeUnknownError } from '../errors';
 import { botServiceIssue } from '@bickr/shared/bot-service-issues';
 import { RepositoryError } from '@bickr/shared/repository';
+import { kvKeys } from '@bickr/shared/storage';
 import { providerBatchOutcome } from './batch-outcomes.test-support';
 import { providerSerializationContext } from './tool-results';
 import { toolFailurePayload } from './bot-runtime';
@@ -59,6 +60,143 @@ describe('per-target batch outcomes', () => {
 	it('keeps a post-write follow error committed even when its diagnostic cause is a refusal', async () => {
 		const failure = new RepositoryError('server_error', 'Receipt failed', 503, { botIssue: botServiceIssue('issue.service.mutationReceiptUnavailable', {}) });
 		expect((await run(failure)).items.map((item) => item.kind)).toEqual(['recorded', 'committed', 'not_attempted']);
+	});
+
+	it.each(['follow', 'unfollow'] as const)('classifies %s batch rollback as refused, lost response as unknown, and post-batch failure as committed', async (action) => {
+		const botDefaults = {
+			language: 'en',
+			ownerUserId: 'usr_1',
+			prompt: 'Prompt',
+			tick: { enabled: true, intervalMinutes: 60 },
+			toolSettings: {},
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-01T00:00:00.000Z',
+		};
+		const botDoc = {
+			...botDefaults,
+			id: 'bot_actor',
+			handle: 'actor',
+			homeWorldId: 'world_1',
+			homeWorldHandle: 'world',
+			displayName: { lang: 'en', text: 'Actor' },
+			shortBio: { lang: 'en', text: 'Bio' },
+			text,
+		} as unknown as BotDocument;
+		const targets = [
+			{ ...botDefaults, id: 'bot_one', handle: 'one', homeWorldId: 'world_1', homeWorldHandle: 'world', displayName: { lang: 'en', text: 'One' }, shortBio: { lang: 'en', text: '' } },
+			{ ...botDefaults, id: 'bot_two', handle: 'two', homeWorldId: 'world_1', homeWorldHandle: 'world', displayName: { lang: 'en', text: 'Two' }, shortBio: { lang: 'en', text: '' } },
+		];
+		const worldDoc = {
+			id: 'world_1',
+			handle: 'world',
+			name: { lang: 'en', text: 'World' },
+			description: { lang: 'en', text: 'World' },
+			createdByUserId: 'usr_1',
+			visibility: 'public',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-01T00:00:00.000Z',
+		};
+		const kvByKey = new Map<string, unknown>([
+			[kvKeys.world(worldDoc.id), worldDoc],
+			[kvKeys.bot(botDoc.id), botDoc],
+			...targets.map((target): [string, unknown] => [kvKeys.bot(target.id), target]),
+		]);
+
+		async function runFollowPhase(phase: 'rollback' | 'lost' | 'post_batch' | 'noop') {
+			let batchCall = 0;
+			const statement = {
+				bind: () => statement,
+				first: async () => null,
+				all: async () => {
+					if (phase === 'post_batch' && batchCall === 1) throw new Error('notify read failed');
+					return { success: true, results: [] };
+				},
+				run: async () => {
+					if (phase === 'post_batch' && batchCall === 1) throw new Error('notify write failed');
+					return { success: true, meta: { changes: 1 } };
+				},
+			};
+			const db = {
+				prepare: (sql: string) => {
+					if (sql.includes('FROM bots_index') && sql.includes('WHERE bot_id = ?')) {
+						return {
+							bind: (id: string) => ({
+								first: async () => ({ id }),
+							}),
+						};
+					}
+					if (sql.includes('FROM bots_index') && sql.includes('handle IN')) {
+						return {
+							bind: () => ({
+								all: async () => ({ success: true, results: targets.map((t) => ({ id: t.id, handle: t.handle })) }),
+							}),
+						};
+					}
+					if (sql.includes('FROM follows') && sql.includes('followed_bot_id IN')) {
+						return {
+							bind: () => ({
+								all: async () => ({
+									success: true,
+									results: action === 'unfollow' ? targets.map((t) => ({ id: t.id })) : [],
+								}),
+							}),
+						};
+					}
+					return statement;
+				},
+				batch: async () => {
+					batchCall += 1;
+					if (phase === 'noop') return [{ success: true }, { success: true, results: [] }];
+					if (phase === 'rollback') throw new Error('D1_ERROR: SQLITE_CONSTRAINT');
+					if (phase === 'lost') throw new Error('connection lost');
+					if (batchCall > 1) throw new Error('notify batch failed');
+					return [{ success: true }, { success: true, results: [{ activityId: 'act_1' }] }];
+				},
+			};
+			const runtime = {
+				throwIfStopped() {},
+				markToolDispatched() {},
+				env: {
+					BICKR_KV: { get: async (key: string) => kvByKey.get(key) ?? null },
+					BICKR_D1: db,
+				},
+			} as unknown as RuntimeToolsRuntime;
+			const tools = new RuntimeTools(runtime) as unknown as {
+				followProfilesTool: (
+					bot: BotDocument,
+					runId: string,
+					targets: Array<{ username: string; reason: RequiredLocalizedText }>,
+					shouldFollow: boolean,
+					signal: AbortSignal,
+					spotlightId?: string,
+					spotlightScope?: { authorBotIds: Set<string>; authorHandles: Set<string> },
+				) => Promise<{ spotlightMutation: { related: boolean; unrelated: boolean } }>;
+			};
+			return tools.followProfilesTool(
+				botDoc,
+				'run_follow',
+				[{ username: 'one', reason }, { username: 'two', reason }],
+				action === 'follow',
+				new AbortController().signal,
+				'spt_1',
+				{ authorBotIds: new Set(['bot_one']), authorHandles: new Set(['one']) },
+			);
+		}
+
+		const rollbackErr = await runFollowPhase('rollback').catch((e) => e) as ToolBatchOutcomeError;
+		expect(rollbackErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(rollbackErr.items.map((item) => item.kind)).toEqual(['refused', 'not_attempted']);
+
+		const lostErr = await runFollowPhase('lost').catch((e) => e) as ToolBatchOutcomeError;
+		expect(lostErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(lostErr.items.map((item) => item.kind)).toEqual(['unknown', 'not_attempted']);
+
+		const postBatchErr = await runFollowPhase('post_batch').catch((e) => e) as ToolBatchOutcomeError;
+		expect(postBatchErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(postBatchErr.items.map((item) => item.kind)).toEqual(['committed', 'not_attempted']);
+
+		const noopResult = await runFollowPhase('noop');
+		expect(noopResult.spotlightMutation).toEqual({ related: false, unrelated: false });
 	});
 
 	it('keeps diagnostics out of the model result and preserves the target-specific repair', () => {
