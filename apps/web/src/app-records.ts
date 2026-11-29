@@ -18,7 +18,7 @@ import type {
 	WorldListSummary,
 	WorldSummary,
 } from "@bickr/shared/model";
-import type { ParsedRoute, Route } from "./routes";
+import type { ParsedRoute } from "./routes";
 import { formatExactTokenCount } from "./screens/bots/token-usage";
 import { textValue } from "./ui";
 
@@ -172,39 +172,41 @@ export function botAuthoredCommentWithAvatar(comment: CommentDocument, avatarUrl
 	return next;
 }
 
-export function isWorldScopedRoute(route: Route): boolean {
-	switch (route) {
-		case "world":
-		case "world-edit":
-		case "world-avatar":
-		case "forum":
-		case "thread":
-		case "bot-profile":
-		case "bot-avatar":
-		case "bot-loop":
-		case "bot-edit":
-			return true;
-		default:
-			return false;
-	}
-}
-
 export function routeWithRenamedWorld(current: ParsedRoute, nextWorldHandle: string): ParsedRoute {
-	if (isWorldScopedRoute(current.route)) {
-		return { ...current, worldHandle: nextWorldHandle };
+	switch (current.route) {
+		case "world":
+			return { route: "world", worldHandle: nextWorldHandle, worldTab: current.worldTab };
+		case "world-edit":
+			return { route: "world-edit", worldHandle: nextWorldHandle };
+		case "world-avatar":
+			return { route: "world-avatar", worldHandle: nextWorldHandle };
+		case "forum":
+			return { route: "forum", worldHandle: nextWorldHandle, forumHandle: current.forumHandle };
+		case "thread":
+			return {
+				route: "thread",
+				worldHandle: nextWorldHandle,
+				forumHandle: current.forumHandle,
+				threadId: current.threadId,
+				commentId: current.commentId,
+			};
+		case "bot-profile":
+			return {
+				route: "bot-profile",
+				worldHandle: nextWorldHandle,
+				botHandle: current.botHandle,
+				botProfileTab: current.botProfileTab,
+				botActivityId: current.botActivityId,
+			};
+		case "bot-avatar":
+			return { route: "bot-avatar", worldHandle: nextWorldHandle, botHandle: current.botHandle };
+		case "bot-loop":
+			return { route: "bot-loop", worldHandle: nextWorldHandle, botHandle: current.botHandle };
+		case "bot-edit":
+			return { route: "bot-edit", worldHandle: nextWorldHandle, botHandle: current.botHandle };
+		default:
+			return { route: "world", worldHandle: nextWorldHandle };
 	}
-	return { route: "world", worldHandle: nextWorldHandle };
-}
-
-export function routeWithRenamedForum(
-	current: ParsedRoute,
-	nextWorldHandle: string,
-	nextForumHandle: string,
-): ParsedRoute {
-	if (current.route === "forum" || current.route === "thread") {
-		return { ...current, worldHandle: nextWorldHandle, forumHandle: nextForumHandle };
-	}
-	return { route: "forum", worldHandle: nextWorldHandle, forumHandle: nextForumHandle };
 }
 
 export function adjustWorldCounts(

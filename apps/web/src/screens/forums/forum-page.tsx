@@ -46,6 +46,7 @@ export type ForumThreadRefreshOptions = {
 	page?: number;
 	query?: string;
 	invalid?: boolean;
+	pendingSearch?: boolean;
 };
 
 export type ForumShownPagination = ForumThreadPagination & {
@@ -83,6 +84,7 @@ function ForumPageContent({
 	forum,
 	loadedAt,
 	loading,
+	onDebouncedRefresh,
 	onDeleteForum,
 	onDeleteThread,
 	onIntentChange,
@@ -101,6 +103,7 @@ function ForumPageContent({
 	forum: ForumSummary;
 	loadedAt?: string;
 	loading: boolean;
+	onDebouncedRefresh?: (options: ForumThreadRefreshOptions) => Promise<ThreadSummary[]>;
 	onDeleteForum: (forum: ForumSummary) => Promise<boolean>;
 	onDeleteThread: (thread: ThreadSummary) => Promise<boolean>;
 	onIntentChange?: (intent: ForumThreadRefreshOptions) => void;
@@ -139,8 +142,10 @@ function ForumPageContent({
 
 	const searchDebounceRef = useRef<number | null>(null);
 	const previousEffectiveQueryRef = useRef<string | null>("");
+	const onDebouncedRefreshRef = useRef(onDebouncedRefresh);
 	const onIntentChangeRef = useRef(onIntentChange);
 	const onRefreshRef = useRef(onRefresh);
+	onDebouncedRefreshRef.current = onDebouncedRefresh;
 	onIntentChangeRef.current = onIntentChange;
 	onRefreshRef.current = onRefresh;
 
@@ -165,14 +170,16 @@ function ForumPageContent({
 		}
 		previousEffectiveQueryRef.current = effectiveQuery;
 		cancelPendingSearchTimer();
-		onIntentChangeRef.current?.({ page: 1, query: effectiveQuery });
 		if (effectiveQuery === "") {
+			onIntentChangeRef.current?.({ page: 1, query: "", pendingSearch: false });
 			void onRefreshRef.current({ page: 1, query: "" });
 			return;
 		}
+		onIntentChangeRef.current?.({ page: 1, query: effectiveQuery, pendingSearch: true });
 		searchDebounceRef.current = window.setTimeout(() => {
 			searchDebounceRef.current = null;
-			void onRefreshRef.current({ page: 1, query: effectiveQuery });
+			const dispatch = onDebouncedRefreshRef.current ?? onRefreshRef.current;
+			void dispatch({ page: 1, query: effectiveQuery });
 		}, searchDebounceMs);
 	}, [effectiveQuery, queryInvalid]);
 
