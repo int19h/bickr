@@ -100,9 +100,6 @@ export function parseSearchPage(value: string | number | null | undefined): numb
 	}
 	if (typeof value === "string") {
 		const trimmed = value.trim();
-		if (trimmed === "") {
-			return 1;
-		}
 		if (!/^\d+$/.test(trimmed)) {
 			throw new InputError(`Page must be an integer between 1 and ${maxSearchPage}.`);
 		}

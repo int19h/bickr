@@ -214,6 +214,8 @@ describe("Search", () => {
 		expect(suggestionsPayload.data.results.map((result) => `${result.type}:${"handle" in result ? result.handle : ""}`)).not.toContain("forum:release-sage");
 
 		expect(parseSearchMode(undefined)).toBe("fts");
+		expect(parseSearchMode(null)).toBe("fts");
+		expect(() => parseSearchMode("")).toThrow(InputError);
 		expect(() => parseSearchMode("text")).toThrow(InputError);
 		expect(() => parseSearchMode("text")).toThrow("Unknown search mode: text.");
 
@@ -943,5 +945,18 @@ describe("Search", () => {
 				},
 			},
 		});
+		// Explicitly empty mode=, page=, or whitespace-only page are rejected with 400 bad_request
+		for (const badQuery of [
+			"q=long&mode=",
+			"q=long&page=",
+			"q=long&page=%20%20%20",
+			"q=long&mode=&page=",
+		]) {
+			const res = await searchRoute(
+				contextFor<typeof searchRoute>(new Request(`http://example.com/api/search?${badQuery}`)),
+			);
+			expect(res.status, badQuery).toBe(400);
+			expect(await res.json(), badQuery).toMatchObject({ ok: false, error: "bad_request" });
+		}
 	});
 });

@@ -978,6 +978,23 @@ async function searchCommand(ctx: CommandContext, args: string[]): Promise<void>
 		}
 	}
 	const query = requiredPosition(options.positionals, 0, "query");
+	const page = flagString(options.flags, "page");
+	const mode = isPosts ? undefined : flagString(options.flags, "mode");
+	// Validate mode and page locally before resolving any reference over the network.
+	if (mode !== undefined && mode !== "fts" && mode !== "substring" && mode !== "semantic") {
+		throw new CliUsageError(`Unknown search mode: ${mode}.`);
+	}
+	let validatedPage: string | undefined;
+	if (page !== undefined) {
+		if (!isPosts && mode === "semantic") {
+			if (!/^\d+$/.test(page) || !Number.isSafeInteger(Number(page)) || Number(page) < 1) {
+				throw new CliUsageError("Search page must be a positive integer.");
+			}
+			validatedPage = page;
+		} else {
+			validatedPage = String(parseCliSearchPage(page));
+		}
+	}
 	const params = new URLSearchParams({ q: query });
 	const worldRef = flagString(options.flags, "world");
 	if (worldRef) {
@@ -991,14 +1008,13 @@ async function searchCommand(ctx: CommandContext, args: string[]): Promise<void>
 	if (types.length > 0) {
 		params.set("types", types.join(","));
 	}
-	const page = flagString(options.flags, "page");
 	if (isPosts) {
 		const author = flagString(options.flags, "author");
 		if (author) {
 			params.set("author", author);
 		}
-		if (page !== undefined) {
-			params.set("page", String(parseCliSearchPage(page)));
+		if (validatedPage !== undefined) {
+			params.set("page", validatedPage);
 		}
 		const envelope = await ctx.client.request<{ search: { results?: PostSearchResult[] } }>(`/search/posts?${params.toString()}`);
 		printEnvelope(ctx.output, envelope, (data) => table((data.search.results ?? []) as PostSearchResult[], [
@@ -1014,12 +1030,11 @@ async function searchCommand(ctx: CommandContext, args: string[]): Promise<void>
 	if (username) {
 		params.set("username", username);
 	}
-	const mode = flagString(options.flags, "mode");
-	if (mode) {
+	if (mode !== undefined) {
 		params.set("mode", mode);
 	}
-	if (page !== undefined) {
-		params.set("page", mode === "semantic" ? page : String(parseCliSearchPage(page)));
+	if (validatedPage !== undefined) {
+		params.set("page", validatedPage);
 	}
 	const envelope = await ctx.client.request<{ search: { results?: ProjectedDirectorySearchResult[] } }>(`/search?${params.toString()}`);
 	printEnvelope(ctx.output, envelope, (data) => table(data.search.results ?? [], [

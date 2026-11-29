@@ -184,13 +184,19 @@ describe("CLI search and threads --query (D6, D7, T11)", () => {
 		});
 
 		const requestCountBeforeErrors = stub.requests.length;
-		// Cross-scope flags and out-of-range page fail before sending a request
+		// Cross-scope flags, empty mode/page, and out-of-range page fail before resolving references or sending any request
 		for (const badArgs of [
 			["search", "--posts", "needle", "--mode", "fts"],
 			["search", "--posts", "needle", "--username", "u/alice"],
 			["search", "needle", "--author", "u/alice"],
 			["search", "--posts", "needle", "--page", "501"],
+			["search", "--posts", "needle", "--world", "w/main", "--page", "501"],
 			["search", "needle", "--mode", "fts", "--page", "501"],
+			["search", "needle", "--world", "w/main", "--mode", "fts", "--page", "501"],
+			["search", "needle", "--world", "w/main", "--mode="],
+			["search", "needle", "--world", "w/main", "--page="],
+			["search", "--posts", "needle", "--world", "w/main", "--page="],
+			["search", "needle", "--world", "w/main", "--mode", "semantic", "--page="],
 		]) {
 			const res = await runCli(stub.port, badArgs);
 			expect(res.code, `args=${badArgs.join(" ")}`).toBe(1);

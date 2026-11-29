@@ -225,6 +225,8 @@ describe("Post search (T6, T2, C2)", () => {
 			"q=a%00b",
 			"q=ab&types=",
 			"q=ab&types=bot",
+			"q=ab&page=",
+			"q=ab&page=%20%20%20",
 			"q=ab&page=0",
 			"q=ab&page=501",
 		]) {

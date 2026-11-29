@@ -192,7 +192,7 @@ type SearchVectorEntity =
 	| { type: "bot"; bot: Pick<BotSummary, "displayName" | "handle" | "homeWorldHandle" | "homeWorldId" | "id" | "shortBio"> };
 
 export function parseSearchMode(value: string | null | undefined): SearchMode {
-	if (value === null || value === undefined || value === "") {
+	if (value === null || value === undefined) {
 		return "fts";
 	}
 	if (value === "fts" || value === "semantic" || value === "substring") {
