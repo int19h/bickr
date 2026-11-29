@@ -17,6 +17,15 @@ async function database(count = 0) {
 	for (const file of readdirSync(migrationDirectory).filter((file) => file.endsWith(".sql")).sort()) {
 		sqlite.exec(readFileSync(`${migrationDirectory}/${file}`, "utf8"));
 	}
+	sqlite.prepare(`INSERT INTO entity_lifecycle_identity_claims
+		(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+		VALUES ('world_handle', 'global', 'world', 'world', 'world', 'usr_test', 'active', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z')`).run();
+	sqlite.prepare(`INSERT INTO worlds_index(world_id, handle, name, description, created_by_user_id, visibility, created_at, updated_at, lifecycle_state)
+		VALUES('world', 'world', 'World', 'World', 'usr_test', 'public', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z', 'active')`).run();
+	for (const forumId of ["forum", "elsewhere"]) {
+		sqlite.prepare(`INSERT INTO forums_index(forum_id, world_id, world_handle, handle, description, created_by_user_id, created_at, updated_at)
+			VALUES(?, 'world', 'world', ?, 'Forum', 'usr_test', '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z')`).run(forumId, forumId);
+	}
 	const insert = sqlite.prepare(`INSERT INTO threads_index(thread_id, root_comment_id, world_id, world_handle,
 		forum_id, forum_handle, author_bot_id, author_handle, author_display_name, title, body_preview,
 		search_text, search_short_tokens, created_at, last_activity_at) VALUES(?, ?, 'world', 'world', ?, 'forum', 'bot', 'bot', 'Bot', ?, ?, ?, ?, ?, ?)`);
@@ -25,42 +34,65 @@ async function database(count = 0) {
 		insert.run(id, `${id}-root`, forum, text, text, indexed.searchText, indexed.shortTokens, "2020-01-01T00:00:00.000Z", `2020-01-01T00:00:${id.endsWith("2") ? "02" : "01"}.000Z`);
 	};
 	let textRows = 0;
+	let instrCalls = 0;
 	let threadWrites = 0;
 	const plans: string[] = [];
+	const planEntries: Array<{ sql: string; values: unknown[]; details: string[] }> = [];
 	// Instrument the exact residual predicate and source-table writes, rather
 	// than measuring elapsed time (which depends on the machine running CI).
 	sqlite.function("lower", (value) => {
 		textRows++;
 		return String(value).replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 	});
+	sqlite.function("instr", (haystack, needle) => {
+		instrCalls++;
+		if (haystack == null || needle == null) return null;
+		const text = String(haystack);
+		const target = String(needle);
+		if (target.length === 0) return 1;
+		const index = text.indexOf(target);
+		if (index < 0) return 0;
+		return [...text.slice(0, index)].length + 1;
+	});
 	sqlite.function("audit_thread_write", () => { threadWrites++; return 0; });
 	sqlite.exec("CREATE TRIGGER audit_thread_writes AFTER UPDATE ON threads_index BEGIN SELECT audit_thread_write(); END;");
 	const statements = new WeakMap<D1PreparedStatementLike, { sql: string; values: unknown[] }>();
+	const recordPlan = (sql: string, values: unknown[]) => {
+		const details = sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...values as []).map((row) => String(row.detail));
+		plans.push(...details);
+		planEntries.push({ sql, values: [...values], details });
+	};
+	const createStatement = (sql: string, values: unknown[] = []): D1PreparedStatementLike => {
+		const state = { sql, values };
+		const execute = () => {
+			recordPlan(state.sql, state.values);
+			return sqlite.prepare(state.sql);
+		};
+		const statement: D1PreparedStatementLike = {
+			bind(...nextValues) { return createStatement(sql, nextValues); },
+			async first<T>() { return execute().get(...state.values as []) as T ?? null; },
+			async all<T>() { return { success: true, results: execute().all(...state.values as []) as T[] }; },
+			async run() { return { success: true, meta: { changes: Number(execute().run(...state.values as []).changes) } }; },
+		};
+		statements.set(statement, state);
+		return statement;
+	};
 	const db: D1DatabaseLike = {
-		prepare(sql) {
-			const state = { sql, values: [] as unknown[] };
-			const execute = () => {
-				plans.push(...sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...state.values as []).map((row) => String(row.detail)));
-				return sqlite.prepare(sql);
-			};
-			const statement: D1PreparedStatementLike = {
-				bind(...values) { state.values = values; return statement; },
-				async first<T>() { return execute().get(...state.values as []) as T ?? null; },
-				async all<T>() { return { success: true, results: execute().all(...state.values as []) as T[] }; },
-				async run() { return { success: true, meta: { changes: Number(execute().run(...state.values as []).changes) } }; },
-			};
-			statements.set(statement, state);
-			return statement;
-		},
+		prepare(sql) { return createStatement(sql); },
 		async batch(batch) {
 			sqlite.exec("BEGIN");
 			try {
 				const results = batch.map((statement) => {
 					const state = statements.get(statement)!;
+					recordPlan(state.sql, state.values);
+					if (/^\s*(?:SELECT|WITH)\b/i.test(state.sql)) {
+						const rows = sqlite.prepare(state.sql).all(...state.values as []);
+						return { success: true, results: rows };
+					}
 					if (/RETURNING/i.test(state.sql)) {
-						const results = sqlite.prepare(state.sql).all(...state.values as []);
+						const rows = sqlite.prepare(state.sql).all(...state.values as []);
 						// D1 changes includes derived trigger writes, unlike returned rows.
-						return { success: true, results, meta: { changes: results.length * 7 } };
+						return { success: true, results: rows, meta: { changes: rows.length * 7 } };
 					}
 					return { success: true, meta: { changes: Number(sqlite.prepare(state.sql).run(...state.values as []).changes) } };
 				});
@@ -78,8 +110,17 @@ async function database(count = 0) {
 	sqlite.exec("BEGIN");
 	for (let i = 0; i < count; i++) thread(`historical-${String(i).padStart(6, "0")}`);
 	sqlite.exec("COMMIT");
-	textRows = 0; threadWrites = 0;
-	return { sqlite, db, thread, comment, plans, resetCounters() { textRows = 0; threadWrites = 0; }, counts: () => ({ textRows, threadWrites }) };
+	textRows = 0; instrCalls = 0; threadWrites = 0;
+	return {
+		sqlite,
+		db,
+		thread,
+		comment,
+		plans,
+		planEntries,
+		resetCounters() { textRows = 0; instrCalls = 0; threadWrites = 0; },
+		counts: () => ({ textRows, instrCalls, threadWrites }),
+	};
 }
 
 afterEach(() => { for (const db of databases.splice(0)) db.close(); });
@@ -90,7 +131,7 @@ describe("indexed forum substrings", () => {
 		for (const query of ["unmatched-token", "zz", "😀"]) {
 			fixture.resetCounters();
 			expect(await searchForumThreads(fixture.db, "forum", query, 20, now)).toEqual([]);
-			expect(fixture.counts().textRows).toBe(0);
+			expect(fixture.counts().instrCalls).toBe(0);
 		}
 		expect(fixture.plans.some((plan) => /VIRTUAL TABLE INDEX .*M/.test(plan))).toBe(true);
 		expect(fixture.plans.some((plan) => /SEARCH [tc] USING INTEGER PRIMARY KEY/.test(plan))).toBe(true);
@@ -109,10 +150,10 @@ describe("indexed forum substrings", () => {
 		for (const query of ["FOO", "%_", '\\"', "NEAR", "😀", "東京", "😀 東", 'foo%_\\"NEAR', "root-only", "needle", "fo", "東京 suffix", "😀😃", "éü", "i̇"]) {
 			const term = substringSearchQuery(query)!;
 			const expectedThreads = fixture.sqlite.prepare(`SELECT root_comment_id AS commentId FROM threads_index
-				WHERE forum_id = 'forum' AND deleted_at IS NULL AND lower(search_text) LIKE ? ESCAPE '\\' ORDER BY last_activity_at DESC LIMIT 20`).all(term.likePattern);
+				WHERE forum_id = 'forum' AND deleted_at IS NULL AND instr(search_text, ?) > 0 ORDER BY last_activity_at DESC LIMIT 20`).all(term.text);
 			const expectedReplies = fixture.sqlite.prepare(`SELECT c.comment_id AS commentId FROM comments_index c JOIN threads_index t ON t.thread_id = c.thread_id
 				WHERE c.forum_id = 'forum' AND c.deleted_at IS NULL AND t.deleted_at IS NULL AND c.is_root = 0
-				AND lower(c.search_text) LIKE ? ESCAPE '\\' ORDER BY c.created_at DESC LIMIT 20`).all(term.likePattern);
+				AND instr(c.search_text, ?) > 0 ORDER BY c.created_at DESC LIMIT 20`).all(term.text);
 			const actual = await searchForumThreads(fixture.db, "forum", query, 20, now);
 			expect(actual.map((row) => row.commentId), query).toEqual([...expectedThreads, ...expectedReplies].slice(0, 20).map((row) => row.commentId));
 		}

@@ -724,3 +724,36 @@ describe('public argument names in missing-ref errors', () => {
 		expect(failure.message).not.toMatch(/threadId|commentId/);
 	});
 });
+
+describe('search_profiles vector-only hit (S7)', () => {
+	it('returns vector hits even when text search returns no rows', async () => {
+		const recorder = toolExecutionRecorder();
+		const vectorProfile: BotPublicProfile & { source: 'vector' } = {
+			...profile('bot_vec', 'stargazer'),
+			source: 'vector',
+		};
+		const emptyStatement = {
+			bind: () => emptyStatement,
+			all: async () => ({ success: true, results: [] }),
+			first: async () => null,
+			run: async () => ({ success: true, meta: { changes: 0 } }),
+		};
+		recorder.runtime.env = {
+			BICKR_D1: { prepare: () => emptyStatement, batch: async () => [] },
+			BICKR_KV: { get: async () => null, put: async () => {} },
+		} as unknown as RuntimeToolsRuntime['env'];
+		recorder.runtime.vectorSearchBots = async () => [vectorProfile];
+		recorder.runtime.readCommentTreeTokenBudget = async () => 10_000;
+
+		const result = await new RuntimeTools(recorder.runtime).executeTool(
+			randomDrawParticipant(),
+			'run-vec',
+			'search_profiles',
+			{ query: 'a*b', limit: 5 },
+			{ mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal },
+		);
+		expect(result.result).toEqual([
+			expect.objectContaining({ id: 'bot_vec', handle: 'stargazer', source: 'vector' }),
+		]);
+	});
+});

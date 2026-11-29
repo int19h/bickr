@@ -18,14 +18,16 @@ import {
 import {
 	deleteKey,
 	type D1DatabaseLike,
-	type D1Result,
 	kvKeys,
 	type KVNamespaceLike,
 	readJson,
 	writeJson,
 } from "./storage";
+import { escapeLike, likePatternWithinD1Limit } from "./indexed-substring-search";
 import { runBoundedSweep } from "./sweep";
 import { InputError, normalizeHandle } from "./validation";
+
+export { escapeLike };
 
 const searchPageSize = 20;
 const searchSuggestionLimit = 8;
@@ -596,13 +598,27 @@ async function substringSearchEntities(
 	options: SearchQueryOptions & { mode: "substring"; page: number; query: string; types: readonly SearchEntityType[] },
 	limit: number,
 ): Promise<SearchResponse> {
-	const pattern = likePatternForAdvancedSearch(options.query);
-	if (!pattern) {
+	const normalized = normalizeSearchQuery(options.query);
+	if (normalized.length < 2 && normalized !== "*") {
 		return emptySearchResponse(options.query, options.page, limit);
 	}
 	const scoreBinds = searchScoreBinds(options.query);
-	const conditions = ["type IN (${typePlaceholders})", "search_text LIKE ? ESCAPE '\\'"];
-	const binds: unknown[] = [pattern];
+	const conditions = ["type IN (${typePlaceholders})"];
+	const binds: unknown[] = [];
+	if (normalized.includes("*")) {
+		const pattern = likePatternForAdvancedSearch(normalized);
+		if (!pattern) {
+			return emptySearchResponse(options.query, options.page, limit);
+		}
+		if (!likePatternWithinD1Limit(pattern)) {
+			throw new InputError("Wildcard search text is too long.");
+		}
+		conditions.push("search_text LIKE ? ESCAPE '\\'");
+		binds.push(pattern);
+	} else {
+		conditions.push("instr(search_text, ?) > 0");
+		binds.push(normalized);
+	}
 	appendSearchFilters(conditions, binds, options);
 	const sql = searchRowsSql({
 		source: "substring",
@@ -610,12 +626,10 @@ async function substringSearchEntities(
 		typeCount: options.types.length,
 	});
 	const offset = (options.page - 1) * limit;
-	const result = await safeSearchQuery(() =>
-		db
-			.prepare(sql)
-			.bind(...scoreBinds, ...options.types, ...binds, limit, offset)
-			.all<SearchSqlRow>(),
-	);
+	const result = await db
+		.prepare(sql)
+		.bind(...scoreBinds, ...options.types, ...binds, limit, offset)
+		.all<SearchSqlRow>();
 	return responseFromRows(options.query, options.page, limit, result.results ?? [], "substring");
 }
 
@@ -690,8 +704,8 @@ function searchRowsSql(input: {
 					NULL AS botAvatarCrop,
 					CASE
 						WHEN lower(w.handle) = ? THEN 100
-						WHEN lower(w.handle) LIKE ? ESCAPE '\\' THEN 80
-						WHEN lower(w.name) LIKE ? ESCAPE '\\' THEN 70
+						WHEN substr(lower(w.handle), 1, length(?)) = ? THEN 80
+						WHEN substr(lower(w.name), 1, length(?)) = ? THEN 70
 						ELSE 0
 					END + fts.score AS score,
 					lower(w.handle) AS sortHandle,
@@ -724,7 +738,7 @@ function searchRowsSql(input: {
 					NULL AS botAvatarCrop,
 					CASE
 						WHEN lower(f.handle) = ? THEN 100
-						WHEN lower(f.handle) LIKE ? ESCAPE '\\' THEN 80
+						WHEN substr(lower(f.handle), 1, length(?)) = ? THEN 80
 						ELSE 0
 					END + fts.score AS score,
 					lower(f.handle) AS sortHandle,
@@ -759,8 +773,8 @@ function searchRowsSql(input: {
 					b.avatar_crop AS botAvatarCrop,
 					CASE
 						WHEN lower(b.handle) = ? THEN 100
-						WHEN lower(b.handle) LIKE ? ESCAPE '\\' THEN 80
-						WHEN lower(b.display_name) LIKE ? ESCAPE '\\' THEN 70
+						WHEN substr(lower(b.handle), 1, length(?)) = ? THEN 80
+						WHEN substr(lower(b.display_name), 1, length(?)) = ? THEN 70
 						ELSE 0
 					END + fts.score AS score,
 					lower(b.handle) AS sortHandle,
@@ -795,8 +809,8 @@ function searchRowsSql(input: {
 					NULL AS botAvatarCrop,
 					CASE
 						WHEN lower(w.handle) = ? THEN 100
-						WHEN lower(w.handle) LIKE ? ESCAPE '\\' THEN 80
-						WHEN lower(w.name) LIKE ? ESCAPE '\\' THEN 70
+						WHEN substr(lower(w.handle), 1, length(?)) = ? THEN 80
+						WHEN substr(lower(w.name), 1, length(?)) = ? THEN 70
 						ELSE 30
 					END AS score,
 					lower(w.handle || ' ' || w.name || ' ' || w.description) AS search_text,
@@ -829,7 +843,7 @@ function searchRowsSql(input: {
 					NULL AS botAvatarCrop,
 					CASE
 						WHEN lower(f.handle) = ? THEN 100
-						WHEN lower(f.handle) LIKE ? ESCAPE '\\' THEN 80
+						WHEN substr(lower(f.handle), 1, length(?)) = ? THEN 80
 						ELSE 30
 					END AS score,
 					lower(f.handle || ' ' || f.description) AS search_text,
@@ -864,8 +878,8 @@ function searchRowsSql(input: {
 					b.avatar_crop AS botAvatarCrop,
 					CASE
 						WHEN lower(b.handle) = ? THEN 100
-						WHEN lower(b.handle) LIKE ? ESCAPE '\\' THEN 80
-						WHEN lower(b.display_name) LIKE ? ESCAPE '\\' THEN 70
+						WHEN substr(lower(b.handle), 1, length(?)) = ? THEN 80
+						WHEN substr(lower(b.display_name), 1, length(?)) = ? THEN 70
 						ELSE 30
 					END AS score,
 					lower(b.handle || ' ' || b.display_name || ' ' || b.short_bio) AS search_text,
@@ -1454,22 +1468,23 @@ export function likePatternForSearchGlob(query: string): string | null {
 
 const likePatternForAdvancedSearch = likePatternForSearchGlob;
 
-export function escapeLike(value: string): string {
-	return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
 function searchScoreBinds(query: string): unknown[] {
 	const normalized = normalizeSearchQuery(query);
-	const prefixPattern = `${escapeLike(normalized.replaceAll("*", ""))}%`;
+	const prefix = normalized.replaceAll("*", "");
 	return [
 		normalized,
-		prefixPattern,
-		prefixPattern,
+		prefix,
+		prefix,
+		prefix,
+		prefix,
 		normalized,
-		prefixPattern,
+		prefix,
+		prefix,
 		normalized,
-		prefixPattern,
-		prefixPattern,
+		prefix,
+		prefix,
+		prefix,
+		prefix,
 	];
 }
 
@@ -1522,18 +1537,6 @@ function normalizeSearchTypes(types: readonly SearchEntityType[] | undefined): S
 
 function isSearchEntityType(value: unknown): value is SearchEntityType {
 	return typeof value === "string" && (searchTypes as readonly string[]).includes(value);
-}
-
-async function safeSearchQuery<T>(query: () => Promise<D1Result<T>>): Promise<D1Result<T>> {
-	try {
-		return await query();
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		if (message.includes("LIKE or GLOB pattern too complex")) {
-			return { success: true, results: [] };
-		}
-		throw error;
-	}
 }
 
 function isFtsSyntaxError(error: unknown): boolean {

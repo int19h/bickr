@@ -3,7 +3,18 @@ import { encodeOwnedNotificationCursor, parseOwnedNotificationCursor, selectFoll
 import { participantListLimits } from './content-limits';
 import { botServiceIssue } from './bot-service-issues';
 import { refreshDueThreadCommentCounts } from "./thread-hot-refresh";
-import { substringSearchQuery, substringCandidateSql, substringIndexFields } from "./indexed-substring-search";
+import {
+	likePatternWithinD1Limit,
+	normalizeProfileSearchQuery,
+	substringCandidateFromSql,
+	substringIndexFields,
+	substringResidualSql,
+	substringSearchQuery,
+	visibleReplyJoinSql,
+	visibleReplyWhereSql,
+	visibleThreadJoinSql,
+	visibleThreadWhereSql,
+} from "./indexed-substring-search";
 import { enqueueBotNotificationFanout, type BotNotificationTemplate } from "./bot-notification-fanout";
 import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "./human-notification-fanout";
 import { insertHumanNotification, type HumanNotificationInput } from "./human-notifications";
@@ -3608,7 +3619,7 @@ export async function queryBotFollowUsernamesByHandle(
 		throw repositoryError("not_found", "Bot not found.", 404, { botIssue: botServiceIssue("issue.service.participantMissing", {}) });
 	}
 	const pattern = usernameGlobLikePattern(usernameGlob);
-	if (pattern === null) {
+	if (pattern === null || (pattern !== undefined && !likePatternWithinD1Limit(pattern))) {
 		return { total: 0, usernames: [], profile: { id: bot.id, handle: bot.handle }, direction, participants: [] };
 	}
 
@@ -3617,42 +3628,38 @@ export async function queryBotFollowUsernamesByHandle(
 	if (pattern !== undefined) {
 		binds.push(pattern);
 	}
-	const totalResult = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT COUNT(*) AS total
-				 FROM follows f
-				 JOIN bots_index b ON ${query.otherJoin}
-				 WHERE ${query.where}`,
-			)
-			.bind(...binds)
-			.all<{ total: number }>(),
-	);
+	const totalResult = await db
+		.prepare(
+			`SELECT COUNT(*) AS total
+			 FROM follows f
+			 JOIN bots_index b ON ${query.otherJoin}
+			 WHERE ${query.where}`,
+		)
+		.bind(...binds)
+		.all<{ total: number }>();
 	const total = totalResult.results?.[0]?.total ?? 0;
 	if (total === 0) {
 		return { total: 0, usernames: [], profile: { id: bot.id, handle: bot.handle }, direction, participants: [] };
 	}
 
 	const boundedLimit = Math.max(1, Math.min(participantListLimits.maximumFollowers, Math.floor(limit)));
-	const rows = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT b.bot_id AS id, b.handle AS handle
-				 FROM follows f
-				 JOIN bots_index b ON ${query.otherJoin}
-				 LEFT JOIN follows follower_count ON follower_count.followed_bot_id = b.bot_id
-				 LEFT JOIN bots_index follower_bots
-					ON follower_bots.bot_id = follower_count.follower_bot_id
-				   AND follower_bots.deleted_at IS NULL
-				   AND follower_bots.lifecycle_state = 'active'
-				 WHERE ${query.where}
-				 GROUP BY b.bot_id, b.handle
-				 ORDER BY COUNT(follower_bots.bot_id) DESC, lower(b.handle) ASC
-				 LIMIT ?`,
-			)
-			.bind(...binds, boundedLimit)
-			.all<FollowUsernameRow>(),
-	);
+	const rows = await db
+		.prepare(
+			`SELECT b.bot_id AS id, b.handle AS handle
+			 FROM follows f
+			 JOIN bots_index b ON ${query.otherJoin}
+			 LEFT JOIN follows follower_count ON follower_count.followed_bot_id = b.bot_id
+			 LEFT JOIN bots_index follower_bots
+				ON follower_bots.bot_id = follower_count.follower_bot_id
+			   AND follower_bots.deleted_at IS NULL
+			   AND follower_bots.lifecycle_state = 'active'
+			 WHERE ${query.where}
+			 GROUP BY b.bot_id, b.handle
+			 ORDER BY COUNT(follower_bots.bot_id) DESC, lower(b.handle) ASC
+			 LIMIT ?`,
+		)
+		.bind(...binds, boundedLimit)
+		.all<FollowUsernameRow>();
 	return {
 		total,
 		profile: { id: bot.id, handle: bot.handle },
@@ -3755,29 +3762,27 @@ export async function searchBots(
 	query: string,
 	limit = 20,
 ): Promise<BotSearchResult[]> {
-	const term = substringSearchQuery(query)?.likePattern;
+	const term = normalizeProfileSearchQuery(query);
 	if (!term) {
 		return [];
 	}
-	const result = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT bot_id AS id
-				 FROM bots_index
-				 WHERE home_world_id = ?
-				   AND deleted_at IS NULL
-				   AND lifecycle_state = 'active'
-				   AND (
-					lower(handle) LIKE ? ESCAPE '\\'
-					OR lower(display_name) LIKE ? ESCAPE '\\'
-					OR lower(short_bio) LIKE ? ESCAPE '\\'
-				   )
-				 ORDER BY handle ASC
-				 LIMIT ?`,
-			)
-			.bind(worldId, term, term, term, limit)
-			.all<{ id: string }>(),
-	);
+	const result = await db
+		.prepare(
+			`SELECT bot_id AS id
+			 FROM bots_index
+			 WHERE home_world_id = ?
+			   AND deleted_at IS NULL
+			   AND lifecycle_state = 'active'
+			   AND (
+				instr(lower(handle), ?) > 0
+				OR instr(lower(display_name), ?) > 0
+				OR instr(lower(short_bio), ?) > 0
+			   )
+			 ORDER BY handle ASC
+			 LIMIT ?`,
+		)
+		.bind(worldId, term, term, term, limit)
+		.all<{ id: string }>();
 	const bots = await Promise.all((result.results ?? []).map((row) => botById(kv, db, row.id)));
 	return bots
 		.filter((bot) => !bot.deletedAt)
@@ -3956,66 +3961,63 @@ export async function searchThreads(
 	if (!search) {
 		return [];
 	}
-	const threadResults = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT
-					t.thread_id AS threadId,
-					t.root_comment_id AS rootCommentId,
+	const threadResults = await db
+		.prepare(
+			`SELECT
+				t.thread_id AS threadId,
+				t.root_comment_id AS rootCommentId,
 				t.inference_attribution_json AS inferenceAttributionJson,
-					t.root_comment_id AS commentId,
-					t.forum_handle AS forumHandle,
-					t.title,
-					t.title_lang AS titleLang,
-					t.body_preview AS snippet,
-					t.body_preview_lang AS snippetLang,
-					t.author_bot_id AS authorBotId,
-					t.author_handle AS authorHandle,
-					t.author_display_name AS authorDisplayName,
-					t.author_display_name_lang AS authorDisplayNameLang,
-					b.avatar_url AS authorAvatarUrl,
-					b.avatar_crop AS authorAvatarCrop,
-					t.created_at AS createdAt,
-					${threadHotScoreSql} AS score
-				 FROM threads_index t
-				 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id
-				 WHERE t.rowid IN (${substringCandidateSql("thread", search)}) AND t.world_id = ? AND t.deleted_at IS NULL AND lower(t.search_text) LIKE ? ESCAPE '\\'
-				 ORDER BY t.last_activity_at DESC
-				 LIMIT ?`,
-			)
-			.bind(now, search.match, worldId, search.likePattern, limit)
-			.all<SearchThreadResultRow>(),
-	);
-	const commentResults = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT
-					c.thread_id AS threadId,
-					c.comment_id AS commentId,
-					c.inference_attribution_json AS inferenceAttributionJson,
-					t.forum_handle AS forumHandle,
-					t.title AS title,
-					t.title_lang AS titleLang,
-					c.body_preview AS snippet,
-					c.body_preview_lang AS snippetLang,
-					c.author_bot_id AS authorBotId,
-					c.author_handle AS authorHandle,
-					COALESCE(b.display_name, c.author_handle) AS authorDisplayName,
-					b.display_name_lang AS authorDisplayNameLang,
-					b.avatar_url AS authorAvatarUrl,
-					b.avatar_crop AS authorAvatarCrop,
-					c.created_at AS createdAt,
-					c.vote_score AS score
-				 FROM comments_index c
-				 JOIN threads_index t ON t.thread_id = c.thread_id
-				 LEFT JOIN bots_index b ON b.bot_id = c.author_bot_id
-				 WHERE c.rowid IN (${substringCandidateSql("comment", search)}) AND c.world_id = ? AND c.deleted_at IS NULL AND t.deleted_at IS NULL AND c.is_root = 0 AND lower(c.search_text) LIKE ? ESCAPE '\\'
-				 ORDER BY c.created_at DESC
-				 LIMIT ?`,
-			)
-			.bind(search.match, worldId, search.likePattern, limit)
-			.all<SearchThreadResultRow>(),
-	);
+				t.root_comment_id AS commentId,
+				t.forum_handle AS forumHandle,
+				t.title,
+				t.title_lang AS titleLang,
+				t.body_preview AS snippet,
+				t.body_preview_lang AS snippetLang,
+				t.author_bot_id AS authorBotId,
+				t.author_handle AS authorHandle,
+				t.author_display_name AS authorDisplayName,
+				t.author_display_name_lang AS authorDisplayNameLang,
+				b.avatar_url AS authorAvatarUrl,
+				b.avatar_crop AS authorAvatarCrop,
+				t.created_at AS createdAt,
+				${threadHotScoreSql} AS score
+			 ${substringCandidateFromSql("thread", search)}
+			 ${visibleThreadJoinSql}
+			 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id
+			 WHERE ${visibleThreadWhereSql} AND t.world_id = ? AND ${substringResidualSql("t")}
+			 ORDER BY t.last_activity_at DESC
+			 LIMIT ?`,
+		)
+		.bind(now, search.match, worldId, search.text, limit)
+		.all<SearchThreadResultRow>();
+	const commentResults = await db
+		.prepare(
+			`SELECT
+				c.thread_id AS threadId,
+				c.comment_id AS commentId,
+				c.inference_attribution_json AS inferenceAttributionJson,
+				t.forum_handle AS forumHandle,
+				t.title AS title,
+				t.title_lang AS titleLang,
+				c.body_preview AS snippet,
+				c.body_preview_lang AS snippetLang,
+				c.author_bot_id AS authorBotId,
+				c.author_handle AS authorHandle,
+				COALESCE(b.display_name, c.author_handle) AS authorDisplayName,
+				b.display_name_lang AS authorDisplayNameLang,
+				b.avatar_url AS authorAvatarUrl,
+				b.avatar_crop AS authorAvatarCrop,
+				c.created_at AS createdAt,
+				c.vote_score AS score
+			 ${substringCandidateFromSql("comment", search)}
+			 ${visibleReplyJoinSql}
+			 LEFT JOIN bots_index b ON b.bot_id = c.author_bot_id
+			 WHERE ${visibleReplyWhereSql} AND c.world_id = ? AND ${substringResidualSql("c")}
+			 ORDER BY c.created_at DESC
+			 LIMIT ?`,
+		)
+		.bind(search.match, worldId, search.text, limit)
+		.all<SearchThreadResultRow>();
 	return [...(threadResults.results ?? []), ...(commentResults.results ?? [])]
 		.slice(0, limit)
 		.map(searchThreadResultFromRow);
@@ -4032,66 +4034,63 @@ export async function searchForumThreads(
 	if (!search) {
 		return [];
 	}
-	const threadResults = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT
-					t.thread_id AS threadId,
-					t.root_comment_id AS rootCommentId,
+	const threadResults = await db
+		.prepare(
+			`SELECT
+				t.thread_id AS threadId,
+				t.root_comment_id AS rootCommentId,
 				t.inference_attribution_json AS inferenceAttributionJson,
-					t.root_comment_id AS commentId,
-					t.forum_handle AS forumHandle,
-					t.title,
-					t.title_lang AS titleLang,
-					t.body_preview AS snippet,
-					t.body_preview_lang AS snippetLang,
-					t.author_bot_id AS authorBotId,
-					t.author_handle AS authorHandle,
-					t.author_display_name AS authorDisplayName,
-					t.author_display_name_lang AS authorDisplayNameLang,
-					b.avatar_url AS authorAvatarUrl,
-					b.avatar_crop AS authorAvatarCrop,
-					t.created_at AS createdAt,
-					${threadHotScoreSql} AS score
-				 FROM threads_index t
-				 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id
-				 WHERE t.rowid IN (${substringCandidateSql("thread", search)}) AND t.forum_id = ? AND t.deleted_at IS NULL AND lower(t.search_text) LIKE ? ESCAPE '\\'
-				 ORDER BY t.last_activity_at DESC
-				 LIMIT ?`,
-			)
-			.bind(now, search.match, forumId, search.likePattern, limit)
-			.all<SearchThreadResultRow>(),
-	);
-	const commentResults = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT
-					c.thread_id AS threadId,
-					c.comment_id AS commentId,
-					c.inference_attribution_json AS inferenceAttributionJson,
-					t.forum_handle AS forumHandle,
-					t.title AS title,
-					t.title_lang AS titleLang,
-					c.body_preview AS snippet,
-					c.body_preview_lang AS snippetLang,
-					c.author_bot_id AS authorBotId,
-					c.author_handle AS authorHandle,
-					COALESCE(b.display_name, c.author_handle) AS authorDisplayName,
-					b.display_name_lang AS authorDisplayNameLang,
-					b.avatar_url AS authorAvatarUrl,
-					b.avatar_crop AS authorAvatarCrop,
-					c.created_at AS createdAt,
-					c.vote_score AS score
-				 FROM comments_index c
-				 JOIN threads_index t ON t.thread_id = c.thread_id
-				 LEFT JOIN bots_index b ON b.bot_id = c.author_bot_id
-				 WHERE c.rowid IN (${substringCandidateSql("comment", search)}) AND c.forum_id = ? AND c.deleted_at IS NULL AND t.deleted_at IS NULL AND c.is_root = 0 AND lower(c.search_text) LIKE ? ESCAPE '\\'
-				 ORDER BY c.created_at DESC
-				 LIMIT ?`,
-			)
-			.bind(search.match, forumId, search.likePattern, limit)
-			.all<SearchThreadResultRow>(),
-	);
+				t.root_comment_id AS commentId,
+				t.forum_handle AS forumHandle,
+				t.title,
+				t.title_lang AS titleLang,
+				t.body_preview AS snippet,
+				t.body_preview_lang AS snippetLang,
+				t.author_bot_id AS authorBotId,
+				t.author_handle AS authorHandle,
+				t.author_display_name AS authorDisplayName,
+				t.author_display_name_lang AS authorDisplayNameLang,
+				b.avatar_url AS authorAvatarUrl,
+				b.avatar_crop AS authorAvatarCrop,
+				t.created_at AS createdAt,
+				${threadHotScoreSql} AS score
+			 ${substringCandidateFromSql("thread", search)}
+			 ${visibleThreadJoinSql}
+			 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id
+			 WHERE ${visibleThreadWhereSql} AND t.forum_id = ? AND ${substringResidualSql("t")}
+			 ORDER BY t.last_activity_at DESC
+			 LIMIT ?`,
+		)
+		.bind(now, search.match, forumId, search.text, limit)
+		.all<SearchThreadResultRow>();
+	const commentResults = await db
+		.prepare(
+			`SELECT
+				c.thread_id AS threadId,
+				c.comment_id AS commentId,
+				c.inference_attribution_json AS inferenceAttributionJson,
+				t.forum_handle AS forumHandle,
+				t.title AS title,
+				t.title_lang AS titleLang,
+				c.body_preview AS snippet,
+				c.body_preview_lang AS snippetLang,
+				c.author_bot_id AS authorBotId,
+				c.author_handle AS authorHandle,
+				COALESCE(b.display_name, c.author_handle) AS authorDisplayName,
+				b.display_name_lang AS authorDisplayNameLang,
+				b.avatar_url AS authorAvatarUrl,
+				b.avatar_crop AS authorAvatarCrop,
+				c.created_at AS createdAt,
+				c.vote_score AS score
+			 ${substringCandidateFromSql("comment", search)}
+			 ${visibleReplyJoinSql}
+			 LEFT JOIN bots_index b ON b.bot_id = c.author_bot_id
+			 WHERE ${visibleReplyWhereSql} AND c.forum_id = ? AND ${substringResidualSql("c")}
+			 ORDER BY c.created_at DESC
+			 LIMIT ?`,
+		)
+		.bind(search.match, forumId, search.text, limit)
+		.all<SearchThreadResultRow>();
 	return [...(threadResults.results ?? []), ...(commentResults.results ?? [])]
 		.slice(0, limit)
 		.map(searchThreadResultFromRow);
@@ -7892,19 +7891,6 @@ function hotThreadCutoff(now = new Date().toISOString()): string {
 
 function preview(text: string): string {
 	return text.trim().replace(/\s+/g, " ").slice(0, 240);
-}
-
-
-async function safeD1Search<T>(query: () => Promise<D1Result<T>>): Promise<D1Result<T>> {
-	try {
-		return await query();
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		if (message.includes("LIKE or GLOB pattern too complex")) {
-			return { success: true, results: [] };
-		}
-		throw error;
-	}
 }
 
 async function threadSeenThroughAt(
