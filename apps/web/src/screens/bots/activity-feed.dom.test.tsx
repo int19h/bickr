@@ -534,7 +534,18 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		expect(botBActivityUrls).toEqual(["/api/worlds/public/bots/beta/activity?kind=all&limit=100"]);
 		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
 
+		// 1b. Return from untouched Bot B back to Bot A (A -> B -> A) -> must start fresh at kind=all, no q
+		requests.length = 0;
+		await renderProfile({ bot });
+		const returnToBotAUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
+		expect(returnToBotAUrls).toEqual(["/api/worlds/public/bots/alpha/activity?kind=all&limit=100"]);
+		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
+		expect([...box.querySelectorAll("button")].find((btn) => btn.textContent === "All")?.getAttribute("aria-pressed")).toBe("true");
+		expect([...box.querySelectorAll("button")].find((btn) => btn.textContent === "Threads")?.getAttribute("aria-pressed")).toBe("false");
+
 		// 2. Bot B -> Threads + "needle" -> notification refresh on same Bot B
+		requests.length = 0;
+		await renderProfile({ bot: botB });
 		await resolveNext(
 			"/api/worlds/public/bots/beta/activity?kind=all&limit=100",
 			okJson({ feed: { bot: botB, kind: "all", hasMore: false, activities: [] } satisfies BotActivityFeed }),
@@ -571,6 +582,15 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		const worldBActivityUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
 		expect(worldBActivityUrls).toEqual(["/api/worlds/other/activity?kind=all&limit=100"]);
 		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
+
+		// 3b. Return from untouched World B back to World A (A -> B -> A) -> must start fresh at kind=all, no q
+		requests.length = 0;
+		await renderWorld({ world });
+		const returnToWorldAUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
+		expect(returnToWorldAUrls).toEqual(["/api/worlds/public/activity?kind=all&limit=100"]);
+		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
+		expect([...box.querySelectorAll("button")].find((btn) => btn.textContent === "All")?.getAttribute("aria-pressed")).toBe("true");
+		expect([...box.querySelectorAll("button")].find((btn) => btn.textContent === "Threads")?.getAttribute("aria-pressed")).toBe("false");
 	});
 
 	it("tracks dispatch generation so an A -> B -> A retry does not show A's earlier error or hide Searching", async () => {

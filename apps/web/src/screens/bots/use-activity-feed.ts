@@ -84,9 +84,15 @@ export function useScopedActivityFilters(scopeKey: string): {
 		kind: "all",
 		query: "",
 	});
-	// Derive the active filter synchronously from scopeKey so changing participant,
-	// world, or notification navigation never dispatches one render with the old scope's query.
-	const active = state.scopeKey === scopeKey ? state : { scopeKey, kind: "all" as const, query: "" };
+	// Replace the stored filter state immediately when scopeKey changes so:
+	// 1. useActivityFeed receives defaults on the first committed render of the new scope, and
+	// 2. returning to an earlier scope without editing the intermediate one (A -> B -> A)
+	//    starts fresh at { kind: "all", query: "" } instead of reviving A's old filter.
+	let active = state;
+	if (state.scopeKey !== scopeKey) {
+		active = { scopeKey, kind: "all", query: "" };
+		setState(active);
+	}
 	return {
 		kind: active.kind,
 		query: active.query,
