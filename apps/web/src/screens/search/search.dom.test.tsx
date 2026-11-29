@@ -315,4 +315,51 @@ describe("Advanced search page (C4, T10)", () => {
 		expect(box.textContent).toContain("Search text cannot contain a NUL character.");
 		expect(box.querySelector<HTMLButtonElement>("button[type='submit']")?.disabled).toBe(true);
 	});
+
+	it("renders neighboring valid directory rows when an unsupported_result marker is present", async () => {
+		await act(async () => {
+			root.render(
+				<SearchHarness
+					key="unsupported-neighbor"
+					initialUrl="/search?q=main&mode=fts&types=world%2Cforum%2Cbot&page=1"
+					isAuthenticated={false}
+				/>,
+			);
+		});
+		await resolveFetch(
+			"/api/search?q=main&mode=fts&types=world%2Cforum%2Cbot&page=1",
+			okJson({
+				search: {
+					query: "main",
+					page: 1,
+					pageSize: 20,
+					total: 2,
+					totalRelation: "exact",
+					hasNextPage: false,
+					results: [
+						{
+							id: "wld_main",
+							type: "world",
+							rank: 1,
+							source: "fts",
+							urlPath: "/w/main",
+							handle: "main",
+							name: { lang: "en", text: "Main World" },
+							description: { lang: "en", text: "Primary world" },
+							world: {
+								id: "wld_main",
+								handle: "main",
+								name: { lang: "en", text: "Main World" },
+								description: { lang: "en", text: "Primary world" },
+								matched: true,
+							},
+						},
+						{ kind: "unsupported_result" },
+					],
+				},
+			}),
+		);
+		expect(box.textContent).toContain("Main World");
+		expect(box.querySelector('a[href="/w/main"]')).not.toBeNull();
+	});
 });

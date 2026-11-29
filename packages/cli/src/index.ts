@@ -16,7 +16,8 @@ import {
 	type LocalizedText,
 	type PostSearchAuthor,
 	type PostSearchResult,
-	type SearchResult,
+	type ProjectedDirectorySearchResult,
+	type UnsupportedSearchResult,
 	type SpotlightDeliveryResult,
 	type ThreadDocument,
 	type ThreadSummary,
@@ -1020,9 +1021,9 @@ async function searchCommand(ctx: CommandContext, args: string[]): Promise<void>
 	if (page !== undefined) {
 		params.set("page", mode === "semantic" ? page : String(parseCliSearchPage(page)));
 	}
-	const envelope = await ctx.client.request<{ search: { results?: unknown[] } }>(`/search?${params.toString()}`);
-	printEnvelope(ctx.output, envelope, (data) => table((data.search.results ?? []) as SearchResult[], [
-		{ key: "type", header: "Type", value: (row) => recordValue(row, "type") },
+	const envelope = await ctx.client.request<{ search: { results?: ProjectedDirectorySearchResult[] } }>(`/search?${params.toString()}`);
+	printEnvelope(ctx.output, envelope, (data) => table(data.search.results ?? [], [
+		{ key: "type", header: "Type", value: (row) => searchResultType(row) },
 		{ key: "ref", header: "Ref", value: (row) => searchRef(row) },
 		{ key: "language", header: "Lang", value: (row) => languageLabel(searchResultLanguage(row)) },
 		{ key: "name", header: "Name", value: (row) => searchResultName(row) },
@@ -1518,7 +1519,18 @@ function recordValue(value: unknown, key: string): unknown {
 	return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined;
 }
 
-function searchResultName(row: SearchResult): LocalizedText | string | undefined {
+function isUnsupportedDirectoryResult(row: ProjectedDirectorySearchResult): row is UnsupportedSearchResult {
+	return "kind" in row && row.kind === "unsupported_result";
+}
+
+function searchResultType(row: ProjectedDirectorySearchResult): string {
+	return isUnsupportedDirectoryResult(row) ? "unsupported" : row.type;
+}
+
+function searchResultName(row: ProjectedDirectorySearchResult): LocalizedText | string | undefined {
+	if (isUnsupportedDirectoryResult(row)) {
+		return "Unsupported result";
+	}
 	if (row.type === "world") {
 		return row.name;
 	}
@@ -1528,11 +1540,17 @@ function searchResultName(row: SearchResult): LocalizedText | string | undefined
 	return `f/${row.handle}`;
 }
 
-function searchResultSummary(row: SearchResult): LocalizedText | undefined {
+function searchResultSummary(row: ProjectedDirectorySearchResult): LocalizedText | undefined {
+	if (isUnsupportedDirectoryResult(row)) {
+		return undefined;
+	}
 	return row.type === "bot" ? row.shortBio : row.description;
 }
 
-function searchResultLanguage(row: SearchResult): LanguageTag | null | undefined {
+function searchResultLanguage(row: ProjectedDirectorySearchResult): LanguageTag | null | undefined {
+	if (isUnsupportedDirectoryResult(row)) {
+		return undefined;
+	}
 	return localizedValueLang(searchResultName(row)) ?? localizedValueLang(searchResultSummary(row));
 }
 

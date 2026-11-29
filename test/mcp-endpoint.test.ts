@@ -2714,30 +2714,92 @@ describe("MCP endpoint", () => {
 		});
 		expect(failResult.content[0]!.text).not.toMatch(/LEAK_/);
 
-		// 2b. Broken semantic success envelope (missing data.search) returns a bounded server_error
-		const brokenSemanticService = {
-			fetch: async () => Response.json({
-				ok: true,
-				data: { coordinator: { secret: "LEAK_BROKEN_COORD" } },
-			}),
+		// 2b. Broken semantic success envelopes (missing data.search or empty search object) return a bounded server_error
+		for (const brokenBody of [
+			{ ok: true, data: { coordinator: { secret: "LEAK_BROKEN_COORD" } } },
+			{ ok: true, data: { search: {} } },
+			{ ok: true, data: { search: { query: "bot", page: 1, pageSize: 20, total: 0, totalRelation: "exact", hasNextPage: false, results: "not-array" } } },
+		]) {
+			const brokenSemanticService = {
+				fetch: async () => Response.json(brokenBody),
+			};
+			const brokenRes = await callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 21,
+				method: "tools/call",
+				params: { name: "search", arguments: { query: "bot", mode: "semantic" } },
+			}, { AGENT_RUNTIME: brokenSemanticService, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
+			const brokenResult = (await jsonResponse(brokenRes)).result as {
+				isError: boolean;
+				structuredContent: Record<string, unknown>;
+				content: Array<{ text: string }>;
+			};
+			expect(brokenResult.isError, JSON.stringify(brokenBody)).toBe(true);
+			expect(brokenResult.structuredContent).toEqual({
+				error: "server_error",
+				message: "Semantic search returned an invalid response.",
+			});
+			expect(brokenResult.content[0]!.text).not.toMatch(/LEAK_|coordinator/i);
+		}
+
+		// 2c. Semantic response with a valid world beside an unknown future kind (no world property) keeps the valid world and marks the unknown item
+		const futureKindService = {
+			fetch: async (input: RequestInfo | URL) => {
+				const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+				if (url.pathname === "/search/entities") {
+					return Response.json({
+						ok: true,
+						data: {
+							search: {
+								query: "main",
+								page: 1,
+								pageSize: 20,
+								total: 2,
+								totalRelation: "exact",
+								hasNextPage: false,
+								results: [
+									{
+										id: "wld_main",
+										type: "world",
+										rank: 1,
+										source: "semantic",
+										urlPath: "/w/main",
+										handle: "main",
+										name: { lang: "en", text: "Main" },
+										description: { lang: "en", text: "World" },
+										world: {
+											id: "wld_main",
+											handle: "main",
+											name: { lang: "en", text: "Main" },
+											description: { lang: "en", text: "World" },
+											matched: true,
+										},
+									},
+									{ type: "future_kind", source: "semantic", id: "next" },
+								],
+							},
+						},
+					});
+				}
+				return canonicalAnnotationService([]).fetch(input);
+			},
 		};
-		const brokenRes = await callMcp(kv, accessToken, {
+		const futureKindRes = await callMcp(kv, accessToken, {
 			jsonrpc: "2.0",
-			id: 21,
+			id: 22,
 			method: "tools/call",
-			params: { name: "search", arguments: { query: "bot", mode: "semantic" } },
-		}, { AGENT_RUNTIME: brokenSemanticService, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
-		const brokenResult = (await jsonResponse(brokenRes)).result as {
-			isError: boolean;
-			structuredContent: Record<string, unknown>;
+			params: { name: "search", arguments: { query: "main", mode: "semantic" } },
+		}, { AGENT_RUNTIME: futureKindService, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
+		const futureKindResult = (await jsonResponse(futureKindRes)).result as {
+			isError?: boolean;
+			structuredContent: { ok: boolean; data: { search: { results: unknown[] } } };
 			content: Array<{ text: string }>;
 		};
-		expect(brokenResult.isError).toBe(true);
-		expect(brokenResult.structuredContent).toEqual({
-			error: "server_error",
-			message: "Semantic search returned an invalid response.",
-		});
-		expect(brokenResult.content[0]!.text).not.toMatch(/LEAK_|coordinator/i);
+		expect(futureKindResult.isError).toBeUndefined();
+		expect(futureKindResult.structuredContent.data.search.results).toHaveLength(2);
+		expect(futureKindResult.structuredContent.data.search.results[0]).toMatchObject({ type: "world", id: "wld_main" });
+		expect(futureKindResult.structuredContent.data.search.results[1]).toEqual({ kind: "unsupported_result" });
+		expect(JSON.parse(futureKindResult.content[0]!.text).data.search.results[1]).toEqual({ kind: "unsupported_result" });
 
 		// 3. InputError -> bad_request on search, search_posts, and list_threads
 		const d1AccessToken = await issueAccessToken(testEnv.BICKR_KV, ["bickr.read"]);
@@ -2816,13 +2878,39 @@ describe("MCP endpoint", () => {
 				`INSERT INTO threads_index (
 					thread_id, root_comment_id, world_id, world_handle, forum_id, forum_handle,
 					author_bot_id, author_handle, author_display_name, title, body_preview,
-					search_text, search_short_tokens, vote_score, comment_count, created_at, last_activity_at, deleted_at
+					search_text, search_short_tokens, vote_score, comment_count, created_at, last_activity_at, deleted_at,
+					inference_attribution_json
 				) VALUES (
 					'thr_mcp_1', 'cmt_mcp_1', 'wld_mcp_search', 'mcp-w', 'frm_mcp_search', 'mcp-f',
 					'bot_mcp_search', 'mcp-bot', 'MCP Bot', 'Lantern signal', 'Bright lantern',
-					?, ?, 2, 0, ?, ?, NULL
+					?, ?, 2, 0, ?, ?, NULL, ?
 				)`,
-			).bind(indexed.searchText, indexed.shortTokens, now, now),
+			).bind(
+				indexed.searchText,
+				indexed.shortTokens,
+				now,
+				now,
+				JSON.stringify({
+					model: "probe/model",
+					parameters: {
+						temperature: 0.7,
+						reviewSentinel: "LEAK_ATTR_TOP",
+						bickr: { compactionThreshold: 0.75, secretRuntime: "LEAK_ATTR_BICKR" },
+						provider: {
+							sort: { by: "price", extraSort: "LEAK_ATTR_SORT" },
+							max_price: { prompt: 1, hiddenPrice: 999 },
+						},
+					},
+					source: {
+						botId: "bot_mcp_search",
+						worldHandle: "mcp-w",
+						botHandle: "mcp-bot",
+						runId: "run_mcp_1",
+						requestSeq: 1,
+						extraSource: "LEAK_ATTR_SOURCE",
+					},
+				}),
+			),
 		]);
 		await writeJson(testEnv.BICKR_KV, kvKeys.world("wld_mcp_search"), {
 			id: "wld_mcp_search",
@@ -2865,11 +2953,73 @@ describe("MCP endpoint", () => {
 		});
 		expect(listThreadsRes.isError, JSON.stringify(listThreadsRes.structuredContent)).toBeUndefined();
 		const listSerialized = JSON.stringify(listThreadsRes.structuredContent) + listThreadsRes.content[0]!.text;
-		expect(listSerialized).not.toMatch(/LEAK_FORUM_DOC|schemaVersion|revision/);
+		expect(listSerialized).not.toMatch(/LEAK_FORUM_DOC|LEAK_ATTR_|hiddenPrice|schemaVersion|revision/);
 		expect(listThreadsRes.structuredContent).toMatchObject({
 			forum: { id: "frm_mcp_search", handle: "mcp-f", readOnly: false },
-			threads: [{ id: "thr_mcp_1", readState: { isNew: true, hasNewComments: false, newCommentCount: 0 } }],
+			threads: [
+				{
+					id: "thr_mcp_1",
+					readState: { isNew: true, hasNewComments: false, newCommentCount: 0 },
+					inferenceAttribution: {
+						model: "probe/model",
+						parameters: {
+							temperature: 0.7,
+							bickr: { compactionThreshold: 0.75 },
+							provider: {
+								sort: { by: "price" },
+								max_price: { prompt: 1 },
+							},
+						},
+					},
+				},
+			],
 		});
+
+		// 5. Internal D1 exception in search, search_posts, and list_threads returns a fixed public error in both channels
+		const failingD1 = {
+			prepare: () => ({
+				bind: () => ({
+					all: async () => { throw new Error("D1_ERROR: reviewer_internal_table: SQLITE_ERROR"); },
+					first: async () => { throw new Error("D1_ERROR: reviewer_internal_table: SQLITE_ERROR"); },
+					run: async () => { throw new Error("D1_ERROR: reviewer_internal_table: SQLITE_ERROR"); },
+				}),
+				all: async () => { throw new Error("D1_ERROR: reviewer_internal_table: SQLITE_ERROR"); },
+				first: async () => { throw new Error("D1_ERROR: reviewer_internal_table: SQLITE_ERROR"); },
+				run: async () => { throw new Error("D1_ERROR: reviewer_internal_table: SQLITE_ERROR"); },
+			}),
+			batch: async () => { throw new Error("D1_ERROR: reviewer_internal_table: SQLITE_ERROR"); },
+		};
+		for (const [toolName, toolArgs] of [
+			["search", { query: "lantern", mode: "fts" }],
+			["search_posts", { query: "lantern" }],
+			["list_threads", { worldHandle: "mcp-w", forumHandle: "mcp-f" }],
+		] as const) {
+			const res = await callMcp(testEnv.BICKR_KV, d1AccessToken, {
+				jsonrpc: "2.0",
+				id: 99,
+				method: "tools/call",
+				params: { name: toolName, arguments: toolArgs },
+			}, {
+				BICKR_D1: failingD1 as unknown as D1Database,
+				AGENT_RUNTIME: canonicalAnnotationService([]),
+				INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			});
+			const errResult = (await jsonResponse(res)).result as {
+				isError: boolean;
+				structuredContent: Record<string, unknown>;
+				content: Array<{ text: string }>;
+			};
+			expect(errResult.isError, toolName).toBe(true);
+			expect(errResult.structuredContent, toolName).toEqual({
+				error: "server_error",
+				message: "The request failed.",
+			});
+			expect(JSON.parse(errResult.content[0]!.text), toolName).toEqual({
+				error: "server_error",
+				message: "The request failed.",
+			});
+			expect(errResult.content[0]!.text, toolName).not.toMatch(/reviewer_internal_table|SQLITE_ERROR/);
+		}
 
 		const searchPostsRes = await callTool("search_posts", {
 			query: "lantern",

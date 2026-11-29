@@ -198,6 +198,57 @@ describe("CLI search and threads --query (D6, D7, T11)", () => {
 		expect(stub.requests).toHaveLength(requestCountBeforeErrors);
 	}, 30_000);
 
+	it("renders neighboring valid directory rows cleanly beside an unsupported_result item", async () => {
+		stub = await startStubApi((request) => {
+			if (request.pathname === "/api/search") {
+				return {
+					body: {
+						ok: true,
+						data: {
+							search: {
+								query: "main",
+								page: 1,
+								pageSize: 20,
+								total: 2,
+								totalRelation: "exact",
+								hasNextPage: false,
+								results: [
+									{
+										id: "wld_main",
+										type: "world",
+										rank: 1,
+										source: "fts",
+										urlPath: "/w/main",
+										handle: "main",
+										name: { lang: "en", text: "Main" },
+										description: { lang: "en", text: "World" },
+										world: {
+											id: "wld_main",
+											handle: "main",
+											name: { lang: "en", text: "Main" },
+											description: { lang: "en", text: "World" },
+											matched: true,
+										},
+									},
+									{ kind: "unsupported_result" },
+								],
+							},
+						},
+					},
+				};
+			}
+			return undefined;
+		});
+
+		const res = await runCli(stub.port, ["--format", "human", "search", "main"]);
+		expect(res.code, res.stderr).toBe(0);
+		expect(res.stdout).toContain("w/main");
+		expect(res.stdout).toContain("Main");
+		expect(res.stdout).toContain("unsupported");
+		expect(res.stdout).toContain("Unsupported result");
+		expect(res.stdout).not.toContain("f/undefined");
+	}, 30_000);
+
 	it("sends threads list --query properly encoded on both range and --all paths", async () => {
 		stub = await startStubApi((request) => {
 			if (request.pathname === "/api/cli/refs") {

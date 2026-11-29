@@ -7,11 +7,14 @@ import {
 	type BotSummary,
 	type AvatarCrop,
 	type ForumSummary,
+	type ProjectedDirectorySearchResponse,
+	type ProjectedDirectorySearchResult,
 	type SearchEntityType,
 	type SearchMode,
 	type SearchResponse,
 	type SearchResult,
 	type SearchResultSource,
+	type UnsupportedSearchResult,
 	type WorldSummary,
 	type LocalizedText,
 } from "./model";
@@ -1599,10 +1602,21 @@ function retrySearchBinding<T>(operation: string, run: () => Promise<T>): Promis
 	});
 }
 
+export type {
+	ProjectedDirectorySearchResponse,
+	ProjectedDirectorySearchResult,
+	UnsupportedSearchResult,
+};
+
+export type RawDirectorySearchEnvelope = Omit<SearchResponse, "results"> & {
+	results: unknown[];
+};
+
 export type InvalidSemanticSearchResponseCause =
 	| "non_object_payload"
 	| "unsuccessful_envelope"
-	| "missing_search";
+	| "missing_search"
+	| "invalid_search_envelope";
 
 export class InvalidSemanticSearchResponseError extends Error {
 	readonly code = "server_error" as const;
@@ -1619,7 +1633,7 @@ export class InvalidSemanticSearchResponseError extends Error {
 	}
 }
 
-export function parseSemanticSearchEnvelope(payload: unknown): SearchResponse {
+export function parseSemanticSearchEnvelope(payload: unknown): RawDirectorySearchEnvelope {
 	if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
 		throw new InvalidSemanticSearchResponseError("non_object_payload");
 	}
@@ -1634,93 +1648,187 @@ export function parseSemanticSearchEnvelope(payload: unknown): SearchResponse {
 	if (!data.search || typeof data.search !== "object" || Array.isArray(data.search)) {
 		throw new InvalidSemanticSearchResponseError("missing_search");
 	}
-	return data.search as SearchResponse;
+	const search = data.search as Record<string, unknown>;
+	if (
+		typeof search.query !== "string" ||
+		typeof search.page !== "number" || !Number.isInteger(search.page) || search.page < 1 ||
+		typeof search.pageSize !== "number" || !Number.isInteger(search.pageSize) || search.pageSize < 1 ||
+		typeof search.total !== "number" || !Number.isInteger(search.total) || search.total < 0 ||
+		(search.totalRelation !== "exact" && search.totalRelation !== "lower_bound") ||
+		typeof search.hasNextPage !== "boolean" ||
+		!Array.isArray(search.results)
+	) {
+		throw new InvalidSemanticSearchResponseError("invalid_search_envelope");
+	}
+	return {
+		query: search.query,
+		page: search.page,
+		pageSize: search.pageSize,
+		total: search.total,
+		totalRelation: search.totalRelation,
+		hasNextPage: search.hasNextPage,
+		results: search.results,
+	};
 }
 
-export type UnsupportedSearchResult = { kind: "unsupported_result" };
-export type ProjectedDirectorySearchResult = SearchResult | UnsupportedSearchResult;
-export type ProjectedDirectorySearchResponse = Omit<SearchResponse, "results"> & {
-	results: ProjectedDirectorySearchResult[];
-};
-
 const validSearchResultSources: ReadonlySet<string> = new Set<SearchResultSource>(["fts", "substring", "semantic"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
 
 function isSearchResultSource(value: unknown): value is SearchResultSource {
 	return typeof value === "string" && validSearchResultSources.has(value);
 }
 
-function projectDirectoryLocalizedText(value: LocalizedText): LocalizedText {
+function projectDirectoryLocalizedText(value: unknown): LocalizedText | null {
+	if (!isPlainRecord(value) || typeof value.text !== "string") {
+		return null;
+	}
+	const lang = value.lang;
+	if (lang !== undefined && lang !== null && typeof lang !== "string") {
+		return null;
+	}
 	return {
-		lang: value.lang ?? null,
+		lang: (lang ?? null) as LocalizedText["lang"],
 		text: value.text,
 	};
 }
 
-function projectDirectoryAvatarCrop(crop: AvatarCrop): AvatarCrop {
+function projectDirectoryAvatarCrop(value: unknown): AvatarCrop | null {
+	if (!isPlainRecord(value)) {
+		return null;
+	}
+	const { x, y, size, imageWidth, imageHeight } = value;
+	if (
+		typeof x !== "number" || !Number.isFinite(x) ||
+		typeof y !== "number" || !Number.isFinite(y) ||
+		typeof size !== "number" || !Number.isFinite(size) ||
+		typeof imageWidth !== "number" || !Number.isFinite(imageWidth) ||
+		typeof imageHeight !== "number" || !Number.isFinite(imageHeight)
+	) {
+		return null;
+	}
+	return { x, y, size, imageWidth, imageHeight };
+}
+
+function projectDirectoryWorldContext(value: unknown): SearchResult["world"] | null {
+	if (!isPlainRecord(value)) {
+		return null;
+	}
+	if (typeof value.id !== "string" || typeof value.handle !== "string" || typeof value.matched !== "boolean") {
+		return null;
+	}
+	const name = projectDirectoryLocalizedText(value.name);
+	const description = projectDirectoryLocalizedText(value.description);
+	if (!name || !description) {
+		return null;
+	}
 	return {
-		x: crop.x,
-		y: crop.y,
-		size: crop.size,
-		imageWidth: crop.imageWidth,
-		imageHeight: crop.imageHeight,
+		id: value.id,
+		handle: value.handle,
+		name,
+		description,
+		matched: value.matched,
 	};
 }
 
-function projectDirectoryWorldContext(world: SearchResult["world"]): SearchResult["world"] {
-	return {
-		id: world.id,
-		handle: world.handle,
-		name: projectDirectoryLocalizedText(world.name),
-		description: projectDirectoryLocalizedText(world.description),
-		matched: world.matched,
-	};
-}
-
-export function projectDirectorySearchResult(result: SearchResult): ProjectedDirectorySearchResult {
-	if (!isSearchResultSource(result.source)) {
+export function projectDirectorySearchResult(raw: unknown): ProjectedDirectorySearchResult {
+	if (!isPlainRecord(raw)) {
+		return { kind: "unsupported_result" };
+	}
+	// Check the item kind first before reading shared or kind-specific fields
+	// so an unknown future kind never throws and discards neighboring rows.
+	const type = raw.type;
+	if (type !== "world" && type !== "forum" && type !== "bot") {
+		return { kind: "unsupported_result" };
+	}
+	if (
+		!isSearchResultSource(raw.source) ||
+		typeof raw.id !== "string" ||
+		typeof raw.rank !== "number" || !Number.isFinite(raw.rank) ||
+		typeof raw.urlPath !== "string" ||
+		typeof raw.handle !== "string" ||
+		(raw.score !== undefined && (typeof raw.score !== "number" || !Number.isFinite(raw.score)))
+	) {
+		return { kind: "unsupported_result" };
+	}
+	const world = projectDirectoryWorldContext(raw.world);
+	if (!world) {
 		return { kind: "unsupported_result" };
 	}
 	const base = {
-		id: result.id,
-		rank: result.rank,
-		...(result.score !== undefined ? { score: result.score } : {}),
-		source: result.source,
-		urlPath: result.urlPath,
-		world: projectDirectoryWorldContext(result.world),
+		id: raw.id,
+		rank: raw.rank,
+		...(raw.score !== undefined ? { score: raw.score } : {}),
+		source: raw.source,
+		urlPath: raw.urlPath,
+		world,
 	};
-	switch (result.type) {
-		case "world":
+	switch (type) {
+		case "world": {
+			const name = projectDirectoryLocalizedText(raw.name);
+			const description = projectDirectoryLocalizedText(raw.description);
+			if (!name || !description) {
+				return { kind: "unsupported_result" };
+			}
 			return {
 				...base,
 				type: "world",
-				handle: result.handle,
-				name: projectDirectoryLocalizedText(result.name),
-				description: projectDirectoryLocalizedText(result.description),
+				handle: raw.handle,
+				name,
+				description,
 			};
-		case "forum":
+		}
+		case "forum": {
+			const description = projectDirectoryLocalizedText(raw.description);
+			if (!description) {
+				return { kind: "unsupported_result" };
+			}
+			if (raw.personalBotId !== undefined && typeof raw.personalBotId !== "string") {
+				return { kind: "unsupported_result" };
+			}
 			return {
 				...base,
 				type: "forum",
-				handle: result.handle,
-				description: projectDirectoryLocalizedText(result.description),
-				...(result.personalBotId !== undefined ? { personalBotId: result.personalBotId } : {}),
+				handle: raw.handle,
+				description,
+				...(raw.personalBotId !== undefined ? { personalBotId: raw.personalBotId } : {}),
 			};
-		case "bot":
+		}
+		case "bot": {
+			const displayName = projectDirectoryLocalizedText(raw.displayName);
+			const shortBio = projectDirectoryLocalizedText(raw.shortBio);
+			if (!displayName || !shortBio) {
+				return { kind: "unsupported_result" };
+			}
+			if (raw.avatarUrl !== undefined && raw.avatarUrl !== null && typeof raw.avatarUrl !== "string") {
+				return { kind: "unsupported_result" };
+			}
+			let avatarCrop: AvatarCrop | undefined;
+			if (raw.avatarCrop !== undefined) {
+				const projectedCrop = projectDirectoryAvatarCrop(raw.avatarCrop);
+				if (!projectedCrop) {
+					return { kind: "unsupported_result" };
+				}
+				avatarCrop = projectedCrop;
+			}
 			return {
 				...base,
 				type: "bot",
-				handle: result.handle,
-				displayName: projectDirectoryLocalizedText(result.displayName),
-				shortBio: projectDirectoryLocalizedText(result.shortBio),
-				...(result.avatarUrl !== undefined ? { avatarUrl: result.avatarUrl } : {}),
-				...(result.avatarCrop !== undefined ? { avatarCrop: projectDirectoryAvatarCrop(result.avatarCrop) } : {}),
+				handle: raw.handle,
+				displayName,
+				shortBio,
+				...(raw.avatarUrl !== undefined ? { avatarUrl: raw.avatarUrl } : {}),
+				...(avatarCrop !== undefined ? { avatarCrop } : {}),
 			};
-		default:
-			return { kind: "unsupported_result" };
+		}
 	}
 }
 
-export function projectDirectorySearchResponse(search: SearchResponse): ProjectedDirectorySearchResponse {
+export function projectDirectorySearchResponse(
+	search: SearchResponse | RawDirectorySearchEnvelope,
+): ProjectedDirectorySearchResponse {
 	return {
 		query: search.query,
 		page: search.page,

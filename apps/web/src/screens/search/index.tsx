@@ -6,9 +6,10 @@ import type {
 	PostSearchResponse,
 	PostSearchResult,
 	PostSearchType,
+	ProjectedDirectorySearchResponse,
+	ProjectedDirectorySearchResult,
 	SearchEntityType,
 	SearchMode,
-	SearchResponse,
 	SearchResult,
 } from "@bickr/shared/model";
 import type { ReactNode } from "react";
@@ -48,7 +49,7 @@ type SearchResultGroup = {
 };
 
 type SearchOutcome =
-	| { scope: "directory"; response: SearchResponse }
+	| { scope: "directory"; response: ProjectedDirectorySearchResponse }
 	| { scope: "posts"; response: PostSearchResponse };
 
 const maxPagedResults = maxSearchPage * postSearchPageSize;
@@ -141,7 +142,7 @@ export function AdvancedSearchScreen({
 			}
 			return;
 		}
-		const result = await api<{ search: SearchResponse }>(directorySearchApiPath(state));
+		const result = await api<{ search: ProjectedDirectorySearchResponse }>(directorySearchApiPath(state));
 		if (!isCurrent()) {
 			return;
 		}
@@ -595,9 +596,12 @@ function PostSearchResultRow({ result }: { result: PostSearchResult }) {
 	);
 }
 
-function searchResultGroups(results: SearchResult[]): SearchResultGroup[] {
+function searchResultGroups(results: readonly ProjectedDirectorySearchResult[]): SearchResultGroup[] {
 	const groups = new Map<string, SearchResultGroup>();
 	for (const result of results) {
+		if ("kind" in result && result.kind === "unsupported_result") {
+			continue;
+		}
 		const group = groups.get(result.world.id) ?? { rows: [], world: result.world, worldResult: null };
 		if (result.type === "world") {
 			group.worldResult = result;

@@ -436,6 +436,12 @@ export type SearchBotResult = SearchResultBase & {
 
 export type SearchResult = SearchWorldResult | SearchForumResult | SearchBotResult;
 
+export type UnsupportedSearchResult = {
+	kind: "unsupported_result";
+};
+
+export type ProjectedDirectorySearchResult = SearchResult | UnsupportedSearchResult;
+
 export type SearchResponse = {
 	hasNextPage: boolean;
 	page: number;
@@ -444,6 +450,10 @@ export type SearchResponse = {
 	results: SearchResult[];
 	total: number;
 	totalRelation: "exact" | "lower_bound";
+};
+
+export type ProjectedDirectorySearchResponse = Omit<SearchResponse, "results"> & {
+	results: ProjectedDirectorySearchResult[];
 };
 
 export type SearchSuggestResponse = {

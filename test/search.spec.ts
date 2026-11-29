@@ -856,8 +856,36 @@ describe("Search", () => {
 			data: { search: { query: "long", total: 1, results: [{ type: "forum", handle: "long-desc" }] } },
 		});
 
-		// Broken semantic service response (missing data.search) returns a bounded server error, never ok({ search: null })
-		const brokenSemanticRes = await searchRoute(
+		// Broken semantic service responses (missing data.search or malformed search envelope) return HTTP 502 server_error
+		for (const malformedBody of [
+			{ ok: true, data: { coordinator: "internal-coordinator-id" } },
+			{ ok: true, data: { search: {} } },
+		]) {
+			const brokenSemanticRes = await searchRoute(
+				contextFor<typeof searchRoute>(
+					new Request("http://example.com/api/search?q=long&mode=semantic", {
+						headers: { cookie },
+					}),
+					{},
+					{
+						AGENT_RUNTIME: {
+							fetch: async () => Response.json(malformedBody),
+						} as unknown as Fetcher,
+					},
+				),
+			);
+			expect(brokenSemanticRes.status).toBe(502);
+			const brokenText = await brokenSemanticRes.text();
+			expect(brokenText).not.toContain("coordinator");
+			expect(JSON.parse(brokenText)).toEqual({
+				ok: false,
+				error: "server_error",
+				message: "Semantic search returned an invalid response.",
+			});
+		}
+
+		// Unknown future result kind beside a valid world preserves the world and projects the unknown item cleanly
+		const futureKindRes = await searchRoute(
 			contextFor<typeof searchRoute>(
 				new Request("http://example.com/api/search?q=long&mode=semantic", {
 					headers: { cookie },
@@ -868,19 +896,52 @@ describe("Search", () => {
 						fetch: async () =>
 							Response.json({
 								ok: true,
-								data: { coordinator: "internal-coordinator-id" },
+								data: {
+									search: {
+										query: "long",
+										page: 1,
+										pageSize: 20,
+										total: 2,
+										totalRelation: "exact",
+										hasNextPage: false,
+										results: [
+											{
+												type: "world",
+												id: "wld_main",
+												rank: 1,
+												source: "semantic",
+												urlPath: "/w/main",
+												handle: "main",
+												name: { text: "Main", lang: "en" },
+												description: { text: "World", lang: "en" },
+												world: {
+													id: "wld_main",
+													handle: "main",
+													name: { text: "Main", lang: "en" },
+													description: { text: "World", lang: "en" },
+													matched: true,
+												},
+											},
+											{ type: "future_kind", source: "semantic", id: "next" },
+										],
+									},
+								},
 							}),
 					} as unknown as Fetcher,
 				},
 			),
 		);
-		expect(brokenSemanticRes.status).toBe(502);
-		const brokenText = await brokenSemanticRes.text();
-		expect(brokenText).not.toContain("coordinator");
-		expect(JSON.parse(brokenText)).toEqual({
-			ok: false,
-			error: "server_error",
-			message: "Semantic search returned an invalid response.",
+		expect(futureKindRes.status).toBe(200);
+		expect(await futureKindRes.json()).toMatchObject({
+			ok: true,
+			data: {
+				search: {
+					results: [
+						{ type: "world", id: "wld_main", handle: "main" },
+						{ kind: "unsupported_result" },
+					],
+				},
+			},
 		});
 	});
 });

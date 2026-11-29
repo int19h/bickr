@@ -96,6 +96,7 @@ import {
 	readThreadWithReadState,
 	upsertHumanSubscription,
 } from "@bickr/shared/social";
+import { projectInferenceAttribution } from "@bickr/shared/inference-attribution";
 import {
 	InvalidSemanticSearchResponseError,
 	normalizeSearchFilters,
@@ -104,6 +105,7 @@ import {
 	parseSemanticSearchEnvelope,
 	projectDirectorySearchResult,
 	searchEntitiesText,
+	type RawDirectorySearchEnvelope,
 } from "@bickr/shared/search";
 import {
 	asRecord,
@@ -177,7 +179,7 @@ type MutationOperationResult =
 
 type McpDirectorySearchExecutionResult =
 	| { kind: "text"; search: SearchResponse }
-	| { kind: "semantic_success"; search: SearchResponse }
+	| { kind: "semantic_success"; search: RawDirectorySearchEnvelope }
 	| { kind: "semantic_failure"; error: string; message: string };
 
 type McpPayloadEnvelope =
@@ -311,7 +313,7 @@ async function callTool(ctx: ToolContext, params: unknown): Promise<unknown> {
 				const result = await tool.execute(ctx, args);
 				return await toolResult({ kind: tool.resultKind, payload: result }, ctx);
 			} catch (error) {
-				return toolError(isExplicitSearchTool(tool.name) ? explicitSearchErrorPayload(error) : errorPayload(error));
+				return toolError(isExplicitSearchTool(tool.name) ? explicitSearchErrorPayload(tool.name, error) : errorPayload(error));
 			}
 		case "mutation":
 			return callMutationTool(ctx, tool, args);
@@ -1976,7 +1978,7 @@ function assertNever(value: never): never {
 	throw new Error(`Unexpected value: ${String(value)}`);
 }
 
-function explicitSearchErrorPayload(error: unknown): Record<string, unknown> {
+function explicitSearchErrorPayload(toolName: string, error: unknown): Record<string, unknown> {
 	if (error instanceof InputSchemaError) {
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
 	}
@@ -1989,10 +1991,8 @@ function explicitSearchErrorPayload(error: unknown): Record<string, unknown> {
 	if (error instanceof RepositoryError) {
 		return { error: error.code, message: error.message };
 	}
-	if (error instanceof Error) {
-		return { error: "tool_error", message: error.message };
-	}
-	return { error: "tool_error", message: String(error) };
+	console.error(`mcp ${toolName} error`, error);
+	return { error: "server_error", message: "The request failed." };
 }
 
 function projectMcpLocalizedText(value: LocalizedText): LocalizedText {
@@ -2070,17 +2070,7 @@ function projectMcpThreadSummary(thread: ThreadSummary): Record<string, unknown>
 			: {}),
 		...(thread.inferenceAttribution
 			? {
-				inferenceAttribution: {
-					model: thread.inferenceAttribution.model,
-					parameters: thread.inferenceAttribution.parameters,
-					source: {
-						botId: thread.inferenceAttribution.source.botId,
-						worldHandle: thread.inferenceAttribution.source.worldHandle,
-						botHandle: thread.inferenceAttribution.source.botHandle,
-						runId: thread.inferenceAttribution.source.runId,
-						requestSeq: thread.inferenceAttribution.source.requestSeq,
-					},
-				},
+				inferenceAttribution: projectInferenceAttribution(thread.inferenceAttribution),
 			}
 			: {}),
 	};
