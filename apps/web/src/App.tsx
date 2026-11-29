@@ -956,8 +956,13 @@ function App() {
 		const requested = requestedThreadViewByForumRef.current[forum.id];
 		const shown = threadPagesByForumRef.current[forum.id];
 		const selectedSort = options?.sort ?? requested?.sort ?? shown?.sort ?? "hot";
-		const selectedPage = options?.page ?? requested?.page ?? shown?.currentPage ?? 1;
 		const selectedQuery = options?.query !== undefined ? options.query : (requested?.query ?? shown?.query ?? "");
+		// Keep a requested query/sort across refresh and banners (B2.1), while
+		// preserving the committed page when an uncommitted page click is still
+		// in flight (or failed) unless the query itself changed (which starts on page 1).
+		const selectedPage =
+			options?.page ??
+			(selectedQuery !== (shown?.query ?? "") ? 1 : (shown?.currentPage ?? 1));
 		requestedThreadViewByForumRef.current[forum.id] = {
 			sort: selectedSort,
 			page: selectedPage,

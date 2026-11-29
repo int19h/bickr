@@ -1,8 +1,7 @@
 import type { SubstringSearchQuery } from "./indexed-substring-search";
+import { activityKinds, type ActivityKind, type SearchableActivityKind } from "./model/api.ts";
 
-export const activityKinds = ["all", "threads", "replies", "votes", "follows"] as const;
-export type ActivityKind = (typeof activityKinds)[number];
-export type SearchableActivityKind = "all" | "threads" | "replies";
+export { activityKinds, type ActivityKind, type SearchableActivityKind };
 
 export type ActivityRequest =
 	| { kind: SearchableActivityKind; limit: number; search?: SubstringSearchQuery }

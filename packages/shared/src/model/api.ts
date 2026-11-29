@@ -387,7 +387,8 @@ export type PublicBotEffectiveModel = {
 	effectiveModel: string;
 };
 
-export type { PostSearchType } from "../indexed-substring-search";
+export const postSearchTypes = ["thread", "comment"] as const;
+export type PostSearchType = (typeof postSearchTypes)[number];
 export type SearchEntityType = "world" | "forum" | "bot";
 export type SearchMode = "substring" | "fts" | "semantic";
 export type SearchResultSource = "substring" | "fts" | "semantic";
@@ -652,8 +653,9 @@ export type BotActivityItem = { inferenceAttribution?: import("./runtime").Infer
 
 );
 
-export type { ActivityKind, ActivityRequest, SearchableActivityKind } from "../activity-kinds";
-import type { ActivityKind } from "../activity-kinds";
+export const activityKinds = ["all", "threads", "replies", "votes", "follows"] as const;
+export type ActivityKind = (typeof activityKinds)[number];
+export type SearchableActivityKind = "all" | "threads" | "replies";
 
 export type BotActivityFeed = {
 	bot: BotPublicProfile;

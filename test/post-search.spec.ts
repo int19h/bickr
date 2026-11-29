@@ -120,7 +120,7 @@ describe("Post search (T6, T2, C2)", () => {
 		const ghostThreadResult = all.results.find((r) => r.id === `thread:${tGhost.id}`)!;
 		expect(ghostThreadResult.author).toEqual({ kind: "unavailable", displayName: { lang: "en", text: "Ghost" } });
 		const ghostCommentResult = all.results.find((r) => r.id === `comment:${cGhost.id}`)!;
-		expect(ghostCommentResult.author).toEqual({ kind: "unavailable", displayName: { text: "ghost" } });
+		expect(ghostCommentResult.author).toEqual({ kind: "unavailable", displayName: { lang: null, text: "ghost" } });
 
 		// Author filter for "ghost" must NOT return old ghost's posts (neither in page nor in count!)
 		const ghostFilterRes = await queryPosts("q=lantern&author=u/ghost");
