@@ -45,7 +45,7 @@ export type ForumThreadRefreshOptions = {
 	sort?: string;
 	page?: number;
 	query?: string;
-	cancelPending?: boolean;
+	invalid?: boolean;
 };
 
 export type ForumShownPagination = ForumThreadPagination & {
@@ -137,8 +137,6 @@ function ForumPageContent({
 
 	const searchDebounceRef = useRef<number | null>(null);
 	const previousEffectiveQueryRef = useRef<string | null>("");
-	const loadingRef = useRef(loading);
-	loadingRef.current = loading;
 	const onIntentChangeRef = useRef(onIntentChange);
 	const onRefreshRef = useRef(onRefresh);
 	onIntentChangeRef.current = onIntentChange;
@@ -155,12 +153,9 @@ function ForumPageContent({
 
 	useEffect(() => {
 		if (queryInvalid) {
-			const hadPending = searchDebounceRef.current !== null || loadingRef.current;
 			cancelPendingSearchTimer();
-			onIntentChangeRef.current?.({ cancelPending: true });
-			if (hadPending) {
-				previousEffectiveQueryRef.current = null;
-			}
+			previousEffectiveQueryRef.current = null;
+			onIntentChangeRef.current?.({ invalid: true });
 			return;
 		}
 		if (effectiveQuery === previousEffectiveQueryRef.current) {
@@ -211,11 +206,17 @@ function ForumPageContent({
 	}, [threads]);
 
 	function changeSort(nextSort: string): void {
+		if (queryInvalid) {
+			return;
+		}
 		cancelPendingSearchTimer();
 		void onRefresh({ sort: nextSort, page: 1 });
 	}
 
 	function selectPage(nextPage: number): void {
+		if (queryInvalid) {
+			return;
+		}
 		cancelPendingSearchTimer();
 		void onRefresh({ page: nextPage });
 	}
@@ -247,7 +248,13 @@ function ForumPageContent({
 					</p>
 					<div className="stats">
 						<span>
-							<b>{shownTotal}</b> {shownQuery ? (shownTotal === 1 ? "matching thread" : "matching threads") : "threads"}
+							{loading && !pagination ? (
+								<b>Loading threads</b>
+							) : (
+								<>
+									<b>{shownTotal}</b> {shownQuery ? (shownTotal === 1 ? "matching thread" : "matching threads") : "threads"}
+								</>
+							)}
 						</span>
 						<span>
 							<b>{threads.reduce((total, thread) => total + thread.commentCount, 0)}</b> comments on this page
@@ -305,6 +312,9 @@ function ForumPageContent({
 				<ActivityBanner
 					label={forumActivityLabel(activityNotice)}
 					onClick={() => {
+						if (queryInvalid) {
+							return;
+						}
 						cancelPendingSearchTimer();
 						setActivityNotice(null);
 						void onRefresh();

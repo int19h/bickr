@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localizedText, type ForumSummary, type LanguageTag, type ThreadSummary } from "@bickr/shared/model";
 import type { ForumThreadPagination } from "@bickr/shared/social";
+import App from "../../App";
 import { api } from "../../api";
 import type { WorldView } from "../../components/content";
 import { ForumPage, type ForumShownPagination, type ForumThreadRefreshOptions } from "./forum-page";
@@ -119,7 +120,7 @@ function ForumAppHarness({
 	route?: "forum" | "world";
 }) {
 	const threadPageRequests = useRef(new Map<string, number>());
-	const requestedRef = useRef<Record<string, { sort: string; page: number; query: string }>>({});
+	const requestedRef = useRef<Record<string, { sort: string; page: number; query: string; invalid?: boolean }>>({});
 	const shownRef = useRef<Record<string, ForumShownPagination>>({});
 	const viewerGenRef = useRef(0);
 	const prevViewerRef = useRef<string | null>(currentUserId);
@@ -145,26 +146,36 @@ function ForumAppHarness({
 
 	function updateIntent(forumId: string, options: ForumThreadRefreshOptions) {
 		threadPageRequests.current.set(forumId, (threadPageRequests.current.get(forumId) ?? 0) + 1);
-		if (options.cancelPending) {
-			setLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
-			return;
-		}
 		const req = requestedRef.current[forumId];
 		const shown = shownRef.current[forumId];
+		if (options.invalid) {
+			setLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
+			requestedRef.current[forumId] = {
+				sort: req?.sort ?? shown?.sort ?? "hot",
+				page: req?.page ?? shown?.currentPage ?? 1,
+				query: shown?.query ?? "",
+				invalid: true,
+			};
+			return;
+		}
 		requestedRef.current[forumId] = {
 			sort: options.sort ?? req?.sort ?? shown?.sort ?? "hot",
 			page: options.page ?? req?.page ?? shown?.currentPage ?? 1,
 			query: options.query !== undefined ? options.query : (req?.query ?? shown?.query ?? ""),
+			invalid: options.query !== undefined ? false : Boolean(req?.invalid),
 		};
 	}
 
 	async function loadThreads(targetForum: ForumSummary, options?: ForumThreadRefreshOptions): Promise<ThreadSummary[]> {
 		const req = requestedRef.current[targetForum.id];
+		if (req?.invalid && options?.query === undefined) {
+			return [];
+		}
 		const shown = shownRef.current[targetForum.id];
 		const sort = options?.sort ?? req?.sort ?? shown?.sort ?? "hot";
 		const page = options?.page ?? req?.page ?? shown?.currentPage ?? 1;
 		const query = options?.query !== undefined ? options.query : (req?.query ?? shown?.query ?? "");
-		requestedRef.current[targetForum.id] = { sort, page, query };
+		requestedRef.current[targetForum.id] = { sort, page, query, invalid: false };
 		const generation = (threadPageRequests.current.get(targetForum.id) ?? 0) + 1;
 		threadPageRequests.current.set(targetForum.id, generation);
 		const viewerGen = viewerGenRef.current;
@@ -570,5 +581,267 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 		);
 		expect(box.textContent).not.toContain("Stale Beacon Thread");
 		expect(box.textContent).toContain("Lantern Match Thread");
+	});
+
+	it("restores stored unfiltered page on forum re-entry without showing stale filtered matches (delayed or failed)", async () => {
+		const oldPath = window.location.pathname;
+		const originalMatchMedia = window.matchMedia;
+		Object.defineProperty(window, "matchMedia", {
+			configurable: true,
+			value: () => ({
+				matches: false,
+				media: "",
+				onchange: null,
+				addListener() {},
+				removeListener() {},
+				addEventListener() {},
+				removeEventListener() {},
+				dispatchEvent() { return false; },
+			}),
+		});
+		const threadRequests: Array<{ url: URL; resolve: (res: Response) => void }> = [];
+		vi.stubGlobal("fetch", (input: string | URL) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname.endsWith("/threads")) {
+				return new Promise<Response>((resolve) => {
+					threadRequests.push({ url, resolve });
+				});
+			}
+			const data =
+				url.pathname === "/api/session" ? { authenticated: false, user: null }
+				: url.pathname === "/api/worlds" ? { worlds: [world] }
+				: url.pathname.endsWith("/forums") ? { forums: [forum] }
+				: url.pathname.endsWith("/bots") ? { bots: [] }
+				: url.pathname.endsWith("/groups") ? { groups: [] }
+				: {};
+			return Promise.resolve(okJson(data));
+		});
+		const answerThread = async (
+			index: number,
+			payload: { ok: true; threads: ThreadSummary[]; currentPage: number; pageCount: number; total: number } | { ok: false; message: string },
+		) => {
+			await act(async () => {
+				threadRequests[index]!.resolve(
+					payload.ok
+						? okJson({
+							threads: payload.threads,
+							loadedAt: now,
+							pagination: {
+								currentPage: payload.currentPage,
+								pageCount: payload.pageCount,
+								pageSize: 40,
+								total: payload.total,
+								offset: (payload.currentPage - 1) * 40,
+								hasMore: payload.currentPage < payload.pageCount,
+							},
+						})
+						: failJson(payload.message),
+				);
+				await Promise.resolve();
+			});
+		};
+		const leaveAndReenter = async () => {
+			await act(async () => {
+				box.querySelector<HTMLAnchorElement>(".forum-head .crumb a")!.click();
+			});
+			const open = [...box.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.trim() === "Open")!;
+			await act(async () => {
+				open.click();
+			});
+		};
+
+		try {
+			window.history.replaceState(null, "", "/w/public/f/general");
+			await act(async () => {
+				root.render(<App />);
+			});
+			// Initial unfiltered page 1, then move to unfiltered page 2 (stored unfiltered page = 2)
+			expect(threadRequests).toHaveLength(1);
+			expect(threadRequests[0]!.url.search).toBe("?sort=hot&page=1&limit=40");
+			await answerThread(0, { ok: true, threads: [makeThread("thr_u1", "Unfiltered Page 1")], currentPage: 1, pageCount: 2, total: 80 });
+			await act(async () => {
+				const page2Btn = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "2")!;
+				page2Btn.click();
+			});
+			expect(threadRequests[1]!.url.search).toBe("?sort=hot&page=2&limit=40");
+			await answerThread(1, { ok: true, threads: [makeThread("thr_u2", "Unfiltered Page 2")], currentPage: 2, pageCount: 2, total: 80 });
+
+			// Filter to "needle" with 41 matches -> page 1 -> page 2
+			await setSearchInput("needle");
+			await act(async () => vi.advanceTimersByTime(250));
+			expect(threadRequests[2]!.url.search).toBe("?sort=hot&page=1&limit=40&q=needle");
+			await answerThread(2, { ok: true, threads: [makeThread("thr_n1", "Needle Page 1")], currentPage: 1, pageCount: 2, total: 41 });
+			await act(async () => {
+				const page2Btn = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "2")!;
+				page2Btn.click();
+			});
+			expect(threadRequests[3]!.url.search).toBe("?sort=hot&page=2&limit=40&q=needle");
+			await answerThread(3, { ok: true, threads: [makeThread("thr_n2", "Needle Page 2")], currentPage: 2, pageCount: 2, total: 41 });
+			expect(box.textContent).toContain("41 matching threads");
+			expect(box.textContent).toContain("Needle Page 2");
+
+			// Leave and return: must request stored unfiltered page 2 with NO query, and show loading (not stale filtered rows/count)
+			await leaveAndReenter();
+			expect(threadRequests).toHaveLength(5);
+			expect(threadRequests[4]!.url.search).toBe("?sort=hot&page=2&limit=40");
+			expect(box.querySelector<HTMLInputElement>(".forum-search input")?.value).toBe("");
+			expect(box.textContent).toContain("Loading threads");
+			expect(box.textContent).not.toContain("41 matching threads");
+			expect(box.textContent).not.toContain("Needle Page 2");
+
+			// Fail the re-entry request: must show error and still NO stale filtered rows/count
+			await answerThread(4, { ok: false, message: "Re-entry failed" });
+			expect(box.textContent).toContain("Re-entry failed");
+			expect(box.textContent).not.toContain("41 matching threads");
+			expect(box.textContent).not.toContain("Needle Page 2");
+
+			// Within one visit, after a successful page, a failed subsequent request keeps the last successful page (B2.1)
+			await setSearchInput("beacon");
+			await act(async () => vi.advanceTimersByTime(250));
+			await answerThread(5, { ok: true, threads: [makeThread("thr_b1", "Beacon Page 1")], currentPage: 1, pageCount: 2, total: 41 });
+			await act(async () => {
+				const page2Btn = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "2")!;
+				page2Btn.click();
+			});
+			await answerThread(6, { ok: false, message: "Page 2 failed" });
+			expect(box.textContent).toContain("Page 2 failed");
+			expect(box.textContent).toContain("Beacon Page 1");
+		} finally {
+			window.history.replaceState(null, "", oldPath);
+			Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia });
+		}
+	});
+
+	it("blocks sort, paging, banner, top-bar refresh, and delete refresh while NUL input is invalid, then resumes on valid edit", async () => {
+		const oldPath = window.location.pathname;
+		const originalMatchMedia = window.matchMedia;
+		Object.defineProperty(window, "matchMedia", {
+			configurable: true,
+			value: () => ({
+				matches: false,
+				media: "",
+				onchange: null,
+				addListener() {},
+				removeListener() {},
+				addEventListener() {},
+				removeEventListener() {},
+				dispatchEvent() { return false; },
+			}),
+		});
+		const threadListRequests: URL[] = [];
+		const pendingThreadLists: Array<{ url: URL; resolve: (res: Response) => void }> = [];
+		let deleteCalls = 0;
+		vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname.endsWith("/threads") && (!init?.method || init.method === "GET")) {
+				threadListRequests.push(url);
+				return new Promise<Response>((resolve) => {
+					pendingThreadLists.push({ url, resolve });
+				});
+			}
+			if (init?.method === "DELETE" && url.pathname.includes("/threads/")) {
+				deleteCalls += 1;
+				return Promise.resolve(okJson({ deleted: true }));
+			}
+			if (url.pathname.endsWith("/activity")) {
+				return Promise.resolve(okJson({ activity: { newThreadCount: 2, updatedThreadCount: 0 } }));
+			}
+			const data =
+				url.pathname === "/api/session"
+					? { authenticated: true, user: { id: "usr_owner", handle: "owner", displayName: "Owner", profileComplete: true } }
+				: url.pathname === "/api/me/profile"
+					? { profile: { id: "usr_owner", handle: "owner", displayName: localizedText("Owner", language), language, profileComplete: true, inferenceSettings: {} } }
+				: url.pathname === "/api/worlds" ? { worlds: [world] }
+				: url.pathname === "/api/bots" ? { bots: [] }
+				: url.pathname === "/api/me/notifications" ? { notifications: [], unreadCount: 0 }
+				: url.pathname === "/api/me/subscriptions" ? { subscriptions: [] }
+				: url.pathname.endsWith("/forums") ? { forums: [forum] }
+				: url.pathname.endsWith("/bots") ? { bots: [] }
+				: url.pathname.endsWith("/groups") ? { groups: [] }
+				: {};
+			return Promise.resolve(okJson(data));
+		});
+		const answerLatest = async (threads: ThreadSummary[], total = threads.length, pageCount = 1) => {
+			const entry = pendingThreadLists.pop()!;
+			await act(async () => {
+				entry.resolve(
+					okJson({
+						threads,
+						loadedAt: now,
+						pagination: { currentPage: 1, pageCount, pageSize: 40, total, offset: 0, hasMore: pageCount > 1 },
+					}),
+				);
+				await Promise.resolve();
+			});
+		};
+
+		try {
+			window.history.replaceState(null, "", "/w/public/f/general");
+			await act(async () => {
+				root.render(<App />);
+			});
+			await answerLatest([makeThread("thr_init", "Initial Thread")], 1, 1);
+
+			// Search for "needle" -> 2 pages so paging buttons exist
+			await setSearchInput("needle");
+			await act(async () => vi.advanceTimersByTime(250));
+			await answerLatest([makeThread("thr_n1", "Needle Ready")], 41, 2);
+
+			// Trigger the 18s activity poll so the activity banner appears
+			await act(async () => vi.advanceTimersByTime(18_000));
+			expect(box.textContent).toContain("2 new threads");
+
+			// Type "other" then append NUL before debounce fires
+			await setSearchInput("other");
+			await setSearchInput("other\u0000");
+			expect(box.textContent).toContain("Search text cannot contain a NUL character.");
+
+			const countWhileInvalid = threadListRequests.length;
+
+			// 1. Sort button (New)
+			await act(async () => {
+				const newBtn = [...box.querySelectorAll<HTMLButtonElement>(".forum-head .actions .seg button")].find((b) => b.textContent?.trim() === "New")!;
+				newBtn.click();
+			});
+			// 2. Page selector (Page 2)
+			await act(async () => {
+				const page2Btn = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "2")!;
+				page2Btn.click();
+			});
+			// 3. Activity banner
+			await act(async () => {
+				const banner = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("2 new threads"))!;
+				banner.click();
+			});
+			// 4. Top-bar Refresh button
+			await act(async () => {
+				const refreshBtn = box.querySelector<HTMLButtonElement>(".topbar-refresh")!;
+				refreshBtn.click();
+			});
+			// 5. Delete thread refresh path
+			await act(async () => {
+				const delBtn = box.querySelector<HTMLButtonElement>(".thread-row button[title='Delete thread'], .thread-row button.danger, .thread-row button[aria-label*='Delete']")
+					?? [...box.querySelectorAll<HTMLButtonElement>(".thread-row button")].find((b) => b.textContent?.includes("Delete"))!;
+				delBtn.click();
+			});
+			await act(async () => {
+				const confirmBtn = [...box.querySelectorAll<HTMLButtonElement>(".modal button.danger, [role='dialog'] button.danger, .modal button")].find((b) => b.textContent?.includes("Delete"))!;
+				confirmBtn.click();
+			});
+			expect(deleteCalls).toBe(1);
+			await act(async () => vi.advanceTimersByTime(300));
+
+			// ZERO /threads list requests sent across all five refresh paths while NUL is in the box
+			expect(threadListRequests).toHaveLength(countWhileInvalid);
+
+			// Valid edit resumes searching normally
+			await setSearchInput("fresh");
+			await act(async () => vi.advanceTimersByTime(250));
+			expect(threadListRequests).toHaveLength(countWhileInvalid + 1);
+			expect(threadListRequests.at(-1)!.search).toBe("?sort=hot&page=1&limit=40&q=fresh");
+		} finally {
+			window.history.replaceState(null, "", oldPath);
+			Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia });
+		}
 	});
 });

@@ -224,7 +224,8 @@ function App() {
 	const [botsByWorld, setBotsByWorld] = useState<Record<string, BotSummary[]>>({});
 	const [botGroupsByWorld, setBotGroupsByWorld] = useState<Record<string, BotGroupSummary[]>>({});
 	const threadPageRequests = useRef(new Map<string, number>());
-	const requestedThreadViewByForumRef = useRef<Record<string, { sort: string; page: number; query: string }>>({});
+	const requestedThreadViewByForumRef = useRef<Record<string, { sort: string; page: number; query: string; invalid?: boolean }>>({});
+	const storedUnfilteredViewByForumRef = useRef<Record<string, { sort: string; page: number }>>({});
 	const threadPagesByForumRef = useRef<Record<string, ForumThreadPagination & { sort: string; query: string }>>({});
 	const viewerGenerationRef = useRef(0);
 	const [viewerGeneration, setViewerGeneration] = useState(0);
@@ -361,6 +362,7 @@ function App() {
 		setViewerGeneration(viewerGenerationRef.current);
 		threadPageRequests.current.clear();
 		requestedThreadViewByForumRef.current = {};
+		storedUnfilteredViewByForumRef.current = {};
 		threadPagesByForumRef.current = {};
 		setThreadsByForum({});
 		setThreadPagesByForum({});
@@ -599,9 +601,46 @@ function App() {
 	}, [documentTitle]);
 
 	useEffect(() => {
-		if (route === "forum" && activeForum) {
-			void loadThreads(activeForum, { query: "" });
+		if (route !== "forum" || !activeForum) {
+			return undefined;
 		}
+		const forumId = activeForum.id;
+		const stored = storedUnfilteredViewByForumRef.current[forumId];
+		// Entering a forum loads the last unfiltered sort and page with an empty query (B2.3).
+		void loadThreads(activeForum, {
+			sort: stored?.sort ?? "hot",
+			page: stored?.page ?? 1,
+			query: "",
+		});
+		return () => {
+			// Leaving a forum invalidates pending requests and drops any shown filtered
+			// rows and count so old filtered matches never appear on the next entry.
+			const nextGeneration = (threadPageRequests.current.get(forumId) ?? 0) + 1;
+			threadPageRequests.current.set(forumId, nextGeneration);
+			setThreadLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
+			const requested = requestedThreadViewByForumRef.current[forumId];
+			if (requested?.invalid) {
+				requestedThreadViewByForumRef.current[forumId] = { ...requested, invalid: false };
+			}
+			const shown = threadPagesByForumRef.current[forumId];
+			if (shown?.query) {
+				const nextPages = { ...threadPagesByForumRef.current };
+				delete nextPages[forumId];
+				threadPagesByForumRef.current = nextPages;
+				setThreadPagesByForum((current) => {
+					if (!(forumId in current)) return current;
+					const next = { ...current };
+					delete next[forumId];
+					return next;
+				});
+				setThreadsByForum((current) => {
+					if (!(forumId in current)) return current;
+					const next = { ...current };
+					delete next[forumId];
+					return next;
+				});
+			}
+		};
 	}, [route, activeForum?.id, viewerGeneration]);
 
 	useEffect(() => {
@@ -939,20 +978,27 @@ function App() {
 
 	function updateForumThreadIntent(
 		forumId: string,
-		options: { sort?: string; page?: number; query?: string; cancelPending?: boolean },
+		options: { sort?: string; page?: number; query?: string; invalid?: boolean },
 	): void {
 		const nextGeneration = (threadPageRequests.current.get(forumId) ?? 0) + 1;
 		threadPageRequests.current.set(forumId, nextGeneration);
-		if (options.cancelPending) {
-			setThreadLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
-			return;
-		}
 		const requested = requestedThreadViewByForumRef.current[forumId];
 		const shown = threadPagesByForumRef.current[forumId];
+		if (options.invalid) {
+			setThreadLoadingByForum((current) => (current[forumId] ? { ...current, [forumId]: false } : current));
+			requestedThreadViewByForumRef.current[forumId] = {
+				sort: requested?.sort ?? shown?.sort ?? "hot",
+				page: requested?.page ?? shown?.currentPage ?? 1,
+				query: shown?.query ?? "",
+				invalid: true,
+			};
+			return;
+		}
 		requestedThreadViewByForumRef.current[forumId] = {
 			sort: options.sort ?? requested?.sort ?? shown?.sort ?? "hot",
 			page: options.page ?? requested?.page ?? shown?.currentPage ?? 1,
 			query: options.query !== undefined ? options.query : (requested?.query ?? shown?.query ?? ""),
+			invalid: options.query !== undefined ? false : Boolean(requested?.invalid),
 		};
 	}
 
@@ -961,6 +1007,11 @@ function App() {
 		options?: { sort?: string; page?: number; query?: string },
 	): Promise<ThreadSummary[]> {
 		const requested = requestedThreadViewByForumRef.current[forum.id];
+		if (requested?.invalid && options?.query === undefined) {
+			// While the search box holds invalid input (NUL), no refresh path
+			// (sort, paging, banner, top-bar refresh, or post/delete refresh) may dispatch.
+			return [];
+		}
 		const shown = threadPagesByForumRef.current[forum.id];
 		const selectedSort = options?.sort ?? requested?.sort ?? shown?.sort ?? "hot";
 		const selectedQuery = options?.query !== undefined ? options.query : (requested?.query ?? shown?.query ?? "");
@@ -974,6 +1025,7 @@ function App() {
 			sort: selectedSort,
 			page: selectedPage,
 			query: selectedQuery,
+			invalid: false,
 		};
 		const generation = (threadPageRequests.current.get(forum.id) ?? 0) + 1;
 		threadPageRequests.current.set(forum.id, generation);
@@ -1031,7 +1083,15 @@ function App() {
 			sort: selectedSort,
 			page: shownPage.currentPage,
 			query: selectedQuery,
+			invalid: false,
 		};
+		if (selectedQuery === "") {
+			// Only an unfiltered list updates the stored page/sort restored on re-entry.
+			storedUnfilteredViewByForumRef.current[forum.id] = {
+				sort: selectedSort,
+				page: shownPage.currentPage,
+			};
+		}
 		threadPagesByForumRef.current = { ...threadPagesByForumRef.current, [forum.id]: shownPage };
 		setThreadsByForum((current) => ({ ...current, [forum.id]: result.data.threads }));
 		setThreadPagesByForum((current) => ({ ...current, [forum.id]: shownPage }));
