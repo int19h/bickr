@@ -370,6 +370,9 @@ type SearchThreadResultRow = Omit<ThreadSearchHit, "authorAvatarCrop" | "authorD
 	snippet: string;
 	snippetLang: string | null;
 	inferenceAttributionJson?: string | null;
+	sortTime: string;
+	sortKind: 0 | 1;
+	sortId: string;
 };
 type BotProfileListRow = {
 	id: string;
@@ -439,25 +442,33 @@ function threadSummaryFromRow(row: ThreadSummaryRow): ThreadSummary {
 
 function searchThreadResultFromRow(row: SearchThreadResultRow): ThreadSearchHit {
 	const crop = cropFromIndex(row.authorAvatarCrop);
-	const {
-		authorAvatarCrop: _authorAvatarCrop,
-		authorDisplayName,
-		authorDisplayNameLang,
-		title,
-		titleLang,
-		snippet,
-		snippetLang,
-		inferenceAttributionJson,
-		...thread
-	} = row;
 	return {
-		...thread,
-		...storedInferenceAttribution(inferenceAttributionJson),
-		authorDisplayName: localizedTextFromIndex(authorDisplayName, authorDisplayNameLang),
-		title: localizedTextFromIndex(title, titleLang),
-		snippet: localizedTextFromIndex(snippet, snippetLang),
+		...storedInferenceAttribution(row.inferenceAttributionJson),
+		threadId: row.threadId,
+		...(row.commentId !== undefined && row.commentId !== null ? { commentId: row.commentId } : {}),
+		...(row.rootCommentId !== undefined && row.rootCommentId !== null ? { rootCommentId: row.rootCommentId } : {}),
+		forumHandle: row.forumHandle,
+		title: localizedTextFromIndex(row.title, row.titleLang),
+		snippet: localizedTextFromIndex(row.snippet, row.snippetLang),
+		authorBotId: row.authorBotId,
+		authorHandle: row.authorHandle,
+		authorDisplayName: localizedTextFromIndex(row.authorDisplayName, row.authorDisplayNameLang),
+		...(row.authorAvatarUrl ? { authorAvatarUrl: row.authorAvatarUrl } : {}),
 		...(crop ? { authorAvatarCrop: crop } : {}),
+		createdAt: row.createdAt,
+		score: row.score,
 	};
+}
+
+function compareSearchThreadRows(left: SearchThreadResultRow, right: SearchThreadResultRow): number {
+	const timeDiff = compareUtf8Bytes(right.sortTime, left.sortTime);
+	if (timeDiff !== 0) {
+		return timeDiff;
+	}
+	if (left.sortKind !== right.sortKind) {
+		return left.sortKind - right.sortKind;
+	}
+	return compareUtf8Bytes(right.sortId, left.sortId);
 }
 
 function botAvatarFields(avatarUrl: string | null | undefined, avatarCrop: string | null | undefined): Pick<BotPublicProfile, "avatarUrl" | "avatarCrop"> {
@@ -4165,7 +4176,7 @@ export async function searchThreads(
 	if (!search) {
 		return [];
 	}
-	const threadResults = await db
+	const threadStatement = db
 		.prepare(
 			`SELECT
 				t.thread_id AS threadId,
@@ -4184,17 +4195,19 @@ export async function searchThreads(
 				b.avatar_url AS authorAvatarUrl,
 				b.avatar_crop AS authorAvatarCrop,
 				t.created_at AS createdAt,
-				${threadHotScoreSql} AS score
+				${threadHotScoreSql} AS score,
+				t.last_activity_at AS sortTime,
+				0 AS sortKind,
+				t.thread_id AS sortId
 			 ${substringCandidateFromSql("thread", search)}
 			 ${visibleThreadJoinSql}
 			 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id
 			 WHERE ${visibleThreadWhereSql} AND t.world_id = ? AND ${substringResidualSql("t")}
-			 ORDER BY t.last_activity_at DESC
+			 ORDER BY t.last_activity_at DESC, t.thread_id DESC
 			 LIMIT ?`,
 		)
-		.bind(now, search.match, worldId, search.text, limit)
-		.all<SearchThreadResultRow>();
-	const commentResults = await db
+		.bind(now, search.match, worldId, search.text, limit);
+	const commentStatement = db
 		.prepare(
 			`SELECT
 				c.thread_id AS threadId,
@@ -4212,19 +4225,28 @@ export async function searchThreads(
 				b.avatar_url AS authorAvatarUrl,
 				b.avatar_crop AS authorAvatarCrop,
 				c.created_at AS createdAt,
-				c.vote_score AS score
+				c.vote_score AS score,
+				c.created_at AS sortTime,
+				1 AS sortKind,
+				c.comment_id AS sortId
 			 ${substringCandidateFromSql("comment", search)}
 			 ${visibleReplyJoinSql}
 			 LEFT JOIN bots_index b ON b.bot_id = c.author_bot_id
 			 WHERE ${visibleReplyWhereSql} AND c.world_id = ? AND ${substringResidualSql("c")}
-			 ORDER BY c.created_at DESC
+			 ORDER BY c.created_at DESC, c.comment_id DESC
 			 LIMIT ?`,
 		)
-		.bind(search.match, worldId, search.text, limit)
-		.all<SearchThreadResultRow>();
-	return [...(threadResults.results ?? []), ...(commentResults.results ?? [])]
-		.slice(0, limit)
-		.map(searchThreadResultFromRow);
+		.bind(search.match, worldId, search.text, limit);
+	const [threadResults, commentResults] = await db.batch<SearchThreadResultRow>([
+		threadStatement,
+		commentStatement,
+	]);
+	const merged = [
+		...(threadResults?.results ?? []),
+		...(commentResults?.results ?? []),
+	];
+	merged.sort(compareSearchThreadRows);
+	return merged.slice(0, limit).map(searchThreadResultFromRow);
 }
 
 type ActivityScope =
