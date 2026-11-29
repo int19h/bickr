@@ -60,6 +60,7 @@ import {
 	activityFooterMessage,
 	activitySearchPlaceholder,
 	useActivityFeed,
+	useScopedActivityFilters,
 } from "../bots/use-activity-feed";
 import { BotGroupsTab } from "./groups";
 
@@ -136,8 +137,12 @@ export function WorldDetail({
 	const [forumFilter, setForumFilter] = useState("");
 	const [botFilter, setBotFilter] = useState("");
 	const [groupFilter, setGroupFilter] = useState("");
-	const [activityFilter, setActivityFilter] = useState("");
-	const [activityKindFilter, setActivityKindFilter] = useState<ActivityKind>("all");
+	const {
+		kind: activityKindFilter,
+		query: activityFilter,
+		setKind: setActivityKindFilter,
+		setQuery: setActivityFilter,
+	} = useScopedActivityFilters(world.id);
 	const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 	const [worldAvatarFailed, setWorldAvatarFailed] = useState(false);
 
@@ -145,8 +150,6 @@ export function WorldDetail({
 		setForumFilter("");
 		setBotFilter("");
 		setGroupFilter("");
-		setActivityFilter("");
-		setActivityKindFilter("all");
 		setWorldAvatarFailed(false);
 	}, [world.id]);
 

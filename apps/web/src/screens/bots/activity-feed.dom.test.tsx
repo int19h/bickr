@@ -500,4 +500,123 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		expect(box.textContent).not.toContain("Stale Beacon Row");
 		expect(box.textContent).toContain("World Ki Row");
 	});
+
+	it("sends exactly one unfiltered request on participant change, notification refresh, and world change (A4.5, A4.9)", async () => {
+		const botB: BotSummary = {
+			...bot,
+			id: "bot_b",
+			handle: "beta",
+			displayName: { lang: "en", text: "Beta" },
+		};
+		const worldB: WorldView = {
+			...world,
+			id: "wld_b",
+			handle: "other",
+			name: { lang: "en", text: "Other World" },
+		};
+
+		// 1. Bot A -> Threads + "needle" -> switch to Bot B
+		await renderProfile();
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
+			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("a1", "Alpha Row")] } satisfies BotActivityFeed }),
+		);
+		await act(async () => {
+			const threadsBtn = [...box.querySelectorAll("button")].find((btn) => btn.textContent === "Threads")!;
+			threadsBtn.click();
+		});
+		await typeFilter("needle");
+		await act(async () => vi.advanceTimersByTime(250));
+		requests.length = 0;
+
+		await renderProfile({ bot: botB });
+		const botBActivityUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
+		expect(botBActivityUrls).toEqual(["/api/worlds/public/bots/beta/activity?kind=all&limit=100"]);
+		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
+
+		// 2. Bot B -> Threads + "needle" -> notification refresh on same Bot B
+		await resolveNext(
+			"/api/worlds/public/bots/beta/activity?kind=all&limit=100",
+			okJson({ feed: { bot: botB, kind: "all", hasMore: false, activities: [] } satisfies BotActivityFeed }),
+		);
+		await act(async () => {
+			const threadsBtn = [...box.querySelectorAll("button")].find((btn) => btn.textContent === "Threads")!;
+			threadsBtn.click();
+		});
+		await typeFilter("needle");
+		await act(async () => vi.advanceTimersByTime(250));
+		requests.length = 0;
+
+		await renderProfile({ bot: botB, activityRefreshKey: 1 });
+		const notifyActivityUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
+		expect(notifyActivityUrls).toEqual(["/api/worlds/public/bots/beta/activity?kind=all&limit=100"]);
+		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
+
+		// 3. World A -> Threads + "needle" -> switch to World B
+		requests.length = 0;
+		await renderWorld();
+		await resolveNext(
+			"/api/worlds/public/activity?kind=all&limit=100",
+			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", hasMore: false, activities: [] } }),
+		);
+		await act(async () => {
+			const threadsBtn = [...box.querySelectorAll("button")].find((btn) => btn.textContent === "Threads")!;
+			threadsBtn.click();
+		});
+		await typeFilter("needle");
+		await act(async () => vi.advanceTimersByTime(250));
+		requests.length = 0;
+
+		await renderWorld({ world: worldB });
+		const worldBActivityUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
+		expect(worldBActivityUrls).toEqual(["/api/worlds/other/activity?kind=all&limit=100"]);
+		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
+	});
+
+	it("tracks dispatch generation so an A -> B -> A retry does not show A's earlier error or hide Searching", async () => {
+		await renderProfile();
+		await resolveNext(
+			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
+			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("init", "Initial Row")] } satisfies BotActivityFeed }),
+		);
+		const alphaUrl = "/api/worlds/public/bots/alpha/activity?kind=all&limit=100&q=alpha";
+
+		// 1. Error ABA: alpha fails -> type beta (before debounce) -> re-type alpha -> old error must stay hidden through retry
+		await typeFilter("alpha");
+		await act(async () => vi.advanceTimersByTime(250));
+		await resolveNext(alphaUrl, failJson("Alpha settled error"));
+		expect(box.textContent).toContain("Alpha settled error");
+
+		await typeFilter("beta");
+		expect(box.textContent).not.toContain("Alpha settled error");
+
+		await typeFilter("alpha");
+		expect(box.textContent).not.toContain("Alpha settled error");
+		expect(box.querySelector('[role="status"]')?.textContent).toContain("Searching");
+
+		await act(async () => vi.advanceTimersByTime(250));
+		expect(box.textContent).not.toContain("Alpha settled error");
+		expect(box.querySelector('[role="status"]')?.textContent).toContain("Searching");
+
+		await resolveNext(
+			alphaUrl,
+			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("a1", "Alpha Settled Row")] } satisfies BotActivityFeed }),
+		);
+		expect(box.textContent).toContain("Alpha Settled Row");
+		expect(box.querySelector('[role="status"]')).toBeNull();
+
+		// 2. Success ABA: alpha succeeded -> type beta -> re-type alpha -> Searching must show until the second alpha settles
+		await typeFilter("beta");
+		await typeFilter("alpha");
+		expect(box.querySelector('[role="status"]')?.textContent).toContain("Searching");
+		await act(async () => vi.advanceTimersByTime(250));
+		expect(box.querySelector('[role="status"]')?.textContent).toContain("Searching");
+
+		await resolveNext(
+			alphaUrl,
+			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("a2", "Alpha Retry Row")] } satisfies BotActivityFeed }),
+		);
+		expect(box.textContent).toContain("Alpha Retry Row");
+		expect(box.querySelector('[role="status"]')).toBeNull();
+	});
 });

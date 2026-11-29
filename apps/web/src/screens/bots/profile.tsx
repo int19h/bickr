@@ -55,6 +55,7 @@ import {
 	activityRequestKeyString,
 	activitySearchPlaceholder,
 	useActivityFeed,
+	useScopedActivityFilters,
 } from "./use-activity-feed";
 
 export function BotProfileScreen({
@@ -99,8 +100,13 @@ export function BotProfileScreen({
 	world: WorldView;
 }) {
 	const [activeTab, setActiveTab] = useState<BotProfileTab>(targetActivityId || (targetTab === "notes" && !isOwner) ? "activity" : targetTab);
-	const [activityFilter, setActivityFilter] = useState("");
-	const [activityKindFilter, setActivityKindFilter] = useState<ActivityKind>("all");
+	const activityScopeKey = `${bot.id}\u0000${activityRefreshKey}\u0000${targetActivityId ?? ""}`;
+	const {
+		kind: activityKindFilter,
+		query: activityFilter,
+		setKind: setActivityKindFilter,
+		setQuery: setActivityFilter,
+	} = useScopedActivityFilters(activityScopeKey);
 	const [followGraph, setFollowGraph] = useState<BotFollowGraph | null>(null);
 	const [followFilter, setFollowFilter] = useState("");
 	const [followLoading, setFollowLoading] = useState(false);
@@ -152,8 +158,6 @@ export function BotProfileScreen({
 
 	useEffect(() => {
 		setActiveTab(targetActivityId || (!isAuthenticated && targetTab === "notifications") || (!isOwner && targetTab === "notes") ? "activity" : targetTab);
-		setActivityFilter("");
-		setActivityKindFilter("all");
 		setFollowFilter("");
 	}, [activityRefreshKey, bot.id, isAuthenticated, isOwner, targetActivityId, targetTab]);
 

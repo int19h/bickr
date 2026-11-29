@@ -73,6 +73,36 @@ export type ActivityFeedState<TFeed extends BotActivityFeed | WorldActivityFeed>
 
 const searchDebounceMs = 250;
 
+export function useScopedActivityFilters(scopeKey: string): {
+	kind: ActivityKind;
+	query: string;
+	setKind: (next: ActivityKind) => void;
+	setQuery: (next: string) => void;
+} {
+	const [state, setState] = useState<{ scopeKey: string; kind: ActivityKind; query: string }>({
+		scopeKey,
+		kind: "all",
+		query: "",
+	});
+	// Derive the active filter synchronously from scopeKey so changing participant,
+	// world, or notification navigation never dispatches one render with the old scope's query.
+	const active = state.scopeKey === scopeKey ? state : { scopeKey, kind: "all" as const, query: "" };
+	return {
+		kind: active.kind,
+		query: active.query,
+		setKind: (nextKind) =>
+			setState((current) => {
+				const base = current.scopeKey === scopeKey ? current : { scopeKey, kind: "all" as const, query: "" };
+				return { scopeKey, kind: nextKind, query: base.query };
+			}),
+		setQuery: (nextQuery) =>
+			setState((current) => {
+				const base = current.scopeKey === scopeKey ? current : { scopeKey, kind: "all" as const, query: "" };
+				return { scopeKey, kind: base.kind, query: nextQuery };
+			}),
+	};
+}
+
 export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFeed>(
 	basePath: string,
 	kind: ActivityKind,
@@ -94,16 +124,34 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 	);
 	const requestKeyId = activityRequestKeyString(requestKey);
 
+	// Track a monotonic dispatch generation for each change of effective intent so
+	// an A -> B -> A edit never treats A's earlier settled error or success as the
+	// settlement state of the new A dispatch.
+	const intentSignature = queryInvalid ? `invalid\u0000${requestKey.basePath}\u0000${requestKey.kind}` : requestKeyId;
+	const intentRef = useRef<{ signature: string; generation: number }>({
+		signature: intentSignature,
+		generation: 1,
+	});
+	if (intentRef.current.signature !== intentSignature) {
+		intentRef.current = {
+			signature: intentSignature,
+			generation: intentRef.current.generation + 1,
+		};
+	}
+	const dispatchGeneration = intentRef.current.generation;
+
 	const [stored, setStored] = useState<{
 		result: TFeed | null;
 		resultKey: ActivityRequestKey | null;
 		error: string;
 		settledKeyId: string | null;
+		settledGeneration: number;
 	}>({
 		result: null,
 		resultKey: null,
 		error: "",
 		settledKeyId: null,
+		settledGeneration: 0,
 	});
 
 	const previousKeyRef = useRef<ActivityRequestKey | null>(null);
@@ -133,6 +181,7 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 
 		requests.invalidate();
 		const isCurrent = requests.begin();
+		const currentGeneration = dispatchGeneration;
 
 		const dispatch = () => {
 			const params = new URLSearchParams({ kind: requestKey.kind, limit: "100" });
@@ -149,6 +198,7 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 						resultKey: requestKey,
 						error: "",
 						settledKeyId: requestKeyId,
+						settledGeneration: currentGeneration,
 					});
 				} else {
 					setStored((current) => ({
@@ -156,6 +206,7 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 						resultKey: current.resultKey,
 						error: response.message,
 						settledKeyId: requestKeyId,
+						settledGeneration: currentGeneration,
 					}));
 				}
 			});
@@ -173,14 +224,14 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 			window.clearTimeout(timer);
 			requests.invalidate();
 		};
-	}, [requestKey, requestKeyId, queryInvalid, requests]);
+	}, [dispatchGeneration, requestKey, requestKeyId, queryInvalid, requests]);
 
 	const scopeMatches = Boolean(
 		stored.resultKey
 		&& stored.resultKey.basePath === requestKey.basePath
 		&& stored.resultKey.kind === requestKey.kind,
 	);
-	const settledForCurrent = stored.settledKeyId === requestKeyId;
+	const settledForCurrent = stored.settledKeyId === requestKeyId && stored.settledGeneration === dispatchGeneration;
 	const status: ActivityFeedStatus = queryInvalid || settledForCurrent
 		? "idle"
 		: scopeMatches && stored.result
