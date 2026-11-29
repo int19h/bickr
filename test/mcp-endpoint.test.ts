@@ -2714,14 +2714,33 @@ describe("MCP endpoint", () => {
 		});
 		expect(failResult.content[0]!.text).not.toMatch(/LEAK_/);
 
-		// 2b. Broken semantic success envelopes (missing data.search or empty search object) return a bounded server_error
-		for (const brokenBody of [
-			{ ok: true, data: { coordinator: { secret: "LEAK_BROKEN_COORD" } } },
-			{ ok: true, data: { search: {} } },
-			{ ok: true, data: { search: { query: "bot", page: 1, pageSize: 20, total: 0, totalRelation: "exact", hasNextPage: false, results: "not-array" } } },
-		]) {
+		// 2b. Broken semantic success envelopes, plain-text 200, and empty 204 return a bounded server_error in both channels;
+		// transport errors remain distinct generic failures
+		const brokenSemanticCases: Array<{ label: string; respond: () => Response }> = [
+			{
+				label: "missing data.search",
+				respond: () => Response.json({ ok: true, data: { coordinator: { secret: "LEAK_BROKEN_COORD" } } }),
+			},
+			{
+				label: "empty search object",
+				respond: () => Response.json({ ok: true, data: { search: {} } }),
+			},
+			{
+				label: "non-array results",
+				respond: () => Response.json({ ok: true, data: { search: { query: "bot", page: 1, pageSize: 20, total: 0, totalRelation: "exact", hasNextPage: false, results: "not-array" } } }),
+			},
+			{
+				label: "plain-text 200",
+				respond: () => new Response("not JSON", { status: 200, headers: { "content-type": "text/plain" } }),
+			},
+			{
+				label: "empty 204",
+				respond: () => new Response(null, { status: 204 }),
+			},
+		];
+		for (const { label, respond } of brokenSemanticCases) {
 			const brokenSemanticService = {
-				fetch: async () => Response.json(brokenBody),
+				fetch: async () => respond(),
 			};
 			const brokenRes = await callMcp(kv, accessToken, {
 				jsonrpc: "2.0",
@@ -2734,13 +2753,44 @@ describe("MCP endpoint", () => {
 				structuredContent: Record<string, unknown>;
 				content: Array<{ text: string }>;
 			};
-			expect(brokenResult.isError, JSON.stringify(brokenBody)).toBe(true);
-			expect(brokenResult.structuredContent).toEqual({
+			expect(brokenResult.isError, label).toBe(true);
+			expect(brokenResult.structuredContent, label).toEqual({
 				error: "server_error",
 				message: "Semantic search returned an invalid response.",
 			});
-			expect(brokenResult.content[0]!.text).not.toMatch(/LEAK_|coordinator/i);
+			expect(JSON.parse(brokenResult.content[0]!.text), label).toEqual({
+				error: "server_error",
+				message: "Semantic search returned an invalid response.",
+			});
+			expect(brokenResult.content[0]!.text, label).not.toMatch(/LEAK_|coordinator/i);
 		}
+
+		const transportFailureService = {
+			fetch: async () => {
+				throw new Error("upstream socket reset LEAK_TRANSPORT");
+			},
+		};
+		const transportFailRes = await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 211,
+			method: "tools/call",
+			params: { name: "search", arguments: { query: "bot", mode: "semantic" } },
+		}, { AGENT_RUNTIME: transportFailureService, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
+		const transportFailResult = (await jsonResponse(transportFailRes)).result as {
+			isError: boolean;
+			structuredContent: Record<string, unknown>;
+			content: Array<{ text: string }>;
+		};
+		expect(transportFailResult.isError).toBe(true);
+		expect(transportFailResult.structuredContent).toEqual({
+			error: "server_error",
+			message: "The request failed.",
+		});
+		expect(JSON.parse(transportFailResult.content[0]!.text)).toEqual({
+			error: "server_error",
+			message: "The request failed.",
+		});
+		expect(transportFailResult.content[0]!.text).not.toContain("LEAK_TRANSPORT");
 
 		// 2c. Semantic response with a valid world beside an unknown future kind (no world property) keeps the valid world and marks the unknown item
 		const futureKindService = {

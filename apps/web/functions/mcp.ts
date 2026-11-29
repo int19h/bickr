@@ -114,7 +114,7 @@ import {
 } from "@bickr/shared/validation";
 import { type AppEnv, bearerToken } from "./api/_auth";
 import { boundedLimit, boundedOffset } from "./api/_query";
-import { fetchServiceJson } from "./api/_proxy";
+import { fetchServiceJson, ServiceJsonDecodeError } from "./api/_proxy";
 import { exportForumRef, exportThreadRef } from "./api/cli/export/_export";
 import { mcpAuthenticateHeader } from "./.well-known/oauth-protected-resource";
 
@@ -853,7 +853,15 @@ const mcpTools: McpTool[] = [
 					params.set(name, value);
 				}
 			}
-			const payload = await servicePayload(env.AGENT_RUNTIME, env, request, `/search/entities?${params.toString()}`, "GET", auth.user.id);
+			let payload: unknown;
+			try {
+				payload = await servicePayload(env.AGENT_RUNTIME, env, request, `/search/entities?${params.toString()}`, "GET", auth.user.id);
+			} catch (error) {
+				if (error instanceof ServiceJsonDecodeError) {
+					throw new InvalidSemanticSearchResponseError("invalid_json", undefined, { cause: error });
+				}
+				throw error;
+			}
 			if (isApiFailure(payload)) {
 				const bounded = boundedApiFailure(payload);
 				return { kind: "semantic_failure", error: bounded.error, message: bounded.message } satisfies McpDirectorySearchExecutionResult;

@@ -234,6 +234,9 @@ export function normalizeSearchFilters(input: {
 }
 
 export function boundedSearchPage(value: string | number | null | undefined): number {
+	if (typeof value === "string" && value.trim() === "") {
+		throw new InputError("Page must not be empty.");
+	}
 	const parsed = Number(value ?? 1);
 	return Number.isFinite(parsed) ? Math.max(1, Math.floor(parsed)) : 1;
 }
@@ -1613,6 +1616,7 @@ export type RawDirectorySearchEnvelope = Omit<SearchResponse, "results"> & {
 };
 
 export type InvalidSemanticSearchResponseCause =
+	| "invalid_json"
 	| "non_object_payload"
 	| "unsuccessful_envelope"
 	| "missing_search"
@@ -1626,10 +1630,19 @@ export class InvalidSemanticSearchResponseError extends Error {
 	constructor(
 		causeKind: InvalidSemanticSearchResponseCause,
 		message = "Semantic search returned an invalid response.",
+		options?: ErrorOptions,
 	) {
-		super(message);
+		super(message, options);
 		this.name = "InvalidSemanticSearchResponseError";
 		this.causeKind = causeKind;
+	}
+}
+
+export function parseSemanticSearchJson(rawBody: string): unknown {
+	try {
+		return JSON.parse(rawBody);
+	} catch (error) {
+		throw new InvalidSemanticSearchResponseError("invalid_json", undefined, { cause: error });
 	}
 }
 
