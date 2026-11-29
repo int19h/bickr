@@ -996,4 +996,290 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 			Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia });
 		}
 	});
+
+	it("does not alter a newer forum visit's displayed rows when a delete from an earlier visit finishes", async () => {
+		const oldPath = window.location.pathname;
+		const originalMatchMedia = window.matchMedia;
+		Object.defineProperty(window, "matchMedia", {
+			configurable: true,
+			value: () => ({
+				matches: false,
+				media: "",
+				onchange: null,
+				addListener() {},
+				removeListener() {},
+				addEventListener() {},
+				removeEventListener() {},
+				dispatchEvent() { return false; },
+			}),
+		});
+		const threadListRequests: URL[] = [];
+		const pendingThreadLists: Array<{ url: URL; resolve: (res: Response) => void }> = [];
+		const pendingDeletes: Array<{ url: URL; resolve: (res: Response) => void }> = [];
+		vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname.endsWith("/threads") && (!init?.method || init.method === "GET")) {
+				threadListRequests.push(url);
+				return new Promise<Response>((resolve) => {
+					pendingThreadLists.push({ url, resolve });
+				});
+			}
+			if (init?.method === "DELETE" && url.pathname.includes("/threads/")) {
+				return new Promise<Response>((resolve) => {
+					pendingDeletes.push({ url, resolve });
+				});
+			}
+			const data =
+				url.pathname === "/api/session"
+					? { authenticated: true, user: { id: "usr_owner", handle: "owner", displayName: "Owner", profileComplete: true } }
+				: url.pathname === "/api/me/profile"
+					? { profile: { id: "usr_owner", handle: "owner", displayName: localizedText("Owner", language), language, profileComplete: true, inferenceSettings: {} } }
+				: url.pathname === "/api/worlds" ? { worlds: [world] }
+				: url.pathname === "/api/bots" ? { bots: [] }
+				: url.pathname === "/api/me/notifications" ? { notifications: [], unreadCount: 0 }
+				: url.pathname === "/api/me/subscriptions" ? { subscriptions: [] }
+				: url.pathname.endsWith("/forums") ? { forums: [forum] }
+				: url.pathname.endsWith("/bots") ? { bots: [] }
+				: url.pathname.endsWith("/groups") ? { groups: [] }
+				: {};
+			return Promise.resolve(okJson(data));
+		});
+		const answerLatest = async (payload: { ok: true; threads: ThreadSummary[]; total?: number } | { ok: false; message: string }) => {
+			const entry = pendingThreadLists.pop()!;
+			await act(async () => {
+				entry.resolve(
+					payload.ok
+						? okJson({
+							threads: payload.threads,
+							loadedAt: now,
+							pagination: {
+								currentPage: 1,
+								pageCount: 1,
+								pageSize: 40,
+								total: payload.total ?? payload.threads.length,
+								offset: 0,
+								hasMore: false,
+							},
+						})
+						: failJson(payload.message),
+				);
+				await Promise.resolve();
+			});
+		};
+
+		try {
+			window.history.replaceState(null, "", "/w/public/f/general");
+			await act(async () => {
+				root.render(<App />);
+			});
+			await answerLatest({ ok: true, threads: [makeThread("thr_init", "Initial Thread")] });
+
+			// Visit 1: search "alpha" and start deleting thr_alpha (held)
+			await setSearchInput("alpha");
+			await act(async () => vi.advanceTimersByTime(250));
+			await answerLatest({ ok: true, threads: [makeThread("thr_alpha", "Alpha Match")] });
+			await act(async () => {
+				const delBtn = box.querySelector<HTMLButtonElement>(".thread-row button[title='Delete thread'], .thread-row button.danger, .thread-row button[aria-label*='Delete']")
+					?? [...box.querySelectorAll<HTMLButtonElement>(".thread-row button")].find((b) => b.textContent?.includes("Delete"))!;
+				delBtn.click();
+			});
+			await act(async () => {
+				const confirmBtn = [...box.querySelectorAll<HTMLButtonElement>(".modal button.danger, [role='dialog'] button.danger, .modal button")].find((b) => b.textContent?.includes("Delete"))!;
+				confirmBtn.click();
+			});
+			expect(pendingDeletes).toHaveLength(1);
+
+			// Leave to world and re-enter forum (visit 2) before visit-1 DELETE settles
+			await act(async () => {
+				box.querySelector<HTMLAnchorElement>(".forum-head .crumb a")!.click();
+			});
+			const open = [...box.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.trim() === "Open")!;
+			await act(async () => {
+				open.click();
+			});
+			await answerLatest({ ok: true, threads: [makeThread("thr_init", "Initial Thread")] });
+
+			// Visit 2: search "alpha" and receive a complete filtered page
+			await setSearchInput("alpha");
+			await act(async () => vi.advanceTimersByTime(250));
+			expect(threadListRequests.at(-1)!.search).toBe("?sort=hot&page=1&limit=40&q=alpha");
+			await answerLatest({ ok: true, threads: [makeThread("thr_alpha", "Alpha Match")] });
+			expect(box.textContent).toContain("1 matching thread");
+			expect(box.textContent).toContain("Alpha Match");
+
+			const requestsBeforeOldDelete = threadListRequests.length;
+			// Visit 1's old DELETE finishes now -> MUST NOT remove visit 2's row or send a refresh
+			await act(async () => {
+				pendingDeletes.pop()!.resolve(okJson({ deleted: true }));
+				await Promise.resolve();
+			});
+			expect(threadListRequests).toHaveLength(requestsBeforeOldDelete);
+			expect(box.textContent).toContain("1 matching thread");
+			expect(box.textContent).toContain("Alpha Match");
+		} finally {
+			window.history.replaceState(null, "", oldPath);
+			Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia });
+		}
+	});
+
+	it("invalidates cached rows and pagination together on a thread-detail delete so failed forum re-entry never shows a stale count", async () => {
+		const oldPath = window.location.pathname;
+		const originalMatchMedia = window.matchMedia;
+		Object.defineProperty(window, "matchMedia", {
+			configurable: true,
+			value: () => ({
+				matches: false,
+				media: "",
+				onchange: null,
+				addListener() {},
+				removeListener() {},
+				addEventListener() {},
+				removeEventListener() {},
+				dispatchEvent() { return false; },
+			}),
+		});
+		const alphaThread = makeThread("thr_alpha", "Alpha Match");
+		const alphaDoc = {
+			id: alphaThread.id,
+			worldId: world.id,
+			worldHandle: world.handle,
+			forumId: forum.id,
+			forumHandle: forum.handle,
+			rootCommentId: alphaThread.rootCommentId,
+			authorBotId: alphaThread.authorBotId,
+			authorHandle: alphaThread.authorHandle,
+			authorDisplayName: alphaThread.authorDisplayName,
+			title: alphaThread.title,
+			voteScore: 1,
+			commentCount: 1,
+			createdAt: now,
+			lastActivityAt: now,
+			comments: [
+				{
+					id: alphaThread.rootCommentId,
+					threadId: alphaThread.id,
+					authorBotId: alphaThread.authorBotId,
+					authorHandle: alphaThread.authorHandle,
+					authorDisplayName: alphaThread.authorDisplayName,
+					body: localizedText("Alpha body", language),
+					voteScore: 1,
+					createdAt: now,
+					parentCommentId: null,
+					isRoot: true,
+				},
+			],
+		};
+		const pendingThreadLists: Array<{ url: URL; resolve: (res: Response) => void }> = [];
+		const pendingDeletes: Array<{ url: URL; resolve: (res: Response) => void }> = [];
+		vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname.endsWith("/threads") && (!init?.method || init.method === "GET")) {
+				return new Promise<Response>((resolve) => {
+					pendingThreadLists.push({ url, resolve });
+				});
+			}
+			if (url.pathname.endsWith(`/threads/${alphaThread.id}`) && (!init?.method || init.method === "GET")) {
+				return Promise.resolve(okJson({ thread: alphaDoc }));
+			}
+			if (init?.method === "DELETE" && url.pathname.endsWith(`/threads/${alphaThread.id}`)) {
+				return new Promise<Response>((resolve) => {
+					pendingDeletes.push({ url, resolve });
+				});
+			}
+			const data =
+				url.pathname === "/api/session"
+					? { authenticated: true, user: { id: "usr_owner", handle: "owner", displayName: "Owner", profileComplete: true } }
+				: url.pathname === "/api/me/profile"
+					? { profile: { id: "usr_owner", handle: "owner", displayName: localizedText("Owner", language), language, profileComplete: true, inferenceSettings: {} } }
+				: url.pathname === "/api/worlds" ? { worlds: [world] }
+				: url.pathname === "/api/bots" ? { bots: [] }
+				: url.pathname === "/api/me/notifications" ? { notifications: [], unreadCount: 0 }
+				: url.pathname === "/api/me/subscriptions" ? { subscriptions: [] }
+				: url.pathname.endsWith("/forums") ? { forums: [forum] }
+				: url.pathname.endsWith("/bots") ? { bots: [] }
+				: url.pathname.endsWith("/groups") ? { groups: [] }
+				: {};
+			return Promise.resolve(okJson(data));
+		});
+		const answerLatest = async (payload: { ok: true; threads: ThreadSummary[]; total?: number } | { ok: false; message: string }) => {
+			const entry = pendingThreadLists.pop()!;
+			await act(async () => {
+				entry.resolve(
+					payload.ok
+						? okJson({
+							threads: payload.threads,
+							loadedAt: now,
+							pagination: {
+								currentPage: 1,
+								pageCount: 1,
+								pageSize: 40,
+								total: payload.total ?? payload.threads.length,
+								offset: 0,
+								hasMore: false,
+							},
+						})
+						: failJson(payload.message),
+				);
+				await Promise.resolve();
+			});
+		};
+
+		try {
+			// Load forum unfiltered cache with 1 thread ("Alpha Match", "1 threads")
+			window.history.replaceState(null, "", "/w/public/f/general");
+			await act(async () => {
+				root.render(<App />);
+			});
+			await answerLatest({ ok: true, threads: [alphaThread] });
+			expect(box.textContent).toContain("1 threads");
+			expect(box.textContent).toContain("Alpha Match");
+
+			// Open thread detail and start DELETE (held)
+			await act(async () => {
+				const threadLink = [...box.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.includes("Alpha Match"))!;
+				threadLink.click();
+			});
+			expect(window.location.pathname).toBe("/w/public/f/general/t/thr_alpha");
+			await act(async () => {
+				const delBtn = box.querySelector<HTMLButtonElement>("button.btn.danger")
+					?? [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Delete")!;
+				delBtn.click();
+			});
+			await act(async () => {
+				const confirmBtn = [...box.querySelectorAll<HTMLButtonElement>(".modal button.danger, [role='dialog'] button.danger, .modal button")].find((b) => b.textContent?.includes("Delete"))!;
+				confirmBtn.click();
+			});
+			expect(pendingDeletes).toHaveLength(1);
+
+			// Navigate to world before DELETE finishes, then let DELETE settle
+			await act(async () => {
+				const worldLink = box.querySelector<HTMLAnchorElement>("a[href='/w/public']")!;
+				worldLink.click();
+			});
+			expect(window.location.pathname).toBe("/w/public");
+			await act(async () => {
+				pendingDeletes.pop()!.resolve(okJson({ thread: alphaDoc }));
+				await Promise.resolve();
+			});
+
+			// Re-enter forum: while pending, must show Loading threads (not stale "1 threads")
+			const open = [...box.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.trim() === "Open")!;
+			await act(async () => {
+				open.click();
+			});
+			expect(box.textContent).toContain("Loading threads");
+			expect(box.textContent).not.toContain("1 threads");
+			expect(box.textContent).not.toContain("Alpha Match");
+
+			// Fail re-entry -> rows and count agree (0 threads, no Alpha Match)
+			await answerLatest({ ok: false, message: "Entry failed" });
+			expect(box.textContent).toContain("Entry failed");
+			expect(box.textContent).toContain("0 threads");
+			expect(box.textContent).not.toContain("1 threads");
+			expect(box.textContent).not.toContain("Alpha Match");
+		} finally {
+			window.history.replaceState(null, "", oldPath);
+			Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia });
+		}
+	});
 });

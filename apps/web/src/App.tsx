@@ -364,6 +364,24 @@ function App() {
 	const isAuthenticated = Boolean(currentUser);
 	const previousViewerIdRef = useRef<string | null>(currentViewerId);
 
+	function invalidateForumPageCache(forumId: string): void {
+		const nextPages = { ...threadPagesByForumRef.current };
+		delete nextPages[forumId];
+		threadPagesByForumRef.current = nextPages;
+		setThreadPagesByForum((current) => {
+			if (!(forumId in current)) return current;
+			const next = { ...current };
+			delete next[forumId];
+			return next;
+		});
+		setThreadsByForum((current) => {
+			if (!(forumId in current)) return current;
+			const next = { ...current };
+			delete next[forumId];
+			return next;
+		});
+	}
+
 	function resetForumStateForViewerChange(): void {
 		viewerGenerationRef.current += 1;
 		setViewerGeneration(viewerGenerationRef.current);
@@ -647,21 +665,7 @@ function App() {
 			};
 			const shown = threadPagesByForumRef.current[forumId];
 			if (shown?.query) {
-				const nextPages = { ...threadPagesByForumRef.current };
-				delete nextPages[forumId];
-				threadPagesByForumRef.current = nextPages;
-				setThreadPagesByForum((current) => {
-					if (!(forumId in current)) return current;
-					const next = { ...current };
-					delete next[forumId];
-					return next;
-				});
-				setThreadsByForum((current) => {
-					if (!(forumId in current)) return current;
-					const next = { ...current };
-					delete next[forumId];
-					return next;
-				});
+				invalidateForumPageCache(forumId);
 			}
 		};
 	}, [route, activeForum?.id, viewerGeneration]);
@@ -1704,11 +1708,15 @@ function App() {
 		if (!profileReadyFor("deleting forums")) {
 			return false;
 		}
+		const startedViewerGen = viewerGenerationRef.current;
 		return submit(async () => {
 			await runApiAction(throwApiError, () => api<{ forum: ForumSummary }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
 				{ method: "DELETE" },
 			));
+			if (viewerGenerationRef.current !== startedViewerGen) {
+				return `Deleted forum ${forum.handle}.`;
+			}
 			setWorlds((current) => adjustWorldCounts(current, forum.worldHandle, { forumCount: -1 }));
 			setForumsByWorld((current) => ({
 				...current,
@@ -1716,11 +1724,7 @@ function App() {
 					{ [forum.worldHandle]: (current[forum.worldHandle] ?? []).filter((item) => item.id !== forum.id) }
 				:	{}),
 			}));
-			setThreadsByForum((current) => {
-				const next = { ...current };
-				delete next[forum.id];
-				return next;
-			});
+			invalidateForumPageCache(forum.id);
 			if (activeForum?.id === forum.id) {
 				navigate({ route: "world", worldHandle: forum.worldHandle });
 			}
@@ -1871,7 +1875,7 @@ function App() {
 		const startedViewerGen = viewerGenerationRef.current;
 		const startedForumVisit =
 			activeForumVisitRef.current?.forumId === forum.id ? activeForumVisitRef.current : null;
-		const startedOnThreadDetail = activeThreadIdRef.current === thread.id;
+		const startedOnThreadDetail = routeRef.current === "thread" && activeThreadIdRef.current === thread.id;
 		return submit(async () => {
 			await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}`,
@@ -1880,29 +1884,39 @@ function App() {
 			if (viewerGenerationRef.current !== startedViewerGen) {
 				return "Deleted thread.";
 			}
-			setThreadsByForum((current) => ({
-				...current,
-				[forum.id]: (current[forum.id] ?? []).filter((item) => item.id !== thread.id),
-			}));
 			setThreadDocuments((current) => {
+				if (!(thread.id in current)) return current;
 				const next = { ...current };
 				delete next[thread.id];
 				return next;
 			});
+			const viewingTargetForum =
+				routeRef.current === "forum" && activeForumVisitRef.current?.forumId === forum.id;
+			const isSameForumVisit = Boolean(
+				startedForumVisit
+				&& viewingTargetForum
+				&& activeForumVisitRef.current?.visitId === startedForumVisit.visitId,
+			);
 			if (startedOnThreadDetail) {
+				// Invalidate off-screen rows and pagination together so a failed re-entry
+				// never shows a stale count with empty rows, without altering a newer active visit.
+				if (!viewingTargetForum) {
+					invalidateForumPageCache(forum.id);
+				}
 				if (routeRef.current === "thread" && activeThreadIdRef.current === thread.id) {
 					// Returning to the forum route runs the forum entry effect once for the new visit.
 					navigate({ route: "forum", worldHandle: forum.worldHandle, forumHandle: forum.handle });
 				}
 				return "Deleted thread.";
 			}
-			if (
-				startedForumVisit
-				&& routeRef.current === "forum"
-				&& activeForumVisitRef.current?.forumId === forum.id
-				&& activeForumVisitRef.current?.visitId === startedForumVisit.visitId
-			) {
+			if (isSameForumVisit) {
+				// Still on the originating visit: keep rows and pagination paired until refresh completes.
 				await loadThreads(forum);
+				return "Deleted thread.";
+			}
+			if (!viewingTargetForum) {
+				// Off-screen cache from an ended visit: invalidate rows and pagination together.
+				invalidateForumPageCache(forum.id);
 			}
 			return "Deleted thread.";
 		});
@@ -1922,18 +1936,21 @@ function App() {
 				return "Deleted comment.";
 			}
 			setThreadDocuments((current) => ({ ...current, [result.data.thread.id]: result.data.thread }));
-			setThreadsByForum((current) => ({
-				...current,
-				[forum.id]: (current[forum.id] ?? []).map((item) =>
-					item.id === result.data.thread.id ?
-						{
-							...item,
-							commentCount: result.data.thread.commentCount,
-							lastActivityAt: result.data.thread.lastActivityAt,
-						}
-					:	item,
-				),
-			}));
+			setThreadsByForum((current) => {
+				if (!(forum.id in current)) return current;
+				return {
+					...current,
+					[forum.id]: current[forum.id]!.map((item) =>
+						item.id === result.data.thread.id ?
+							{
+								...item,
+								commentCount: result.data.thread.commentCount,
+								lastActivityAt: result.data.thread.lastActivityAt,
+							}
+						:	item,
+					),
+				};
+			});
 			return "Deleted comment.";
 		});
 	}
@@ -2172,7 +2189,7 @@ function App() {
 				setBotsByWorld({});
 				setBotGroupsByWorld({});
 				setForumsByWorld({});
-				setThreadsByForum({});
+				resetForumStateForViewerChange();
 				setThreadDocuments({});
 				setSubscriptions([]);
 				setSubscriptionTreeResponse(null);
