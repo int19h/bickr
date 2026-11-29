@@ -41,6 +41,9 @@ Owner decisions (final — review the mechanisms, not the decisions):
 10. Spotlight must not reset the tick timer (bug fix).
 11. Orphaned `human_subscriptions`: delete now, prevent new orphans. Other small
     unbounded tables (bot_activity_events, user_*_reads, content_ids) stay as-is.
+    Migration 0076 adds `bot_activity_events_bot_kind_recent`,
+    `bot_activity_events_world_kind_recent`, and `bot_activity_events_actor_target`
+    on `bot_activity_events` with the same retention as the table.
 12. Deliberate product cost accepted: owner-visible loop history limited to ~14 d.
 
 ## 2. Design
