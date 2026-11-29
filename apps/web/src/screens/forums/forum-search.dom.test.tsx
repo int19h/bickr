@@ -1666,10 +1666,19 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 			};
 			const pendingThreadLists: Array<{ url: URL; resolve: (res: Response) => void }> = [];
 			const pendingDetailDeletes: Array<{ resolve: (res: Response) => void }> = [];
-			const pendingForumPatches: Array<{ resolve: (res: Response) => void }> = [];
+			const pendingForumPatches: Array<{ body: string; resolve: (res: Response) => void }> = [];
 			const pendingForumDeletes: Array<{ resolve: (res: Response) => void }> = [];
-			const pendingWorldPatches: Array<{ resolve: (res: Response) => void }> = [];
+			const pendingWorldPatches: Array<{ body: string; resolve: (res: Response) => void }> = [];
 			const pendingBotPatches: Array<{ resolve: (res: Response) => void }> = [];
+			const pendingProfileDeletes: Array<{ resolve: (res: Response) => void }> = [];
+			const pendingLogouts: Array<{ resolve: (res: Response) => void }> = [];
+			const ownerUser = {
+				id: "usr_owner",
+				handle: "owner",
+				language,
+				displayName: localizedText("Owner", language),
+				profileComplete: true,
+			};
 			vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
 				const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
 				if (url.pathname.endsWith("/threads") && (!init?.method || init.method === "GET")) {
@@ -1682,27 +1691,66 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 					return new Promise<Response>((resolve) => pendingDetailDeletes.push({ resolve }));
 				}
 				if (init?.method === "PATCH" && url.pathname === "/api/worlds/public/forums/general") {
-					return new Promise<Response>((resolve) => pendingForumPatches.push({ resolve }));
+					return new Promise<Response>((resolve) => pendingForumPatches.push({ body: String(init.body ?? ""), resolve }));
 				}
 				if (init?.method === "DELETE" && url.pathname === "/api/worlds/public/forums/general") {
 					return new Promise<Response>((resolve) => pendingForumDeletes.push({ resolve }));
 				}
 				if (init?.method === "PATCH" && url.pathname === "/api/worlds/public") {
-					return new Promise<Response>((resolve) => pendingWorldPatches.push({ resolve }));
+					return new Promise<Response>((resolve) => pendingWorldPatches.push({ body: String(init.body ?? ""), resolve }));
 				}
 				if (init?.method === "PATCH" && url.pathname === `/api/me/bots/${ownedBot.id}`) {
 					return new Promise<Response>((resolve) => pendingBotPatches.push({ resolve }));
+				}
+				if (init?.method === "DELETE" && url.pathname === "/api/me/profile") {
+					return new Promise<Response>((resolve) => pendingProfileDeletes.push({ resolve }));
+				}
+				if (init?.method === "POST" && url.pathname === "/api/auth/logout") {
+					return new Promise<Response>((resolve) => pendingLogouts.push({ resolve }));
+				}
+				if (init?.method === "DELETE" && url.pathname === "/api/me/auth/credentials") {
+					return Promise.resolve(okJson({ revoked: true, sessionRevoked: true }));
 				}
 				const data =
 					url.pathname === "/api/session"
 						? { authenticated: true, user: { id: "usr_owner", handle: "owner", displayName: "Owner", profileComplete: true } }
 					: url.pathname === "/api/me/profile"
 						? { profile: { id: "usr_owner", handle: "owner", displayName: localizedText("Owner", language), language, profileComplete: true, inferenceSettings: {} } }
+					: url.pathname === "/api/humans/owner"
+						? {
+							profile: {
+								user: ownerUser,
+								worlds: [],
+								forumsByWorld: [],
+								botsByWorld: [],
+								totals: { worlds: 0, forums: 0, bots: 0 },
+								isSelf: true,
+								deleteEligibility: { canDelete: true, blockers: [] },
+							},
+						}
+					: url.pathname === "/api/me/auth/credentials"
+						? {
+							credentials: [
+								{
+									id: "session:current",
+									kind: "session",
+									name: null,
+									current: true,
+									createdAt: now,
+									expiresAt: now,
+									lastUsedAt: now,
+								},
+							],
+							nextCursor: null,
+							legacyMigrationComplete: true,
+						}
 					: url.pathname === "/api/worlds" ? { worlds: [world] }
 					: url.pathname === "/api/bots" || url.pathname === "/api/me/bots" ? { bots: [ownedBot] }
 					: url.pathname === "/api/me/notifications" ? { notifications: [], unreadCount: 0 }
 					: url.pathname === "/api/me/subscriptions" ? { subscriptions: [] }
-					: url.pathname.endsWith("/forums") ? { forums: [forum] }
+					: url.pathname.endsWith("/forums") ? {
+						forums: [{ ...forum, worldHandle: url.pathname.split("/")[3] ?? forum.worldHandle }],
+					}
 					: url.pathname.endsWith("/bots") ? { bots: [ownedBot] }
 					: url.pathname.endsWith("/groups") ? { groups: [] }
 					: {};
@@ -1750,6 +1798,8 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 				pendingForumDeletes,
 				pendingWorldPatches,
 				pendingBotPatches,
+				pendingProfileDeletes,
+				pendingLogouts,
 				resolveList,
 				setTextControlVal,
 				cleanup,
@@ -1820,7 +1870,69 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 			}
 		});
 
-		it("deleteForum: ignores a Visit 1 forum delete that finishes after leaving the visit", async () => {
+		it("updateForum (same visit): invalidates an in-flight search response and reissues it against the renamed forum handle", async () => {
+			vi.useFakeTimers();
+			const h = setupVisitHarness();
+			try {
+				window.history.replaceState(null, "", "/w/public/f/general");
+				await act(async () => { root.render(<App />); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [h.threadWithAuthor]);
+				h.pendingThreadLists.length = 0;
+				expect(box.querySelector("a[href='/w/public/f/general/t/thr_alpha']")).not.toBeNull();
+
+				// Start a same-visit search and hold the pre-rename response.
+				const filterInput = box.querySelector<HTMLInputElement>(".forum-search input")!;
+				await h.setTextControlVal(filterInput, "alpha");
+				await act(async () => { vi.advanceTimersByTime(300); });
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const oldSearchReq = h.pendingThreadLists.pop()!;
+				expect(oldSearchReq.url.pathname).toBe("/api/worlds/public/forums/general/threads");
+				expect(oldSearchReq.url.searchParams.get("q")).toBe("alpha");
+
+				// Rename the forum in the same visit while the search request is in flight.
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".forum-head button")].find((b) => b.textContent?.trim() === "Edit")!.click(); });
+				const changeHandleButton = [...box.querySelectorAll<HTMLButtonElement>(".modal button")].find((b) => b.textContent?.trim() === "Change");
+				if (changeHandleButton) {
+					await act(async () => { changeHandleButton.click(); });
+				}
+				const handleInput = [...box.querySelectorAll<HTMLInputElement>(".modal input")]
+					.filter((input) => input.value === "general" && !input.disabled && !input.readOnly)
+					.pop()!;
+				await h.setTextControlVal(handleInput, "general-v2");
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".modal button")].find((b) => b.textContent?.trim() === "Save")!.click(); });
+				expect(h.pendingForumPatches).toHaveLength(1);
+				expect(JSON.parse(h.pendingForumPatches[0]!.body)).toEqual({ handle: "general-v2" });
+				await act(async () => {
+					h.pendingForumPatches.pop()!.resolve(okJson({ forum: { ...forum, handle: "general-v2" } }));
+					await Promise.resolve();
+				});
+
+				// Rename immediately updates the URL, heading, and visible link, and reissues the search for general-v2.
+				expect(window.location.pathname).toBe("/w/public/f/general-v2");
+				expect(box.querySelector("h1")?.textContent).toContain("f/general-v2");
+				expect(box.querySelector("a[href='/w/public/f/general-v2/t/thr_alpha']")).not.toBeNull();
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const replacementSearchReq = h.pendingThreadLists.pop()!;
+				expect(replacementSearchReq.url.pathname).toBe("/api/worlds/public/forums/general-v2/threads");
+				expect(replacementSearchReq.url.searchParams.get("q")).toBe("alpha");
+				expect(replacementSearchReq.url.searchParams.get("sort")).toBe("hot");
+				expect(replacementSearchReq.url.searchParams.get("page")).toBe("1");
+
+				// Deliver the replacement response first, then deliver the stale pre-rename search response LAST.
+				await h.resolveList(replacementSearchReq, [{ ...h.threadWithAuthor, forumHandle: "general-v2" }]);
+				await h.resolveList(oldSearchReq, [h.threadWithAuthor]);
+
+				expect(window.location.pathname).toBe("/w/public/f/general-v2");
+				expect(box.querySelector("h1")?.textContent).toContain("f/general-v2");
+				expect(box.querySelector("a[href='/w/public/f/general-v2/t/thr_alpha']")).not.toBeNull();
+				expect(box.querySelector("a[href='/w/public/f/general/t/thr_alpha']")).toBeNull();
+			} finally {
+				h.cleanup();
+				vi.useRealTimers();
+			}
+		});
+
+		it("deleteForum: stays on the world when a Visit 1 forum delete finishes after returning to the world", async () => {
 			const h = setupVisitHarness();
 			try {
 				window.history.replaceState(null, "", "/w/public/f/general");
@@ -1836,31 +1948,199 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 					await Promise.resolve();
 				});
 				expect(window.location.pathname).toBe("/w/public");
+				expect(box.querySelector("h1")?.textContent).toContain("Public");
 			} finally {
 				h.cleanup();
 			}
 		});
 
-		it("updateWorld: ignores an off-forum world rename when a forum visit is active", async () => {
+		it("deleteForum: sends the reader to the world when a Visit 1 delete finishes during a newer visit of the deleted forum", async () => {
+			const h = setupVisitHarness();
+			try {
+				window.history.replaceState(null, "", "/w/public/f/general");
+				await act(async () => { root.render(<App />); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [h.threadWithAuthor]);
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".forum-head button.danger")].find((b) => b.textContent?.trim() === "Delete")!.click(); });
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".modal button.danger, .modal button")].find((b) => b.textContent?.includes("Delete forum"))!.click(); });
+				expect(h.pendingForumDeletes).toHaveLength(1);
+				// Leave Visit 1 and re-enter the same forum as Visit 2.
+				await act(async () => { box.querySelector<HTMLAnchorElement>(".forum-head .crumb a")!.click(); });
+				await act(async () => { [...box.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.trim() === "Open")!.click(); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [h.threadWithAuthor]);
+				expect(window.location.pathname).toBe("/w/public/f/general");
+				expect(box.textContent).toContain("Alpha Match");
+
+				await act(async () => {
+					h.pendingForumDeletes.pop()!.resolve(okJson({ forum }));
+					await Promise.resolve();
+				});
+				expect(window.location.pathname).toBe("/w/public");
+				expect(box.querySelector("h1")?.textContent).toContain("Public");
+				expect(box.textContent).toContain("A public world.");
+			} finally {
+				h.cleanup();
+			}
+		});
+
+		it("deleteForum: sends the reader to the world when a Visit 1 delete finishes while viewing a thread in the deleted forum", async () => {
+			const h = setupVisitHarness();
+			try {
+				window.history.replaceState(null, "", "/w/public/f/general");
+				await act(async () => { root.render(<App />); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [h.threadWithAuthor]);
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".forum-head button.danger")].find((b) => b.textContent?.trim() === "Delete")!.click(); });
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".modal button.danger, .modal button")].find((b) => b.textContent?.includes("Delete forum"))!.click(); });
+				expect(h.pendingForumDeletes).toHaveLength(1);
+				// Navigate to a thread inside the forum before the delete completes.
+				await act(async () => {
+					box.querySelector<HTMLAnchorElement>("a[href='/w/public/f/general/t/thr_alpha']")!.click();
+					await Promise.resolve();
+				});
+				expect(window.location.pathname).toBe("/w/public/f/general/t/thr_alpha");
+
+				await act(async () => {
+					h.pendingForumDeletes.pop()!.resolve(okJson({ forum }));
+					await Promise.resolve();
+				});
+				expect(window.location.pathname).toBe("/w/public");
+				expect(box.querySelector("h1")?.textContent).toContain("Public");
+				expect(box.textContent).toContain("A public world.");
+			} finally {
+				h.cleanup();
+			}
+		});
+
+		it("updateWorld: updates an active forum visit to the renamed world URL, heading, and rows", async () => {
 			const h = setupVisitHarness();
 			try {
 				window.history.replaceState(null, "", "/w/public/edit");
 				await act(async () => { root.render(<App />); });
 				await act(async () => { await Promise.resolve(); });
-				await h.setTextControlVal(box.querySelector<HTMLTextAreaElement>("textarea")!, "Updated world description.");
+				const handleInput = [...box.querySelectorAll<HTMLInputElement>("input")]
+					.find((input) => input.value === "public" && !input.disabled && !input.readOnly)!;
+				await h.setTextControlVal(handleInput, "public-v2");
 				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Save changes")!.click(); });
 				expect(h.pendingWorldPatches).toHaveLength(1);
+				expect(JSON.parse(h.pendingWorldPatches[0]!.body)).toMatchObject({ handle: "public-v2" });
 				await act(async () => {
 					window.history.pushState(null, "", "/w/public/f/general");
 					window.dispatchEvent(new PopStateEvent("popstate"));
 				});
 				await h.resolveList(h.pendingThreadLists.pop()!, [h.threadWithAuthor]);
+				expect(box.querySelector("h1")?.textContent).toContain("f/general");
+				expect(box.querySelector("a[href='/w/public/f/general/t/thr_alpha']")).not.toBeNull();
+
 				await act(async () => {
 					h.pendingWorldPatches.pop()!.resolve(okJson({ world: { ...world, handle: "public-v2" } }));
 					await Promise.resolve();
 				});
+				expect(window.location.pathname).toBe("/w/public-v2/f/general");
+				expect(box.querySelector("h1")?.textContent).toContain("f/general");
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const renamedListReq = h.pendingThreadLists.pop()!;
+				expect(renamedListReq.url.pathname).toBe("/api/worlds/public-v2/forums/general/threads");
+				await h.resolveList(renamedListReq, [{ ...h.threadWithAuthor, worldHandle: "public-v2" }]);
+				expect(window.location.pathname).toBe("/w/public-v2/f/general");
+				expect(box.querySelector("h1")?.textContent).toContain("f/general");
+				expect(box.textContent).toContain("Alpha Match");
+				expect(box.querySelector("a[href='/w/public-v2/f/general/t/thr_alpha']")).not.toBeNull();
+			} finally {
+				h.cleanup();
+			}
+		});
+
+		it("deleteProfile: ignores a previous viewer's account_delete_pending completion after session revocation and anonymous forum entry", async () => {
+			const h = setupVisitHarness();
+			try {
+				window.history.replaceState(null, "", "/hu/owner");
+				await act(async () => { root.render(<App />); });
+				await act(async () => { await Promise.resolve(); });
+
+				// Confirm account deletion and hold the DELETE /api/me/profile response.
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".danger-zone button")].find((b) => b.textContent?.trim() === "Delete profile")!.click(); });
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".modal-foot button")].find((b) => b.textContent?.trim() === "Review deletion")!.click(); });
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".modal-foot button")].find((b) => b.textContent?.trim() === "Delete profile")!.click(); });
+				expect(h.pendingProfileDeletes).toHaveLength(1);
+
+				// Revoke all access in Settings so the session ends and becomes anonymous.
+				await act(async () => {
+					window.history.pushState(null, "", "/me/profile");
+					window.dispatchEvent(new PopStateEvent("popstate"));
+				});
+				await act(async () => {
+					await vi.dynamicImportSettled();
+					await Promise.resolve();
+				});
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Revoke all access")!.click(); });
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".modal-foot button")].find((b) => b.textContent?.includes("Revoke"))!.click(); });
+				expect(window.location.pathname).toBe("/");
+
+				// As anonymous reader, open f/general and load Alpha Match.
+				await act(async () => {
+					window.history.pushState(null, "", "/w/public/f/general");
+					window.dispatchEvent(new PopStateEvent("popstate"));
+					await Promise.resolve();
+				});
+				await h.resolveList(h.pendingThreadLists.pop()!, [h.threadWithAuthor]);
 				expect(window.location.pathname).toBe("/w/public/f/general");
-				expect(box.querySelector("a[href='/w/public-v2/f/general/t/thr_alpha']")).toBeNull();
+				expect(box.querySelector("h1")?.textContent).toContain("f/general");
+				expect(box.textContent).toContain("Alpha Match");
+
+				// Deliver the former owner's delayed account_delete_pending response.
+				await act(async () => {
+					h.pendingProfileDeletes.pop()!.resolve(okJson({ kind: "account_delete_pending", jobId: "job_delete_1" }));
+					await Promise.resolve();
+				});
+				expect(window.location.pathname).toBe("/w/public/f/general");
+				expect(box.querySelector("h1")?.textContent).toContain("f/general");
+				expect(box.textContent).toContain("Alpha Match");
+				expect(box.querySelector("a[href='/w/public/f/general/t/thr_alpha']")).not.toBeNull();
+			} finally {
+				h.cleanup();
+			}
+		});
+
+		it("logout: ignores an earlier viewer's delayed sign-out completion after session revocation and anonymous forum entry", async () => {
+			const h = setupVisitHarness();
+			try {
+				window.history.replaceState(null, "", "/me/profile");
+				await act(async () => { root.render(<App />); });
+				await act(async () => {
+					await vi.dynamicImportSettled();
+					await Promise.resolve();
+				});
+
+				// Start Sign out and hold POST /api/auth/logout.
+				await act(async () => {
+					[...box.querySelectorAll<HTMLButtonElement>(".page-head button, .hero-actions button, button")]
+						.find((b) => b.textContent?.trim() === "Sign out" && !b.closest(".account-access"))!.click();
+				});
+				expect(h.pendingLogouts).toHaveLength(1);
+
+				// Revoke all access so the viewer generation advances to anonymous.
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Revoke all access")!.click(); });
+				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".modal-foot button")].find((b) => b.textContent?.includes("Revoke"))!.click(); });
+				expect(window.location.pathname).toBe("/");
+
+				// As anonymous reader, open f/general and load Alpha Match.
+				await act(async () => {
+					window.history.pushState(null, "", "/w/public/f/general");
+					window.dispatchEvent(new PopStateEvent("popstate"));
+					await Promise.resolve();
+				});
+				await h.resolveList(h.pendingThreadLists.pop()!, [h.threadWithAuthor]);
+				expect(window.location.pathname).toBe("/w/public/f/general");
+				expect(box.textContent).toContain("Alpha Match");
+
+				// Deliver the earlier viewer's delayed logout response.
+				await act(async () => {
+					h.pendingLogouts.pop()!.resolve(okJson({ ok: true }));
+					await Promise.resolve();
+				});
+				expect(window.location.pathname).toBe("/w/public/f/general");
+				expect(box.querySelector("h1")?.textContent).toContain("f/general");
+				expect(box.textContent).toContain("Alpha Match");
+				expect(box.querySelector("a[href='/w/public/f/general/t/thr_alpha']")).not.toBeNull();
 			} finally {
 				h.cleanup();
 			}
