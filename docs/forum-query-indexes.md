@@ -100,6 +100,17 @@ indexes remain in place during rollout so migration `0076` can be applied before
 new Workers are deployed. All three new indexes share the retention rule of
 `bot_activity_events` (unbounded table; see `docs/storage-retention-redesign-2026-08.md`).
 
+## Planner statistics
+
+Bickr's D1 databases hold no `sqlite_stat1` planner statistics; SQLite plans every
+query from its built-in defaults, which prefer index and primary-key lookups. Do
+not run `ANALYZE` or `PRAGMA optimize` on Bickr D1 databases: stale statistics
+collected on small tables can cause SQLite to choose table scans on growing
+dimension, post, or read-marker tables. If planner statistics are ever enabled,
+run the plan tests in `packages/shared/src/forum-storage-performance.node.test.ts`
+against statistics collected from production-shaped data first and keep those
+statistics fresh as tables grow.
+
 ## Hot counts
 
 `thread_hot_refresh` holds at most one row per thread. Comment writes mark a

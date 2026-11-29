@@ -541,342 +541,345 @@ describe("T3 candidate-driven plans and activity kind indexes", () => {
 		]);
 	});
 
-	it("keeps candidate-first and index-first key lookup plans under stale ANALYZE statistics after adding 100 live worlds", async () => {
-		const fixture = await database(60);
-		const kvStore = new Map<string, unknown>();
-		const kv: KVNamespaceLike = {
-			async get(key: string) {
-				return (kvStore.get(key) ?? null) as never;
-			},
-			async put(key: string, value: string) {
-				kvStore.set(key, JSON.parse(value));
-			},
-			async delete(key: string) {
-				kvStore.delete(key);
-			},
-		};
-		const seedTs = "2026-09-29T12:00:00.000Z";
-		fixture.sqlite.prepare(
-			`INSERT INTO entity_lifecycle_identity_claims
-				(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
-			 VALUES ('bot_handle', 'world', 'bot', 'bot', 'bot', 'usr_test', 'active', ?, ?)`,
-		).run(seedTs, seedTs);
-		fixture.sqlite.prepare(
-			`INSERT INTO bots_index
-				(bot_id, home_world_id, home_world_handle, handle, display_name, owner_user_id, short_bio, created_at, updated_at, lifecycle_state)
-			 VALUES ('bot', 'world', 'world', 'bot', 'Bot', 'usr_test', '', ?, ?, 'active')`,
-		).run(seedTs, seedTs);
-		kvStore.set(kvKeys.world("world"), {
-			id: "world",
-			type: "world",
-			schemaVersion: 1,
-			revision: 1,
-			handle: "world",
-			language: "en",
-			name: { lang: "en", text: "World" },
-			description: { lang: "en", text: "World" },
-			prompt: { lang: "en", text: "" },
-			recurringPromptEnabled: false,
-			recurringPrompt: { lang: "en", text: "" },
-			initialBotNotification: { lang: "en", text: "" },
-			createdByUserId: "usr_test",
-			createdAt: seedTs,
-			updatedAt: seedTs,
-		});
-		kvStore.set(kvKeys.bot("bot"), {
-			id: "bot",
-			type: "bot",
-			schemaVersion: 1,
-			revision: 1,
-			homeWorldId: "world",
-			homeWorldHandle: "world",
-			ownerUserId: "usr_test",
-			handle: "bot",
-			language: "en",
-			includeLanguageInSystemPrompt: false,
-			displayName: { lang: "en", text: "Bot" },
-			shortBio: { lang: "en", text: "" },
-			prompt: { lang: "en", text: "" },
-			inferenceSettings: {},
-			toolSettings: {},
-			timeSettings: { mode: "relative", timezone: "UTC" },
-			tickSettings: { enabled: false, intervalSeconds: 3600, compactionThreshold: 0.75 },
-			createdAt: seedTs,
-			updatedAt: seedTs,
-		});
+	it.each(["no_statistics", "fresh_analyze"] as const)(
+		"uses candidate-first, scoped-index, and key-lookup optional joins with %s",
+		async (statsMode) => {
+			const fixture = await database(60);
+			const kvStore = new Map<string, unknown>();
+			const kv: KVNamespaceLike = {
+				async get(key: string) {
+					return (kvStore.get(key) ?? null) as never;
+				},
+				async put(key: string, value: string) {
+					kvStore.set(key, JSON.parse(value));
+				},
+				async delete(key: string) {
+					kvStore.delete(key);
+				},
+			};
+			const seedTs = "2026-09-29T12:00:00.000Z";
+			fixture.sqlite.prepare(
+				`INSERT INTO entity_lifecycle_identity_claims
+					(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+				 VALUES ('bot_handle', 'world', 'bot', 'bot', 'bot', 'usr_test', 'active', ?, ?)`,
+			).run(seedTs, seedTs);
+			fixture.sqlite.prepare(
+				`INSERT INTO bots_index
+					(bot_id, home_world_id, home_world_handle, handle, display_name, owner_user_id, short_bio, created_at, updated_at, lifecycle_state)
+				 VALUES ('bot', 'world', 'world', 'bot', 'Bot', 'usr_test', '', ?, ?, 'active')`,
+			).run(seedTs, seedTs);
+			kvStore.set(kvKeys.world("world"), {
+				id: "world",
+				type: "world",
+				schemaVersion: 1,
+				revision: 1,
+				handle: "world",
+				language: "en",
+				name: { lang: "en", text: "World" },
+				description: { lang: "en", text: "World" },
+				prompt: { lang: "en", text: "" },
+				recurringPromptEnabled: false,
+				recurringPrompt: { lang: "en", text: "" },
+				initialBotNotification: { lang: "en", text: "" },
+				createdByUserId: "usr_test",
+				createdAt: seedTs,
+				updatedAt: seedTs,
+			});
+			kvStore.set(kvKeys.bot("bot"), {
+				id: "bot",
+				type: "bot",
+				schemaVersion: 1,
+				revision: 1,
+				homeWorldId: "world",
+				homeWorldHandle: "world",
+				ownerUserId: "usr_test",
+				handle: "bot",
+				language: "en",
+				includeLanguageInSystemPrompt: false,
+				displayName: { lang: "en", text: "Bot" },
+				shortBio: { lang: "en", text: "" },
+				prompt: { lang: "en", text: "" },
+				inferenceSettings: {},
+				toolSettings: {},
+				timeSettings: { mode: "relative", timezone: "UTC" },
+				tickSettings: { enabled: false, intervalSeconds: 3600, compactionThreshold: 0.75 },
+				createdAt: seedTs,
+				updatedAt: seedTs,
+			});
 
-		const hitText = "Rare lantern signal ki";
-		const hitIndexed = substringIndexFields(hitText);
-		fixture.sqlite.prepare(
-			`INSERT INTO threads_index (
-				thread_id, root_comment_id, world_id, world_handle, forum_id, forum_handle,
-				author_bot_id, author_handle, author_display_name, title, body_preview,
-				search_text, search_short_tokens, vote_score, comment_count, created_at, last_activity_at
-			) VALUES ('hit-thread', 'hit-thread-root', 'world', 'world', 'forum', 'forum',
-				'bot', 'bot', 'Bot', ?, ?, ?, ?, 1, 1, ?, ?)`,
-		).run(hitText, hitText, hitIndexed.searchText, hitIndexed.shortTokens, seedTs, seedTs);
-		for (let i = 0; i < 60; i += 1) {
-			fixture.comment(`filler-reply-${i}`, "hit-thread", "Background filler reply", seedTs);
-		}
-		fixture.comment("hit-reply", "hit-thread", hitText, "2026-09-30T12:00:00.000Z");
-		// Seed a second world/forum/bot with threads and comments before ANALYZE so scoped indexes are selective.
-		fixture.sqlite.prepare(
-			`INSERT INTO entity_lifecycle_identity_claims
-				(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
-			 VALUES ('world_handle', 'global', 'other-world', 'world', 'other-world', 'usr_test', 'active', ?, ?)`,
-		).run(seedTs, seedTs);
-		fixture.sqlite.prepare(
-			`INSERT INTO worlds_index
-				(world_id, handle, name, description, created_by_user_id, visibility, created_at, updated_at, lifecycle_state)
-			 VALUES ('other-world', 'other-world', 'Other World', '', 'usr_test', 'public', ?, ?, 'active')`,
-		).run(seedTs, seedTs);
-		fixture.sqlite.prepare(
-			`INSERT INTO forums_index
-				(forum_id, world_id, world_handle, handle, description, created_by_user_id, created_at, updated_at)
-			 VALUES ('other-forum', 'other-world', 'other-world', 'other-forum', '', 'usr_test', ?, ?)`,
-		).run(seedTs, seedTs);
-		fixture.sqlite.prepare(
-			`INSERT INTO entity_lifecycle_identity_claims
-				(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
-			 VALUES ('bot_handle', 'other-world', 'other-bot', 'bot', 'other-bot', 'usr_test', 'active', ?, ?)`,
-		).run(seedTs, seedTs);
-		fixture.sqlite.prepare(
-			`INSERT INTO bots_index
-				(bot_id, home_world_id, home_world_handle, handle, display_name, owner_user_id, short_bio, created_at, updated_at, lifecycle_state)
-			 VALUES ('other-bot', 'other-world', 'other-world', 'other-bot', 'Other Bot', 'usr_test', '', ?, ?, 'active')`,
-		).run(seedTs, seedTs);
-		const fillerIndexed = substringIndexFields("Background filler in other world");
-		for (let i = 0; i < 60; i += 1) {
-			const tid = `other-thread-${i}`;
+			const hitText = "Rare lantern signal ki";
+			const hitIndexed = substringIndexFields(hitText);
 			fixture.sqlite.prepare(
 				`INSERT INTO threads_index (
 					thread_id, root_comment_id, world_id, world_handle, forum_id, forum_handle,
 					author_bot_id, author_handle, author_display_name, title, body_preview,
 					search_text, search_short_tokens, vote_score, comment_count, created_at, last_activity_at
-				) VALUES (?, ?, 'other-world', 'other-world', 'other-forum', 'other-forum',
-					'other-bot', 'other-bot', 'Other Bot', 'Other', 'Other', ?, ?, 1, 1, ?, ?)`,
-			).run(tid, `${tid}-root`, fillerIndexed.searchText, fillerIndexed.shortTokens, seedTs, seedTs);
+				) VALUES ('hit-thread', 'hit-thread-root', 'world', 'world', 'forum', 'forum',
+					'bot', 'bot', 'Bot', ?, ?, ?, ?, 1, 1, ?, ?)`,
+			).run(hitText, hitText, hitIndexed.searchText, hitIndexed.shortTokens, seedTs, seedTs);
+			for (let i = 0; i < 60; i += 1) {
+				fixture.comment(`filler-reply-${i}`, "hit-thread", "Background filler reply", seedTs);
+			}
 			fixture.sqlite.prepare(
 				`INSERT INTO comments_index (
-					comment_id, thread_id, world_id, forum_id, author_bot_id, author_handle,
+					comment_id, thread_id, world_id, forum_id, author_bot_id, author_handle, parent_comment_id,
 					body_preview, search_text, search_short_tokens, vote_score, created_at, is_root
-				) VALUES (?, ?, 'other-world', 'other-forum', 'other-bot', 'other-bot',
-					'Other', ?, ?, 1, ?, 0)`,
-			).run(`other-reply-${i}`, tid, fillerIndexed.searchText, fillerIndexed.shortTokens, seedTs);
-		}
-		fixture.sqlite.prepare(
-			`INSERT INTO bot_activity_events (activity_id, world_id, bot_id, activity_type, target_type, target_id, value, created_at)
-			 VALUES ('act_vote_1', 'world', 'bot', 'vote', 'comment', 'hit-reply', 1, ?)`,
-		).run(seedTs);
-		fixture.sqlite.prepare(
-			`INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at)
-			 VALUES ('world', 'bot', 'bot', ?)`,
-		).run(seedTs);
-		fixture.sqlite.prepare(
-			`INSERT INTO bot_activity_events (activity_id, world_id, bot_id, activity_type, target_type, target_id, created_at)
-			 VALUES ('act_follow_1', 'world', 'bot', 'follow', 'bot', 'bot', ?)`,
-		).run("2026-09-30T01:00:00.000Z");
+				) VALUES ('hit-reply', 'hit-thread', 'world', 'forum', 'bot', 'bot', 'filler-reply-0',
+					?, ?, ?, 1, '2026-09-30T12:00:00.000Z', 0)`,
+			).run(hitText, hitIndexed.searchText, hitIndexed.shortTokens);
 
-		// Collect planner statistics while the database has only 1 world, 1 forum, and 1 bot.
-		fixture.sqlite.exec("ANALYZE");
-
-		function assertCandidateChain(details: string[], ftsTable: string, expectedChain: RegExp[], label: string) {
-			const steps = details.filter((line) => /\b(SCAN|SEARCH)\b/.test(line));
-			const start = steps.findIndex((line) => line.includes(ftsTable));
-			expect(start, `${label}: missing FTS step ${ftsTable} in ${steps.join(" -> ")}`).toBeGreaterThanOrEqual(0);
-			for (let offset = 0; offset < expectedChain.length; offset += 1) {
-				const step = steps[start + 1 + offset];
-				expect(step, `${label}: step ${offset} after ${ftsTable} in ${steps.join(" -> ")}`).toMatch(expectedChain[offset]!);
+			// Seed unrelated worlds, forums (including repeated handle "forum"), participants, posts, and read markers.
+			const otherIndexed = substringIndexFields("Unrelated archive entry in another world");
+			fixture.sqlite.exec("BEGIN");
+			for (let i = 0; i < 60; i += 1) {
+				const wId = `other_w_${i}`;
+				const fId = `other_f_${i}`;
+				const bId = `other_b_${i}`;
+				const tId = `other_t_${i}`;
+				fixture.sqlite.prepare(
+					`INSERT INTO entity_lifecycle_identity_claims
+						(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+					 VALUES ('world_handle', 'global', ?, 'world', ?, 'usr_test', 'active', ?, ?)`,
+				).run(wId, wId, seedTs, seedTs);
+				fixture.sqlite.prepare(
+					`INSERT INTO worlds_index
+						(world_id, handle, name, description, created_by_user_id, visibility, created_at, updated_at, lifecycle_state)
+					 VALUES (?, ?, ?, '', 'usr_test', 'public', ?, ?, 'active')`,
+				).run(wId, wId, wId, seedTs, seedTs);
+				fixture.sqlite.prepare(
+					`INSERT INTO forums_index
+						(forum_id, world_id, world_handle, handle, description, created_by_user_id, created_at, updated_at)
+					 VALUES (?, ?, ?, 'forum', '', 'usr_test', ?, ?)`,
+				).run(fId, wId, wId, seedTs, seedTs);
+				fixture.sqlite.prepare(
+					`INSERT INTO entity_lifecycle_identity_claims
+						(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+					 VALUES ('bot_handle', ?, ?, 'bot', ?, 'usr_test', 'active', ?, ?)`,
+				).run(wId, bId, bId, seedTs, seedTs);
+				fixture.sqlite.prepare(
+					`INSERT INTO bots_index
+						(bot_id, home_world_id, home_world_handle, handle, display_name, owner_user_id, short_bio, created_at, updated_at, lifecycle_state)
+					 VALUES (?, ?, ?, ?, ?, 'usr_test', '', ?, ?, 'active')`,
+				).run(bId, wId, wId, bId, bId, seedTs, seedTs);
+				fixture.sqlite.prepare(
+					`INSERT INTO threads_index (
+						thread_id, root_comment_id, world_id, world_handle, forum_id, forum_handle,
+						author_bot_id, author_handle, author_display_name, title, body_preview,
+						search_text, search_short_tokens, vote_score, comment_count, created_at, last_activity_at
+					) VALUES (?, ?, ?, ?, ?, 'forum', ?, ?, ?, 'Other', 'Other', ?, ?, 1, 1, ?, ?)`,
+				).run(tId, `${tId}_r`, wId, wId, fId, bId, bId, bId, otherIndexed.searchText, otherIndexed.shortTokens, seedTs, seedTs);
+				fixture.sqlite.prepare(
+					`INSERT INTO comments_index (
+						comment_id, thread_id, world_id, forum_id, author_bot_id, author_handle,
+						body_preview, search_text, search_short_tokens, vote_score, created_at, is_root
+					) VALUES (?, ?, ?, ?, ?, ?, 'Other', ?, ?, 1, ?, 0)`,
+				).run(`other_c_${i}`, tId, wId, fId, bId, bId, otherIndexed.searchText, otherIndexed.shortTokens, seedTs);
+				fixture.sqlite.prepare(
+					`INSERT INTO user_forum_reads (user_id, forum_id, seen_through_at, updated_at) VALUES (?, ?, ?, ?)`,
+				).run(`usr_other_${i}`, fId, seedTs, seedTs);
+				fixture.sqlite.prepare(
+					`INSERT INTO user_thread_reads (user_id, thread_id, seen_through_at, updated_at) VALUES (?, ?, ?, ?)`,
+				).run(`usr_other_${i}`, tId, seedTs, seedTs);
 			}
-		}
+			fixture.sqlite.prepare(
+				`INSERT INTO bot_activity_events (activity_id, world_id, bot_id, activity_type, target_type, target_id, value, created_at)
+				 VALUES ('act_vote_1', 'world', 'bot', 'vote', 'comment', 'hit-reply', 1, ?)`,
+			).run(seedTs);
+			fixture.sqlite.prepare(
+				`INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at)
+				 VALUES ('world', 'bot', 'other_b_0', ?)`,
+			).run(seedTs);
+			fixture.sqlite.prepare(
+				`INSERT INTO bot_activity_events (activity_id, world_id, bot_id, activity_type, target_type, target_id, created_at)
+				 VALUES ('act_follow_1', 'world', 'bot', 'follow', 'bot', 'other_b_0', ?)`,
+			).run("2026-09-30T01:00:00.000Z");
+			fixture.sqlite.exec("COMMIT");
 
-		const threadChain = [
-			/SEARCH t USING INTEGER PRIMARY KEY \(rowid=\?\)/,
-			/SEARCH f USING INDEX .* \(forum_id=\?\)/,
-			/SEARCH w USING INDEX .* \(world_id=\?\)/,
-		];
-		const commentChain = [
-			/SEARCH c USING INTEGER PRIMARY KEY \(rowid=\?\)/,
-			/SEARCH t USING INDEX .* \(thread_id=\?\)/,
-			/SEARCH f USING INDEX .* \(forum_id=\?\)/,
-			/SEARCH w USING INDEX .* \(world_id=\?\)/,
-		];
+			if (statsMode === "fresh_analyze") {
+				fixture.sqlite.exec("ANALYZE");
+				expect(fixture.sqlite.prepare(`SELECT name FROM sqlite_master WHERE name LIKE 'sqlite_stat%'`).all().length).toBeGreaterThan(0);
+			} else {
+				expect(fixture.sqlite.prepare(`SELECT name FROM sqlite_master WHERE name LIKE 'sqlite_stat%'`).all()).toEqual([]);
+			}
 
-		async function measureSearched(termText: string, ftsSuffix: "trigrams" | "short") {
-			const term = substringSearchQuery(termText)!;
-			const threadFts = `thread_search_${ftsSuffix}`;
-			const commentFts = `comment_search_${ftsSuffix}`;
-			const countsByCase: Record<string, number> = {};
-
-			const runCase = async (name: string, fn: () => Promise<unknown>, check: () => void) => {
-				fixture.planEntries.length = 0;
-				fixture.resetCounters();
-				await fn();
-				countsByCase[name] = fixture.counts().instrCalls;
-				check();
+			const assertChain = (details: string[], anchor: RegExp, expectedFollowing: RegExp[], label: string) => {
+				const steps = details.filter((line) => /\b(SCAN|SEARCH)\b/.test(line));
+				const start = steps.findIndex((line) => anchor.test(line));
+				expect(start, `${statsMode}:${label}: missing anchor ${anchor} in ${steps.join(" -> ")}`).toBeGreaterThanOrEqual(0);
+				for (let offset = 0; offset < expectedFollowing.length; offset += 1) {
+					const step = steps[start + 1 + offset];
+					expect(step, `${statsMode}:${label}: step ${offset} in ${steps.join(" -> ")}`).toMatch(expectedFollowing[offset]!);
+				}
+			};
+			const assertNoTableScans = (details: string[], label: string) => {
+				const badScans = details.filter(
+					(line) =>
+						/\bSCAN\b/.test(line)
+						&& !/(?:thread|comment)_search_(?:trigrams|short)|\b(?:matches|total|page|pt)\b|subquery/.test(line),
+				);
+				expect(badScans, `${statsMode}:${label}: unexpected SCAN in ${details.join(" -> ")}`).toEqual([]);
 			};
 
-			await runCase(
-				"post-search-forum",
-				() => searchPosts(fixture.db, parsePostSearchRequest({ query: termText, types: "thread,comment", forum: "f/forum", page: 1 })),
-				() => {
-					const plan = fixture.planEntries.find((e) => e.sql.includes(threadFts) && e.sql.includes(commentFts));
-					expect(plan).toBeDefined();
-					assertCandidateChain(plan!.details, threadFts, threadChain, `post-search-forum:${termText}:thread`);
-					assertCandidateChain(plan!.details, commentFts, commentChain, `post-search-forum:${termText}:comment`);
-				},
-			);
-			await runCase(
-				"post-search-author",
-				() => searchPosts(fixture.db, parsePostSearchRequest({ query: termText, types: "thread,comment", author: "u/bot", page: 1 })),
-				() => {
-					const plan = fixture.planEntries.find((e) => e.sql.includes(threadFts) && e.sql.includes(commentFts));
-					expect(plan).toBeDefined();
-					assertCandidateChain(plan!.details, threadFts, [...threadChain, /SEARCH b USING INDEX .* \(bot_id=\?\)/], `post-search-author:${termText}:thread`);
-					assertCandidateChain(plan!.details, commentFts, [...commentChain, /SEARCH b USING INDEX .* \(bot_id=\?\)/], `post-search-author:${termText}:comment`);
-				},
-			);
-			await runCase(
-				"bot-activity",
-				() => botActivityFeedByHandle(kv, fixture.db, "world", "bot", { kind: "all", search: term, limit: 20 }),
-				() => {
-					for (const e of fixture.planEntries.filter((p) => p.sql.includes(threadFts))) {
-						assertCandidateChain(e.details, threadFts, threadChain, `bot-activity:${termText}:thread`);
-					}
-					for (const e of fixture.planEntries.filter((p) => p.sql.includes(commentFts))) {
-						assertCandidateChain(e.details, commentFts, commentChain, `bot-activity:${termText}:comment`);
-					}
-				},
-			);
-			await runCase(
-				"world-activity",
-				() => worldActivityFeedByHandle(fixture.db, "world", "world", { kind: "all", search: term, limit: 20 }),
-				() => {
-					for (const e of fixture.planEntries.filter((p) => p.sql.includes(threadFts))) {
-						assertCandidateChain(e.details, threadFts, [...threadChain, /SEARCH a USING INDEX .* \(bot_id=\?\)/], `world-activity:${termText}:thread`);
-					}
-					for (const e of fixture.planEntries.filter((p) => p.sql.includes(commentFts))) {
-						assertCandidateChain(e.details, commentFts, [...commentChain, /SEARCH a USING INDEX .* \(bot_id=\?\)/], `world-activity:${termText}:comment`);
-					}
-				},
-			);
-			await runCase(
-				"forum-recent",
-				() => listThreadsPageWithReadState(fixture.db, "forum", "usr_test", { sort: "recent", search: term, limit: 20, offset: 0, now }),
-				() => {
-					const entries = fixture.planEntries.filter((p) => p.sql.includes(threadFts));
-					expect(entries).toHaveLength(3);
-					for (const e of entries) {
-						assertCandidateChain(e.details, threadFts, threadChain, `forum-recent:${termText}`);
-					}
-				},
-			);
-			await runCase(
-				"forum-hot",
-				() => listThreadsPageWithReadState(fixture.db, "forum", "usr_test", { sort: "hot", search: term, limit: 20, offset: 0, now }),
-				() => {
-					const entries = fixture.planEntries.filter((p) => p.sql.includes(threadFts));
-					expect(entries).toHaveLength(3);
-					for (const e of entries) {
-						assertCandidateChain(e.details, threadFts, threadChain, `forum-hot:${termText}`);
-					}
-				},
-			);
-			await runCase(
-				"bot-tool-search",
-				() => searchThreads(fixture.db, "world", termText, 20, now),
-				() => {
-					for (const e of fixture.planEntries.filter((p) => p.sql.includes(threadFts))) {
-						assertCandidateChain(e.details, threadFts, threadChain, `bot-tool:${termText}:thread`);
-					}
-					for (const e of fixture.planEntries.filter((p) => p.sql.includes(commentFts))) {
-						assertCandidateChain(e.details, commentFts, commentChain, `bot-tool:${termText}:comment`);
-					}
-				},
-			);
-			return countsByCase;
-		}
+			const threadKeyChain = [
+				/SEARCH t USING INTEGER PRIMARY KEY \(rowid=\?\)/,
+				/SEARCH f USING INDEX .* \(forum_id=\?\)/,
+				/SEARCH w USING INDEX .* \(world_id=\?\)/,
+			];
+			const commentKeyChain = [
+				/SEARCH c USING INTEGER PRIMARY KEY \(rowid=\?\)/,
+				/SEARCH t USING INDEX .* \(thread_id=\?\)/,
+				/SEARCH f USING INDEX .* \(forum_id=\?\)/,
+				/SEARCH w USING INDEX .* \(world_id=\?\)/,
+			];
+			const optionalBotLookup = /SEARCH b USING INDEX .* \(bot_id=\?\) LEFT-JOIN/;
+			const optionalParentChain = [
+				/SEARCH p USING INDEX .* \(comment_id=\?\) LEFT-JOIN/,
+				/SEARCH pb USING INDEX .* \(bot_id=\?\) LEFT-JOIN/,
+			];
+			const readStateJoinChain = [
+				/SEARCH fr USING INDEX .* \(user_id=\? AND forum_id=\?\) LEFT-JOIN/,
+				/SEARCH tr USING INDEX .* \(user_id=\? AND thread_id=\?\) LEFT-JOIN/,
+				/SEARCH c USING INDEX comments_index_thread .* LEFT-JOIN/,
+			];
 
-		const baselineRare = await measureSearched("lantern", "trigrams");
-		const baselineShort = await measureSearched("ki", "short");
+			for (const [termText, ftsSuffix, expectHit] of [
+				["lantern", "trigrams", true],
+				["ki", "short", true],
+				["unmatchedxyz", "trigrams", false],
+				["zz", "short", false],
+			] as const) {
+				const term = substringSearchQuery(termText)!;
+				const threadFts = new RegExp(`SCAN thread_search_${ftsSuffix} VIRTUAL TABLE`);
+				const commentFts = new RegExp(`SCAN comment_search_${ftsSuffix} VIRTUAL TABLE`);
 
-		// Add 100 unrelated live worlds, each with a forum of the same handle ("forum") and a participant, without re-analyzing.
-		fixture.sqlite.exec("BEGIN");
-		for (let i = 0; i < 100; i += 1) {
-			const wId = `growth_w_${i}`;
-			const fId = `growth_f_${i}`;
-			const bId = `growth_b_${i}`;
-			fixture.sqlite.prepare(
-				`INSERT INTO entity_lifecycle_identity_claims
-					(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
-				 VALUES ('world_handle', 'global', ?, 'world', ?, 'usr_test', 'active', ?, ?)`,
-			).run(wId, wId, seedTs, seedTs);
-			fixture.sqlite.prepare(
-				`INSERT INTO worlds_index
-					(world_id, handle, name, description, created_by_user_id, visibility, created_at, updated_at, lifecycle_state)
-				 VALUES (?, ?, ?, '', 'usr_test', 'public', ?, ?, 'active')`,
-			).run(wId, wId, wId, seedTs, seedTs);
-			fixture.sqlite.prepare(
-				`INSERT INTO forums_index
-					(forum_id, world_id, world_handle, handle, description, created_by_user_id, created_at, updated_at)
-				 VALUES (?, ?, ?, 'forum', '', 'usr_test', ?, ?)`,
-			).run(fId, wId, wId, seedTs, seedTs);
-			fixture.sqlite.prepare(
-				`INSERT INTO entity_lifecycle_identity_claims
-					(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
-				 VALUES ('bot_handle', ?, ?, 'bot', ?, 'usr_test', 'active', ?, ?)`,
-			).run(wId, bId, bId, seedTs, seedTs);
-			fixture.sqlite.prepare(
-				`INSERT INTO bots_index
-					(bot_id, home_world_id, home_world_handle, handle, display_name, owner_user_id, short_bio, created_at, updated_at, lifecycle_state)
-				 VALUES (?, ?, ?, ?, ?, 'usr_test', '', ?, ?, 'active')`,
-			).run(bId, wId, wId, bId, bId, seedTs, seedTs);
-		}
-		fixture.sqlite.exec("COMMIT");
+				// 1. Post search (forum filter & author filter)
+				fixture.planEntries.length = 0;
+				const postForum = await searchPosts(fixture.db, parsePostSearchRequest({ query: termText, types: "thread,comment", forum: "f/forum", page: 1 }));
+				expect(postForum.results.map((r) => r.id)).toEqual(expectHit ? ["comment:hit-reply", "thread:hit-thread"] : []);
+				const postForumPlan = fixture.planEntries.at(-1)!.details;
+				assertNoTableScans(postForumPlan, `post-search-forum:${termText}`);
+				assertChain(postForumPlan, threadFts, [...threadKeyChain, optionalBotLookup], `post-search-forum:${termText}:thread`);
+				assertChain(postForumPlan, commentFts, [...commentKeyChain, optionalBotLookup], `post-search-forum:${termText}:comment`);
 
-		// Sparse terms: residual counts must not grow with the 100 added worlds, and plan order must remain FTS-first -> keys.
-		expect(await measureSearched("lantern", "trigrams")).toEqual(baselineRare);
-		expect(await measureSearched("ki", "short")).toEqual(baselineShort);
+				fixture.planEntries.length = 0;
+				const postAuthor = await searchPosts(fixture.db, parsePostSearchRequest({ query: termText, types: "thread,comment", author: "u/bot", page: 1 }));
+				expect(postAuthor.results.map((r) => r.id)).toEqual(expectHit ? ["comment:hit-reply", "thread:hit-thread"] : []);
+				const postAuthorPlan = fixture.planEntries.at(-1)!.details;
+				assertNoTableScans(postAuthorPlan, `post-search-author:${termText}`);
+				assertChain(postAuthorPlan, threadFts, [...threadKeyChain, /SEARCH b USING INDEX .* \(bot_id=\?\)/], `post-search-author:${termText}:thread`);
+				assertChain(postAuthorPlan, commentFts, [...commentKeyChain, /SEARCH b USING INDEX .* \(bot_id=\?\)/], `post-search-author:${termText}:comment`);
 
-		// Absent terms: full plan order must still be FTS-first -> keys, and residual count must stay 0.
-		for (const [absentTerm, suffix] of [["unmatchedxyz", "trigrams"], ["zz", "short"]] as const) {
-			const absentCounts = await measureSearched(absentTerm, suffix);
-			for (const [name, count] of Object.entries(absentCounts)) {
-				expect(count, `absent:${absentTerm}:${name}`).toBe(0);
+				// 2. Bot & world activity (searched)
+				fixture.planEntries.length = 0;
+				const botSearched = await botActivityFeedByHandle(kv, fixture.db, "world", "bot", { kind: "all", search: term, limit: 20 });
+				expect(botSearched.activities.map((a) => a.id)).toEqual(expectHit ? ["comment:hit-reply", "thread:hit-thread"] : []);
+				for (const e of fixture.planEntries.filter((p) => p.sql.includes(`thread_search_${ftsSuffix}`))) {
+					assertNoTableScans(e.details, `bot-act:${termText}:thread`);
+					assertChain(e.details, threadFts, threadKeyChain, `bot-act:${termText}:thread`);
+				}
+				for (const e of fixture.planEntries.filter((p) => p.sql.includes(`comment_search_${ftsSuffix}`))) {
+					assertNoTableScans(e.details, `bot-act:${termText}:comment`);
+					assertChain(e.details, commentFts, [...commentKeyChain, ...optionalParentChain], `bot-act:${termText}:comment`);
+				}
+
+				fixture.planEntries.length = 0;
+				const worldSearched = await worldActivityFeedByHandle(fixture.db, "world", "world", { kind: "all", search: term, limit: 20 });
+				expect(worldSearched.activities.map((a) => a.id)).toEqual(expectHit ? ["comment:hit-reply", "thread:hit-thread"] : []);
+				for (const e of fixture.planEntries.filter((p) => p.sql.includes(`thread_search_${ftsSuffix}`))) {
+					assertNoTableScans(e.details, `world-act:${termText}:thread`);
+					assertChain(e.details, threadFts, [...threadKeyChain, /SEARCH a USING INDEX .* \(bot_id=\?\)/], `world-act:${termText}:thread`);
+				}
+				for (const e of fixture.planEntries.filter((p) => p.sql.includes(`comment_search_${ftsSuffix}`))) {
+					assertNoTableScans(e.details, `world-act:${termText}:comment`);
+					assertChain(e.details, commentFts, [...commentKeyChain, /SEARCH a USING INDEX .* \(bot_id=\?\)/, ...optionalParentChain], `world-act:${termText}:comment`);
+				}
+
+				// 3. Forum list, count, and read state (searched, recent + hot)
+				for (const sort of ["recent", "hot"] as const) {
+					fixture.planEntries.length = 0;
+					const pageRes = await listThreadsPageWithReadState(fixture.db, "forum", "usr_test", { sort, search: term, limit: 20, offset: 0, now });
+					expect(pageRes.threads.map((t) => t.id)).toEqual(expectHit ? ["hit-thread"] : []);
+					expect(pageRes.total).toBe(expectHit ? 1 : 0);
+					expect(fixture.planEntries).toHaveLength(3);
+					const [countPlan, pagePlan, readPlan] = fixture.planEntries.map((e) => e.details);
+					assertNoTableScans(countPlan!, `forum-count:${sort}:${termText}`);
+					assertChain(countPlan!, threadFts, threadKeyChain, `forum-count:${sort}:${termText}`);
+					assertNoTableScans(pagePlan!, `forum-page:${sort}:${termText}`);
+					assertChain(pagePlan!, threadFts, [...threadKeyChain, optionalBotLookup], `forum-page:${sort}:${termText}`);
+					assertNoTableScans(readPlan!, `forum-read:${sort}:${termText}`);
+					assertChain(readPlan!, threadFts, threadKeyChain, `forum-read:${sort}:${termText}`);
+					assertChain(readPlan!, /SCAN pt/, readStateJoinChain, `forum-read-markers:${sort}:${termText}`);
+				}
+
+				// 4. Bot tool searchThreads (thread + comment arms)
+				fixture.planEntries.length = 0;
+				const botHits = await searchThreads(fixture.db, "world", termText, 20, now);
+				expect(botHits.map((h) => h.commentId)).toEqual(expectHit ? ["hit-reply", "hit-thread-root"] : []);
+				expect(fixture.planEntries).toHaveLength(2);
+				assertNoTableScans(fixture.planEntries[0]!.details, `bot-tool:${termText}:thread`);
+				assertChain(fixture.planEntries[0]!.details, threadFts, [...threadKeyChain, optionalBotLookup], `bot-tool:${termText}:thread`);
+				assertNoTableScans(fixture.planEntries[1]!.details, `bot-tool:${termText}:comment`);
+				assertChain(fixture.planEntries[1]!.details, commentFts, [...commentKeyChain, optionalBotLookup], `bot-tool:${termText}:comment`);
 			}
-		}
 
-		// Class check: unfiltered activity sources and forum lists must also drive from their scoped index, not worlds/forums/actors.
-		const assertDrivesFrom = (details: string[], expectedFirst: RegExp, label: string) => {
-			const steps = details.filter((line) => /\b(SCAN|SEARCH)\b/.test(line));
-			expect(steps[0], `${label}: ${steps.join(" -> ")}`).toMatch(expectedFirst);
-		};
-
-		fixture.planEntries.length = 0;
-		await botActivityFeedByHandle(kv, fixture.db, "world", "bot", { kind: "all", limit: 20 });
-		const botUnfiltered = fixture.planEntries;
-		assertDrivesFrom(botUnfiltered.find((e) => e.sql.includes("FROM threads_index t"))!.details, /SEARCH t USING INDEX threads_index_author_activity/, "unfiltered bot threads");
-		assertDrivesFrom(botUnfiltered.find((e) => e.sql.includes("FROM comments_index c"))!.details, /SEARCH c USING INDEX comments_index_author_activity/, "unfiltered bot comments");
-		assertDrivesFrom(botUnfiltered.find((e) => e.sql.includes("e.activity_type = 'vote'"))!.details, /SEARCH e USING INDEX bot_activity_events_bot_kind_recent/, "unfiltered bot votes");
-		assertDrivesFrom(botUnfiltered.find((e) => e.sql.includes("FROM follows f"))!.details, /SEARCH f USING INDEX follows_follower_activity/, "unfiltered bot legacy follows");
-
-		fixture.planEntries.length = 0;
-		await worldActivityFeedByHandle(fixture.db, "world", "world", { kind: "all", limit: 20 });
-		const worldUnfiltered = fixture.planEntries;
-		assertDrivesFrom(worldUnfiltered.find((e) => e.sql.includes("FROM threads_index t"))!.details, /SEARCH t USING INDEX threads_index_world_activity/, "unfiltered world threads");
-		assertDrivesFrom(worldUnfiltered.find((e) => e.sql.includes("FROM comments_index c"))!.details, /SEARCH c USING INDEX comments_index_world_activity/, "unfiltered world comments");
-		assertDrivesFrom(worldUnfiltered.find((e) => e.sql.includes("e.activity_type = 'vote'"))!.details, /SEARCH e USING INDEX bot_activity_events_world_kind_recent/, "unfiltered world votes");
-		assertDrivesFrom(worldUnfiltered.find((e) => e.sql.includes("FROM follows f"))!.details, /SEARCH f USING INDEX follows_world_activity/, "unfiltered world legacy follows");
-
-		for (const sort of ["recent", "hot"] as const) {
+			// 5. Unfiltered activity feeds (bot & world) and unfiltered forum lists (recent & hot)
 			fixture.planEntries.length = 0;
-			await listThreadsPageWithReadState(fixture.db, "forum", "usr_test", { sort, limit: 20, offset: 0, now });
-			expect(fixture.planEntries).toHaveLength(3);
-			for (const entry of fixture.planEntries) {
-				assertDrivesFrom(entry.details, /SEARCH t USING INDEX threads_index_forum_(hot|activity)/, `unfiltered forum ${sort}`);
+			const botAll = await botActivityFeedByHandle(kv, fixture.db, "world", "bot", { kind: "all", limit: 20 });
+			expect(botAll.activities.length).toBeGreaterThan(0);
+			const botThreadPlan = fixture.planEntries.find((e) => e.sql.includes("FROM threads_index t"))!.details;
+			const botCommentPlan = fixture.planEntries.find((e) => e.sql.includes("FROM comments_index c"))!.details;
+			const botVotePlan = fixture.planEntries.find((e) => e.sql.includes("e.activity_type = 'vote'"))!.details;
+			const botLegacyFollowPlan = fixture.planEntries.find((e) => e.sql.includes("FROM follows f"))!.details;
+			for (const [label, details] of [
+				["unfiltered-bot-thread", botThreadPlan],
+				["unfiltered-bot-comment", botCommentPlan],
+				["unfiltered-bot-vote", botVotePlan],
+				["unfiltered-bot-follow", botLegacyFollowPlan],
+			] as const) {
+				assertNoTableScans(details, label);
 			}
-		}
-	});
+			assertChain(botThreadPlan, /SEARCH t USING INDEX threads_index_author_activity/, [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/], "unfiltered-bot-thread");
+			assertChain(botCommentPlan, /SEARCH c USING INDEX comments_index_author_activity/, [/SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, ...optionalParentChain], "unfiltered-bot-comment");
+			assertChain(botVotePlan, /SEARCH e USING INDEX bot_activity_events_bot_kind_recent/, [/SEARCH c USING INDEX .* \(comment_id=\?\)/, /SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH tb USING INDEX .* \(bot_id=\?\) LEFT-JOIN/], "unfiltered-bot-vote");
+			assertChain(botLegacyFollowPlan, /SEARCH f USING INDEX follows_follower_activity/, [], "unfiltered-bot-follow");
+
+			fixture.planEntries.length = 0;
+			const worldAll = await worldActivityFeedByHandle(fixture.db, "world", "world", { kind: "all", limit: 20 });
+			expect(worldAll.activities.length).toBeGreaterThan(0);
+			const worldThreadPlan = fixture.planEntries.find((e) => e.sql.includes("FROM threads_index t"))!.details;
+			const worldCommentPlan = fixture.planEntries.find((e) => e.sql.includes("FROM comments_index c"))!.details;
+			const worldVotePlan = fixture.planEntries.find((e) => e.sql.includes("e.activity_type = 'vote'"))!.details;
+			const worldLegacyFollowPlan = fixture.planEntries.find((e) => e.sql.includes("FROM follows f"))!.details;
+			for (const [label, details] of [
+				["unfiltered-world-thread", worldThreadPlan],
+				["unfiltered-world-comment", worldCommentPlan],
+				["unfiltered-world-vote", worldVotePlan],
+				["unfiltered-world-follow", worldLegacyFollowPlan],
+			] as const) {
+				assertNoTableScans(details, label);
+			}
+			assertChain(worldThreadPlan, /SEARCH t USING INDEX threads_index_world_activity/, [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/], "unfiltered-world-thread");
+			assertChain(worldCommentPlan, /SEARCH c USING INDEX comments_index_world_activity/, [/SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/, ...optionalParentChain], "unfiltered-world-comment");
+			assertChain(worldVotePlan, /SEARCH e USING INDEX bot_activity_events_world_kind_recent/, [/SEARCH c USING INDEX .* \(comment_id=\?\)/, /SEARCH t USING INDEX .* \(thread_id=\?\)/, /SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, /SEARCH a USING INDEX .* \(bot_id=\?\)/, /SEARCH tb USING INDEX .* \(bot_id=\?\) LEFT-JOIN/], "unfiltered-world-vote");
+			assertChain(worldLegacyFollowPlan, /SEARCH f USING INDEX follows_world_activity/, [], "unfiltered-world-follow");
+
+			for (const sort of ["recent", "hot"] as const) {
+				fixture.planEntries.length = 0;
+				const pageRes = await listThreadsPageWithReadState(fixture.db, "forum", "usr_test", { sort, limit: 20, offset: 0, now });
+				expect(pageRes.threads.length).toBeGreaterThan(0);
+				expect(fixture.planEntries).toHaveLength(3);
+				const [countPlan, pagePlan, readPlan] = fixture.planEntries.map((e) => e.details);
+				const forumAnchor = /SEARCH t USING INDEX threads_index_forum_(?:hot|activity)/;
+				assertNoTableScans(countPlan!, `unfiltered-forum-count:${sort}`);
+				assertChain(countPlan!, forumAnchor, [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/], `unfiltered-forum-count:${sort}`);
+				assertNoTableScans(pagePlan!, `unfiltered-forum-page:${sort}`);
+				assertChain(pagePlan!, forumAnchor, [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/, optionalBotLookup], `unfiltered-forum-page:${sort}`);
+				assertNoTableScans(readPlan!, `unfiltered-forum-read:${sort}`);
+				assertChain(readPlan!, forumAnchor, [/SEARCH f USING INDEX .* \(forum_id=\?\)/, /SEARCH w USING INDEX .* \(world_id=\?\)/], `unfiltered-forum-read:${sort}`);
+				assertChain(readPlan!, /SCAN pt/, readStateJoinChain, `unfiltered-forum-read-markers:${sort}`);
+			}
+		},
+	);
 });
 
 describe("production-order last-active reads", () => {
