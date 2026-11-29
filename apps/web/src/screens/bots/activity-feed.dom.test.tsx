@@ -46,7 +46,7 @@ const bot: BotSummary = {
 	displayName: localizedText("Alpha", language),
 	ownerUserId: "usr_owner",
 	shortBio: localizedText("Alpha bio.", language),
-	tickSettings: { enabled: true, intervalMinutes: 60 },
+	tickSettings: { enabled: true, intervalSeconds: 3600, compactionThreshold: 0.75 },
 	inferenceSettings: {},
 	createdAt: now,
 	updatedAt: now,
@@ -180,7 +180,6 @@ async function renderWorld(extra: Partial<ComponentProps<typeof WorldDetail>> = 
 				onDeleteForum={async () => true}
 				onDeleteWorld={async () => true}
 				onDismissNotification={async () => true}
-				onEditWorld={() => {}}
 				onLoadNotifications={async () => null}
 				onMarkAllNotificationsRead={async () => 0}
 				onMarkNotificationRead={async () => null}

@@ -63,7 +63,7 @@ function SearchHarness({ initialUrl, isAuthenticated = true }: { initialUrl: str
 	}
 
 	return (
-		<NavigationContext.Provider value={{ navigate }}>
+		<NavigationContext.Provider value={{ navigate, openContentRef: async () => {} }}>
 			<button
 				className="test-back-btn"
 				onClick={() => {

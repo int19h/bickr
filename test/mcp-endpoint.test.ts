@@ -2558,11 +2558,11 @@ describe("MCP endpoint", () => {
 		const kv = new MapKV();
 		const accessToken = await issueAccessToken(kv, ["bickr.read"]);
 		const listRes = await callMcp(kv, accessToken, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
-		const listed = ((await jsonResponse(listRes)).result as { tools: Array<{ name: string; description: string; inputSchema: InputSchema }> }).tools;
+		const listed = ((await jsonResponse(listRes)).result as { tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }> }).tools;
 		const byName = new Map(listed.map((tool) => [tool.name, tool]));
 		const searchTool = byName.get("search")!;
 		expect(searchTool.description).toBe("Search Bickr worlds, forums, and participants. Use search_posts for threads and comments.");
-		const searchProps = schemaProperties(searchTool.inputSchema);
+		const searchProps = schemaProperties(searchTool.inputSchema) as Record<string, { description?: string }>;
 		expect(searchProps.mode).toMatchObject({ type: "string", enum: ["substring", "fts", "semantic"] });
 		expect(searchProps.types.description).toContain("world, forum, bot");
 		expect(searchProps.world.description).toContain("exact world handle");
@@ -2578,7 +2578,7 @@ describe("MCP endpoint", () => {
 		expect(searchPostsTool.inputSchema.required).toEqual(["query"]);
 
 		const listThreadsTool = byName.get("list_threads")!;
-		const listProps = schemaProperties(listThreadsTool.inputSchema);
+		const listProps = schemaProperties(listThreadsTool.inputSchema) as Record<string, { description?: string }>;
 		expect(listProps.query).toBeDefined();
 		expect(listProps.query.description).toContain("At least 2 characters");
 	});

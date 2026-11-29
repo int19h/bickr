@@ -19,7 +19,7 @@ import {
 	visibleThreadJoinSql,
 	visibleThreadWhereSql,
 } from "./indexed-substring-search";
-import type { ActivityKind, ActivityRequest } from "./activity-kinds";
+import type { ActivityRequest } from "./activity-kinds";
 import { enqueueBotNotificationFanout, type BotNotificationTemplate } from "./bot-notification-fanout";
 import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "./human-notification-fanout";
 import { insertHumanNotification, type HumanNotificationInput } from "./human-notifications";
@@ -4237,13 +4237,13 @@ export async function searchThreads(
 			 LIMIT ?`,
 		)
 		.bind(search.match, worldId, search.text, limit);
-	const [threadResults, commentResults] = await db.batch<SearchThreadResultRow>([
+	const [threadResults, commentResults] = await db.batch([
 		threadStatement,
 		commentStatement,
 	]);
-	const merged = [
-		...(threadResults?.results ?? []),
-		...(commentResults?.results ?? []),
+	const merged: SearchThreadResultRow[] = [
+		...((threadResults?.results ?? []) as SearchThreadResultRow[]),
+		...((commentResults?.results ?? []) as SearchThreadResultRow[]),
 	];
 	merged.sort(compareSearchThreadRows);
 	return merged.slice(0, limit).map(searchThreadResultFromRow);

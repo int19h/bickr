@@ -12,7 +12,6 @@ import type {
 	UpdateForumInput,
 	WorldActivityFeed,
 } from "@bickr/shared/model";
-import { api } from "../../api";
 import { cloudflareImageUrl } from "../../avatar-image-urls";
 import {
 	Reference,

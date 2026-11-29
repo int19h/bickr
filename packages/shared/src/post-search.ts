@@ -352,7 +352,7 @@ function postSearchAuthorFromRow(row: PostSearchRow): PostSearchAuthor {
 	}
 	return {
 		kind: "unavailable",
-		displayName: localizedText(row.storedAuthorHandle ?? ""),
+		displayName: localizedText(row.storedAuthorHandle ?? "", null),
 	};
 }
 
