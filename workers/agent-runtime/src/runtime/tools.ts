@@ -565,16 +565,20 @@ export class RuntimeTools {
 		const targetPlan = planFollowToolTargets(bot.id, profiles, followed, shouldFollow);
 		const toolName = shouldFollow ? 'follow_profile' : 'unfollow_profile';
 		const skipsByUsername = new Map([...targetPlan.skipped, ...missingSkips].map((skip) => [skip.username, skip]));
-		const skipped = usernames.flatMap((username) => {
-			const skip = skipsByUsername.get(`u/${username}`);
-			return skip ? [skip] : [];
-		});
-		const selfCorrectionMessages = skipped.length > 0 ? [followToolSelfCorrectionMessage(bot.text, toolName, skipped)] : [];
+		const currentSelfCorrectionMessages = (): string[] => {
+			const currentSkipped = usernames.flatMap((username) => {
+				const skip = skipsByUsername.get(`u/${username}`);
+				return skip ? [skip] : [];
+			});
+			return currentSkipped.length > 0 ? [followToolSelfCorrectionMessage(bot.text, toolName, currentSkipped)] : [];
+		};
 		if (targetPlan.validProfiles.length === 0) {
-			throw new SelfCorrectingToolCallError(selfCorrectionMessages[0] ?? followToolSelfCorrectionMessage(bot.text, toolName, []));
+			const messages = currentSelfCorrectionMessages();
+			throw new SelfCorrectingToolCallError(messages[0] ?? followToolSelfCorrectionMessage(bot.text, toolName, []));
 		}
 
 		const results: ToolResultProfileAction[] = [];
+		const effectiveTargets: FollowToolTarget[] = [];
 		let relatedMutationCount = 0;
 		let unrelatedMutationCount = 0;
 		const completed: ToolBatchOutcomeItem[] = [];
@@ -598,27 +602,37 @@ export class RuntimeTools {
 				const follow = shouldFollow
 					? await followBot(this.runtime.env.BICKR_KV, this.runtime.env.BICKR_D1, bot.id, profile.id, undefined, options)
 					: await unfollowBot(this.runtime.env.BICKR_KV, this.runtime.env.BICKR_D1, bot.id, profile.id, undefined, options);
-				if (follow.activityId) {
-					if (related) relatedMutationCount += 1;
-					else if (spotlightScope) unrelatedMutationCount += 1;
+				if (!follow.activityId) {
+					// Another concurrent request already put this relationship in the
+					// requested state: treat it as a skip so it earns no mutation credit
+					// and is never recorded as a committed item.
+					skipsByUsername.set(`u/${profile.handle}`, {
+						username: `u/${profile.handle}`,
+						reason: shouldFollow ? 'already_following' : 'not_following',
+					});
+					continue;
 				}
+				if (related) relatedMutationCount += 1;
+				else if (spotlightScope) unrelatedMutationCount += 1;
 				const result = { username: profile.handle, following: follow.following,
 					profile: { ...profile, following: follow.following }, reason: target.reason,
-					...(follow.activityId ? { activityId: follow.activityId } : {}) };
+					activityId: follow.activityId };
 				results.push(result);
+				effectiveTargets.push(target);
 				completed.push({ kind: 'recorded', target: `u/${profile.handle}`, targetParticipant: { id: profile.id, handle: profile.handle },
 					envelope: { kind: shouldFollow ? 'profile_followed' : 'profile_unfollowed', profiles: [result] }, scope });
 			} catch (error) {
 				throw new ToolBatchOutcomeError([...completed, { ...batchFailureItem(`u/${profile.handle}`, error, args, scope, dispatched), targetParticipant: { id: profile.id, handle: profile.handle } },
-					...targetPlan.validProfiles.slice(index + 1).map((remaining): ToolBatchOutcomeItem => ({ kind: 'not_attempted', target: `u/${remaining.handle}`, targetParticipant: { id: remaining.id, handle: remaining.handle } }))], error, selfCorrectionMessages);
+					...targetPlan.validProfiles.slice(index + 1).map((remaining): ToolBatchOutcomeItem => ({ kind: 'not_attempted', target: `u/${remaining.handle}`, targetParticipant: { id: remaining.id, handle: remaining.handle } }))], error, currentSelfCorrectionMessages());
 			}
+		}
+		const selfCorrectionMessages = currentSelfCorrectionMessages();
+		if (results.length === 0) {
+			throw new SelfCorrectingToolCallError(selfCorrectionMessages[0] ?? followToolSelfCorrectionMessage(bot.text, toolName, []));
 		}
 		return {
 			results,
-			effectiveTargets: targetPlan.validProfiles.flatMap((profile) => {
-				const target = targetsByUsername.get(profile.handle);
-				return target ? [target] : [];
-			}),
+			effectiveTargets,
 			selfCorrectionMessages,
 			spotlightMutation: {
 				related: relatedMutationCount > 0,

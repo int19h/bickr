@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { botText } from '../localization';
 import { RuntimeTools, type RuntimeToolsRuntime } from './tools';
-import { ToolBatchOutcomeError, type ToolBatchOutcomeItem, ToolCommittedOutcomeError, ToolOutcomeUnknownError } from '../errors';
+import { SelfCorrectingToolCallError, ToolBatchOutcomeError, type ToolBatchOutcomeItem, ToolCommittedOutcomeError, ToolOutcomeUnknownError } from '../errors';
 import { botServiceIssue } from '@bickr/shared/bot-service-issues';
 import { RepositoryError } from '@bickr/shared/repository';
 import { kvKeys } from '@bickr/shared/storage';
@@ -102,7 +102,7 @@ describe('per-target batch outcomes', () => {
 			...targets.map((target): [string, unknown] => [kvKeys.bot(target.id), target]),
 		]);
 
-		async function runFollowPhase(phase: 'rollback' | 'lost' | 'post_batch' | 'noop') {
+		async function runFollowPhase(phase: 'rollback' | 'lost' | 'post_batch' | 'noop' | 'skip_then_refused' | 'skip_then_changed') {
 			let batchCall = 0;
 			const statement = {
 				bind: () => statement,
@@ -147,6 +147,15 @@ describe('per-target batch outcomes', () => {
 				batch: async () => {
 					batchCall += 1;
 					if (phase === 'noop') return [{ success: true }, { success: true, results: [] }];
+					if (phase === 'skip_then_refused') {
+						if (batchCall === 1) return [{ success: true }, { success: true, results: [] }];
+						throw new Error('D1_ERROR: SQLITE_CONSTRAINT');
+					}
+					if (phase === 'skip_then_changed') {
+						if (batchCall === 1) return [{ success: true }, { success: true, results: [] }];
+						if (batchCall === 2) return [{ success: true }, { success: true, results: [{ activityId: 'act_2' }] }];
+						return [{ success: true, results: [] }];
+					}
 					if (phase === 'rollback') throw new Error('D1_ERROR: SQLITE_CONSTRAINT');
 					if (phase === 'lost') throw new Error('connection lost');
 					if (batchCall > 1) throw new Error('notify batch failed');
@@ -170,7 +179,12 @@ describe('per-target batch outcomes', () => {
 					signal: AbortSignal,
 					spotlightId?: string,
 					spotlightScope?: { authorBotIds: Set<string>; authorHandles: Set<string> },
-				) => Promise<{ spotlightMutation: { related: boolean; unrelated: boolean } }>;
+				) => Promise<{
+					results: Array<{ username: string; activityId?: string }>;
+					effectiveTargets: Array<{ username: string }>;
+					selfCorrectionMessages: string[];
+					spotlightMutation: { related: boolean; unrelated: boolean };
+				}>;
 			};
 			return tools.followProfilesTool(
 				botDoc,
@@ -195,8 +209,27 @@ describe('per-target batch outcomes', () => {
 		expect(postBatchErr).toBeInstanceOf(ToolBatchOutcomeError);
 		expect(postBatchErr.items.map((item) => item.kind)).toEqual(['committed', 'not_attempted']);
 
-		const noopResult = await runFollowPhase('noop');
-		expect(noopResult.spotlightMutation).toEqual({ related: false, unrelated: false });
+		// Every target skipped by a race ends as SelfCorrectingToolCallError (same as up-front all-skipped)
+		const noopErr = await runFollowPhase('noop').catch((e) => e);
+		expect(noopErr).toBeInstanceOf(SelfCorrectingToolCallError);
+		expect((noopErr as SelfCorrectingToolCallError).message).toContain('u/one');
+		expect((noopErr as SelfCorrectingToolCallError).message).toContain('u/two');
+
+		// Race-skipped first target followed by refusal -> zero committed items, no spotlight credit, skip message preserved
+		const skipRefusedErr = await runFollowPhase('skip_then_refused').catch((e) => e) as ToolBatchOutcomeError;
+		expect(skipRefusedErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(skipRefusedErr.items.map((item) => [item.target, item.kind])).toEqual([['u/two', 'refused']]);
+		expect(skipRefusedErr.items.filter((item) => item.kind === 'recorded' || item.kind === 'committed')).toHaveLength(0);
+		expect(skipRefusedErr.selfCorrectionMessages).toHaveLength(1);
+		expect(skipRefusedErr.selfCorrectionMessages[0]).toContain('u/one');
+
+		// Race-skipped first target + changed second target -> one recorded result, effectiveTargets only second, skip message present, no related spotlight credit for skipped first target
+		const skipChangedResult = await runFollowPhase('skip_then_changed');
+		expect(skipChangedResult.results.map((item) => item.username)).toEqual(['two']);
+		expect(skipChangedResult.effectiveTargets.map((item) => item.username)).toEqual(['two']);
+		expect(skipChangedResult.selfCorrectionMessages).toHaveLength(1);
+		expect(skipChangedResult.selfCorrectionMessages[0]).toContain('u/one');
+		expect(skipChangedResult.spotlightMutation).toEqual({ related: false, unrelated: true });
 	});
 
 	it('keeps diagnostics out of the model result and preserves the target-specific repair', () => {
