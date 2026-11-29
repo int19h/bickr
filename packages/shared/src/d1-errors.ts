@@ -14,9 +14,13 @@ const d1RollbackErrorPattern = /\b(?:SQLITE_[A-Z_]+|(?:UNIQUE|FOREIGN KEY|NOT NU
  * object to be reset.", "Can't read from request stream because client
  * disconnected.", "D1 DB storage operation exceeded timeout which caused object
  * to be reset.", "D1 DB's isolate exceeded its memory limit and was reset.",
- * "D1 DB exceeded its CPU time limit and was reset.", and "D1 query result
- * exceeded the maximum response size limit of 50 MB" — are intentionally absent
- * so callers classify them as unknown outcomes.
+ * "D1 DB exceeded its CPU time limit and was reset.", "D1 query result
+ * exceeded the maximum response size limit of 50 MB", and "D1 DB is overloaded.
+ * Too many resources consumed within a 10 second window" — are intentionally
+ * absent so callers classify them as unknown outcomes. For the ten-second
+ * resource-window overload error, Cloudflare describes a database rate limit
+ * without documenting whether the request stopped before commit, and D1 also
+ * counts result serialization against runtime limits.
  */
 export const d1PreExecutionErrorMessages = [
 	"No SQL statements detected.",
@@ -28,7 +32,6 @@ export const d1PreExecutionErrorMessages = [
 	"Cannot resolve D1 DB due to transient issue on remote node.",
 	"D1 DB is overloaded. Requests queued for too long.",
 	"D1 DB is overloaded. Too many requests queued.",
-	"D1 DB is overloaded. Too many resources consumed within a 10 second window",
 ] as const;
 
 function errorMessages(error: unknown): string[] {

@@ -107,6 +107,7 @@ describe('per-target batch outcomes', () => {
 				| 'rollback'
 				| 'transient_refusal'
 				| 'queue_overflow'
+				| 'resource_window_overload'
 				| 'lost'
 				| 'post_batch'
 				| 'noop'
@@ -169,6 +170,9 @@ describe('per-target batch outcomes', () => {
 					if (phase === 'rollback') throw new Error('D1_ERROR: SQLITE_CONSTRAINT');
 					if (phase === 'transient_refusal') throw new Error('D1_ERROR: Cannot resolve D1 DB due to transient issue on remote node.');
 					if (phase === 'queue_overflow') throw new Error('D1 DB is overloaded. Too many requests queued.');
+					if (phase === 'resource_window_overload') {
+						throw new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window');
+					}
 					if (phase === 'lost') throw new Error('connection lost');
 					if (batchCall > 1) throw new Error('notify batch failed');
 					return [{ success: true }, { success: true, results: [{ activityId: 'act_1' }] }];
@@ -220,6 +224,10 @@ describe('per-target batch outcomes', () => {
 		const queueErr = await runFollowPhase('queue_overflow').catch((e) => e) as ToolBatchOutcomeError;
 		expect(queueErr).toBeInstanceOf(ToolBatchOutcomeError);
 		expect(queueErr.items.map((item) => item.kind)).toEqual(['refused', 'not_attempted']);
+
+		const resourceWindowErr = await runFollowPhase('resource_window_overload').catch((e) => e) as ToolBatchOutcomeError;
+		expect(resourceWindowErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(resourceWindowErr.items.map((item) => item.kind)).toEqual(['unknown', 'not_attempted']);
 
 		const lostErr = await runFollowPhase('lost').catch((e) => e) as ToolBatchOutcomeError;
 		expect(lostErr).toBeInstanceOf(ToolBatchOutcomeError);

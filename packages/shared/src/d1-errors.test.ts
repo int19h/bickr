@@ -31,6 +31,7 @@ describe("isD1RollbackError and isD1KnownNonCommitError", () => {
 	});
 
 	it("classifies documented D1 pre-execution errors as known non-commits and leaves mid-execution/transport errors unknown", () => {
+		expect(d1PreExecutionErrorMessages).toHaveLength(9);
 		for (const documented of d1PreExecutionErrorMessages) {
 			expect(isD1PreExecutionError(new Error(`D1_ERROR: ${documented}`)), documented).toBe(true);
 			expect(isD1KnownNonCommitError(new Error(`D1_ERROR: ${documented}`)), documented).toBe(true);
@@ -60,6 +61,7 @@ describe("isD1RollbackError and isD1KnownNonCommitError", () => {
 			"D1_ERROR: D1 DB's isolate exceeded its memory limit and was reset.",
 			"D1_ERROR: D1 DB exceeded its CPU time limit and was reset.",
 			"D1_ERROR: D1 query result exceeded the maximum response size limit of 50 MB",
+			"D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window",
 			"connection lost",
 		];
 		for (const message of unknownCases) {
