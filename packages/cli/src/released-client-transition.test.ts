@@ -1,11 +1,57 @@
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { startStubApi, type StubApi } from "./test-harness.ts";
 
-const releasedCommit = "502ce3205b036e9b129c96770aadb3b0ecc2d069";
+/**
+ * Released client transition fixture from commit `502ce3205b036e9b129c96770aadb3b0ecc2d069`
+ * (base before the bounded-search-cost cursor transition).
+ *
+ * Packaged as committed plain-text `.txt` fixtures under
+ * `packages/cli/src/__fixtures__/released-502ce320/` so these tests run in a
+ * shallow (`--depth=1`) CI checkout without querying Git history:
+ *   - packages/cli/src/index.ts
+ *   - apps/web/src/App.tsx
+ *   - apps/web/src/routes.ts
+ *   - apps/web/src/components/page-selector.tsx
+ *   - apps/web/src/screens/bots/activity-feed.tsx
+ *   - apps/web/src/screens/bots/profile.tsx
+ *   - apps/web/src/screens/bots/use-activity-feed.ts
+ *   - apps/web/src/screens/forums/forum-page.tsx
+ *   - apps/web/src/screens/forums/index.ts
+ *   - apps/web/src/screens/forums/thread-page.tsx
+ *   - apps/web/src/screens/search/index.tsx
+ *   - apps/web/src/screens/worlds/world-detail.tsx
+ *   - packages/shared/src/activity-kinds.ts
+ *   - packages/shared/src/api.ts
+ *   - packages/shared/src/indexed-substring-search.ts
+ *   - packages/shared/src/model/api.ts
+ *   - packages/shared/src/model/entities.ts
+ *   - packages/shared/src/post-search.ts
+ */
+const releasedFixtureRoot = resolve(import.meta.dirname, "__fixtures__/released-502ce320");
+const releasedFixtureFiles = [
+	"packages/cli/src/index.ts",
+	"apps/web/src/App.tsx",
+	"apps/web/src/routes.ts",
+	"apps/web/src/components/page-selector.tsx",
+	"apps/web/src/screens/bots/activity-feed.tsx",
+	"apps/web/src/screens/bots/profile.tsx",
+	"apps/web/src/screens/bots/use-activity-feed.ts",
+	"apps/web/src/screens/forums/forum-page.tsx",
+	"apps/web/src/screens/forums/index.ts",
+	"apps/web/src/screens/forums/thread-page.tsx",
+	"apps/web/src/screens/search/index.tsx",
+	"apps/web/src/screens/worlds/world-detail.tsx",
+	"packages/shared/src/activity-kinds.ts",
+	"packages/shared/src/api.ts",
+	"packages/shared/src/indexed-substring-search.ts",
+	"packages/shared/src/model/api.ts",
+	"packages/shared/src/model/entities.ts",
+	"packages/shared/src/post-search.ts",
+] as const;
 const repoRoot = resolve(import.meta.dirname, "../../..");
 
 let extractedDir: string | null = null;
@@ -14,13 +60,31 @@ let stub: StubApi | undefined;
 function extractReleasedTree(): string {
 	if (extractedDir) return extractedDir;
 	const dir = mkdtempSync(join(tmpdir(), "bickr-released-502ce320-"));
-	const tar = execFileSync(
-		"git",
-		["-C", repoRoot, "archive", releasedCommit],
-		{ maxBuffer: 64 * 1024 * 1024 },
-	);
-	execFileSync("tar", ["-x", "-C", dir], { input: tar });
-	symlinkSync(join(repoRoot, "node_modules"), join(dir, "node_modules"), "dir");
+	for (const file of ["package.json", "tsconfig.base.json", "tsconfig.json", "vitest.config.mts"]) {
+		copyFileSync(join(repoRoot, file), join(dir, file));
+	}
+	for (const linkedDir of ["node_modules", "scripts", "test", "workers"]) {
+		symlinkSync(join(repoRoot, linkedDir), join(dir, linkedDir), "dir");
+	}
+	const skipDirNames = new Set(["node_modules", "dist", ".wrangler", "coverage", "__fixtures__"]);
+	for (const copiedDir of ["packages/cli", "packages/shared", "apps/web"]) {
+		cpSync(join(repoRoot, copiedDir), join(dir, copiedDir), {
+			recursive: true,
+			filter: (src) => {
+				const parts = src.split(/[\\/]/);
+				return !parts.some((part) => skipDirNames.has(part));
+			},
+		});
+	}
+	for (const relPath of releasedFixtureFiles) {
+		const srcPath = join(releasedFixtureRoot, `${relPath}.txt`);
+		if (!existsSync(srcPath)) {
+			throw new Error(`Missing released 502ce320 fixture file: ${srcPath}`);
+		}
+		const dstPath = join(dir, relPath);
+		mkdirSync(dirname(dstPath), { recursive: true });
+		copyFileSync(srcPath, dstPath);
+	}
 	extractedDir = dir;
 	return dir;
 }
