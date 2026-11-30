@@ -95,7 +95,9 @@ export function parseInferenceAttribution(value: unknown, botId: string): Infere
 }
 
 export function storedInferenceAttribution(json: string | null | undefined): { inferenceAttribution?: InferenceAttribution } {
-	return json ? { inferenceAttribution: JSON.parse(json) as InferenceAttribution } : {};
+	if (!json) return {};
+	const parsed = JSON.parse(json) as InferenceAttribution;
+	return { inferenceAttribution: projectInferenceAttribution(parsed) };
 }
 
 /** HTTP headers accept bytes, while handles and provider names can contain Unicode. */

@@ -952,7 +952,7 @@ function parseInferenceSettings(value: unknown, language: LanguageTag | null): B
 	return settings;
 }
 
-function parseProviderRouting(value: unknown): JsonObject {
+export function parseProviderRouting(value: unknown): JsonObject {
 	if (!isPlainRecord(value)) {
 		throw new InputError("Provider routing must be a JSON object.");
 	}

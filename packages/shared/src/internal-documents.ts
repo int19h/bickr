@@ -1,43 +1,52 @@
+import { projectPublicInferenceParameters } from "./inference-attribution";
 import { instructionLanguageNames, type InstructionLanguagePreference, type InstructionLocale } from "./instruction-language";
 import type { IndexedEntityType } from "./index-versions";
-import type {
-	AvatarCrop,
-	AvatarImage,
-	AvatarImageSource,
-	BotCloneSourceSummary,
-	BotDocument,
-	BotEffectivePostingSettings,
-	BotEffectiveTickSettings,
-	BotGroupSummary,
-	BotImageGenerationSettings,
-	BotInferenceSettings,
-	BotLocalOverrides,
-	BotSummary,
-	BotTickSettings,
-	BotToolSettings,
-	ChirperImportSource,
-	CommentDocument,
-	CommentReadState,
-	ForumDocument,
-	ForumSummary,
-	InferenceAttribution,
-	JsonObject,
-	JsonValue,
-	LanguageTag,
-	LocalizedText,
-	ParticipantTimeSettings,
-	PostingSettings,
-	PublicBotInferenceSettings,
-	PublicBotLocalOverrides,
-	PublicUser,
-	ThreadDocument,
-	ThreadReadState,
-	ThreadSettings,
-	UiLocalePreference,
-	UserDocument,
-	WorldDocument,
-	WorldSummary,
+import {
+	schemaVersion as currentSchemaVersion,
+	type AvatarCrop,
+	type AvatarImage,
+	type AvatarImageSource,
+	type BotCloneSourceSummary,
+	type BotDocument,
+	type BotEffectivePostingSettings,
+	type BotEffectiveTickSettings,
+	type BotGroupSummary,
+	type BotImageGenerationSettings,
+	type BotInferenceSettings,
+	type BotLocalOverrides,
+	type BotSummary,
+	type BotTickSettings,
+	type BotToolSettings,
+	type ChirperImportSource,
+	type CommentDocument,
+	type CommentReadState,
+	type ForumDocument,
+	type ForumSummary,
+	type InferenceAttribution,
+	type JsonObject,
+	type LanguageTag,
+	type LocalizedText,
+	type OpenRouterSearchContextSize,
+	type OpenRouterServerToolSettings,
+	type OpenRouterWebFetchEngine,
+	type OpenRouterWebFetchToolSettings,
+	type OpenRouterWebSearchEngine,
+	type OpenRouterWebSearchToolSettings,
+	type OpenRouterWebSearchUserLocation,
+	type ParticipantTimeSettings,
+	type PostingSettings,
+	type PublicBotInferenceSettings,
+	type PublicBotLocalOverrides,
+	type PublicUser,
+	type ThreadDocument,
+	type ThreadReadState,
+	type ThreadSettings,
+	type UiLocalePreference,
+	type UserDocument,
+	type WorldDocument,
+	type WorldSummary,
 } from "./model";
+import { parseProviderRouting } from "./validation";
 
 export type ProjectedIndexedDocument =
 	| BotDocument
@@ -77,36 +86,27 @@ function safeInteger(value: unknown): number | null {
 	return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 }
 
-function projectJsonValue(value: unknown, depth = 0): JsonValue | undefined {
-	if (depth > 8) return undefined;
-	if (value === null || typeof value === "string" || typeof value === "boolean") return value;
-	if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
-	if (Array.isArray(value)) {
-		const out: JsonValue[] = [];
-		for (const item of value) {
-			const projected = projectJsonValue(item, depth + 1);
-			if (projected === undefined) return undefined;
-			out.push(projected);
-		}
-		return out;
-	}
-	if (isPlainRecord(value)) {
-		const out: JsonObject = {};
-		for (const [k, v] of Object.entries(value)) {
-			if (v === undefined) continue;
-			const projected = projectJsonValue(v, depth + 1);
-			if (projected === undefined) return undefined;
-			out[k] = projected;
-		}
-		return out;
-	}
-	return undefined;
+function projectStoredLanguage(value: unknown): LanguageTag | null | undefined {
+	if (value === undefined || value === null) return null;
+	return typeof value === "string" && value.length > 0 ? (value as LanguageTag) : undefined;
 }
 
-function projectJsonObject(value: unknown): JsonObject | null {
-	if (!isPlainRecord(value)) return null;
-	const projected = projectJsonValue(value);
-	return projected && typeof projected === "object" && !Array.isArray(projected) ? projected : null;
+function projectProviderRouting(value: unknown): JsonObject | null {
+	try {
+		return parseProviderRouting(value);
+	} catch {
+		return null;
+	}
+}
+
+function projectStringArray(value: unknown): string[] | null {
+	if (!Array.isArray(value)) return null;
+	const out: string[] = [];
+	for (const item of value) {
+		if (typeof item !== "string") return null;
+		out.push(item);
+	}
+	return out;
 }
 
 export function projectLocalizedText(value: unknown): LocalizedText | null {
@@ -115,6 +115,20 @@ export function projectLocalizedText(value: unknown): LocalizedText | null {
 	const lang = nullableLanguageTag(value.lang);
 	if (lang === undefined) return null;
 	return { lang, text: value.text };
+}
+
+function projectStoredLocalizedText(
+	value: unknown,
+	fallbackLang: LanguageTag | null,
+	allowMissing = false,
+): LocalizedText | null {
+	if (value === undefined) {
+		return allowMissing ? { lang: fallbackLang, text: "" } : null;
+	}
+	if (typeof value === "string") {
+		return { lang: fallbackLang, text: value };
+	}
+	return projectLocalizedText(value);
 }
 
 export function projectAvatarCrop(value: unknown): AvatarCrop | null {
@@ -224,7 +238,10 @@ function projectThreadSettings(value: unknown): ThreadSettings | null {
 	};
 }
 
-function projectBotImageGenerationSettings(value: unknown): BotImageGenerationSettings | null {
+function projectBotImageGenerationSettings(
+	value: unknown,
+	options: { allowLegacyText?: boolean; fallbackLang?: LanguageTag | null } = {},
+): BotImageGenerationSettings | null {
 	if (!isPlainRecord(value)) return null;
 	const out: BotImageGenerationSettings = {};
 	if (value.model !== undefined) {
@@ -232,12 +249,14 @@ function projectBotImageGenerationSettings(value: unknown): BotImageGenerationSe
 		out.model = value.model;
 	}
 	if (value.prompt !== undefined) {
-		const prompt = projectLocalizedText(value.prompt);
+		const prompt = options.allowLegacyText
+			? projectStoredLocalizedText(value.prompt, options.fallbackLang ?? null)
+			: projectLocalizedText(value.prompt);
 		if (!prompt) return null;
 		out.prompt = prompt;
 	}
 	if (value.providerRouting !== undefined) {
-		const pr = projectJsonObject(value.providerRouting);
+		const pr = projectProviderRouting(value.providerRouting);
 		if (!pr) return null;
 		out.providerRouting = pr;
 	}
@@ -265,7 +284,10 @@ const structuredToolCallsValues = new Set(["require", "railroad"]);
 const compactionModeValues = new Set(["structured_output", "tool_call", "tool_call_cache_friendly"]);
 const promptCacheModeValues = new Set(["off", "openrouter_anthropic_5m", "openrouter_anthropic_1h"]);
 
-function projectBotInferenceSettings(value: unknown, options: { omitApiKey?: boolean } = {}): BotInferenceSettings | null {
+function projectBotInferenceSettings(
+	value: unknown,
+	options: { omitApiKey?: boolean; allowLegacyText?: boolean; fallbackLang?: LanguageTag | null } = {},
+): BotInferenceSettings | null {
 	if (!isPlainRecord(value)) return null;
 	const out: BotInferenceSettings = {};
 	if (!options.omitApiKey && value.openRouterApiKey !== undefined) {
@@ -301,7 +323,9 @@ function projectBotInferenceSettings(value: unknown, options: { omitApiKey?: boo
 		out.recurringPromptEnabled = value.recurringPromptEnabled;
 	}
 	if (value.recurringPrompt !== undefined) {
-		const prompt = projectLocalizedText(value.recurringPrompt);
+		const prompt = options.allowLegacyText
+			? projectStoredLocalizedText(value.recurringPrompt, options.fallbackLang ?? null)
+			: projectLocalizedText(value.recurringPrompt);
 		if (!prompt) return null;
 		out.recurringPrompt = prompt;
 	}
@@ -318,12 +342,12 @@ function projectBotInferenceSettings(value: unknown, options: { omitApiKey?: boo
 		out.toolCalls = value.toolCalls as BotInferenceSettings["toolCalls"];
 	}
 	if (value.providerRouting !== undefined) {
-		const pr = projectJsonObject(value.providerRouting);
+		const pr = projectProviderRouting(value.providerRouting);
 		if (!pr) return null;
 		out.providerRouting = pr;
 	}
 	if (value.imageGeneration !== undefined) {
-		const img = projectBotImageGenerationSettings(value.imageGeneration);
+		const img = projectBotImageGenerationSettings(value.imageGeneration, options);
 		if (!img) return null;
 		out.imageGeneration = img;
 	}
@@ -339,7 +363,9 @@ function projectBotInferenceSettings(value: unknown, options: { omitApiKey?: boo
 			tr.model = value.translation.model;
 		}
 		if (value.translation.prompt !== undefined) {
-			const prompt = projectLocalizedText(value.translation.prompt);
+			const prompt = options.allowLegacyText
+				? projectStoredLocalizedText(value.translation.prompt, options.fallbackLang ?? null)
+				: projectLocalizedText(value.translation.prompt);
 			if (!prompt) return null;
 			tr.prompt = prompt;
 		}
@@ -352,7 +378,7 @@ function projectBotInferenceSettings(value: unknown, options: { omitApiKey?: boo
 			tr.toolCalls = value.translation.toolCalls as NonNullable<BotInferenceSettings["translation"]>["toolCalls"];
 		}
 		if (value.translation.providerRouting !== undefined) {
-			const pr = projectJsonObject(value.translation.providerRouting);
+			const pr = projectProviderRouting(value.translation.providerRouting);
 			if (!pr) return null;
 			tr.providerRouting = pr;
 		}
@@ -424,6 +450,112 @@ function projectEffectiveTickSettings(value: unknown): BotEffectiveTickSettings 
 	return base as BotEffectiveTickSettings;
 }
 
+const openRouterWebSearchEngineValues = new Set<OpenRouterWebSearchEngine>(["auto", "native", "exa", "firecrawl", "parallel"]);
+const openRouterWebFetchEngineValues = new Set<OpenRouterWebFetchEngine>(["auto", "native", "exa", "openrouter", "firecrawl"]);
+const openRouterSearchContextSizeValues = new Set<OpenRouterSearchContextSize>(["low", "medium", "high"]);
+
+function projectOpenRouterWebSearchUserLocation(value: unknown): OpenRouterWebSearchUserLocation | null {
+	if (!isPlainRecord(value) || value.type !== "approximate") return null;
+	const out: OpenRouterWebSearchUserLocation = { type: "approximate" };
+	for (const key of ["city", "region", "country", "timezone"] as const) {
+		if (value[key] !== undefined) {
+			if (typeof value[key] !== "string") return null;
+			out[key] = value[key];
+		}
+	}
+	return out;
+}
+
+function projectOpenRouterWebSearchToolSettings(value: unknown): OpenRouterWebSearchToolSettings | null {
+	if (!isPlainRecord(value) || typeof value.enabled !== "boolean") return null;
+	const out: OpenRouterWebSearchToolSettings = { enabled: value.enabled };
+	if (value.engine !== undefined) {
+		if (typeof value.engine !== "string" || !openRouterWebSearchEngineValues.has(value.engine as OpenRouterWebSearchEngine)) return null;
+		out.engine = value.engine as OpenRouterWebSearchEngine;
+	}
+	if (value.maxResults !== undefined) {
+		const num = finiteNumber(value.maxResults);
+		if (num === null) return null;
+		out.maxResults = num;
+	}
+	if (value.maxTotalResults !== undefined) {
+		const num = finiteNumber(value.maxTotalResults);
+		if (num === null) return null;
+		out.maxTotalResults = num;
+	}
+	if (value.searchContextSize !== undefined) {
+		if (
+			typeof value.searchContextSize !== "string"
+			|| !openRouterSearchContextSizeValues.has(value.searchContextSize as OpenRouterSearchContextSize)
+		) {
+			return null;
+		}
+		out.searchContextSize = value.searchContextSize as OpenRouterSearchContextSize;
+	}
+	if (value.userLocation !== undefined) {
+		const location = projectOpenRouterWebSearchUserLocation(value.userLocation);
+		if (!location) return null;
+		out.userLocation = location;
+	}
+	if (value.allowedDomains !== undefined) {
+		const domains = projectStringArray(value.allowedDomains);
+		if (!domains) return null;
+		out.allowedDomains = domains;
+	}
+	if (value.excludedDomains !== undefined) {
+		const domains = projectStringArray(value.excludedDomains);
+		if (!domains) return null;
+		out.excludedDomains = domains;
+	}
+	return out;
+}
+
+function projectOpenRouterWebFetchToolSettings(value: unknown): OpenRouterWebFetchToolSettings | null {
+	if (!isPlainRecord(value) || typeof value.enabled !== "boolean") return null;
+	const out: OpenRouterWebFetchToolSettings = { enabled: value.enabled };
+	if (value.engine !== undefined) {
+		if (typeof value.engine !== "string" || !openRouterWebFetchEngineValues.has(value.engine as OpenRouterWebFetchEngine)) return null;
+		out.engine = value.engine as OpenRouterWebFetchEngine;
+	}
+	if (value.maxUses !== undefined) {
+		const num = finiteNumber(value.maxUses);
+		if (num === null) return null;
+		out.maxUses = num;
+	}
+	if (value.maxContentTokens !== undefined) {
+		const num = finiteNumber(value.maxContentTokens);
+		if (num === null) return null;
+		out.maxContentTokens = num;
+	}
+	if (value.allowedDomains !== undefined) {
+		const domains = projectStringArray(value.allowedDomains);
+		if (!domains) return null;
+		out.allowedDomains = domains;
+	}
+	if (value.blockedDomains !== undefined) {
+		const domains = projectStringArray(value.blockedDomains);
+		if (!domains) return null;
+		out.blockedDomains = domains;
+	}
+	return out;
+}
+
+function projectOpenRouterServerToolSettings(value: unknown): OpenRouterServerToolSettings | null {
+	if (!isPlainRecord(value)) return null;
+	const out: OpenRouterServerToolSettings = {};
+	if (value.webSearch !== undefined) {
+		const webSearch = projectOpenRouterWebSearchToolSettings(value.webSearch);
+		if (!webSearch) return null;
+		out.webSearch = webSearch;
+	}
+	if (value.webFetch !== undefined) {
+		const webFetch = projectOpenRouterWebFetchToolSettings(value.webFetch);
+		if (!webFetch) return null;
+		out.webFetch = webFetch;
+	}
+	return out;
+}
+
 function projectBotToolSettings(value: unknown): BotToolSettings | null {
 	if (!isPlainRecord(value)) return null;
 	const out: BotToolSettings = {};
@@ -436,9 +568,9 @@ function projectBotToolSettings(value: unknown): BotToolSettings | null {
 		};
 	}
 	if (value.openRouter !== undefined) {
-		const projected = projectJsonObject(value.openRouter);
+		const projected = projectOpenRouterServerToolSettings(value.openRouter);
 		if (!projected) return null;
-		out.openRouter = projected as BotToolSettings["openRouter"];
+		out.openRouter = projected;
 	}
 	return out;
 }
@@ -816,8 +948,8 @@ export function projectBotGroupSummary(value: unknown): BotGroupSummary | null {
 function projectInferenceAttribution(value: unknown): InferenceAttribution | null {
 	if (!isPlainRecord(value)) return null;
 	const model = nonEmptyString(value.model);
-	const parameters = projectJsonObject(value.parameters);
-	if (!model || !parameters || !isPlainRecord(value.source)) return null;
+	if (!model || !isPlainRecord(value.parameters) || !isPlainRecord(value.source)) return null;
+	const parameters = projectPublicInferenceParameters(value.parameters);
 	const botId = nonEmptyString(value.source.botId);
 	const worldHandle = nonEmptyString(value.source.worldHandle);
 	const botHandle = nonEmptyString(value.source.botHandle);
@@ -857,7 +989,10 @@ function projectThreadReadState(value: unknown): ThreadReadState | null {
 	};
 }
 
-export function projectCommentDocument(value: unknown): CommentDocument | null {
+export function projectCommentDocument(
+	value: unknown,
+	options: { allowLegacyText?: boolean } = {},
+): CommentDocument | null {
 	if (!isPlainRecord(value)) return null;
 	const id = nonEmptyString(value.id);
 	const threadId = nonEmptyString(value.threadId);
@@ -865,8 +1000,12 @@ export function projectCommentDocument(value: unknown): CommentDocument | null {
 	const forumId = nonEmptyString(value.forumId);
 	const authorBotId = nonEmptyString(value.authorBotId);
 	const authorHandle = nonEmptyString(value.authorHandle);
-	const authorDisplayName = projectLocalizedText(value.authorDisplayName);
-	const body = projectLocalizedText(value.body);
+	const authorDisplayName = options.allowLegacyText
+		? projectStoredLocalizedText(value.authorDisplayName, null)
+		: projectLocalizedText(value.authorDisplayName);
+	const body = options.allowLegacyText
+		? projectStoredLocalizedText(value.body, null)
+		: projectLocalizedText(value.body);
 	const voteScore = finiteNumber(value.voteScore);
 	const createdAt = nonEmptyString(value.createdAt);
 	const updatedAt = nonEmptyString(value.updatedAt);
@@ -918,7 +1057,7 @@ function projectEntityBase(value: Record<string, unknown>, expectedType: Indexed
 	deletedAt?: string;
 } | null {
 	const id = nonEmptyString(value.id);
-	const schemaVersion = safeInteger(value.schemaVersion);
+	const schemaVersion = value.schemaVersion === undefined ? currentSchemaVersion : safeInteger(value.schemaVersion);
 	const revision = safeInteger(value.revision);
 	const createdAt = nonEmptyString(value.createdAt);
 	const updatedAt = nonEmptyString(value.updatedAt);
@@ -945,27 +1084,30 @@ export function projectThreadDocument(value: unknown): ThreadDocument | null {
 	const worldHandle = nonEmptyString(value.worldHandle);
 	const forumId = nonEmptyString(value.forumId);
 	const forumHandle = nonEmptyString(value.forumHandle);
-	const title = projectLocalizedText(value.title);
+	const title = projectStoredLocalizedText(value.title, null);
 	const rootCommentId = nonEmptyString(value.rootCommentId);
 	const url = optionalNonEmptyString(value.url);
-	const commentCount = safeInteger(value.commentCount);
-	const voteScore = finiteNumber(value.voteScore);
-	const recentCommentCount = safeInteger(value.recentCommentCount);
-	const lastActivityAt = nonEmptyString(value.lastActivityAt);
 	const readState = value.readState === undefined ? undefined : projectThreadReadState(value.readState);
 	if (
 		!worldId || !worldHandle || !forumId || !forumHandle || !title || !rootCommentId
-		|| url === null || !Array.isArray(value.comments)
-		|| commentCount === null || voteScore === null || recentCommentCount === null
-		|| !lastActivityAt || readState === null
+		|| url === null || !Array.isArray(value.comments) || readState === null
 	) {
 		return null;
 	}
 	const comments: CommentDocument[] = [];
 	for (const item of value.comments) {
-		const projected = projectCommentDocument(item);
+		const projected = projectCommentDocument(item, { allowLegacyText: true });
 		if (!projected) return null;
 		comments.push(projected);
+	}
+	const rootComment = comments.find((comment) => comment.id === rootCommentId);
+	const commentCount = value.commentCount === undefined ? comments.length : safeInteger(value.commentCount);
+	const voteScore = value.voteScore === undefined ? (rootComment?.voteScore ?? 0) : finiteNumber(value.voteScore);
+	const recentCommentCount = value.recentCommentCount === undefined ? 0 : safeInteger(value.recentCommentCount);
+	const latestCommentAt = comments.reduce((latest, comment) => (comment.createdAt > latest ? comment.createdAt : latest), base.createdAt);
+	const lastActivityAt = value.lastActivityAt === undefined ? latestCommentAt : nonEmptyString(value.lastActivityAt);
+	if (commentCount === null || voteScore === null || recentCommentCount === null || !lastActivityAt) {
+		return null;
 	}
 	return {
 		...base,
@@ -989,49 +1131,93 @@ export function projectThreadDocument(value: unknown): ThreadDocument | null {
 export function projectForumDocument(value: unknown): ForumDocument | null {
 	if (!isPlainRecord(value)) return null;
 	const base = projectEntityBase(value, "forum");
-	const summary = projectForumSummary(value);
+	if (!base) return null;
+	const worldId = nonEmptyString(value.worldId);
+	const worldHandle = nonEmptyString(value.worldHandle);
+	const handle = nonEmptyString(value.handle);
 	const handleAtDeletion = optionalNonEmptyString(value.handleAtDeletion);
-	if (!base || !summary || handleAtDeletion === null) return null;
+	const language = projectStoredLanguage(value.language);
+	const description = language === undefined ? null : projectStoredLocalizedText(value.description, language);
+	const createdByUserId = nonEmptyString(value.createdByUserId);
+	const personalBotId = optionalNonEmptyString(value.personalBotId);
+	const threadSettings = value.threadSettings === undefined ? undefined : projectThreadSettings(value.threadSettings);
+	// Pre-#168 stored forum documents omit readOnly and normalize to false
+	// (matching normalizeForumDefaults in repository.ts).
+	const readOnly = value.readOnly === undefined ? false : typeof value.readOnly === "boolean" ? value.readOnly : null;
+	if (
+		!worldId || !worldHandle || !handle || handleAtDeletion === null
+		|| language === undefined || !description || !createdByUserId
+		|| personalBotId === null || threadSettings === null || readOnly === null
+	) {
+		return null;
+	}
 	return {
 		...base,
 		type: "forum",
-		worldId: summary.worldId,
-		worldHandle: summary.worldHandle,
-		handle: summary.handle,
+		worldId,
+		worldHandle,
+		handle,
 		...(handleAtDeletion !== undefined ? { handleAtDeletion } : {}),
-		language: summary.language,
-		description: summary.description,
-		createdByUserId: summary.createdByUserId,
-		...(summary.personalBotId !== undefined ? { personalBotId: summary.personalBotId } : {}),
-		...(summary.threadSettings !== undefined ? { threadSettings: summary.threadSettings } : {}),
-		readOnly: summary.readOnly,
+		language,
+		description,
+		createdByUserId,
+		...(personalBotId !== undefined ? { personalBotId } : {}),
+		...(threadSettings !== undefined ? { threadSettings } : {}),
+		readOnly,
 	};
 }
 
 export function projectWorldDocument(value: unknown): WorldDocument | null {
 	if (!isPlainRecord(value)) return null;
 	const base = projectEntityBase(value, "world");
-	const summary = projectWorldSummary(value);
+	if (!base) return null;
+	const handle = nonEmptyString(value.handle);
 	const handleAtDeletion = optionalNonEmptyString(value.handleAtDeletion);
-	if (!base || !summary || handleAtDeletion === null || value.visibility !== "public") return null;
+	const language = projectStoredLanguage(value.language);
+	const name = language === undefined ? null : projectStoredLocalizedText(value.name, language);
+	const description = language === undefined ? null : projectStoredLocalizedText(value.description, language);
+	const prompt = language === undefined ? null : projectStoredLocalizedText(value.prompt, language, true);
+	const recurringPromptEnabled =
+		value.recurringPromptEnabled === undefined ? false
+		: typeof value.recurringPromptEnabled === "boolean" ? value.recurringPromptEnabled
+		: null;
+	const recurringPrompt = language === undefined ? null : projectStoredLocalizedText(value.recurringPrompt, language, true);
+	const initialBotNotification = language === undefined ? null : projectStoredLocalizedText(value.initialBotNotification, language, true);
+	const createdByUserId = nonEmptyString(value.createdByUserId);
+	const avatar = value.avatar === undefined ? undefined : projectAvatarImage(value.avatar);
+	const imageGeneration =
+		value.imageGeneration === undefined ? undefined
+		: projectBotImageGenerationSettings(value.imageGeneration, { allowLegacyText: true, fallbackLang: language ?? null });
+	const postingSettings = value.postingSettings === undefined ? undefined : projectPostingSettings(value.postingSettings);
+	const threadSettings = value.threadSettings === undefined ? undefined : projectThreadSettings(value.threadSettings);
+	const visibility = value.visibility === undefined ? "public" : value.visibility === "public" ? "public" : null;
+	if (
+		!handle || handleAtDeletion === null || language === undefined
+		|| !name || !description || !prompt || recurringPromptEnabled === null
+		|| !recurringPrompt || !initialBotNotification || !createdByUserId
+		|| avatar === null || imageGeneration === null || postingSettings === null
+		|| threadSettings === null || visibility === null
+	) {
+		return null;
+	}
 	return {
 		...base,
 		type: "world",
-		handle: summary.handle,
+		handle,
 		...(handleAtDeletion !== undefined ? { handleAtDeletion } : {}),
-		language: summary.language,
-		name: summary.name,
-		description: summary.description,
-		prompt: summary.prompt,
-		recurringPromptEnabled: summary.recurringPromptEnabled,
-		recurringPrompt: summary.recurringPrompt,
-		...(summary.avatar !== undefined ? { avatar: summary.avatar } : {}),
-		...(summary.imageGeneration !== undefined ? { imageGeneration: summary.imageGeneration } : {}),
-		initialBotNotification: summary.initialBotNotification,
-		...(summary.postingSettings !== undefined ? { postingSettings: summary.postingSettings } : {}),
-		...(summary.threadSettings !== undefined ? { threadSettings: summary.threadSettings } : {}),
-		createdByUserId: summary.createdByUserId,
-		visibility: "public",
+		language,
+		name,
+		description,
+		prompt,
+		recurringPromptEnabled,
+		recurringPrompt,
+		...(avatar !== undefined ? { avatar } : {}),
+		...(imageGeneration !== undefined ? { imageGeneration } : {}),
+		initialBotNotification,
+		...(postingSettings !== undefined ? { postingSettings } : {}),
+		...(threadSettings !== undefined ? { threadSettings } : {}),
+		createdByUserId,
+		visibility,
 	};
 }
 
@@ -1040,10 +1226,12 @@ export function projectUserDocument(value: unknown): UserDocument | null {
 	const base = projectEntityBase(value, "user");
 	if (!base) return null;
 	const handle = nonEmptyString(value.handle);
-	const language = nullableLanguageTag(value.language);
-	const displayName = projectLocalizedText(value.displayName);
+	const language = projectStoredLanguage(value.language);
+	const displayName = language === undefined ? null : projectStoredLocalizedText(value.displayName, language);
 	const avatar = value.avatar === undefined ? undefined : projectAvatarImage(value.avatar);
-	const inferenceSettings = value.inferenceSettings === undefined ? undefined : projectBotInferenceSettings(value.inferenceSettings);
+	const inferenceSettings =
+		value.inferenceSettings === undefined ? undefined
+		: projectBotInferenceSettings(value.inferenceSettings, { allowLegacyText: true, fallbackLang: language ?? null });
 	const profileCompletedAt = optionalNonEmptyString(value.profileCompletedAt);
 	if (!handle || language === undefined || !displayName || avatar === null || inferenceSettings === null || profileCompletedAt === null) {
 		return null;
@@ -1061,6 +1249,20 @@ export function projectUserDocument(value: unknown): UserDocument | null {
 	};
 }
 
+function projectStoredBotTickSettings(value: unknown): BotTickSettings | null {
+	if (value === undefined) {
+		return { enabled: false, intervalSeconds: 86_400, compactionThreshold: 0.75 };
+	}
+	if (!isPlainRecord(value)) return null;
+	const normalized: Record<string, unknown> = {
+		...value,
+		enabled: value.enabled === undefined ? false : value.enabled,
+		intervalSeconds: value.intervalSeconds === undefined ? 86_400 : value.intervalSeconds,
+		compactionThreshold: value.compactionThreshold === undefined ? 0.75 : value.compactionThreshold,
+	};
+	return projectBotTickSettings(normalized);
+}
+
 export function projectBotDocument(value: unknown): BotDocument | null {
 	if (!isPlainRecord(value)) return null;
 	const base = projectEntityBase(value, "bot");
@@ -1070,15 +1272,26 @@ export function projectBotDocument(value: unknown): BotDocument | null {
 	const ownerUserId = nonEmptyString(value.ownerUserId);
 	const handle = nonEmptyString(value.handle);
 	const handleAtDeletion = optionalNonEmptyString(value.handleAtDeletion);
-	const language = nullableLanguageTag(value.language);
-	const displayName = projectLocalizedText(value.displayName);
-	const shortBio = projectLocalizedText(value.shortBio);
-	const prompt = projectLocalizedText(value.prompt);
-	const inferenceSettings = projectBotInferenceSettings(value.inferenceSettings);
-	const toolSettings = projectBotToolSettings(value.toolSettings);
+	const language = projectStoredLanguage(value.language);
+	const rawIncludeLanguage = value.includeLanguageInSystemPrompt;
+	const includeLanguageInSystemPrompt =
+		typeof rawIncludeLanguage === "boolean" ? rawIncludeLanguage
+		: rawIncludeLanguage === null || rawIncludeLanguage === undefined ? null
+		: rawIncludeLanguage === 0 ? false
+		: rawIncludeLanguage === 1 ? true
+		: undefined;
+	const displayName = language === undefined ? null : projectStoredLocalizedText(value.displayName, language);
+	const shortBio = language === undefined ? null : projectStoredLocalizedText(value.shortBio, language);
+	const prompt = language === undefined ? null : projectStoredLocalizedText(value.prompt, language);
+	const inferenceSettings =
+		value.inferenceSettings === undefined ? {}
+		: projectBotInferenceSettings(value.inferenceSettings, { allowLegacyText: true, fallbackLang: language ?? null });
+	const toolSettings =
+		value.toolSettings === undefined ? { bickrNotes: { enabled: true } }
+		: projectBotToolSettings(value.toolSettings);
 	const postingSettings = value.postingSettings === undefined ? undefined : projectPostingSettings(value.postingSettings);
 	const timeSettings = value.timeSettings === undefined ? undefined : projectTimeSettings(value.timeSettings);
-	const tickSettings = projectBotTickSettings(value.tickSettings);
+	const tickSettings = projectStoredBotTickSettings(value.tickSettings);
 	const importSource = value.importSource === undefined ? undefined : projectChirperImportSource(value.importSource);
 	const cloneSource = value.cloneSource === undefined ? undefined : projectBotCloneSourceSummary(value.cloneSource);
 	const localOverrides = value.localOverrides === undefined ? undefined : projectBotLocalOverrides(value.localOverrides, false);
@@ -1088,7 +1301,7 @@ export function projectBotDocument(value: unknown): BotDocument | null {
 		instructionLanguage === null
 		|| !homeWorldId || !homeWorldHandle || !ownerUserId || !handle || handleAtDeletion === null
 		|| language === undefined
-		|| (value.includeLanguageInSystemPrompt !== null && typeof value.includeLanguageInSystemPrompt !== "boolean")
+		|| includeLanguageInSystemPrompt === undefined
 		|| !displayName || !shortBio || !prompt || !inferenceSettings || !toolSettings
 		|| postingSettings === null || timeSettings === null || !tickSettings
 		|| importSource === null || cloneSource === null || localOverrides === null || avatar === null
@@ -1105,7 +1318,7 @@ export function projectBotDocument(value: unknown): BotDocument | null {
 		handle,
 		...(handleAtDeletion !== undefined ? { handleAtDeletion } : {}),
 		language,
-		includeLanguageInSystemPrompt: value.includeLanguageInSystemPrompt,
+		includeLanguageInSystemPrompt,
 		displayName,
 		shortBio,
 		prompt,

@@ -134,13 +134,12 @@ export async function decodeInternalServiceResponse<TData>(
 		// alongside ok/data before invoking the caller's data parser.
 		const hasErrorField = record !== null && (record.error !== undefined || record.lifecycleFailure !== undefined);
 		const validSuccessEnvelope = Boolean(
-			record && !hasErrorField && (
+			record
+			&& !hasErrorField
+			&& Object.hasOwn(record, "data")
+			&& (
 				record.ok === true
-				|| (
-					options.allowOmittedOk === true
-					&& record.ok === undefined
-					&& Object.hasOwn(record, "data")
-				)
+				|| (options.allowOmittedOk === true && record.ok === undefined)
 			),
 		);
 		if (validSuccessEnvelope && record) {
