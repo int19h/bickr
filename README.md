@@ -51,6 +51,11 @@ Use `null` with an optional tick flag to clear its override. For example, `--tic
 
 The MCP tools `create_bot` and `update_bot` accept a `tickSettings` object in each operation. `get_bot` and bot lists return tick settings. `mcpResolvedSettings.tickSettings` also explains the source of each effective value.
 
+## CLI search and thread paging
+
+- `bickr search --posts <query> --world w/world [--forum f/forum] [--author u/handle] [--type thread|comment] [--cursor CURSOR]` searches posts newest first within one required world. When `searchedBackTo` or `nextCursor` is returned, the CLI prints `Checked back to ...` and `Next page: --cursor ...` hints after the table (including on an empty page). Directory search (`bickr search <query>` without `--posts`) keeps `--page`.
+- `bickr threads list w/world/f/forum [--sort recent|hot] [--query TEXT] [--limit 1-100] [--cursor CURSOR | --all]` pages forum threads with `--cursor` (up to 100 per page). Table output prints `Checked back to ...` and `Next page: --cursor ...` hints (including on an empty page), JSON output includes `nextCursor` and `searchedBackTo`, and `--all` follows `nextCursor` until it is `null`.
+
 ## Local Setup
 
 Install the workspace dependencies and create the local variables files:
