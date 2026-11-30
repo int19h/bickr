@@ -188,22 +188,13 @@ export const botServiceIssueMessageDefinitions = issueMessageDefinitions(botServ
 export function botServiceIssue<Key extends keyof typeof botServiceIssueManifest>(key: Key, parameters: Parameters<typeof instructionIssue<typeof botServiceIssueManifest, Key>>[2]) { return instructionIssue(botServiceIssueManifest,key,parameters); }
 
 /**
- * Extract and validate a declared public `BotServiceIssue` from a repository
- * error, service error payload, or raw issue candidate. Copies only the
- * manifest's declared parameter keys into a fresh object before validating, so
- * extra private fields on the issue or its parameters are dropped without
+ * Project and validate a single raw `BotServiceIssue` candidate, copying only
+ * the manifest's declared parameter keys into a fresh object before validating.
+ * Extra private fields on the issue or its parameters are dropped without
  * losing a valid issue, while unknown keys and invalid parameter values are
  * rejected.
  */
-export function extractPublicBotServiceIssue(raw: unknown): BotServiceIssue | null {
-	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-		return null;
-	}
-	const record = raw as Record<string, unknown>;
-	const details = record.details && typeof record.details === 'object' && !Array.isArray(record.details)
-		? record.details as Record<string, unknown>
-		: null;
-	const candidate = details?.botIssue ?? record.botIssue ?? record.issue ?? (typeof record.key === 'string' ? record : null);
+export function projectPublicBotServiceIssue(candidate: unknown): BotServiceIssue | null {
 	if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
 		return null;
 	}
@@ -228,4 +219,24 @@ export function extractPublicBotServiceIssue(raw: unknown): BotServiceIssue | nu
 		key: candidateRecord.key,
 		parameters: projectedParams,
 	});
+}
+
+/**
+ * Extract and validate a declared public `BotServiceIssue` from a repository
+ * error, service error payload, or raw issue candidate. Copies only the
+ * manifest's declared parameter keys into a fresh object before validating, so
+ * extra private fields on the issue or its parameters are dropped without
+ * losing a valid issue, while unknown keys and invalid parameter values are
+ * rejected.
+ */
+export function extractPublicBotServiceIssue(raw: unknown): BotServiceIssue | null {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+		return null;
+	}
+	const record = raw as Record<string, unknown>;
+	const details = record.details && typeof record.details === 'object' && !Array.isArray(record.details)
+		? record.details as Record<string, unknown>
+		: null;
+	const candidate = details?.botIssue ?? record.botIssue ?? record.issue ?? (typeof record.key === 'string' ? record : null);
+	return projectPublicBotServiceIssue(candidate);
 }

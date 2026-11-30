@@ -178,13 +178,12 @@ async function requestWorldMaterialization(
 	const result = await decodeWorldServiceResponse(
 		response,
 		"World materialization coordinator request failed.",
-		parseWorldLifecycleData,
+		(data) => {
+			const parsed = parseWorldLifecycleData(data);
+			return parsed?.kind === "world_materialized" && parsed.world.id === request.worldId ? parsed : null;
+		},
 	);
-	switch (result.kind) {
-		case "world_materialized": return result.world;
-		case "world_compensated":
-		case "world_deleted": throw new RepositoryError("server_error", "World materialization coordinator returned the wrong result kind.", 500);
-	}
+	return result.world;
 }
 
 async function compensateWorldCreate(
@@ -196,14 +195,14 @@ async function compensateWorldCreate(
 		kind: "world_compensate",
 		introForumId: request.introForumId,
 	} satisfies WorldLifecycleMutation);
-	const result = await decodeWorldServiceResponse(
+	await decodeWorldServiceResponse(
 		response,
 		"World compensation coordinator request failed.",
-		parseWorldLifecycleData,
+		(data) => {
+			const parsed = parseWorldLifecycleData(data);
+			return parsed?.kind === "world_compensated" && parsed.worldId === request.worldId ? parsed : null;
+		},
 	);
-	if (result.kind !== "world_compensated") {
-		throw new RepositoryError("server_error", "World compensation coordinator returned the wrong result kind.", 500);
-	}
 	await finalizeLifecycleCompensation(context.env.BICKR_D1, operation, [], new Date().toISOString());
 }
 
@@ -249,13 +248,35 @@ export async function requestOwnerWorldMutation(
 			if (!data || typeof data !== "object" || Array.isArray(data)) {
 				return null;
 			}
+			let parsed: OwnerWorldMutationResult;
 			try {
-				return parseOwnerWorldMutationResult((data as { result?: unknown }).result);
+				parsed = parseOwnerWorldMutationResult((data as { result?: unknown }).result);
 			} catch {
 				return null;
 			}
+			return matchesOwnerWorldMutationIdentity(parsed, worldId, mutation) ? parsed : null;
 		},
 	);
+}
+
+function matchesOwnerWorldMutationIdentity(
+	result: OwnerWorldMutationResult,
+	worldId: string,
+	mutation: OwnerWorldMutation,
+): boolean {
+	switch (mutation.kind) {
+		case "world_update":
+		case "avatar_update":
+			return result.kind === "world_updated" && result.world.id === worldId;
+		case "bot_group_create":
+			return result.kind === "bot_group_created" && result.group.worldId === worldId;
+		case "bot_group_update":
+		case "bot_group_members_add":
+		case "bot_group_member_remove":
+			return result.kind === "bot_group_updated" && result.group.worldId === worldId && result.group.id === mutation.groupId;
+		case "bot_group_delete":
+			return result.kind === "bot_group_deleted" && result.group.worldId === worldId && result.group.id === mutation.groupId;
+	}
 }
 
 export function requiredWorldMutationResult(result: OwnerWorldMutationResult): WorldSummary {
@@ -344,12 +365,14 @@ export async function runWorldDeleteOperation(
 		const response = await requestWorldCoordinator(context, request.worldId, "delete", request.userId, {
 			kind: "world_delete", worldHandle: request.worldHandle,
 		} satisfies WorldLifecycleMutation);
-		const result = await decodeWorldServiceResponse(
+		await decodeWorldServiceResponse(
 			response,
 			"World deletion coordinator request failed.",
-			parseWorldLifecycleData,
+			(data) => {
+				const parsed = parseWorldLifecycleData(data);
+				return parsed?.kind === "world_deleted" && parsed.world.id === request.worldId ? parsed : null;
+			},
 		);
-		if (result.kind !== "world_deleted") throw new RepositoryError("server_error", "World deletion coordinator returned the wrong result kind.", 500);
 		const finalizedAt = new Date().toISOString();
 		const graphDeletion = await lifecycleUsesInferenceGraph(context.env.BICKR_D1);
 		await finalizeLifecycleDeletion(context.env.BICKR_D1, operation, graphDeletion ? {

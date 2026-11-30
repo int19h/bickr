@@ -62,6 +62,8 @@ import {
 	type InternalServiceAuthEnv,
 	internalServiceUrl,
 	isTrustedInternalServiceRequest,
+	projectForumDocument,
+	projectThreadDocument,
 } from "@bickr/shared/internal-service";
 import {
 	deferAlarmDuringMaintenance,
@@ -86,7 +88,7 @@ import {
 } from "@bickr/shared/validation";
 import { json } from "@bickr/shared/http";
 import {
-	isOwnedObjectIndexRepairResult,
+	parseOwnedObjectIndexRepairResult,
 	type ObjectIndexConvergenceTask,
 	repairObjectIndexes,
 	repairOwnedObjectIndex,
@@ -297,13 +299,13 @@ async function handleForumCoordinatorRequestExclusive(
 			const receipt = await replayThreadMutationReceipt(coordinator.storage, plan);
 			if (!receipt) {
 				const existing = await readCanonicalThread(coordinator.storage);
-				if (existing?.id === plan.thread.id) return ok({ committed: true });
+				if (existing?.id === plan.thread.id) return ok({ committed: true, threadId: plan.thread.id });
 				if (existing) throw new RepositoryError("conflict", "This coordinator already owns a different thread.", 409);
 				await commitThreadMutation(coordinator.storage, env.BICKR_D1, coordinator.objectId, plan);
 				await replayCoordinatorThreadMutation(env, coordinator);
 			}
 			await scheduleCoordinatorAlarmForPendingTasks(coordinator);
-			return ok({ committed: true });
+			return ok({ committed: true, threadId: plan.thread.id });
 		}
 		if (request.method === "POST" && url.pathname === "/maintenance/search-index/repair-thread") {
 			const input = parseThreadSearchIndexRepairInput(await readJsonBody(request));
@@ -371,6 +373,20 @@ async function handleForumCoordinatorRequestExclusive(
 	}
 }
 
+async function runCommittedFollowUp(label: string, fn: () => Promise<void>): Promise<void> {
+	try {
+		await fn();
+	} catch (error) {
+		console.error(`${label} committed, but follow-up step failed`, error);
+		throw new RepositoryError(
+			"server_error",
+			"The mutation committed, but its result is unavailable.",
+			503,
+			{ botIssue: botServiceIssue("issue.service.mutationReceiptUnavailable", {}) },
+		);
+	}
+}
+
 async function handleWorldCoordinatorMutation(
 	request: Request,
 	env: ForumCoordinatorEnv,
@@ -427,7 +443,7 @@ async function handleWorldCoordinatorMutation(
 			env.BICKR_D1.prepare(`DELETE FROM objects_index WHERE object_id = ?`).bind(worldId),
 			env.BICKR_D1.prepare(`DELETE FROM worlds_index WHERE world_id = ? AND lifecycle_state != 'active'`).bind(worldId),
 		]);
-		const result = { kind: "world_compensated" } satisfies WorldLifecycleMutationResult;
+		const result = { kind: "world_compensated", worldId } satisfies WorldLifecycleMutationResult;
 		return ok({ ...result, coordinator: coordinator.objectId });
 	}
 
@@ -508,14 +524,16 @@ async function handleWorldCoordinatorMutation(
 			case "world_update": {
 				const updatedAt = new Date().toISOString();
 				const updated = await updateWorld(env.BICKR_KV, env.BICKR_D1, repositoryWorldHandle, userId, mutation.input, updatedAt);
-				await upsertWorldSearchVector(env, updated);
-				if (mutation.input.handle && mutation.input.handle !== mutation.worldHandle) {
-					await startObjectIndexConvergenceTask(env, coordinator, {
-						kind: "object_index_convergence",
-						scope: { kind: "world", worldId: updated.id },
-						updatedAt,
-					});
-				}
+				await runCommittedFollowUp("World update", async () => {
+					await upsertWorldSearchVector(env, updated);
+					if (mutation.input.handle && mutation.input.handle !== mutation.worldHandle) {
+						await startObjectIndexConvergenceTask(env, coordinator, {
+							kind: "object_index_convergence",
+							scope: { kind: "world", worldId: updated.id },
+							updatedAt,
+						});
+					}
+				});
 				return ok({ result: { kind: "world_updated", world: updated }, coordinator: coordinator.objectId });
 			}
 			case "avatar_update":
@@ -573,14 +591,16 @@ async function handleWorldCoordinatorMutation(
 		const input = parseUpdateWorldInput(await readJsonBody(request));
 		const updatedAt = new Date().toISOString();
 		const world = await updateWorld(env.BICKR_KV, env.BICKR_D1, worldHandle, userId, input, updatedAt);
-		await upsertWorldSearchVector(env, world);
-		if (input.handle && input.handle !== worldHandle) {
-			await startObjectIndexConvergenceTask(env, coordinator, {
-				kind: "object_index_convergence",
-				scope: { kind: "world", worldId: world.id },
-				updatedAt,
-			});
-		}
+		await runCommittedFollowUp("World update", async () => {
+			await upsertWorldSearchVector(env, world);
+			if (input.handle && input.handle !== worldHandle) {
+				await startObjectIndexConvergenceTask(env, coordinator, {
+					kind: "object_index_convergence",
+					scope: { kind: "world", worldId: world.id },
+					updatedAt,
+				});
+			}
+		});
 		return ok({ world, coordinator: coordinator.objectId });
 	}
 	if (request.method === "DELETE") {
@@ -638,14 +658,16 @@ async function handleForumCoordinatorMutation(
 		const input = parseUpdateForumInput(await readJsonBody(request));
 		const updatedAt = new Date().toISOString();
 		const forum = await updateForum(env.BICKR_KV, env.BICKR_D1, worldHandle, forumHandle, userId, input, updatedAt);
-		await upsertForumSearchVector(env, forum);
-		if (input.handle && input.handle !== forumHandle) {
-			await startObjectIndexConvergenceTask(env, coordinator, {
-				kind: "object_index_convergence",
-				scope: { kind: "forum", forumId: forum.id },
-				updatedAt,
-			});
-		}
+		await runCommittedFollowUp("Forum update", async () => {
+			await upsertForumSearchVector(env, forum);
+			if (input.handle && input.handle !== forumHandle) {
+				await startObjectIndexConvergenceTask(env, coordinator, {
+					kind: "object_index_convergence",
+					scope: { kind: "forum", forumId: forum.id },
+					updatedAt,
+				});
+			}
+		});
 		return ok({ forum, coordinator: coordinator.objectId });
 	}
 	if (request.method === "DELETE") {
@@ -684,7 +706,7 @@ async function handleThreadCoordinatorMutation(
 		if (thread) {
 			await writeFreshThread(coordinator, thread);
 		}
-		return ok({ deletion: { kind: thread ? "deleted" : "missing" }, coordinator: coordinator.objectId });
+		return ok({ deletion: { kind: thread ? "deleted" : "missing", threadId }, coordinator: coordinator.objectId });
 	}
 
 	const threadNormalizeMatch = /^\/threads\/([^/]+)\/normalize$/.exec(url.pathname);
@@ -1222,6 +1244,46 @@ function parseKvNormalizationSweepInput(body: unknown): {
 	};
 }
 
+const searchIndexRepairStatuses = new Set<SearchIndexRepairOutcome["status"]>([
+	"repaired",
+	"unchanged",
+	"skipped_deleted",
+	"missing",
+	"missing_projection",
+]);
+
+function parseThreadSearchIndexRepairOutcome(
+	value: unknown,
+	expected: { postId: string; threadId: string; targetKind: "thread" | "comment" },
+): SearchIndexRepairOutcome | null {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return null;
+	}
+	const record = value as Record<string, unknown>;
+	if (
+		record.id !== expected.postId
+		|| record.threadId !== expected.threadId
+		|| typeof record.status !== "string"
+		|| !searchIndexRepairStatuses.has(record.status as SearchIndexRepairOutcome["status"])
+	) {
+		return null;
+	}
+	// A root comment ID targeted as kind="comment" is repaired through its opening
+	// post and reports kind="thread"; a thread target must stay kind="thread".
+	const validKind = expected.targetKind === "thread"
+		? record.kind === "thread"
+		: record.kind === "comment" || record.kind === "thread";
+	if (!validKind) {
+		return null;
+	}
+	return {
+		id: record.id,
+		kind: record.kind as "thread" | "comment",
+		threadId: record.threadId,
+		status: record.status as SearchIndexRepairOutcome["status"],
+	};
+}
+
 export const maxSearchIndexRepairPostIds = 50;
 
 export type SearchIndexRepairTarget = {
@@ -1355,13 +1417,10 @@ export async function repairExplicitPostsSearchIndex(
 					if (!data || typeof data !== "object" || Array.isArray(data)) {
 						return null;
 					}
-					const value = (data as { outcome?: unknown }).outcome;
-					if (!value || typeof value !== "object" || Array.isArray(value)) {
-						return null;
-					}
-					return typeof (value as { status?: unknown }).status === "string"
-						? (value as SearchIndexRepairOutcome)
-						: null;
+					return parseThreadSearchIndexRepairOutcome(
+						(data as { outcome?: unknown }).outcome,
+						{ postId: target.id, threadId, targetKind },
+					);
 				},
 			},
 		);
@@ -1640,8 +1699,11 @@ async function requestThreadSoftDeletion(
 				if (!deletion || typeof deletion !== "object" || Array.isArray(deletion)) {
 					return null;
 				}
-				const kind = (deletion as { kind?: unknown }).kind;
-				return kind === "deleted" || kind === "missing" ? deletion : null;
+				const record = deletion as { kind?: unknown; threadId?: unknown };
+				if ((record.kind !== "deleted" && record.kind !== "missing") || record.threadId !== input.threadId) {
+					return null;
+				}
+				return { kind: record.kind, threadId: record.threadId };
 			},
 		},
 	);
@@ -1670,11 +1732,11 @@ async function requestForumSoftDeletion(
 				if (!data || typeof data !== "object" || Array.isArray(data)) {
 					return null;
 				}
-				const forum = (data as { forum?: unknown }).forum;
-				if (!forum || typeof forum !== "object" || Array.isArray(forum)) {
+				const forum = projectForumDocument((data as { forum?: unknown }).forum);
+				if (!forum || forum.id !== input.forumId || forum.worldId !== input.worldId) {
 					return null;
 				}
-				return typeof (forum as { id?: unknown }).id === "string" ? forum : null;
+				return forum;
 			},
 		},
 	);
@@ -2149,8 +2211,7 @@ async function routeObjectIndexRepair(env: ForumCoordinatorEnv, input: OwnedObje
 					if (!data || typeof data !== "object" || Array.isArray(data)) {
 						return null;
 					}
-					const repair = (data as { repair?: unknown }).repair;
-					return isOwnedObjectIndexRepairResult(repair) ? repair : null;
+					return parseOwnedObjectIndexRepairResult((data as { repair?: unknown }).repair, input);
 				},
 			},
 		);
@@ -2232,13 +2293,11 @@ async function renderThreadMutationReply(reply: ThreadMutationReply, env: ForumC
 					if (!data || typeof data !== "object" || Array.isArray(data)) {
 						return null;
 					}
-					const value = (data as { thread?: unknown }).thread;
-					if (!value || typeof value !== "object" || Array.isArray(value)) {
+					const projected = projectThreadDocument((data as { thread?: unknown }).thread);
+					if (!projected || projected.id !== reply.threadId) {
 						return null;
 					}
-					return typeof (value as { id?: unknown }).id === "string"
-						? (value as ThreadDocument)
-						: null;
+					return projected;
 				},
 			},
 		);
@@ -2280,11 +2339,16 @@ async function replayCoordinatorThreadMutation(env: ForumCoordinatorEnv, coordin
 			response,
 			`Thread mutation handoff returned HTTP ${response.status}.`,
 			{
-				parseData: (data) => (
-					data && typeof data === "object" && !Array.isArray(data) && (data as { committed?: unknown }).committed === true
-						? { committed: true as const }
-						: null
-				),
+				parseData: (data) => {
+					if (!data || typeof data !== "object" || Array.isArray(data)) {
+						return null;
+					}
+					const record = data as { committed?: unknown; threadId?: unknown };
+					if (record.committed !== true || record.threadId !== threadId) {
+						return null;
+					}
+					return { committed: true as const, threadId };
+				},
 			},
 		);
 	});

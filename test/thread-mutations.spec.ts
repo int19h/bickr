@@ -202,6 +202,8 @@ describe("durable thread mutations", () => {
 	it.each([
 		["http200-error-body", () => Response.json({ error: "service_busy_unknown_outcome", message: "busy" }, { status: 200 })],
 		["http200-missing-committed", () => Response.json({ ok: true, data: {} }, { status: 200 })],
+		["http200-contradictory-ok-and-error", () => Response.json({ ok: true, error: "service_busy_unknown_outcome", data: { committed: true, threadId: "thr_any" } }, { status: 200 })],
+		["http200-wrong-threadId", () => Response.json({ ok: true, data: { committed: true, threadId: "thr_wrong" } }, { status: 200 })],
 	] as const)(
 		"code-review r3 Finding 1: handoff retains pending plan and wake on invalid acknowledgment (%s)",
 		async (_label, badResponse) => {

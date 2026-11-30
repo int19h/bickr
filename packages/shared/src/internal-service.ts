@@ -2,6 +2,14 @@ import { extractPublicBotServiceIssue } from "./bot-service-issues";
 import { isServiceBusyCode, ServiceBusyError } from "./d1-errors";
 import { MaintenanceControlUnavailableError, MaintenanceModeEnabledError } from "./maintenance";
 import { RepositoryError, type RepositoryErrorDetails } from "./repository-error";
+export {
+	projectBotGroupSummary,
+	projectForumDocument,
+	projectForumSummary,
+	projectIndexedDocument,
+	projectThreadDocument,
+	projectWorldSummary,
+} from "./internal-documents";
 
 export const internalServiceHost = "internal.bickr";
 export const internalServiceAuthHeader = "x-bickr-internal-auth";
@@ -122,13 +130,15 @@ export async function decodeInternalServiceResponse<TData>(
 	const payload = await response.json().catch(() => null);
 	const record = isPlainRecord(payload) ? payload : null;
 	if (response.ok) {
+		// Reject any 2xx response that carries contradictory error fields
+		// alongside ok/data before invoking the caller's data parser.
+		const hasErrorField = record !== null && (record.error !== undefined || record.lifecycleFailure !== undefined);
 		const validSuccessEnvelope = Boolean(
-			record && (
+			record && !hasErrorField && (
 				record.ok === true
 				|| (
 					options.allowOmittedOk === true
 					&& record.ok === undefined
-					&& record.error === undefined
 					&& Object.hasOwn(record, "data")
 				)
 			),
