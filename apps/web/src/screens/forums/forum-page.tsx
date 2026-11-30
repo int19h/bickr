@@ -157,7 +157,10 @@ function ForumPageContent({
 	const queryTooShort = classifiedSearch.kind === "too_short";
 
 	const searchDebounceRef = useRef<number | null>(null);
-	const previousEffectiveQueryRef = useRef<string | null>("");
+	const previousDraftRef = useRef<{ search: string; effectiveQuery: string | null }>({
+		search: "",
+		effectiveQuery: "",
+	});
 	const onDebouncedRefreshRef = useRef(onDebouncedRefresh);
 	const onIntentChangeRef = useRef(onIntentChange);
 	const onRefreshRef = useRef(onRefresh);
@@ -175,17 +178,28 @@ function ForumPageContent({
 	useEffect(() => () => cancelPendingSearchTimer(), []);
 
 	useEffect(() => {
+		if (search === previousDraftRef.current.search) {
+			return;
+		}
+		const previousEffective = previousDraftRef.current.effectiveQuery;
+		previousDraftRef.current = {
+			search,
+			effectiveQuery: queryInvalid ? null : effectiveQuery,
+		};
+		cancelPendingSearchTimer();
 		if (queryInvalid) {
-			cancelPendingSearchTimer();
-			previousEffectiveQueryRef.current = null;
 			onIntentChangeRef.current?.({ invalid: true });
 			return;
 		}
-		if (effectiveQuery === previousEffectiveQueryRef.current) {
+		if (queryTooShort) {
+			// Every draft transition (including empty -> 1-char too_short) advances
+			// requestedGeneration and cancels any in-flight append immediately.
+			onIntentChangeRef.current?.({ query: "", pendingSearch: false });
+			if (previousEffective !== "") {
+				void onRefreshRef.current({ query: "" });
+			}
 			return;
 		}
-		previousEffectiveQueryRef.current = effectiveQuery;
-		cancelPendingSearchTimer();
 		if (effectiveQuery === "") {
 			onIntentChangeRef.current?.({ query: "", pendingSearch: false });
 			void onRefreshRef.current({ query: "" });
@@ -197,7 +211,7 @@ function ForumPageContent({
 			const dispatch = onDebouncedRefreshRef.current ?? onRefreshRef.current;
 			void dispatch({ query: effectiveQuery });
 		}, searchDebounceMs);
-	}, [effectiveQuery, queryInvalid]);
+	}, [search, effectiveQuery, queryInvalid, queryTooShort]);
 
 	useEffect(() => {
 		setActivityNotice(null);

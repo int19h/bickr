@@ -528,6 +528,71 @@ describe("Section 12.9: Activity continuation, generation guards, and deep-link 
 		);
 		expect(box.textContent).toContain("No visible activity yet.");
 	});
+
+	it("invalidates continuation and rejects a held append when editing from empty to 1-char too_short and back to empty", async () => {
+		const activityRequests = () => requests.filter((r) => r.url.pathname === "/api/worlds/public/bots/alpha/activity");
+		await renderProfile();
+		await resolveMatching(
+			(r) => r.url.pathname === "/api/worlds/public/bots/alpha/activity" && !r.url.searchParams.has("cursor"),
+			okJson({
+				feed: {
+					bot,
+					kind: "all",
+					activities: [makeThreadActivity("thr_1", "Initial Activity")],
+					nextCursor: "cur_1",
+					searchedBackTo: null,
+				} satisfies BotActivityFeed,
+			}),
+		);
+		expect(box.textContent).toContain("Initial Activity");
+		expect(findButton("Show older")!.disabled).toBe(false);
+
+		// Click Show older and hold the response
+		await act(async () => { findButton("Show older")!.click(); });
+		const heldAppend = activityRequests().find((r) => r.url.searchParams.get("cursor") === "cur_1")!;
+		expect(heldAppend).toBeDefined();
+
+		// Type 1-char "x" (too_short): no new request, Show older disabled, held append rejected on release
+		const filterInput = box.querySelector<HTMLInputElement>(".activity-tools input")!;
+		const nonCursorBefore = activityRequests().filter((r) => !r.url.searchParams.has("cursor")).length;
+		await setInputValue(filterInput, "x");
+		expect(activityRequests().filter((r) => !r.url.searchParams.has("cursor"))).toHaveLength(nonCursorBefore);
+		expect(findButton("Show older")!.disabled).toBe(true);
+		await act(async () => {
+			heldAppend.resolve(okJson({
+				feed: {
+					bot,
+					kind: "all",
+					activities: [makeThreadActivity("thr_stale", "Stale Older Row")],
+					nextCursor: "cur_2",
+					searchedBackTo: null,
+				} satisfies BotActivityFeed,
+			}));
+			await Promise.resolve();
+		});
+		expect(box.textContent).not.toContain("Stale Older Row");
+
+		// Clear back to "": old continuation stays disabled until the fresh first page arrives!
+		await setInputValue(filterInput, "");
+		expect(findButton("Show older")!.disabled).toBe(true);
+		const freshRequests = activityRequests().filter((r) => !r.url.searchParams.has("cursor"));
+		expect(freshRequests).toHaveLength(nonCursorBefore + 1);
+		const freshFirstPage = freshRequests[freshRequests.length - 1]!;
+		await act(async () => {
+			freshFirstPage.resolve(okJson({
+				feed: {
+					bot,
+					kind: "all",
+					activities: [makeThreadActivity("thr_fresh", "Fresh First Page")],
+					nextCursor: "cur_fresh",
+					searchedBackTo: null,
+				} satisfies BotActivityFeed,
+			}));
+			await Promise.resolve();
+		});
+		expect(box.textContent).toContain("Fresh First Page");
+		expect(findButton("Show older")!.disabled).toBe(false);
+	});
 });
 
 describe("Section 12.9: Forum visit append, toolbar refresh, viewer switch, delete, banner watermark, and spotlight cap", () => {
@@ -818,6 +883,67 @@ describe("Section 12.9: Forum visit append, toolbar refresh, viewer switch, dele
 				await Promise.resolve();
 			});
 			expect(box.textContent).not.toContain("Old Viewer Append");
+		} finally {
+			window.history.replaceState(null, "", oldPath);
+		}
+	});
+
+	it("invalidates forum continuation and rejects a held append when editing empty -> 1-char too_short -> empty", async () => {
+		const oldPath = window.location.pathname;
+		const h = setupAppMocks({ authenticated: false });
+		try {
+			window.history.replaceState(null, "", "/w/public/f/general");
+			await act(async () => { root.render(<App />); });
+			await act(async () => {
+				h.threadGets.pop()!.resolve(okJson({
+					threads: [makeThread("thr_f1", "Forum Initial")],
+					loadedAt: now,
+					nextCursor: "cur_f1",
+					searchedBackTo: null,
+				}));
+				await Promise.resolve();
+			});
+			expect(box.textContent).toContain("Forum Initial");
+			expect(findButton("Show more")!.disabled).toBe(false);
+
+			// Start Show more and hold response
+			await act(async () => { findButton("Show more")!.click(); });
+			const heldAppend = h.threadGets.pop()!;
+			expect(heldAppend.url.searchParams.get("cursor")).toBe("cur_f1");
+
+			// Edit draft to 1-char "x": no new GET, Show more disabled, held append rejected on release
+			const searchInput = box.querySelector<HTMLInputElement>(".forum-search input")!;
+			await setInputValue(searchInput, "x");
+			expect(h.threadGets).toHaveLength(0);
+			expect(findButton("Show more")!.disabled).toBe(true);
+			await act(async () => {
+				heldAppend.resolve(okJson({
+					threads: [makeThread("thr_stale_f", "Stale Forum Append")],
+					loadedAt: now,
+					nextCursor: "cur_f2",
+					searchedBackTo: null,
+				}));
+				await Promise.resolve();
+			});
+			expect(box.textContent).not.toContain("Stale Forum Append");
+
+			// Clear back to "": old continuation stays disabled until fresh first page arrives!
+			await setInputValue(searchInput, "");
+			expect(findButton("Show more")!.disabled).toBe(true);
+			expect(h.threadGets).toHaveLength(1);
+			const freshReq = h.threadGets.pop()!;
+			expect(freshReq.url.searchParams.get("cursor")).toBeNull();
+			await act(async () => {
+				freshReq.resolve(okJson({
+					threads: [makeThread("thr_f_fresh", "Fresh Forum First")],
+					loadedAt: now,
+					nextCursor: "cur_f_fresh",
+					searchedBackTo: null,
+				}));
+				await Promise.resolve();
+			});
+			expect(box.textContent).toContain("Fresh Forum First");
+			expect(findButton("Show more")!.disabled).toBe(false);
 		} finally {
 			window.history.replaceState(null, "", oldPath);
 		}

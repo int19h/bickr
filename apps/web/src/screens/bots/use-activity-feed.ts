@@ -138,10 +138,13 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 	);
 	const requestKeyId = activityRequestKeyString(requestKey);
 
-	// Track a monotonic dispatch generation for each change of effective intent so
-	// an A -> B -> A edit never treats A's earlier settled error, success, or cursor
-	// as belonging to the new A dispatch.
-	const intentSignature = queryInvalid ? `invalid\u0000${requestKey.basePath}\u0000${requestKey.kind}` : requestKeyId;
+	// Track a monotonic dispatch generation for every draft or scope change
+	// (including empty <-> too-short transitions) so a held append from an earlier
+	// draft can never land in the next view and returning to empty requires a
+	// fresh first page before re-enabling its continuation (spec 5.2.3 & 5.2.4).
+	const intentSignature = isSearchableActivityKind(kind)
+		? `${requestKeyId}\u0000${classified.kind}\u0000${rawQuery}`
+		: requestKeyId;
 	const intentRef = useRef<{ signature: string; generation: number }>({
 		signature: intentSignature,
 		generation: 1,
@@ -212,6 +215,7 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 			// A NUL query cancels any pending timer and invalidates any request in
 			// flight without sending a replacement request; shown rows remain.
 			requests.invalidate();
+			setStored((current) => (current.appending ? { ...current, appending: false } : current));
 			return () => {
 				requests.invalidate();
 				appendGuardRef.current.requestSeq += 1;
@@ -221,6 +225,25 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 
 		const previous = previousKeyRef.current;
 		previousKeyRef.current = requestKey;
+		const sameEffectiveRequest = Boolean(
+			previous
+			&& previous.basePath === requestKey.basePath
+			&& previous.kind === requestKey.kind
+			&& previous.refreshKey === requestKey.refreshKey
+			&& previous.query === requestKey.query,
+		);
+		if (queryTooShort && sameEffectiveRequest) {
+			// Editing from empty (or another too-short draft) to a too-short draft
+			// advances dispatchGeneration, cancels any in-flight append, and disables
+			// continuation without sending a duplicate unfiltered GET.
+			requests.invalidate();
+			setStored((current) => (current.appending ? { ...current, appending: false } : current));
+			return () => {
+				requests.invalidate();
+				appendGuardRef.current.requestSeq += 1;
+				appendGuardRef.current.inFlight = false;
+			};
+		}
 
 		// Debounce only when the user edits to a new accepted search query within
 		// the same basePath, kind, and refreshKey. Clearing or shortening to "none",
@@ -289,7 +312,7 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 			appendGuardRef.current.requestSeq += 1;
 			appendGuardRef.current.inFlight = false;
 		};
-	}, [dispatchGeneration, requestKey, requestKeyId, queryInvalid, requests]);
+	}, [dispatchGeneration, requestKey, requestKeyId, queryInvalid, queryTooShort, requests]);
 
 	const loadOlder = useCallback(() => {
 		const live = liveRef.current;
@@ -332,6 +355,7 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 				|| activeGuard.generation !== myGeneration
 				|| currentLive.dispatchGeneration !== myGeneration
 				|| currentLive.queryInvalid
+				|| currentLive.queryTooShort
 			) {
 				return;
 			}

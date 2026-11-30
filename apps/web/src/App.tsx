@@ -1379,6 +1379,7 @@ function App() {
 			|| viewerGenerationRef.current !== startedViewerGen
 			|| currentLive.forumId !== forumId
 			|| currentLive.shown?.generationId !== startedShownGenId
+			|| currentLive.requestedGeneration !== startedShownGenId
 			|| currentLive.pendingRequestId !== null
 			|| currentLive.requested.invalid
 			|| currentLive.appendingCursor !== cursor
