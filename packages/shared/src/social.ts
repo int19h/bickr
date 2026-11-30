@@ -12,6 +12,7 @@ import {
 	resolveLiveWorldAndForumByHandles,
 	searchCandidateCap,
 	unpackBoundedSourceRows,
+	type BoundedReadOverrides,
 	type BoundedReadSourceOutcome,
 	type BoundedSourceRawRow,
 	type HotCursor,
@@ -716,10 +717,6 @@ export type ListThreadsOptions = {
 	cursor?: string | PageCursor | null;
 	now?: string;
 	search?: SubstringSearchQuery | null;
-	/** Optional overrides for bounded-read tests; default to spec section 3.2 constants. */
-	budget?: number;
-	candidateCap?: number;
-	hotWindowCap?: number;
 };
 
 export type ThreadListPage = {
@@ -744,7 +741,10 @@ type ResolvedListThreadsOptions = {
 	hotWindowCap: number;
 };
 
-function resolveListThreadsOptions(options: ListThreadsOptions = {}): ResolvedListThreadsOptions {
+function resolveListThreadsOptions(
+	options: ListThreadsOptions = {},
+	overrides?: BoundedReadOverrides,
+): ResolvedListThreadsOptions {
 	return {
 		sort: options.sort ?? "recent",
 		limit: options.limit ?? 40,
@@ -752,9 +752,9 @@ function resolveListThreadsOptions(options: ListThreadsOptions = {}): ResolvedLi
 		cursor: options.cursor ?? null,
 		now: options.now ?? new Date().toISOString(),
 		search: options.search ?? null,
-		budget: options.budget ?? readBudget,
-		candidateCap: options.candidateCap ?? searchCandidateCap,
-		hotWindowCap: options.hotWindowCap ?? hotWindowCap,
+		budget: overrides?.budget ?? readBudget,
+		candidateCap: overrides?.candidateCap ?? searchCandidateCap,
+		hotWindowCap: overrides?.hotWindowCap ?? hotWindowCap,
 	};
 }
 
@@ -923,7 +923,6 @@ function buildForumNewPageStatement(
 	const base = buildForumNewBoundedConfig(forumId, options, cursor);
 	const built = buildBoundedSourceSql({
 		...base,
-		sourceRowSelect: forumThreadSourceColumnsSql,
 		pageSelect: forumThreadPageColumnsSql,
 		enrichment: {
 			joins: `LEFT JOIN bots_index b ON b.bot_id IN (_p.authorBotId) AND b.lifecycle_state = 'active'`,
@@ -944,7 +943,6 @@ function buildForumNewReadStateStatement(
 	const built = buildBoundedSourceCtes(
 		{
 			...base,
-			sourceRowSelect: "t.thread_id, t.forum_id, t.world_id, t.created_at, t.last_activity_at",
 			pageSelect: "t.thread_id AS thread_id, t.forum_id AS forum_id, t.created_at AS created_at, t.last_activity_at AS last_activity_at",
 		},
 		{ fetchLimit: options.limit },
@@ -1177,8 +1175,9 @@ export async function listThreadsWithReadStateAndKeys(
 	forumId: string,
 	userId: string | null,
 	options: ListThreadsOptions = {},
+	overrides?: BoundedReadOverrides,
 ): Promise<ThreadListPageWithKeys> {
-	const resolved = resolveListThreadsOptions(options);
+	const resolved = resolveListThreadsOptions(options, overrides);
 	if (resolved.sort === "hot") {
 		const hotCursor = resolveForumHotCursor(resolved.cursor);
 		const at = hotCursor ? hotCursor.at : resolved.now;
@@ -1244,8 +1243,9 @@ export async function listThreadsWithReadState(
 	forumId: string,
 	userId: string | null,
 	options: ListThreadsOptions = {},
+	overrides?: BoundedReadOverrides,
 ): Promise<ThreadListPage> {
-	const { threads, nextCursor, searchedBackTo } = await listThreadsWithReadStateAndKeys(db, forumId, userId, options);
+	const { threads, nextCursor, searchedBackTo } = await listThreadsWithReadStateAndKeys(db, forumId, userId, options, overrides);
 	return { threads, nextCursor, searchedBackTo };
 }
 
@@ -1254,8 +1254,9 @@ export async function listThreadsPageWithReadState(
 	forumId: string,
 	userId: string | null,
 	options: ListThreadsOptions = {},
+	overrides?: BoundedReadOverrides,
 ): Promise<ThreadListPage> {
-	const { threads, nextCursor, searchedBackTo } = await listThreadsWithReadStateAndKeys(db, forumId, userId, options);
+	const { threads, nextCursor, searchedBackTo } = await listThreadsWithReadStateAndKeys(db, forumId, userId, options, overrides);
 	return { threads, nextCursor, searchedBackTo };
 }
 
@@ -4392,6 +4393,7 @@ export async function botActivityFeedWithKeys(
 	worldId: string,
 	handle: string,
 	request: ActivityRequest = defaultActivityRequest,
+	overrides?: BoundedReadOverrides,
 ): Promise<BotActivityFeedWithKeys> {
 	const bot = await botByHandle(kv, db, worldId, handle);
 	if (!bot) {
@@ -4402,6 +4404,7 @@ export async function botActivityFeedWithKeys(
 		db,
 		{ scope: "bot", id: bot.id, worldId },
 		request,
+		overrides,
 	);
 	return {
 		bot: botPublicProfile(bot),
@@ -4419,6 +4422,7 @@ export async function botActivityFeedByHandle(
 	worldId: string,
 	handle: string,
 	request: ActivityRequest = defaultActivityRequest,
+	overrides?: BoundedReadOverrides,
 ): Promise<BotActivityFeed> {
 	const { bot, kind, nextCursor, searchedBackTo, activities } = await botActivityFeedWithKeys(
 		kv,
@@ -4426,6 +4430,7 @@ export async function botActivityFeedByHandle(
 		worldId,
 		handle,
 		request,
+		overrides,
 	);
 	return {
 		bot,
@@ -4441,8 +4446,14 @@ export async function worldActivityFeedByHandle(
 	worldId: string,
 	worldHandle: string,
 	request: ActivityRequest = defaultActivityRequest,
+	overrides?: BoundedReadOverrides,
 ): Promise<WorldActivityFeed> {
-	const { activities, nextCursor, searchedBackTo } = await activityItems(db, { scope: "world", id: worldId }, request);
+	const { activities, nextCursor, searchedBackTo } = await activityItems(
+		db,
+		{ scope: "world", id: worldId },
+		request,
+		overrides,
+	);
 	return {
 		world: { id: worldId, handle: worldHandle },
 		kind: request.kind,
@@ -4546,7 +4557,7 @@ export async function searchThreadsWithKeys(
 	limit = 20,
 	now = new Date().toISOString(),
 	cursor?: string | KeyCursor | null,
-	options?: { budget?: number; candidateCap?: number },
+	overrides?: BoundedReadOverrides,
 ): Promise<ThreadSearchPageWithKeys> {
 	const decodedCursor = cursor === null || cursor === undefined
 		? null
@@ -4557,8 +4568,8 @@ export async function searchThreadsWithKeys(
 	if (!search) {
 		return { posts: [], keys: [], nextCursor: null, searchedBackTo: null };
 	}
-	const budget = options?.budget ?? readBudget;
-	const candidateCap = options?.candidateCap ?? searchCandidateCap;
+	const budget = overrides?.budget ?? readBudget;
+	const candidateCap = overrides?.candidateCap ?? searchCandidateCap;
 
 	// Spec 8.1.1: bot search uses the post sources of 3.7 (rank 0 threads by created_at,
 	// rank 1 comments by created_at) with the bounded read plan in one db.batch.
@@ -4570,10 +4581,6 @@ export async function searchThreadsWithKeys(
 		scopeIndex: "threads_index_world_activity",
 		scopePrefixWhere: "world_id = ? AND deleted_at IS NULL",
 		scopePrefixBinds: [worldId],
-		sourceRowSelect: `t.thread_id, t.root_comment_id, t.inference_attribution_json, t.world_id, t.forum_id,
-			t.forum_handle, t.title, t.title_lang, t.body_preview, t.body_preview_lang,
-			t.author_bot_id, t.author_handle, t.author_display_name, t.author_display_name_lang,
-			t.vote_score, t.recent_comment_count, t.created_at, t.last_activity_at`,
 		walkRowWhere: `${visibleThreadWhereSql} AND ${substringResidualSql("t")}`,
 		walkRowBinds: [search.text],
 		fts: {
@@ -4583,7 +4590,6 @@ export async function searchThreadsWithKeys(
 			candidateRowBinds: [worldId, search.text],
 		},
 		visibilityJoins: visibleThreadJoinSql,
-		visibilityBinds: [now],
 		pageSelect: `t.thread_id AS threadId,
 			t.root_comment_id AS rootCommentId,
 			t.inference_attribution_json AS inferenceAttributionJson,
@@ -4599,6 +4605,7 @@ export async function searchThreadsWithKeys(
 			t.author_display_name_lang AS authorDisplayNameLang,
 			t.created_at AS createdAt,
 			${threadHotScoreSql} AS score`,
+		pageSelectBinds: [now],
 		enrichment: {
 			joins: `LEFT JOIN bots_index b ON b.bot_id IN (_p.authorBotId)`,
 			select: `_p.threadId, _p.rootCommentId, _p.inferenceAttributionJson, _p.commentId,
@@ -4621,8 +4628,6 @@ export async function searchThreadsWithKeys(
 		scopeIndex: "comments_index_world_activity",
 		scopePrefixWhere: "world_id = ? AND deleted_at IS NULL",
 		scopePrefixBinds: [worldId],
-		sourceRowSelect: `c.comment_id, c.thread_id, c.world_id, c.forum_id, c.inference_attribution_json,
-			c.body_preview, c.body_preview_lang, c.author_bot_id, c.author_handle, c.vote_score, c.created_at`,
 		walkRowWhere: `c.is_root = 0 AND c.deleted_at IS NULL AND ${substringResidualSql("c")}`,
 		walkRowBinds: [search.text],
 		fts: {
@@ -4694,7 +4699,7 @@ export async function searchThreads(
 	limit = 20,
 	now = new Date().toISOString(),
 	cursor?: string | KeyCursor | null,
-	options?: { budget?: number; candidateCap?: number },
+	overrides?: BoundedReadOverrides,
 ): Promise<ThreadSearchPage> {
 	const { posts, nextCursor, searchedBackTo } = await searchThreadsWithKeys(
 		db,
@@ -4703,7 +4708,7 @@ export async function searchThreads(
 		limit,
 		now,
 		cursor,
-		options,
+		overrides,
 	);
 	return { posts, nextCursor, searchedBackTo };
 }
@@ -4841,22 +4846,25 @@ async function activityItems(
 	db: D1DatabaseLike,
 	scope: { scope: "bot"; id: string; worldId: string },
 	request: ActivityRequest,
+	overrides?: BoundedReadOverrides,
 ): Promise<{ activities: BotActivityItem[]; keys: ReadKey[]; nextCursor: string | null; searchedBackTo: string | null }>;
 async function activityItems(
 	db: D1DatabaseLike,
 	scope: { scope: "world"; id: string },
 	request: ActivityRequest,
+	overrides?: BoundedReadOverrides,
 ): Promise<{ activities: WorldActivityItem[]; keys: ReadKey[]; nextCursor: string | null; searchedBackTo: string | null }>;
 async function activityItems(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
 	request: ActivityRequest,
+	overrides?: BoundedReadOverrides,
 ): Promise<{ activities: BotActivityItem[]; keys: ReadKey[]; nextCursor: string | null; searchedBackTo: string | null }> {
 	const bounds: ActivitySourceBounds = {
 		limit: request.limit,
 		cursor: request.cursor ?? null,
-		budget: request.budget ?? readBudget,
-		candidateCap: request.candidateCap ?? searchCandidateCap,
+		budget: overrides?.budget ?? readBudget,
+		candidateCap: overrides?.candidateCap ?? searchCandidateCap,
 	};
 	const search = request.search;
 	const sources: ActivitySourceSpec[] = [];
@@ -4935,9 +4943,6 @@ function threadActivitySource(
 		scopeIndex,
 		scopePrefixWhere,
 		scopePrefixBinds: [scope.id],
-		sourceRowSelect: `t.thread_id, t.root_comment_id, t.inference_attribution_json, t.world_id, t.forum_id,
-			t.world_handle, t.forum_handle, t.author_bot_id, t.title, t.title_lang,
-			t.body_preview, t.body_preview_lang, t.vote_score, t.comment_count, t.created_at`,
 		walkRowWhere: search ? `${visibleThreadWhereSql} AND ${substringResidualSql("t")}` : visibleThreadWhereSql,
 		walkRowBinds: search ? [search.text] : [],
 		...(search
@@ -5027,8 +5032,6 @@ function commentActivitySource(
 		scopeIndex,
 		scopePrefixWhere,
 		scopePrefixBinds: [scope.id],
-		sourceRowSelect: `c.comment_id, c.thread_id, c.world_id, c.forum_id, c.author_bot_id, c.parent_comment_id,
-			c.inference_attribution_json, c.body_preview, c.body_preview_lang, c.vote_score, c.created_at`,
 		walkRowWhere: search
 			? `c.is_root = 0 AND c.deleted_at IS NULL AND ${substringResidualSql("c")}`
 			: `c.is_root = 0 AND c.deleted_at IS NULL`,
@@ -5150,8 +5153,6 @@ function voteEventActivitySource(
 		scopeIndex,
 		scopePrefixWhere,
 		scopePrefixBinds: [scope.id],
-		sourceRowSelect: `e.bot_id, e.world_id, e.target_id, e.value, e.reason, e.reason_lang,
-			e.created_at, e.inference_attribution_json`,
 		walkRowWhere: `e.target_type = 'comment' AND e.value != 0`,
 		walkRowBinds: [],
 		visibilityJoins: `CROSS JOIN comments_index c ON c.comment_id IN (e.target_id)
@@ -5262,7 +5263,6 @@ function followActivitySource(
 		scopeIndex,
 		scopePrefixWhere,
 		scopePrefixBinds: [scope.id],
-		sourceRowSelect: `f.follower_bot_id, f.followed_bot_id, f.created_at, f.inference_attribution_json`,
 		walkRowWhere: `1 = 1`,
 		walkRowBinds: [],
 		// Gate the target bot lookup key with NOT EXISTS so SQLite evaluates the covering
@@ -5361,8 +5361,6 @@ function followEventActivitySource(
 		scopeIndex,
 		scopePrefixWhere,
 		scopePrefixBinds: [scope.id, activityType],
-		sourceRowSelect: `e.bot_id, e.target_id, e.activity_id, e.activity_type, e.reason, e.reason_lang,
-			e.created_at, e.inference_attribution_json`,
 		walkRowWhere: `e.target_type = 'bot'`,
 		walkRowBinds: [],
 		visibilityJoins: `CROSS JOIN bots_index b ON b.bot_id IN (e.target_id) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'

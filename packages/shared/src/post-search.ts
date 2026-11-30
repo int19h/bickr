@@ -6,6 +6,7 @@ import {
 	resolveLiveWorldAndForumByHandles,
 	searchCandidateCap,
 	unpackBoundedSourceRows,
+	type BoundedReadOverrides,
 	type BoundedReadSourceOutcome,
 	type BoundedSourceRawRow,
 	type KeyCursor,
@@ -48,8 +49,6 @@ export type PostSearchRequest = {
 	readonly authorHandle?: string;
 	readonly cursor?: KeyCursor;
 	readonly limit?: number;
-	readonly budget?: number;
-	readonly candidateCap?: number;
 };
 
 export type PostSearchRawInput = {
@@ -197,6 +196,7 @@ function buildPostThreadSource(
 	request: PostSearchRequest,
 	scope: { worldId: string; forumId?: string },
 	limit: number,
+	overrides?: BoundedReadOverrides,
 ): PostSearchSourceSpec {
 	const search = request.query;
 	const forumPredicate = scope.forumId ? " AND t.forum_id = ?" : "";
@@ -236,10 +236,6 @@ function buildPostThreadSource(
 		scopeIndex: "threads_index_world_activity",
 		scopePrefixWhere: "world_id = ? AND deleted_at IS NULL",
 		scopePrefixBinds: [scope.worldId],
-		sourceRowSelect: `t.thread_id, t.world_id, t.forum_id, t.author_bot_id, t.author_handle,
-			t.author_display_name, t.author_display_name_lang, t.title, t.title_lang,
-			t.body_preview, t.body_preview_lang, t.vote_score, t.comment_count,
-			t.created_at, t.last_activity_at`,
 		walkRowWhere: `${visibleThreadWhereSql}${forumPredicate} AND ${substringResidualSql("t")}`,
 		walkRowBinds: [...forumBinds, search.text],
 		fts: {
@@ -265,8 +261,8 @@ function buildPostThreadSource(
 			}),
 		cursor: request.cursor ?? null,
 		limit,
-		budget: request.budget ?? readBudget,
-		candidateCap: request.candidateCap ?? searchCandidateCap,
+		budget: overrides?.budget ?? readBudget,
+		candidateCap: overrides?.candidateCap ?? searchCandidateCap,
 	});
 	return {
 		rank: 0,
@@ -279,6 +275,7 @@ function buildPostCommentSource(
 	request: PostSearchRequest,
 	scope: { worldId: string; forumId?: string },
 	limit: number,
+	overrides?: BoundedReadOverrides,
 ): PostSearchSourceSpec {
 	const search = request.query;
 	const forumPredicate = scope.forumId ? " AND c.forum_id = ?" : "";
@@ -318,8 +315,6 @@ function buildPostCommentSource(
 		scopeIndex: "comments_index_world_activity",
 		scopePrefixWhere: "world_id = ? AND deleted_at IS NULL",
 		scopePrefixBinds: [scope.worldId],
-		sourceRowSelect: `c.comment_id, c.thread_id, c.world_id, c.forum_id, c.author_bot_id, c.author_handle,
-			c.body_preview, c.body_preview_lang, c.vote_score, c.created_at`,
 		walkRowWhere: `c.is_root = 0 AND c.deleted_at IS NULL${forumPredicate} AND ${substringResidualSql("c")}`,
 		walkRowBinds: [...forumBinds, search.text],
 		fts: {
@@ -346,8 +341,8 @@ function buildPostCommentSource(
 			}),
 		cursor: request.cursor ?? null,
 		limit,
-		budget: request.budget ?? readBudget,
-		candidateCap: request.candidateCap ?? searchCandidateCap,
+		budget: overrides?.budget ?? readBudget,
+		candidateCap: overrides?.candidateCap ?? searchCandidateCap,
 	});
 	return {
 		rank: 1,
@@ -358,6 +353,7 @@ function buildPostCommentSource(
 export async function searchPosts(
 	db: D1DatabaseLike,
 	request: PostSearchRequest,
+	overrides?: BoundedReadOverrides,
 ): Promise<PostSearchResponse> {
 	if (!request.worldHandle?.trim()) {
 		throw new InputError("Choose a world to search posts.");
@@ -375,10 +371,10 @@ export async function searchPosts(
 	const limit = request.limit ?? postSearchPageSize;
 	const sources: PostSearchSourceSpec[] = [];
 	if (request.types.includes("thread")) {
-		sources.push(buildPostThreadSource(db, request, scope, limit));
+		sources.push(buildPostThreadSource(db, request, scope, limit, overrides));
 	}
 	if (request.types.includes("comment")) {
-		sources.push(buildPostCommentSource(db, request, scope, limit));
+		sources.push(buildPostCommentSource(db, request, scope, limit, overrides));
 	}
 	if (sources.length === 0) {
 		return {

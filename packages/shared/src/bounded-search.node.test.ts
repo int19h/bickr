@@ -84,7 +84,6 @@ describe("buildBoundedSourceSql on real SQLite (3.3–3.8, 3.11)", () => {
 					scopeIndex: "threads_index_world_activity",
 					scopePrefixWhere: "world_id = ? AND deleted_at IS NULL",
 					scopePrefixBinds: ["w1"],
-					sourceRowSelect: "t.thread_id AS postId, t.created_at AS createdAt",
 					walkRowWhere: "t.deleted_at IS NULL AND instr(t.search_text, ?) > 0",
 					walkRowBinds: [query.text],
 					fts: {
@@ -94,7 +93,7 @@ describe("buildBoundedSourceSql on real SQLite (3.3–3.8, 3.11)", () => {
 						candidateRowBinds: ["w1", query.text],
 					},
 					visibilityJoins: "",
-					pageSelect: "t.postId AS postId, t.createdAt AS createdAt",
+					pageSelect: "t.thread_id AS postId, t.created_at AS createdAt",
 					cursor,
 					limit,
 				});
@@ -131,6 +130,8 @@ describe("buildBoundedSourceSql on real SQLite (3.3–3.8, 3.11)", () => {
 			const oldChildren = directChildrenOf("MATERIALIZE _walk_old");
 			expect(oldChildren.some((line) => /COVERING INDEX threads_index_world_activity \(world_id=\? AND deleted_at=\? AND created_at<\?\)/.test(line))).toBe(true);
 			expect(oldChildren.some((line) => line.includes("USE TEMP B-TREE"))).toBe(false);
+			expect(directChildrenOf("MATERIALIZE _walk_page_eq").some((line) => line.includes("USE TEMP B-TREE"))).toBe(false);
+			expect(directChildrenOf("MATERIALIZE _walk_page_old").some((line) => line.includes("USE TEMP B-TREE"))).toBe(false);
 
 			// 2. Threshold crossing: 500 candidates -> candidate branch; 501 candidates -> walk branch.
 			const at500 = runQuery("edge500", null);

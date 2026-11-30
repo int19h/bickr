@@ -709,7 +709,7 @@ describe("T3 candidate-driven plans and activity kind indexes", () => {
 				const badScans = details.filter(
 					(line) =>
 						/\bSCAN\b/.test(line)
-						&& !/(?:thread|comment)_search_(?:trigrams|short)|\b(?:matches|total|page|pt|seen|CONSTANT ROW|_probe_\d+|_gate|_candidates|_walk|_walk_eq|_walk_old|_walk_floor|_status|_matched|_page|_enriched|_hot_window|_hot_eligible|_hot_page|_out|_empty|_w|_cand|_hw|_p|_st|t|c|e|f)\b|subquery/.test(line),
+						&& !/(?:thread|comment)_search_(?:trigrams|short)|\b(?:matches|total|page|pt|seen|CONSTANT ROW|_probe_\d+|_gate|_candidates|_walk|_walk_eq|_walk_old|_walk_floor|_walk_page|_walk_page_eq|_walk_page_old|_cand_page|_status|_matched|_page|_enriched|_hot_window|_hot_eligible|_hot_page|_out|_empty|_w|_cand|_hw|_p|_st|t|c|e|f)\b|subquery/.test(line),
 				);
 				expect(badScans, `${statsMode}:${label}: unexpected SCAN in ${details.join(" -> ")}`).toEqual([]);
 			};

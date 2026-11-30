@@ -285,6 +285,17 @@ function assertPositiveSafeInteger(value: number, name: string): number {
 	return value;
 }
 
+/**
+ * Internal test-only overrides for bounded-read caps.
+ * Never exposed on public request types (`ActivityRequest`, `PostSearchRequest`,
+ * `ListThreadsOptions`) so callers spreading untrusted input cannot raise budgets.
+ */
+export type BoundedReadOverrides = {
+	readonly budget?: number;
+	readonly candidateCap?: number;
+	readonly hotWindowCap?: number;
+};
+
 export type BoundedSourceSqlConfig = {
 	readonly rank: SourceRank;
 	readonly table: "threads_index" | "comments_index" | "bot_activity_events" | "follows";
@@ -294,8 +305,6 @@ export type BoundedSourceSqlConfig = {
 	/** Prefix predicate matching the leading columns of `scopeIndex` (using unqualified column names on `table`). */
 	readonly scopePrefixWhere: string;
 	readonly scopePrefixBinds: readonly unknown[];
-	/** Columns selected from `${alias}` in `_matched` (must NOT include `_keyId` or `_keyTime`, which are added automatically). */
-	readonly sourceRowSelect: string;
 	/** Post-read single-table conditions applied to `${alias}` in the walk arm (e.g. `is_root = 0`, `forum_id = ?`, `instr(...)`). */
 	readonly walkRowWhere: string;
 	readonly walkRowBinds: readonly unknown[];
@@ -307,12 +316,14 @@ export type BoundedSourceSqlConfig = {
 		readonly candidateRowWhere: string;
 		readonly candidateRowBinds: readonly unknown[];
 	};
-	/** Visibility joins executed in `_page` on rows from `_matched` (alias `${alias}`). */
+	/** Visibility joins executed on rows from `${alias}`. */
 	readonly visibilityJoins: string;
 	readonly visibilityWhere?: string;
 	readonly visibilityBinds?: readonly unknown[];
-	/** Columns projected by `_page` from `${alias}` and visibility joins (must include `${alias}._keyId AS _keyId, ${alias}._keyTime AS _keyTime` — added automatically). */
+	/** Columns projected by `_page` from `${alias}` and visibility joins (`_keyId` and `_keyTime` are added automatically). */
 	readonly pageSelect: string;
+	/** Bind values for `?` placeholders inside `pageSelect`, bound before `visibilityBinds`. */
+	readonly pageSelectBinds?: readonly unknown[];
 	/** Optional pure-enrichment LEFT JOINs executed after LIMIT on `_page` (aliased `_p`). */
 	readonly enrichment?: {
 		readonly joins: string;
@@ -414,6 +425,8 @@ export function buildBoundedSourceCtes(
 		? `CASE WHEN (SELECT c FROM _gate) > ${candidateCap} THEN ${budget} ELSE 0 END`
 		: `${budget}`;
 
+	const isTwoRangeWalk = Boolean(cursor && rank === cursor.r);
+
 	if (!cursor) {
 		ctes.push(
 			`_walk AS MATERIALIZED (
@@ -480,89 +493,115 @@ export function buildBoundedSourceCtes(
 		);
 	}
 
-	if (fts) {
-		const walkArm = `SELECT
+	// Evaluate each walk range directly in its covering-index order with no sort,
+	// stopping after `fetchLimit` visible rows instead of reading/joining all walked
+	// rows. On two-range cursors (`R === r`), `_walk_page_old` only reads the
+	// remaining rows needed after `_walk_page_eq` (0 if `_walk_page_eq` already
+	// filled `fetchLimit`).
+	const combinedWalkWhere = config.visibilityWhere
+		? `(${config.visibilityWhere}) AND (${config.walkRowWhere})`
+		: config.walkRowWhere;
+	const buildWalkRangeSelect = (rangeCte: string, orderBy: string, rangeLimitExpr: string): string => {
+		const sql = `SELECT
 				${alias}.rowid AS _keyId,
 				${alias}.${timeColumn} AS _keyTime,
-				${config.sourceRowSelect}
-			FROM _walk _w
+				${config.pageSelect}
+			FROM ${rangeCte} _w
 			CROSS JOIN ${table} ${alias} ON ${alias}.rowid = _w._id
-			WHERE ${config.walkRowWhere}`;
-		binds.push(...config.walkRowBinds);
-
-		let candidateCursorWhere = "";
-		const candidateCursorBinds: unknown[] = [];
-		if (cursor) {
-			if (rank > cursor.r) {
-				candidateCursorWhere = ` AND ${alias}.${timeColumn} <= ?`;
-				candidateCursorBinds.push(cursor.t);
-			} else if (rank < cursor.r) {
-				candidateCursorWhere = ` AND ${alias}.${timeColumn} < ?`;
-				candidateCursorBinds.push(cursor.t);
-			} else {
-				candidateCursorWhere = ` AND (${alias}.${timeColumn} < ? OR (${alias}.${timeColumn} = ? AND ${alias}.rowid < ?))`;
-				candidateCursorBinds.push(cursor.t, cursor.t, cursor.id);
-			}
+			${config.visibilityJoins}
+			WHERE ${combinedWalkWhere}
+			ORDER BY ${orderBy}
+			LIMIT ${rangeLimitExpr}`;
+		if (config.pageSelectBinds) {
+			binds.push(...config.pageSelectBinds);
 		}
-		const candidateArm = `SELECT
-				${alias}.rowid AS _keyId,
-				${alias}.${timeColumn} AS _keyTime,
-				${config.sourceRowSelect}
-			FROM _candidates _cand
-			CROSS JOIN ${table} ${alias} ON ${alias}.rowid = _cand._id
-			WHERE ${fts.candidateRowWhere}${candidateCursorWhere}`;
-		binds.push(...fts.candidateRowBinds, ...candidateCursorBinds);
-		ctes.push(
-			`_matched AS MATERIALIZED (
-				${walkArm}
-				UNION ALL
-				${candidateArm}
-			)`,
-		);
-
-		const pageWhereClause = config.visibilityWhere ? `WHERE ${config.visibilityWhere}` : "";
-		ctes.push(
-			`_page AS MATERIALIZED (
-				SELECT
-					${alias}._keyId AS _keyId,
-					${alias}._keyTime AS _keyTime,
-					${config.pageSelect}
-				FROM _matched ${alias}
-				${config.visibilityJoins}
-				${pageWhereClause}
-				ORDER BY ${alias}._keyTime DESC, ${alias}._keyId DESC
-				LIMIT ${fetchLimit}
-			)`,
-		);
 		if (config.visibilityBinds) {
 			binds.push(...config.visibilityBinds);
 		}
+		binds.push(...config.walkRowBinds);
+		return sql;
+	};
+
+	if (!fts && !isTwoRangeWalk) {
+		ctes.push(
+			`_page AS MATERIALIZED (
+				${buildWalkRangeSelect("_walk", "_w._t DESC, _w._id DESC", `${fetchLimit}`)}
+			)`,
+		);
 	} else {
-		// Walk-only sources join `_walk` directly inside `_page` so SQLite preserves
-		// `_walk`'s order on single-range walks, eliminates any temp sort, and stops
-		// table + dimension lookups after `limit + 1` visible rows while keeping raw
-		// index reads bounded by `_walk`'s `readBudget`.
-		const combinedWhere = config.visibilityWhere
-			? `(${config.visibilityWhere}) AND (${config.walkRowWhere})`
-			: config.walkRowWhere;
+		const pageArms: string[] = [];
+		if (!isTwoRangeWalk) {
+			ctes.push(
+				`_walk_page AS MATERIALIZED (
+					${buildWalkRangeSelect("_walk", "_w._t DESC, _w._id DESC", `${fetchLimit}`)}
+				)`,
+			);
+			pageArms.push("SELECT * FROM _walk_page");
+		} else {
+			ctes.push(
+				`_walk_page_eq AS MATERIALIZED (
+					${buildWalkRangeSelect("_walk_eq", "_w._id DESC", `${fetchLimit}`)}
+				)`,
+			);
+			ctes.push(
+				`_walk_page_old AS MATERIALIZED (
+					${buildWalkRangeSelect("_walk_old", "_w._t DESC, _w._id DESC", `${fetchLimit} - (SELECT COUNT(*) FROM _walk_page_eq)`)}
+				)`,
+			);
+			pageArms.push("SELECT * FROM _walk_page_eq", "SELECT * FROM _walk_page_old");
+		}
+
+		if (fts) {
+			let candidateCursorWhere = "";
+			const candidateCursorBinds: unknown[] = [];
+			if (cursor) {
+				if (rank > cursor.r) {
+					candidateCursorWhere = ` AND ${alias}.${timeColumn} <= ?`;
+					candidateCursorBinds.push(cursor.t);
+				} else if (rank < cursor.r) {
+					candidateCursorWhere = ` AND ${alias}.${timeColumn} < ?`;
+					candidateCursorBinds.push(cursor.t);
+				} else {
+					candidateCursorWhere = ` AND (${alias}.${timeColumn} < ? OR (${alias}.${timeColumn} = ? AND ${alias}.rowid < ?))`;
+					candidateCursorBinds.push(cursor.t, cursor.t, cursor.id);
+				}
+			}
+			const combinedCandidateWhere = config.visibilityWhere
+				? `(${config.visibilityWhere}) AND (${fts.candidateRowWhere}${candidateCursorWhere})`
+				: `${fts.candidateRowWhere}${candidateCursorWhere}`;
+			ctes.push(
+				`_cand_page AS MATERIALIZED (
+					SELECT
+						${alias}.rowid AS _keyId,
+						${alias}.${timeColumn} AS _keyTime,
+						${config.pageSelect}
+					FROM _candidates _cand
+					CROSS JOIN ${table} ${alias} ON ${alias}.rowid = _cand._id
+					${config.visibilityJoins}
+					WHERE ${combinedCandidateWhere}
+					ORDER BY ${alias}.${timeColumn} DESC, ${alias}.rowid DESC
+					LIMIT ${fetchLimit}
+				)`,
+			);
+			if (config.pageSelectBinds) {
+				binds.push(...config.pageSelectBinds);
+			}
+			if (config.visibilityBinds) {
+				binds.push(...config.visibilityBinds);
+			}
+			binds.push(...fts.candidateRowBinds, ...candidateCursorBinds);
+			pageArms.push("SELECT * FROM _cand_page");
+		}
+
 		ctes.push(
 			`_page AS MATERIALIZED (
-				SELECT
-					${alias}.rowid AS _keyId,
-					${alias}.${timeColumn} AS _keyTime,
-					${config.pageSelect}
-				FROM _walk _w
-				CROSS JOIN ${table} ${alias} ON ${alias}.rowid = _w._id
-				${config.visibilityJoins}
-				WHERE ${combinedWhere}
-				ORDER BY _w._t DESC, _w._id DESC
+				SELECT * FROM (
+					${pageArms.join("\n\t\t\t\t\tUNION ALL\n\t\t\t\t\t")}
+				)
+				ORDER BY _keyTime DESC, _keyId DESC
 				LIMIT ${fetchLimit}
 			)`,
 		);
-		if (config.visibilityBinds) {
-			binds.push(...config.visibilityBinds);
-		}
-		binds.push(...config.walkRowBinds);
 	}
 
 	return { ctes, binds, rank, budget, candidateCap };

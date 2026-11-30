@@ -206,7 +206,7 @@ function createInstrumentedHarness() {
 			"_hot_window AS MATERIALIZED (SELECT t.rowid AS _rid, m1_tick('hot_window', 1) AS _tick",
 		);
 		instrumented = instrumented.replace(
-			/CROSS JOIN (forums_index|worlds_index|threads_index|comments_index|bots_index) (\w+) ON ([^\n]+)/g,
+			/CROSS JOIN (forums_index|worlds_index|threads_index|comments_index|bots_index|bot_activity_events|follows) (\w+) ON ([^\n]+)/g,
 			(_match, tbl: string, alias: string, onClause: string) => {
 				const isSource = /^\s*\w+\.rowid\s*=\s*/.test(onClause);
 				const kind = isSource ? "src" : "join";
@@ -232,13 +232,21 @@ function createInstrumentedHarness() {
 	};
 
 	const assertNoSortBeforeRawLimit = (entry: CapturedStatement, label: string) => {
-		for (const rawNodeName of ["MATERIALIZE _walk", "MATERIALIZE _walk_eq", "MATERIALIZE _walk_old", "MATERIALIZE _hot_window"]) {
+		for (const rawNodeName of [
+			"MATERIALIZE _walk",
+			"MATERIALIZE _walk_eq",
+			"MATERIALIZE _walk_old",
+			"MATERIALIZE _walk_page",
+			"MATERIALIZE _walk_page_eq",
+			"MATERIALIZE _walk_page_old",
+			"MATERIALIZE _hot_window",
+		]) {
 			const node = entry.planRows.find((r) => r.detail === rawNodeName);
 			if (!node) continue;
 			const directChildren = entry.planRows.filter((r) => r.parent === node.id).map((r) => r.detail);
 			expect(
 				directChildren.some((d) => d.includes("USE TEMP B-TREE")),
-				`${label}: unexpected sort before raw limit in ${rawNodeName}: ${directChildren.join(" | ")}`,
+				`${label}: unexpected sort before limit in ${rawNodeName}: ${directChildren.join(" | ")}`,
 			).toBe(false);
 		}
 		expect(
@@ -640,17 +648,29 @@ describe("Milestone 1 query budgets, growth, and cursors (12.1, 12.2, 12.4)", ()
 				};
 
 				// 1. Common word "the" (walk branch) across world activity, bot activity, post search, forum New, bot searchThreads
+				//    Early-LIMIT regression bounds: common-word walk pages must stop once `limit + 1` (21) visible rows are found
+				//    instead of reading/joining all 1,000 walked rows.
+				//    - Threads in world_a have 50 hidden-forum rows newest, then 2/3 match -> ~82 source rows (<= 110).
+				//    - Replies in world_a have 200 is_root=1 rows newest, then all match -> 221 source rows (<= 250) and <= 84 joins.
 				const qThe = requireAcceptedSubstringQuery(classifySubstringQuery("the"));
 				h.reset();
 				const waThe = await worldActivityFeedByHandle(h.db, "world_a", "world-a", { kind: "all", search: qThe, limit: 20 });
 				expect(waThe.activities.length).toBe(20);
 				recordSource("world_activity_thread_common", sourceStmt(0), "walk");
 				recordSource("world_activity_reply_common", sourceStmt(1), "walk");
+				expect(metrics["world_activity_thread_common"]!.sourceLookups).toBeLessThanOrEqual(110);
+				expect(metrics["world_activity_thread_common"]!.joins).toBeLessThanOrEqual(150);
+				expect(metrics["world_activity_reply_common"]!.sourceLookups).toBeLessThanOrEqual(250);
+				expect(metrics["world_activity_reply_common"]!.joins).toBeLessThanOrEqual(100);
 
 				h.reset();
 				await botActivityFeedByHandle(h.kv, h.db, "world_a", "alice", { kind: "all", search: qThe, limit: 20 });
 				recordSource("bot_activity_thread_common", sourceStmt(0), "walk");
 				recordSource("bot_activity_reply_common", sourceStmt(1), "walk");
+				expect(metrics["bot_activity_thread_common"]!.sourceLookups).toBeLessThanOrEqual(110);
+				expect(metrics["bot_activity_thread_common"]!.joins).toBeLessThanOrEqual(110);
+				expect(metrics["bot_activity_reply_common"]!.sourceLookups).toBeLessThanOrEqual(250);
+				expect(metrics["bot_activity_reply_common"]!.joins).toBeLessThanOrEqual(80);
 
 				// World B common word only in old rows -> empty page with searchedBackTo + nextCursor, zero dimension joins!
 				h.reset();
@@ -678,14 +698,43 @@ describe("Milestone 1 query budgets, growth, and cursors (12.1, 12.2, 12.4)", ()
 					recordSource(`post_search_thread_${tag}`, sourceStmt(0), "walk");
 				}
 
-				// 4. Forum list New (unfiltered walk, rare candidate, common walk)
+				// 4. Forum list New (unfiltered walk, rare candidate, common walk) + later pages (R === r two-range!)
 				h.reset();
-				await listThreadsPageWithReadState(h.db, "forum_a", null, { sort: "recent", limit: 20 });
+				const forumNewUnfP1 = await listThreadsPageWithReadState(h.db, "forum_a", null, { sort: "recent", limit: 20 });
+				expect(forumNewUnfP1.nextCursor).not.toBeNull();
 				recordSource("forum_new_unfiltered", sourceStmt(0), "walk");
+				expect(metrics["forum_new_unfiltered"]!.sourceLookups).toBe(21);
+				expect(metrics["forum_new_unfiltered"]!.joins).toBe(42);
 
 				h.reset();
-				await listThreadsPageWithReadState(h.db, "forum_a", null, { sort: "recent", search: qThe, limit: 20 });
+				const forumNewUnfP2 = await listThreadsPageWithReadState(h.db, "forum_a", null, {
+					sort: "recent",
+					limit: 20,
+					cursor: forumNewUnfP1.nextCursor!,
+				});
+				expect(forumNewUnfP2.threads.length).toBe(20);
+				recordSource("forum_new_unfiltered_p2", sourceStmt(0), "walk");
+				expect(metrics["forum_new_unfiltered_p2"]!.sourceLookups).toBe(21);
+				expect(metrics["forum_new_unfiltered_p2"]!.joins).toBe(42);
+
+				h.reset();
+				const forumNewComP1 = await listThreadsPageWithReadState(h.db, "forum_a", null, { sort: "recent", search: qThe, limit: 20 });
+				expect(forumNewComP1.nextCursor).not.toBeNull();
 				recordSource("forum_new_common", sourceStmt(0), "walk");
+				expect(metrics["forum_new_common"]!.sourceLookups).toBeLessThanOrEqual(45);
+				expect(metrics["forum_new_common"]!.joins).toBeLessThanOrEqual(50);
+
+				h.reset();
+				const forumNewComP2 = await listThreadsPageWithReadState(h.db, "forum_a", null, {
+					sort: "recent",
+					search: qThe,
+					limit: 20,
+					cursor: forumNewComP1.nextCursor!,
+				});
+				expect(forumNewComP2.threads.length).toBe(20);
+				recordSource("forum_new_common_p2", sourceStmt(0), "walk");
+				expect(metrics["forum_new_common_p2"]!.sourceLookups).toBeLessThanOrEqual(45);
+				expect(metrics["forum_new_common_p2"]!.joins).toBeLessThanOrEqual(50);
 
 				h.reset();
 				await listThreadsPageWithReadState(h.db, "forum_a", null, {
@@ -695,7 +744,7 @@ describe("Milestone 1 query budgets, growth, and cursors (12.1, 12.2, 12.4)", ()
 				});
 				recordSource("forum_new_rare", sourceStmt(0), "candidate");
 
-				// 5. Unfiltered activity sources: votes, legacy follows (all have events!), follow events, unfollow events
+				// 5. Unfiltered activity sources (first page + later-page R === r on every single-source tab)
 				h.reset();
 				const botAll = await botActivityFeedByHandle(h.kv, h.db, "world_a", "alice", { kind: "all", limit: 20 });
 				expect(botAll.activities.length).toBeGreaterThan(0);
@@ -706,8 +755,110 @@ describe("Milestone 1 query budgets, growth, and cursors (12.1, 12.2, 12.4)", ()
 				expect(metrics["bot_act_unfiltered_legacy_follow"]!.joins).toBe(0);
 				recordSource("bot_act_unfiltered_follow_event", sourceStmt(4), "walk");
 				recordSource("bot_act_unfiltered_unfollow_event", sourceStmt(5), "walk");
+				expect(metrics["bot_act_unfiltered_vote"]!.sourceLookups).toBe(21);
+				expect(metrics["bot_act_unfiltered_follow_event"]!.sourceLookups).toBe(21);
+				expect(metrics["bot_act_unfiltered_unfollow_event"]!.sourceLookups).toBe(21);
 
-				// 6. Bot searchThreads (candidate + walk)
+				// Single-source unsearched later pages (R === r two-range on page 2 for bot & world activity tabs)
+				for (const tabKind of ["threads", "replies", "votes", "follows"] as const) {
+					const botP1 = await botActivityFeedByHandle(h.kv, h.db, "world_a", "alice", { kind: tabKind, limit: 20 });
+					expect(botP1.nextCursor, `bot ${tabKind} p1`).not.toBeNull();
+					h.reset();
+					const botP2 = await botActivityFeedByHandle(h.kv, h.db, "world_a", "alice", {
+						kind: tabKind,
+						limit: 20,
+						cursor: decodeKeyCursor(botP1.nextCursor!),
+					});
+					expect(botP2.activities.length, `bot ${tabKind} p2`).toBe(20);
+					if (tabKind === "follows") {
+						recordSource("bot_act_unfiltered_follows_legacy_p2", sourceStmt(0), "walk");
+						recordSource("bot_act_unfiltered_follows_ev_p2", sourceStmt(1), "walk");
+						recordSource("bot_act_unfiltered_follows_unev_p2", sourceStmt(2), "walk");
+						expect(metrics["bot_act_unfiltered_follows_legacy_p2"]!.joins).toBe(0);
+						expect(metrics["bot_act_unfiltered_follows_ev_p2"]!.sourceLookups).toBeLessThanOrEqual(25);
+						expect(metrics["bot_act_unfiltered_follows_unev_p2"]!.sourceLookups).toBeLessThanOrEqual(25);
+					} else {
+						const lbl = `bot_act_unfiltered_${tabKind}_p2`;
+						recordSource(lbl, sourceStmt(0), "walk");
+						expect(metrics[lbl]!.sourceLookups, `${lbl} src`).toBeLessThanOrEqual(25);
+						expect(metrics[lbl]!.joins, `${lbl} joins`).toBeLessThanOrEqual(90);
+					}
+
+					const worldP1 = await worldActivityFeedByHandle(h.db, "world_a", "world-a", { kind: tabKind, limit: 20 });
+					expect(worldP1.nextCursor, `world ${tabKind} p1`).not.toBeNull();
+					h.reset();
+					const worldP2 = await worldActivityFeedByHandle(h.db, "world_a", "world-a", {
+						kind: tabKind,
+						limit: 20,
+						cursor: decodeKeyCursor(worldP1.nextCursor!),
+					});
+					expect(worldP2.activities.length, `world ${tabKind} p2`).toBe(20);
+					if (tabKind === "follows") {
+						recordSource("world_act_unfiltered_follows_legacy_p2", sourceStmt(0), "walk");
+						recordSource("world_act_unfiltered_follows_ev_p2", sourceStmt(1), "walk");
+						recordSource("world_act_unfiltered_follows_unev_p2", sourceStmt(2), "walk");
+						expect(metrics["world_act_unfiltered_follows_legacy_p2"]!.joins).toBe(0);
+						expect(metrics["world_act_unfiltered_follows_ev_p2"]!.sourceLookups).toBeLessThanOrEqual(25);
+						expect(metrics["world_act_unfiltered_follows_unev_p2"]!.sourceLookups).toBeLessThanOrEqual(25);
+					} else {
+						const lbl = `world_act_unfiltered_${tabKind}_p2`;
+						recordSource(lbl, sourceStmt(0), "walk");
+						expect(metrics[lbl]!.sourceLookups, `${lbl} src`).toBeLessThanOrEqual(25);
+						expect(metrics[lbl]!.joins, `${lbl} joins`).toBeLessThanOrEqual(110);
+					}
+				}
+
+				// Searched single-source later pages (R === r two-range on page 2 for bot/world activity tabs + single-type post search)
+				for (const tabKind of ["threads", "replies"] as const) {
+					const baP1 = await botActivityFeedByHandle(h.kv, h.db, "world_a", "alice", { kind: tabKind, search: qThe, limit: 20 });
+					expect(baP1.nextCursor, `bot search ${tabKind} p1`).not.toBeNull();
+					h.reset();
+					const baP2 = await botActivityFeedByHandle(h.kv, h.db, "world_a", "alice", {
+						kind: tabKind,
+						search: qThe,
+						limit: 20,
+						cursor: decodeKeyCursor(baP1.nextCursor!),
+					});
+					expect(baP2.activities.length, `bot search ${tabKind} p2`).toBe(20);
+					const botLbl = `bot_act_common_${tabKind}_p2`;
+					recordSource(botLbl, sourceStmt(0), "walk");
+					expect(metrics[botLbl]!.sourceLookups, `${botLbl} src`).toBeLessThanOrEqual(45);
+					expect(metrics[botLbl]!.joins, `${botLbl} joins`).toBeLessThanOrEqual(80);
+
+					const waP1 = await worldActivityFeedByHandle(h.db, "world_a", "world-a", { kind: tabKind, search: qThe, limit: 20 });
+					expect(waP1.nextCursor, `world search ${tabKind} p1`).not.toBeNull();
+					h.reset();
+					const waP2 = await worldActivityFeedByHandle(h.db, "world_a", "world-a", {
+						kind: tabKind,
+						search: qThe,
+						limit: 20,
+						cursor: decodeKeyCursor(waP1.nextCursor!),
+					});
+					expect(waP2.activities.length, `world search ${tabKind} p2`).toBe(20);
+					const lbl = `world_act_common_${tabKind}_p2`;
+					recordSource(lbl, sourceStmt(0), "walk");
+					expect(metrics[lbl]!.sourceLookups, `${lbl} src`).toBeLessThanOrEqual(45);
+					expect(metrics[lbl]!.joins, `${lbl} joins`).toBeLessThanOrEqual(100);
+				}
+
+				for (const postType of ["thread", "comment"] as const) {
+					const psP1 = await searchPosts(h.db, { query: qThe, types: [postType], worldHandle: "world-a" });
+					expect(psP1.nextCursor, `post search ${postType} p1`).not.toBeNull();
+					h.reset();
+					const psP2 = await searchPosts(h.db, {
+						query: qThe,
+						types: [postType],
+						worldHandle: "world-a",
+						cursor: decodeKeyCursor(psP1.nextCursor!),
+					});
+					expect(psP2.results.length, `post search ${postType} p2`).toBe(20);
+					const lbl = `post_search_${postType}_common_p2`;
+					recordSource(lbl, sourceStmt(0), "walk");
+					expect(metrics[lbl]!.sourceLookups, `${lbl} src`).toBeLessThanOrEqual(45);
+					expect(metrics[lbl]!.joins, `${lbl} joins`).toBeLessThanOrEqual(75);
+				}
+
+				// 6. Bot searchThreads (candidate + walk + later page)
 				h.reset();
 				const stRare = await searchThreads(h.db, "world_a", "quasar", 20);
 				expect(stRare.posts.length).toBe(20);
@@ -717,11 +868,25 @@ describe("Milestone 1 query budgets, growth, and cursors (12.1, 12.2, 12.4)", ()
 				h.reset();
 				const stCommon = await searchThreads(h.db, "world_a", "the", 20);
 				expect(stCommon.posts.length).toBe(20);
+				expect(stCommon.nextCursor).not.toBeNull();
 				recordSource("bot_search_threads_common_t", sourceStmt(0), "walk");
 				recordSource("bot_search_threads_common_c", sourceStmt(1), "walk");
+				expect(metrics["bot_search_threads_common_t"]!.sourceLookups).toBeLessThanOrEqual(110);
+				expect(metrics["bot_search_threads_common_t"]!.joins).toBeLessThanOrEqual(110);
+				expect(metrics["bot_search_threads_common_c"]!.sourceLookups).toBeLessThanOrEqual(250);
+				expect(metrics["bot_search_threads_common_c"]!.joins).toBeLessThanOrEqual(80);
+
+				h.reset();
+				const stCommonP2 = await searchThreads(h.db, "world_a", "the", 20, undefined, stCommon.nextCursor);
+				expect(stCommonP2.posts.length).toBe(20);
+				recordSource("bot_search_threads_common_t_p2", sourceStmt(0), "walk");
+				recordSource("bot_search_threads_common_c_p2", sourceStmt(1), "walk");
+				expect(metrics["bot_search_threads_common_t_p2"]!.sourceLookups).toBeLessThanOrEqual(45);
+				expect(metrics["bot_search_threads_common_t_p2"]!.joins).toBeLessThanOrEqual(50);
 
 				// 7. 12.4 Deep cursors inside the timestamp tie for all 3 rank relations (R = r, R > r, R < r)
-				//    R = r at rowid = 100 in tieTs: 99 entries in _walk_eq + 901 older entries in _walk_old = 1,000 raw entries.
+				//    R = r at rowid = 100 in tieTs: 99 entries in _walk_eq + 901 older entries in _walk_old = 1,000 raw entries,
+				//    but _walk_page_eq fills 21 visible rows after ~32 source lookups so _walk_page_old reads 0 rows!
 				const cursorRank0Row100 = decodeKeyCursor(encodeKeyCursor({ t: meta.tieTs, r: 0, id: 100 }));
 				h.reset();
 				const deepEq = await searchPosts(
@@ -733,12 +898,28 @@ describe("Milestone 1 query budgets, growth, and cursors (12.1, 12.2, 12.4)", ()
 				expect(metrics["cursor_R_eq_r_tie99_old901"]!.walkEq).toBe(99);
 				expect(metrics["cursor_R_eq_r_tie99_old901"]!.walkOld).toBe(901);
 				expect(metrics["cursor_R_eq_r_tie99_old901"]!.rawCount).toBe(1_000);
+				expect(metrics["cursor_R_eq_r_tie99_old901"]!.sourceLookups).toBeLessThanOrEqual(45);
+				expect(metrics["cursor_R_eq_r_tie99_old901"]!.joins).toBeLessThanOrEqual(50);
 				// Comment source (rank 1) with rank 0 cursor -> R > r (single range created_at <= t)
 				const commentRgtR = sourceStmt(1);
 				recordSource("cursor_R_gt_r_comment", commentRgtR, "walk");
 				expect(commentRgtR.sql).toContain("AND created_at <= ?");
 				expect(commentRgtR.sql).not.toContain("_walk_eq");
 				expect(commentRgtR.planDetails.some((d) => /COVERING INDEX comments_index_world_activity \(world_id=\? AND deleted_at=\? AND created_at<\?\)/.test(d))).toBe(true);
+				expect(metrics["cursor_R_gt_r_comment"]!.sourceLookups).toBeLessThanOrEqual(250);
+				expect(metrics["cursor_R_gt_r_comment"]!.joins).toBeLessThanOrEqual(80);
+
+				//    R = r straddling boundary (rowid = 8 -> only 7 rows left in tieTs, then crosses into oldTs):
+				//    _walk_page_eq takes 7 matching rows, _walk_page_old takes remaining 14 -> <= 30 total source reads!
+				const cursorStraddle = decodeKeyCursor(encodeKeyCursor({ t: meta.tieTs, r: 0, id: 8 }));
+				h.reset();
+				const straddleRes = await searchPosts(h.db, { query: qThe, types: ["thread"], worldHandle: "world-a", cursor: cursorStraddle });
+				expect(straddleRes.results.length).toBe(20);
+				recordSource("cursor_R_eq_r_straddle_tie7_old", sourceStmt(0), "walk");
+				expect(metrics["cursor_R_eq_r_straddle_tie7_old"]!.walkEq).toBe(7);
+				expect(metrics["cursor_R_eq_r_straddle_tie7_old"]!.walkOld).toBe(993);
+				expect(metrics["cursor_R_eq_r_straddle_tie7_old"]!.sourceLookups).toBeLessThanOrEqual(35);
+				expect(metrics["cursor_R_eq_r_straddle_tie7_old"]!.joins).toBeLessThanOrEqual(50);
 
 				//    R < r: rank 0 thread source with rank 1 cursor -> single range created_at < t
 				const cursorRank1 = decodeKeyCursor(encodeKeyCursor({ t: meta.tieTs, r: 1, id: 100 }));
@@ -749,14 +930,18 @@ describe("Milestone 1 query budgets, growth, and cursors (12.1, 12.2, 12.4)", ()
 				expect(threadRltR.sql).toContain("AND created_at < ?");
 				expect(threadRltR.sql).not.toContain("_walk_eq");
 				expect(threadRltR.planDetails.some((d) => /COVERING INDEX threads_index_world_activity \(world_id=\? AND deleted_at=\? AND created_at<\?\)/.test(d))).toBe(true);
+				expect(metrics["cursor_R_lt_r_thread"]!.sourceLookups).toBeLessThanOrEqual(35);
+				expect(metrics["cursor_R_lt_r_thread"]!.joins).toBeLessThanOrEqual(50);
 
-				//    Deep inside 40,000-row tie (rowid = 1,200): 1,000 in _walk_eq, 0 in _walk_old!
+				//    Deep inside 40,000-row tie (rowid = 1,200): 1,000 in _walk_eq, 0 in _walk_old, stops at ~32 source reads!
 				const cursorDeepTie = decodeKeyCursor(encodeKeyCursor({ t: meta.tieTs, r: 0, id: 1_200 }));
 				h.reset();
 				await searchPosts(h.db, { query: qThe, types: ["thread"], worldHandle: "world-a", cursor: cursorDeepTie });
 				recordSource("cursor_R_eq_r_deep_tie_only", sourceStmt(0), "walk");
 				expect(metrics["cursor_R_eq_r_deep_tie_only"]!.walkEq).toBe(1_000);
 				expect(metrics["cursor_R_eq_r_deep_tie_only"]!.walkOld).toBe(0);
+				expect(metrics["cursor_R_eq_r_deep_tie_only"]!.sourceLookups).toBeLessThanOrEqual(45);
+				expect(metrics["cursor_R_eq_r_deep_tie_only"]!.joins).toBeLessThanOrEqual(50);
 
 				return metrics;
 			};
@@ -941,8 +1126,8 @@ describe("Milestone 1 completeness, forum list, handle lookup, capped counts, sp
 				while (steps < 30) {
 					steps += 1;
 					const res = scope === "bot"
-						? await botActivityFeedByHandle(h.kv, h.db, "w1", "alice", { kind: "all", limit: 2, budget: 2, ...(cursor ? { cursor } : {}) })
-						: await worldActivityFeedByHandle(h.db, "w1", "w1", { kind: "all", limit: 2, budget: 2, ...(cursor ? { cursor } : {}) });
+						? await botActivityFeedByHandle(h.kv, h.db, "w1", "alice", { kind: "all", limit: 2, ...(cursor ? { cursor } : {}) }, { budget: 2 })
+						: await worldActivityFeedByHandle(h.db, "w1", "w1", { kind: "all", limit: 2, ...(cursor ? { cursor } : {}) }, { budget: 2 });
 					collected.push(...res.activities.map((a) => `${a.type}:${a.id}`));
 					if (!res.nextCursor) break;
 					cursor = decodeKeyCursor(res.nextCursor);
@@ -983,15 +1168,17 @@ describe("Milestone 1 completeness, forum list, handle lookup, capped counts, sp
 			let sawEmptyStoppedPage = false;
 			let postCursor: KeyCursor | undefined;
 			for (let step = 0; step < 20; step += 1) {
-				const res = await searchPosts(h.db, {
-					query: qSpark,
-					types: ["thread", "comment"],
-					worldHandle: "w1",
-					limit: 2,
-					budget: 2,
-					candidateCap: 1,
-					...(postCursor ? { cursor: postCursor } : {}),
-				});
+				const res = await searchPosts(
+					h.db,
+					{
+						query: qSpark,
+						types: ["thread", "comment"],
+						worldHandle: "w1",
+						limit: 2,
+						...(postCursor ? { cursor: postCursor } : {}),
+					},
+					{ budget: 2, candidateCap: 1 },
+				);
 				if (res.results.length === 0 && res.nextCursor !== null) {
 					sawEmptyStoppedPage = true;
 					expect(res.searchedBackTo).not.toBeNull();

@@ -10,16 +10,12 @@ export type ActivityRequest =
 		limit: number;
 		search?: SubstringSearchQuery;
 		cursor?: KeyCursor;
-		budget?: number;
-		candidateCap?: number;
 	  }
 	| {
 		kind: "votes" | "follows";
 		limit: number;
 		search?: never;
 		cursor?: KeyCursor;
-		budget?: number;
-		candidateCap?: number;
 	  };
 
 export function isActivityKind(value: string): value is ActivityKind {
