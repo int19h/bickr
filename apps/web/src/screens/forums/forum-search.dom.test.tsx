@@ -310,14 +310,14 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 		expect(box.textContent).toContain("Type at least 2 characters to search.");
 		expect(onRefresh).not.toHaveBeenCalled();
 
-		// Accepted query waits 250ms, calls onRefresh({ page: 1, query: "alpha" }), and shows reply search link
+		// Accepted query waits 250ms, calls onRefresh({ page: 1, pageReason: "reset", query: "alpha" }), and shows reply search link
 		await setSearchInput("alpha");
 		const replyLink = box.querySelector<HTMLAnchorElement>(".forum-search-replies-link a");
 		expect(replyLink?.textContent).toBe("Search replies in f/general");
 		expect(replyLink?.getAttribute("href")).toBe("/search?scope=posts&q=alpha&types=comment&world=public&forum=general");
 		expect(onRefresh).not.toHaveBeenCalled();
 		await act(async () => vi.advanceTimersByTime(250));
-		expect(onRefresh).toHaveBeenCalledWith({ page: 1, query: "alpha" });
+		expect(onRefresh).toHaveBeenCalledWith({ page: 1, pageReason: "reset", query: "alpha" });
 
 		// Render filtered single match under Hot: matching count + Hot hint + spotlight select-all selects only filtered thread
 		await renderPage({
@@ -2800,6 +2800,229 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 			} finally {
 				h.cleanup();
 				vi.useRealTimers();
+			}
+		});
+
+		it("toolbar Refresh preserves page 1 while a debounced search GET or immediate clear GET is in flight", async () => {
+			// Round 9 Minor 1: after the 250ms debounce timer sends q=alpha&page=1 (held) or
+			// clearing the box sends an immediate unfiltered page=1 GET (held), toolbar Refresh
+			// takes over with page=1 instead of mixing in shown page 2.
+			vi.useFakeTimers();
+			const h = setupVisitHarness();
+			try {
+				window.history.replaceState(null, "", "/w/public/f/general");
+				await act(async () => { root.render(<App />); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_u1", "Unfiltered Page 1")], { currentPage: 1, pageCount: 2, total: 41 });
+				h.pendingThreadLists.length = 0;
+
+				// 1. Search "alpha" (41 matches, 2 pages), open page 2, edit alpha -> beta -> alpha, let timer fire and hold its GET.
+				const filterInput = box.querySelector<HTMLInputElement>(".forum-search input")!;
+				await h.setTextControlVal(filterInput, "alpha");
+				await act(async () => { vi.advanceTimersByTime(300); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_a1", "Alpha Page 1")], { currentPage: 1, pageCount: 2, total: 41 });
+				await act(async () => { box.querySelector<HTMLButtonElement>('.forum-page-pager button[aria-label="Open page 2"]')!.click(); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_a2", "Alpha Page 2")], { currentPage: 2, pageCount: 2, total: 41 });
+				expect(box.querySelector('[aria-current="page"]')?.textContent).toBe("2");
+
+				await h.setTextControlVal(filterInput, "beta");
+				await h.setTextControlVal(filterInput, "alpha");
+				await act(async () => { vi.advanceTimersByTime(300); });
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const heldTimerReq = h.pendingThreadLists.pop()!;
+				expect(heldTimerReq.url.searchParams.get("q")).toBe("alpha");
+				expect(heldTimerReq.url.searchParams.get("page")).toBe("1");
+
+				// Click toolbar Refresh while the timer GET is in flight: must send q=alpha&page=1.
+				await act(async () => {
+					box.querySelector<HTMLButtonElement>("button.topbar-refresh")!.click();
+					await Promise.resolve();
+				});
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const refreshSearchReq = h.pendingThreadLists.pop()!;
+				expect(refreshSearchReq.url.searchParams.get("q")).toBe("alpha");
+				expect(refreshSearchReq.url.searchParams.get("page")).toBe("1");
+
+				// Deliver Refresh first, then the held timer GET: Refresh's page 1 response wins.
+				await h.resolveList(refreshSearchReq, [makeThread("thr_a_refreshed_inflight", "Alpha Refresh Page 1")], { currentPage: 1, pageCount: 2, total: 41 });
+				await h.resolveList(heldTimerReq, [makeThread("thr_a_held_late", "Held Search Page 1")], { currentPage: 1, pageCount: 2, total: 41 });
+				expect(box.querySelector('[aria-current="page"]')?.textContent).toBe("1");
+				expect(box.textContent).toContain("Alpha Refresh Page 1");
+				expect(box.textContent).not.toContain("Held Search Page 1");
+
+				// 2. Return to unfiltered page 2, type "alpha" without waiting for the timer, then clear back to "".
+				await h.setTextControlVal(filterInput, "");
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_u1b", "Unfiltered Page 1")], { currentPage: 1, pageCount: 2, total: 41 });
+				await act(async () => { box.querySelector<HTMLButtonElement>('.forum-page-pager button[aria-label="Open page 2"]')!.click(); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_u2", "Unfiltered Page 2")], { currentPage: 2, pageCount: 2, total: 41 });
+				expect(box.querySelector('[aria-current="page"]')?.textContent).toBe("2");
+
+				await h.setTextControlVal(filterInput, "alpha");
+				await h.setTextControlVal(filterInput, "");
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const heldClearReq = h.pendingThreadLists.pop()!;
+				expect(heldClearReq.url.searchParams.get("q")).toBeNull();
+				expect(heldClearReq.url.searchParams.get("page")).toBe("1");
+
+				// Click toolbar Refresh while the immediate clear GET is held: must send unfiltered page=1.
+				await act(async () => {
+					box.querySelector<HTMLButtonElement>("button.topbar-refresh")!.click();
+					await Promise.resolve();
+				});
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const refreshClearReq = h.pendingThreadLists.pop()!;
+				expect(refreshClearReq.url.searchParams.get("q")).toBeNull();
+				expect(refreshClearReq.url.searchParams.get("page")).toBe("1");
+
+				await h.resolveList(refreshClearReq, [makeThread("thr_u_refreshed", "Refresh Clear Page 1")], { currentPage: 1, pageCount: 2, total: 41 });
+				await h.resolveList(heldClearReq, [makeThread("thr_u_held_late", "Held Clear Page 1")], { currentPage: 1, pageCount: 2, total: 41 });
+				expect(box.querySelector('[aria-current="page"]')?.textContent).toBe("1");
+				expect(box.textContent).toContain("Refresh Clear Page 1");
+				expect(box.textContent).not.toContain("Held Clear Page 1");
+			} finally {
+				h.cleanup();
+				vi.useRealTimers();
+			}
+		});
+
+		it("toolbar Refresh retries a failed search page-1 reset with page 1 instead of shown page 2", async () => {
+			// Round 9 Minor 1 (failure retry control): when the first page-1 search GET fails with HTTP 500,
+			// clicking toolbar Refresh must retry q=alpha&page=1 until the reset commits.
+			vi.useFakeTimers();
+			const h = setupVisitHarness();
+			try {
+				window.history.replaceState(null, "", "/w/public/f/general");
+				await act(async () => { root.render(<App />); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [h.threadWithAuthor]);
+				h.pendingThreadLists.length = 0;
+
+				const filterInput = box.querySelector<HTMLInputElement>(".forum-search input")!;
+				await h.setTextControlVal(filterInput, "alpha");
+				await act(async () => { vi.advanceTimersByTime(300); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_a1", "Alpha Page 1")], { currentPage: 1, pageCount: 2, total: 41 });
+				await act(async () => { box.querySelector<HTMLButtonElement>('.forum-page-pager button[aria-label="Open page 2"]')!.click(); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_a2", "Alpha Page 2")], { currentPage: 2, pageCount: 2, total: 41 });
+
+				// Edit alpha -> beta -> alpha and trigger pre-timer toolbar Refresh; fail it with HTTP 500.
+				await h.setTextControlVal(filterInput, "beta");
+				await h.setTextControlVal(filterInput, "alpha");
+				await act(async () => {
+					box.querySelector<HTMLButtonElement>("button.topbar-refresh")!.click();
+					await Promise.resolve();
+				});
+				const firstAttempt = h.pendingThreadLists.pop()!;
+				expect(firstAttempt.url.searchParams.get("q")).toBe("alpha");
+				expect(firstAttempt.url.searchParams.get("page")).toBe("1");
+				await act(async () => {
+					firstAttempt.resolve(Response.json(
+						{ ok: false, error: "server_error", message: "first toolbar search failed" },
+						{ status: 500 },
+					));
+					await Promise.resolve();
+				});
+				await act(async () => { vi.advanceTimersByTime(400); });
+				expect(h.pendingThreadLists).toHaveLength(0);
+				// Shown view stays on page 2 after failure.
+				expect(box.querySelector('[aria-current="page"]')?.textContent).toBe("2");
+				expect(box.textContent).toContain("Alpha Page 2");
+
+				// Click toolbar Refresh again to retry: must still request q=alpha&page=1.
+				await act(async () => {
+					box.querySelector<HTMLButtonElement>("button.topbar-refresh")!.click();
+					await Promise.resolve();
+				});
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const retryAttempt = h.pendingThreadLists.pop()!;
+				expect(retryAttempt.url.searchParams.get("q")).toBe("alpha");
+				expect(retryAttempt.url.searchParams.get("page")).toBe("1");
+
+				await h.resolveList(retryAttempt, [makeThread("thr_a_retry", "Alpha Retry Page 1")], { currentPage: 1, pageCount: 2, total: 41 });
+				expect(box.querySelector('[aria-current="page"]')?.textContent).toBe("1");
+				expect(box.textContent).toContain("Alpha Retry Page 1");
+			} finally {
+				h.cleanup();
+				vi.useRealTimers();
+			}
+		});
+
+		it("toolbar Refresh preserves sort=recent&page=1 when a sort change from Hot page 2 is in flight", async () => {
+			// Round 9 Minor 1 (sort-change reset): from Hot page 2, click New and hold sort=recent&page=1.
+			// Clicking toolbar Refresh must send sort=recent&page=1 (never sort=recent&page=2).
+			const h = setupVisitHarness();
+			try {
+				window.history.replaceState(null, "", "/w/public/f/general");
+				await act(async () => { root.render(<App />); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_h1", "Hot Page 1")], { currentPage: 1, pageCount: 3, total: 81 });
+				await act(async () => { box.querySelector<HTMLButtonElement>('.forum-page-pager button[aria-label="Open page 2"]')!.click(); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_h2", "Hot Page 2")], { currentPage: 2, pageCount: 3, total: 81 });
+				expect(box.querySelector('[aria-current="page"]')?.textContent).toBe("2");
+				expect(box.textContent).toContain("Hot Page 2");
+
+				// Click New and hold its page-1 GET.
+				await act(async () => {
+					[...box.querySelectorAll<HTMLButtonElement>(".seg button")].find((b) => b.textContent?.trim() === "New")!.click();
+					await Promise.resolve();
+				});
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const heldSortReq = h.pendingThreadLists.pop()!;
+				expect(heldSortReq.url.searchParams.get("sort")).toBe("recent");
+				expect(heldSortReq.url.searchParams.get("page")).toBe("1");
+
+				// Click toolbar Refresh while New page 1 is held: must send sort=recent&page=1.
+				await act(async () => {
+					box.querySelector<HTMLButtonElement>("button.topbar-refresh")!.click();
+					await Promise.resolve();
+				});
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const refreshSortReq = h.pendingThreadLists.pop()!;
+				expect(refreshSortReq.url.searchParams.get("sort")).toBe("recent");
+				expect(refreshSortReq.url.searchParams.get("page")).toBe("1");
+
+				// Deliver Refresh first, then the held sort GET: New page 1 commits and late response is ignored.
+				await h.resolveList(refreshSortReq, [makeThread("thr_r1_refresh", "New Refresh Page 1")], { currentPage: 1, pageCount: 3, total: 81 });
+				await h.resolveList(heldSortReq, [makeThread("thr_r1_held", "New Held Page 1")], { currentPage: 1, pageCount: 3, total: 81 });
+				expect(box.querySelector('[aria-current="page"]')?.textContent).toBe("1");
+				expect(box.textContent).toContain("New Refresh Page 1");
+				expect(box.textContent).not.toContain("New Held Page 1");
+				expect([...box.querySelectorAll<HTMLButtonElement>(".seg button")].find((b) => b.textContent?.trim() === "New")?.getAttribute("aria-pressed")).toBe("true");
+			} finally {
+				h.cleanup();
+			}
+		});
+
+		it("toolbar Refresh retains the committed page while an explicit page click is pending", async () => {
+			// Companion to app-forum-pagination.dom.test.tsx:42: clicking an explicit page button
+			// (whether moving forward or back to page 1) keeps the committed-page rule on toolbar Refresh.
+			const h = setupVisitHarness();
+			try {
+				window.history.replaceState(null, "", "/w/public/f/general");
+				await act(async () => { root.render(<App />); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_p1", "Page One")], { currentPage: 1, pageCount: 3, total: 81 });
+				await act(async () => { box.querySelector<HTMLButtonElement>('.forum-page-pager button[aria-label="Open page 2"]')!.click(); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [makeThread("thr_p2", "Page Two")], { currentPage: 2, pageCount: 3, total: 81 });
+				expect(box.querySelector('[aria-current="page"]')?.textContent).toBe("2");
+
+				// Click page 1 explicitly and hold its GET.
+				await act(async () => { box.querySelector<HTMLButtonElement>('.forum-page-pager button[aria-label="Open page 1"]')!.click(); });
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const heldPageClick = h.pendingThreadLists.pop()!;
+				expect(heldPageClick.url.searchParams.get("page")).toBe("1");
+
+				// Toolbar Refresh must retain committed page 2.
+				await act(async () => {
+					box.querySelector<HTMLButtonElement>("button.topbar-refresh")!.click();
+					await Promise.resolve();
+				});
+				expect(h.pendingThreadLists).toHaveLength(1);
+				const refreshReq = h.pendingThreadLists.pop()!;
+				expect(refreshReq.url.searchParams.get("page")).toBe("2");
+
+				await h.resolveList(refreshReq, [makeThread("thr_p2_refreshed", "Page Two Refreshed")], { currentPage: 2, pageCount: 3, total: 81 });
+				await h.resolveList(heldPageClick, [makeThread("thr_p1_late", "Page One Late")], { currentPage: 1, pageCount: 3, total: 81 });
+				expect(box.querySelector('[aria-current="page"]')?.textContent).toBe("2");
+				expect(box.textContent).toContain("Page Two Refreshed");
+				expect(box.textContent).not.toContain("Page One Late");
+			} finally {
+				h.cleanup();
 			}
 		});
 

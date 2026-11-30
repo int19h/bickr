@@ -120,7 +120,7 @@ import {
 	notificationRoute,
 	type ThemePreference,
 } from "./screens/chrome";
-import { ForumPage, ThreadPage } from "./screens/forums";
+import { ForumPage, ThreadPage, type ForumRequestedPageReason } from "./screens/forums";
 import {
 	humanNotificationReadAnchorFor,
 	humanNotificationSummaryWithoutNotification,
@@ -243,12 +243,16 @@ function App() {
 	 *   requestId is still pending on that visit.
 	 * - The input debounce timer and immediate refreshes share pendingDebouncedQuery so
 	 *   a pending search is consumed once.
-	 * - Mutation and banner refreshes use the live visit's requested query, sort, and
-	 *   page together; top-bar refresh retains the committed page when unchanged.
+	 * - requested.pageReason distinguishes a reset (search edit/clear, sort change, or
+	 *   initial entry) from an explicit page selection (or committed page). Mutation and
+	 *   banner refreshes always preserve the requested page; top-bar refresh sends the
+	 *   complete requested view when taking over or retrying a reset, and retains the
+	 *   committed page when an explicit page click is outstanding.
 	 */
 	type ForumVisitRequestedView = {
 		sort: string;
 		page: number;
+		pageReason: ForumRequestedPageReason;
 		query: string;
 		invalid: boolean;
 	};
@@ -683,6 +687,7 @@ function App() {
 		const initialRequested: ForumVisitRequestedView = {
 			sort: stored?.sort ?? "hot",
 			page: stored?.page ?? 1,
+			pageReason: "reset",
 			query: "",
 			invalid: false,
 		};
@@ -699,6 +704,7 @@ function App() {
 		void loadThreads(forumId, {
 			sort: initialRequested.sort,
 			page: initialRequested.page,
+			pageReason: initialRequested.pageReason,
 			query: "",
 		});
 		return () => {
@@ -1046,7 +1052,14 @@ function App() {
 
 	function updateForumThreadIntent(
 		forumId: string,
-		options: { sort?: string; page?: number; query?: string; invalid?: boolean; pendingSearch?: boolean },
+		options: {
+			sort?: string;
+			page?: number;
+			pageReason?: ForumRequestedPageReason;
+			query?: string;
+			invalid?: boolean;
+			pendingSearch?: boolean;
+		},
 	): void {
 		const current = forumVisitRef.current;
 		if (!current || current.forumId !== forumId || routeRef.current !== "forum") {
@@ -1062,6 +1075,7 @@ function App() {
 				requested: {
 					sort: current.requested.sort ?? shownPage?.sort ?? "hot",
 					page: current.requested.page ?? shownPage?.currentPage ?? 1,
+					pageReason: current.requested.pageReason,
 					query: shownPage?.query ?? "",
 					invalid: true,
 				},
@@ -1076,6 +1090,7 @@ function App() {
 			requested: {
 				sort: options.sort ?? current.requested.sort ?? shownPage?.sort ?? "hot",
 				page: options.page ?? current.requested.page ?? shownPage?.currentPage ?? 1,
+				pageReason: options.pageReason ?? current.requested.pageReason,
 				query: nextQuery,
 				invalid: options.query !== undefined ? false : current.requested.invalid,
 			},
@@ -1105,13 +1120,14 @@ function App() {
 		void loadThreads(forumId, {
 			sort: current.requested.sort,
 			page: current.requested.page,
+			pageReason: current.requested.pageReason,
 			query: current.requested.query,
 		});
 	}
 
 	async function loadThreads(
 		forumId: string,
-		options?: { sort?: string; page?: number; query?: string },
+		options?: { sort?: string; page?: number; pageReason?: ForumRequestedPageReason; query?: string },
 		mode?: { fromDebounce?: boolean; preserveRequestedPage?: boolean },
 	): Promise<ThreadSummary[]> {
 		const currentVisit = forumVisitRef.current;
@@ -1136,16 +1152,31 @@ function App() {
 		const shownPage = currentVisit.shown?.pagination;
 		const selectedSort = options?.sort ?? currentVisit.requested.sort ?? shownPage?.sort ?? "hot";
 		const selectedQuery = options?.query !== undefined ? options.query : (currentVisit.requested.query ?? shownPage?.query ?? "");
-		// Mutation/banner refreshes and refreshes consuming a pending debounced search
-		// honor the live visit's requested page; top-bar refresh retains the committed
-		// page when an uncommitted page click is in flight.
-		const consumingPendingSearch =
-			options?.query === undefined && currentVisit.pendingDebouncedQuery !== null;
-		const selectedPage =
-			options?.page
-			?? (mode?.preserveRequestedPage || consumingPendingSearch
-				? currentVisit.requested.page
-				: (selectedQuery !== (shownPage?.query ?? "") ? 1 : (shownPage?.currentPage ?? currentVisit.requested.page ?? 1)));
+		const shownMatchesRequestedView = Boolean(
+			shownPage
+			&& selectedSort === shownPage.sort
+			&& selectedQuery === shownPage.query,
+		);
+		let selectedPage: number;
+		let requestedPageReason: ForumRequestedPageReason;
+		if (options?.page !== undefined) {
+			selectedPage = options.page;
+			requestedPageReason = options.pageReason ?? "explicit";
+		} else if (mode?.preserveRequestedPage || currentVisit.requested.pageReason === "reset") {
+			// Mutation/banner refreshes and top-bar refreshes taking over or retrying
+			// a reset (search edit/clear, sort change, initial load) send the complete
+			// requested view until it commits.
+			selectedPage = currentVisit.requested.page;
+			requestedPageReason = currentVisit.requested.pageReason;
+		} else if (shownPage && shownMatchesRequestedView) {
+			// Top-bar refresh retains the committed page when an explicit page click
+			// is outstanding on the same sort and query.
+			selectedPage = shownPage.currentPage;
+			requestedPageReason = "explicit";
+		} else {
+			selectedPage = shownPage ? 1 : currentVisit.requested.page;
+			requestedPageReason = "reset";
+		}
 		const requestId = ++nextForumRequestIdRef.current;
 
 		setForumVisit({
@@ -1153,6 +1184,7 @@ function App() {
 			requested: {
 				sort: selectedSort,
 				page: selectedPage,
+				pageReason: requestedPageReason,
 				query: selectedQuery,
 				invalid: false,
 			},
@@ -1249,6 +1281,7 @@ function App() {
 					requested: {
 						sort: selectedSort,
 						page: shownPageResult.currentPage,
+						pageReason: "explicit",
 						query: selectedQuery,
 						invalid: false,
 					},

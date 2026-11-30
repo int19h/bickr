@@ -41,9 +41,12 @@ type ForumActivityNotice = {
 	updatedThreadCount: number;
 };
 
+export type ForumRequestedPageReason = "reset" | "explicit";
+
 export type ForumThreadRefreshOptions = {
 	sort?: string;
 	page?: number;
+	pageReason?: ForumRequestedPageReason;
 	query?: string;
 	invalid?: boolean;
 	pendingSearch?: boolean;
@@ -171,15 +174,15 @@ function ForumPageContent({
 		previousEffectiveQueryRef.current = effectiveQuery;
 		cancelPendingSearchTimer();
 		if (effectiveQuery === "") {
-			onIntentChangeRef.current?.({ page: 1, query: "", pendingSearch: false });
-			void onRefreshRef.current({ page: 1, query: "" });
+			onIntentChangeRef.current?.({ page: 1, pageReason: "reset", query: "", pendingSearch: false });
+			void onRefreshRef.current({ page: 1, pageReason: "reset", query: "" });
 			return;
 		}
-		onIntentChangeRef.current?.({ page: 1, query: effectiveQuery, pendingSearch: true });
+		onIntentChangeRef.current?.({ page: 1, pageReason: "reset", query: effectiveQuery, pendingSearch: true });
 		searchDebounceRef.current = window.setTimeout(() => {
 			searchDebounceRef.current = null;
 			const dispatch = onDebouncedRefreshRef.current ?? onRefreshRef.current;
-			void dispatch({ page: 1, query: effectiveQuery });
+			void dispatch({ page: 1, pageReason: "reset", query: effectiveQuery });
 		}, searchDebounceMs);
 	}, [effectiveQuery, queryInvalid]);
 
@@ -219,7 +222,7 @@ function ForumPageContent({
 			return;
 		}
 		cancelPendingSearchTimer();
-		void onRefresh({ sort: nextSort, page: 1 });
+		void onRefresh({ sort: nextSort, page: 1, pageReason: "reset" });
 	}
 
 	function selectPage(nextPage: number): void {
@@ -227,7 +230,7 @@ function ForumPageContent({
 			return;
 		}
 		cancelPendingSearchTimer();
-		void onRefresh({ page: nextPage });
+		void onRefresh({ page: nextPage, pageReason: "explicit" });
 	}
 
 	const listHeadCountLabel = loading
