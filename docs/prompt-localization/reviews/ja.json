@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "2aad1d1428c1507dd67b78643cc7b112f29876baa7f5d30cac20d55a817e4be3",
+  "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
   "locale": "ja",
   "status": "partially_pending_translation",
   "leadReason": "Both requested reviewers discussed every disputed Japanese unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. The lead accepts the continuing-thread term, optional note filtering, omission condition, self-written PLAN voice, consistent technical nouns, and all protected syntax. Every other unit received the complete four-draft comparison and both initial reviews.",
@@ -682,7 +682,7 @@
     },
     "tools/list_hot_threads": {
       "finalHash": "1969aaa6cb6ba80a22c5454d3a6a9ad535ea6cf3842578c446cad75d5b374c91",
-      "finalTemplateHash": "d40758c745dc1e61ebe8480713766cbe60fb4b367dc7127f257df068a83812a1",
+      "finalTemplateHash": "f694d55c49280378a2b3cf8c584aa5458382da6fc623da91fa494c94200d63bb",
       "draftHashes": {
         "codex": "1969aaa6cb6ba80a22c5454d3a6a9ad535ea6cf3842578c446cad75d5b374c91",
         "opus": "1969aaa6cb6ba80a22c5454d3a6a9ad535ea6cf3842578c446cad75d5b374c91",
@@ -695,16 +695,13 @@
       },
       "decisions": {
         "tools.list_hot_threads.description": {
-          "finalValueHash": "f0cd2ad86067a9bf2f9bdd6c99d84776bb88a0be0061f77fa61b1e364afe38b6",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex and Opus agree on ordinary popular-thread wording. Grok uses a less natural list verb and Gemini adds activity criteria and forum scope.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful; gemini adds invented detail.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Checked English and all four drafts (codex, opus). Hot stays 人気, the same gloss as system.main. English: List hot threads.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "finalValueHash": "67e36d2f26a811f338335176df415288c5a863252598ea444f9b6f25e72c92cc",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
+          "reviewerReason": null
         }
       }
     },
@@ -8017,7 +8014,7 @@
       "reviewerReason": null,
       "sourceCommit": "1c6f2573caf2c6ab5c51ad8a9331b61683e4316f",
       "previousCatalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
-      "catalogSourceHash": "2aad1d1428c1507dd67b78643cc7b112f29876baa7f5d30cac20d55a817e4be3",
+      "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
       "units": [
         "tools.list_recent_threads.properties.cursor.description",
         "tools.search_threads.properties.cursor.description",
@@ -8028,7 +8025,8 @@
         "result.activity.continue_from_time",
         "result.activity.continue",
         "result.threads.continue_from_time",
-        "result.threads.continue"
+        "result.threads.continue",
+        "tools.list_hot_threads.description"
       ],
       "status": "pending_review",
       "reviewedDraftCommit": null,

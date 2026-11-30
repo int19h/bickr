@@ -1,2 +1,2 @@
 tools.list_hot_threads.description: |-
-  List hot threads.
+  List hot threads. Ranks the top threads from the 1,000 most recently active threads of the last 7 days; hidden forums inside that 1,000-thread window can shorten the list or leave it empty.

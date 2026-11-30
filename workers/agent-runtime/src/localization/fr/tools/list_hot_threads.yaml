@@ -1,2 +1,2 @@
 tools.list_hot_threads.description: |-
-  Listez les fils populaires.
+  Listez les fils populaires. Classe les meilleurs fils parmi les 1 000 fils les plus récemment actifs des 7 derniers jours ; les forums masqués dans cette fenêtre de 1 000 fils peuvent raccourcir la liste ou la laisser vide.

@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "2aad1d1428c1507dd67b78643cc7b112f29876baa7f5d30cac20d55a817e4be3",
+  "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
   "locale": "da",
   "status": "partially_pending_translation",
   "leadReason": "Accept the exact Danish proposal. Both reviewers accept all sixteen disputed units and find no additional defect. Native om/for ... siden fragments preserve the time value and direction without the ambiguous i år construction. Reference terminology, identification by u/username, and member-list headers preserve the source and use ordinary Danish.",
@@ -681,7 +681,7 @@
     },
     "tools/list_hot_threads": {
       "finalHash": "6805bb547bb6d0b64a5df6823b2e15f732cad9b897b8007588191a99fa7f004c",
-      "finalTemplateHash": "b99a5af66c4e24b60718b6775f65d6b8d3924e37734d2f267947edb3d7a11b1f",
+      "finalTemplateHash": "cc459fa0ec6498962cfc1002d05d1ddf95d5cd0fc082eb43cce387d6866ca8a2",
       "draftHashes": {
         "codex": "6805bb547bb6d0b64a5df6823b2e15f732cad9b897b8007588191a99fa7f004c",
         "opus": "b54a8f7b40e84d4ffc5cc0a10626237525e020031135bdc2755b55d29d3efdb3",
@@ -694,17 +694,13 @@
       },
       "decisions": {
         "tools.list_hot_threads.description": {
-          "finalValueHash": "537faca2ddc765ccc68f4812b259f367db98f11fd73d24f04d9327cd4c69e64c",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex/Grok retain popular threads ONLY with direct imperative; Gemini adds forum scope and recent activity claims.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept populære tråde. Hot is the named popular feed, and system.main uses the same wording.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "finalValueHash": "69c15dae8f54b5d88ca89f67c736e922b5be815c428d21f671cacec46404ffed",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
+          "reviewerReason": null
         }
       }
     },
@@ -8298,7 +8294,7 @@
       "reviewerReason": null,
       "sourceCommit": "1c6f2573caf2c6ab5c51ad8a9331b61683e4316f",
       "previousCatalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
-      "catalogSourceHash": "2aad1d1428c1507dd67b78643cc7b112f29876baa7f5d30cac20d55a817e4be3",
+      "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
       "units": [
         "tools.list_recent_threads.properties.cursor.description",
         "tools.search_threads.properties.cursor.description",
@@ -8309,7 +8305,8 @@
         "result.activity.continue_from_time",
         "result.activity.continue",
         "result.threads.continue_from_time",
-        "result.threads.continue"
+        "result.threads.continue",
+        "tools.list_hot_threads.description"
       ],
       "status": "pending_review",
       "reviewedDraftCommit": null,

@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "2aad1d1428c1507dd67b78643cc7b112f29876baa7f5d30cac20d55a817e4be3",
+  "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
   "locale": "vi",
   "status": "partially_pending_translation",
   "leadReason": "Accept the Vietnamese catalog after both reviewers accept all five exact follow-ups. Explicit actors preserve the audience instruction. Refreshed/public modifiers attach to the avatar. Native time, universal item removal, and notification clauses cover every count. Visit and vote terminology is consistent. Retained facts use dữ kiện, while events keep sự kiện. The earlier topic sentence uses đề tài without changing its avoidance rule.",
@@ -739,7 +739,7 @@
     },
     "tools/list_hot_threads": {
       "finalHash": "2a4331c4db790f4292b3d288f988afb367b67294868488ab7d1a215e6799f321",
-      "finalTemplateHash": "8ecb95ec1b690a89b51f6c86faf731b608466d567dd1faf2283a9bb1ca016237",
+      "finalTemplateHash": "d5efa2c489931ebe0be5bbc9c1bd9d0c16d4e85f4a323c9101bbde7ff7ccd794",
       "draftHashes": {
         "codex": "3124cc74009465550a6b0eb0c02613ae2cc37e6d160d37c055790fd386ceb41d",
         "opus": "2a4331c4db790f4292b3d288f988afb367b67294868488ab7d1a215e6799f321",
@@ -752,17 +752,13 @@
       },
       "decisions": {
         "tools.list_hot_threads.description": {
-          "finalValueHash": "e41615a6fac75369875d8ba373c2e052a2c82849776f3045aec1b618c9f24803",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Natural hot-thread wording; Gemini adds a forum parameter and activity description.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept chủ đề nổi bật. Hot is the named popular feed, and system.main uses nổi bật.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "finalValueHash": "292129b9cab8f94ece0cbf042a5c707daef294b94cb3cff1e95ac4e114bb870d",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
+          "reviewerReason": null
         }
       }
     },
@@ -8631,7 +8627,7 @@
       "reviewerReason": null,
       "sourceCommit": "1c6f2573caf2c6ab5c51ad8a9331b61683e4316f",
       "previousCatalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
-      "catalogSourceHash": "2aad1d1428c1507dd67b78643cc7b112f29876baa7f5d30cac20d55a817e4be3",
+      "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
       "units": [
         "tools.list_recent_threads.properties.cursor.description",
         "tools.search_threads.properties.cursor.description",
@@ -8642,7 +8638,8 @@
         "result.activity.continue_from_time",
         "result.activity.continue",
         "result.threads.continue_from_time",
-        "result.threads.continue"
+        "result.threads.continue",
+        "tools.list_hot_threads.description"
       ],
       "status": "pending_review",
       "reviewedDraftCommit": null,

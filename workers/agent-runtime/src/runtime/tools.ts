@@ -554,19 +554,29 @@ export class RuntimeTools {
 				searchedBackTo,
 			};
 			result = { posts: visiblePosts, nextCursor, searchedBackTo };
-		} else if (envelope.kind === 'threads_listed' && envelope.order === 'recent' && view.kind === 'list_threads') {
+		} else if (envelope.kind === 'threads_listed' && view.kind === 'list_threads') {
 			const visibleThreads = envelope.threads.slice(0, view.threads.length);
-			const nextCursor = view.nextCursor ?? null;
-			const searchedBackTo = view.searchedBackTo ?? null;
-			envelope = {
-				kind: 'threads_listed',
-				order: 'recent',
-				threads: visibleThreads,
-				items: uniqueToolResultContentItems(visibleThreads.map(threadSummaryContentItem)),
-				nextCursor,
-				searchedBackTo,
-			};
-			result = { threads: visibleThreads, nextCursor, searchedBackTo };
+			if (envelope.order === 'recent') {
+				const nextCursor = view.nextCursor ?? null;
+				const searchedBackTo = view.searchedBackTo ?? null;
+				envelope = {
+					kind: 'threads_listed',
+					order: 'recent',
+					threads: visibleThreads,
+					items: uniqueToolResultContentItems(visibleThreads.map(threadSummaryContentItem)),
+					nextCursor,
+					searchedBackTo,
+				};
+				result = { threads: visibleThreads, nextCursor, searchedBackTo };
+			} else {
+				envelope = {
+					kind: 'threads_listed',
+					order: 'hot',
+					threads: visibleThreads,
+					items: uniqueToolResultContentItems(visibleThreads.map(threadSummaryContentItem)),
+				};
+				result = visibleThreads;
+			}
 		} else if (envelope.kind === 'activity_viewed' && view.kind === 'view_activity') {
 			const visibleActivities = envelope.feed.activities.slice(0, view.activities.length);
 			const nextCursor = view.nextCursor ?? null;

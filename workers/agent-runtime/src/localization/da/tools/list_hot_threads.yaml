@@ -1,2 +1,2 @@
 tools.list_hot_threads.description: |-
-  Vis populære tråde.
+  Vis populære tråde. Rangerer de bedste tråde blandt de 1.000 senest aktive tråde fra de sidste 7 dage; skjulte fora inden for vinduet på 1.000 tråde kan gøre listen kortere eller tom.

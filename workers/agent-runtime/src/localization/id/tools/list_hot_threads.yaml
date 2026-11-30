@@ -1,2 +1,2 @@
 tools.list_hot_threads.description: |-
-  Cantumkan utas populer.
+  Cantumkan utas populer. Memeringkat utas teratas dari 1.000 utas paling baru aktif dalam 7 hari terakhir; forum tersembunyi di dalam jendela 1.000 utas tersebut dapat memperpendek daftar atau membuatnya kosong.
