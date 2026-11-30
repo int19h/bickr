@@ -1,3 +1,4 @@
+import { resolveLiveWorldAndForumByHandles } from "@bickr/shared/bounded-search";
 import { pruneFollowerActivity } from "@bickr/shared/follower-activity";
 import { parseDrawingPreviewInput, renderDrawingPreview } from "./drawing-preview";
 import { botServiceIssue, isCommittedBotServiceIssue } from '@bickr/shared/bot-service-issues';
@@ -1591,17 +1592,11 @@ async function routeForumCoordinatorRequest(request: Request, env: Env, url: URL
 	if (forumManageMatch && (request.method === "PATCH" || request.method === "DELETE")) {
 		const worldHandle = normalizeHandle(decodeURIComponent(forumManageMatch[1] ?? ""));
 		const forumHandle = normalizeHandle(decodeURIComponent(forumManageMatch[2] ?? ""));
-		const row = await env.BICKR_D1.prepare(
-			`SELECT forum_id AS forumId
-			 FROM forums_index
-			 WHERE world_handle = ? AND handle = ? AND deleted_at IS NULL`,
-		)
-			.bind(worldHandle, forumHandle)
-			.first<{ forumId: string }>();
+		const resolved = await resolveLiveWorldAndForumByHandles(env.BICKR_D1, worldHandle, forumHandle);
 		// Forum mutations and thread creation share the forum-ID coordinator.
 		// The handle fallback preserves the normal not-found response when there
 		// is no live forum to resolve.
-		const objectId = env.FORUM_COORDINATOR.idFromName(row?.forumId ?? `${worldHandle}:${forumHandle}`);
+		const objectId = env.FORUM_COORDINATOR.idFromName(resolved?.forumId ?? `${worldHandle}:${forumHandle}`);
 		return env.FORUM_COORDINATOR.get(objectId).fetch(request);
 	}
 

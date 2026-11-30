@@ -24,7 +24,7 @@ async function fixture() {
 	const now = new Date().toISOString();
 	await testEnv.BICKR_D1.prepare("UPDATE threads_index SET created_at = ?, last_activity_at = ? WHERE forum_id = ?").bind(now, now, forum.id).run();
 	const page = (query: string) => listPage(contextFor<typeof listPage>(
-		jsonRequest(`http://example.com/api/worlds/patch-notes/forums/pages/threads?${query}`, "GET", undefined, cookie),
+		jsonRequest(`http://example.com/api/worlds/patch-notes/forums/pages/threads?paging=cursor${query ? `&${query}` : ""}`, "GET", undefined, cookie),
 		{ worldHandle: "patch-notes", forumHandle: "pages" },
 	));
 	const owner = (await testEnv.BICKR_D1.prepare("SELECT created_by_user_id AS id FROM worlds_index WHERE handle = 'patch-notes'").first<{id: string}>())!;

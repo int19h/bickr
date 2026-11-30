@@ -6,10 +6,12 @@ import {
 } from "@bickr/shared/post-search";
 import { type AppEnv } from "../_auth";
 import { pageErrorResponse } from "../_errors";
+import { requireCursorPaging } from "../_query";
 
 export const onRequestGet: PagesFunction<AppEnv> = async ({ env, request }) => {
 	try {
 		const url = new URL(request.url);
+		requireCursorPaging(url);
 		const parsed = parsePostSearchRequest({
 			query: url.searchParams.get("q"),
 			types: url.searchParams.get("types"),

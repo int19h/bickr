@@ -983,6 +983,7 @@ export type VoteInput = {
 
 export type ApiErrorCode =
 	| "bad_request"
+	| "client_outdated"
 	| "conflict"
 	| "forbidden"
 	| "not_found"

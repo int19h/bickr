@@ -23,7 +23,7 @@ import type { PostSearchResponse } from "@bickr/shared/model";
 async function queryPosts(queryString: string): Promise<Response> {
 	return postSearchRoute(
 		contextFor<typeof postSearchRoute>(
-			new Request(`http://example.com/api/search/posts?${queryString}`),
+			new Request(`http://example.com/api/search/posts?paging=cursor${queryString ? `&${queryString}` : ""}`),
 		),
 	);
 }

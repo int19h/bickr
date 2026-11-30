@@ -1,3 +1,4 @@
+import { resolveLiveWorldAndForumByHandles } from "./bounded-search";
 import { governanceDeletionIntentStatement } from "./governance-deletion-intents";
 import {
 	avatarCropJson,
@@ -514,18 +515,11 @@ async function forumDocumentByHandle(
 	worldHandle: string,
 	forumHandle: string,
 ): Promise<ForumDocument> {
-	const row = await db
-		.prepare(
-			`SELECT forum_id AS id, deleted_at AS deletedAt
-			 FROM forums_index
-			 WHERE world_handle = ? AND handle = ?`,
-		)
-		.bind(worldHandle, forumHandle)
-		.first<{ id: string; deletedAt: string | null }>();
-	if (!row || row.deletedAt) {
+	const resolved = await resolveLiveWorldAndForumByHandles(db, worldHandle, forumHandle);
+	if (!resolved?.forumId) {
 		throw new RepositoryError("not_found", "Forum not found.", 404);
 	}
-	return forumDocumentById(kv, db, row.id);
+	return forumDocumentById(kv, db, resolved.forumId);
 }
 
 async function forumDocumentById(

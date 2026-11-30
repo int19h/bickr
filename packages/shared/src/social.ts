@@ -1521,6 +1521,42 @@ export async function forumActivitySince(
 	};
 }
 
+/**
+ * Bounded legacy banner poll shape for pre-cursor browser tabs (spec 11.3).
+ * Splits the capped 101-row sample on `threads_index_forum_activity` into
+ * threads created after `since` and the remaining updated threads.
+ */
+export async function forumLegacyActivitySince(
+	db: D1DatabaseLike,
+	forumId: string,
+	since: string,
+): Promise<{ newThreadCount: number; updatedThreadCount: number; latestActivityAt?: string }> {
+	const row = await db
+		.prepare(
+			`WITH recent AS MATERIALIZED (
+				SELECT t.created_at, t.last_activity_at
+				FROM threads_index t INDEXED BY threads_index_forum_activity
+				WHERE t.forum_id = ? AND t.deleted_at IS NULL AND t.last_activity_at > ?
+				ORDER BY t.last_activity_at DESC, t.rowid DESC
+				LIMIT ${cappedCountLimit + 1}
+			)
+			SELECT
+				COUNT(*) AS sampleCount,
+				SUM(CASE WHEN created_at > ? THEN 1 ELSE 0 END) AS newThreadCount,
+				MAX(last_activity_at) AS latestActivityAt
+			FROM recent`,
+		)
+		.bind(forumId, since, since)
+		.first<{ sampleCount: number | null; newThreadCount: number | null; latestActivityAt: string | null }>();
+	const sampleCount = Number(row?.sampleCount ?? 0);
+	const newThreadCount = Number(row?.newThreadCount ?? 0);
+	return {
+		newThreadCount,
+		updatedThreadCount: Math.max(0, sampleCount - newThreadCount),
+		...(row?.latestActivityAt ? { latestActivityAt: row.latestActivityAt } : {}),
+	};
+}
+
 export async function threadActivitySince(
 	db: D1DatabaseLike,
 	threadId: string,

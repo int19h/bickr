@@ -9598,6 +9598,7 @@ export function apiErrorPayload(value: unknown): ApiErrorPayload | null {
 
 const apiErrorCodes = new Set<ApiErrorPayload['error']>([
 	'bad_request',
+	'client_outdated',
 	'conflict',
 	'forbidden',
 	'not_found',
@@ -9663,7 +9664,13 @@ function apiErrorForumWriteCause(value: unknown): ForumWriteErrorCause | undefin
 }
 
 export function repositoryErrorCode(code: ApiErrorPayload['error']): RepositoryError['code'] {
-	return code === 'oauth_error' ? 'server_error' : code;
+	if (code === 'oauth_error') {
+		return 'server_error';
+	}
+	if (code === 'client_outdated') {
+		return 'bad_request';
+	}
+	return code;
 }
 
 function runtimeContextLine(row: RuntimeRow, selfBotId?: string): string {

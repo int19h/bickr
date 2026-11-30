@@ -57,5 +57,11 @@ function isErrorPayload(value: unknown): value is { ok: false; error: ApiErrorCo
 }
 
 function repositoryErrorCode(value: ApiErrorCode): RepositoryError["code"] {
-	return value === "oauth_error" ? "server_error" : value;
+	if (value === "oauth_error") {
+		return "server_error";
+	}
+	if (value === "client_outdated") {
+		return "bad_request";
+	}
+	return value;
 }

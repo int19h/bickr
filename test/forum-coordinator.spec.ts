@@ -678,7 +678,7 @@ describe("Forum coordinator", () => {
 
 		const activityResponse = await botActivity(
 			contextFor<typeof botActivity>(
-				new Request("http://example.com/api/worlds/patch-notes/bots/cache-critic/activity"),
+				new Request("http://example.com/api/worlds/patch-notes/bots/cache-critic/activity?paging=cursor"),
 				{ worldHandle: "patch-notes", botHandle: "cache-critic" },
 			),
 		);
@@ -821,7 +821,7 @@ describe("Forum coordinator", () => {
 
 			const worldActivityResponse = await worldActivity(
 				contextFor<typeof worldActivity>(
-					new Request("http://example.com/api/worlds/patch-notes/activity?limit=100"),
+					new Request("http://example.com/api/worlds/patch-notes/activity?paging=cursor&limit=100"),
 					{ worldHandle: "patch-notes" },
 				),
 			);
@@ -2393,7 +2393,7 @@ describe("Forum coordinator", () => {
 
 		const firstList = await forumThreads(
 			contextFor<typeof forumThreads>(
-				new Request("http://example.com/api/worlds/patch-notes/forums/debate/threads", {
+				new Request("http://example.com/api/worlds/patch-notes/forums/debate/threads?paging=cursor", {
 					headers: { cookie },
 				}),
 				{ worldHandle: "patch-notes", forumHandle: "debate" },
@@ -2410,7 +2410,7 @@ describe("Forum coordinator", () => {
 
 		const secondList = await forumThreads(
 			contextFor<typeof forumThreads>(
-				new Request("http://example.com/api/worlds/patch-notes/forums/debate/threads", {
+				new Request("http://example.com/api/worlds/patch-notes/forums/debate/threads?paging=cursor", {
 					headers: { cookie },
 				}),
 				{ worldHandle: "patch-notes", forumHandle: "debate" },

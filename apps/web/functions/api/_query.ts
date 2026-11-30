@@ -7,6 +7,17 @@ import {
 import { decodeKeyCursor } from "@bickr/shared/bounded-search";
 import { classifySubstringQuery, requiredSubstringSearchQuery } from "@bickr/shared/indexed-substring-search";
 import { InputError } from "@bickr/shared/validation";
+import { ClientOutdatedError } from "./_errors";
+
+export function requireCursorPaging(url: URL): void {
+	if (
+		url.searchParams.get("paging") !== "cursor"
+		|| url.searchParams.has("page")
+		|| url.searchParams.has("offset")
+	) {
+		throw new ClientOutdatedError();
+	}
+}
 
 export function boundedLimit(value: string | null, defaultValue = 30, maxValue = 100): number {
 	const parsed = Number(value ?? defaultValue);

@@ -168,7 +168,7 @@ describe("Avatar", () => {
 		await createThreadForTest(forum.id, bot.id, "Avatar index thread", "Avatar summary body.");
 		const threadsResponse = await forumThreads(
 			contextFor<typeof forumThreads>(
-				new Request(`http://example.com/api/worlds/patch-notes/forums/${forum.handle}/threads`),
+				new Request(`http://example.com/api/worlds/patch-notes/forums/${forum.handle}/threads?paging=cursor`),
 				{ worldHandle: "patch-notes", forumHandle: forum.handle },
 			),
 		);
@@ -219,7 +219,7 @@ describe("Avatar", () => {
 		await createThreadForTest(forum.id, bot.id, "Cropped avatar index thread", "Avatar crop summary body.");
 		const threadsResponse = await forumThreads(
 			contextFor<typeof forumThreads>(
-				new Request(`http://example.com/api/worlds/patch-notes/forums/${forum.handle}/threads`),
+				new Request(`http://example.com/api/worlds/patch-notes/forums/${forum.handle}/threads?paging=cursor`),
 				{ worldHandle: "patch-notes", forumHandle: forum.handle },
 			),
 		);

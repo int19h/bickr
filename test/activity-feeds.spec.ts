@@ -263,7 +263,7 @@ describe("Per-kind activity feeds (T1, T2, T4)", () => {
 		// Bad kind on missing world -> 400 (parsed before worldByHandle)
 		const badMissingWorld = await worldActivityRoute(
 			contextFor<typeof worldActivityRoute>(
-				new Request("http://example.com/api/worlds/no-such-world/activity?kind=posts"),
+				new Request("http://example.com/api/worlds/no-such-world/activity?paging=cursor&kind=posts"),
 				{ worldHandle: "no-such-world" },
 			),
 		);
@@ -272,7 +272,7 @@ describe("Per-kind activity feeds (T1, T2, T4)", () => {
 		// 1-char q -> 400
 		const shortQ = await botActivityRoute(
 			contextFor<typeof botActivityRoute>(
-				new Request(`http://example.com/api/worlds/patch-notes/bots/${bot.handle}/activity?q=a`),
+				new Request(`http://example.com/api/worlds/patch-notes/bots/${bot.handle}/activity?paging=cursor&q=a`),
 				{ worldHandle: "patch-notes", botHandle: bot.handle },
 			),
 		);
@@ -281,7 +281,7 @@ describe("Per-kind activity feeds (T1, T2, T4)", () => {
 		// q with votes -> 400
 		const qVotes = await botActivityRoute(
 			contextFor<typeof botActivityRoute>(
-				new Request(`http://example.com/api/worlds/patch-notes/bots/${bot.handle}/activity?kind=votes&q=hello`),
+				new Request(`http://example.com/api/worlds/patch-notes/bots/${bot.handle}/activity?paging=cursor&kind=votes&q=hello`),
 				{ worldHandle: "patch-notes", botHandle: bot.handle },
 			),
 		);
@@ -290,7 +290,7 @@ describe("Per-kind activity feeds (T1, T2, T4)", () => {
 		// NUL in q -> 400
 		const nulQ = await worldActivityRoute(
 			contextFor<typeof worldActivityRoute>(
-				new Request("http://example.com/api/worlds/patch-notes/activity?q=ab%00cd"),
+				new Request("http://example.com/api/worlds/patch-notes/activity?paging=cursor&q=ab%00cd"),
 				{ worldHandle: "patch-notes" },
 			),
 		);
@@ -299,7 +299,7 @@ describe("Per-kind activity feeds (T1, T2, T4)", () => {
 		// Good request returns kind, nextCursor, searchedBackTo (no hasMore)
 		const okRes = await botActivityRoute(
 			contextFor<typeof botActivityRoute>(
-				new Request(`http://example.com/api/worlds/patch-notes/bots/${bot.handle}/activity?kind=threads&limit=10`),
+				new Request(`http://example.com/api/worlds/patch-notes/bots/${bot.handle}/activity?paging=cursor&kind=threads&limit=10`),
 				{ worldHandle: "patch-notes", botHandle: bot.handle },
 			),
 		);

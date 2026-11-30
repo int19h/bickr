@@ -1,5 +1,5 @@
 import { ok } from "@bickr/shared/api";
-import { forumActivitySince, forumByHandle } from "@bickr/shared/social";
+import { forumActivitySince, forumByHandle, forumLegacyActivitySince } from "@bickr/shared/social";
 import { normalizeHandleParam } from "@bickr/shared/validation";
 import { type AppEnv } from "../../../../_auth";
 import { pageErrorResponse } from "../../../../_errors";
@@ -15,7 +15,27 @@ export const onRequestGet: PagesFunction<AppEnv, "worldHandle" | "forumHandle"> 
 		const url = new URL(request.url);
 		const since = parseSince(url.searchParams.get("since"));
 		const forum = await forumByHandle(env.BICKR_KV, env.BICKR_D1, worldHandle, forumHandle);
-		return ok({ activity: await forumActivitySince(env.BICKR_D1, forum.id, since), checkedAt: new Date().toISOString() });
+		const checkedAt = new Date().toISOString();
+		if (url.searchParams.get("paging") === "cursor") {
+			const activity = await forumActivitySince(env.BICKR_D1, forum.id, since);
+			return ok({
+				activity: {
+					changedThreadCount: activity.changedThreadCount,
+					capped: activity.capped,
+					...(activity.latestActivityAt ? { latestActivityAt: activity.latestActivityAt } : {}),
+				},
+				checkedAt,
+			});
+		}
+		const legacy = await forumLegacyActivitySince(env.BICKR_D1, forum.id, since);
+		return ok({
+			activity: {
+				newThreadCount: legacy.newThreadCount,
+				updatedThreadCount: legacy.updatedThreadCount,
+				...(legacy.latestActivityAt ? { latestActivityAt: legacy.latestActivityAt } : {}),
+			},
+			checkedAt,
+		});
 	} catch (error) {
 		return pageErrorResponse(error);
 	}

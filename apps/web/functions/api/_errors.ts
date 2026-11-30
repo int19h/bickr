@@ -5,7 +5,19 @@ import { InvalidSemanticSearchResponseError } from "@bickr/shared/search";
 import { InputError } from "@bickr/shared/validation";
 import { AuthRequiredError, ProfileIncompleteError } from "./_auth";
 
+export const clientOutdatedMessage = "Bickr was updated. Reload the page, or update the Bickr CLI.";
+
+export class ClientOutdatedError extends Error {
+	constructor(message = clientOutdatedMessage) {
+		super(message);
+		this.name = "ClientOutdatedError";
+	}
+}
+
 export function pageErrorResponse(error: unknown): Response {
+	if (error instanceof ClientOutdatedError) {
+		return fail("client_outdated", error.message, 400);
+	}
 	if (error instanceof AuthRequiredError) {
 		return fail("unauthorized", error.message, 401);
 	}

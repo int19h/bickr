@@ -22,7 +22,15 @@ export const onRequestGet: PagesFunction<
 				{ status: 404 },
 			);
 		}
-		return ok({ activity: await threadActivitySince(env.BICKR_D1, thread.id, since), checkedAt: new Date().toISOString() });
+		const activity = await threadActivitySince(env.BICKR_D1, thread.id, since);
+		return ok({
+			activity: {
+				newCommentCount: activity.newCommentCount,
+				capped: activity.capped,
+				...(activity.latestActivityAt ? { latestActivityAt: activity.latestActivityAt } : {}),
+			},
+			checkedAt: new Date().toISOString(),
+		});
 	} catch (error) {
 		return pageErrorResponse(error);
 	}

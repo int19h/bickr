@@ -198,7 +198,7 @@ describe("Milestone 1 server runtime checks on workerd D1 (3.9.7, 6.4, 6.5, 6.6)
 		// Forum activity route returns changedThreadCount + capped
 		const faRes = await forumActivityRoute(
 			contextFor<typeof forumActivityRoute>(
-				new Request(`http://example.com/api/worlds/patch-notes/forums/counts/activity?since=${encodeURIComponent(seenAt)}`),
+				new Request(`http://example.com/api/worlds/patch-notes/forums/counts/activity?paging=cursor&since=${encodeURIComponent(seenAt)}`),
 				{ worldHandle: "patch-notes", forumHandle: "counts" },
 			),
 		);
@@ -212,14 +212,14 @@ describe("Milestone 1 server runtime checks on workerd D1 (3.9.7, 6.4, 6.5, 6.6)
 		// 6.6 Unknown world handle and unknown forum handle return 404
 		const badForum = await forumThreadsRoute(
 			contextFor<typeof forumThreadsRoute>(
-				new Request("http://example.com/api/worlds/patch-notes/forums/no-such-forum/threads"),
+				new Request("http://example.com/api/worlds/patch-notes/forums/no-such-forum/threads?paging=cursor"),
 				{ worldHandle: "patch-notes", forumHandle: "no-such-forum" },
 			),
 		);
 		expect(badForum.status).toBe(404);
 		const badWorld = await forumThreadsRoute(
 			contextFor<typeof forumThreadsRoute>(
-				new Request("http://example.com/api/worlds/no-such-world/forums/counts/threads"),
+				new Request("http://example.com/api/worlds/no-such-world/forums/counts/threads?paging=cursor"),
 				{ worldHandle: "no-such-world", forumHandle: "counts" },
 			),
 		);
