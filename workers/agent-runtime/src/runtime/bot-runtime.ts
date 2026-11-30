@@ -2491,7 +2491,7 @@ export class BotRuntime {
 			const body = runtimeRecord(await readJsonBody(request));
 			const id = normalizeNoteId(body.id);
 			const bot = await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId);
-			const note = this.notes.read(botTextFor(bot), id);
+			const note = this.notes.read(botTextFor(bot), id, bot.id);
 			if (!note) throw new RepositoryError('not_found', 'Note not found.', 404);
 			return ok({ note: { ...note, links: await noteLinkViews(this.env.BICKR_D1, bot.homeWorldId, note.links) } satisfies BotNoteView });
 		}
@@ -6289,7 +6289,7 @@ export class BotRuntime {
 					.toArray(),
 			setLastSuccessfulLogOffSeq: (seq) => this.setLastSuccessfulLogOffSeq(seq, 'tool_result'),
 			listNotes: (cursor, limit, links, unknownFilters, includePlan) => this.notes.list(cursor, limit, links, unknownFilters, includePlan),
-			readNote: (id) => this.notes.read(bot.text, id),
+			readNote: (id) => this.notes.read(bot.text, id, bot.id),
 			writeNote: (id, content, links) => this.writeNote(id, content, links, runContext.inferenceAttribution, beforeMutation),
 			deleteNote: (id) => this.deleteNote(bot.text, id, beforeMutation),
 			viewProfiles: (profileBot, usernames, profileRunId, seenVia) => this.viewProfilesForUsernames(profileBot, usernames, profileRunId, seenVia, true, false),
@@ -6451,7 +6451,7 @@ export class BotRuntime {
 		const references = introForums.length ? await resultForumIds(this.env.BICKR_D1, bot.homeWorldId, introForums) : new Map<string, string>();
 		const viewContext = { contentIdentities, time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt }, text: bot.text, selfId: bot.id, scope: existingProviderContent.clone(), writtenAt: new Date().toISOString(), references };
 		if (planEnabled(bot.toolSettings)) {
-			const plan = this.notes.read(bot.text, planNoteId);
+			const plan = this.notes.read(bot.text, planNoteId, bot.id);
 			if (plan) {
 				const links = await noteLinkViews(this.env.BICKR_D1, bot.homeWorldId, plan.links);
 				const call = syntheticToolCall(runId, 'read_note', toolCalls.length, { id: planNoteId });

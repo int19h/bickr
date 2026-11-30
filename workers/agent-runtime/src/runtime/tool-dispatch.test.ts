@@ -64,7 +64,7 @@ function harness(name: string, args: Record<string, unknown>) {
 		recentToolResultRows: () => storage.sql.exec("SELECT * FROM events WHERE type = 'tool_result'").toArray() as ReturnType<RuntimeToolsRuntime['recentToolResultRows']>,
 		setLastSuccessfulLogOffSeq: () => {},
 		writeNote: (id, content, links) => notes.write(id, content, links, undefined, beforeWrite),
-		deleteNote: (id) => notes.delete(text, id, beforeWrite), readNote: (id) => notes.read(text, id),
+		deleteNote: (id) => notes.delete(text, id, beforeWrite), readNote: (id) => notes.read(text, id, bot.id),
 		listNotes: (cursor, limit, links, unknown, includePlan) => notes.list(cursor, limit, links, unknown, includePlan),
 		viewProfiles: async () => { throw new Error('Unused.'); },
 	};
@@ -104,7 +104,7 @@ describe('actual preparation and send boundaries', () => {
 		h.signal.abort(); gate.resolve({ results: [] });
 		expect(await pending).toBeInstanceOf(TickStoppedError);
 		expect(h.settle()).toBe(text.format('recovery.notDispatched'));
-		expect(h.notes.read(text, 'meeting')).toBeNull();
+		expect(h.notes.read(text, 'meeting', bot.id)).toBeNull();
 	});
 
 	it('keeps profile preparation before the first follow write', async () => {
@@ -266,7 +266,7 @@ it('rolls back the note journal marker with a failed local transaction', () => {
 	storage.database.exec("CREATE TRIGGER fail_note BEFORE INSERT ON notes BEGIN SELECT RAISE(ABORT, 'note write failed'); END");
 	expect(() => h.capabilities.writeNote('meeting', 'Body', [])).toThrow('note write failed');
 	expect(h.journal().stage).toBe('prepared');
-	expect(h.notes.read(text, 'meeting')).toBeNull();
+	expect(h.notes.read(text, 'meeting', bot.id)).toBeNull();
 });
 
 it.each(['write', 'delete'] as const)('leaves a known note %s refusal before dispatch', (action) => {

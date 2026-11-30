@@ -69,7 +69,7 @@ function isValidAttributionModel(value: unknown): value is string {
 }
 
 function isValidAttributionSourceField(value: unknown): value is string {
-	return typeof value === "string" && value.length > 0 && value.length <= maxInferenceAttributionSourceFieldLength;
+	return typeof value === "string" && value.trim().length > 0 && value.length <= maxInferenceAttributionSourceFieldLength;
 }
 
 function isValidAttributionRequestSeq(value: unknown): value is number {
@@ -113,20 +113,6 @@ export function tryProjectInferenceAttribution(
 	};
 }
 
-export function projectInferenceAttribution(attribution: InferenceAttribution): InferenceAttribution {
-	return {
-		model: attribution.model,
-		parameters: projectPublicInferenceParameters(attribution.parameters),
-		source: {
-			botId: attribution.source.botId,
-			worldHandle: attribution.source.worldHandle,
-			botHandle: attribution.source.botHandle,
-			runId: attribution.source.runId,
-			requestSeq: attribution.source.requestSeq,
-		},
-	};
-}
-
 export function inferenceAttributionForRequest(request: unknown, source: InferenceAttribution["source"]): InferenceAttribution {
 	const input = record(request);
 	if (!isValidAttributionModel(input.model)) throw new InputError("Inference model is required.");
@@ -155,7 +141,7 @@ export function parseInferenceAttribution(value: unknown, botId: string): Infere
 
 export function storedInferenceAttribution(
 	json: string | null | undefined,
-	expectedBotId?: string,
+	expectedBotId: string,
 ): { inferenceAttribution?: InferenceAttribution } {
 	if (!json) return {};
 	try {

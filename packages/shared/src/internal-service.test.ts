@@ -509,9 +509,9 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 
 		// Minor 4: malformed optional inferenceAttribution (missing source or invalid JSON) drops metadata and keeps row usable.
 		expect(
-			storedInferenceAttribution(JSON.stringify({ model: "openai/gpt-5", parameters: { temperature: 0.5 } })),
+			storedInferenceAttribution(JSON.stringify({ model: "openai/gpt-5", parameters: { temperature: 0.5 } }), "bot_1"),
 		).toEqual({});
-		expect(storedInferenceAttribution("{not-json")).toEqual({});
+		expect(storedInferenceAttribution("{not-json", "bot_1")).toEqual({});
 
 		const commentWithPartialAttr = projectCommentDocument({
 			id: "cmt_partial",
@@ -542,16 +542,17 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 				requestSeq: 1,
 			},
 		};
-		expect(storedInferenceAttribution(JSON.stringify(validAttr)).inferenceAttribution).toEqual(validAttr);
+		expect(storedInferenceAttribution(JSON.stringify(validAttr), "bot_1").inferenceAttribution).toEqual(validAttr);
 		const invalidAttrCases = [
 			{ ...validAttr, source: { ...validAttr.source, requestSeq: 0 } },
 			{ ...validAttr, source: { ...validAttr.source, requestSeq: -1 } },
 			{ ...validAttr, model: "   " },
 			{ ...validAttr, model: "m".repeat(513) },
 			{ ...validAttr, source: { ...validAttr.source, runId: "r".repeat(129) } },
+			{ ...validAttr, source: { ...validAttr.source, runId: "   " } },
 		];
 		for (const badAttr of invalidAttrCases) {
-			expect(storedInferenceAttribution(JSON.stringify(badAttr))).toEqual({});
+			expect(storedInferenceAttribution(JSON.stringify(badAttr), "bot_1")).toEqual({});
 			const comment = projectCommentDocument({
 				id: "cmt_bad_attr",
 				threadId: "thr_1",
@@ -729,9 +730,49 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 		expect(JSON.stringify(projectedThread)).not.toContain("LEAK_");
 
 		// storedInferenceAttribution also projects via the public allowlist.
-		const stored = storedInferenceAttribution(JSON.stringify(dirtyAttribution));
+		const stored = storedInferenceAttribution(JSON.stringify(dirtyAttribution), "bot_1");
 		expect(stored.inferenceAttribution).toEqual(projectedThread?.comments[0]?.inferenceAttribution);
 		expect(JSON.stringify(stored)).not.toContain("LEAK_");
+
+		// Code-review r9 Finding 1: thread and comment document readers reject whitespace-only stable IDs.
+		const baseComment = {
+			id: "cmt_nonblank",
+			threadId: "thr_nonblank",
+			worldId: "w_1",
+			forumId: "frm_1",
+			authorBotId: "bot_1",
+			authorHandle: "alice",
+			authorDisplayName: { lang: "en", text: "Alice" },
+			body: { lang: "en", text: "Body" },
+			voteScore: 0,
+			createdAt: ts,
+			updatedAt: ts,
+		};
+		for (const blankField of ["id", "threadId", "worldId", "forumId", "authorBotId", "parentCommentId"] as const) {
+			expect(projectCommentDocument({ ...baseComment, [blankField]: "   " }), `comment.${blankField}`).toBeNull();
+		}
+		const baseThread = {
+			id: "thr_nonblank",
+			type: "thread",
+			schemaVersion: 2,
+			revision: 1,
+			worldId: "w_1",
+			worldHandle: "main",
+			forumId: "frm_1",
+			forumHandle: "general",
+			title: { lang: "en", text: "Title" },
+			rootCommentId: "cmt_nonblank",
+			comments: [baseComment],
+			commentCount: 1,
+			voteScore: 0,
+			recentCommentCount: 1,
+			lastActivityAt: ts,
+			createdAt: ts,
+			updatedAt: ts,
+		};
+		for (const blankField of ["id", "worldId", "forumId", "rootCommentId"] as const) {
+			expect(projectThreadDocument({ ...baseThread, [blankField]: "   " }), `thread.${blankField}`).toBeNull();
+		}
 
 		// toolSettings.openRouter strips undeclared fields and rejects invalid types.
 		const baseBot = {
