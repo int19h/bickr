@@ -1,7 +1,8 @@
 import { BodySizeLimitError, BodyReadTimeoutError } from "@bickr/shared/bounded-body";
 import { fail } from "@bickr/shared/api";
 import {
-	isD1OverloadError,
+	isOverloadError,
+	ServiceBusyError,
 	serviceBusyMessage,
 	serviceBusyRetryAfterSeconds,
 	serviceBusyUnknownOutcomeMessage,
@@ -11,22 +12,13 @@ import { InvalidSemanticSearchResponseError } from "@bickr/shared/search";
 import { InputError } from "@bickr/shared/validation";
 import { AuthRequiredError, ProfileIncompleteError } from "./_auth";
 
+export { ServiceBusyError };
 export const clientOutdatedMessage = "Bickr was updated. Reload the page, or update the Bickr CLI.";
 
 export class ClientOutdatedError extends Error {
 	constructor(message = clientOutdatedMessage) {
 		super(message);
 		this.name = "ClientOutdatedError";
-	}
-}
-
-export class ServiceBusyError extends Error {
-	readonly code: "service_busy" | "service_busy_unknown_outcome";
-
-	constructor(code: "service_busy" | "service_busy_unknown_outcome", message?: string) {
-		super(message ?? (code === "service_busy" ? serviceBusyMessage : serviceBusyUnknownOutcomeMessage));
-		this.name = "ServiceBusyError";
-		this.code = code;
 	}
 }
 
@@ -53,7 +45,7 @@ export function pageErrorResponse(error: unknown, options?: { pureRead?: boolean
 
 	if (error instanceof BodySizeLimitError) return fail("bad_request", "The request body is too large.", 413);
 	if (error instanceof BodyReadTimeoutError) return fail("bad_request", "The request body took too long.", 408);
-	if (isD1OverloadError(error) || error instanceof ServiceBusyError) {
+	if (isOverloadError(error)) {
 		if (options?.pureRead === true) {
 			return fail("service_busy", serviceBusyMessage, 503, undefined, {
 				"retry-after": String(serviceBusyRetryAfterSeconds),

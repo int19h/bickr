@@ -56,8 +56,10 @@ import {
 } from '@bickr/shared/avatar-storage';
 import { isCloudflareRateLimitError, retryCloudflareOperation } from '@bickr/shared/cloudflare';
 import {
-	isD1OverloadError,
 	isD1UniqueConstraintError,
+	isOverloadError,
+	serviceBusyMessage,
+	serviceBusyRetryAfterSeconds,
 	serviceBusyUnknownOutcomeMessage,
 } from '@bickr/shared/d1-errors';
 import {
@@ -2695,10 +2697,21 @@ export class BotRuntime {
 			// frame lands, so its rejection carries the same typed cause the HTTP
 			// routes answer with rather than only prose the client cannot branch on.
 			const details = error instanceof RepositoryError ? error.details : undefined;
+			const wsCode = error instanceof RepositoryError
+				? error.code
+				: isOverloadError(error)
+					? 'service_busy_unknown_outcome'
+					: error instanceof MaintenanceModeEnabledError || error instanceof MaintenanceControlUnavailableError
+						? 'maintenance'
+						: undefined;
 			ws.send(JSON.stringify({
 				type: 'error',
-				message: error instanceof Error ? error.message : 'Bad message.',
-				...(error instanceof RepositoryError ? { code: error.code } : error instanceof MaintenanceModeEnabledError || error instanceof MaintenanceControlUnavailableError ? { code: 'maintenance' } : {}),
+				message: wsCode === 'service_busy_unknown_outcome'
+					? serviceBusyUnknownOutcomeMessage
+					: error instanceof Error
+						? error.message
+						: 'Bad message.',
+				...(wsCode ? { code: wsCode } : {}),
 				...(details?.runtimeStorageCause ? { runtimeStorageCause: details.runtimeStorageCause } : {}),
 			}));
 		}
@@ -10452,7 +10465,7 @@ export function agentRuntimeNotFoundResponse(): Response {
 	);
 }
 
-export function errorResponse(error: unknown): Response {
+export function errorResponse(error: unknown, options?: { pureRead?: boolean }): Response {
 	if (error instanceof RepositoryError) {
 		return fail(error.code, error.message, error.status, error.details);
 	}
@@ -10471,7 +10484,12 @@ export function errorResponse(error: unknown): Response {
 	if (isD1UniqueConstraintError(error)) {
 		return fail('conflict', 'That handle is already in use.', 409);
 	}
-	if (isD1OverloadError(error)) {
+	if (isOverloadError(error)) {
+		if (options?.pureRead === true) {
+			return fail('service_busy', serviceBusyMessage, 503, undefined, {
+				'retry-after': String(serviceBusyRetryAfterSeconds),
+			});
+		}
 		return fail('service_busy_unknown_outcome', serviceBusyUnknownOutcomeMessage, 503);
 	}
 

@@ -2864,17 +2864,29 @@ export async function handleAgentRuntimeRequest(
 	return coordinator.queue ? coordinator.queue.run(operation) : operation();
 }
 
+const pureReadAgentRuntimeRouteIds = new Set([
+	'search-entities',
+	'inference-cost-statistics',
+	'list-inference-configurations',
+	'get-inference-configuration',
+	'list-inference-presets',
+	'list-inference-credentials',
+	'canonical-inference-annotations',
+]);
+
 async function handleAgentRuntimeRequestExclusive(
 	request: Request,
 	env: AgentRuntimeRouteEnv,
 	coordinator: UserBotsCoordinatorContext,
 ): Promise<Response> {
+	let pureRead = false;
 	try {
 		const url = new URL(request.url);
 		const resolved = resolveAgentRuntimeRoute(url.pathname, request.method);
 		if (!resolved || !('handler' in resolved.route)) {
 			return fail('not_found', 'Agent runtime route not found.', 404);
 		}
+		pureRead = resolved.route.method === 'GET' && pureReadAgentRuntimeRouteIds.has(resolved.route.id);
 		return await resolved.route.handler({
 			request,
 			env,
@@ -2884,7 +2896,7 @@ async function handleAgentRuntimeRequestExclusive(
 			match: resolved.match,
 		});
 	} catch (error) {
-		return errorResponse(error);
+		return errorResponse(error, { pureRead });
 	}
 }
 

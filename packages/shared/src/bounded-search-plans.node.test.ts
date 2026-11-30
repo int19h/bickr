@@ -1447,6 +1447,42 @@ describe("Milestone 1 completeness, forum list, handle lookup, capped counts, sp
 			await expect(listThreadsPageWithReadState(h.db, "f1", null, { sort: "hot", cursor: keyCur })).rejects.toThrowError(invalidCursorMessage);
 			await expect(searchThreads(h.db, "w1", "counter", 20, seenTs, hotCur)).rejects.toThrowError(invalidCursorMessage);
 			expect(() => parsePostSearchRequest({ query: "counter", world: "w1", cursor: hotCur })).toThrowError(invalidCursorMessage);
+
+			// Code-review r1 Finding 8: forum_new_read_state logs the actual executed branch (candidate vs walk), never hardcoded "walk"
+			const loggedEntries: Array<Record<string, unknown>> = [];
+			const originalLog = console.log;
+			console.log = (...args: unknown[]) => {
+				if (typeof args[0] === "string" && args[0].startsWith("{")) {
+					try {
+						loggedEntries.push(JSON.parse(args[0]) as Record<string, unknown>);
+					} catch {
+						// ignore non-JSON log
+					}
+				}
+			};
+			try {
+				await listThreadsPageWithReadState(h.db, "f1", "usr_1", {
+					sort: "recent",
+					limit: 20,
+					search: requireAcceptedSubstringQuery(classifySubstringQuery("absentquasar")),
+				});
+				const candMain = loggedEntries.find((e) => e.source === "forum_new");
+				const candRead = loggedEntries.find((e) => e.source === "forum_new_read_state");
+				expect(candMain?.branch).toBe("candidate");
+				expect(candRead?.branch).toBe("candidate");
+
+				loggedEntries.length = 0;
+				await listThreadsPageWithReadState(h.db, "f1", "usr_1", {
+					sort: "recent",
+					limit: 20,
+				});
+				const walkMain = loggedEntries.find((e) => e.source === "forum_new");
+				const walkRead = loggedEntries.find((e) => e.source === "forum_new_read_state");
+				expect(walkMain?.branch).toBe("walk");
+				expect(walkRead?.branch).toBe("walk");
+			} finally {
+				console.log = originalLog;
+			}
 		},
 	);
 });

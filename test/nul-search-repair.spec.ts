@@ -53,6 +53,7 @@ describe("Section 3.9.3-3.9.6 & 12.6: permanent forum coordinator NUL search-ind
 		};
 		const forumCoordinatorNamespace = {
 			idFromName: (id: string) => id as unknown as DurableObjectId,
+			idFromString: (id: string) => id as unknown as DurableObjectId,
 			get: (id: DurableObjectId) => {
 				const name = String(id);
 				return {
@@ -282,5 +283,192 @@ describe("Section 3.9.3-3.9.6 & 12.6: permanent forum coordinator NUL search-ind
 		expect(
 			await testEnv.BICKR_D1.prepare(`SELECT rowid FROM comment_search_trigrams WHERE comment_search_trigrams MATCH '"bea"' AND rowid = ?`).bind(secondRowid).first(),
 		).toEqual({ rowid: secondRowid });
+	});
+
+	it("preserves non-search columns (forum_handle, recent_comment_count), reports missing_projection, drains future thread_mutation_wakes under maintenance mode, and preserves downstream overload status", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const forum = await createForumForTest(cookie, "nul-preserve");
+		const bot = await createBotForTest(cookie, "nul-preserve-bot");
+		const openingThread = await createThreadForTest(forum.id, bot.id, "Preserve Title", "left\u0000right");
+		const reply = await createCommentForTest(openingThread.id, bot.id, "reply\u0000part");
+
+		// Mutate non-search columns that canonical KV does NOT carry or that can diverge (forum rename, rolling counter)
+		await testEnv.BICKR_D1.batch([
+			testEnv.BICKR_D1.prepare(
+				`UPDATE threads_index SET forum_handle = 'renamed-forum', recent_comment_count = 0, search_text = ?, search_short_tokens = ? WHERE thread_id = ?`,
+			).bind("preserve title\nleft\u0000right", "pr re es se er rv ve", openingThread.id),
+			testEnv.BICKR_D1.prepare(
+				`UPDATE comments_index SET search_text = ?, search_short_tokens = ? WHERE comment_id = ?`,
+			).bind("left\u0000right", "le ef ft", openingThread.rootCommentId),
+		]);
+
+		const storages = new Map<string, ReturnType<typeof memoryDurableStorage>>();
+		const queues = new Map<string, ExclusiveOperationQueue>();
+		let injectOverloadForThread: string | null = null;
+		const baseEnv = { BICKR_D1: testEnv.BICKR_D1, BICKR_KV: testEnv.BICKR_KV };
+		const coordinatorFor = (id: string) => {
+			let durable = storages.get(id);
+			if (!durable) {
+				durable = memoryDurableStorage();
+				storages.set(id, durable);
+			}
+			let queue = queues.get(id);
+			if (!queue) {
+				queue = new ExclusiveOperationQueue();
+				queues.set(id, queue);
+			}
+			return {
+				durable,
+				context: { objectId: id, storage: durable.storage, cache: { entry: null }, queue },
+			};
+		};
+		const forumCoordinatorNamespace = {
+			idFromName: (id: string) => id as unknown as DurableObjectId,
+			idFromString: (id: string) => id as unknown as DurableObjectId,
+			get: (id: DurableObjectId) => {
+				const name = String(id);
+				return {
+					fetch: (request: Request) => {
+						if (injectOverloadForThread === name) {
+							return Promise.resolve(
+								Response.json(
+									{ ok: false, error: "service_busy_unknown_outcome", message: "The service is busy." },
+									{ status: 503 },
+								),
+							);
+						}
+						return handleForumCoordinatorRequest(request, baseEnv, coordinatorFor(name).context);
+					},
+				};
+			},
+		} as unknown as DurableObjectNamespace;
+		const workerEnv = {
+			...baseEnv,
+			FORUM_COORDINATOR: forumCoordinatorNamespace,
+			WORLD_COORDINATOR: forumCoordinatorNamespace,
+			INTERNAL_SERVICE_SECRET: "test-secret",
+		} as unknown as Parameters<typeof forumCoordinatorWorker.fetch>[1];
+
+		const callInternal = (path: string, body: unknown) =>
+			forumCoordinatorWorker.fetch(
+				new Request(internalServiceUrl(path), {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						[internalServiceAuthHeader]: "test-secret",
+					},
+					body: JSON.stringify(body),
+				}) as never,
+				workerEnv,
+			);
+
+		// 1. Enable maintenance mode AND stage a postponed/future wake in thread_mutation_wakes (2099)
+		await testEnv.BICKR_D1.prepare(
+			`INSERT INTO maintenance_control (id, enabled, message, activated_at, updated_at)
+			 VALUES (1, 1, 'Scheduled maintenance', '2026-08-20T00:00:00.000Z', '2026-08-20T00:00:00.000Z')
+			 ON CONFLICT(id) DO UPDATE SET enabled = 1, message = 'Scheduled maintenance', activated_at = '2026-08-20T00:00:00.000Z', updated_at = '2026-08-20T00:00:00.000Z'`,
+		).run();
+
+		const storedDoc = JSON.parse((await testEnv.BICKR_KV.get(kvKeys.thread(openingThread.id)))!) as ThreadDocument;
+		const threadCoord = coordinatorFor(openingThread.id);
+		await commitThreadMutation(threadCoord.durable.storage, testEnv.BICKR_D1, openingThread.id, {
+			id: "postponed_wake_1",
+			createdAt: Date.now(),
+			requestHash: "hash_postponed_wake_1",
+			receiptKey: "thread-mutation/receipt/postponed_wake_1",
+			response: { status: 200, headers: [["content-type", "application/json"]], body: JSON.stringify({ ok: true }) },
+			thread: storedDoc,
+			sql: [],
+			kv: [],
+		});
+		// Push next_attempt_at far into the future to simulate backoff after a failed recovery
+		await testEnv.BICKR_D1.prepare(
+			`UPDATE thread_mutation_wakes SET next_attempt_at = '2099-01-01T00:00:00.000Z' WHERE coordinator_id = ?`,
+		).bind(openingThread.id).run();
+
+		// Ordinary mutation POST is still blocked by maintenance mode with 503 maintenance
+		const blockedRes = await callInternal(`/threads/${openingThread.id}/comments`, { body: "blocked" });
+		expect(blockedRes.status).toBe(503);
+		expect(await blockedRes.json()).toMatchObject({ ok: false, error: "maintenance" });
+
+		// 2. Explicit drain passes BOTH outer & inner maintenance guards and drains the future wake!
+		const drainRes = await callInternal("/maintenance/thread-mutations/drain", { limit: 10 });
+		expect(drainRes.status).toBe(200);
+		expect(await drainRes.json()).toEqual({
+			ok: true,
+			data: {
+				drain: {
+					drained: true,
+					attempted: 1,
+					recovered: 1,
+					failedIds: [],
+					remaining: 0,
+				},
+			},
+		});
+		expect(await readPendingThreadMutation(threadCoord.durable.storage)).toBeUndefined();
+		const wakeCount = await testEnv.BICKR_D1.prepare(`SELECT COUNT(*) AS c FROM thread_mutation_wakes`).first<{ c: number }>();
+		expect(wakeCount?.c).toBe(0);
+
+		// 3. Explicit search-index repair passes BOTH outer & inner maintenance guards and preserves forum_handle & recent_comment_count
+		const repairRes = await callInternal("/maintenance/search-index/repair", { postIds: [openingThread.id] });
+		expect(repairRes.status).toBe(200);
+		expect(await repairRes.json()).toEqual({
+			ok: true,
+			data: {
+				results: [{ id: openingThread.id, kind: "thread", threadId: openingThread.id, status: "repaired" }],
+			},
+		});
+		const rowAfterRepair = await testEnv.BICKR_D1.prepare(
+			`SELECT forum_handle AS forumHandle, recent_comment_count AS recentCommentCount, search_text AS searchText FROM threads_index WHERE thread_id = ?`,
+		).bind(openingThread.id).first<{ forumHandle: string; recentCommentCount: number; searchText: string }>();
+		expect(rowAfterRepair).toEqual({
+			forumHandle: "renamed-forum",
+			recentCommentCount: 0,
+			searchText: substringIndexFields("Preserve Title\nleft\u0000right").searchText,
+		});
+
+		// Repeat repair is a true no-op ("unchanged") and still preserves forum_handle & recent_comment_count
+		const repeatRes = await callInternal("/maintenance/search-index/repair", { postIds: [openingThread.id] });
+		expect(repeatRes.status).toBe(200);
+		expect(await repeatRes.json()).toEqual({
+			ok: true,
+			data: {
+				results: [{ id: openingThread.id, kind: "thread", threadId: openingThread.id, status: "unchanged" }],
+			},
+		});
+		expect(
+			await testEnv.BICKR_D1.prepare(
+				`SELECT forum_handle AS forumHandle, recent_comment_count AS recentCommentCount FROM threads_index WHERE thread_id = ?`,
+			).bind(openingThread.id).first(),
+		).toEqual({ forumHandle: "renamed-forum", recentCommentCount: 0 });
+
+		// 4. Missing projection row reports missing_projection instead of silently recreating or claiming unchanged
+		await testEnv.BICKR_D1.prepare(`DELETE FROM comments_index WHERE comment_id = ?`).bind(reply.id).run();
+		const missingProjRes = await callInternal("/maintenance/search-index/repair", {
+			posts: [{ kind: "comment", id: reply.id, threadId: openingThread.id }],
+		});
+		// When comment row is gone from D1, direct lookup without threadId returns missing; if threadId was resolved via root/thread, test root missing too:
+		expect(missingProjRes.status).toBe(200);
+		// Test missing_projection via opening thread whose root comment projection row is deleted while threads_index exists
+		await testEnv.BICKR_D1.prepare(`DELETE FROM comments_index WHERE comment_id = ?`).bind(openingThread.rootCommentId).run();
+		const missingRootProjRes = await callInternal("/maintenance/search-index/repair", { postIds: [openingThread.id] });
+		expect(missingRootProjRes.status).toBe(200);
+		expect(await missingRootProjRes.json()).toEqual({
+			ok: true,
+			data: {
+				results: [{ id: openingThread.id, kind: "thread", threadId: openingThread.id, status: "missing_projection" }],
+			},
+		});
+
+		// 5. Downstream 503 service_busy_unknown_outcome from inner DO is preserved (NOT collapsed to 500 server_error)
+		injectOverloadForThread = openingThread.id;
+		const busyRes = await callInternal("/maintenance/search-index/repair", { postIds: [openingThread.id] });
+		expect(busyRes.status).toBe(503);
+		expect(await busyRes.json()).toMatchObject({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+		});
 	});
 });

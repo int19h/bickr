@@ -1222,15 +1222,16 @@ export async function listThreadsWithReadStateAndKeys(
 	let rawRows: BoundedThreadRow[];
 	let readRows: Array<{ threadId: string; seenThroughAt: string; count: number }> = [];
 	let pageResult: D1Result<unknown> | undefined;
+	let readStateResult: D1Result<unknown> | undefined;
 	if (userId) {
 		const batchResults = await db.batch([
 			pageStatement,
 			buildForumNewReadStateStatement(db, forumId, userId, resolved, keyCursor),
 		]);
 		pageResult = batchResults[0];
+		readStateResult = batchResults[1];
 		rawRows = (batchResults[0]?.results ?? []) as BoundedThreadRow[];
 		readRows = (batchResults[1]?.results ?? []) as Array<{ threadId: string; seenThroughAt: string; count: number }>;
-		logBoundedStatementMeta("forum_new_read_state", "walk", readRows.length, batchResults[1]);
 	} else {
 		const res = await pageStatement.all<BoundedThreadRow>();
 		pageResult = res;
@@ -1238,6 +1239,10 @@ export async function listThreadsWithReadStateAndKeys(
 	}
 	const outcome = unpackBoundedSourceRows(rawRows, 0, threadSummaryFromRow);
 	logBoundedSourceStatement("forum_new", outcome, pageResult);
+	if (userId) {
+		// Both statements share the same candidate gate in one snapshot batch.
+		logBoundedStatementMeta("forum_new_read_state", outcome.status.branch, readRows.length, readStateResult);
+	}
 	const merged = mergeBoundedSources([outcome], resolved.limit);
 	const threads = userId && merged.items.length > 0 ? applyThreadReadState(merged.items, readRows) : merged.items;
 	return {
@@ -5891,6 +5896,34 @@ export function seenItemsFromToolResultEnvelope(envelope: ToolResultEnvelope): S
 		case "posts_searched":
 		case "content_read":
 			return envelope.items.map((item) => ({ type: item.kind, id: item.id }));
+		case "activity_viewed": {
+			const seen: SeenContentItem[] = [];
+			const dedupe = new Set<string>();
+			const push = (item: SeenContentItem) => {
+				const key = `${item.type}:${item.id}`;
+				if (!dedupe.has(key)) {
+					dedupe.add(key);
+					seen.push(item);
+				}
+			};
+			for (const activity of envelope.feed.activities) {
+				if (activity.type === "thread") {
+					push({ type: "thread", id: activity.threadId });
+				} else if (activity.type === "comment") {
+					push({ type: "thread", id: activity.threadId });
+					push({ type: "comment", id: activity.commentId });
+				} else if (activity.type === "vote") {
+					if (activity.threadId) {
+						push({ type: "thread", id: activity.threadId });
+					}
+					const commentId = activity.commentId ?? activity.targetId;
+					if (commentId) {
+						push({ type: "comment", id: commentId });
+					}
+				}
+			}
+			return seen;
+		}
 		case "profile_followed":
 		case "profile_unfollowed":
 		case "profile_viewed":
@@ -5904,7 +5937,6 @@ export function seenItemsFromToolResultEnvelope(envelope: ToolResultEnvelope): S
 		case "profiles_searched":
 		case "profiles_listed":
 		case "notifications_checked":
-		case "activity_viewed":
 		case "followers_queried":
 		case "batch_settled":
 		case "logged_off":
@@ -8618,50 +8650,101 @@ export async function upsertThreadIndexProjection(
 	return normalized;
 }
 
+export type SearchIndexFieldRepairStatus = "repaired" | "unchanged" | "missing_projection";
+
+/**
+ * Repair only the derived `search_text` and `search_short_tokens` columns for a
+ * live opening post (both `threads_index` and its root `comments_index` row
+ * atomically in one batch). Never overwrites independently owned columns such as
+ * `forum_handle` or `recent_comment_count`, and performs zero writes when the
+ * stored search fields already match (spec sections 3.9.3 & 3.9.6).
+ */
 export async function repairThreadSearchIndexProjection(
 	db: D1DatabaseLike,
 	thread: ThreadDocument,
-): Promise<{ changed: boolean }> {
+): Promise<{ status: SearchIndexFieldRepairStatus }> {
 	const root = rootCommentForThread(thread);
 	const title = localizedTextFromStored(thread.title);
 	const expectedThread = substringIndexFields(`${title.text}\n${localizedTextString(root.body)}`);
 	const expectedRoot = substringIndexFields(localizedTextString(root.body));
-	const [existingThread, existingRoot] = await Promise.all([
-		db.prepare(`SELECT search_text AS searchText, search_short_tokens AS shortTokens FROM threads_index WHERE thread_id = ? LIMIT 1`)
-			.bind(thread.id)
-			.first<{ searchText: string | null; shortTokens: string | null }>(),
-		db.prepare(`SELECT search_text AS searchText, search_short_tokens AS shortTokens FROM comments_index WHERE comment_id = ? LIMIT 1`)
-			.bind(root.id)
-			.first<{ searchText: string | null; shortTokens: string | null }>(),
+	const [threadRes, rootRes] = await db.batch([
+		db.prepare(
+			`SELECT search_text AS searchText, search_short_tokens AS shortTokens, deleted_at AS deletedAt
+			 FROM threads_index WHERE thread_id = ? LIMIT 1`,
+		).bind(thread.id),
+		db.prepare(
+			`SELECT search_text AS searchText, search_short_tokens AS shortTokens, deleted_at AS deletedAt
+			 FROM comments_index WHERE comment_id = ? AND is_root = 1 LIMIT 1`,
+		).bind(root.id),
 	]);
-	const changed =
-		!existingThread
-		|| existingThread.searchText !== expectedThread.searchText
-		|| existingThread.shortTokens !== expectedThread.shortTokens
-		|| !existingRoot
-		|| existingRoot.searchText !== expectedRoot.searchText
+	const existingThread = (threadRes?.results?.[0] ?? null) as { searchText: string | null; shortTokens: string | null; deletedAt: string | null } | null;
+	const existingRoot = (rootRes?.results?.[0] ?? null) as { searchText: string | null; shortTokens: string | null; deletedAt: string | null } | null;
+	if (!existingThread || !existingRoot || existingThread.deletedAt !== null || existingRoot.deletedAt !== null) {
+		return { status: "missing_projection" };
+	}
+	const threadChanged =
+		existingThread.searchText !== expectedThread.searchText
+		|| existingThread.shortTokens !== expectedThread.shortTokens;
+	const rootChanged =
+		existingRoot.searchText !== expectedRoot.searchText
 		|| existingRoot.shortTokens !== expectedRoot.shortTokens;
-	await upsertThreadIndex(db, thread);
-	await upsertCommentIndex(db, thread, root);
-	return { changed };
+	if (!threadChanged && !rootChanged) {
+		return { status: "unchanged" };
+	}
+	const [threadUpdate, rootUpdate] = await db.batch([
+		db.prepare(
+			`UPDATE threads_index
+			 SET search_text = ?, search_short_tokens = ?
+			 WHERE thread_id = ? AND deleted_at IS NULL`,
+		).bind(expectedThread.searchText, expectedThread.shortTokens, thread.id),
+		db.prepare(
+			`UPDATE comments_index
+			 SET search_text = ?, search_short_tokens = ?
+			 WHERE comment_id = ? AND is_root = 1 AND deleted_at IS NULL`,
+		).bind(expectedRoot.searchText, expectedRoot.shortTokens, root.id),
+	]);
+	if ((threadUpdate?.meta?.changes ?? 0) === 0 || (rootUpdate?.meta?.changes ?? 0) === 0) {
+		return { status: "missing_projection" };
+	}
+	return { status: "repaired" };
 }
 
+/**
+ * Repair only `search_text` and `search_short_tokens` for a live reply row in
+ * `comments_index`, leaving all other columns untouched and performing zero
+ * writes when already up to date (spec sections 3.9.3 & 3.9.6).
+ */
 export async function repairCommentSearchIndexProjection(
 	db: D1DatabaseLike,
-	thread: ThreadDocument,
+	_thread: ThreadDocument,
 	comment: CommentDocument,
-): Promise<{ changed: boolean }> {
+): Promise<{ status: SearchIndexFieldRepairStatus }> {
 	const expected = substringIndexFields(localizedTextString(comment.body));
 	const existing = await db
-		.prepare(`SELECT search_text AS searchText, search_short_tokens AS shortTokens FROM comments_index WHERE comment_id = ? LIMIT 1`)
+		.prepare(
+			`SELECT search_text AS searchText, search_short_tokens AS shortTokens, deleted_at AS deletedAt
+			 FROM comments_index WHERE comment_id = ? AND is_root = 0 LIMIT 1`,
+		)
 		.bind(comment.id)
-		.first<{ searchText: string | null; shortTokens: string | null }>();
-	const changed =
-		!existing
-		|| existing.searchText !== expected.searchText
-		|| existing.shortTokens !== expected.shortTokens;
-	await upsertCommentIndex(db, thread, comment);
-	return { changed };
+		.first<{ searchText: string | null; shortTokens: string | null; deletedAt: string | null }>();
+	if (!existing || existing.deletedAt !== null) {
+		return { status: "missing_projection" };
+	}
+	if (existing.searchText === expected.searchText && existing.shortTokens === expected.shortTokens) {
+		return { status: "unchanged" };
+	}
+	const update = await db
+		.prepare(
+			`UPDATE comments_index
+			 SET search_text = ?, search_short_tokens = ?
+			 WHERE comment_id = ? AND is_root = 0 AND deleted_at IS NULL`,
+		)
+		.bind(expected.searchText, expected.shortTokens, comment.id)
+		.run();
+	if ((update.meta?.changes ?? 0) === 0) {
+		return { status: "missing_projection" };
+	}
+	return { status: "repaired" };
 }
 
 async function upsertThreadIndex(db: D1DatabaseLike, thread: ThreadDocument): Promise<void> {

@@ -199,18 +199,25 @@ backup taken during an earlier recovery can carry un-repaired NUL rows with
 newer timestamps), run the permanent NUL search-index procedure from
 `docs/forum-query-indexes.md`:
 
-1. Confirm the deployed `forum-coordinator` and `web` code contains the
+1. Keep maintenance enabled (`maintenance_control.enabled = 1`) so ordinary
+   writers stay blocked throughout recovery and validation.
+2. Confirm the deployed `forum-coordinator` and `web` code contains the
    NUL-as-space `substringIndexFields` writer.
-2. Let the forum coordinator recover all pending durable thread mutations so
-   `pending_thread_mutations` is empty.
-3. Run the paced census over every live row of `threads_index` and
+3. Drain every registered wake in `thread_mutation_wakes` (including future and
+   postponed wakes) by calling `POST /maintenance/thread-mutations/drain` on
+   `forum-coordinator` until `drained: true` and `remaining: 0`, then verify
+   `SELECT COUNT(*) FROM thread_mutation_wakes` returns `0`.
+4. Run the paced census over every live row of `threads_index` and
    `comments_index` (`instr(search_text, char(0)) > 0`) in windows of at most
    2,000 rows with a 4-second pause between windows.
-4. Repair every found ID (up to 50 IDs per call) via the internal maintenance
-   route `POST /maintenance/search-index/repair` on `forum-coordinator`.
-5. Verify each repaired live row against its current canonical text and probe
+5. Repair every found ID (up to 50 IDs per call) via the internal maintenance
+   route `POST /maintenance/search-index/repair` on `forum-coordinator` (both
+   `/maintenance/thread-mutations/drain` and `/maintenance/search-index/repair`
+   are permitted under maintenance mode).
+6. Verify each repaired live row against its current canonical text and probe
    the applicable FTS index (thread indexes by `threads_index.rowid` for an
-   opening post; comment indexes by `comments_index.rowid` for a live reply).
+   opening post; comment indexes by `comments_index.rowid` for a live reply)
+   before disabling maintenance.
 
 ### 5. Publish the production domains
 

@@ -44,16 +44,42 @@ export const serviceBusyMessage = "Bickr is busy. Try again in a few seconds.";
 export const serviceBusyUnknownOutcomeMessage = "Bickr is busy. Reload the page in a few seconds to see the current state.";
 export const serviceBusyRetryAfterSeconds = 10;
 
-function errorMessages(error: unknown): string[] {
-	const messages: string[] = [];
+export type ServiceBusyCode = "service_busy" | "service_busy_unknown_outcome";
+
+/**
+ * Typed overload error used to carry D1 overload availability failures across
+ * internal service boundaries without losing the overload classification.
+ * Callers still apply the outer operation's declared `pureRead` policy when
+ * presenting the final HTTP or MCP response.
+ */
+export class ServiceBusyError extends Error {
+	readonly code: ServiceBusyCode;
+
+	constructor(code: ServiceBusyCode = "service_busy_unknown_outcome", message?: string, options?: ErrorOptions) {
+		super(message ?? (code === "service_busy" ? serviceBusyMessage : serviceBusyUnknownOutcomeMessage), options);
+		this.name = "ServiceBusyError";
+		this.code = code;
+	}
+}
+
+export function isServiceBusyCode(value: unknown): value is ServiceBusyCode {
+	return value === "service_busy" || value === "service_busy_unknown_outcome";
+}
+
+function errorChain(error: unknown): Error[] {
+	const chain: Error[] = [];
 	const seen = new Set<unknown>();
 	let current: unknown = error;
 	while (current instanceof Error && !seen.has(current)) {
 		seen.add(current);
-		messages.push(current.message);
+		chain.push(current);
 		current = current.cause;
 	}
-	return messages;
+	return chain;
+}
+
+function errorMessages(error: unknown): string[] {
+	return errorChain(error).map((entry) => entry.message);
 }
 
 export function isD1UniqueConstraintError(error: unknown): boolean {
@@ -90,6 +116,15 @@ export function isD1OverloadError(error: unknown): boolean {
 	return errorMessages(error).some((message) =>
 		d1OverloadErrorMessages.some((fragment) => message.includes(fragment)),
 	);
+}
+
+/**
+ * True when an error (or any wrapped cause) represents a D1 overload either
+ * directly from D1 or propagated across an internal service boundary via
+ * `ServiceBusyError`.
+ */
+export function isOverloadError(error: unknown): boolean {
+	return isD1OverloadError(error) || errorChain(error).some((entry) => entry instanceof ServiceBusyError);
 }
 
 export function isD1KnownNonCommitError(error: unknown): boolean {

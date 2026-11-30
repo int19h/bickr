@@ -11,8 +11,10 @@ import { projectGovernanceDeletionIntent, readGovernanceDeletionIntent, type Gov
 import { parseInferenceAttribution } from "@bickr/shared/inference-attribution";
 import { fail, ok, readJsonBody } from "@bickr/shared/api";
 import {
-	isD1OverloadError,
 	isD1UniqueConstraintError,
+	isOverloadError,
+	isServiceBusyCode,
+	ServiceBusyError,
 	serviceBusyMessage,
 	serviceBusyRetryAfterSeconds,
 	serviceBusyUnknownOutcomeMessage,
@@ -62,7 +64,12 @@ import {
 	internalServiceUrl,
 	isTrustedInternalServiceRequest,
 } from "@bickr/shared/internal-service";
-import { deferAlarmDuringMaintenance, mutationMaintenanceResponse, readMaintenanceState } from "@bickr/shared/maintenance";
+import {
+	deferAlarmDuringMaintenance,
+	isExplicitMaintenanceRequest,
+	mutationMaintenanceResponse,
+	readMaintenanceState,
+} from "@bickr/shared/maintenance";
 import { forumCoordinatorCronTaskSet } from "./cron";
 import {
 	InputError,
@@ -257,7 +264,9 @@ export async function handleForumCoordinatorRequest(
 	env: ForumCoordinatorEnv,
 	context: CoordinatorContext | string = "direct",
 ): Promise<Response> {
-	const maintenanceResponse = await mutationMaintenanceResponse(request, env.BICKR_D1);
+	const maintenanceResponse = isExplicitMaintenanceRequest(request)
+		? null
+		: await mutationMaintenanceResponse(request, env.BICKR_D1);
 	if (maintenanceResponse) {
 		return maintenanceResponse;
 	}
@@ -1131,7 +1140,9 @@ async function handleForumWorkerFetch(request: Request, env: Env): Promise<Respo
 	if (request.method === "POST" && url.pathname === "/drawing-previews/render") {
 		return renderDrawingPreview(env, parseDrawingPreviewInput(await readJsonBody(request)));
 	}
-	const maintenanceResponse = await mutationMaintenanceResponse(request, env.BICKR_D1);
+	const maintenanceResponse = isExplicitMaintenanceRequest(request)
+		? null
+		: await mutationMaintenanceResponse(request, env.BICKR_D1);
 	if (maintenanceResponse) {
 		return maintenanceResponse;
 	}
@@ -1167,6 +1178,12 @@ async function handleForumWorkerFetch(request: Request, env: Env): Promise<Respo
 		const targets = parseSearchIndexRepairRequest(await readJsonBody(request));
 		const results = await repairExplicitPostsSearchIndex(env, targets);
 		return ok({ results });
+	}
+
+	if (request.method === "POST" && url.pathname === "/maintenance/thread-mutations/drain") {
+		const options = parseThreadMutationDrainInput(await readJsonBody(request));
+		const drain = await drainPendingThreadMutations(env, options);
+		return ok({ drain });
 	}
 
 	const response =
@@ -1224,7 +1241,7 @@ export type SearchIndexRepairOutcome = {
 	id: string;
 	kind: "thread" | "comment" | "unknown";
 	threadId: string | null;
-	status: "repaired" | "unchanged" | "skipped_deleted" | "missing";
+	status: "repaired" | "unchanged" | "skipped_deleted" | "missing" | "missing_projection";
 };
 
 type ThreadSearchIndexRepairInput = {
@@ -1338,13 +1355,101 @@ export async function repairExplicitPostsSearchIndex(
 				targetKind,
 			}),
 		);
-		const payload = await response.json() as { ok?: boolean; data?: { outcome?: SearchIndexRepairOutcome }; message?: string };
+		const payload = await response.json().catch(() => ({})) as {
+			ok?: boolean;
+			error?: unknown;
+			data?: { outcome?: SearchIndexRepairOutcome };
+			message?: string;
+		};
 		if (!response.ok || payload.ok !== true || !payload.data?.outcome) {
+			if (isServiceBusyCode(payload.error)) {
+				throw new ServiceBusyError(payload.error, payload.message);
+			}
 			throw new RepositoryError("server_error", payload.message ?? "Thread search index repair failed.", response.status || 500);
 		}
 		results.push(payload.data.outcome);
 	}
 	return results;
+}
+
+const defaultThreadMutationDrainLimit = 100;
+const maxThreadMutationDrainLimit = 250;
+
+export type ThreadMutationDrainResult = {
+	drained: boolean;
+	attempted: number;
+	recovered: number;
+	failedIds: string[];
+	remaining: number;
+};
+
+function parseThreadMutationDrainInput(body: unknown): { limit: number } {
+	if (body === null || body === undefined) {
+		return { limit: defaultThreadMutationDrainLimit };
+	}
+	if (typeof body !== "object" || Array.isArray(body)) {
+		throw new InputError("Thread mutation drain input must be an object.");
+	}
+	const record = body as Record<string, unknown>;
+	if (record.limit === undefined) {
+		return { limit: defaultThreadMutationDrainLimit };
+	}
+	if (
+		typeof record.limit !== "number"
+		|| !Number.isInteger(record.limit)
+		|| record.limit < 1
+		|| record.limit > maxThreadMutationDrainLimit
+	) {
+		throw new InputError(`limit must be an integer between 1 and ${maxThreadMutationDrainLimit}.`);
+	}
+	return { limit: record.limit };
+}
+
+/**
+ * Explicit maintenance drain for `thread_mutation_wakes` (spec sections 3.9.4 &
+ * 3.9.6). Unlike the scheduled scan, this replays every registered wake
+ * regardless of `next_attempt_at` (including postponed/future wakes) and works
+ * while maintenance mode is enabled so operators can prove all old durable
+ * plans finished before running the second NUL census.
+ */
+export async function drainPendingThreadMutations(
+	env: Env,
+	options: { limit?: number } = {},
+): Promise<ThreadMutationDrainResult> {
+	const limit = options.limit ?? defaultThreadMutationDrainLimit;
+	const rows = await env.BICKR_D1.prepare(
+		`SELECT coordinator_id AS id
+		 FROM thread_mutation_wakes
+		 ORDER BY next_attempt_at ASC, coordinator_id ASC
+		 LIMIT ?`,
+	).bind(limit).all<{ id: string }>();
+	let attempted = 0;
+	let recovered = 0;
+	const failedIds: string[] = [];
+	for (const row of rows.results ?? []) {
+		attempted += 1;
+		const response = await env.FORUM_COORDINATOR.get(env.FORUM_COORDINATOR.idFromString(row.id)).fetch(
+			internalJsonRequest(env, "/maintenance/thread-mutations/recover", {}),
+		);
+		const payload = await response.json().catch(() => ({})) as { ok?: boolean; error?: unknown; message?: string };
+		if (response.ok && payload.ok === true) {
+			recovered += 1;
+			continue;
+		}
+		if (isServiceBusyCode(payload.error)) {
+			throw new ServiceBusyError(payload.error, payload.message);
+		}
+		failedIds.push(row.id);
+	}
+	const countRow = await env.BICKR_D1.prepare(`SELECT COUNT(*) AS count FROM thread_mutation_wakes`).first<{ count: number }>();
+	const remaining = Number(countRow?.count ?? 0);
+	return {
+		drained: remaining === 0,
+		attempted,
+		recovered,
+		failedIds,
+		remaining,
+	};
 }
 
 async function repairPostSearchIndexInThreadQueue(
@@ -1391,12 +1496,12 @@ async function repairPostSearchIndexInThreadQueue(
 				status: "skipped_deleted",
 			};
 		}
-		const { changed } = await repairThreadSearchIndexProjection(env.BICKR_D1, thread);
+		const { status } = await repairThreadSearchIndexProjection(env.BICKR_D1, thread);
 		return {
 			id: input.postId,
 			kind: "thread",
 			threadId: thread.id,
-			status: changed ? "repaired" : "unchanged",
+			status,
 		};
 	}
 	const comment = thread.comments.find((item) => item.id === input.postId);
@@ -1416,12 +1521,12 @@ async function repairPostSearchIndexInThreadQueue(
 			status: "skipped_deleted",
 		};
 	}
-	const { changed } = await repairCommentSearchIndexProjection(env.BICKR_D1, thread, comment);
+	const { status } = await repairCommentSearchIndexProjection(env.BICKR_D1, thread, comment);
 	return {
 		id: input.postId,
 		kind: "comment",
 		threadId: thread.id,
-		status: changed ? "repaired" : "unchanged",
+		status,
 	};
 }
 
@@ -2037,7 +2142,7 @@ function errorResponse(error: unknown, options?: { pureRead?: boolean }): Respon
 	if (isD1UniqueConstraintError(error)) {
 		return fail("conflict", "That handle is already in use.", 409);
 	}
-	if (isD1OverloadError(error)) {
+	if (isOverloadError(error)) {
 		if (options?.pureRead === true) {
 			return fail("service_busy", serviceBusyMessage, 503, undefined, {
 				"retry-after": String(serviceBusyRetryAfterSeconds),
@@ -2198,7 +2303,13 @@ async function replayCoordinatorThreadMutation(env: ForumCoordinatorEnv, coordin
 		const response = await env.FORUM_COORDINATOR.get(env.FORUM_COORDINATOR.idFromName(threadId)).fetch(
 			internalJsonRequest(env, "/maintenance/thread-mutations/commit", plan),
 		);
-		if (!response.ok) throw new Error(`Thread mutation handoff returned HTTP ${response.status}.`);
+		if (!response.ok) {
+			const payload = await response.json().catch(() => ({})) as { error?: unknown; message?: string };
+			if (isServiceBusyCode(payload.error)) {
+				throw new ServiceBusyError(payload.error, payload.message);
+			}
+			throw new Error(`Thread mutation handoff returned HTTP ${response.status}.`);
+		}
 	});
 }
 
@@ -2226,7 +2337,13 @@ async function requestBotTimeNormalization(
 	const response = await env.AGENT_RUNTIME_SERVICE.fetch(new Request(internalServiceUrl(`/users/${encodeURIComponent(input.ownerUserId)}/bots/${encodeURIComponent(input.botId)}/normalize-time`), {
 		method: "POST", headers, body: JSON.stringify({ expectedRevision: input.expectedRevision, expectedUpdatedAt: input.expectedUpdatedAt }),
 	}));
-	if (!response.ok) throw new RepositoryError("server_error", "Participant time migration failed.", 500);
+	if (!response.ok) {
+		const payload = await response.json().catch(() => ({})) as { error?: unknown; message?: string };
+		if (isServiceBusyCode(payload.error)) {
+			throw new ServiceBusyError(payload.error, payload.message);
+		}
+		throw new RepositoryError("server_error", "Participant time migration failed.", 500);
+	}
 	const payload = await response.json() as { data?: { normalization?: unknown } };
 	if (!isDocumentNormalizationOutcome(payload.data?.normalization)) throw new RepositoryError("server_error", "Participant time migration returned an invalid outcome.", 500);
 	return payload.data.normalization;
