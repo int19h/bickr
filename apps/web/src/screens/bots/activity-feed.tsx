@@ -15,25 +15,36 @@ import type { ParsedRoute } from "../../routes";
 import { textValue, type TextLike } from "../../ui";
 import { TimeAgoLabel, authorLabel } from "../../components/record-display";
 import { stringValue } from "../../readable/loop-message-values";
+import { formatFullDate } from "../chrome";
 
 type ActivityListItem = BotActivityItem | WorldActivityItem;
 
 export function BotActivityList({
 	activities,
+	appendError = "",
+	canLoadOlder = false,
 	emptyMessage = "No visible activity yet.",
 	error,
-	footerMessage = null,
 	loading,
+	loadingOlder = false,
+	nextCursor,
+	onLoadOlder,
 	onReference,
+	searchedBackTo,
 	statusMessage = null,
 	targetActivityId = null,
 }: {
 	activities: ActivityListItem[];
+	appendError?: string;
+	canLoadOlder?: boolean;
 	emptyMessage?: string;
 	error: string;
-	footerMessage?: string | null;
 	loading: boolean;
+	loadingOlder?: boolean;
+	nextCursor?: string | null;
+	onLoadOlder?: () => void;
 	onReference: OpenReference;
+	searchedBackTo?: string | null;
 	statusMessage?: string | null;
 	targetActivityId?: string | null;
 }) {
@@ -43,14 +54,16 @@ export function BotActivityList({
 	if (error) {
 		return <div className="runtime-message">{error}</div>;
 	}
+	const showContinuation = Boolean(nextCursor || searchedBackTo || appendError);
 	return (
 		<>
 			{statusMessage && (
 				<div className="activity-list-status" role="status">{statusMessage}</div>
 			)}
-			{activities.length === 0 ?
+			{activities.length === 0 && !nextCursor ?
 				<div className="empty-state compact">{emptyMessage}</div>
-			:	<div className="bot-activity-list">
+			: activities.length > 0 ?
+				<div className="bot-activity-list">
 					{activities.map((activity) => (
 						<BotActivityCard
 							activity={activity}
@@ -60,9 +73,26 @@ export function BotActivityList({
 						/>
 					))}
 				</div>
-			}
-			{footerMessage && (
-				<div className="activity-footer">{footerMessage}</div>
+			:	null}
+			{showContinuation && (
+				<div className="list-continuation">
+					{searchedBackTo && (
+						<div className="list-continuation-note">Checked back to {formatFullDate(searchedBackTo)}.</div>
+					)}
+					{appendError && (
+						<div className="list-continuation-error" role="alert">{appendError}</div>
+					)}
+					{nextCursor && (
+						<button
+							className="btn list-continuation-btn"
+							disabled={!canLoadOlder || loadingOlder}
+							onClick={onLoadOlder}
+							type="button"
+						>
+							{loadingOlder ? "Loading..." : "Show older"}
+						</button>
+					)}
+				</div>
 			)}
 		</>
 	);

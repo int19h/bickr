@@ -124,7 +124,9 @@ describe("routes", () => {
 		expect(routePath(normalizeLoggedOutRoute(parsePathname("/search", "?q=release&mode=semantic&types=bot&page=3")).route)).toBe("/search?q=release&types=bot");
 		const postsSemantic = normalizeLoggedOutRoute(parsePathname("/search", "?scope=posts&q=ki&mode=semantic&page=3"));
 		expect(postsSemantic.status).toBeUndefined();
-		expect(routePath(postsSemantic.route)).toBe("/search?scope=posts&q=ki&mode=semantic&page=3");
+		expect(postsSemantic.route.search?.page).toBe(1);
+		expect(routePath(postsSemantic.route)).toBe("/search?scope=posts&q=ki&mode=semantic");
+		expect(routePath(parsePathname("/search", "?q=ki&page=3"))).toBe("/search?q=ki&page=3");
 	});
 
 	it("defaults search routes to FTS and keeps substring explicit", () => {

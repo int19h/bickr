@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isSearchableActivityKind, type ActivityKind } from "@bickr/shared/activity-kinds";
 import { classifySubstringQuery } from "@bickr/shared/indexed-substring-search";
 import type { BotActivityFeed, WorldActivityFeed } from "@bickr/shared/model";
@@ -54,19 +54,16 @@ export function activityEmptyMessage(kind: ActivityKind, hasQuery: boolean): str
 	}
 }
 
-export function activityFooterMessage(count: number, hasMore: boolean, hasQuery: boolean): string | null {
-	if (!hasMore || count <= 0) {
-		return null;
-	}
-	return hasQuery ? `Showing the newest ${count} matches.` : `Showing the newest ${count}.`;
-}
-
 export type ActivityFeedState<TFeed extends BotActivityFeed | WorldActivityFeed> = {
 	result: TFeed | null;
 	resultKey: ActivityRequestKey | null;
 	requestKey: ActivityRequestKey;
 	status: ActivityFeedStatus;
 	error: string;
+	appendError: string;
+	appending: boolean;
+	canLoadOlder: boolean;
+	loadOlder: () => void;
 	queryTooShort: boolean;
 	queryInvalid: boolean;
 };
@@ -109,6 +106,17 @@ export function useScopedActivityFilters(scopeKey: string): {
 	};
 }
 
+function activityQueryParams(key: ActivityRequestKey, cursor?: string): string {
+	const params = new URLSearchParams({ paging: "cursor", kind: key.kind, limit: "100" });
+	if (key.query) {
+		params.set("q", key.query);
+	}
+	if (cursor) {
+		params.set("cursor", cursor);
+	}
+	return `${key.basePath}?${params.toString()}`;
+}
+
 export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFeed>(
 	basePath: string,
 	kind: ActivityKind,
@@ -131,8 +139,8 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 	const requestKeyId = activityRequestKeyString(requestKey);
 
 	// Track a monotonic dispatch generation for each change of effective intent so
-	// an A -> B -> A edit never treats A's earlier settled error or success as the
-	// settlement state of the new A dispatch.
+	// an A -> B -> A edit never treats A's earlier settled error, success, or cursor
+	// as belonging to the new A dispatch.
 	const intentSignature = queryInvalid ? `invalid\u0000${requestKey.basePath}\u0000${requestKey.kind}` : requestKeyId;
 	const intentRef = useRef<{ signature: string; generation: number }>({
 		signature: intentSignature,
@@ -149,26 +157,65 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 	const [stored, setStored] = useState<{
 		result: TFeed | null;
 		resultKey: ActivityRequestKey | null;
+		resultGeneration: number;
 		error: string;
+		appendError: string;
+		appending: boolean;
 		settledKeyId: string | null;
 		settledGeneration: number;
 	}>({
 		result: null,
 		resultKey: null,
+		resultGeneration: 0,
 		error: "",
+		appendError: "",
+		appending: false,
 		settledKeyId: null,
 		settledGeneration: 0,
 	});
 
 	const previousKeyRef = useRef<ActivityRequestKey | null>(null);
+	const appendGuardRef = useRef<{
+		generation: number;
+		inFlight: boolean;
+		consumedCursors: Set<string>;
+		requestSeq: number;
+	}>({
+		generation: 0,
+		inFlight: false,
+		consumedCursors: new Set(),
+		requestSeq: 0,
+	});
+	const liveRef = useRef({
+		queryInvalid,
+		queryTooShort,
+		requestKey,
+		requestKeyId,
+		dispatchGeneration,
+		stored,
+	});
+	liveRef.current = {
+		queryInvalid,
+		queryTooShort,
+		requestKey,
+		requestKeyId,
+		dispatchGeneration,
+		stored,
+	};
 
 	useEffect(() => {
+		// Any intent change or invalidation supersedes an in-flight older append.
+		appendGuardRef.current.requestSeq += 1;
+		appendGuardRef.current.inFlight = false;
+
 		if (queryInvalid) {
 			// A NUL query cancels any pending timer and invalidates any request in
 			// flight without sending a replacement request; shown rows remain.
 			requests.invalidate();
 			return () => {
 				requests.invalidate();
+				appendGuardRef.current.requestSeq += 1;
+				appendGuardRef.current.inFlight = false;
 			};
 		}
 
@@ -190,19 +237,24 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 		const currentGeneration = dispatchGeneration;
 
 		const dispatch = () => {
-			const params = new URLSearchParams({ kind: requestKey.kind, limit: "100" });
-			if (requestKey.query) {
-				params.set("q", requestKey.query);
-			}
-			void api<{ feed: TFeed }>(`${requestKey.basePath}?${params.toString()}`).then((response) => {
+			void api<{ feed: TFeed }>(activityQueryParams(requestKey)).then((response) => {
 				if (!isCurrent()) {
 					return;
 				}
 				if (response.ok) {
+					appendGuardRef.current = {
+						generation: currentGeneration,
+						inFlight: false,
+						consumedCursors: new Set(),
+						requestSeq: appendGuardRef.current.requestSeq + 1,
+					};
 					setStored({
 						result: response.data.feed,
 						resultKey: requestKey,
+						resultGeneration: currentGeneration,
 						error: "",
+						appendError: "",
+						appending: false,
 						settledKeyId: requestKeyId,
 						settledGeneration: currentGeneration,
 					});
@@ -210,7 +262,10 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 					setStored((current) => ({
 						result: current.result,
 						resultKey: current.resultKey,
+						resultGeneration: current.resultGeneration,
 						error: response.message,
+						appendError: "",
+						appending: false,
 						settledKeyId: requestKeyId,
 						settledGeneration: currentGeneration,
 					}));
@@ -222,6 +277,8 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 			dispatch();
 			return () => {
 				requests.invalidate();
+				appendGuardRef.current.requestSeq += 1;
+				appendGuardRef.current.inFlight = false;
 			};
 		}
 
@@ -229,8 +286,86 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 		return () => {
 			window.clearTimeout(timer);
 			requests.invalidate();
+			appendGuardRef.current.requestSeq += 1;
+			appendGuardRef.current.inFlight = false;
 		};
 	}, [dispatchGeneration, requestKey, requestKeyId, queryInvalid, requests]);
+
+	const loadOlder = useCallback(() => {
+		const live = liveRef.current;
+		if (live.queryInvalid || live.queryTooShort) {
+			return;
+		}
+		const cursor = live.stored.result?.nextCursor;
+		if (
+			!cursor
+			|| live.stored.resultGeneration !== live.dispatchGeneration
+			|| live.stored.settledKeyId !== live.requestKeyId
+			|| live.stored.settledGeneration !== live.dispatchGeneration
+		) {
+			return;
+		}
+		const guard = appendGuardRef.current;
+		if (guard.generation !== live.dispatchGeneration) {
+			guard.generation = live.dispatchGeneration;
+			guard.inFlight = false;
+			guard.consumedCursors = new Set();
+		}
+		if (guard.inFlight || guard.consumedCursors.has(cursor)) {
+			return;
+		}
+		guard.inFlight = true;
+		const mySeq = ++guard.requestSeq;
+		const myGeneration = live.dispatchGeneration;
+		const targetKey = live.requestKey;
+		setStored((current) =>
+			current.resultGeneration === myGeneration
+				? { ...current, appending: true, appendError: "" }
+				: current,
+		);
+
+		void api<{ feed: TFeed }>(activityQueryParams(targetKey, cursor)).then((response) => {
+			const activeGuard = appendGuardRef.current;
+			const currentLive = liveRef.current;
+			if (
+				activeGuard.requestSeq !== mySeq
+				|| activeGuard.generation !== myGeneration
+				|| currentLive.dispatchGeneration !== myGeneration
+				|| currentLive.queryInvalid
+			) {
+				return;
+			}
+			activeGuard.inFlight = false;
+			if (response.ok) {
+				activeGuard.consumedCursors.add(cursor);
+				setStored((current) => {
+					if (!current.result || current.resultGeneration !== myGeneration) {
+						return current;
+					}
+					const seen = new Set(current.result.activities.map((item) => item.id));
+					const appended = response.data.feed.activities.filter((item) => !seen.has(item.id));
+					const nextResult: TFeed = {
+						...current.result,
+						activities: [...current.result.activities, ...appended],
+						nextCursor: response.data.feed.nextCursor,
+						searchedBackTo: response.data.feed.searchedBackTo,
+					} as TFeed;
+					return {
+						...current,
+						result: nextResult,
+						appending: false,
+						appendError: "",
+					};
+				});
+			} else {
+				setStored((current) =>
+					current.resultGeneration === myGeneration
+						? { ...current, appending: false, appendError: response.message }
+						: current,
+				);
+			}
+		});
+	}, []);
 
 	const scopeMatches = Boolean(
 		stored.resultKey
@@ -238,6 +373,7 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 		&& stored.resultKey.kind === requestKey.kind,
 	);
 	const settledForCurrent = stored.settledKeyId === requestKeyId && stored.settledGeneration === dispatchGeneration;
+	const resultMatchesCurrent = scopeMatches && stored.resultGeneration === dispatchGeneration && settledForCurrent;
 	const status: ActivityFeedStatus = queryInvalid || settledForCurrent
 		? "idle"
 		: scopeMatches && stored.result
@@ -246,6 +382,15 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 	const visibleResult = scopeMatches ? stored.result : null;
 	const visibleResultKey = scopeMatches ? stored.resultKey : null;
 	const visibleError = !queryInvalid && settledForCurrent ? stored.error : "";
+	const visibleAppending = !queryInvalid && resultMatchesCurrent && stored.appending;
+	const visibleAppendError = !queryInvalid && resultMatchesCurrent ? stored.appendError : "";
+	const canLoadOlder = Boolean(
+		!queryInvalid
+		&& !queryTooShort
+		&& resultMatchesCurrent
+		&& visibleResult?.nextCursor
+		&& !visibleAppending,
+	);
 
 	return {
 		result: visibleResult,
@@ -253,6 +398,10 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 		requestKey,
 		status,
 		error: visibleError,
+		appendError: visibleAppendError,
+		appending: visibleAppending,
+		canLoadOlder,
+		loadOlder,
 		queryTooShort,
 		queryInvalid,
 	};

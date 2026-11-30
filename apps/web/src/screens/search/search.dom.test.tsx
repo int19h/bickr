@@ -1,9 +1,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { localizedText, type LanguageTag, type PostSearchResult, type SearchResponse } from "@bickr/shared/model";
-// Milestone 1 compile-keeping bridge until web search DOM tests migrate in Milestone 2/3 (section 7.2).
-type PostSearchResponse = { query: string; page: number; pageSize: number; total: number; hasNextPage: boolean; results: PostSearchResult[] };
+import { localizedText, type LanguageTag, type PostSearchResponse, type SearchResponse } from "@bickr/shared/model";
 import { NavigationContext } from "../../components/navigation";
 import { defaultSearchRouteState, parsePathname, routePath, type ParsedRoute, type SearchRouteState } from "../../routes";
 import { AdvancedSearchScreen } from "./index";
@@ -144,14 +142,12 @@ describe("Advanced search page (C4, T10)", () => {
 		expect(box.textContent).toContain("Search thread and comment text with exact-handle filters.");
 		expect(box.querySelector(".search-mode-control")).toBeNull();
 		await resolveFetch(
-			"/api/search/posts?q=lantern&types=thread%2Ccomment&page=1&world=w%2Fmain&forum=f%2Fdev&author=u%2Falice",
+			"/api/search/posts?paging=cursor&q=lantern&types=thread%2Ccomment&world=w%2Fmain&forum=f%2Fdev&author=u%2Falice",
 			okJson({
 				search: {
 					query: "lantern",
-					page: 1,
-					pageSize: 20,
-					total: 10_001,
-					hasNextPage: true,
+					nextCursor: "cur_lantern_1",
+					searchedBackTo: null,
 					results: [
 						{
 							type: "thread",
@@ -173,20 +169,24 @@ describe("Advanced search page (C4, T10)", () => {
 			}),
 		);
 		expect(box.textContent).toContain("Lantern Thread");
-		expect(box.textContent).toContain("Only the first 10,000 results can be paged.");
+		expect(box.textContent).not.toContain("Only the first 10,000 results can be paged.");
 		// Unavailable author renders as plain text, not a link
 		expect(box.querySelector(".unavailable-author")?.textContent).toBe("Ghost");
 		expect(box.querySelector(".unavailable-author a")).toBeNull();
 
-		// Edit draft WITHOUT submitting, then click Next -> pages the SUBMITTED search (lantern, page 2), NOT the draft!
+		// Edit draft WITHOUT submitting, then click Show more -> pages the SUBMITTED search (lantern), NOT the draft!
 		await setInput(".advanced-search-panel input[placeholder='Search text']", "unsaved-edit");
 		await act(async () => {
-			const nextBtn = [...box.querySelectorAll<HTMLButtonElement>(".search-pagination button")].find((b) => b.textContent === "Next")!;
-			nextBtn.click();
+			const moreBtn = [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Show more")!;
+			moreBtn.click();
 		});
-		expect(historyStack.at(-1)).toContain("q=lantern");
-		expect(historyStack.at(-1)).toContain("page=2");
-		expect(historyStack.at(-1)).not.toContain("unsaved-edit");
+		expect(pendingFetches.at(-1)?.url).toBe(
+			"/api/search/posts?paging=cursor&q=lantern&types=thread%2Ccomment&world=w%2Fmain&forum=f%2Fdev&author=u%2Falice&cursor=cur_lantern_1",
+		);
+		await resolveFetch(
+			"/api/search/posts?paging=cursor&q=lantern&types=thread%2Ccomment&world=w%2Fmain&forum=f%2Fdev&author=u%2Falice&cursor=cur_lantern_1",
+			okJson({ search: { query: "lantern", results: [], nextCursor: null, searchedBackTo: null } satisfies PostSearchResponse }),
+		);
 
 		// Switch back to directory restores mode=semantic from URL and maps author->username
 		await act(async () => {
@@ -197,33 +197,32 @@ describe("Advanced search page (C4, T10)", () => {
 		expect(historyStack.at(-1)).toContain("username=u%2Falice");
 	});
 
-	it("handles direct scope=posts URL, explicit empty types, page 500 Next disabled, and A->B->Back to A with first A failing last", async () => {
+	it("handles direct scope=posts URL, explicit empty types, dropped page, and A->B->Back to A with first A failing last", async () => {
 		// Explicit empty types= sends NO request and asks user to choose a type
 		await act(async () => {
-			root.render(<SearchHarness key="empty-types" initialUrl="/search?scope=posts&q=lantern&types=" isAuthenticated={false} />);
+			root.render(<SearchHarness key="empty-types" initialUrl="/search?scope=posts&q=lantern&world=main&types=" isAuthenticated={false} />);
 		});
 		expect(pendingFetches).toHaveLength(0);
 		expect(box.textContent).toContain("Choose at least one post type.");
 		expect(box.querySelector<HTMLButtonElement>("button[type='submit']")?.disabled).toBe(true);
 
-		// Guest opening /search?scope=posts&q=ki&mode=semantic&page=3 gets page 3 with no sign-in message
+		// Guest opening /search?scope=posts&q=ki&world=main&mode=semantic&page=3 drops page and gets first page with no sign-in message
 		await act(async () => {
-			root.render(<SearchHarness key="guest-posts-semantic" initialUrl="/search?scope=posts&q=ki&mode=semantic&page=3" isAuthenticated={false} />);
+			root.render(<SearchHarness key="guest-posts-semantic" initialUrl="/search?scope=posts&q=ki&world=main&mode=semantic&page=3" isAuthenticated={false} />);
 		});
 		expect(box.textContent).not.toContain("Sign in");
 		await resolveFetch(
-			"/api/search/posts?q=ki&types=thread%2Ccomment&page=3",
+			"/api/search/posts?paging=cursor&q=ki&types=thread%2Ccomment&world=main",
 			okJson({
 				search: {
 					query: "ki",
-					page: 3,
-					pageSize: 20,
-					total: 60,
-					hasNextPage: false,
 					results: [],
+					nextCursor: null,
+					searchedBackTo: null,
 				} satisfies PostSearchResponse,
 			}),
 		);
+		expect(box.textContent).toContain("No results match this search.");
 		// Switching back to directory applies the guest semantic rule (falls back from semantic to substring)
 		await act(async () => {
 			const dirBtn = [...box.querySelectorAll<HTMLButtonElement>(".search-scope-control button")].find((b) =>
@@ -231,9 +230,9 @@ describe("Advanced search page (C4, T10)", () => {
 			)!;
 			dirBtn.click();
 		});
-		expect(pendingFetches.some((f) => f.url === "/api/search?q=ki&mode=substring&types=world%2Cforum%2Cbot&page=1")).toBe(true);
+		expect(pendingFetches.some((f) => f.url === "/api/search?q=ki&mode=substring&types=world%2Cforum%2Cbot&page=1&world=main")).toBe(true);
 		await resolveFetch(
-			"/api/search?q=ki&mode=substring&types=world%2Cforum%2Cbot&page=1",
+			"/api/search?q=ki&mode=substring&types=world%2Cforum%2Cbot&page=1&world=main",
 			okJson({
 				search: {
 					query: "ki",
@@ -247,37 +246,15 @@ describe("Advanced search page (C4, T10)", () => {
 			}),
 		);
 
-		// Direct scope=posts URL at page 500 with 10,001 matches -> Next disabled + cap notice + empty page with positive total
-		await act(async () => {
-			root.render(<SearchHarness key="page-500" initialUrl="/search?scope=posts&q=alpha&page=500" isAuthenticated={false} />);
-		});
-		await resolveFetch(
-			"/api/search/posts?q=alpha&types=thread%2Ccomment&page=500",
-			okJson({
-				search: {
-					query: "alpha",
-					page: 500,
-					pageSize: 20,
-					total: 10_001,
-					hasNextPage: false,
-					results: [],
-				} satisfies PostSearchResponse,
-			}),
-		);
-		expect(box.textContent).toContain("No results on this page.");
-		expect(box.textContent).toContain("Only the first 10,000 results can be paged.");
-		const nextBtn = [...box.querySelectorAll<HTMLButtonElement>(".search-pagination button")].find((b) => b.textContent === "Next")!;
-		expect(nextBtn.disabled).toBe(true);
-
 		// Two submits of one URL (A), then navigate to B, then Back to A, and have first A fail LAST
 		await act(async () => {
-			root.render(<SearchHarness key="race-a-b-a" initialUrl="/search?scope=posts&q=alpha" isAuthenticated={false} />);
+			root.render(<SearchHarness key="race-a-b-a" initialUrl="/search?scope=posts&q=alpha&world=main" isAuthenticated={false} />);
 		});
 		// Submit same URL again -> triggers a second request for the same URL
 		await act(async () => {
 			box.querySelector<HTMLButtonElement>("button[type='submit']")!.click();
 		});
-		expect(pendingFetches.filter((f) => f.url === "/api/search/posts?q=alpha&types=thread%2Ccomment&page=1")).toHaveLength(2);
+		expect(pendingFetches.filter((f) => f.url === "/api/search/posts?paging=cursor&q=alpha&types=thread%2Ccomment&world=main")).toHaveLength(2);
 		// Change to B
 		await setInput(".advanced-search-panel input[placeholder='Search text']", "bravo");
 		await act(async () => {
@@ -287,25 +264,23 @@ describe("Advanced search page (C4, T10)", () => {
 		await act(async () => {
 			box.querySelector<HTMLButtonElement>(".test-back-btn")!.click();
 		});
-		expect(pendingFetches.filter((f) => f.url === "/api/search/posts?q=alpha&types=thread%2Ccomment&page=1")).toHaveLength(3);
+		expect(pendingFetches.filter((f) => f.url === "/api/search/posts?paging=cursor&q=alpha&types=thread%2Ccomment&world=main")).toHaveLength(3);
 		// Resolve latest A
 		await resolveFetch(
-			"/api/search/posts?q=alpha&types=thread%2Ccomment&page=1",
+			"/api/search/posts?paging=cursor&q=alpha&types=thread%2Ccomment&world=main",
 			okJson({
 				search: {
 					query: "alpha",
-					page: 1,
-					pageSize: 20,
-					total: 0,
-					hasNextPage: false,
 					results: [],
+					nextCursor: null,
+					searchedBackTo: null,
 				} satisfies PostSearchResponse,
 			}),
 			false,
 		);
 		// Fail the FIRST A request LAST -> must NOT overwrite the current result!
 		await resolveFetch(
-			"/api/search/posts?q=alpha&types=thread%2Ccomment&page=1",
+			"/api/search/posts?paging=cursor&q=alpha&types=thread%2Ccomment&world=main",
 			failJson("Stale first A failure"),
 			true,
 		);
@@ -367,17 +342,15 @@ describe("Advanced search page (C4, T10)", () => {
 
 	it("associates search responses with the full submitted route and hides stale links while a new query is pending", async () => {
 		await act(async () => {
-			root.render(<SearchHarness key="pending-route-key" initialUrl="/search?scope=posts&q=alpha" isAuthenticated={false} />);
+			root.render(<SearchHarness key="pending-route-key" initialUrl="/search?scope=posts&q=alpha&world=main" isAuthenticated={false} />);
 		});
 		await resolveFetch(
-			"/api/search/posts?q=alpha&types=thread%2Ccomment&page=1",
+			"/api/search/posts?paging=cursor&q=alpha&types=thread%2Ccomment&world=main",
 			okJson({
 				search: {
 					query: "alpha",
-					page: 1,
-					pageSize: 20,
-					total: 1,
-					hasNextPage: false,
+					nextCursor: null,
+					searchedBackTo: null,
 					results: [
 						{
 							type: "thread",
@@ -462,7 +435,7 @@ describe("Advanced search page (C4, T10)", () => {
 
 	it("renders post search cards as single links without nested anchors and keeps scope ARIA state valid", async () => {
 		await act(async () => {
-			root.render(<SearchHarness key="card-markup" initialUrl="/search?scope=posts&q=lantern" isAuthenticated={false} />);
+			root.render(<SearchHarness key="card-markup" initialUrl="/search?scope=posts&q=lantern&world=main" isAuthenticated={false} />);
 		});
 		const scopeGroup = box.querySelector(".search-scope-control");
 		expect(scopeGroup?.getAttribute("role")).toBe("group");
@@ -471,14 +444,12 @@ describe("Advanced search page (C4, T10)", () => {
 		expect(postsBtn?.getAttribute("aria-pressed")).toBe("true");
 
 		await resolveFetch(
-			"/api/search/posts?q=lantern&types=thread%2Ccomment&page=1",
+			"/api/search/posts?paging=cursor&q=lantern&types=thread%2Ccomment&world=main",
 			okJson({
 				search: {
 					query: "lantern",
-					page: 1,
-					pageSize: 20,
-					total: 2,
-					hasNextPage: false,
+					nextCursor: null,
+					searchedBackTo: null,
 					results: [
 						{
 							type: "thread",

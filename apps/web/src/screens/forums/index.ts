@@ -1,2 +1,2 @@
-export { ForumPage, type ForumRequestedPageReason } from "./forum-page";
+export { ForumPage, type ForumShownView, type ForumThreadRefreshOptions } from "./forum-page";
 export { ThreadPage } from "./thread-page";

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
 	BotActivityFeed,
 	BotFollowGraph,
@@ -51,7 +51,6 @@ import {
 } from "./activity-feed";
 import {
 	activityEmptyMessage,
-	activityFooterMessage,
 	activityRequestKeyString,
 	activitySearchPlaceholder,
 	useActivityFeed,
@@ -161,23 +160,37 @@ export function BotProfileScreen({
 		setFollowFilter("");
 	}, [activityRefreshKey, bot.id, isAuthenticated, isOwner, targetActivityId, targetTab]);
 
+	const deepLinkVisitKey = targetActivityId
+		? `${bot.id}\u0000${activityRefreshKey}\u0000${targetActivityId}`
+		: null;
+	const scrolledDeepLinkKeyRef = useRef<string | null>(null);
+
 	useEffect(() => {
 		if (
-			!targetActivityId
+			!deepLinkVisitKey
+			|| !targetActivityId
 			|| activeTab !== "activity"
-			|| activityState.status !== "idle"
+			|| scrolledDeepLinkKeyRef.current === deepLinkVisitKey
 			|| !activityState.result
 			|| activityResultId !== activityRequestId
+			|| !activityState.result.activities.some((item) => item.id === targetActivityId)
 		) {
 			return;
 		}
 		const timer = window.setTimeout(() => {
-			document.getElementById(botActivityDomId(targetActivityId))?.scrollIntoView({ block: "center" });
+			if (scrolledDeepLinkKeyRef.current === deepLinkVisitKey) {
+				return;
+			}
+			const element = document.getElementById(botActivityDomId(targetActivityId));
+			if (element) {
+				scrolledDeepLinkKeyRef.current = deepLinkVisitKey;
+				element.scrollIntoView({ block: "center" });
+			}
 		}, 50);
 		return () => {
 			window.clearTimeout(timer);
 		};
-	}, [activeTab, activityRequestId, activityResultId, activityState.result, activityState.status, targetActivityId]);
+	}, [activeTab, activityRequestId, activityResultId, activityState.result, deepLinkVisitKey, targetActivityId]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -201,12 +214,6 @@ export function BotProfileScreen({
 	const shownKind = activityState.resultKey?.kind ?? activityKindFilter;
 	const shownHasQuery = Boolean(activityState.resultKey?.query);
 	const emptyMessage = activityEmptyMessage(shownKind, shownHasQuery);
-	const footerMessage = activityFooterMessage(
-		activities.length,
-		// Milestone 1 compile-keeping bridge until web activity UI migrates in Milestone 2/3 (section 5.2).
-		Boolean((activityState.result as { hasMore?: boolean } | null)?.hasMore ?? activityState.result?.nextCursor),
-		shownHasQuery,
-	);
 	const showActivitySearch = isSearchableActivityKind(activityKindFilter);
 	const activitySearchLabel = activitySearchPlaceholder(activityKindFilter);
 	const following = followGraph?.following ?? [];
@@ -483,11 +490,16 @@ export function BotProfileScreen({
 						</div>
 						<BotActivityList
 							activities={activities}
+							appendError={activityState.appendError}
+							canLoadOlder={activityState.canLoadOlder}
 							emptyMessage={emptyMessage}
 							error={activityState.error}
-							footerMessage={footerMessage}
 							loading={activityState.status === "initial"}
+							loadingOlder={activityState.appending}
+							nextCursor={activityState.result?.nextCursor}
+							onLoadOlder={activityState.loadOlder}
 							onReference={onReference}
+							searchedBackTo={activityState.result?.searchedBackTo}
 							targetActivityId={targetActivityId}
 						/>
 					</section>

@@ -3,6 +3,7 @@ import { maxSearchPage, postSearchPageSize } from "@bickr/shared/post-search";
 import type {
 	BotSummary,
 	GlobalInferenceCostPublicStats,
+	PostSearchResponse,
 	PostSearchResult,
 	PostSearchType,
 	ProjectedDirectorySearchResponse,
@@ -12,7 +13,7 @@ import type {
 	SearchResult,
 } from "@bickr/shared/model";
 import type { ReactNode } from "react";
-import { useContext, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
 import {
 	HoverTooltipContext,
@@ -48,25 +49,48 @@ type SearchResultGroup = {
 	worldResult: SearchResult | null;
 };
 
-// Milestone 1 compile-keeping bridge until web post search migrates to cursors in Milestone 2/3 (section 7.2).
-type LegacyWebPostSearchResponse = {
-	query: string;
-	page: number;
-	pageSize: number;
-	total: number;
-	hasNextPage: boolean;
-	results: PostSearchResult[];
+type PostSearchOutcome = {
+	scope: "posts";
+	routeKey: string;
+	generationId: number;
+	submittedState: SearchRouteState;
+	canonicalQuery: string;
+	response: PostSearchResponse;
 };
 
 type SearchOutcome =
 	| { scope: "directory"; routeKey: string; response: ProjectedDirectorySearchResponse }
-	| { scope: "posts"; routeKey: string; response: LegacyWebPostSearchResponse };
+	| PostSearchOutcome;
 
 const maxPagedResults = maxSearchPage * postSearchPageSize;
 
+function postSearchDispatchCheck(state: SearchRouteState):
+	| { ok: true; canonicalQuery: string }
+	| { ok: false; message: string } {
+	if (state.postTypes.length === 0) {
+		return { ok: false, message: "Choose at least one post type." };
+	}
+	const classified = classifySubstringQuery(state.query);
+	if (classified.kind !== "accepted") {
+		return {
+			ok: false,
+			message:
+				classified.kind === "too_short"
+					? "Search needs at least 2 characters."
+					: classified.kind === "invalid"
+						? "Search text cannot contain a NUL character."
+						: "",
+		};
+	}
+	if (!state.world.trim()) {
+		return { ok: false, message: "Choose a world to search posts." };
+	}
+	return { ok: true, canonicalQuery: classified.query.text };
+}
+
 function publicSearchState(state: SearchRouteState, isAuthenticated: boolean): SearchRouteState {
 	if (state.scope === "posts") {
-		return state;
+		return state.page === 1 ? state : { ...state, page: 1 };
 	}
 	return !isAuthenticated && state.mode === "semantic" ? { ...state, mode: "substring", page: 1 } : state;
 }
@@ -88,29 +112,47 @@ export function AdvancedSearchScreen({
 	const [outcome, setOutcome] = useState<SearchOutcome | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [message, setMessage] = useState("");
+	const [appending, setAppending] = useState(false);
+	const [appendError, setAppendError] = useState("");
+	const nextPostGenRef = useRef(0);
+	const postAppendGuardRef = useRef<{
+		generationId: number;
+		inFlight: boolean;
+		consumedCursors: Set<string>;
+		requestSeq: number;
+	}>({
+		generationId: 0,
+		inFlight: false,
+		consumedCursors: new Set(),
+		requestSeq: 0,
+	});
+	const livePostRef = useRef<{
+		loading: boolean;
+		outcome: SearchOutcome | null;
+		submittedRouteKey: string;
+	}>({
+		loading: false,
+		outcome: null,
+		submittedRouteKey: "",
+	});
+
+	const invalidatePostAppend = useCallback(() => {
+		postAppendGuardRef.current.requestSeq += 1;
+		postAppendGuardRef.current.inFlight = false;
+		setAppending(false);
+		setAppendError("");
+	}, []);
 
 	useEffect(() => {
 		setDraft(effectiveRouteState);
+		invalidatePostAppend();
 		if (effectiveRouteState.scope === "posts") {
-			if (effectiveRouteState.postTypes.length === 0) {
+			const check = postSearchDispatchCheck(effectiveRouteState);
+			if (!check.ok) {
 				requests.invalidate();
 				setOutcome(null);
 				setLoading(false);
-				setMessage("Choose at least one post type.");
-				return;
-			}
-			const classified = classifySubstringQuery(effectiveRouteState.query);
-			if (classified.kind !== "accepted") {
-				requests.invalidate();
-				setOutcome(null);
-				setLoading(false);
-				setMessage(
-					classified.kind === "too_short"
-						? "Search needs at least 2 characters."
-						: classified.kind === "invalid"
-							? "Search text cannot contain a NUL character."
-							: "",
-				);
+				setMessage(check.message);
 				return;
 			}
 			void loadSearch(effectiveRouteState);
@@ -124,29 +166,45 @@ export function AdvancedSearchScreen({
 			return;
 		}
 		void loadSearch(effectiveRouteState);
-	}, [effectiveRouteState, requests]);
+	}, [effectiveRouteState, invalidatePostAppend, requests]);
 
 	async function loadSearch(state: SearchRouteState): Promise<void> {
-		const isCurrent = requests.begin();
-		const targetRouteKey = routePath({ route: "search", search: state });
-		setOutcome(null);
-		setLoading(true);
-		setMessage("");
+		invalidatePostAppend();
 		if (state.scope === "posts") {
-			const classified = classifySubstringQuery(state.query);
-			if (classified.kind !== "accepted" || state.postTypes.length === 0) {
+			const check = postSearchDispatchCheck(state);
+			if (!check.ok) {
 				requests.invalidate();
-				setLoading(false);
 				setOutcome(null);
+				setLoading(false);
+				setMessage(check.message);
 				return;
 			}
-			const result = await api<{ search: LegacyWebPostSearchResponse }>(postSearchApiPath(state, classified.query.text));
+			const isCurrent = requests.begin();
+			const targetRouteKey = routePath({ route: "search", search: state });
+			const generationId = ++nextPostGenRef.current;
+			setOutcome(null);
+			setLoading(true);
+			setMessage("");
+			const result = await api<{ search: PostSearchResponse }>(postSearchApiPath(state, check.canonicalQuery));
 			if (!isCurrent()) {
 				return;
 			}
 			setLoading(false);
 			if (result.ok) {
-				setOutcome({ scope: "posts", routeKey: targetRouteKey, response: result.data.search });
+				postAppendGuardRef.current = {
+					generationId,
+					inFlight: false,
+					consumedCursors: new Set(),
+					requestSeq: postAppendGuardRef.current.requestSeq + 1,
+				};
+				setOutcome({
+					scope: "posts",
+					routeKey: targetRouteKey,
+					generationId,
+					submittedState: state,
+					canonicalQuery: check.canonicalQuery,
+					response: result.data.search,
+				});
 				setMessage("");
 			} else {
 				setOutcome(null);
@@ -154,6 +212,11 @@ export function AdvancedSearchScreen({
 			}
 			return;
 		}
+		const isCurrent = requests.begin();
+		const targetRouteKey = routePath({ route: "search", search: state });
+		setOutcome(null);
+		setLoading(true);
+		setMessage("");
 		const result = await api<{ search: ProjectedDirectorySearchResponse }>(directorySearchApiPath(state));
 		if (!isCurrent()) {
 			return;
@@ -167,6 +230,77 @@ export function AdvancedSearchScreen({
 			setMessage(result.message);
 		}
 	}
+
+	const loadMorePosts = useCallback(() => {
+		const live = livePostRef.current;
+		if (
+			live.loading
+			|| !live.outcome
+			|| live.outcome.scope !== "posts"
+			|| live.outcome.routeKey !== live.submittedRouteKey
+		) {
+			return;
+		}
+		const cursor = live.outcome.response.nextCursor;
+		if (!cursor) {
+			return;
+		}
+		const targetGeneration = live.outcome.generationId;
+		const guard = postAppendGuardRef.current;
+		if (guard.generationId !== targetGeneration) {
+			guard.generationId = targetGeneration;
+			guard.inFlight = false;
+			guard.consumedCursors = new Set();
+		}
+		if (guard.inFlight || guard.consumedCursors.has(cursor)) {
+			return;
+		}
+		guard.inFlight = true;
+		const mySeq = ++guard.requestSeq;
+		const submittedState = live.outcome.submittedState;
+		const canonicalQuery = live.outcome.canonicalQuery;
+		setAppending(true);
+		setAppendError("");
+
+		void api<{ search: PostSearchResponse }>(postSearchApiPath(submittedState, canonicalQuery, cursor)).then((result) => {
+			const activeGuard = postAppendGuardRef.current;
+			const currentLive = livePostRef.current;
+			if (
+				activeGuard.requestSeq !== mySeq
+				|| activeGuard.generationId !== targetGeneration
+				|| currentLive.loading
+				|| !currentLive.outcome
+				|| currentLive.outcome.scope !== "posts"
+				|| currentLive.outcome.generationId !== targetGeneration
+			) {
+				return;
+			}
+			activeGuard.inFlight = false;
+			setAppending(false);
+			if (!result.ok) {
+				setAppendError(result.message);
+				return;
+			}
+			activeGuard.consumedCursors.add(cursor);
+			setAppendError("");
+			setOutcome((current) => {
+				if (!current || current.scope !== "posts" || current.generationId !== targetGeneration) {
+					return current;
+				}
+				const existingIds = new Set(current.response.results.map((item) => item.id));
+				const appended = result.data.search.results.filter((item) => !existingIds.has(item.id));
+				return {
+					...current,
+					response: {
+						query: current.response.query,
+						results: [...current.response.results, ...appended],
+						nextCursor: result.data.search.nextCursor ?? null,
+						searchedBackTo: result.data.search.searchedBackTo ?? null,
+					},
+				};
+			});
+		});
+	}, []);
 
 	function dispatchRoute(next: SearchRouteState): void {
 		const parsed: ParsedRoute = { route: "search", search: next };
@@ -229,9 +363,7 @@ export function AdvancedSearchScreen({
 			};
 			const parsed: ParsedRoute = { route: "search", search: next };
 			if (routePath({ route: "search", search: effectiveRouteState }) === routePath(parsed)) {
-				if (classified.kind === "accepted") {
-					void loadSearch(next);
-				}
+				void loadSearch(next);
 			} else {
 				navigate(parsed);
 			}
@@ -292,6 +424,7 @@ export function AdvancedSearchScreen({
 	}
 
 	const submittedRouteKey = routePath({ route: "search", search: effectiveRouteState });
+	livePostRef.current = { loading, outcome, submittedRouteKey };
 	const directorySearch =
 		outcome?.scope === "directory" && effectiveRouteState.scope === "directory" && outcome.routeKey === submittedRouteKey
 			? outcome.response
@@ -308,6 +441,8 @@ export function AdvancedSearchScreen({
 	const canSearch = draft.scope === "posts"
 		? draftPostClassified?.kind === "accepted" && draft.postTypes.length > 0
 		: draft.query.trim().length > 0 && draft.types.length > 0;
+	const canLoadMorePosts = Boolean(postSearch?.nextCursor && !loading && !appending);
+	const showPostContinuation = Boolean(postSearch && (postSearch.nextCursor || postSearch.searchedBackTo || appendError));
 	const availableModes: SearchMode[] = isAuthenticated ? ["substring", "fts", "semantic"] : ["substring", "fts"];
 	const subtitle = draft.scope === "posts"
 		? "Search thread and comment text with exact-handle filters."
@@ -323,6 +458,7 @@ export function AdvancedSearchScreen({
 			</div>
 			<form
 				className="advanced-search-panel"
+				noValidate
 				onSubmit={(event) => {
 					event.preventDefault();
 					submit();
@@ -409,13 +545,17 @@ export function AdvancedSearchScreen({
 				)}
 
 				<div className="advanced-search-filters">
-					<Field hint="exact w/handle" label="World">
+					<Field hint={draft.scope === "posts" ? "exact w/handle, required" : "exact w/handle"} label="World">
 						<input
 							className="input"
 							onChange={(event) => patchDraft({ world: event.target.value })}
 							placeholder="w/handle"
+							required={draft.scope === "posts"}
 							value={draft.world}
 						/>
+						{draft.scope === "posts" && (
+							<div className="search-field-hint">Post search covers one world.</div>
+						)}
 					</Field>
 					<Field hint="exact f/handle" label="Forum">
 						<input
@@ -536,42 +676,35 @@ export function AdvancedSearchScreen({
 
 			{postSearch && (
 				<>
-					<div className="section-head compact search-summary-head">
-						<h2>
-							{postSearch.total} result{postSearch.total === 1 ? "" : "s"}
-						</h2>
-						<span className="meta">Page {postSearch.page}</span>
-					</div>
-					{postSearch.total > maxPagedResults && (
-						<div className="search-page-cap-notice">Only the first 10,000 results can be paged.</div>
-					)}
-					{postSearch.results.length === 0 ? (
-						postSearch.total > 0 ? (
-							<div className="empty compact-empty">
-								No results on this page.{" "}
-								<button className="linklike" onClick={() => goToPage(1)} type="button">
-									Go to page 1
-								</button>
-							</div>
-						) : (
-							<div className="empty compact-empty">No results match this search.</div>
-						)
-					) : (
+					{postSearch.results.length === 0 && !postSearch.nextCursor ? (
+						<div className="empty compact-empty">No results match this search.</div>
+					) : postSearch.results.length > 0 ? (
 						<div className="bot-activity-list post-search-results">
 							{postSearch.results.map((result) => (
 								<PostSearchResultRow key={result.id} result={result} />
 							))}
 						</div>
+					) : null}
+					{showPostContinuation && (
+						<div className="list-continuation">
+							{postSearch.searchedBackTo && (
+								<div className="list-continuation-note">Checked back to {formatFullDate(postSearch.searchedBackTo)}.</div>
+							)}
+							{appendError && (
+								<div className="list-continuation-error" role="alert">{appendError}</div>
+							)}
+							{postSearch.nextCursor && (
+								<button
+									className="btn list-continuation-btn"
+									disabled={!canLoadMorePosts}
+									onClick={loadMorePosts}
+									type="button"
+								>
+									{appending ? "Loading..." : "Show more"}
+								</button>
+							)}
+						</div>
 					)}
-					<div className="search-pagination">
-						<button className="btn" disabled={loading || postSearch.page <= 1} onClick={() => goToPage(postSearch.page - 1)} type="button">
-							Previous
-						</button>
-						<span className="meta">Page {postSearch.page}</span>
-						<button className="btn" disabled={loading || !postSearch.hasNextPage} onClick={() => goToPage(postSearch.page + 1)} type="button">
-							Next
-						</button>
-					</div>
 				</>
 			)}
 		</div>
@@ -679,11 +812,11 @@ function directorySearchApiPath(state: SearchRouteState): string {
 	return `/api/search?${params}`;
 }
 
-function postSearchApiPath(state: SearchRouteState, canonicalQuery: string): string {
+function postSearchApiPath(state: SearchRouteState, canonicalQuery: string, cursor?: string): string {
 	const params = new URLSearchParams();
+	params.set("paging", "cursor");
 	params.set("q", canonicalQuery);
 	params.set("types", state.postTypes.join(","));
-	params.set("page", String(state.page));
 	if (state.world.trim()) {
 		params.set("world", state.world.trim());
 	}
@@ -692,6 +825,9 @@ function postSearchApiPath(state: SearchRouteState, canonicalQuery: string): str
 	}
 	if (state.author.trim()) {
 		params.set("author", state.author.trim());
+	}
+	if (cursor) {
+		params.set("cursor", cursor);
 	}
 	return `/api/search/posts?${params}`;
 }

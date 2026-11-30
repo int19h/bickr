@@ -3,15 +3,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	localizedText,
-	type BotActivityFeed as SharedBotActivityFeed,
+	type BotActivityFeed,
 	type BotActivityItem,
 	type BotSummary,
 	type LanguageTag,
-	type WorldActivityFeed as SharedWorldActivityFeed,
+	type WorldActivityFeed,
 } from "@bickr/shared/model";
-// Milestone 1 compile-keeping bridge until web activity DOM tests migrate in Milestone 2/3 (section 5.2).
-type BotActivityFeed = Omit<SharedBotActivityFeed, "nextCursor" | "searchedBackTo"> & { hasMore: boolean };
-type WorldActivityFeed = Omit<SharedWorldActivityFeed, "nextCursor" | "searchedBackTo"> & { hasMore: boolean };
 import type { WorldView } from "../../components/content";
 import { BotProfileScreen } from "./profile";
 import { WorldDetail } from "../worlds/world-detail";
@@ -251,29 +248,30 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		expect(kindButtons.map((b) => b.textContent)).toEqual(["All", "Threads", "Replies", "Votes", "Follows"]);
 		expect(kindButtons.every((b) => !b.disabled)).toBe(true);
 
-		// Resolve initial "all" request with a vote item and hasMore=true
+		// Resolve initial "all" request with a vote item and nextCursor
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100",
 			okJson({
-				feed: { bot, kind: "all", hasMore: true, activities: [makeVoteActivity("c1")] } satisfies BotActivityFeed,
+				feed: { bot, kind: "all", nextCursor: "cur_all_1", searchedBackTo: null, activities: [makeVoteActivity("c1")] } satisfies BotActivityFeed,
 			}),
 		);
-		expect(box.textContent).toContain("Showing the newest 1.");
+		expect(box.textContent).not.toContain("Showing the newest");
+		expect([...box.querySelectorAll<HTMLButtonElement>("button")].some((b) => b.textContent?.trim() === "Show older")).toBe(true);
 
 		// Switch to Votes -> search box hidden
 		await act(async () => kindButtons[3]!.click());
 		expect(box.querySelector(".activity-tools input")).toBeNull();
 		expect(box.textContent).toContain("Loading activity...");
-		const votesReq = latestRequest("/api/worlds/public/bots/alpha/activity?kind=votes&limit=100");
+		const votesReq = latestRequest("/api/worlds/public/bots/alpha/activity?paging=cursor&kind=votes&limit=100");
 		expect(votesReq).toBeTruthy();
 
 		// Switch to Threads BEFORE Votes responds -> delayed Votes response must NEVER appear under Threads
 		await act(async () => kindButtons[1]!.click());
 		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.placeholder).toBe("Search thread titles and text");
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=votes&limit=100",
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=votes&limit=100",
 			okJson({
-				feed: { bot, kind: "votes", hasMore: false, activities: [makeVoteActivity("stale_vote")] } satisfies BotActivityFeed,
+				feed: { bot, kind: "votes", nextCursor: null, searchedBackTo: null, activities: [makeVoteActivity("stale_vote")] } satisfies BotActivityFeed,
 			}),
 		);
 		expect(box.textContent).toContain("Loading activity...");
@@ -281,27 +279,27 @@ describe("Activity feeds DOM behavior (T10)", () => {
 
 		// Threads succeeds
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=threads&limit=100",
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=threads&limit=100",
 			okJson({
-				feed: { bot, kind: "threads", hasMore: false, activities: [makeThreadActivity("t1", "Alpha Thread")] } satisfies BotActivityFeed,
+				feed: { bot, kind: "threads", nextCursor: null, searchedBackTo: null, activities: [makeThreadActivity("t1", "Alpha Thread")] } satisfies BotActivityFeed,
 			}),
 		);
 		expect(box.textContent).toContain("Alpha Thread");
 
 		// Delayed failure after switching to Replies does not overwrite Replies
 		await act(async () => kindButtons[2]!.click());
-		const repliesReq = latestRequest("/api/worlds/public/bots/alpha/activity?kind=replies&limit=100");
+		const repliesReq = latestRequest("/api/worlds/public/bots/alpha/activity?paging=cursor&kind=replies&limit=100");
 		expect(repliesReq).toBeTruthy();
 		await act(async () => kindButtons[1]!.click());
-		await resolveNext("/api/worlds/public/bots/alpha/activity?kind=replies&limit=100", failJson("Stale replies error"));
+		await resolveNext("/api/worlds/public/bots/alpha/activity?paging=cursor&kind=replies&limit=100", failJson("Stale replies error"));
 		expect(box.textContent).not.toContain("Stale replies error");
 
 		// Switching profile discards in-flight responses for previous profile
 		const beta: BotSummary = { ...bot, id: "bot_beta", handle: "beta", displayName: localizedText("Beta", language) };
 		await renderProfile({ bot: beta });
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=threads&limit=100",
-			okJson({ feed: { bot, kind: "threads", hasMore: false, activities: [makeThreadActivity("old_bot", "Old Bot Thread")] } }),
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=threads&limit=100",
+			okJson({ feed: { bot, kind: "threads", activities: [makeThreadActivity("old_bot", "Old Bot Thread")] } }),
 		);
 		expect(box.textContent).not.toContain("Old Bot Thread");
 	});
@@ -309,9 +307,9 @@ describe("Activity feeds DOM behavior (T10)", () => {
 	it("handles 1-char hint, shortening ki->k after finished search and during pending search, and preserves query across Votes", async () => {
 		await renderWorld();
 		await resolveNext(
-			"/api/worlds/public/activity?kind=all&limit=100",
+			"/api/worlds/public/activity?paging=cursor&kind=all&limit=100",
 			okJson({
-				feed: { world: { id: world.id, handle: world.handle }, kind: "all", hasMore: false, activities: [] } satisfies WorldActivityFeed,
+				feed: { world: { id: world.id, handle: world.handle }, kind: "all", nextCursor: null, searchedBackTo: null, activities: [] } satisfies WorldActivityFeed,
 			}),
 		);
 		expect(box.textContent).toContain("No visible activity yet.");
@@ -328,30 +326,28 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		expect(box.textContent).toContain("Searching");
 		expect(requests.some((r) => r.url.includes("q=ki"))).toBe(false);
 		await act(async () => vi.advanceTimersByTime(250));
-		expect(requests.some((r) => r.url === "/api/worlds/public/activity?kind=all&limit=100&q=ki")).toBe(true);
+		expect(requests.some((r) => r.url === "/api/worlds/public/activity?paging=cursor&kind=all&limit=100&q=ki")).toBe(true);
 
 		// Shorten "ki" -> "k" DURING pending search -> fires unfiltered immediately and ignores stale "ki" response
 		await typeFilter("k");
-		expect(requests.some((r) => r.url === "/api/worlds/public/activity?kind=all&limit=100")).toBe(true);
+		expect(requests.some((r) => r.url === "/api/worlds/public/activity?paging=cursor&kind=all&limit=100")).toBe(true);
 		await resolveNext(
-			"/api/worlds/public/activity?kind=all&limit=100&q=ki",
+			"/api/worlds/public/activity?paging=cursor&kind=all&limit=100&q=ki",
 			okJson({
 				feed: {
 					world: { id: world.id, handle: world.handle },
 					kind: "all",
-					hasMore: false,
 					activities: [{ ...makeThreadActivity("stale_ki", "Stale Ki Match"), actor: bot }],
 				},
 			}),
 		);
 		expect(box.textContent).not.toContain("Stale Ki Match");
 		await resolveNext(
-			"/api/worlds/public/activity?kind=all&limit=100",
+			"/api/worlds/public/activity?paging=cursor&kind=all&limit=100",
 			okJson({
 				feed: {
 					world: { id: world.id, handle: world.handle },
 					kind: "all",
-					hasMore: false,
 					activities: [{ ...makeThreadActivity("unfiltered", "Unfiltered Row"), actor: bot }],
 				},
 			}),
@@ -362,18 +358,19 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		await typeFilter("ki");
 		await act(async () => vi.advanceTimersByTime(250));
 		await resolveNext(
-			"/api/worlds/public/activity?kind=all&limit=100&q=ki",
+			"/api/worlds/public/activity?paging=cursor&kind=all&limit=100&q=ki",
 			okJson({
 				feed: {
 					world: { id: world.id, handle: world.handle },
 					kind: "all",
-					hasMore: true,
+					nextCursor: "cur_ki_1",
 					activities: [{ ...makeThreadActivity("ki_hit", "Ki Match"), actor: bot }],
 				},
 			}),
 		);
 		expect(box.textContent).toContain("Ki Match");
-		expect(box.textContent).toContain("Showing the newest 1 matches.");
+		expect(box.textContent).not.toContain("Showing the newest");
+		expect([...box.querySelectorAll<HTMLButtonElement>("button")].some((b) => b.textContent?.trim() === "Show older")).toBe(true);
 
 		// Switch to Votes (hides search) and back to Threads -> preserves "ki" and sends q=ki
 		const buttons = [...box.querySelectorAll<HTMLButtonElement>(".activity-kind-filter button")];
@@ -381,18 +378,18 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		expect(box.querySelector(".activity-tools input")).toBeNull();
 		await act(async () => buttons[1]!.click());
 		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("ki");
-		expect(requests.some((r) => r.url === "/api/worlds/public/activity?kind=threads&limit=100&q=ki")).toBe(true);
+		expect(requests.some((r) => r.url === "/api/worlds/public/activity?paging=cursor&kind=threads&limit=100&q=ki")).toBe(true);
 		await resolveNext(
-			"/api/worlds/public/activity?kind=threads&limit=100&q=ki",
+			"/api/worlds/public/activity?paging=cursor&kind=threads&limit=100&q=ki",
 			okJson({
-				feed: { world: { id: world.id, handle: world.handle }, kind: "threads", hasMore: false, activities: [] },
+				feed: { world: { id: world.id, handle: world.handle }, kind: "threads", activities: [] },
 			}),
 		);
 		expect(box.textContent).toContain("No threads match this search.");
 
 		// Shorten "ki" to "k" after finished search -> unfiltered request sent immediately
 		await typeFilter("k");
-		expect(requests.some((r) => r.url === "/api/worlds/public/activity?kind=threads&limit=100")).toBe(true);
+		expect(requests.some((r) => r.url === "/api/worlds/public/activity?paging=cursor&kind=threads&limit=100")).toBe(true);
 	});
 
 	it("refreshes and scrolls on repeated notifications for the same open profile and same changed vote, including row 31", async () => {
@@ -408,8 +405,8 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		// First notification opens activity at row 31 (vote:comment:c31)
 		await renderProfile({ targetActivityId: "vote:comment:c31", activityRefreshKey: 1 });
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
-			okJson({ feed: { bot, kind: "all", hasMore: false, activities: items } satisfies BotActivityFeed }),
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100",
+			okJson({ feed: { bot, kind: "all", nextCursor: null, searchedBackTo: null, activities: items } satisfies BotActivityFeed }),
 		);
 		await act(async () => vi.advanceTimersByTime(50));
 		expect(scrollCalls).toEqual([botActivityDomId("vote:comment:c31")]);
@@ -418,8 +415,8 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		const updatedItems = items.map((item, i) => (i === 30 ? makeVoteActivity("c31", -1) : item));
 		await renderProfile({ targetActivityId: "vote:comment:c31", activityRefreshKey: 2 });
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
-			okJson({ feed: { bot, kind: "all", hasMore: false, activities: updatedItems } satisfies BotActivityFeed }),
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100",
+			okJson({ feed: { bot, kind: "all", nextCursor: null, searchedBackTo: null, activities: updatedItems } satisfies BotActivityFeed }),
 		);
 		await act(async () => vi.advanceTimersByTime(50));
 		expect(scrollCalls).toEqual([botActivityDomId("vote:comment:c31"), botActivityDomId("vote:comment:c31")]);
@@ -429,14 +426,14 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		// --- Bot profile ---
 		await renderProfile();
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
-			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("t1", "Initial Bot Row")] } satisfies BotActivityFeed }),
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100",
+			okJson({ feed: { bot, kind: "all", nextCursor: null, searchedBackTo: null, activities: [makeThreadActivity("t1", "Initial Bot Row")] } satisfies BotActivityFeed }),
 		);
 		await typeFilter("ki");
 		await act(async () => vi.advanceTimersByTime(250));
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100&q=ki",
-			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("t2", "Finished Ki Row")] } satisfies BotActivityFeed }),
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100&q=ki",
+			okJson({ feed: { bot, kind: "all", nextCursor: null, searchedBackTo: null, activities: [makeThreadActivity("t2", "Finished Ki Row")] } satisfies BotActivityFeed }),
 		);
 		expect(box.textContent).toContain("Finished Ki Row");
 
@@ -452,15 +449,15 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		await typeFilter("lantern");
 		await act(async () => vi.advanceTimersByTime(250));
 		expect(requests).toHaveLength(botCountAfterFinished + 1);
-		expect(requests.at(-1)!.url).toBe("/api/worlds/public/bots/alpha/activity?kind=all&limit=100&q=lantern");
+		expect(requests.at(-1)!.url).toBe("/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100&q=lantern");
 		await typeFilter("lantern\u0000");
 		await act(async () => vi.advanceTimersByTime(300));
 		expect(requests).toHaveLength(botCountAfterFinished + 1);
 		expect(box.textContent).toContain("Search text cannot contain a NUL character.");
 		expect(box.textContent).toContain("Finished Ki Row");
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100&q=lantern",
-			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("t3", "Stale Lantern Row")] } satisfies BotActivityFeed }),
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100&q=lantern",
+			okJson({ feed: { bot, kind: "all", nextCursor: null, searchedBackTo: null, activities: [makeThreadActivity("t3", "Stale Lantern Row")] } satisfies BotActivityFeed }),
 		);
 		expect(box.textContent).not.toContain("Stale Lantern Row");
 		expect(box.textContent).toContain("Finished Ki Row");
@@ -468,14 +465,14 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		// --- World page ---
 		await renderWorld();
 		await resolveNext(
-			"/api/worlds/public/activity?kind=all&limit=100",
-			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", hasMore: false, activities: [{ ...makeThreadActivity("w1", "World Initial"), actor: bot }] } }),
+			"/api/worlds/public/activity?paging=cursor&kind=all&limit=100",
+			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", activities: [{ ...makeThreadActivity("w1", "World Initial"), actor: bot }] } }),
 		);
 		await typeFilter("ki");
 		await act(async () => vi.advanceTimersByTime(250));
 		await resolveNext(
-			"/api/worlds/public/activity?kind=all&limit=100&q=ki",
-			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", hasMore: false, activities: [{ ...makeThreadActivity("w2", "World Ki Row"), actor: bot }] } }),
+			"/api/worlds/public/activity?paging=cursor&kind=all&limit=100&q=ki",
+			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", activities: [{ ...makeThreadActivity("w2", "World Ki Row"), actor: bot }] } }),
 		);
 		expect(box.textContent).toContain("World Ki Row");
 
@@ -491,14 +488,14 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		await typeFilter("beacon");
 		await act(async () => vi.advanceTimersByTime(250));
 		expect(requests).toHaveLength(worldCountAfterFinished + 1);
-		expect(requests.at(-1)!.url).toBe("/api/worlds/public/activity?kind=all&limit=100&q=beacon");
+		expect(requests.at(-1)!.url).toBe("/api/worlds/public/activity?paging=cursor&kind=all&limit=100&q=beacon");
 		await typeFilter("beacon\u0000");
 		await act(async () => vi.advanceTimersByTime(300));
 		expect(requests).toHaveLength(worldCountAfterFinished + 1);
 		expect(box.textContent).toContain("Search text cannot contain a NUL character.");
 		await resolveNext(
-			"/api/worlds/public/activity?kind=all&limit=100&q=beacon",
-			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", hasMore: false, activities: [{ ...makeThreadActivity("w3", "Stale Beacon Row"), actor: bot }] } }),
+			"/api/worlds/public/activity?paging=cursor&kind=all&limit=100&q=beacon",
+			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", activities: [{ ...makeThreadActivity("w3", "Stale Beacon Row"), actor: bot }] } }),
 		);
 		expect(box.textContent).not.toContain("Stale Beacon Row");
 		expect(box.textContent).toContain("World Ki Row");
@@ -521,8 +518,8 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		// 1. Bot A -> Threads + "needle" -> switch to Bot B
 		await renderProfile();
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
-			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("a1", "Alpha Row")] } satisfies BotActivityFeed }),
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100",
+			okJson({ feed: { bot, kind: "all", nextCursor: null, searchedBackTo: null, activities: [makeThreadActivity("a1", "Alpha Row")] } satisfies BotActivityFeed }),
 		);
 		await act(async () => {
 			const threadsBtn = [...box.querySelectorAll("button")].find((btn) => btn.textContent === "Threads")!;
@@ -534,14 +531,14 @@ describe("Activity feeds DOM behavior (T10)", () => {
 
 		await renderProfile({ bot: botB });
 		const botBActivityUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
-		expect(botBActivityUrls).toEqual(["/api/worlds/public/bots/beta/activity?kind=all&limit=100"]);
+		expect(botBActivityUrls).toEqual(["/api/worlds/public/bots/beta/activity?paging=cursor&kind=all&limit=100"]);
 		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
 
 		// 1b. Return from untouched Bot B back to Bot A (A -> B -> A) -> must start fresh at kind=all, no q
 		requests.length = 0;
 		await renderProfile({ bot });
 		const returnToBotAUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
-		expect(returnToBotAUrls).toEqual(["/api/worlds/public/bots/alpha/activity?kind=all&limit=100"]);
+		expect(returnToBotAUrls).toEqual(["/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100"]);
 		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
 		expect([...box.querySelectorAll("button")].find((btn) => btn.textContent === "All")?.getAttribute("aria-pressed")).toBe("true");
 		expect([...box.querySelectorAll("button")].find((btn) => btn.textContent === "Threads")?.getAttribute("aria-pressed")).toBe("false");
@@ -550,8 +547,8 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		requests.length = 0;
 		await renderProfile({ bot: botB });
 		await resolveNext(
-			"/api/worlds/public/bots/beta/activity?kind=all&limit=100",
-			okJson({ feed: { bot: botB, kind: "all", hasMore: false, activities: [] } satisfies BotActivityFeed }),
+			"/api/worlds/public/bots/beta/activity?paging=cursor&kind=all&limit=100",
+			okJson({ feed: { bot: botB, kind: "all", nextCursor: null, searchedBackTo: null, activities: [] } satisfies BotActivityFeed }),
 		);
 		await act(async () => {
 			const threadsBtn = [...box.querySelectorAll("button")].find((btn) => btn.textContent === "Threads")!;
@@ -563,15 +560,15 @@ describe("Activity feeds DOM behavior (T10)", () => {
 
 		await renderProfile({ bot: botB, activityRefreshKey: 1 });
 		const notifyActivityUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
-		expect(notifyActivityUrls).toEqual(["/api/worlds/public/bots/beta/activity?kind=all&limit=100"]);
+		expect(notifyActivityUrls).toEqual(["/api/worlds/public/bots/beta/activity?paging=cursor&kind=all&limit=100"]);
 		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
 
 		// 3. World A -> Threads + "needle" -> switch to World B
 		requests.length = 0;
 		await renderWorld();
 		await resolveNext(
-			"/api/worlds/public/activity?kind=all&limit=100",
-			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", hasMore: false, activities: [] } }),
+			"/api/worlds/public/activity?paging=cursor&kind=all&limit=100",
+			okJson({ feed: { world: { id: world.id, handle: world.handle }, kind: "all", activities: [] } }),
 		);
 		await act(async () => {
 			const threadsBtn = [...box.querySelectorAll("button")].find((btn) => btn.textContent === "Threads")!;
@@ -583,14 +580,14 @@ describe("Activity feeds DOM behavior (T10)", () => {
 
 		await renderWorld({ world: worldB });
 		const worldBActivityUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
-		expect(worldBActivityUrls).toEqual(["/api/worlds/other/activity?kind=all&limit=100"]);
+		expect(worldBActivityUrls).toEqual(["/api/worlds/other/activity?paging=cursor&kind=all&limit=100"]);
 		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
 
 		// 3b. Return from untouched World B back to World A (A -> B -> A) -> must start fresh at kind=all, no q
 		requests.length = 0;
 		await renderWorld({ world });
 		const returnToWorldAUrls = requests.map((r) => r.url).filter((u) => u.includes("/activity"));
-		expect(returnToWorldAUrls).toEqual(["/api/worlds/public/activity?kind=all&limit=100"]);
+		expect(returnToWorldAUrls).toEqual(["/api/worlds/public/activity?paging=cursor&kind=all&limit=100"]);
 		expect(box.querySelector<HTMLInputElement>(".activity-tools input")?.value).toBe("");
 		expect([...box.querySelectorAll("button")].find((btn) => btn.textContent === "All")?.getAttribute("aria-pressed")).toBe("true");
 		expect([...box.querySelectorAll("button")].find((btn) => btn.textContent === "Threads")?.getAttribute("aria-pressed")).toBe("false");
@@ -599,10 +596,10 @@ describe("Activity feeds DOM behavior (T10)", () => {
 	it("tracks dispatch generation so an A -> B -> A retry does not show A's earlier error or hide Searching", async () => {
 		await renderProfile();
 		await resolveNext(
-			"/api/worlds/public/bots/alpha/activity?kind=all&limit=100",
-			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("init", "Initial Row")] } satisfies BotActivityFeed }),
+			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100",
+			okJson({ feed: { bot, kind: "all", nextCursor: null, searchedBackTo: null, activities: [makeThreadActivity("init", "Initial Row")] } satisfies BotActivityFeed }),
 		);
-		const alphaUrl = "/api/worlds/public/bots/alpha/activity?kind=all&limit=100&q=alpha";
+		const alphaUrl = "/api/worlds/public/bots/alpha/activity?paging=cursor&kind=all&limit=100&q=alpha";
 
 		// 1. Error ABA: alpha fails -> type beta (before debounce) -> re-type alpha -> old error must stay hidden through retry
 		await typeFilter("alpha");
@@ -623,7 +620,7 @@ describe("Activity feeds DOM behavior (T10)", () => {
 
 		await resolveNext(
 			alphaUrl,
-			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("a1", "Alpha Settled Row")] } satisfies BotActivityFeed }),
+			okJson({ feed: { bot, kind: "all", nextCursor: null, searchedBackTo: null, activities: [makeThreadActivity("a1", "Alpha Settled Row")] } satisfies BotActivityFeed }),
 		);
 		expect(box.textContent).toContain("Alpha Settled Row");
 		expect(box.querySelector('[role="status"]')).toBeNull();
@@ -637,7 +634,7 @@ describe("Activity feeds DOM behavior (T10)", () => {
 
 		await resolveNext(
 			alphaUrl,
-			okJson({ feed: { bot, kind: "all", hasMore: false, activities: [makeThreadActivity("a2", "Alpha Retry Row")] } satisfies BotActivityFeed }),
+			okJson({ feed: { bot, kind: "all", nextCursor: null, searchedBackTo: null, activities: [makeThreadActivity("a2", "Alpha Retry Row")] } satisfies BotActivityFeed }),
 		);
 		expect(box.textContent).toContain("Alpha Retry Row");
 		expect(box.querySelector('[role="status"]')).toBeNull();
