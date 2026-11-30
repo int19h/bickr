@@ -66,15 +66,24 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-// Every field checked here is an identifier, handle, URL, timestamp, or token
-// (never free-form localized prose), so whitespace-only strings are invalid.
 function nonEmptyString(value: unknown): string | null {
-	return typeof value === "string" && value.trim().length > 0 ? value : null;
+	return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 function optionalNonEmptyString(value: unknown): string | undefined | null {
 	if (value === undefined) return undefined;
 	return nonEmptyString(value);
+}
+
+// Stable identifiers are always nonblank; non-identifier strings (such as
+// uploaded avatar filenames) follow their own writer contracts via nonEmptyString.
+function nonBlankId(value: unknown): string | null {
+	return typeof value === "string" && value.trim().length > 0 ? value : null;
+}
+
+function optionalNonBlankId(value: unknown): string | undefined | null {
+	if (value === undefined) return undefined;
+	return nonBlankId(value);
 }
 
 function nullableLanguageTag(value: unknown): LanguageTag | null | undefined {
@@ -629,8 +638,8 @@ function projectChirperImportSource(value: unknown): ChirperImportSource | null 
 
 function projectBotCloneSourceSummary(value: unknown): BotCloneSourceSummary | null {
 	if (!isPlainRecord(value)) return null;
-	const sourceBotId = nonEmptyString(value.sourceBotId);
-	const sourceWorldId = nonEmptyString(value.sourceWorldId);
+	const sourceBotId = nonBlankId(value.sourceBotId);
+	const sourceWorldId = nonBlankId(value.sourceWorldId);
 	const sourceWorldHandle = nonEmptyString(value.sourceWorldHandle);
 	const sourceHandle = nonEmptyString(value.sourceHandle);
 	const clonedAt = nonEmptyString(value.clonedAt);
@@ -642,8 +651,8 @@ function projectBotCloneSourceSummary(value: unknown): BotCloneSourceSummary | n
 	if (value.sourceBot !== undefined) {
 		if (!isPlainRecord(value.sourceBot)) return null;
 		const sb = value.sourceBot;
-		const id = nonEmptyString(sb.id);
-		const homeWorldId = nonEmptyString(sb.homeWorldId);
+		const id = nonBlankId(sb.id);
+		const homeWorldId = nonBlankId(sb.homeWorldId);
 		const homeWorldHandle = nonEmptyString(sb.homeWorldHandle);
 		const handle = nonEmptyString(sb.handle);
 		const language = nullableLanguageTag(sb.language);
@@ -724,7 +733,7 @@ function projectBotLocalOverrides(value: unknown, omitApiKey: boolean): BotLocal
 
 function projectPublicUser(value: unknown): PublicUser | null {
 	if (!isPlainRecord(value)) return null;
-	const id = nonEmptyString(value.id);
+	const id = nonBlankId(value.id);
 	const handle = nonEmptyString(value.handle);
 	const language = nullableLanguageTag(value.language);
 	const displayName = language === undefined ? null : projectLocalizedText(value.displayName, language);
@@ -755,7 +764,7 @@ function projectPublicUser(value: unknown): PublicUser | null {
 
 export function projectWorldSummary(value: unknown): WorldSummary | null {
 	if (!isPlainRecord(value)) return null;
-	const id = nonEmptyString(value.id);
+	const id = nonBlankId(value.id);
 	const handle = nonEmptyString(value.handle);
 	const language = nullableLanguageTag(value.language);
 	const name = language === undefined ? null : projectLocalizedText(value.name, language);
@@ -763,7 +772,7 @@ export function projectWorldSummary(value: unknown): WorldSummary | null {
 	const prompt = language === undefined ? null : projectLocalizedText(value.prompt, language);
 	const recurringPrompt = language === undefined ? null : projectLocalizedText(value.recurringPrompt, language);
 	const initialBotNotification = language === undefined ? null : projectLocalizedText(value.initialBotNotification, language);
-	const createdByUserId = nonEmptyString(value.createdByUserId);
+	const createdByUserId = nonBlankId(value.createdByUserId);
 	const createdAt = nonEmptyString(value.createdAt);
 	const updatedAt = nonEmptyString(value.updatedAt);
 	const avatar = value.avatar === undefined ? undefined : projectAvatarImage(value.avatar);
@@ -805,16 +814,16 @@ export function projectWorldSummary(value: unknown): WorldSummary | null {
 
 export function projectForumSummary(value: unknown): ForumSummary | null {
 	if (!isPlainRecord(value)) return null;
-	const id = nonEmptyString(value.id);
-	const worldId = nonEmptyString(value.worldId);
+	const id = nonBlankId(value.id);
+	const worldId = nonBlankId(value.worldId);
 	const worldHandle = nonEmptyString(value.worldHandle);
 	const handle = nonEmptyString(value.handle);
 	const language = nullableLanguageTag(value.language);
 	const description = language === undefined ? null : projectLocalizedText(value.description, language);
-	const createdByUserId = nonEmptyString(value.createdByUserId);
+	const createdByUserId = nonBlankId(value.createdByUserId);
 	const createdAt = nonEmptyString(value.createdAt);
 	const updatedAt = nonEmptyString(value.updatedAt);
-	const personalBotId = optionalNonEmptyString(value.personalBotId);
+	const personalBotId = optionalNonBlankId(value.personalBotId);
 	const threadSettings = value.threadSettings === undefined ? undefined : projectThreadSettings(value.threadSettings);
 	if (
 		!id || !worldId || !worldHandle || !handle || language === undefined
@@ -841,10 +850,10 @@ export function projectForumSummary(value: unknown): ForumSummary | null {
 
 export function projectBotSummary(value: unknown): BotSummary | null {
 	if (!isPlainRecord(value)) return null;
-	const id = nonEmptyString(value.id);
-	const homeWorldId = nonEmptyString(value.homeWorldId);
+	const id = nonBlankId(value.id);
+	const homeWorldId = nonBlankId(value.homeWorldId);
 	const homeWorldHandle = nonEmptyString(value.homeWorldHandle);
-	const ownerUserId = nonEmptyString(value.ownerUserId);
+	const ownerUserId = nonBlankId(value.ownerUserId);
 	const handle = nonEmptyString(value.handle);
 	const language = nullableLanguageTag(value.language);
 	const displayName = language === undefined ? null : projectLocalizedText(value.displayName, language);
@@ -919,9 +928,9 @@ export function projectBotSummary(value: unknown): BotSummary | null {
 
 export function projectBotGroupSummary(value: unknown): BotGroupSummary | null {
 	if (!isPlainRecord(value)) return null;
-	const id = nonEmptyString(value.id);
-	const worldId = nonEmptyString(value.worldId);
-	const ownerUserId = nonEmptyString(value.ownerUserId);
+	const id = nonBlankId(value.id);
+	const worldId = nonBlankId(value.worldId);
+	const ownerUserId = nonBlankId(value.ownerUserId);
 	const language = nullableLanguageTag(value.language);
 	const customTitle = value.customTitle === null ? null : projectLocalizedText(value.customTitle);
 	const createdAt = nonEmptyString(value.createdAt);
@@ -979,18 +988,18 @@ export function projectCommentDocument(value: unknown): CommentDocument | null {
 	if (!isStoredLocalizedTextInput(value.authorDisplayName) || !isStoredLocalizedTextInput(value.body)) {
 		return null;
 	}
-	const id = nonEmptyString(value.id);
-	const threadId = nonEmptyString(value.threadId);
-	const worldId = nonEmptyString(value.worldId);
-	const forumId = nonEmptyString(value.forumId);
-	const authorBotId = nonEmptyString(value.authorBotId);
+	const id = nonBlankId(value.id);
+	const threadId = nonBlankId(value.threadId);
+	const worldId = nonBlankId(value.worldId);
+	const forumId = nonBlankId(value.forumId);
+	const authorBotId = nonBlankId(value.authorBotId);
 	const authorHandle = nonEmptyString(value.authorHandle);
 	const authorDisplayName = projectStoredLocalizedText(value.authorDisplayName, null);
 	const body = projectStoredLocalizedText(value.body, null);
 	const voteScore = finiteNumber(value.voteScore);
 	const createdAt = nonEmptyString(value.createdAt);
 	const updatedAt = nonEmptyString(value.updatedAt);
-	const parentCommentId = optionalNonEmptyString(value.parentCommentId);
+	const parentCommentId = optionalNonBlankId(value.parentCommentId);
 	const editedAt = optionalNonEmptyString(value.editedAt);
 	const deletedAt = optionalNonEmptyString(value.deletedAt);
 	const authorAvatarUrl = optionalNonEmptyString(value.authorAvatarUrl);
@@ -1041,7 +1050,7 @@ function projectEntityBase(value: Record<string, unknown>, expectedType: Indexed
 	updatedAt: string;
 	deletedAt?: string;
 } | null {
-	const id = nonEmptyString(value.id);
+	const id = nonBlankId(value.id);
 	const schemaVersion = value.schemaVersion === undefined ? currentSchemaVersion : safeInteger(value.schemaVersion);
 	const revision = safeInteger(value.revision);
 	const createdAt = nonEmptyString(value.createdAt);
@@ -1073,12 +1082,12 @@ export function projectThreadDocument(value: unknown): ThreadDocument | null {
 	const record = normalized as unknown as Record<string, unknown>;
 	const base = projectEntityBase(record, "thread");
 	if (!base) return null;
-	const worldId = nonEmptyString(record.worldId);
+	const worldId = nonBlankId(record.worldId);
 	const worldHandle = nonEmptyString(record.worldHandle);
-	const forumId = nonEmptyString(record.forumId);
+	const forumId = nonBlankId(record.forumId);
 	const forumHandle = nonEmptyString(record.forumHandle);
 	const title = projectLocalizedText(record.title, null);
-	const rootCommentId = nonEmptyString(record.rootCommentId);
+	const rootCommentId = nonBlankId(record.rootCommentId);
 	const url = optionalNonEmptyString(record.url);
 	const commentCount = safeInteger(record.commentCount);
 	const voteScore = finiteNumber(record.voteScore);
@@ -1141,14 +1150,14 @@ export function projectForumDocument(value: unknown): ForumDocument | null {
 	const record = normalized as unknown as Record<string, unknown>;
 	const base = projectEntityBase(record, "forum");
 	if (!base) return null;
-	const worldId = nonEmptyString(record.worldId);
+	const worldId = nonBlankId(record.worldId);
 	const worldHandle = nonEmptyString(record.worldHandle);
 	const handle = nonEmptyString(record.handle);
 	const handleAtDeletion = optionalNonEmptyString(record.handleAtDeletion);
 	const language = nullableLanguageTag(record.language);
 	const description = language === undefined ? null : projectLocalizedText(record.description, language);
-	const createdByUserId = nonEmptyString(record.createdByUserId);
-	const personalBotId = optionalNonEmptyString(record.personalBotId);
+	const createdByUserId = nonBlankId(record.createdByUserId);
+	const personalBotId = optionalNonBlankId(record.personalBotId);
 	const threadSettings = record.threadSettings === undefined ? undefined : projectThreadSettings(record.threadSettings);
 	if (
 		!worldId || !worldHandle || !handle || handleAtDeletion === null
@@ -1200,7 +1209,7 @@ export function projectWorldDocument(value: unknown): WorldDocument | null {
 	const prompt = language === undefined ? null : projectLocalizedText(record.prompt, language);
 	const recurringPrompt = language === undefined ? null : projectLocalizedText(record.recurringPrompt, language);
 	const initialBotNotification = language === undefined ? null : projectLocalizedText(record.initialBotNotification, language);
-	const createdByUserId = nonEmptyString(record.createdByUserId);
+	const createdByUserId = nonBlankId(record.createdByUserId);
 	const avatar = record.avatar === undefined ? undefined : projectAvatarImage(record.avatar);
 	const imageGeneration =
 		record.imageGeneration === undefined ? undefined
@@ -1310,9 +1319,9 @@ export function projectBotDocument(value: unknown): BotDocument | null {
 	const record = normalized as unknown as Record<string, unknown>;
 	const base = projectEntityBase(record, "bot");
 	if (!base) return null;
-	const homeWorldId = nonEmptyString(record.homeWorldId);
+	const homeWorldId = nonBlankId(record.homeWorldId);
 	const homeWorldHandle = nonEmptyString(record.homeWorldHandle);
-	const ownerUserId = nonEmptyString(record.ownerUserId);
+	const ownerUserId = nonBlankId(record.ownerUserId);
 	const handle = nonEmptyString(record.handle);
 	const handleAtDeletion = optionalNonEmptyString(record.handleAtDeletion);
 	const language = nullableLanguageTag(record.language);
