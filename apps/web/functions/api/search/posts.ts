@@ -23,6 +23,6 @@ export const onRequestGet: PagesFunction<AppEnv> = async ({ env, request }) => {
 		const search = await searchPosts(env.BICKR_D1, parsed);
 		return ok({ search: projectPostSearchResponse(search) });
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };

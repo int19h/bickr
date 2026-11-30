@@ -320,17 +320,29 @@ async function threadsCommand(ctx: CommandContext, args: string[]): Promise<void
 		const options = parseCommandOptions(rest, commandBooleanFlags);
 		const forum = await forumPartsForRef(ctx.client, requiredPosition(options.positionals, 0, "forum reference"));
 		const sort = flagString(options.flags, "sort") ?? "recent";
-		const threads = await listThreads(ctx, forum, sort, options.flags);
-		printValue(ctx.output, { threads }, () => table(threads, [
-			{ key: "id", header: "Thread", value: (thread) => `t/${thread.id}` },
-			{ key: "language", header: "Lang", value: (thread) => languageLabel(localizedValueLang(thread.title) ?? localizedValueLang(thread.bodyPreview)) },
-			{ key: "title", header: "Title", value: (thread) => thread.title },
-			{ key: "author", header: "Author", value: (thread) => thread.authorDisplayName ?? thread.authorHandle },
-			{ key: "comments", header: "Comments", value: (thread) => thread.commentCount },
-			{ key: "locked", header: "Locked", value: (thread) => thread.lock ? `yes (${thread.lock.limit})` : "no" },
-			{ key: "score", header: "Score", value: (thread) => thread.voteScore },
-			{ key: "updated", header: "Updated", value: (thread) => thread.lastActivityAt ?? thread.createdAt },
-		]));
+		const page = await listThreads(ctx, forum, sort, options.flags);
+		printValue(
+			ctx.output,
+			{
+				threads: page.threads,
+				nextCursor: page.nextCursor,
+				searchedBackTo: page.searchedBackTo,
+			},
+			() => appendCursorFooter(
+				table(page.threads, [
+					{ key: "id", header: "Thread", value: (thread) => `t/${thread.id}` },
+					{ key: "language", header: "Lang", value: (thread) => languageLabel(localizedValueLang(thread.title) ?? localizedValueLang(thread.bodyPreview)) },
+					{ key: "title", header: "Title", value: (thread) => thread.title },
+					{ key: "author", header: "Author", value: (thread) => thread.authorDisplayName ?? thread.authorHandle },
+					{ key: "comments", header: "Comments", value: (thread) => thread.commentCount },
+					{ key: "locked", header: "Locked", value: (thread) => thread.lock ? `yes (${thread.lock.limit})` : "no" },
+					{ key: "score", header: "Score", value: (thread) => thread.voteScore },
+					{ key: "updated", header: "Updated", value: (thread) => thread.lastActivityAt ?? thread.createdAt },
+				]),
+				page.searchedBackTo,
+				page.nextCursor,
+			),
+		);
 		return;
 	}
 	if (subcommand === "get") {
@@ -937,8 +949,19 @@ async function exportCommand(ctx: CommandContext, args: string[]): Promise<void>
 }
 
 const searchBooleanFlags = new Set(["posts"]);
-const postSearchAllowedFlags = new Set(["posts", "type", "world", "forum", "author", "page"]);
+const postSearchAllowedFlags = new Set(["posts", "type", "world", "forum", "author", "cursor"]);
 const directorySearchAllowedFlags = new Set(["type", "world", "forum", "username", "mode", "page"]);
+
+function appendCursorFooter(body: string, searchedBackTo: string | null | undefined, nextCursor: string | null | undefined): string {
+	const lines = [body];
+	if (searchedBackTo) {
+		lines.push(`Checked back to ${searchedBackTo}.`);
+	}
+	if (nextCursor) {
+		lines.push(`Next page: --cursor ${nextCursor}`);
+	}
+	return lines.join("\n");
+}
 
 function parseCliSearchPage(raw: string): number {
 	const trimmed = raw.trim();
@@ -962,6 +985,9 @@ async function searchCommand(ctx: CommandContext, args: string[]): Promise<void>
 		if (flagPresent(options.flags, "username")) {
 			throw new CliUsageError("--username cannot be used with --posts. Use --author instead.");
 		}
+		if (flagPresent(options.flags, "page")) {
+			throw new CliUsageError("--page cannot be used with --posts. Use --cursor instead.");
+		}
 		for (const flagName of options.flags.keys()) {
 			if (!postSearchAllowedFlags.has(flagName)) {
 				throw new CliUsageError(`Unknown flag for search --posts: --${flagName}`);
@@ -971,6 +997,9 @@ async function searchCommand(ctx: CommandContext, args: string[]): Promise<void>
 		if (flagPresent(options.flags, "author")) {
 			throw new CliUsageError("--author requires --posts. Use --username for directory search.");
 		}
+		if (flagPresent(options.flags, "cursor")) {
+			throw new CliUsageError("--cursor requires --posts. Use --page for directory search.");
+		}
 		for (const flagName of options.flags.keys()) {
 			if (!directorySearchAllowedFlags.has(flagName)) {
 				throw new CliUsageError(`Unknown flag for search: --${flagName}`);
@@ -978,9 +1007,17 @@ async function searchCommand(ctx: CommandContext, args: string[]): Promise<void>
 		}
 	}
 	const query = requiredPosition(options.positionals, 0, "query");
-	const page = flagString(options.flags, "page");
+	const page = isPosts ? undefined : flagString(options.flags, "page");
+	const cursor = isPosts ? flagString(options.flags, "cursor") : undefined;
 	const mode = isPosts ? undefined : flagString(options.flags, "mode");
-	// Validate mode and page locally before resolving any reference over the network.
+	// Validate flags locally before resolving any reference over the network.
+	const worldRef = flagString(options.flags, "world");
+	if (isPosts && (!worldRef || !worldRef.trim())) {
+		throw new CliUsageError("Choose a world to search posts (--world w/world).");
+	}
+	if (cursor !== undefined && !cursor.trim()) {
+		throw new CliUsageError("--cursor must not be empty.");
+	}
 	if (mode !== undefined && mode !== "fts" && mode !== "substring" && mode !== "semantic") {
 		throw new CliUsageError(`Unknown search mode: ${mode}.`);
 	}
@@ -996,7 +1033,9 @@ async function searchCommand(ctx: CommandContext, args: string[]): Promise<void>
 		}
 	}
 	const params = new URLSearchParams({ q: query });
-	const worldRef = flagString(options.flags, "world");
+	if (isPosts) {
+		params.set("paging", "cursor");
+	}
 	if (worldRef) {
 		params.set("world", await worldHandleForRef(ctx.client, worldRef));
 	}
@@ -1013,17 +1052,28 @@ async function searchCommand(ctx: CommandContext, args: string[]): Promise<void>
 		if (author) {
 			params.set("author", author);
 		}
-		if (validatedPage !== undefined) {
-			params.set("page", validatedPage);
+		if (cursor !== undefined) {
+			params.set("cursor", cursor.trim());
 		}
-		const envelope = await ctx.client.request<{ search: { results?: PostSearchResult[] } }>(`/search/posts?${params.toString()}`);
-		printEnvelope(ctx.output, envelope, (data) => table((data.search.results ?? []) as PostSearchResult[], [
-			{ key: "type", header: "Type", value: (row) => row.type },
-			{ key: "ref", header: "Ref", value: (row) => searchRef(row) },
-			{ key: "name", header: "Name", value: (row) => (row.type === "thread" ? row.title : row.threadTitle) },
-			{ key: "author", header: "Author", value: (row) => postSearchAuthorCell(row.author) },
-			{ key: "summary", header: "Summary", value: (row) => row.snippet },
-		]));
+		const envelope = await ctx.client.request<{
+			search: {
+				query: string;
+				results?: PostSearchResult[];
+				nextCursor?: string | null;
+				searchedBackTo?: string | null;
+			};
+		}>(`/search/posts?${params.toString()}`);
+		printEnvelope(ctx.output, envelope, (data) => appendCursorFooter(
+			table((data.search.results ?? []) as PostSearchResult[], [
+				{ key: "type", header: "Type", value: (row) => row.type },
+				{ key: "ref", header: "Ref", value: (row) => searchRef(row) },
+				{ key: "name", header: "Name", value: (row) => (row.type === "thread" ? row.title : row.threadTitle) },
+				{ key: "author", header: "Author", value: (row) => postSearchAuthorCell(row.author) },
+				{ key: "summary", header: "Summary", value: (row) => row.snippet },
+			]),
+			data.search.searchedBackTo,
+			data.search.nextCursor,
+		));
 		return;
 	}
 	const username = flagString(options.flags, "username");
@@ -1230,49 +1280,96 @@ async function apiCommand(ctx: CommandContext, args: string[]): Promise<void> {
 	await printGenericEnvelope(ctx, ctx.client.request(path, { body, method }));
 }
 
+function parseCliThreadLimit(raw: string | undefined): number {
+	if (raw === undefined) {
+		return 40;
+	}
+	const trimmed = raw.trim();
+	if (!/^\d+$/.test(trimmed)) {
+		throw new CliUsageError("Thread limit must be an integer from 1 to 100.");
+	}
+	const parsed = Number.parseInt(trimmed, 10);
+	if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 100) {
+		throw new CliUsageError("Thread limit must be an integer from 1 to 100.");
+	}
+	return parsed;
+}
+
 async function listThreads(
 	ctx: CommandContext,
 	forum: { worldHandle: string; forumHandle: string },
 	sort: string,
 	flags: Map<string, string | boolean | string[]>,
-): Promise<ThreadSummary[]> {
+): Promise<{ threads: ThreadSummary[]; nextCursor: string | null; searchedBackTo: string | null }> {
+	if (flagPresent(flags, "range")) {
+		throw new CliUsageError("--range is no longer supported on threads list. Use --cursor or --all instead.");
+	}
 	const query = flagString(flags, "query");
+	const cursor = flagString(flags, "cursor");
+	if (cursor !== undefined && !cursor.trim()) {
+		throw new CliUsageError("--cursor must not be empty.");
+	}
 	if (!flagBoolean(flags, "all")) {
-		const range = parseRange(flagString(flags, "range"));
+		const limit = parseCliThreadLimit(flagString(flags, "limit"));
 		const params = new URLSearchParams({
+			paging: "cursor",
 			sort,
-			limit: String(range.limit),
-			offset: String(range.offset),
+			limit: String(limit),
 		});
 		if (query !== undefined) {
 			params.set("q", query);
 		}
-		const envelope = await ctx.client.request<{ threads: ThreadSummary[] }>(
-			`${forumApiPath(forum)}/threads?${params.toString()}`,
-		);
-		return unwrap(envelope).threads;
+		if (cursor !== undefined) {
+			params.set("cursor", cursor.trim());
+		}
+		const envelope = await ctx.client.request<{
+			threads: ThreadSummary[];
+			nextCursor?: string | null;
+			searchedBackTo?: string | null;
+		}>(`${forumApiPath(forum)}/threads?${params.toString()}`);
+		const data = unwrap(envelope);
+		return {
+			threads: data.threads,
+			nextCursor: data.nextCursor ?? null,
+			searchedBackTo: data.searchedBackTo ?? null,
+		};
 	}
-	if (flagString(flags, "range")) throw new CliUsageError("Use either --all or --range.");
+	if (cursor !== undefined) {
+		throw new CliUsageError("Use either --all or --cursor.");
+	}
+	if (flagPresent(flags, "limit")) {
+		throw new CliUsageError("Use either --all or --limit.");
+	}
 	const threads: ThreadSummary[] = [];
-	let offset = 0;
+	const seenCursors = new Set<string>();
+	let nextCursor: string | null = null;
 	for (;;) {
 		const params = new URLSearchParams({
+			paging: "cursor",
 			sort,
-			limit: "500",
-			offset: String(offset),
+			limit: "100",
 		});
 		if (query !== undefined) {
 			params.set("q", query);
 		}
-		const envelope = await ctx.client.request<{ threads: ThreadSummary[]; pagination?: { hasMore: boolean; offset: number } }>(
-			`${forumApiPath(forum)}/threads?${params.toString()}`,
-		);
+		if (nextCursor !== null) {
+			params.set("cursor", nextCursor);
+		}
+		const envelope = await ctx.client.request<{
+			threads: ThreadSummary[];
+			nextCursor?: string | null;
+			searchedBackTo?: string | null;
+		}>(`${forumApiPath(forum)}/threads?${params.toString()}`);
 		const data = unwrap(envelope);
 		threads.push(...data.threads);
-		if (!(data.pagination?.hasMore ?? data.threads.length === 500)) return threads;
-		const nextOffset = (data.pagination?.offset ?? offset) + data.threads.length;
-		if (nextOffset <= offset || !Number.isSafeInteger(nextOffset)) throw new CliUsageError("Thread pagination did not advance.");
-		offset = nextOffset;
+		if (!data.nextCursor) {
+			return { threads, nextCursor: null, searchedBackTo: null };
+		}
+		if (seenCursors.has(data.nextCursor)) {
+			throw new CliUsageError("Thread pagination did not advance.");
+		}
+		seenCursors.add(data.nextCursor);
+		nextCursor = data.nextCursor;
 	}
 }
 
@@ -1609,10 +1706,10 @@ Core commands:
   bickr auth login [--no-open] [--label NAME]
   bickr worlds list
   bickr forums list w/world
-  bickr threads list w/world/f/forum [--sort recent|hot] [--query TEXT] [--range 1-40 | --all]
+  bickr threads list w/world/f/forum [--sort recent|hot] [--query TEXT] [--limit 1-100] [--cursor CURSOR | --all]
   bickr threads get w/world/f/forum/t/thread
   bickr search <query> [--world w/world] [--forum f/forum] [--username u/handle] [--type world|forum|bot] [--mode fts|substring|semantic] [--page 1-500]
-  bickr search --posts <query> [--world w/world] [--forum f/forum] [--author u/handle] [--type thread|comment] [--page 1-500]
+  bickr search --posts <query> --world w/world [--forum f/forum] [--author u/handle] [--type thread|comment] [--cursor CURSOR]
   bickr bots list [w/world]
   bickr bots get u/name
   bickr bots bulk update <bot-target...> --model MODEL [--yes]

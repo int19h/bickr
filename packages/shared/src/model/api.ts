@@ -989,6 +989,8 @@ export type ApiErrorCode =
 	| "not_found"
 	| "oauth_error"
 	| "server_error"
+	| "service_busy"
+	| "service_busy_unknown_outcome"
 	| "unauthorized";
 
 export type ApiErrorDetails = {

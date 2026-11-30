@@ -34,13 +34,24 @@ export const d1PreExecutionErrorMessages = [
 	"D1 DB is overloaded. Too many requests queued.",
 ] as const;
 
+export const d1OverloadErrorMessages = [
+	"D1 DB is overloaded. Too many resources consumed within a 10 second window",
+	"D1 DB is overloaded. Requests queued for too long",
+	"D1 DB is overloaded. Too many requests queued",
+] as const;
+
+export const serviceBusyMessage = "Bickr is busy. Try again in a few seconds.";
+export const serviceBusyUnknownOutcomeMessage = "Bickr is busy. Reload the page in a few seconds to see the current state.";
+export const serviceBusyRetryAfterSeconds = 10;
+
 function errorMessages(error: unknown): string[] {
-	if (!(error instanceof Error)) {
-		return [];
-	}
-	const messages = [error.message];
-	if (error.cause instanceof Error) {
-		messages.push(error.cause.message);
+	const messages: string[] = [];
+	const seen = new Set<unknown>();
+	let current: unknown = error;
+	while (current instanceof Error && !seen.has(current)) {
+		seen.add(current);
+		messages.push(current.message);
+		current = current.cause;
 	}
 	return messages;
 }
@@ -60,9 +71,24 @@ export function isD1RollbackError(error: unknown): boolean {
 
 export function isD1PreExecutionError(error: unknown): boolean {
 	// Keep D1 pre-execution refusal matching centralized in one table tied to
-	// Cloudflare's documented D1_ERROR list above.
+	// Cloudflare's documented D1_ERROR list above. Allow an optional trailing
+	// period on the queue-overload messages while keeping the 10-second
+	// resource-window overload as an unknown outcome.
 	return errorMessages(error).some((message) =>
-		d1PreExecutionErrorMessages.some((fragment) => message.includes(fragment)),
+		d1PreExecutionErrorMessages.some((fragment) => {
+			const normalized = fragment.endsWith(".") ? fragment.slice(0, -1) : fragment;
+			return message.includes(fragment) || message.includes(normalized);
+		}),
+	);
+}
+
+export function isD1OverloadError(error: unknown): boolean {
+	// Classify all three documented Cloudflare D1 overload messages, with and
+	// without a final period, across the error cause chain. Write-outcome safety
+	// remains separate from availability: callers decide retry advice based on
+	// whether the whole route or tool is a pure read.
+	return errorMessages(error).some((message) =>
+		d1OverloadErrorMessages.some((fragment) => message.includes(fragment)),
 	);
 }
 

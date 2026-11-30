@@ -2571,14 +2571,16 @@ describe("MCP endpoint", () => {
 
 		const searchPostsTool = byName.get("search_posts")!;
 		expect(searchPostsTool.description).toBe(
-			"Search the text of threads and comments. The match is a literal, case-insensitive substring of at least 2 characters. * is a plain character. Results are newest first.",
+			"Search the text of threads and comments. The match is a literal, case-insensitive substring of at least 2 characters. * is a plain character. Results are newest first, in one world. A result can hold fewer results than the page size, and a searchedBackTo time when the search stopped at that time to limit its cost. Pass nextCursor to continue.",
 		);
-		const postProps = schemaProperties(searchPostsTool.inputSchema);
-		expect(Object.keys(postProps)).toEqual(["query", "types", "world", "forum", "author", "page"]);
-		expect(searchPostsTool.inputSchema.required).toEqual(["query"]);
+		const postProps = schemaProperties(searchPostsTool.inputSchema) as Record<string, { description?: string }>;
+		expect(Object.keys(postProps)).toEqual(["query", "types", "world", "forum", "author", "cursor"]);
+		expect(postProps.cursor.description).toBe("Optional nextCursor from an earlier result, to get older results.");
+		expect(searchPostsTool.inputSchema.required).toEqual(["query", "world"]);
 
 		const listThreadsTool = byName.get("list_threads")!;
 		const listProps = schemaProperties(listThreadsTool.inputSchema) as Record<string, { description?: string }>;
+		expect(Object.keys(listProps)).toEqual(["worldHandle", "forumHandle", "sort", "query", "limit", "cursor"]);
 		expect(listProps.query).toBeDefined();
 		expect(listProps.query.description).toContain("At least 2 characters");
 	});
@@ -2871,28 +2873,47 @@ describe("MCP endpoint", () => {
 			};
 		};
 
+		// 11.4: obsolete paging arguments (offset on list_threads, page on search_posts) return client_outdated
+		// BEFORE generic argument checks, in both structuredContent and content[0].text.
+		for (const [toolName, args] of [
+			["list_threads", { offset: 40 }],
+			["list_threads", { worldHandle: "mcp-w", forumHandle: "mcp-f", offset: 0 }],
+			["search_posts", { query: "lantern", page: 2 }],
+			["search_posts", { page: "bad-type" }],
+		] as const) {
+			const res = await callTool(toolName, args);
+			expect(res.isError, `${toolName} ${JSON.stringify(args)}`).toBe(true);
+			const expected = {
+				error: "client_outdated",
+				message: "This tool now pages with cursor. Call it again without offset or page.",
+			};
+			expect(res.structuredContent, `${toolName} structured`).toEqual(expected);
+			expect(JSON.parse(res.content[0]!.text), `${toolName} text`).toEqual(expected);
+		}
+
 		// search: page > 500 -> bad_request
 		expect(await callTool("search", { query: "hello", mode: "fts", page: 501 })).toMatchObject({
 			isError: true,
 			structuredContent: { error: "bad_request" },
 		});
-		// search_posts: blank query, missing query, 1-char query, explicit empty types, page > 500 -> bad_request
+		// search_posts: missing world, blank query, missing query, 1-char query, explicit empty types, bad cursor -> bad_request
 		for (const args of [
 			{},
-			{ query: "" },
-			{ query: "   " },
-			{ query: "a" },
-			{ query: "lantern", types: "" },
-			{ query: "lantern", page: 501 },
+			{ query: "lantern" },
+			{ query: "", world: "mcp-w" },
+			{ query: "   ", world: "mcp-w" },
+			{ query: "a", world: "mcp-w" },
+			{ query: "lantern", world: "mcp-w", types: "" },
+			{ query: "lantern", world: "mcp-w", cursor: "not-a-cursor" },
 		]) {
 			const res = await callTool("search_posts", args);
 			expect(res.isError, `args=${JSON.stringify(args)}`).toBe(true);
 			expect(res.structuredContent.error, `args=${JSON.stringify(args)}`).toBe("bad_request");
 		}
-		expect((await callTool("search_posts", { query: "lantern", types: "" })).structuredContent.message).toBe(
+		expect((await callTool("search_posts", { query: "lantern", world: "mcp-w", types: "" })).structuredContent.message).toBe(
 			"Choose at least one post type.",
 		);
-		expect((await callTool("search_posts", { query: "   " })).structuredContent.message).toBe(
+		expect((await callTool("search_posts", { query: "   ", world: "mcp-w" })).structuredContent.message).toBe(
 			"Enter at least 2 characters to search.",
 		);
 
@@ -3006,10 +3027,12 @@ describe("MCP endpoint", () => {
 		expect(listSerialized).not.toMatch(/LEAK_FORUM_DOC|LEAK_ATTR_|hiddenPrice|schemaVersion|revision/);
 		expect(listThreadsRes.structuredContent).toMatchObject({
 			forum: { id: "frm_mcp_search", handle: "mcp-f", readOnly: false },
+			nextCursor: null,
+			searchedBackTo: null,
 			threads: [
 				{
 					id: "thr_mcp_1",
-					readState: { isNew: true, hasNewComments: false, newCommentCount: 0 },
+					readState: { isNew: true, hasNewComments: false, newCommentCount: 0, capped: false },
 					inferenceAttribution: {
 						model: "probe/model",
 						parameters: {
@@ -3024,6 +3047,8 @@ describe("MCP endpoint", () => {
 				},
 			],
 		});
+		expect(Object.keys(listThreadsRes.structuredContent).sort()).toEqual(["forum", "nextCursor", "searchedBackTo", "threads"]);
+		expect(JSON.parse(listThreadsRes.content[0]!.text)).toEqual(listThreadsRes.structuredContent);
 
 		// 5. Internal D1 exception in search, search_posts, and list_threads returns a fixed public error in both channels
 		const failingD1 = {

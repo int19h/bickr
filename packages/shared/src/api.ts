@@ -17,7 +17,13 @@ export function ok<T>(data: T, init?: ResponseInit): Response {
 	);
 }
 
-export function fail(code: ApiErrorCode, message: string, status: number, details?: ApiErrorDetails): Response {
+export function fail(
+	code: ApiErrorCode,
+	message: string,
+	status: number,
+	details?: ApiErrorDetails,
+	extraHeaders?: Record<string, string>,
+): Response {
 	return Response.json(
 		{
 			ok: false,
@@ -29,6 +35,7 @@ export function fail(code: ApiErrorCode, message: string, status: number, detail
 			status,
 			headers: {
 				"cache-control": "no-store",
+				...extraHeaders,
 			},
 		},
 	);

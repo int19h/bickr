@@ -37,7 +37,7 @@ export const onRequestGet: PagesFunction<AppEnv, "worldHandle" | "forumHandle"> 
 			checkedAt,
 		});
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };
 

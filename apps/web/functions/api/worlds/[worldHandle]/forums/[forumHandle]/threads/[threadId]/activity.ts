@@ -32,7 +32,7 @@ export const onRequestGet: PagesFunction<
 			checkedAt: new Date().toISOString(),
 		});
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };
 

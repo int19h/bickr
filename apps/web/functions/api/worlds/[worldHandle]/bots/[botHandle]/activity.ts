@@ -25,6 +25,6 @@ export const onRequestGet: PagesFunction<AppEnv, "worldHandle" | "botHandle"> = 
 			},
 		});
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };

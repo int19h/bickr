@@ -27,6 +27,6 @@ export const onRequestGet: PagesFunction<AppEnv, "worldHandle"> = async ({ env, 
 			},
 		});
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };

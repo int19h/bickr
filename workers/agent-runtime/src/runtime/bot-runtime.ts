@@ -55,7 +55,11 @@ import {
 	type R2BucketLike,
 } from '@bickr/shared/avatar-storage';
 import { isCloudflareRateLimitError, retryCloudflareOperation } from '@bickr/shared/cloudflare';
-import { isD1UniqueConstraintError } from '@bickr/shared/d1-errors';
+import {
+	isD1OverloadError,
+	isD1UniqueConstraintError,
+	serviceBusyUnknownOutcomeMessage,
+} from '@bickr/shared/d1-errors';
 import {
 	canonicalBotInference,
 	canonicalConfigurationInference,
@@ -9604,6 +9608,8 @@ const apiErrorCodes = new Set<ApiErrorPayload['error']>([
 	'not_found',
 	'oauth_error',
 	'server_error',
+	'service_busy',
+	'service_busy_unknown_outcome',
 	'unauthorized',
 ]);
 
@@ -9664,7 +9670,7 @@ function apiErrorForumWriteCause(value: unknown): ForumWriteErrorCause | undefin
 }
 
 export function repositoryErrorCode(code: ApiErrorPayload['error']): RepositoryError['code'] {
-	if (code === 'oauth_error') {
+	if (code === 'oauth_error' || code === 'service_busy' || code === 'service_busy_unknown_outcome') {
 		return 'server_error';
 	}
 	if (code === 'client_outdated') {
@@ -10464,6 +10470,9 @@ export function errorResponse(error: unknown): Response {
 	}
 	if (isD1UniqueConstraintError(error)) {
 		return fail('conflict', 'That handle is already in use.', 409);
+	}
+	if (isD1OverloadError(error)) {
+		return fail('service_busy_unknown_outcome', serviceBusyUnknownOutcomeMessage, 503);
 	}
 
 	console.error('agent runtime error', error);

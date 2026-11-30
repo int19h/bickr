@@ -63,6 +63,6 @@ export const onRequestGet: PagesFunction<AppEnv, "worldHandle" | "forumHandle"> 
 			...(searchedBackTo !== undefined ? { searchedBackTo } : {}),
 		});
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };

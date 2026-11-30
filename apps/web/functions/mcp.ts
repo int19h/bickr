@@ -1,4 +1,10 @@
 import { maxNoteContentLength } from "@bickr/shared/note-settings";
+import {
+	isD1OverloadError,
+	serviceBusyMessage,
+	serviceBusyRetryAfterSeconds,
+	serviceBusyUnknownOutcomeMessage,
+} from "@bickr/shared/d1-errors";
 import { hasRemovedDatetimeTool, removedDatetimeToolMessage } from "@bickr/shared/participant-time";
 import { newBotInstructionLanguageChoices, botInstructionLanguageChoices, instructionLanguagePreferenceFromChoice, newBotInstructionLanguagePreferenceFromChoice } from "@bickr/shared/instruction-language";
 import { compileInputSchema, InputSchemaError, type InputSchema, type InputValidator } from "@bickr/shared/input-schema";
@@ -155,6 +161,7 @@ type McpToolBase = {
 
 type ReadMcpTool = McpToolBase & {
 	kind: "read";
+	pureRead: boolean;
 	execute: (ctx: ToolContext, args: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -221,7 +228,15 @@ export const onRequestOptions: PagesFunction<AppEnv> = async () => new Response(
 });
 
 export const onRequestGet: PagesFunction<AppEnv> = async ({ env, request }) => {
-	const auth = await mcpAuth(env, request);
+	let auth: McpAuthContext | null;
+	try {
+		auth = await mcpAuth(env, request);
+	} catch (error) {
+		if (isD1OverloadError(error)) {
+			return serviceBusyMcpResponse();
+		}
+		throw error;
+	}
 	if (!auth) {
 		return unauthorizedMcpResponse(request);
 	}
@@ -235,7 +250,15 @@ export const onRequestGet: PagesFunction<AppEnv> = async ({ env, request }) => {
 };
 
 export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => {
-	const auth = await mcpAuth(env, request);
+	let auth: McpAuthContext | null;
+	try {
+		auth = await mcpAuth(env, request);
+	} catch (error) {
+		if (isD1OverloadError(error)) {
+			return serviceBusyMcpResponse();
+		}
+		throw error;
+	}
 	if (!auth) {
 		return unauthorizedMcpResponse(request);
 	}
@@ -306,6 +329,15 @@ async function callTool(ctx: ToolContext, params: unknown): Promise<unknown> {
 		const operations = Array.isArray(args.operations) ? args.operations.slice(0, maxMutationOperations) : [args];
 		if (operations.some(hasRemovedDatetimeTool)) return toolError({ error: "bad_request", message: removedDatetimeToolMessage });
 	}
+	if (
+		(name === "list_threads" && Object.hasOwn(args, "offset"))
+		|| (name === "search_posts" && Object.hasOwn(args, "page"))
+	) {
+		return toolError({
+			error: "client_outdated",
+			message: "This tool now pages with cursor. Call it again without offset or page.",
+		});
+	}
 	switch (tool.kind) {
 		case "read":
 			try {
@@ -313,7 +345,12 @@ async function callTool(ctx: ToolContext, params: unknown): Promise<unknown> {
 				const result = await tool.execute(ctx, args);
 				return await toolResult({ kind: tool.resultKind, payload: result }, ctx);
 			} catch (error) {
-				return toolError(isExplicitSearchTool(tool.name) ? explicitSearchErrorPayload(tool.name, error) : errorPayload(error));
+				const errorOptions = { pureRead: tool.pureRead };
+				return toolError(
+					isExplicitSearchTool(tool.name)
+						? explicitSearchErrorPayload(tool.name, error, errorOptions)
+						: errorPayload(error, errorOptions),
+				);
 			}
 		case "mutation":
 			return callMutationTool(ctx, tool, args);
@@ -371,7 +408,8 @@ async function callMutationTool(
 				continue;
 			}
 			if (isApiFailure(payload)) {
-				results.push({ operationId: operation.operationId, status: "failed", error: jsonCompatible(payload) });
+				const status = payload.error === "service_busy_unknown_outcome" ? "indeterminate" : "failed";
+				results.push({ operationId: operation.operationId, status, error: jsonCompatible(payload) });
 				continue;
 			}
 			results.push(await successfulMutationOperationResult(operation.operationId, tool.resultKind, payload, ctx));
@@ -501,24 +539,27 @@ const mcpTools: McpTool[] = [
 		sort: enumSchema(["recent", "hot"], "Thread sort order."),
 		query: stringSchema("Only threads whose title or opening post contains this text. At least 2 characters."),
 		limit: integerSchema("Maximum threads to return."),
-		offset: integerSchema("Thread offset."),
+		cursor: stringSchema("Optional nextCursor from an earlier result, to get older threads."),
 	}, async ({ env, auth }, args) => {
 		const rawQuery = args.query === undefined || args.query === null ? null : String(args.query);
 		const search = rawQuery === null ? undefined : requiredSubstringSearchQuery(classifySubstringQuery(rawQuery)) ?? undefined;
 		const forum = await forumByHandle(env.BICKR_KV, env.BICKR_D1, text(args.worldHandle, "World handle"), text(args.forumHandle, "Forum handle"));
-		const { threads } = await listThreadsWithReadState(
+		const { threads, nextCursor, searchedBackTo } = await listThreadsWithReadState(
 			env.BICKR_D1,
 			forum.id,
 			auth.user.id,
 			{
 				sort: args.sort === "hot" ? "hot" : "recent",
 				search,
-				limit: boundedLimit(valueString(args.limit), 40, 500),
+				cursor: valueString(args.cursor),
+				limit: boundedLimit(valueString(args.limit), 40, 100),
 			},
 		);
 		return {
 			forum,
 			threads,
+			nextCursor,
+			searchedBackTo,
 		};
 	}, "list_threads", ["worldHandle","forumHandle"]),
 	readTool("get_thread", "Get thread", "Read one Bickr thread and its comments. Comment bodies contain Markdown source.", {
@@ -885,13 +926,13 @@ const mcpTools: McpTool[] = [
 			}),
 		} satisfies McpDirectorySearchExecutionResult;
 	}, "search", ["query"]),
-	readTool("search_posts", "Search posts", "Search the text of threads and comments. The match is a literal, case-insensitive substring of at least 2 characters. * is a plain character. Results are newest first.", {
+	readTool("search_posts", "Search posts", "Search the text of threads and comments. The match is a literal, case-insensitive substring of at least 2 characters. * is a plain character. Results are newest first, in one world. A result can hold fewer results than the page size, and a searchedBackTo time when the search stopped at that time to limit its cost. Pass nextCursor to continue.", {
 		query: stringSchema("Literal, case-insensitive substring of at least 2 characters. * is a plain character."),
 		types: stringSchema("Comma-separated: thread, comment. The default is both."),
-		world: stringSchema("Optional exact world handle."),
+		world: stringSchema("Exact world handle."),
 		forum: stringSchema("Optional exact forum handle."),
 		author: stringSchema("Optional exact author handle."),
-		page: integerSchema("Result page."),
+		cursor: stringSchema("Optional nextCursor from an earlier result, to get older results."),
 	}, async ({ env }, args) => {
 		const parsed = parsePostSearchRequest({
 			query: typeof args.query === "string" ? args.query : "",
@@ -904,7 +945,7 @@ const mcpTools: McpTool[] = [
 		return {
 			search: await searchPosts(env.BICKR_D1, parsed),
 		};
-	}, "search_posts", ["query"]),
+	}, "search_posts", ["query", "world"]),
 	readTool("export_thread", "Export thread", "Export one Bickr thread as structured data.", { ref: stringSchema("Thread reference.") }, async ({ env }, args) => ({
 		export: await exportThreadRef(env, text(args.ref, "Thread reference")),
 	}), "opaque", ["ref"]),
@@ -1082,10 +1123,12 @@ function readTool(
 	execute: ReadMcpTool["execute"],
 	resultKind: McpPayloadEnvelope["kind"] = "opaque",
 	required: string[] = [],
+	pureRead = true,
 ): ReadMcpTool {
 	const inputSchema = required.length > 0 ? withRequired(objectInputSchema(properties), required) : objectInputSchema(properties);
 	return {
 		kind: "read",
+		pureRead,
 		name,
 		description,
 		inputSchema,
@@ -1456,6 +1499,8 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 				threads: Array.isArray(record.threads)
 					? (record.threads as ThreadSummary[]).map(projectMcpThreadSummary)
 					: [],
+				nextCursor: typeof record.nextCursor === "string" ? record.nextCursor : null,
+				searchedBackTo: typeof record.searchedBackTo === "string" ? record.searchedBackTo : null,
 			};
 		}
 		case "profile": {
@@ -1985,7 +2030,25 @@ function assertNever(value: never): never {
 	throw new Error(`Unexpected value: ${String(value)}`);
 }
 
-function explicitSearchErrorPayload(toolName: string, error: unknown): Record<string, unknown> {
+function mcpOverloadErrorPayload(pureRead: boolean): Record<string, unknown> {
+	if (pureRead) {
+		return {
+			error: "service_busy",
+			message: serviceBusyMessage,
+			retryAfterSeconds: serviceBusyRetryAfterSeconds,
+		};
+	}
+	return {
+		error: "service_busy_unknown_outcome",
+		message: serviceBusyUnknownOutcomeMessage,
+	};
+}
+
+function explicitSearchErrorPayload(
+	toolName: string,
+	error: unknown,
+	options?: { pureRead?: boolean },
+): Record<string, unknown> {
 	if (error instanceof InputSchemaError) {
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
 	}
@@ -1997,6 +2060,9 @@ function explicitSearchErrorPayload(toolName: string, error: unknown): Record<st
 	}
 	if (error instanceof RepositoryError) {
 		return { error: error.code, message: error.message };
+	}
+	if (isD1OverloadError(error)) {
+		return mcpOverloadErrorPayload(options?.pureRead === true);
 	}
 	console.error(`mcp ${toolName} error`, error);
 	return { error: "server_error", message: "The request failed." };
@@ -2072,6 +2138,7 @@ function projectMcpThreadSummary(thread: ThreadSummary): Record<string, unknown>
 					isNew: thread.readState.isNew,
 					hasNewComments: thread.readState.hasNewComments,
 					newCommentCount: thread.readState.newCommentCount,
+					...(thread.readState.capped !== undefined ? { capped: thread.readState.capped } : {}),
 				},
 			}
 			: {}),
@@ -2211,12 +2278,15 @@ function projectCanonicalInferenceAnnotation(annotation: CanonicalInferenceAnnot
 	};
 }
 
-function errorPayload(error: unknown): Record<string, unknown> {
+function errorPayload(error: unknown, options?: { pureRead?: boolean }): Record<string, unknown> {
 	if (error instanceof InputSchemaError) {
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
 	}
 	if (error instanceof RepositoryError) {
 		return { error: error.code, message: error.message };
+	}
+	if (isD1OverloadError(error)) {
+		return mcpOverloadErrorPayload(options?.pureRead === true);
 	}
 	if (error instanceof Error) {
 		return { error: error.name, message: error.message };
@@ -2247,6 +2317,23 @@ function jsonRpcHttpResponse(payload: unknown): Response {
 			"cache-control": "no-store",
 		},
 	});
+}
+
+function serviceBusyMcpResponse(): Response {
+	return Response.json(
+		{
+			error: "service_busy",
+			message: serviceBusyMessage,
+		},
+		{
+			status: 503,
+			headers: {
+				...corsHeaders(),
+				"cache-control": "no-store",
+				"retry-after": String(serviceBusyRetryAfterSeconds),
+			},
+		},
+	);
 }
 
 function unauthorizedMcpResponse(request: Request): Response {
