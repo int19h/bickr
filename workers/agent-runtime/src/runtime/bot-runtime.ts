@@ -55,6 +55,7 @@ import {
 } from '@bickr/shared/avatar-storage';
 import { isCloudflareRateLimitError, retryCloudflareOperation } from '@bickr/shared/cloudflare';
 import {
+	internalServiceOverloadHeader,
 	isD1UniqueConstraintError,
 	isOverloadError,
 	serviceBusyMessage,
@@ -2312,7 +2313,7 @@ export class BotRuntime {
 			const botId = botIdFromPath(url.pathname);
 			return await this.handleRuntimeHttpRequest(request, url, botId);
 		} catch (error) {
-			return errorResponse(error, { pureRead });
+			return errorResponse(error, { pureRead, includeInternalOverloadHeader: true });
 		}
 	}
 
@@ -10470,7 +10471,10 @@ export function agentRuntimeNotFoundResponse(): Response {
 export { isBotRuntimePureReadRoute } from '@bickr/shared/service-route-policy';
 import { isBotRuntimePureReadRoute } from '@bickr/shared/service-route-policy';
 
-export function errorResponse(error: unknown, options?: { pureRead?: boolean }): Response {
+export function errorResponse(
+	error: unknown,
+	options?: { pureRead?: boolean; includeInternalOverloadHeader?: boolean },
+): Response {
 	if (error instanceof MaintenanceModeEnabledError || error instanceof MaintenanceControlUnavailableError) {
 		return maintenanceFailureResponse(error, options);
 	}
@@ -10493,12 +10497,22 @@ export function errorResponse(error: unknown, options?: { pureRead?: boolean }):
 		return fail('conflict', 'That handle is already in use.', 409);
 	}
 	if (isOverloadError(error)) {
+		const overloadHeader: Record<string, string> = options?.includeInternalOverloadHeader === true
+			? { [internalServiceOverloadHeader]: '1' }
+			: {};
 		if (options?.pureRead === true) {
 			return fail('service_busy', serviceBusyMessage, 503, undefined, {
 				'retry-after': String(serviceBusyRetryAfterSeconds),
+				...overloadHeader,
 			});
 		}
-		return fail('service_busy_unknown_outcome', serviceBusyUnknownOutcomeMessage, 503);
+		return fail(
+			'service_busy_unknown_outcome',
+			serviceBusyUnknownOutcomeMessage,
+			503,
+			undefined,
+			options?.includeInternalOverloadHeader === true ? overloadHeader : undefined,
+		);
 	}
 
 	console.error('agent runtime error', error);

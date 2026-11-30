@@ -12,6 +12,7 @@ import { parseInferenceAttribution } from "@bickr/shared/inference-attribution";
 import { fail, ok, readJsonBody } from "@bickr/shared/api";
 import {
 	enforceForwardedServiceBusyPolicy,
+	internalServiceOverloadHeader,
 	isD1UniqueConstraintError,
 	isOverloadError,
 	serviceBusyMessage,
@@ -371,7 +372,10 @@ async function handleForumCoordinatorRequestExclusive(
 				lifecycleFailure: serializedInjectedLifecycleFailure(error),
 			}, { status: error.failure.retryable ? 503 : 422 });
 		}
-		return errorResponse(error, { pureRead: isPureReadCoordinatorRequest(request) });
+		return errorResponse(error, {
+			pureRead: isPureReadCoordinatorRequest(request),
+			includeInternalOverloadHeader: true,
+		});
 	}
 }
 
@@ -2142,7 +2146,10 @@ function isPureReadCoordinatorRequest(request: Request): boolean {
 	return isForumCoordinatorPureReadRoute(new URL(request.url).pathname, request.method);
 }
 
-function errorResponse(error: unknown, options?: { pureRead?: boolean }): Response {
+function errorResponse(
+	error: unknown,
+	options?: { pureRead?: boolean; includeInternalOverloadHeader?: boolean },
+): Response {
 	if (error instanceof MaintenanceModeEnabledError || error instanceof MaintenanceControlUnavailableError) {
 		return maintenanceFailureResponse(error, options);
 	}
@@ -2156,12 +2163,22 @@ function errorResponse(error: unknown, options?: { pureRead?: boolean }): Respon
 		return fail("conflict", "That handle is already in use.", 409);
 	}
 	if (isOverloadError(error)) {
+		const overloadHeader: Record<string, string> = options?.includeInternalOverloadHeader === true
+			? { [internalServiceOverloadHeader]: "1" }
+			: {};
 		if (options?.pureRead === true) {
 			return fail("service_busy", serviceBusyMessage, 503, undefined, {
 				"retry-after": String(serviceBusyRetryAfterSeconds),
+				...overloadHeader,
 			});
 		}
-		return fail("service_busy_unknown_outcome", serviceBusyUnknownOutcomeMessage, 503);
+		return fail(
+			"service_busy_unknown_outcome",
+			serviceBusyUnknownOutcomeMessage,
+			503,
+			undefined,
+			options?.includeInternalOverloadHeader === true ? overloadHeader : undefined,
+		);
 	}
 
 	console.error("forum coordinator error", error);

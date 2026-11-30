@@ -2358,7 +2358,7 @@ async function handleAgentRuntimeRequestExclusive(
 			match: resolved.match,
 		});
 	} catch (error) {
-		return errorResponse(error, { pureRead });
+		return errorResponse(error, { pureRead, includeInternalOverloadHeader: true });
 	}
 }
 

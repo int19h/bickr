@@ -74,6 +74,7 @@ export function isServiceBusyCode(value: unknown): value is ServiceBusyCode {
 
 export const maxServiceBusyInspectionBytes = 64 * 1024;
 export const serviceBusyInspectionTimeoutMs = 250;
+export const internalServiceOverloadHeader = "x-bickr-internal-overload";
 
 export type ServiceFailurePrecedence =
 	| {
@@ -172,22 +173,40 @@ function isJsonContentType(contentType: string | null): boolean {
 	return /^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType.trim());
 }
 
+type BoundedJsonReadResult =
+	| { kind: "parsed"; record: Record<string, unknown> }
+	| { kind: "bounded_overflow_or_timeout" }
+	| { kind: "unreadable_json" };
+
+function stripInternalOverloadHeader(response: Response): Response {
+	if (!response.headers.has(internalServiceOverloadHeader)) {
+		return response;
+	}
+	const headers = new Headers(response.headers);
+	headers.delete(internalServiceOverloadHeader);
+	return new Response(response.body, {
+		status: response.status,
+		statusText: response.statusText,
+		headers,
+	});
+}
+
 async function readBoundedJsonRecord(
 	response: Response,
 	maxBytes: number,
 	timeoutMs: number,
-): Promise<Record<string, unknown> | null> {
+): Promise<BoundedJsonReadResult> {
 	const contentLengthHeader = response.headers.get("content-length");
 	if (contentLengthHeader !== null) {
 		const declaredBytes = Number(contentLengthHeader);
 		if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
-			return null;
+			return { kind: "bounded_overflow_or_timeout" };
 		}
 	}
 	const clone = response.clone();
 	const stream = clone.body;
 	if (!stream) {
-		return null;
+		return { kind: "unreadable_json" };
 	}
 	const reader = stream.getReader();
 	const chunks: Uint8Array[] = [];
@@ -208,7 +227,7 @@ async function readBoundedJsonRecord(
 			]);
 			if (step.timedOut || timedOut) {
 				void reader.cancel().catch(() => undefined);
-				return null;
+				return { kind: "bounded_overflow_or_timeout" };
 			}
 			const { done, value } = step.result;
 			if (done) {
@@ -218,14 +237,14 @@ async function readBoundedJsonRecord(
 				totalBytes += value.byteLength;
 				if (totalBytes > maxBytes) {
 					void reader.cancel().catch(() => undefined);
-					return null;
+					return { kind: "bounded_overflow_or_timeout" };
 				}
 				chunks.push(value);
 			}
 		}
 	} catch {
 		void reader.cancel().catch(() => undefined);
-		return null;
+		return { kind: "unreadable_json" };
 	} finally {
 		if (timer !== null) {
 			clearTimeout(timer);
@@ -233,7 +252,7 @@ async function readBoundedJsonRecord(
 		reader.releaseLock();
 	}
 	if (totalBytes === 0) {
-		return null;
+		return { kind: "unreadable_json" };
 	}
 	const combined = new Uint8Array(totalBytes);
 	let offset = 0;
@@ -243,27 +262,33 @@ async function readBoundedJsonRecord(
 	}
 	try {
 		const parsed = JSON.parse(new TextDecoder().decode(combined)) as unknown;
-		return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-			? parsed as Record<string, unknown>
-			: null;
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+			return { kind: "parsed", record: parsed as Record<string, unknown> };
+		}
+		return { kind: "unreadable_json" };
 	} catch {
-		return null;
+		return { kind: "unreadable_json" };
 	}
 }
 
 /**
  * Enforce the forwarding boundary's outcome precedence and declared `pureRead`
  * overload policy on a completed downstream `Response`:
- * - Non-503 responses (including 101 WebSocket upgrades) and non-JSON 503s
- *   return immediately without reading the body.
- * - JSON 503 bodies are inspected with a strict byte limit and time limit; if
- *   reading exceeds either bound or fails to parse as a JSON object, the
- *   original response is forwarded untouched.
- * - A declared `BotServiceIssue` decides first and survives (with its declared
- *   fields projected and non-busy error code), while maintenance responses stay
- *   separate and keep their `Retry-After` header.
- * - Only a generic overload without a definite outcome is rewritten through
- *   `makeBusyResponse` according to the outer route's declared `pureRead` policy.
+ * - Non-503 responses (including 101 WebSocket upgrades) return immediately
+ *   without reading the body (stripping any internal overload marker header).
+ * - Non-JSON 503 responses marked with `x-bickr-internal-overload: 1` apply
+ *   the outer operation's generic overload policy without exposing the body;
+ *   ordinary non-JSON 503 streams without that header pass through immediately.
+ * - JSON 503 bodies are inspected with strict byte (64 KiB) and time (250 ms)
+ *   limits. If a definite outcome cannot be read within those limits (slow,
+ *   large, or unreadable JSON), the outer boundary applies its own operation's
+ *   generic overload policy (`service_busy` + 10s for pure reads; neutral
+ *   `service_busy_unknown_outcome` without retry advice or inner body otherwise).
+ * - Within bounds, a declared `BotServiceIssue` decides first and survives
+ *   (with its declared fields projected and non-busy error code), while
+ *   maintenance responses stay separate and keep their `Retry-After` header.
+ * - Ordinary non-overload JSON 503 responses (no overload code, no overload
+ *   marker header) pass through untouched.
  */
 export async function enforceForwardedServiceBusyPolicy(
 	response: Response,
@@ -274,21 +299,31 @@ export async function enforceForwardedServiceBusyPolicy(
 		timeoutMs?: number;
 	},
 ): Promise<Response> {
-	if (response.status !== 503 || !isJsonContentType(response.headers.get("content-type"))) {
+	if (response.status !== 503) {
+		return stripInternalOverloadHeader(response);
+	}
+	const markedOverload = response.headers.get(internalServiceOverloadHeader) === "1";
+	if (!isJsonContentType(response.headers.get("content-type"))) {
+		if (markedOverload) {
+			void response.body?.cancel().catch(() => undefined);
+			return stripInternalOverloadHeader(options.makeBusyResponse(new ServiceBusyError(), options.pureRead));
+		}
 		return response;
 	}
-	const record = await readBoundedJsonRecord(
+	const read = await readBoundedJsonRecord(
 		response,
 		options.maxBytes ?? maxServiceBusyInspectionBytes,
 		options.timeoutMs ?? serviceBusyInspectionTimeoutMs,
 	);
-	if (!record) {
-		return response;
+	if (read.kind !== "parsed") {
+		void response.body?.cancel().catch(() => undefined);
+		return stripInternalOverloadHeader(options.makeBusyResponse(new ServiceBusyError(), options.pureRead));
 	}
+	const record = read.record;
 	const precedence = classifyServiceFailurePrecedence(record, { status: 503 });
 	if (precedence.kind === "declared_issue") {
 		if (record.error === "maintenance" && precedence.code === "maintenance") {
-			return response;
+			return stripInternalOverloadHeader(response);
 		}
 		const headers = new Headers({
 			"content-type": "application/json; charset=utf-8",
@@ -305,10 +340,14 @@ export async function enforceForwardedServiceBusyPolicy(
 			details: { botIssue: precedence.issue },
 		}), { status: 503, headers });
 	}
-	if (precedence.kind === "overload") {
-		return options.makeBusyResponse(new ServiceBusyError(precedence.code, precedence.message), options.pureRead);
+	if (precedence.kind === "overload" || markedOverload) {
+		void response.body?.cancel().catch(() => undefined);
+		const busyError = precedence.kind === "overload"
+			? new ServiceBusyError(precedence.code, precedence.message)
+			: new ServiceBusyError();
+		return stripInternalOverloadHeader(options.makeBusyResponse(busyError, options.pureRead));
 	}
-	return response;
+	return stripInternalOverloadHeader(response);
 }
 
 function errorChain(error: unknown): Error[] {

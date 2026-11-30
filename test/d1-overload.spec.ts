@@ -6,6 +6,7 @@ import {
 } from "@bickr/shared/mcp-auth";
 import { botServiceIssue } from "@bickr/shared/bot-service-issues";
 import {
+	internalServiceOverloadHeader,
 	ServiceBusyError,
 	serviceBusyMessage,
 	serviceBusyUnknownOutcomeMessage,
@@ -2668,24 +2669,185 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 		streamController!.close();
 		expect(await streamRes.text()).toBe("chunk-1:chunk-2");
 
-		// Oversized JSON 503 (> 64 KiB) is forwarded untouched without rewriting.
-		const oversizedJson = JSON.stringify({
+		// Finding 1 (code-review r7): slow (>250ms), oversized (>64 KiB), or header-marked overload 503s apply outer operation policy instead of passing through.
+		// 1. Mutation POST /bots/:id/tick with 70 KiB JSON 503 carrying service_busy + Retry-After: 10 -> neutral unknown-outcome, no Retry-After, no inner body.
+		const oversizedMutationJson = JSON.stringify({
 			ok: false,
-			error: "service_busy_unknown_outcome",
+			error: "service_busy",
+			message: serviceBusyMessage,
+			extraCanary: "LEAK_OVERSIZED_MUTATION",
 			padding: "x".repeat(70 * 1024),
 		});
-		const oversizedRes = await handleAgentRuntimeWorkerRequest(
+		const oversizedTickRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
+				method: "POST",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => new Response(oversizedMutationJson, {
+				status: 503,
+				headers: { "content-type": "application/json", "retry-after": "10" },
+			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(oversizedTickRes.status).toBe(503);
+		expect(oversizedTickRes.headers.get("retry-after")).toBeNull();
+		expect(oversizedTickRes.headers.get(internalServiceOverloadHeader)).toBeNull();
+		const oversizedTickBody = await oversizedTickRes.json();
+		expect(oversizedTickBody).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+		expect(JSON.stringify(oversizedTickBody)).not.toContain("LEAK_OVERSIZED_MUTATION");
+
+		// 2. Mutation POST /bots/:id/tick with slow JSON 503 (delayed > 250ms) -> neutral unknown-outcome, no Retry-After, no inner body.
+		const slowJsonStream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				setTimeout(() => {
+					try {
+						controller.enqueue(new TextEncoder().encode(JSON.stringify({
+							ok: false,
+							error: "service_busy",
+							extraCanary: "LEAK_SLOW",
+						})));
+						controller.close();
+					} catch {
+						// Stream was already cancelled on timeout.
+					}
+				}, 400);
+			},
+		});
+		const slowTickRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
+				method: "POST",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => new Response(slowJsonStream, {
+				status: 503,
+				headers: { "content-type": "application/json", "retry-after": "10" },
+			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(slowTickRes.status).toBe(503);
+		expect(slowTickRes.headers.get("retry-after")).toBeNull();
+		expect(await slowTickRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		// 3. Pure read GET /bots/:id/status with 70 KiB JSON 503 carrying service_busy_unknown_outcome -> service_busy + Retry-After: 10, no inner body.
+		const oversizedReadJson = JSON.stringify({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			extraCanary: "LEAK_OVERSIZED_READ",
+			padding: "x".repeat(70 * 1024),
+		});
+		const oversizedStatusRes = await handleAgentRuntimeWorkerRequest(
 			new Request(internalServiceUrl(`/bots/${bot.id}/status`), {
 				method: "GET",
 				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
 			}),
-			makeOuterBotEnv(() => new Response(oversizedJson, {
+			makeOuterBotEnv(() => new Response(oversizedReadJson, {
 				status: 503,
 				headers: { "content-type": "application/json" },
 			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
 		);
-		expect(oversizedRes.status).toBe(503);
-		expect(oversizedRes.headers.get("retry-after")).toBeNull();
-		expect(await oversizedRes.text()).toBe(oversizedJson);
+		expect(oversizedStatusRes.status).toBe(503);
+		expect(oversizedStatusRes.headers.get("retry-after")).toBe("10");
+		expect(oversizedStatusRes.headers.get(internalServiceOverloadHeader)).toBeNull();
+		expect(await oversizedStatusRes.json()).toEqual({
+			ok: false,
+			error: "service_busy",
+			message: serviceBusyMessage,
+		});
+
+		// 4. Non-JSON 503 explicitly marked with x-bickr-internal-overload: 1 applies outer policy and strips the internal header.
+		const markedTextRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
+				method: "POST",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => new Response("LEAK_MARKED_TEXT", {
+				status: 503,
+				headers: {
+					"content-type": "text/plain",
+					"retry-after": "10",
+					[internalServiceOverloadHeader]: "1",
+				},
+			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(markedTextRes.status).toBe(503);
+		expect(markedTextRes.headers.get("retry-after")).toBeNull();
+		expect(markedTextRes.headers.get(internalServiceOverloadHeader)).toBeNull();
+		const markedTextBody = await markedTextRes.json();
+		expect(markedTextBody).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+		expect(JSON.stringify(markedTextBody)).not.toContain("LEAK_MARKED_TEXT");
+
+		// 5. Forum worker and test service proxy apply the exact same bounded-inspection generic fallback.
+		const oversizedForumMutation = await forumCoordinatorWorker.fetch(
+			new Request(internalServiceUrl("/threads/thr_r7/comments"), {
+				method: "POST",
+				headers: {
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-id": "usr_owner",
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({ body: { lang: "en", text: "hi" } }),
+			}),
+			{
+				...testEnv,
+				INTERNAL_SERVICE_SECRET: "test-secret",
+				FORUM_COORDINATOR: {
+					idFromName: (name: string) => name as unknown as DurableObjectId,
+					get: () => ({
+						fetch: async () => new Response(oversizedMutationJson, {
+							status: 503,
+							headers: { "content-type": "application/json", "retry-after": "10" },
+						}),
+					}),
+				} as unknown as DurableObjectNamespace,
+			} as unknown as Parameters<typeof forumCoordinatorWorker.fetch>[1],
+		);
+		expect(oversizedForumMutation.status).toBe(503);
+		expect(oversizedForumMutation.headers.get("retry-after")).toBeNull();
+		expect(await oversizedForumMutation.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		const oversizedProxyWrite = await serviceProxyRoute(contextFor<typeof serviceProxyRoute>(
+			new Request("http://127.0.0.1/api/__test__/service-proxy", {
+				method: "POST",
+				headers: proxyHeaders,
+				body: JSON.stringify({
+					service: "agent-runtime",
+					method: "POST",
+					path: `/bots/${bot.id}/notes/write`,
+					headers: { "x-bickr-user-id": "usr_owner" },
+					body: { id: "PLAN", content: "hi" },
+				}),
+			}),
+			{},
+			{
+				...completedReadBusyOnWriteEnv,
+				AGENT_RUNTIME: {
+					fetch: async () => new Response(oversizedMutationJson, {
+						status: 503,
+						headers: { "content-type": "application/json", "retry-after": "10" },
+					}),
+				} as unknown as Fetcher,
+			},
+		));
+		expect(oversizedProxyWrite.status).toBe(503);
+		expect(oversizedProxyWrite.headers.get("retry-after")).toBeNull();
+		expect(await oversizedProxyWrite.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
 	});
 });
