@@ -61,34 +61,50 @@ export function projectPublicInferenceParameters(value: unknown): JsonObject {
 	return parameters;
 }
 
+const maxInferenceAttributionModelLength = 512;
+const maxInferenceAttributionSourceFieldLength = 128;
+
+function isValidAttributionModel(value: unknown): value is string {
+	return typeof value === "string" && value.trim().length > 0 && value.length <= maxInferenceAttributionModelLength;
+}
+
+function isValidAttributionSourceField(value: unknown): value is string {
+	return typeof value === "string" && value.length > 0 && value.length <= maxInferenceAttributionSourceFieldLength;
+}
+
+function isValidAttributionRequestSeq(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+}
+
 export function tryProjectInferenceAttribution(value: unknown): InferenceAttribution | null {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
 	const input = value as Record<string, unknown>;
-	const model = typeof input.model === "string" && input.model.length > 0 ? input.model : null;
-	if (!model || !input.parameters || typeof input.parameters !== "object" || Array.isArray(input.parameters)) {
+	if (!isValidAttributionModel(input.model)) return null;
+	if (!input.parameters || typeof input.parameters !== "object" || Array.isArray(input.parameters)) {
 		return null;
 	}
 	if (!input.source || typeof input.source !== "object" || Array.isArray(input.source)) {
 		return null;
 	}
 	const source = input.source as Record<string, unknown>;
-	const botId = typeof source.botId === "string" && source.botId.length > 0 ? source.botId : null;
-	const worldHandle = typeof source.worldHandle === "string" && source.worldHandle.length > 0 ? source.worldHandle : null;
-	const botHandle = typeof source.botHandle === "string" && source.botHandle.length > 0 ? source.botHandle : null;
-	const runId = typeof source.runId === "string" && source.runId.length > 0 ? source.runId : null;
-	const requestSeq = typeof source.requestSeq === "number" && Number.isSafeInteger(source.requestSeq) ? source.requestSeq : null;
-	if (!botId || !worldHandle || !botHandle || !runId || requestSeq === null) {
+	if (
+		!isValidAttributionSourceField(source.botId)
+		|| !isValidAttributionSourceField(source.worldHandle)
+		|| !isValidAttributionSourceField(source.botHandle)
+		|| !isValidAttributionSourceField(source.runId)
+		|| !isValidAttributionRequestSeq(source.requestSeq)
+	) {
 		return null;
 	}
 	return {
-		model,
+		model: input.model,
 		parameters: projectPublicInferenceParameters(input.parameters),
 		source: {
-			botId,
-			worldHandle,
-			botHandle,
-			runId,
-			requestSeq,
+			botId: source.botId,
+			worldHandle: source.worldHandle,
+			botHandle: source.botHandle,
+			runId: source.runId,
+			requestSeq: source.requestSeq,
 		},
 	};
 }
@@ -109,7 +125,7 @@ export function projectInferenceAttribution(attribution: InferenceAttribution): 
 
 export function inferenceAttributionForRequest(request: unknown, source: InferenceAttribution["source"]): InferenceAttribution {
 	const input = record(request);
-	if (typeof input.model !== "string" || !input.model.trim() || input.model.length > 512) throw new InputError("Inference model is required.");
+	if (!isValidAttributionModel(input.model)) throw new InputError("Inference model is required.");
 	return { model: input.model, parameters: projectPublicInferenceParameters(input), source: { ...source } };
 }
 
@@ -118,11 +134,18 @@ export function parseInferenceAttribution(value: unknown, botId: string): Infere
 	if (value === undefined || value === null) return undefined;
 	const input = record(value);
 	const source = record(input.source);
-	if (source.botId !== botId || typeof source.worldHandle !== "string" || typeof source.botHandle !== "string" || typeof source.runId !== "string" || !Number.isSafeInteger(source.requestSeq) || Number(source.requestSeq) < 1 || [source.worldHandle, source.botHandle, source.runId].some(value => typeof value !== "string" || !value || value.length > 128)) {
+	if (
+		source.botId !== botId
+		|| !isValidAttributionSourceField(source.botId)
+		|| !isValidAttributionSourceField(source.worldHandle)
+		|| !isValidAttributionSourceField(source.botHandle)
+		|| !isValidAttributionSourceField(source.runId)
+		|| !isValidAttributionRequestSeq(source.requestSeq)
+	) {
 		throw new InputError("Inference attribution must identify the author and request.");
 	}
 	return inferenceAttributionForRequest({ ...record(input.parameters), model: input.model }, {
-		botId, worldHandle: source.worldHandle, botHandle: source.botHandle, runId: source.runId, requestSeq: Number(source.requestSeq),
+		botId, worldHandle: source.worldHandle, botHandle: source.botHandle, runId: source.runId, requestSeq: source.requestSeq,
 	});
 }
 

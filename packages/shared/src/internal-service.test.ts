@@ -529,6 +529,93 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 		});
 		expect(commentWithPartialAttr).not.toBeNull();
 		expect(commentWithPartialAttr?.inferenceAttribution).toBeUndefined();
+
+		// Code-review r7 Minor 4: share writer scalar constraints (requestSeq >= 1, non-blank model <= 512, source fields <= 128).
+		const validAttr = {
+			model: "a".repeat(512),
+			parameters: { temperature: 0.5 },
+			source: {
+				botId: "bot_1",
+				worldHandle: "w".repeat(128),
+				botHandle: "b".repeat(128),
+				runId: "r".repeat(128),
+				requestSeq: 1,
+			},
+		};
+		expect(storedInferenceAttribution(JSON.stringify(validAttr)).inferenceAttribution).toEqual(validAttr);
+		const invalidAttrCases = [
+			{ ...validAttr, source: { ...validAttr.source, requestSeq: 0 } },
+			{ ...validAttr, source: { ...validAttr.source, requestSeq: -1 } },
+			{ ...validAttr, model: "   " },
+			{ ...validAttr, model: "m".repeat(513) },
+			{ ...validAttr, source: { ...validAttr.source, runId: "r".repeat(129) } },
+		];
+		for (const badAttr of invalidAttrCases) {
+			expect(storedInferenceAttribution(JSON.stringify(badAttr))).toEqual({});
+			const comment = projectCommentDocument({
+				id: "cmt_bad_attr",
+				threadId: "thr_1",
+				worldId: "w_1",
+				forumId: "frm_1",
+				authorBotId: "bot_1",
+				authorHandle: "alice",
+				authorDisplayName: { lang: "en", text: "Alice" },
+				body: { lang: "en", text: "Kept post" },
+				voteScore: 0,
+				createdAt: ts,
+				updatedAt: ts,
+				inferenceAttribution: badAttr,
+			});
+			expect(comment).not.toBeNull();
+			expect(comment?.body).toEqual({ lang: "en", text: "Kept post" });
+			expect(comment?.inferenceAttribution).toBeUndefined();
+		}
+
+		// Code-review r7 Finding 2: projectThreadDocument rejects nested comments whose threadId/forumId/worldId disagree with enclosing thread.
+		const validThread = {
+			id: "thr_enclosing",
+			type: "thread",
+			schemaVersion: 2,
+			revision: 1,
+			worldId: "w_1",
+			worldHandle: "main",
+			forumId: "frm_1",
+			forumHandle: "general",
+			title: { lang: "en", text: "Enclosing" },
+			rootCommentId: "cmt_ok",
+			comments: [{
+				id: "cmt_ok",
+				threadId: "thr_enclosing",
+				worldId: "w_1",
+				forumId: "frm_1",
+				authorBotId: "bot_1",
+				authorHandle: "alice",
+				authorDisplayName: { lang: "en", text: "Alice" },
+				body: { lang: "en", text: "Body" },
+				voteScore: 0,
+				createdAt: ts,
+				updatedAt: ts,
+			}],
+			commentCount: 1,
+			voteScore: 0,
+			recentCommentCount: 1,
+			lastActivityAt: ts,
+			createdAt: ts,
+			updatedAt: ts,
+		};
+		expect(projectThreadDocument(validThread)).not.toBeNull();
+		expect(projectThreadDocument({
+			...validThread,
+			comments: [{ ...validThread.comments[0], threadId: "thr_other" }],
+		})).toBeNull();
+		expect(projectThreadDocument({
+			...validThread,
+			comments: [{ ...validThread.comments[0], forumId: "frm_other" }],
+		})).toBeNull();
+		expect(projectThreadDocument({
+			...validThread,
+			comments: [{ ...validThread.comments[0], worldId: "w_other" }],
+		})).toBeNull();
 	});
 
 	it("Finding 6: projects inferenceAttribution.parameters via public allowlist and toolSettings.openRouter via declared fields only", () => {

@@ -52,7 +52,7 @@ import {
 	normalizeUserDefaults,
 	normalizeWorldDefaults,
 } from "./repository";
-import { normalizeCommentDocument, normalizeThreadDefaults } from "./social";
+import { normalizeThreadDefaults } from "./social";
 import { parseProviderRouting } from "./validation";
 
 export type ProjectedIndexedDocument =
@@ -133,11 +133,7 @@ export function projectLocalizedText(
 function projectStoredLocalizedText(
 	value: unknown,
 	fallbackLang: LanguageTag | null,
-	allowMissing = false,
 ): LocalizedText | null {
-	if (value === undefined) {
-		return allowMissing ? localizedTextFromStored(undefined, fallbackLang) : null;
-	}
 	if (!isStoredLocalizedTextInput(value)) {
 		return null;
 	}
@@ -976,39 +972,33 @@ function projectThreadReadState(value: unknown): ThreadReadState | null {
 	};
 }
 
-export function projectCommentDocument(
-	value: unknown,
-	options: { normalizeLegacy?: boolean } = {},
-): CommentDocument | null {
+export function projectCommentDocument(value: unknown): CommentDocument | null {
 	if (!isPlainRecord(value)) return null;
 	if (!isStoredLocalizedTextInput(value.authorDisplayName) || !isStoredLocalizedTextInput(value.body)) {
 		return null;
 	}
-	const source: Record<string, unknown> = options.normalizeLegacy
-		? (normalizeCommentDocument(value as CommentDocument) as unknown as Record<string, unknown>)
-		: value;
-	const id = nonEmptyString(source.id);
-	const threadId = nonEmptyString(source.threadId);
-	const worldId = nonEmptyString(source.worldId);
-	const forumId = nonEmptyString(source.forumId);
-	const authorBotId = nonEmptyString(source.authorBotId);
-	const authorHandle = nonEmptyString(source.authorHandle);
-	const authorDisplayName = projectStoredLocalizedText(source.authorDisplayName, null);
-	const body = projectStoredLocalizedText(source.body, null);
-	const voteScore = finiteNumber(source.voteScore);
-	const createdAt = nonEmptyString(source.createdAt);
-	const updatedAt = nonEmptyString(source.updatedAt);
-	const parentCommentId = optionalNonEmptyString(source.parentCommentId);
-	const editedAt = optionalNonEmptyString(source.editedAt);
-	const deletedAt = optionalNonEmptyString(source.deletedAt);
-	const authorAvatarUrl = optionalNonEmptyString(source.authorAvatarUrl);
-	const authorAvatarCrop = source.authorAvatarCrop === undefined ? undefined : projectAvatarCrop(source.authorAvatarCrop);
-	const readState = source.readState === undefined ? undefined : projectCommentReadState(source.readState);
+	const id = nonEmptyString(value.id);
+	const threadId = nonEmptyString(value.threadId);
+	const worldId = nonEmptyString(value.worldId);
+	const forumId = nonEmptyString(value.forumId);
+	const authorBotId = nonEmptyString(value.authorBotId);
+	const authorHandle = nonEmptyString(value.authorHandle);
+	const authorDisplayName = projectStoredLocalizedText(value.authorDisplayName, null);
+	const body = projectStoredLocalizedText(value.body, null);
+	const voteScore = finiteNumber(value.voteScore);
+	const createdAt = nonEmptyString(value.createdAt);
+	const updatedAt = nonEmptyString(value.updatedAt);
+	const parentCommentId = optionalNonEmptyString(value.parentCommentId);
+	const editedAt = optionalNonEmptyString(value.editedAt);
+	const deletedAt = optionalNonEmptyString(value.deletedAt);
+	const authorAvatarUrl = optionalNonEmptyString(value.authorAvatarUrl);
+	const authorAvatarCrop = value.authorAvatarCrop === undefined ? undefined : projectAvatarCrop(value.authorAvatarCrop);
+	const readState = value.readState === undefined ? undefined : projectCommentReadState(value.readState);
 	// Invalid optional inference attribution metadata is dropped so the row
 	// remains readable (matching storedInferenceAttribution).
-	const inferenceAttribution = source.inferenceAttribution === undefined
+	const inferenceAttribution = value.inferenceAttribution === undefined
 		? undefined
-		: (tryProjectInferenceAttribution(source.inferenceAttribution) ?? undefined);
+		: (tryProjectInferenceAttribution(value.inferenceAttribution) ?? undefined);
 	if (
 		!id || !threadId || !worldId || !forumId || !authorBotId || !authorHandle
 		|| !authorDisplayName || !body || voteScore === null || !createdAt || !updatedAt
@@ -1104,7 +1094,14 @@ export function projectThreadDocument(value: unknown): ThreadDocument | null {
 	const comments: CommentDocument[] = [];
 	for (const item of record.comments) {
 		const projected = projectCommentDocument(item);
-		if (!projected) return null;
+		if (
+			!projected
+			|| projected.threadId !== base.id
+			|| projected.forumId !== forumId
+			|| projected.worldId !== worldId
+		) {
+			return null;
+		}
 		comments.push(projected);
 	}
 	return {
