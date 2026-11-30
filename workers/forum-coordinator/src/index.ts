@@ -4,12 +4,19 @@ import { parseDrawingPreviewInput, renderDrawingPreview } from "./drawing-previe
 import { botServiceIssue, isCommittedBotServiceIssue } from '@bickr/shared/bot-service-issues';
 import { runHumanNotificationFanout } from "@bickr/shared/human-notification-fanout";
 import { finishForumCreation, readForumCreationIntent } from "@bickr/shared/forum-creation";
+import { maintainSearchFtsIndexes } from "@bickr/shared/fts-maintenance";
 import { runBotNotificationFanout } from "@bickr/shared/bot-notification-fanout";
 import { commitThreadMutation, nextThreadMutationAlarm, pruneThreadMutationReceipts, readCanonicalThread, replayThreadMutation, replayThreadMutationReceipt, restoreResponse, saveResponse, stageThreadMutation, threadMutationIdentity, type ThreadMutationPlan, type CompactThreadMutationReply, type ThreadMutationReply } from "./thread-mutations";
 import { projectGovernanceDeletionIntent, readGovernanceDeletionIntent, type GovernanceDeletionIntent } from "@bickr/shared/governance-deletion-intents";
 import { parseInferenceAttribution } from "@bickr/shared/inference-attribution";
 import { fail, ok, readJsonBody } from "@bickr/shared/api";
-import { isD1UniqueConstraintError } from "@bickr/shared/d1-errors";
+import {
+	isD1OverloadError,
+	isD1UniqueConstraintError,
+	serviceBusyMessage,
+	serviceBusyRetryAfterSeconds,
+	serviceBusyUnknownOutcomeMessage,
+} from "@bickr/shared/d1-errors";
 import { ExclusiveOperationQueue } from "@bickr/shared/exclusive-operation-queue";
 import {
 	InjectedLifecycleFailure,
@@ -39,6 +46,9 @@ import {
 	pruneHumanNotifications,
 	readThread,
 	refreshThreadHotScores,
+	repairCommentSearchIndexProjection,
+	repairThreadSearchIndexProjection,
+	rootCommentForThread,
 	setVote,
 	softDeleteThreadForForum,
 	threadWithCurrentAvatars,
@@ -286,6 +296,11 @@ async function handleForumCoordinatorRequestExclusive(
 			await scheduleCoordinatorAlarmForPendingTasks(coordinator);
 			return ok({ committed: true });
 		}
+		if (request.method === "POST" && url.pathname === "/maintenance/search-index/repair-thread") {
+			const input = parseThreadSearchIndexRepairInput(await readJsonBody(request));
+			const outcome = await repairPostSearchIndexInThreadQueue(env, coordinator, input);
+			return ok({ outcome });
+		}
 		const repairInput = await objectIndexRepairInput(request, url);
 		if (repairInput) {
 			const document = repairInput.entityType === "thread" ? await readFreshThreadDocument(coordinator, repairInput.id) : null;
@@ -343,7 +358,7 @@ async function handleForumCoordinatorRequestExclusive(
 				lifecycleFailure: serializedInjectedLifecycleFailure(error),
 			}, { status: error.failure.retryable ? 503 : 422 });
 		}
-		return errorResponse(error);
+		return errorResponse(error, { pureRead: isPureReadCoordinatorRequest(request) });
 	}
 }
 
@@ -945,7 +960,7 @@ export default {
 		try {
 			return await handleForumWorkerFetch(request, env);
 		} catch (error) {
-			return errorResponse(error);
+			return errorResponse(error, { pureRead: isPureReadCoordinatorRequest(request) });
 		}
 	},
 
@@ -1038,6 +1053,7 @@ async function runDailyForumCoordinatorMaintenance(env: Env, now: string): Promi
 		spotlightDeliveryPrune,
 		humanNotificationPrune,
 		indexRepair,
+		ftsMaintenance,
 	] = await Promise.allSettled([
 		refreshThreadHotScores(env.BICKR_D1, now),
 		pruneExpiredBotSeenContent(env.BICKR_D1, { now }),
@@ -1045,6 +1061,7 @@ async function runDailyForumCoordinatorMaintenance(env: Env, now: string): Promi
 		pruneExpiredSpotlightDeliveries(env.BICKR_D1, { now }),
 		pruneHumanNotifications(env.BICKR_KV, env.BICKR_D1, { now }),
 		repairObjectIndexes(indexRepairEnvironment(env)),
+		maintainSearchFtsIndexes(env.BICKR_D1),
 	]);
 	// Log unconditionally and before failures propagate: the 2026-07-11 run
 	// deleted ~8k rows but left no log because a sibling Promise.all task
@@ -1057,6 +1074,7 @@ async function runDailyForumCoordinatorMaintenance(env: Env, now: string): Promi
 		spotlightDeliveryPrune: settledMaintenanceResult(spotlightDeliveryPrune, (value) => value),
 		humanNotificationPrune: settledMaintenanceResult(humanNotificationPrune, (value) => value),
 		indexRepair: settledMaintenanceResult(indexRepair, (value) => value),
+		ftsMaintenance: settledMaintenanceResult(ftsMaintenance, (value) => value),
 	}));
 	const failure = [
 		hotScores,
@@ -1065,6 +1083,7 @@ async function runDailyForumCoordinatorMaintenance(env: Env, now: string): Promi
 		spotlightDeliveryPrune,
 		humanNotificationPrune,
 		indexRepair,
+		ftsMaintenance,
 	].find((result): result is PromiseRejectedResult => result.status === "rejected");
 	if (failure) {
 		throw failure.reason;
@@ -1144,6 +1163,12 @@ async function handleForumWorkerFetch(request: Request, env: Env): Promise<Respo
 		return json(await resyncPersonalForumDescriptions(env, options));
 	}
 
+	if (request.method === "POST" && url.pathname === "/maintenance/search-index/repair") {
+		const targets = parseSearchIndexRepairRequest(await readJsonBody(request));
+		const results = await repairExplicitPostsSearchIndex(env, targets);
+		return ok({ results });
+	}
+
 	const response =
 		await routeWorldCoordinatorRequest(request, env, url) ??
 		await routeForumCoordinatorRequest(request, env, url) ??
@@ -1185,6 +1210,218 @@ function parseKvNormalizationSweepInput(body: unknown): {
 			...optionalSweepBudget(record, "maxRowsPerRun", kvNormalizationSweepMaxRowsPerRun),
 			...optionalSweepBudget(record, "maxWritesPerRun", kvNormalizationSweepMaxWritesPerRun),
 		},
+	};
+}
+
+export const maxSearchIndexRepairPostIds = 50;
+
+export type SearchIndexRepairTarget = {
+	id: string;
+	kind?: "thread" | "comment";
+};
+
+export type SearchIndexRepairOutcome = {
+	id: string;
+	kind: "thread" | "comment" | "unknown";
+	threadId: string | null;
+	status: "repaired" | "unchanged" | "skipped_deleted" | "missing";
+};
+
+type ThreadSearchIndexRepairInput = {
+	threadId: string;
+	postId: string;
+	targetKind: "thread" | "comment";
+};
+
+function parseSearchIndexRepairRequest(body: unknown): SearchIndexRepairTarget[] {
+	if (!body || typeof body !== "object" || Array.isArray(body)) {
+		throw new InputError("Search index repair input must be an object.");
+	}
+	const record = body as Record<string, unknown>;
+	const rawPosts = record.posts;
+	const rawPostIds = record.postIds;
+	if (rawPosts !== undefined && rawPostIds !== undefined) {
+		throw new InputError("Provide either posts or postIds, not both.");
+	}
+	const targets: SearchIndexRepairTarget[] = [];
+	if (Array.isArray(rawPostIds)) {
+		for (const item of rawPostIds) {
+			if (typeof item !== "string" || !item.trim()) {
+				throw new InputError("Every postId must be a non-empty string.");
+			}
+			targets.push({ id: item.trim() });
+		}
+	} else if (Array.isArray(rawPosts)) {
+		for (const item of rawPosts) {
+			if (!item || typeof item !== "object" || Array.isArray(item)) {
+				throw new InputError("Every post entry must be an object with kind and id.");
+			}
+			const entry = item as Record<string, unknown>;
+			if (entry.kind !== "thread" && entry.kind !== "comment") {
+				throw new InputError("Post kind must be thread or comment.");
+			}
+			if (typeof entry.id !== "string" || !entry.id.trim()) {
+				throw new InputError("Post id must be a non-empty string.");
+			}
+			targets.push({ kind: entry.kind, id: entry.id.trim() });
+		}
+	} else {
+		throw new InputError("Search index repair requires a posts or postIds array.");
+	}
+	if (targets.length === 0 || targets.length > maxSearchIndexRepairPostIds) {
+		throw new InputError(`Provide between 1 and ${maxSearchIndexRepairPostIds} explicit post IDs.`);
+	}
+	return targets;
+}
+
+function parseThreadSearchIndexRepairInput(body: unknown): ThreadSearchIndexRepairInput {
+	if (!body || typeof body !== "object" || Array.isArray(body)) {
+		throw new InputError("Thread search index repair input must be an object.");
+	}
+	const record = body as Record<string, unknown>;
+	if (
+		typeof record.threadId !== "string"
+		|| !record.threadId.trim()
+		|| typeof record.postId !== "string"
+		|| !record.postId.trim()
+		|| (record.targetKind !== "thread" && record.targetKind !== "comment")
+	) {
+		throw new InputError("Invalid thread search index repair input.");
+	}
+	return {
+		threadId: record.threadId.trim(),
+		postId: record.postId.trim(),
+		targetKind: record.targetKind,
+	};
+}
+
+export async function repairExplicitPostsSearchIndex(
+	env: Env,
+	targets: readonly SearchIndexRepairTarget[],
+): Promise<SearchIndexRepairOutcome[]> {
+	const results: SearchIndexRepairOutcome[] = [];
+	for (const target of targets) {
+		let threadId: string | null = null;
+		let targetKind: "thread" | "comment" | null = target.kind ?? null;
+		if (targetKind === "thread") {
+			threadId = target.id;
+		} else {
+			const commentRow = await env.BICKR_D1.prepare(
+				`SELECT thread_id AS threadId, is_root AS isRoot FROM comments_index WHERE comment_id = ? LIMIT 1`,
+			).bind(target.id).first<{ threadId: string; isRoot: number }>();
+			if (commentRow) {
+				threadId = commentRow.threadId;
+				targetKind = commentRow.isRoot === 1 ? "thread" : "comment";
+			} else if (targetKind === null) {
+				const threadRow = await env.BICKR_D1.prepare(
+					`SELECT thread_id AS threadId FROM threads_index WHERE thread_id = ? LIMIT 1`,
+				).bind(target.id).first<{ threadId: string }>();
+				if (threadRow) {
+					threadId = threadRow.threadId;
+					targetKind = "thread";
+				}
+			}
+		}
+		if (!threadId || !targetKind) {
+			results.push({
+				id: target.id,
+				kind: target.kind ?? "unknown",
+				threadId: null,
+				status: "missing",
+			});
+			continue;
+		}
+		const response = await env.FORUM_COORDINATOR.get(env.FORUM_COORDINATOR.idFromName(threadId)).fetch(
+			internalJsonRequest(env, "/maintenance/search-index/repair-thread", {
+				threadId,
+				postId: target.id,
+				targetKind,
+			}),
+		);
+		const payload = await response.json() as { ok?: boolean; data?: { outcome?: SearchIndexRepairOutcome }; message?: string };
+		if (!response.ok || payload.ok !== true || !payload.data?.outcome) {
+			throw new RepositoryError("server_error", payload.message ?? "Thread search index repair failed.", response.status || 500);
+		}
+		results.push(payload.data.outcome);
+	}
+	return results;
+}
+
+async function repairPostSearchIndexInThreadQueue(
+	env: ForumCoordinatorEnv,
+	coordinator: CoordinatorContext,
+	input: ThreadSearchIndexRepairInput,
+): Promise<SearchIndexRepairOutcome> {
+	// 3.9.3: complete any pending durable work of this thread before rereading canonical state.
+	if (coordinator.storage) {
+		await replayCoordinatorThreadMutation(env, coordinator);
+		await scheduleCoordinatorAlarmForPendingTasks(coordinator);
+	}
+	let thread: ThreadDocument | null = await readFreshThreadDocument(coordinator, input.threadId);
+	if (!thread) {
+		try {
+			thread = await readThread(env.BICKR_KV, input.threadId);
+		} catch (error) {
+			if (error instanceof RepositoryError && error.status === 404) {
+				return {
+					id: input.postId,
+					kind: input.targetKind,
+					threadId: input.threadId,
+					status: "missing",
+				};
+			}
+			throw error;
+		}
+	}
+	if (thread.deletedAt) {
+		return {
+			id: input.postId,
+			kind: input.targetKind,
+			threadId: thread.id,
+			status: "skipped_deleted",
+		};
+	}
+	if (input.targetKind === "thread" || input.postId === thread.rootCommentId) {
+		const root = rootCommentForThread(thread);
+		if (root.deletedAt) {
+			return {
+				id: input.postId,
+				kind: "thread",
+				threadId: thread.id,
+				status: "skipped_deleted",
+			};
+		}
+		const { changed } = await repairThreadSearchIndexProjection(env.BICKR_D1, thread);
+		return {
+			id: input.postId,
+			kind: "thread",
+			threadId: thread.id,
+			status: changed ? "repaired" : "unchanged",
+		};
+	}
+	const comment = thread.comments.find((item) => item.id === input.postId);
+	if (!comment) {
+		return {
+			id: input.postId,
+			kind: "comment",
+			threadId: thread.id,
+			status: "missing",
+		};
+	}
+	if (comment.deletedAt) {
+		return {
+			id: input.postId,
+			kind: "comment",
+			threadId: thread.id,
+			status: "skipped_deleted",
+		};
+	}
+	const { changed } = await repairCommentSearchIndexProjection(env.BICKR_D1, thread, comment);
+	return {
+		id: input.postId,
+		kind: "comment",
+		threadId: thread.id,
+		status: changed ? "repaired" : "unchanged",
 	};
 }
 
@@ -1783,7 +2020,14 @@ function forumCoordinatorNotFoundResponse(): Response {
 	);
 }
 
-function errorResponse(error: unknown): Response {
+function isPureReadCoordinatorRequest(request: Request): boolean {
+	if (request.method !== "GET") {
+		return false;
+	}
+	return /^\/threads\/[^/]+$/.test(new URL(request.url).pathname);
+}
+
+function errorResponse(error: unknown, options?: { pureRead?: boolean }): Response {
 	if (error instanceof RepositoryError) {
 		return fail(error.code, error.message, error.status, error.details);
 	}
@@ -1792,6 +2036,14 @@ function errorResponse(error: unknown): Response {
 	}
 	if (isD1UniqueConstraintError(error)) {
 		return fail("conflict", "That handle is already in use.", 409);
+	}
+	if (isD1OverloadError(error)) {
+		if (options?.pureRead === true) {
+			return fail("service_busy", serviceBusyMessage, 503, undefined, {
+				"retry-after": String(serviceBusyRetryAfterSeconds),
+			});
+		}
+		return fail("service_busy_unknown_outcome", serviceBusyUnknownOutcomeMessage, 503);
 	}
 
 	console.error("forum coordinator error", error);

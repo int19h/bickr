@@ -20,6 +20,7 @@
 		"./exclusive-operation-queue": "./src/exclusive-operation-queue.ts",
 		"./entity-lifecycle": "./src/entity-lifecycle.ts",
 		"./forum-creation": "./src/forum-creation.ts",
+		"./fts-maintenance": "./src/fts-maintenance.ts",
 		"./governance": "./src/governance.ts",
 		"./governance-deletion-intents": "./src/governance-deletion-intents.ts",
 		"./governance-deletion-sweep": "./src/governance-deletion-sweep.ts",

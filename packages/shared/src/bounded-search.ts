@@ -1,5 +1,5 @@
 import { compareUtf8Bytes, type SubstringSearchQuery } from "./indexed-substring-search";
-import type { D1DatabaseLike } from "./storage";
+import type { D1DatabaseLike, D1Result } from "./storage";
 import { InputError } from "./validation";
 
 /**
@@ -765,6 +765,51 @@ export function unpackBoundedSourceRows<TRow extends BoundedSourceRawRow, TItem>
 			floor,
 		},
 	};
+}
+
+/**
+ * Emit one short structured log line per bounded-read source statement with
+ * D1 metadata (`rows_read`, `duration`), chosen branch, raw entry count, and
+ * page row count, strictly free of user text (spec section 15).
+ */
+export function logBoundedSourceStatement(
+	source: string,
+	outcome: BoundedReadSourceOutcome<unknown>,
+	result: D1Result<unknown> | undefined,
+): void {
+	const meta = result?.meta;
+	console.log(JSON.stringify({
+		event: "bounded_read_source",
+		source,
+		rank: outcome.rank,
+		branch: outcome.status.branch,
+		rawCount: outcome.status.rawCount,
+		pageRowCount: outcome.items.length,
+		rowsRead: typeof meta?.rows_read === "number" ? meta.rows_read : null,
+		durationMs: typeof meta?.duration === "number" ? meta.duration : null,
+	}));
+}
+
+/**
+ * Emit one short structured log line for non-key bounded statements such as
+ * Forum Hot or the signed-in read-state statement (spec section 15).
+ */
+export function logBoundedStatementMeta(
+	source: string,
+	branch: string,
+	pageRowCount: number,
+	result: D1Result<unknown> | undefined,
+): void {
+	const meta = result?.meta;
+	console.log(JSON.stringify({
+		event: "bounded_read_source",
+		source,
+		branch,
+		rawCount: null,
+		pageRowCount,
+		rowsRead: typeof meta?.rows_read === "number" ? meta.rows_read : null,
+		durationMs: typeof meta?.duration === "number" ? meta.duration : null,
+	}));
 }
 
 /**

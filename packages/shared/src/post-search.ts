@@ -1,6 +1,7 @@
 import {
 	buildBoundedSourceSql,
 	decodeKeyCursor,
+	logBoundedSourceStatement,
 	mergeBoundedSources,
 	readBudget,
 	resolveLiveWorldAndForumByHandles,
@@ -386,13 +387,19 @@ export async function searchPosts(
 	}
 
 	const batchResults = await db.batch(sources.map((source) => source.statement));
-	const outcomes: BoundedReadSourceOutcome<PostSearchResult>[] = sources.map((source, index) =>
-		unpackBoundedSourceRows(
+	const outcomes: BoundedReadSourceOutcome<PostSearchResult>[] = sources.map((source, index) => {
+		const outcome = unpackBoundedSourceRows(
 			(batchResults[index]?.results ?? []) as PostSearchRow[],
 			source.rank,
 			postSearchResultFromRow,
-		),
-	);
+		);
+		logBoundedSourceStatement(
+			source.rank === 0 ? "post_search_thread" : "post_search_comment",
+			outcome,
+			batchResults[index],
+		);
+		return outcome;
+	});
 	const merged = mergeBoundedSources(outcomes, limit);
 	return {
 		query: request.query.text,

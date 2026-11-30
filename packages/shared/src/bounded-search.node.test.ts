@@ -1,10 +1,11 @@
 /// <reference types="node" />
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	buildBoundedSourceSql,
 	decodeKeyCursor,
 	encodeKeyCursor,
+	logBoundedSourceStatement,
 	mergeBoundedSources,
 	unpackBoundedSourceRows,
 	type BoundedSourceRawRow,
@@ -156,4 +157,48 @@ describe("buildBoundedSourceSql on real SQLite (3.3–3.8, 3.11)", () => {
 			expect(multiProbe.merged.nextCursor).toBeNull();
 		},
 	);
+
+	it("logs one short structured JSON line per source statement with D1 metadata and zero user text (spec section 15)", () => {
+		const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+		try {
+			logBoundedSourceStatement(
+				"post_search_thread",
+				{
+					rank: 0,
+					items: [{
+						item: { title: "SECRET_USER_TITLE_DO_NOT_LOG", body: "SECRET_USER_BODY" },
+						key: { t: "2026-08-20T00:00:00.000Z", r: 0, id: 42 },
+					}],
+					status: {
+						rank: 0,
+						branch: "walk",
+						gateCount: 501,
+						gatePostings: 501,
+						rawCount: 1000,
+						floor: { t: "2026-08-19T00:00:00.000Z", r: 0, id: 10 },
+					},
+				},
+				{
+					success: true,
+					results: [],
+					meta: { rows_read: 1234, duration: 42.5 },
+				},
+			);
+			expect(spy).toHaveBeenCalledTimes(1);
+			const line = String(spy.mock.calls[0]?.[0] ?? "");
+			expect(line).not.toContain("SECRET_USER");
+			expect(JSON.parse(line)).toEqual({
+				event: "bounded_read_source",
+				source: "post_search_thread",
+				rank: 0,
+				branch: "walk",
+				rawCount: 1000,
+				pageRowCount: 1,
+				rowsRead: 1234,
+				durationMs: 42.5,
+			});
+		} finally {
+			spy.mockRestore();
+		}
+	});
 });

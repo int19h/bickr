@@ -7,6 +7,8 @@ import {
 	encodeHotCursor,
 	hotWindowCap,
 	invalidCursorMessage,
+	logBoundedSourceStatement,
+	logBoundedStatementMeta,
 	mergeBoundedSources,
 	readBudget,
 	resolveLiveWorldAndForumByHandles,
@@ -1192,9 +1194,12 @@ export async function listThreadsWithReadStateAndKeys(
 			]);
 			rawRows = (batchResults[0]?.results ?? []) as ThreadSummaryRow[];
 			readRows = (batchResults[1]?.results ?? []) as Array<{ threadId: string; seenThroughAt: string; count: number }>;
+			logBoundedStatementMeta("forum_hot", "hot_window", Math.min(rawRows.length, resolved.limit), batchResults[0]);
+			logBoundedStatementMeta("forum_hot_read_state", "hot_window", readRows.length, batchResults[1]);
 		} else {
 			const res = await pageStatement.all<ThreadSummaryRow>();
 			rawRows = res.results ?? [];
+			logBoundedStatementMeta("forum_hot", "hot_window", Math.min(rawRows.length, resolved.limit), res);
 		}
 		const hasMore = rawRows.length > resolved.limit;
 		const sliced = rawRows.slice(0, resolved.limit).map(threadSummaryFromRow);
@@ -1216,18 +1221,23 @@ export async function listThreadsWithReadStateAndKeys(
 	type BoundedThreadRow = BoundedSourceRawRow & ThreadSummaryRow;
 	let rawRows: BoundedThreadRow[];
 	let readRows: Array<{ threadId: string; seenThroughAt: string; count: number }> = [];
+	let pageResult: D1Result<unknown> | undefined;
 	if (userId) {
 		const batchResults = await db.batch([
 			pageStatement,
 			buildForumNewReadStateStatement(db, forumId, userId, resolved, keyCursor),
 		]);
+		pageResult = batchResults[0];
 		rawRows = (batchResults[0]?.results ?? []) as BoundedThreadRow[];
 		readRows = (batchResults[1]?.results ?? []) as Array<{ threadId: string; seenThroughAt: string; count: number }>;
+		logBoundedStatementMeta("forum_new_read_state", "walk", readRows.length, batchResults[1]);
 	} else {
 		const res = await pageStatement.all<BoundedThreadRow>();
+		pageResult = res;
 		rawRows = res.results ?? [];
 	}
 	const outcome = unpackBoundedSourceRows(rawRows, 0, threadSummaryFromRow);
+	logBoundedSourceStatement("forum_new", outcome, pageResult);
 	const merged = mergeBoundedSources([outcome], resolved.limit);
 	const threads = userId && merged.items.length > 0 ? applyThreadReadState(merged.items, readRows) : merged.items;
 	return {
@@ -4707,18 +4717,19 @@ export async function searchThreadsWithKeys(
 		db.prepare(threadBuilt.sql).bind(...threadBuilt.binds),
 		db.prepare(commentBuilt.sql).bind(...commentBuilt.binds),
 	]);
-	const outcomes: BoundedReadSourceOutcome<ThreadSearchHit>[] = [
-		unpackBoundedSourceRows(
-			(threadResults?.results ?? []) as SearchThreadResultRow[],
-			0,
-			searchThreadResultFromRow,
-		),
-		unpackBoundedSourceRows(
-			(commentResults?.results ?? []) as SearchThreadResultRow[],
-			1,
-			searchThreadResultFromRow,
-		),
-	];
+	const threadOutcome = unpackBoundedSourceRows(
+		(threadResults?.results ?? []) as SearchThreadResultRow[],
+		0,
+		searchThreadResultFromRow,
+	);
+	const commentOutcome = unpackBoundedSourceRows(
+		(commentResults?.results ?? []) as SearchThreadResultRow[],
+		1,
+		searchThreadResultFromRow,
+	);
+	logBoundedSourceStatement("bot_search_thread", threadOutcome, threadResults);
+	logBoundedSourceStatement("bot_search_comment", commentOutcome, commentResults);
+	const outcomes: BoundedReadSourceOutcome<ThreadSearchHit>[] = [threadOutcome, commentOutcome];
 	const merged = mergeBoundedSources(outcomes, limit);
 	return {
 		posts: merged.items,
@@ -4946,7 +4957,24 @@ async function activityItems(
 		throw repositoryError("not_found", "Bot not found.", 404, { botIssue: botServiceIssue("issue.service.participantMissing", {}) });
 	}
 
-	const outcomes = sources.map((source, index) => source.unpack(batchResults[index + 1]?.results ?? []));
+	const activitySourceNames: Record<SourceRank, string> = {
+		0: "thread",
+		1: "reply",
+		2: "vote",
+		3: "legacy_follow",
+		4: "follow_event",
+		5: "unfollow_event",
+	};
+	const outcomes = sources.map((source, index) => {
+		const batchResult = batchResults[index + 1];
+		const outcome = source.unpack(batchResult?.results ?? []);
+		logBoundedSourceStatement(
+			`${scope.scope}_activity_${activitySourceNames[outcome.rank]}`,
+			outcome,
+			batchResult,
+		);
+		return outcome;
+	});
 	const merged = mergeBoundedSources(outcomes, request.limit);
 	return {
 		activities: merged.items,
@@ -8588,6 +8616,52 @@ export async function upsertThreadIndexProjection(
 	const normalized = normalizeThreadDefaults(thread);
 	await upsertThreadIndex(db, normalized);
 	return normalized;
+}
+
+export async function repairThreadSearchIndexProjection(
+	db: D1DatabaseLike,
+	thread: ThreadDocument,
+): Promise<{ changed: boolean }> {
+	const root = rootCommentForThread(thread);
+	const title = localizedTextFromStored(thread.title);
+	const expectedThread = substringIndexFields(`${title.text}\n${localizedTextString(root.body)}`);
+	const expectedRoot = substringIndexFields(localizedTextString(root.body));
+	const [existingThread, existingRoot] = await Promise.all([
+		db.prepare(`SELECT search_text AS searchText, search_short_tokens AS shortTokens FROM threads_index WHERE thread_id = ? LIMIT 1`)
+			.bind(thread.id)
+			.first<{ searchText: string | null; shortTokens: string | null }>(),
+		db.prepare(`SELECT search_text AS searchText, search_short_tokens AS shortTokens FROM comments_index WHERE comment_id = ? LIMIT 1`)
+			.bind(root.id)
+			.first<{ searchText: string | null; shortTokens: string | null }>(),
+	]);
+	const changed =
+		!existingThread
+		|| existingThread.searchText !== expectedThread.searchText
+		|| existingThread.shortTokens !== expectedThread.shortTokens
+		|| !existingRoot
+		|| existingRoot.searchText !== expectedRoot.searchText
+		|| existingRoot.shortTokens !== expectedRoot.shortTokens;
+	await upsertThreadIndex(db, thread);
+	await upsertCommentIndex(db, thread, root);
+	return { changed };
+}
+
+export async function repairCommentSearchIndexProjection(
+	db: D1DatabaseLike,
+	thread: ThreadDocument,
+	comment: CommentDocument,
+): Promise<{ changed: boolean }> {
+	const expected = substringIndexFields(localizedTextString(comment.body));
+	const existing = await db
+		.prepare(`SELECT search_text AS searchText, search_short_tokens AS shortTokens FROM comments_index WHERE comment_id = ? LIMIT 1`)
+		.bind(comment.id)
+		.first<{ searchText: string | null; shortTokens: string | null }>();
+	const changed =
+		!existing
+		|| existing.searchText !== expected.searchText
+		|| existing.shortTokens !== expected.shortTokens;
+	await upsertCommentIndex(db, thread, comment);
+	return { changed };
 }
 
 async function upsertThreadIndex(db: D1DatabaseLike, thread: ThreadDocument): Promise<void> {
