@@ -4,10 +4,18 @@ import {
 	exchangeMcpAuthorizationCode,
 	registerMcpClient,
 } from "@bickr/shared/mcp-auth";
+import { botServiceIssue } from "@bickr/shared/bot-service-issues";
 import {
+	ServiceBusyError,
 	serviceBusyMessage,
 	serviceBusyUnknownOutcomeMessage,
 } from "@bickr/shared/d1-errors";
+import { requestObjectIndexRepair } from "@bickr/shared/index-repair";
+import {
+	decodeInternalServiceResponse,
+	internalServiceAuthHeader,
+	internalServiceUrl,
+} from "@bickr/shared/internal-service";
 import { followBot } from "@bickr/shared/social";
 import { RepositoryError } from "@bickr/shared/repository";
 import {
@@ -16,6 +24,8 @@ import {
 	createBotForTest,
 	createForumForTest,
 	createThreadForTest,
+	createWorldForTest,
+	ExclusiveOperationQueue,
 	jsonRequest,
 	seedWorld,
 	testEnv,
@@ -27,8 +37,8 @@ import { onRequestPatch as subscriptionsPatchRoute, onRequestPut as subscription
 import { onRequest as pagesMiddleware } from "../apps/web/functions/_middleware";
 import { onRequestPost as mcpPost } from "../apps/web/functions/mcp";
 import { pageErrorResponse } from "../apps/web/functions/api/_errors";
-import { handleForumCoordinatorRequest } from "../workers/forum-coordinator/src/index";
-import { handleAgentRuntimeRequest } from "../workers/agent-runtime/src/routes";
+import forumCoordinatorWorker, { handleForumCoordinatorRequest } from "../workers/forum-coordinator/src/index";
+import { handleAgentRuntimeRequest, handleAgentRuntimeWorkerRequest } from "../workers/agent-runtime/src/routes";
 
 async function pkceS256(verifier: string): Promise<string> {
 	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
@@ -782,5 +792,432 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 		));
 		expect(httpEmptyPostCur.status).toBe(400);
 		expect(await httpEmptyPostCur.json()).toMatchObject({ ok: false, message: "This page link is no longer valid." });
+
+		// 9. Code-review r2 Finding 4: classify typed committed issues BEFORE public projection (bulk & singleton),
+		//    keeping ONLY declared public fields/parameters and stripping private markers at every level!
+		let r2OpIndex = 0;
+		const r2OutcomeService = {
+			fetch: async () => {
+				r2OpIndex += 1;
+				if (r2OpIndex === 1) {
+					// Known commit with private markers on top level, details, botIssue, and parameters
+					return Response.json({
+						ok: false,
+						error: "server_error",
+						message: "The mutation committed, but its result is unavailable.",
+						internalTop: "LEAK_COMMIT_TOP",
+						details: {
+							internalDetails: "LEAK_COMMIT_DETAILS",
+							botIssue: {
+								key: "issue.service.mutationReceiptUnavailableInThread",
+								parameters: { threadRef: "t/thr_committed_1", secretParam: "LEAK_COMMIT_PARAM" },
+								internalIssueField: "LEAK_COMMIT_ISSUE",
+							},
+						},
+					}, { status: 503 });
+				}
+				if (r2OpIndex === 2) {
+					// Refused repository outcome with declared parameters + private markers
+					return Response.json({
+						ok: false,
+						error: "conflict",
+						message: "A thread with that title already exists.",
+						internalTop: "LEAK_REFUSED_TOP",
+						details: {
+							botIssue: {
+								key: "issue.service.duplicateTitle",
+								parameters: {
+									title: "Existing",
+									forumRef: "f/general",
+									threadRef: "t/thr_existing",
+									secretParam: "LEAK_REFUSED_PARAM",
+								},
+								internalIssueField: "LEAK_REFUSED_ISSUE",
+							},
+						},
+					}, { status: 409 });
+				}
+				// Unknown outcome (overload) + private markers
+				return Response.json({
+					ok: false,
+					error: "service_busy_unknown_outcome",
+					message: serviceBusyUnknownOutcomeMessage,
+					internalTop: "LEAK_UNKNOWN_TOP",
+					details: { internalDetails: "LEAK_UNKNOWN_DETAILS" },
+				}, { status: 503 });
+			},
+		} as unknown as Fetcher;
+
+		const r2BulkRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq(token, {
+				jsonrpc: "2.0",
+				id: 60,
+				method: "tools/call",
+				params: {
+					name: "create_forum",
+					arguments: {
+						operations: [
+							{ operationId: "op_commit", worldHandle: "patch-notes", handle: "f-commit", lang: "en", description: { lang: "en", text: "ok" } },
+							{ operationId: "op_refuse", worldHandle: "patch-notes", handle: "f-refuse", lang: "en", description: { lang: "en", text: "ok" } },
+							{ operationId: "op_indet", worldHandle: "patch-notes", handle: "f-indet", lang: "en", description: { lang: "en", text: "ok" } },
+						],
+					},
+				},
+			}),
+			{},
+			{ ...testEnv, FORUM_COORDINATOR_SERVICE: r2OutcomeService },
+		));
+		const r2BulkRaw = await r2BulkRes.text();
+		expect(r2BulkRaw).not.toContain("LEAK_");
+		const r2BulkRpc = JSON.parse(r2BulkRaw) as {
+			result: {
+				isError?: boolean;
+				structuredContent: {
+					succeeded: number;
+					failed: number;
+					indeterminate: number;
+					results: Array<Record<string, unknown>>;
+				};
+				content: Array<{ text: string }>;
+			};
+		};
+		expect(r2BulkRpc.result.isError).toBeUndefined();
+		expect(r2BulkRpc.result.structuredContent).toEqual({
+			succeeded: 1,
+			failed: 1,
+			indeterminate: 1,
+			results: [
+				{
+					operationId: "op_commit",
+					status: "succeeded",
+					result: null,
+					resultWarning: {
+						kind: "committed_result_unavailable",
+						error: "server_error",
+						message: "The mutation committed, but its result is unavailable.",
+						issue: {
+							key: "issue.service.mutationReceiptUnavailableInThread",
+							parameters: { threadRef: "t/thr_committed_1" },
+						},
+					},
+				},
+				{
+					operationId: "op_refuse",
+					status: "failed",
+					error: {
+						ok: false,
+						error: "conflict",
+						message: "A thread with that title already exists.",
+						issue: {
+							key: "issue.service.duplicateTitle",
+							parameters: {
+								title: "Existing",
+								forumRef: "f/general",
+								threadRef: "t/thr_existing",
+							},
+						},
+					},
+				},
+				{
+					operationId: "op_indet",
+					status: "indeterminate",
+					error: {
+						error: "service_busy_unknown_outcome",
+						message: serviceBusyUnknownOutcomeMessage,
+					},
+				},
+			],
+		});
+		expect(JSON.parse(r2BulkRpc.result.content[0]!.text)).toEqual(r2BulkRpc.result.structuredContent);
+
+		// Singleton known commit: NOT isError, returns bounded resultWarning with declared issue and zero leaks
+		r2OpIndex = 0;
+		const r2SingletonRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq(token, {
+				jsonrpc: "2.0",
+				id: 61,
+				method: "tools/call",
+				params: {
+					name: "create_forum",
+					arguments: { worldHandle: "patch-notes", handle: "f-single-commit", lang: "en", description: { lang: "en", text: "ok" } },
+				},
+			}),
+			{},
+			{ ...testEnv, FORUM_COORDINATOR_SERVICE: r2OutcomeService },
+		));
+		const r2SingletonRaw = await r2SingletonRes.text();
+		expect(r2SingletonRaw).not.toContain("LEAK_");
+		const r2SingletonRpc = JSON.parse(r2SingletonRaw) as {
+			result: { isError?: boolean; structuredContent: Record<string, unknown>; content: Array<{ text: string }> };
+		};
+		expect(r2SingletonRpc.result.isError).toBeUndefined();
+		expect(r2SingletonRpc.result.structuredContent).toEqual({
+			result: null,
+			resultWarning: {
+				kind: "committed_result_unavailable",
+				error: "server_error",
+				message: "The mutation committed, but its result is unavailable.",
+				issue: {
+					key: "issue.service.mutationReceiptUnavailableInThread",
+					parameters: { threadRef: "t/thr_committed_1" },
+				},
+			},
+		});
+		expect(JSON.parse(r2SingletonRpc.result.content[0]!.text)).toEqual(r2SingletonRpc.result.structuredContent);
+
+		// 10. Code-review r2 Finding 7: registered agent-runtime routes declare pureRead on the route itself
+		//     (including read-only POST get-inference-consumer-annotations) and use it in BOTH outer Worker and inner DO!
+		const overloadedAgentEnv = {
+			...testEnv,
+			INTERNAL_SERVICE_SECRET: "test-secret",
+			BICKR_D1: failingD1(testEnv.BICKR_D1, () => resourceOverloadError()),
+			USER_BOTS: {
+				idFromName: (id: string) => id as unknown as DurableObjectId,
+				get: (id: DurableObjectId) => ({
+					fetch: (req: Request) =>
+						handleAgentRuntimeRequest(
+							req,
+							{
+								...testEnv,
+								INTERNAL_SERVICE_SECRET: "test-secret",
+								BICKR_D1: failingD1(testEnv.BICKR_D1, () => resourceOverloadError()),
+							} as unknown as Parameters<typeof handleAgentRuntimeRequest>[1],
+							{ objectId: String(id), ownerUserId: String(id) },
+						),
+				}),
+			} as unknown as DurableObjectNamespace,
+		};
+
+		// 10a. POST /users/usr_1/inference-consumers/annotations (read-only POST) -> 503 service_busy + retry-after: 10
+		const annotationsOverloadRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl("/users/usr_1/inference-consumers/annotations"), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-id": "usr_1",
+				},
+				body: JSON.stringify({ accountDefault: true }),
+			}),
+			overloadedAgentEnv as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(annotationsOverloadRes.status).toBe(503);
+		expect(annotationsOverloadRes.headers.get("retry-after")).toBe("10");
+		expect(await annotationsOverloadRes.json()).toEqual({
+			ok: false,
+			error: "service_busy",
+			message: serviceBusyMessage,
+		});
+
+		// 10b. GET parent-candidates & GET translation annotation -> 503 service_busy + retry-after: 10
+		for (const pureReadPath of [
+			"/users/usr_1/inference-configurations/cfg_1/parent-candidates",
+			"/users/usr_1/inference-translation/annotation",
+		]) {
+			const res = await handleAgentRuntimeWorkerRequest(
+				new Request(internalServiceUrl(pureReadPath), {
+					method: "GET",
+					headers: {
+						[internalServiceAuthHeader]: "test-secret",
+						"x-bickr-user-id": "usr_1",
+					},
+				}),
+				overloadedAgentEnv as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+			);
+			expect(res.status, pureReadPath).toBe(503);
+			expect(res.headers.get("retry-after"), pureReadPath).toBe("10");
+			expect(await res.json(), pureReadPath).toEqual({
+				ok: false,
+				error: "service_busy",
+				message: serviceBusyMessage,
+			});
+		}
+
+		// 10c. Mutating POST /users/usr_1/inference-configurations -> 503 service_busy_unknown_outcome, NO retry-after
+		const mutateAgentOverloadRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl("/users/usr_1/inference-configurations"), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-id": "usr_1",
+				},
+				body: JSON.stringify({}),
+			}),
+			overloadedAgentEnv as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(mutateAgentOverloadRes.status).toBe(503);
+		expect(mutateAgentOverloadRes.headers.get("retry-after")).toBeNull();
+		expect(await mutateAgentOverloadRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+	});
+
+	it("Code-review r2 Finding 5: every coordinator service adapter uses the shared typed response decoder and preserves overload and repository outcomes", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const forum = await createForumForTest(cookie, "adapter-overload");
+		const bot = await createBotForTest(cookie, "adapter-bot");
+		const thread = await createThreadForTest(forum.id, bot.id, "Adapter Thread", "Body text.");
+
+		const overloadResponse = () =>
+			Response.json(
+				{
+					ok: false,
+					error: "service_busy_unknown_outcome",
+					message: serviceBusyUnknownOutcomeMessage,
+				},
+				{ status: 503 },
+			);
+		const overloadFetcher = { fetch: async () => overloadResponse() };
+		const overloadNamespace = {
+			idFromName: (id: string) => id as unknown as DurableObjectId,
+			idFromString: (id: string) => id as unknown as DurableObjectId,
+			get: () => overloadFetcher,
+		} as unknown as DurableObjectNamespace;
+
+		// 1. Shared decoder preserves typed RepositoryError + botIssue AND ServiceBusyError
+		await expect(
+			decodeInternalServiceResponse(
+				Response.json(
+					{
+						ok: false,
+						error: "conflict",
+						message: "Already taken",
+						details: { botIssue: botServiceIssue("issue.service.forumReadOnly", {}) },
+					},
+					{ status: 409 },
+				),
+				"fallback",
+			),
+		).rejects.toMatchObject({
+			name: "RepositoryError",
+			code: "conflict",
+			status: 409,
+			details: { botIssue: { key: "issue.service.forumReadOnly", parameters: {} } },
+		});
+		await expect(decodeInternalServiceResponse(overloadResponse(), "fallback")).rejects.toBeInstanceOf(ServiceBusyError);
+
+		// 2. requestObjectIndexRepair preserves ServiceBusyError
+		await expect(
+			requestObjectIndexRepair(overloadFetcher, "test-secret", {
+				entityType: "thread",
+				id: thread.id,
+				documentUpdatedAt: "2026-08-20T00:00:00.000Z",
+			}),
+		).rejects.toBeInstanceOf(ServiceBusyError);
+
+		const workerEnv = {
+			BICKR_D1: testEnv.BICKR_D1,
+			BICKR_KV: testEnv.BICKR_KV,
+			FORUM_COORDINATOR: overloadNamespace,
+			WORLD_COORDINATOR: overloadNamespace,
+			AGENT_RUNTIME_SERVICE: overloadFetcher as unknown as Fetcher,
+			INTERNAL_SERVICE_SECRET: "test-secret",
+		} as unknown as Parameters<typeof forumCoordinatorWorker.fetch>[1];
+
+		// 3. Account index repair (user) preserves HTTP 503 service_busy_unknown_outcome (NOT 500)
+		const acctRepairRes = await forumCoordinatorWorker.fetch(
+			new Request(internalServiceUrl("/maintenance/indexes/user/usr_1"), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					[internalServiceAuthHeader]: "test-secret",
+				},
+				body: JSON.stringify({ documentUpdatedAt: "2026-08-20T00:00:00.000Z" }),
+			}) as never,
+			workerEnv,
+		);
+		expect(acctRepairRes.status).toBe(503);
+		expect(await acctRepairRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		// 4. Thread normalization sweep preserves HTTP 503 service_busy_unknown_outcome (NOT 500)
+		//    Mark stored thread document with legacy schemaVersion = 1 so the sweep actually calls requestThreadNormalization!
+		const threadKey = `v1:thread:${thread.id}`;
+		const rawThread = JSON.parse((await testEnv.BICKR_KV.get(threadKey))!) as Record<string, unknown>;
+		rawThread.schemaVersion = 1;
+		rawThread.updatedAt = "2026-01-01T00:00:00.000Z";
+		await testEnv.BICKR_KV.put(threadKey, JSON.stringify(rawThread));
+		const normRes = await forumCoordinatorWorker.fetch(
+			new Request(internalServiceUrl("/maintenance/kv-normalize-sweep"), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					[internalServiceAuthHeader]: "test-secret",
+				},
+				body: JSON.stringify({ entityType: "thread", maxRowsPerRun: 10, maxWritesPerRun: 10 }),
+			}) as never,
+			workerEnv,
+		);
+		expect(normRes.status).toBe(503);
+		expect(await normRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		// 5. Forum deletion cascading to thread soft-deletion preserves HTTP 503 service_busy_unknown_outcome
+		const forumOwnerRow = (await testEnv.BICKR_D1.prepare(
+			`SELECT created_by_user_id AS ownerId FROM forums_index WHERE forum_id = ? LIMIT 1`,
+		).bind(forum.id).first<{ ownerId: string }>())!;
+		const forumDelRes = await handleForumCoordinatorRequest(
+			new Request(internalServiceUrl(`/worlds/patch-notes/forums/${forum.handle}`), {
+				method: "DELETE",
+				headers: {
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-id": forumOwnerRow.ownerId,
+				},
+			}),
+			{
+				BICKR_D1: testEnv.BICKR_D1,
+				BICKR_KV: testEnv.BICKR_KV,
+				FORUM_COORDINATOR: overloadNamespace,
+				WORLD_COORDINATOR: overloadNamespace,
+				INTERNAL_SERVICE_SECRET: "test-secret",
+			} as unknown as Parameters<typeof handleForumCoordinatorRequest>[1],
+			{ objectId: forum.id, queue: new ExclusiveOperationQueue() },
+		);
+		expect(forumDelRes.status).toBe(503);
+		expect(await forumDelRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		// 6. World deletion cascading to forum soft-deletion preserves HTTP 503 service_busy_unknown_outcome
+		await createWorldForTest(cookie, "adapter-world", "Adapter World");
+		const worldRow = (await testEnv.BICKR_D1.prepare(
+			`SELECT world_id AS id, created_by_user_id AS ownerId FROM worlds_index WHERE handle = 'adapter-world' LIMIT 1`,
+		).first<{ id: string; ownerId: string }>())!;
+		const worldDelRes = await handleForumCoordinatorRequest(
+			new Request(internalServiceUrl("/worlds/adapter-world"), {
+				method: "DELETE",
+				headers: {
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-coordinator": "1",
+					"x-bickr-user-id": worldRow.ownerId,
+				},
+			}),
+			{
+				BICKR_D1: testEnv.BICKR_D1,
+				BICKR_KV: testEnv.BICKR_KV,
+				FORUM_COORDINATOR: overloadNamespace,
+				WORLD_COORDINATOR: overloadNamespace,
+				INTERNAL_SERVICE_SECRET: "test-secret",
+			} as unknown as Parameters<typeof handleForumCoordinatorRequest>[1],
+			{ objectId: worldRow.id, queue: new ExclusiveOperationQueue() },
+		);
+		expect(worldDelRes.status).toBe(503);
+		expect(await worldDelRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
 	});
 });

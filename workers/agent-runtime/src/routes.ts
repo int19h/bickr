@@ -114,7 +114,7 @@ import {
 	runInferenceProviderDefaultBarrierSweepStep,
 } from '@bickr/shared/inference-configuration-migration';
 import { addInternalServiceAuthHeader, internalServiceUrl, isTrustedInternalServiceRequest } from '@bickr/shared/internal-service';
-import { isExplicitMaintenanceRequest, mutationMaintenanceResponse, readMaintenanceState } from '@bickr/shared/maintenance';
+import { isExplicitMaintenanceRequest, isSafeHttpMethod, mutationMaintenanceResponse, readMaintenanceState } from '@bickr/shared/maintenance';
 import {
 	botByHandle,
 	botById,
@@ -281,6 +281,7 @@ type AgentRuntimeHandlerRoute = {
 	method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | '*';
 	pattern: RegExp;
 	dispatch: 'direct' | 'user-coordinator';
+	pureRead: boolean;
 	handler: AgentRuntimeRouteHandler;
 };
 
@@ -296,6 +297,7 @@ type AccountBootstrapDispatchRoute = {
 	method: 'POST';
 	pattern: RegExp;
 	dispatch: 'account-bootstrap';
+	pureRead: false;
 };
 
 type AgentRuntimeRoute = AgentRuntimeHandlerRoute | BotRuntimeDispatchRoute | AccountBootstrapDispatchRoute;
@@ -500,6 +502,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/auth\/maintenance$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: handleAuthMaintenance,
 	},
 	{
@@ -507,6 +510,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)(?:\/bots\/([^/]+))?\/repair-index$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
@@ -540,12 +544,14 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/accounts\/bootstrap$/,
 		dispatch: 'account-bootstrap',
+		pureRead: false,
 	},
 	{
 		id: 'resolve-blocked-creation',
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/lifecycle\/operations\/([^/]+)\/resolve$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async context => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -564,6 +570,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/lifecycle\/recover$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
@@ -584,6 +591,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PUT',
 		pattern: /^\/users\/([^/]+)\/avatar$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const avatar = await storedAvatarFromRequest(context, { kind: 'user', userId });
@@ -595,6 +603,7 @@ export const agentRuntimeRouteTable = [
 		method: 'DELETE',
 		pattern: /^\/users\/([^/]+)\/avatar$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			return ok({ profile: await updateUserAvatar(context.env.BICKR_KV, context.env.BICKR_D1, userId, undefined), coordinator: context.objectId });
@@ -605,6 +614,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PATCH',
 		pattern: /^\/users\/([^/]+)\/avatar\/crop$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const user = await userById(context.env.BICKR_KV, userId);
@@ -617,6 +627,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PUT',
 		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -632,6 +643,7 @@ export const agentRuntimeRouteTable = [
 		method: 'DELETE',
 		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -644,6 +656,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PATCH',
 		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar\/crop$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -659,6 +672,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PUT',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -675,6 +689,7 @@ export const agentRuntimeRouteTable = [
 		method: 'DELETE',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -688,6 +703,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PATCH',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar\/crop$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -704,6 +720,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/account\/bootstrap$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = decodeURIComponent(context.match[1] ?? '');
 			if (!userId || context.coordinator.ownerUserId && context.coordinator.ownerUserId !== userId) {
@@ -738,6 +755,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/inference-graph\/migration$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			if (context.coordinator.ownerUserId !== userId) throw new RepositoryError('forbidden', 'Migration status was dispatched to the wrong coordinator.', 403);
@@ -749,6 +767,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/inference-graph\/migrate$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -762,6 +781,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/inference-graph\/provider-default-barrier-sweep$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -778,6 +798,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/inference-translation-role\/migration$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -796,6 +817,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/inference-translation-role\/migrate$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -814,6 +836,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/inference-graph\/rollback$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -830,6 +853,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/inference-graph\/reactivate$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -844,6 +868,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/export$/,
 		dispatch: 'direct',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const user = await userById(context.env.BICKR_KV, userId);
@@ -860,6 +885,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/inference-configurations$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const selection = inferenceLibrarySelection(context.url);
@@ -883,6 +909,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/inference-configurations$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
@@ -902,6 +929,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)\/parent-candidates$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			return ok({ candidates: await listInferenceParentCandidates(
@@ -917,6 +945,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)\/children$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			return ok({ children: await listImmediateInferenceChildren(
@@ -932,6 +961,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)\/impact$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const configurationId = decodeURIComponent(context.match[2] ?? '');
@@ -950,6 +980,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)\/rename$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
@@ -968,6 +999,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)\/reparent$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
@@ -989,6 +1021,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/inference-consumers\/annotations$/,
 		dispatch: 'direct',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const request = parseCanonicalInferenceAnnotationRequest(await readJsonBody(context.request));
@@ -1005,6 +1038,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/inference-configurations\/effective-models$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			if (context.coordinator.ownerUserId !== userId) {
@@ -1052,6 +1086,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/worlds\/([^/]+)\/bots\/([^/]+)\/effective-model$/,
 		dispatch: 'direct',
+		pureRead: true,
 		handler: async (context) => {
 			const world = await worldByHandle(context.env.BICKR_D1, decodeURIComponent(context.match[1] ?? ''));
 			const bot = await botByHandle(
@@ -1080,6 +1115,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/inference-configurations\/fixed\/([^/]+)\/?([^/]*)$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const reference = parseFixedInferenceConfigurationReference(
@@ -1100,6 +1136,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			return ok({ configuration: await inferenceConfigurationOwnerDto(
@@ -1115,6 +1152,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PATCH',
 		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
@@ -1135,6 +1173,7 @@ export const agentRuntimeRouteTable = [
 		method: 'DELETE',
 		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
@@ -1151,6 +1190,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/inference-translation\/annotation$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			if (context.coordinator.ownerUserId !== userId) {
@@ -1182,6 +1222,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/maintenance\/tool-result-handles$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -1202,6 +1243,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/maintenance\/legacy-history\/(census|compact)$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -1216,6 +1258,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/maintenance\/instruction-localization\/(runtime|bootstrap)$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -1235,6 +1278,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/inference-graph\/provider-default-barrier-sweep\/status$/,
 		dispatch: 'direct',
+		pureRead: true,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
@@ -1253,6 +1297,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/inference-graph\/provider-default-barrier-sweep$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
@@ -1277,6 +1322,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/inference-graph\/fleet-status$/,
 		dispatch: 'direct',
+		pureRead: true,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
@@ -1293,6 +1339,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/inference-graph\/cleanup$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
@@ -1320,6 +1367,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/inference-graph\/activate-lifecycle$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
@@ -1333,6 +1381,7 @@ export const agentRuntimeRouteTable = [
 		method: '*',
 		pattern: /^\/health$/,
 		dispatch: 'direct',
+		pureRead: true,
 		handler: async ({ env }) =>
 			json({
 				maintenance: await readMaintenanceState(env.BICKR_D1),
@@ -1345,6 +1394,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/translate$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseTranslationInput(await readJsonBody(context.request));
@@ -1357,6 +1407,7 @@ export const agentRuntimeRouteTable = [
         method: 'POST',
         pattern: /^\/users\/([^/]+)\/discord-invite\/dismiss$/,
         dispatch: 'user-coordinator',
+        pureRead: false,
         handler: async (context) => {
             const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
             await userById(context.env.BICKR_KV, userId);
@@ -1368,6 +1419,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PATCH',
 		pattern: /^\/users\/([^/]+)\/profile$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseUpdateUserProfileInput(await readJsonBody(context.request));
@@ -1428,6 +1480,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/auth\/identities$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const profile = providerProfileFromUnknown(await readJsonBody(context.request));
@@ -1441,6 +1494,7 @@ export const agentRuntimeRouteTable = [
 		method: 'DELETE',
 		pattern: /^\/users\/([^/]+)\/auth\/identities\/([^/]+)$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const providerValue = decodeURIComponent(context.match[2] ?? '');
@@ -1457,6 +1511,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/search\/entities$/,
 		dispatch: 'direct',
+		pureRead: true,
 		handler: async (context) => {
 			requireAuthenticatedServiceRequest(context.request);
 			const mode = parseSearchMode(context.url.searchParams.get('mode'));
@@ -1482,6 +1537,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/search\/reindex-vectors$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: async (context) => {
 			requireSchedulerServiceRequest(context.request);
 			const limit = Number(context.url.searchParams.get('limit') ?? 100);
@@ -1494,6 +1550,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/statistics\/inference-costs$/,
 		dispatch: 'direct',
+		pureRead: true,
 		handler: async (context) => {
 			requireAuthenticatedServiceRequest(context.request);
 			return ok({
@@ -1507,6 +1564,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/bots\/token-spend$/,
 		dispatch: 'direct',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const now = new Date();
@@ -1535,6 +1593,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/bots\/spread-ticks$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseSpreadBotTicksInput(await readJsonBody(context.request));
@@ -1547,6 +1606,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/avatar\/prompt$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseAvatarPromptRequest(await readOptionalJsonBody(context.request));
@@ -1569,6 +1629,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/avatar\/generate$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseAvatarGenerationRequest(await readJsonBody(context.request));
@@ -1584,6 +1645,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/avatar\/apply$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const body = runtimeRecord(await readJsonBody(context.request));
@@ -1630,6 +1692,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/bots$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -1649,6 +1712,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/worlds$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseCreateWorldInput(await readJsonBody(context.request));
@@ -1666,6 +1730,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PATCH',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -1690,6 +1755,7 @@ export const agentRuntimeRouteTable = [
 		method: 'DELETE',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -1707,6 +1773,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/groups$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -1724,6 +1791,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PATCH',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/groups\/([^/]+)$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -1742,6 +1810,7 @@ export const agentRuntimeRouteTable = [
 		method: 'DELETE',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/groups\/([^/]+)$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -1757,6 +1826,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/groups\/([^/]+)\/bots$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -1775,6 +1845,7 @@ export const agentRuntimeRouteTable = [
 		method: 'DELETE',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/groups\/([^/]+)\/bots\/([^/]+)$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -1793,6 +1864,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/maintenance\/context-budget$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: async context => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -1806,6 +1878,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/context-budget-migration$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async context => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
@@ -1819,6 +1892,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/maintenance\/participant-time$/,
 		dispatch: 'direct',
+		pureRead: false,
 		handler: async (context) => {
 			requireSchedulerServiceRequest(context.request);
 			if (!context.env.USER_BOTS) throw new RepositoryError('server_error', 'Owner coordinator binding is unavailable.', 500);
@@ -1841,6 +1915,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/normalize-time$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			requireSchedulerServiceRequest(context.request);
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
@@ -1862,6 +1937,7 @@ export const agentRuntimeRouteTable = [
 		method: 'PATCH',
 		pattern: userBotPattern,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -1912,6 +1988,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/clone\/unlink$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -1943,6 +2020,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/clone\/relink$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -1958,6 +2036,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar\/prompt$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -1987,6 +2066,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar\/generate$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -2003,6 +2083,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar\/apply$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -2056,6 +2137,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar\/prompt$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -2085,6 +2167,7 @@ export const agentRuntimeRouteTable = [
 		method: 'GET',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar\/prompt-settings$/,
 		dispatch: 'user-coordinator',
+		pureRead: true,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -2101,6 +2184,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar\/generate$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -2117,6 +2201,7 @@ export const agentRuntimeRouteTable = [
 		method: 'POST',
 		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar\/apply$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
@@ -2165,6 +2250,7 @@ export const agentRuntimeRouteTable = [
 		method: 'DELETE',
 		pattern: userBotPattern,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -2181,6 +2267,7 @@ export const agentRuntimeRouteTable = [
 		method: 'DELETE',
 		pattern: /^\/users\/([^/]+)\/profile$/,
 		dispatch: 'user-coordinator',
+		pureRead: false,
 		handler: async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = await readJsonBody(context.request);
@@ -2731,8 +2818,19 @@ type ResolvedAgentRuntimeRoute = {
 export type AgentRuntimeRouteMatch = {
 	handlerId: (typeof agentRuntimeRouteTable)[number]['id'];
 	dispatch: (typeof agentRuntimeRouteTable)[number]['dispatch'];
+	pureRead: boolean;
 	params: readonly string[];
 };
+
+function isResolvedRoutePureRead(resolved: ResolvedAgentRuntimeRoute | null, method: string): boolean {
+	if (!resolved) {
+		return isSafeHttpMethod(method);
+	}
+	if ('pureRead' in resolved.route) {
+		return resolved.route.pureRead;
+	}
+	return isSafeHttpMethod(method);
+}
 
 function resolveAgentRuntimeRoute(pathname: string, method: string): ResolvedAgentRuntimeRoute | null {
 	for (const route of agentRuntimeRouteTable) {
@@ -2753,6 +2851,7 @@ export function matchAgentRuntimeRoute(pathname: string, method: string): AgentR
 		? {
 				handlerId: resolved.route.id,
 				dispatch: resolved.route.dispatch,
+				pureRead: isResolvedRoutePureRead(resolved, method),
 				params: resolved.match.slice(1),
 			}
 		: null;
@@ -2851,42 +2950,39 @@ export async function handleAgentRuntimeRequest(
 		Partial<Pick<Env, 'FORUM_COORDINATOR_SERVICE' | 'INTERNAL_SERVICE_SECRET'>>,
 	context: UserBotsCoordinatorContext | string = 'direct',
 ): Promise<Response> {
-	// Let the maintenance operations reach their own stricter gate while ordinary
-	// mutations keep the shared maintenance rejection behavior.
+	const url = new URL(request.url);
+	const resolved = resolveAgentRuntimeRoute(url.pathname, request.method);
+	const pureRead = isResolvedRoutePureRead(resolved, request.method);
+	// Let explicit maintenance operations and declared pure-read routes (including
+	// structured read-only POST routes like get-inference-consumer-annotations)
+	// bypass mutation maintenance blocking.
 	const maintenanceResponse = isExplicitMaintenanceRequest(request)
 		? null
-		: await mutationMaintenanceResponse(request, env.BICKR_D1, { allowRuntimeStop: true, allowRuntimeStaleRunRecovery: true });
+		: await mutationMaintenanceResponse(request, env.BICKR_D1, {
+			allowRuntimeStop: true,
+			allowRuntimeStaleRunRecovery: true,
+			pureRead,
+		});
 	if (maintenanceResponse) {
 		return maintenanceResponse;
 	}
 	const coordinator = typeof context === 'string' ? { objectId: context } : context;
-	const operation = () => handleAgentRuntimeRequestExclusive(request, env, coordinator);
+	const operation = () => handleAgentRuntimeRequestExclusive(request, url, resolved, pureRead, env, coordinator);
 	return coordinator.queue ? coordinator.queue.run(operation) : operation();
 }
 
-const pureReadAgentRuntimeRouteIds = new Set([
-	'search-entities',
-	'inference-cost-statistics',
-	'list-inference-configurations',
-	'get-inference-configuration',
-	'list-inference-presets',
-	'list-inference-credentials',
-	'canonical-inference-annotations',
-]);
-
 async function handleAgentRuntimeRequestExclusive(
 	request: Request,
+	url: URL,
+	resolved: ResolvedAgentRuntimeRoute | null,
+	pureRead: boolean,
 	env: AgentRuntimeRouteEnv,
 	coordinator: UserBotsCoordinatorContext,
 ): Promise<Response> {
-	let pureRead = false;
 	try {
-		const url = new URL(request.url);
-		const resolved = resolveAgentRuntimeRoute(url.pathname, request.method);
 		if (!resolved || !('handler' in resolved.route)) {
 			return fail('not_found', 'Agent runtime route not found.', 404);
 		}
-		pureRead = resolved.route.method === 'GET' && pureReadAgentRuntimeRouteIds.has(resolved.route.id);
 		return await resolved.route.handler({
 			request,
 			env,
@@ -2979,22 +3075,27 @@ export async function runUserBotsConvergenceAlarm(
 }
 
 export async function handleAgentRuntimeWorkerRequest(request: Request, env: Env): Promise<Response> {
+	let pureRead = false;
 	try {
 		const url = new URL(request.url);
 		if (!isTrustedInternalServiceRequest(request, env.INTERNAL_SERVICE_SECRET)) {
 			return agentRuntimeNotFoundResponse();
 		}
+		const resolved = resolveAgentRuntimeRoute(url.pathname, request.method);
+		pureRead = isResolvedRoutePureRead(resolved, request.method);
 		// The same exemption the coordinator entry applies: without it the Worker
-		// edge would reject the maintenance operations before they can be routed
-		// to the handlers that require maintenance mode.
+		// edge would reject explicit maintenance operations or declared pure-read
+		// POST routes before they can be routed.
 		const maintenanceResponse = isExplicitMaintenanceRequest(request)
 			? null
-			: await mutationMaintenanceResponse(request, env.BICKR_D1, { allowRuntimeStop: true, allowRuntimeStaleRunRecovery: true });
+			: await mutationMaintenanceResponse(request, env.BICKR_D1, {
+				allowRuntimeStop: true,
+				allowRuntimeStaleRunRecovery: true,
+				pureRead,
+			});
 		if (maintenanceResponse) {
 			return maintenanceResponse;
 		}
-
-		const resolved = resolveAgentRuntimeRoute(url.pathname, request.method);
 		if (!resolved) {
 			return agentRuntimeNotFoundResponse();
 		}
@@ -3034,7 +3135,7 @@ export async function handleAgentRuntimeWorkerRequest(request: Request, env: Env
 		const objectId = env.BOT_RUNTIME.idFromName(botId);
 		return await env.BOT_RUNTIME.get(objectId).fetch(request);
 	} catch (error) {
-		return errorResponse(error);
+		return errorResponse(error, { pureRead });
 	}
 }
 

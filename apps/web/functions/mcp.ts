@@ -1,5 +1,11 @@
 import { maxNoteContentLength } from "@bickr/shared/note-settings";
 import {
+	botServiceIssueManifest,
+	isCommittedBotServiceIssue,
+	type BotServiceIssue,
+} from "@bickr/shared/bot-service-issues";
+import { parseInstructionIssue } from "@bickr/shared/instruction-issues";
+import {
 	isOverloadError,
 	isServiceBusyCode,
 	ServiceBusyError,
@@ -387,8 +393,23 @@ async function callMutationTool(
 			// Retire this singleton path after 2026-09-01 once clients have refreshed tools/list.
 			const legacyArguments = tool.legacyArguments ? tool.legacyArguments(args) : args;
 			tool.validateOperation(legacyArguments, "Arguments");
-			const result = await tool.executeOperation(ctx, legacyArguments);
-			if (isApiFailure(result)) return toolError(result, { pureRead: false });
+			let result: unknown;
+			try {
+				result = await tool.executeOperation(ctx, legacyArguments);
+			} catch (error) {
+				const committedIssue = committedBotServiceIssueFrom(error);
+				if (committedIssue) {
+					return successfulSingletonCommittedWithWarning(errorPayload(error, { pureRead: false }), committedIssue);
+				}
+				throw error;
+			}
+			if (isApiFailure(result)) {
+				const classified = classifyMcpMutationFailure(result);
+				if (classified.kind === "committed") {
+					return successfulSingletonCommittedWithWarning(result, classified.issue);
+				}
+				return toolError(result, { pureRead: false });
+			}
 			try {
 				return await toolResult({ kind: tool.resultKind, payload: result }, ctx, { pureRead: false });
 			} catch (error) {
@@ -404,6 +425,16 @@ async function callMutationTool(
 			try {
 				payload = await tool.executeOperation({ ...ctx, mutationOperationId: operation.operationId }, operation.arguments);
 			} catch (error) {
+				const committedIssue = committedBotServiceIssueFrom(error);
+				if (committedIssue) {
+					results.push({
+						operationId: operation.operationId,
+						status: "succeeded",
+						result: null,
+						resultWarning: jsonCompatible(committedResultWarning(errorPayload(error, { pureRead: false }), committedIssue)),
+					});
+					continue;
+				}
 				// An exception can happen after a downstream service committed but before its
 				// response was observed (for example, a timeout). Never call that "failed":
 				// doing so would make an unsafe automatic retry look reasonable.
@@ -415,11 +446,21 @@ async function callMutationTool(
 				continue;
 			}
 			if (isApiFailure(payload)) {
+				const classified = classifyMcpMutationFailure(payload);
+				if (classified.kind === "committed") {
+					results.push({
+						operationId: operation.operationId,
+						status: "succeeded",
+						result: null,
+						resultWarning: jsonCompatible(committedResultWarning(payload, classified.issue)),
+					});
+					continue;
+				}
 				const projected = projectMcpFailurePayload(payload, {
 					pureRead: false,
-					preserveOkFalse: !isServiceBusyCode(payload.error),
+					preserveOkFalse: classified.kind === "refused",
 				});
-				const status = projected.error === "service_busy_unknown_outcome" ? "indeterminate" : "failed";
+				const status = classified.kind === "indeterminate" ? "indeterminate" : "failed";
 				results.push({ operationId: operation.operationId, status, error: jsonCompatible(projected) });
 				continue;
 			}
@@ -1980,6 +2021,27 @@ async function toolResult(
 	};
 }
 
+function committedResultWarning(raw: unknown, issue: BotServiceIssue): Record<string, unknown> {
+	const projected = projectMcpFailurePayload(raw, { pureRead: false });
+	return {
+		kind: "committed_result_unavailable",
+		error: projected.error,
+		message: projected.message,
+		issue,
+	};
+}
+
+function successfulSingletonCommittedWithWarning(raw: unknown, issue: BotServiceIssue): Record<string, unknown> {
+	const structuredContent = {
+		result: null,
+		resultWarning: jsonCompatible(committedResultWarning(raw, issue)),
+	};
+	return {
+		structuredContent,
+		content: [{ type: "text", text: JSON.stringify(structuredContent, null, 2) }],
+	};
+}
+
 function successfulSingletonMutationWithWarning(error: unknown): Record<string, unknown> {
 	const projected = projectMcpFailurePayload(errorPayload(error, { pureRead: false }), { pureRead: false });
 	const structuredContent = {
@@ -2041,7 +2103,73 @@ type PublicMcpFailurePayload = {
 	retryAfterSeconds?: number;
 	path?: string;
 	keyword?: string;
+	issue?: BotServiceIssue;
 };
+
+/**
+ * Extract and validate a declared public `BotServiceIssue` from a repository
+ * error or service response, keeping only the manifest's declared `key` and
+ * parameter names and stripping any private/undeclared fields at every level.
+ */
+function extractPublicBotServiceIssue(raw: unknown): BotServiceIssue | null {
+	const source = raw instanceof RepositoryError ? raw.details : raw;
+	if (!source || typeof source !== "object" || Array.isArray(source)) {
+		return null;
+	}
+	const record = source as Record<string, unknown>;
+	const details = record.details && typeof record.details === "object" && !Array.isArray(record.details)
+		? record.details as Record<string, unknown>
+		: null;
+	const candidate = details?.botIssue ?? record.botIssue ?? record.issue;
+	if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+		return null;
+	}
+	const candidateRecord = candidate as Record<string, unknown>;
+	if (typeof candidateRecord.key !== "string" || !Object.hasOwn(botServiceIssueManifest, candidateRecord.key)) {
+		return null;
+	}
+	const rawParams = candidateRecord.parameters;
+	if (!rawParams || typeof rawParams !== "object" || Array.isArray(rawParams)) {
+		return null;
+	}
+	const definition = botServiceIssueManifest[candidateRecord.key as keyof typeof botServiceIssueManifest];
+	const expectedKeys = Object.keys(definition.parameters);
+	const rawParamsRecord = rawParams as Record<string, unknown>;
+	const projectedParams: Record<string, unknown> = {};
+	for (const name of expectedKeys) {
+		if (Object.hasOwn(rawParamsRecord, name)) {
+			projectedParams[name] = rawParamsRecord[name];
+		}
+	}
+	return parseInstructionIssue(botServiceIssueManifest, {
+		key: candidateRecord.key,
+		parameters: projectedParams,
+	});
+}
+
+function committedBotServiceIssueFrom(raw: unknown): BotServiceIssue | null {
+	const issue = extractPublicBotServiceIssue(raw);
+	return issue && isCommittedBotServiceIssue(issue) ? issue : null;
+}
+
+type ClassifiedMcpMutationFailure =
+	| { kind: "committed"; issue: BotServiceIssue }
+	| { kind: "indeterminate"; issue: BotServiceIssue | null }
+	| { kind: "refused"; issue: BotServiceIssue | null };
+
+function classifyMcpMutationFailure(raw: unknown): ClassifiedMcpMutationFailure {
+	const issue = extractPublicBotServiceIssue(raw);
+	if (issue && isCommittedBotServiceIssue(issue)) {
+		return { kind: "committed", issue };
+	}
+	const record = raw && typeof raw === "object" && !Array.isArray(raw)
+		? raw as Record<string, unknown>
+		: null;
+	if (isOverloadError(raw) || isServiceBusyCode(record?.error)) {
+		return { kind: "indeterminate", issue };
+	}
+	return { kind: "refused", issue };
+}
 
 /**
  * Construct every MCP failure payload field by field from source data, applying
@@ -2066,6 +2194,7 @@ function projectMcpFailurePayload(
 		&& record.retryAfterSeconds > 0
 			? record.retryAfterSeconds
 			: undefined;
+	const issue = extractPublicBotServiceIssue(raw);
 	return {
 		...(options?.preserveOkFalse === true && record?.ok === false ? { ok: false as const } : {}),
 		error,
@@ -2073,6 +2202,7 @@ function projectMcpFailurePayload(
 		...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
 		...(typeof record?.path === "string" ? { path: record.path } : {}),
 		...(typeof record?.keyword === "string" ? { keyword: record.keyword } : {}),
+		...(issue ? { issue } : {}),
 	};
 }
 
@@ -2123,7 +2253,12 @@ function explicitSearchErrorPayload(
 		return { error: error.code, message: error.message };
 	}
 	if (error instanceof RepositoryError) {
-		return { error: error.code, message: error.message };
+		const issue = extractPublicBotServiceIssue(error);
+		return {
+			error: error.code,
+			message: error.message,
+			...(issue ? { issue } : {}),
+		};
 	}
 	if (isOverloadError(error)) {
 		return mcpOverloadErrorPayload(options?.pureRead === true);
@@ -2347,7 +2482,12 @@ function errorPayload(error: unknown, options?: { pureRead?: boolean }): PublicM
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
 	}
 	if (error instanceof RepositoryError) {
-		return { error: error.code, message: error.message };
+		const issue = extractPublicBotServiceIssue(error);
+		return {
+			error: error.code,
+			message: error.message,
+			...(issue ? { issue } : {}),
+		};
 	}
 	if (isOverloadError(error)) {
 		return mcpOverloadErrorPayload(options?.pureRead === true);

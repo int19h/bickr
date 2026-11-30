@@ -107,6 +107,17 @@ describe('agent runtime route matching', () => {
 		expect(routeCases.map(({ handlerId }) => handlerId)).toEqual(agentRuntimeRouteTable.map(({ id }) => id));
 	});
 
+	it('declares explicit pureRead policy on every registered route (including read-only POST annotations)', () => {
+		const pureReadPostIds = new Set(['get-inference-consumer-annotations']);
+		for (const routeCase of routeCases) {
+			const matched = matchAgentRuntimeRoute(routeCase.path, routeCase.method);
+			const expectedPureRead = routeCase.method === 'GET' || pureReadPostIds.has(routeCase.handlerId);
+			expect(matched?.pureRead, `${routeCase.method} ${routeCase.path} (${routeCase.handlerId})`).toBe(expectedPureRead);
+		}
+		expect(matchAgentRuntimeRoute('/bots/bot-1/status', 'GET')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/tick', 'POST')?.pureRead).toBe(false);
+	});
+
 	it('matches the fixed-entry lookup for every entity kind without shadowing a configuration id', () => {
 		for (const path of [
 			'/users/user-1/inference-configurations/fixed/account_default',
@@ -133,6 +144,7 @@ describe('agent runtime route matching', () => {
 		expect(matchAgentRuntimeRoute('/worlds/world-1/bots/bot-1/effective-model', 'GET')).toEqual({
 			handlerId: 'public-bot-effective-model',
 			dispatch: 'direct',
+			pureRead: true,
 			params: ['world-1', 'bot-1'],
 		});
 		for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
