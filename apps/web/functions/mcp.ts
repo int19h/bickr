@@ -1,10 +1,10 @@
 import { maxNoteContentLength } from "@bickr/shared/note-settings";
 import {
-	botServiceIssueOutcome,
 	extractPublicBotServiceIssue,
 	type BotServiceIssue,
 } from "@bickr/shared/bot-service-issues";
 import {
+	classifyServiceFailurePrecedence,
 	isOverloadError,
 	isServiceBusyCode,
 	ServiceBusyError,
@@ -38,6 +38,8 @@ import {
 	addInternalServiceAuthHeader,
 	type InternalServiceAuthEnv,
 	internalServiceUrl,
+	projectCommentDocument,
+	projectThreadDocument,
 } from "@bickr/shared/internal-service";
 import {
 	authForMcpAccessToken,
@@ -59,6 +61,7 @@ import {
 	type BotTickSettings,
 	type BotEffectiveTickSettings,
 	type BotEffectivePostingSettings,
+	type CommentDocument,
 	type PostingSettings,
 	type SearchResponse,
 	type ForumSummary,
@@ -1464,12 +1467,7 @@ function isValidMutationSuccessPayload(kind: McpPayloadEnvelope["kind"], payload
 		case "forum":
 			return isPlainRecordValue(data.forum) && typeof data.forum.id === "string";
 		case "thread":
-			return (
-				isPlainRecordValue(data.thread)
-				&& typeof data.thread.id === "string"
-				&& isPlainRecordValue(data.thread.title)
-				&& Array.isArray(data.thread.comments)
-			);
+			return projectThreadDocument(data.thread) !== null;
 		case "bot":
 			return isPlainRecordValue(data.bot) && typeof data.bot.id === "string";
 		case "group":
@@ -1775,7 +1773,7 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 				forums: (record.forums as ForumSummary[]).map(mcpForum),
 			}));
 		case "thread":
-			return mapMcpPayloadData(envelope.payload, (record) => ({ ...record, thread: mcpThread(record.thread as ThreadDocument) }));
+			return projectMcpThreadReceipt(envelope.payload);
 		case "group":
 		case "groups": {
 			const groups = payloadGroups(envelope.payload, envelope.kind);
@@ -1972,18 +1970,102 @@ function mcpForum(forum: ForumSummary): ForumSummary & { lang: ForumSummary["lan
 	return { ...forum, lang: forum.language };
 }
 
-function mcpThread(thread: ThreadDocument): ThreadDocument & { lang: ThreadDocument["title"]["lang"] } {
+type McpComment = CommentDocument & { lang: CommentDocument["body"]["lang"] };
+type McpThread = Omit<ThreadDocument, "comments"> & { lang: ThreadDocument["title"]["lang"]; comments: McpComment[] };
+
+function mcpComment(comment: CommentDocument): McpComment {
+	const attribution = comment.inferenceAttribution
+		? projectPublicInferenceAttribution(comment.inferenceAttribution)
+		: undefined;
 	return {
-		...thread,
-		lang: thread.title.lang,
-		comments: thread.comments.map((comment) => ({
-			...comment,
-			...(comment.inferenceAttribution
-				? { inferenceAttribution: projectPublicInferenceAttribution(comment.inferenceAttribution) }
-				: {}),
-			lang: comment.body.lang,
-		})),
+		...(attribution ? { inferenceAttribution: attribution } : {}),
+		id: comment.id,
+		threadId: comment.threadId,
+		worldId: comment.worldId,
+		forumId: comment.forumId,
+		authorBotId: comment.authorBotId,
+		authorHandle: comment.authorHandle,
+		authorDisplayName: { lang: comment.authorDisplayName.lang, text: comment.authorDisplayName.text },
+		...(comment.authorAvatarUrl !== undefined ? { authorAvatarUrl: comment.authorAvatarUrl } : {}),
+		...(comment.authorAvatarCrop !== undefined ? { authorAvatarCrop: { ...comment.authorAvatarCrop } } : {}),
+		...(comment.parentCommentId !== undefined ? { parentCommentId: comment.parentCommentId } : {}),
+		body: { lang: comment.body.lang, text: comment.body.text },
+		lang: comment.body.lang,
+		voteScore: comment.voteScore,
+		createdAt: comment.createdAt,
+		updatedAt: comment.updatedAt,
+		...(comment.editedAt !== undefined ? { editedAt: comment.editedAt } : {}),
+		...(comment.deletedAt !== undefined ? { deletedAt: comment.deletedAt } : {}),
+		...(comment.readState !== undefined ? { readState: { isNew: comment.readState.isNew } } : {}),
 	};
+}
+
+function mcpThread(thread: ThreadDocument): McpThread {
+	return {
+		id: thread.id,
+		type: thread.type,
+		schemaVersion: thread.schemaVersion,
+		revision: thread.revision,
+		worldId: thread.worldId,
+		worldHandle: thread.worldHandle,
+		forumId: thread.forumId,
+		forumHandle: thread.forumHandle,
+		title: { lang: thread.title.lang, text: thread.title.text },
+		lang: thread.title.lang,
+		rootCommentId: thread.rootCommentId,
+		...(thread.url !== undefined ? { url: thread.url } : {}),
+		comments: thread.comments.map(mcpComment),
+		commentCount: thread.commentCount,
+		voteScore: thread.voteScore,
+		recentCommentCount: thread.recentCommentCount,
+		lastActivityAt: thread.lastActivityAt,
+		createdAt: thread.createdAt,
+		updatedAt: thread.updatedAt,
+		...(thread.deletedAt !== undefined ? { deletedAt: thread.deletedAt } : {}),
+		...(thread.readState !== undefined
+			? {
+				readState: {
+					isNew: thread.readState.isNew,
+					hasNewComments: thread.readState.hasNewComments,
+					newCommentCount: thread.readState.newCommentCount,
+					...(thread.readState.capped !== undefined ? { capped: thread.readState.capped } : {}),
+				},
+			}
+			: {}),
+	};
+}
+
+function projectMcpThreadReceipt(payload: unknown): Record<string, unknown> {
+	const isEnvelope = isPlainRecordValue(payload) && payload.ok === true && Object.hasOwn(payload, "data");
+	const record = isEnvelope ? payload.data : payload;
+	if (!isPlainRecordValue(record)) {
+		throw new Error("Thread receipt payload must be an object.");
+	}
+	const projectedThread = projectThreadDocument(record.thread);
+	if (!projectedThread) {
+		throw new Error("Thread receipt contains an invalid thread.");
+	}
+	const thread = mcpThread(projectedThread);
+	let comment: McpComment | undefined;
+	if (record.comment !== undefined) {
+		const rawCommentId = isPlainRecordValue(record.comment) && typeof record.comment.id === "string"
+			? record.comment.id
+			: null;
+		const matched = rawCommentId ? thread.comments.find((item) => item.id === rawCommentId) : undefined;
+		if (matched) {
+			comment = matched;
+		} else {
+			const projectedComment = projectCommentDocument(record.comment);
+			if (projectedComment) {
+				comment = mcpComment(projectedComment);
+			}
+		}
+	}
+	const data: Record<string, unknown> = {
+		thread,
+		...(comment !== undefined ? { comment } : {}),
+	};
+	return isEnvelope ? { ok: true, data } : data;
 }
 
 function resolvedPostingSettings(
@@ -2293,19 +2375,6 @@ function failureHttpStatus(raw: unknown, dispatchState: McpMutationDispatchState
 	return null;
 }
 
-function refusalErrorCodeForIssue(issue: BotServiceIssue, status: number | null): string {
-	if (issue.key === "issue.service.maintenanceEnabled" || issue.key === "issue.service.maintenanceUnavailable") {
-		return "maintenance";
-	}
-	if (status === 404 || issue.key.endsWith("Missing")) return "not_found";
-	if (status === 403) return "forbidden";
-	if (status === 401) return "unauthorized";
-	if (status === 409) return "conflict";
-	if (status === 429) return "rate_limited";
-	if (status !== null && status >= 400 && status < 500) return "bad_request";
-	return "request_refused";
-}
-
 function nonBusyFailurePayloadFromRaw(
 	raw: unknown,
 	options: {
@@ -2362,14 +2431,14 @@ function nonBusyFailurePayloadFromRaw(
 
 /**
  * Derive the public error code, declared issue, warning, and bulk status from
- * one unified outcome classification for both thrown and returned mutation
- * failures (singleton and bulk):
- * - A known commit (`issue` outcome `"committed"`) resolves to `"succeeded"`
- *   with its `committed_result_unavailable` warning and declared issue.
- * - A declared refusal issue (`"refused"` or `"not_started"`) keeps a non-busy
- *   error code, its declared issue, and status `"failed"`.
- * - Any overload (`isOverloadError` or `service_busy*` code, even pre-dispatch)
- *   always pairs `service_busy_unknown_outcome` with status `"indeterminate"`.
+ * the shared outcome-precedence classifier for both thrown and returned
+ * mutation failures (singleton and bulk):
+ * - A declared issue decides first via `classifyServiceFailurePrecedence`
+ *   (`committed` -> `"succeeded"` with warning; `refused` / `not_started` ->
+ *   `"failed"` with its non-busy code and projected issue).
+ * - Generic overload (`service_busy*` or `isOverloadError`, even pre-dispatch)
+ *   applies only when there is no definite declared outcome, and always pairs
+ *   `service_busy_unknown_outcome` with `"indeterminate"`.
  * - Pre-dispatch non-overload failures resolve to `"failed"`.
  * - Post-dispatch failures without a typed issue resolve to `"failed"` for 4xx
  *   and `"indeterminate"` for 5xx or transport failures.
@@ -2379,41 +2448,26 @@ function resolveMcpMutationFailure(
 	dispatchState: McpMutationDispatchState,
 	options: { preserveOkFalseOnRefusal: boolean },
 ): ResolvedMcpMutationFailure {
-	const issue = extractPublicBotServiceIssue(raw);
 	const status = failureHttpStatus(raw, dispatchState);
-	const record = isPlainRecordValue(raw) ? raw : null;
-	const rawCode =
-		raw instanceof RepositoryError
-			? raw.code
-			: typeof record?.error === "string" && record.error
-				? record.error
-				: null;
+	const precedence = classifyServiceFailurePrecedence(raw, { status });
 
-	if (issue) {
-		const outcome = botServiceIssueOutcome(issue);
-		if (outcome === "committed") {
-			const payload = nonBusyFailurePayloadFromRaw(raw, {
-				preserveOkFalse: false,
-				fallbackError: "server_error",
-				issue,
-			});
+	if (precedence.kind === "declared_issue") {
+		if (precedence.outcome === "committed") {
 			return {
 				status: "succeeded",
-				issue,
-				warning: committedResultWarning(payload.error, payload.message, issue),
+				issue: precedence.issue,
+				warning: committedResultWarning(precedence.code, precedence.message, precedence.issue),
 			};
 		}
-		if (outcome === "refused" || outcome === "not_started") {
-			const payload = nonBusyFailurePayloadFromRaw(raw, {
-				preserveOkFalse: options.preserveOkFalseOnRefusal,
-				fallbackError: refusalErrorCodeForIssue(issue, status),
-				issue,
-			});
-			return { status: "failed", payload };
-		}
+		const payload = nonBusyFailurePayloadFromRaw(raw, {
+			preserveOkFalse: options.preserveOkFalseOnRefusal,
+			fallbackError: precedence.code,
+			issue: precedence.issue,
+		});
+		return { status: "failed", payload };
 	}
 
-	if (isOverloadError(raw) || isServiceBusyCode(rawCode)) {
+	if (precedence.kind === "overload") {
 		return {
 			status: "indeterminate",
 			payload: mcpOverloadErrorPayload(false),
@@ -2426,7 +2480,7 @@ function resolveMcpMutationFailure(
 			payload: nonBusyFailurePayloadFromRaw(raw, {
 				preserveOkFalse: options.preserveOkFalseOnRefusal,
 				fallbackError: "tool_error",
-				issue,
+				issue: precedence.issue,
 			}),
 		};
 	}
@@ -2437,7 +2491,7 @@ function resolveMcpMutationFailure(
 			payload: nonBusyFailurePayloadFromRaw(raw, {
 				preserveOkFalse: options.preserveOkFalseOnRefusal,
 				fallbackError: "bad_request",
-				issue,
+				issue: precedence.issue,
 			}),
 		};
 	}
@@ -2447,7 +2501,7 @@ function resolveMcpMutationFailure(
 		payload: nonBusyFailurePayloadFromRaw(raw, {
 			preserveOkFalse: false,
 			fallbackError: "server_error",
-			issue,
+			issue: precedence.issue,
 		}),
 	};
 }

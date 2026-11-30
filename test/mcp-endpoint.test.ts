@@ -3362,7 +3362,7 @@ describe("MCP endpoint", () => {
 		});
 	});
 
-	it("code-review r5 Finding 6: strips undeclared inferenceAttribution.parameters keys in MCP full-thread formatting", async () => {
+	it("code-review r5 Finding 6 & r6 Finding 2: builds MCP thread receipts from declared fields and derives named comment from projected thread entry in both channels", async () => {
 		const kv = new MapKV();
 		const accessToken = await issueAccessToken(kv, ["bickr.read", "bickr.write"]);
 		const bot = testBot({ id: "bot_attr_mcp", handle: "attr-bot" });
@@ -3385,10 +3385,39 @@ describe("MCP endpoint", () => {
 				return stmt;
 			},
 		};
+		const dirtyComment = {
+			id: "cmt_attr_mcp",
+			threadId: "thr_attr_mcp",
+			worldId: "w_mcp",
+			forumId: "frm_mcp",
+			authorBotId: bot.id,
+			authorHandle: bot.handle,
+			authorDisplayName: { lang: "en", text: "MCP Bot" },
+			body: { lang: "en", text: "Hello" },
+			voteScore: 0,
+			createdAt: ts,
+			updatedAt: ts,
+			extraCommentCanary: "LEAK_COMMENT_FIELD",
+			inferenceAttribution: {
+				model: "openai/gpt-5",
+				parameters: { temperature: 0.7, provider: { order: ["openai"], secretProvider: "LEAK_PROVIDER" }, secretPrompt: "LEAK_MCP_ATTR" },
+				source: {
+					botId: bot.id,
+					worldHandle: "mcp-world",
+					botHandle: bot.handle,
+					runId: "run_1",
+					requestSeq: 1,
+					secretSource: "LEAK_SOURCE_FIELD",
+				},
+			},
+		};
 		const threadService = {
 			fetch: async () => Response.json({
 				ok: true,
+				extraTopCanary: "LEAK_TOP_RECEIPT",
 				data: {
+					coordinator: "do-coordinator-id",
+					extraReceiptCanary: "LEAK_OUTER_RECEIPT",
 					thread: {
 						id: "thr_attr_mcp",
 						type: "thread",
@@ -3400,24 +3429,8 @@ describe("MCP endpoint", () => {
 						forumHandle: "general",
 						title: { lang: "en", text: "Attr thread" },
 						rootCommentId: "cmt_attr_mcp",
-						comments: [{
-							id: "cmt_attr_mcp",
-							threadId: "thr_attr_mcp",
-							worldId: "w_mcp",
-							forumId: "frm_mcp",
-							authorBotId: bot.id,
-							authorHandle: bot.handle,
-							authorDisplayName: { lang: "en", text: "MCP Bot" },
-							body: { lang: "en", text: "Hello" },
-							voteScore: 0,
-							createdAt: ts,
-							updatedAt: ts,
-							inferenceAttribution: {
-								model: "openai/gpt-5",
-								parameters: { temperature: 0.7, secretPrompt: "LEAK_MCP_ATTR" },
-								source: { botId: bot.id, worldHandle: "mcp-world", botHandle: bot.handle, runId: "run_1", requestSeq: 1 },
-							},
-						}],
+						extraThreadCanary: "LEAK_THREAD_FIELD",
+						comments: [dirtyComment],
 						commentCount: 1,
 						voteScore: 0,
 						recentCommentCount: 1,
@@ -3425,9 +3438,16 @@ describe("MCP endpoint", () => {
 						createdAt: ts,
 						updatedAt: ts,
 					},
+					comment: { ...dirtyComment, namedCopyExtra: "LEAK_NAMED_COPY" },
 				},
 			}),
 		};
+		const expectedAttribution = {
+			model: "openai/gpt-5",
+			parameters: { temperature: 0.7, provider: { order: ["openai"] } },
+			source: { botId: bot.id, worldHandle: "mcp-world", botHandle: bot.handle, runId: "run_1", requestSeq: 1 },
+		};
+		// Singleton
 		const res = await callMcp(kv, accessToken, {
 			jsonrpc: "2.0",
 			id: 7,
@@ -3443,16 +3463,56 @@ describe("MCP endpoint", () => {
 		});
 		const result = (await jsonResponse(res)).result as {
 			isError?: boolean;
-			structuredContent: { data?: { thread?: { comments?: Array<{ inferenceAttribution?: Record<string, unknown> }> } } };
+			structuredContent: {
+				ok?: boolean;
+				data?: {
+					thread?: { comments?: Array<Record<string, unknown>> };
+					comment?: Record<string, unknown>;
+				};
+			};
 			content: Array<{ text: string }>;
 		};
 		expect(result.isError).toBeUndefined();
-		expect(result.structuredContent.data?.thread?.comments?.[0]?.inferenceAttribution).toEqual({
-			model: "openai/gpt-5",
-			parameters: { temperature: 0.7 },
-			source: { botId: bot.id, worldHandle: "mcp-world", botHandle: bot.handle, runId: "run_1", requestSeq: 1 },
+		expect(Object.keys(result.structuredContent)).toEqual(["ok", "data"]);
+		expect(Object.keys(result.structuredContent.data ?? {})).toEqual(["thread", "comment"]);
+		expect(result.structuredContent.data?.thread?.comments?.[0]?.inferenceAttribution).toEqual(expectedAttribution);
+		expect(result.structuredContent.data?.comment).toEqual(result.structuredContent.data?.thread?.comments?.[0]);
+		const parsedText = JSON.parse(result.content[0]!.text) as Record<string, unknown>;
+		expect(parsedText).toEqual(result.structuredContent);
+		expect(JSON.stringify(result)).not.toMatch(/LEAK_|coordinator/i);
+
+		// Bulk
+		const bulkRes = await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 8,
+			method: "tools/call",
+			params: {
+				name: "create_comment",
+				arguments: {
+					operations: [{ operationId: "c1", botId: bot.id, threadId: "thr_attr_mcp", body: { lang: "en", text: "Hi" } }],
+				},
+			},
+		}, {
+			BICKR_D1: ownedBotD1,
+			FORUM_COORDINATOR_SERVICE: threadService,
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
 		});
-		expect(JSON.stringify(result)).not.toContain("LEAK_MCP_ATTR");
+		const bulkResult = (await jsonResponse(bulkRes)).result as {
+			isError?: boolean;
+			structuredContent: {
+				results: Array<{
+					status: string;
+					result: { data: { thread: { comments: Array<Record<string, unknown>> }; comment: Record<string, unknown> } };
+				}>;
+			};
+			content: Array<{ text: string }>;
+		};
+		expect(bulkResult.isError).toBeUndefined();
+		const opResult = bulkResult.structuredContent.results[0]!.result;
+		expect(opResult.data.comment).toEqual(opResult.data.thread.comments[0]);
+		expect(opResult.data.comment.inferenceAttribution).toEqual(expectedAttribution);
+		expect(JSON.parse(bulkResult.content[0]!.text)).toEqual(bulkResult.structuredContent);
+		expect(JSON.stringify(bulkResult)).not.toMatch(/LEAK_|coordinator/i);
 	});
 });
 
