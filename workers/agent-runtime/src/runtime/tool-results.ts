@@ -49,15 +49,14 @@ function formatProviderContinuation(
 	return context.text.format(`result.${kind}.continue`, { cursor: nextCursor });
 }
 
-function pruneCursorPagedProviderPayload<T>(
+function cursorPagedProviderPayload<T>(
 	items: T[],
 	kind: 'search' | 'threads' | 'activity',
 	context: ProviderSerializationContext,
 	options: {
 		tokenBudget?: number;
-		dbNextCursor: string | null;
-		dbSearchedBackTo: string | null;
-		itemCursors?: readonly string[];
+		nextCursor: string | null;
+		searchedBackTo: string | null;
 	},
 	build: (
 		visible: T[],
@@ -66,30 +65,11 @@ function pruneCursorPagedProviderPayload<T>(
 		continuation: string | undefined,
 	) => Record<string, unknown>,
 ): Record<string, unknown> {
-	const renderForCount = (count: number): Record<string, unknown> => {
-		const visible = items.slice(0, count);
-		const dropped = count < items.length;
-		const nextCursor = dropped
-			? (count > 0 ? options.itemCursors?.[count - 1] ?? null : null)
-			: options.dbNextCursor;
-		const searchedBackTo = dropped ? null : options.dbSearchedBackTo;
-		const continuation = formatProviderContinuation(kind, context, nextCursor, searchedBackTo);
-		return build(visible, nextCursor, searchedBackTo, continuation);
-	};
-	if (options.tokenBudget === undefined) {
-		return renderForCount(items.length);
+	if (options.tokenBudget !== undefined) {
+		throw new Error('Cursor-paged tool results must be budgeted through buildToolResultView, not providerToolResultPayload.');
 	}
-	const budget = Math.max(1, Math.floor(options.tokenBudget));
-	// Spec 8.2: keep at least one hit whenever the page has hits, and size with
-	// the continuation cursor derived from the last shown hit.
-	const minKeep = items.length > 0 ? 1 : 0;
-	let count = items.length;
-	let payload = renderForCount(count);
-	while (count > minKeep && providerJsonTokenEstimate(payload) > budget) {
-		count -= 1;
-		payload = renderForCount(count);
-	}
-	return payload;
+	const continuation = formatProviderContinuation(kind, context, options.nextCursor, options.searchedBackTo);
+	return build(items, options.nextCursor, options.searchedBackTo, continuation);
 }
 
 export function providerToolResultPayload(
@@ -110,15 +90,14 @@ export function providerToolResultPayload(
 		case 'threads_listed': {
 			const mapped = semanticResult.threads.map(thread => providerThreadSummary(runtimeRecord(thread), context, { includeForum: semanticResult.order === 'hot' }));
 			if (semanticResult.order === 'recent' && (semanticResult.nextCursor !== undefined || semanticResult.searchedBackTo !== undefined)) {
-				return pruneCursorPagedProviderPayload(
+				return cursorPagedProviderPayload(
 					mapped,
 					'threads',
 					context,
 					{
 						tokenBudget: options.tokenBudget,
-						dbNextCursor: semanticResult.nextCursor ?? null,
-						dbSearchedBackTo: semanticResult.searchedBackTo ?? null,
-						itemCursors: options.itemCursors,
+						nextCursor: semanticResult.nextCursor ?? null,
+						searchedBackTo: semanticResult.searchedBackTo ?? null,
 					},
 					(items, nextCursor, searchedBackTo, continuation) => removeUndefinedProperties({
 						threads: items,
@@ -133,15 +112,14 @@ export function providerToolResultPayload(
 		case 'posts_searched': {
 			const mapped = semanticResult.posts.map(post => providerSearchPost(runtimeRecord(post), context));
 			if (semanticResult.nextCursor !== undefined || semanticResult.searchedBackTo !== undefined) {
-				return pruneCursorPagedProviderPayload(
+				return cursorPagedProviderPayload(
 					mapped,
 					'search',
 					context,
 					{
 						tokenBudget: options.tokenBudget,
-						dbNextCursor: semanticResult.nextCursor ?? null,
-						dbSearchedBackTo: semanticResult.searchedBackTo ?? null,
-						itemCursors: options.itemCursors,
+						nextCursor: semanticResult.nextCursor ?? null,
+						searchedBackTo: semanticResult.searchedBackTo ?? null,
 					},
 					(items, nextCursor, searchedBackTo, continuation) => removeUndefinedProperties({
 						posts: items,
@@ -157,7 +135,7 @@ export function providerToolResultPayload(
 		case 'profiles_searched': return pruneProviderArrayForBudget(semanticResult.profiles.map(profile => providerProfile(runtimeRecord(profile))), options.tokenBudget).items;
 		case 'profiles_listed': return providerProfileListResult(runtimeRecord(semanticResult.page), options.tokenBudget);
 		case 'notifications_checked': return providerCheckNotificationsResult(semanticResult.events, context, options.tokenBudget);
-		case 'activity_viewed': return providerActivityFeedResult(context, runtimeRecord(semanticResult.feed), options.tokenBudget, options.itemCursors);
+		case 'activity_viewed': return providerActivityFeedResult(context, runtimeRecord(semanticResult.feed), options.tokenBudget);
 		case 'followers_queried': return providerFollowerQueryResult(runtimeRecord(semanticResult.result));
 		case 'logged_off': return { ok: true, status: 'finished', message: text.format('tool.log_off.finished') };
 	}
@@ -1644,7 +1622,6 @@ function providerActivityFeedResult(
 	context: ProviderSerializationContext,
 	record: Record<string, unknown>,
 	tokenBudget?: number,
-	itemCursors?: readonly string[],
 ): Record<string, unknown> {
 	const profile = providerProfileUsername(runtimeRecord(record.bot));
 	const activities = Array.isArray(record.activities) ? record.activities.map((item) => providerActivity(context, runtimeRecord(item))) : [];
@@ -1652,30 +1629,19 @@ function providerActivityFeedResult(
 	const dbNextCursor = typeof record.nextCursor === 'string' ? record.nextCursor : null;
 	const dbSearchedBackTo = typeof record.searchedBackTo === 'string' ? record.searchedBackTo : null;
 	if (hasCursorFields) {
-		const buildCursorPayload = (
-			items: Record<string, unknown>[],
-			nextCursor: string | null,
-			searchedBackTo: string | null,
-			continuation: string | undefined,
-		) =>
-			removeUndefinedProperties({
-				profile,
-				activities: items,
-				nextCursor,
-				searchedBackTo,
-				...(continuation ? { continuation } : {}),
-			});
-		if (tokenBudget !== undefined) {
-			trimProviderActivityBodyPreviewsForBudget(activities, tokenBudget, (items) =>
-				buildCursorPayload(items, dbNextCursor, dbSearchedBackTo, formatProviderContinuation('activity', context, dbNextCursor, dbSearchedBackTo)),
-			);
-		}
-		return pruneCursorPagedProviderPayload(
+		return cursorPagedProviderPayload(
 			activities,
 			'activity',
 			context,
-			{ tokenBudget, dbNextCursor, dbSearchedBackTo, itemCursors },
-			buildCursorPayload,
+			{ tokenBudget, nextCursor: dbNextCursor, searchedBackTo: dbSearchedBackTo },
+			(items, nextCursor, searchedBackTo, continuation) =>
+				removeUndefinedProperties({
+					profile,
+					activities: items,
+					nextCursor,
+					searchedBackTo,
+					...(continuation ? { continuation } : {}),
+				}),
 		);
 	}
 	const payloadForActivities = (items: Record<string, unknown>[]) =>

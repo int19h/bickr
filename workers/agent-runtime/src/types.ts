@@ -643,7 +643,6 @@ export type ProviderNotificationEventGroup = {
 
 export type ProviderToolResultPayloadOptions = {
 	tokenBudget?: number;
-	itemCursors?: readonly string[];
 };
 
 export type ProviderToolArrayPruneResult<T> = {

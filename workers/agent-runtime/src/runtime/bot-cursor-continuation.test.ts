@@ -195,7 +195,7 @@ describe('Section 8.2 & 8.3.1: bot tool cursor continuation, pruning, minimum re
 			emptyEnvelope,
 			{},
 			providerSerializationContext(enText, { botId: 'bot_self' }, undefined, timeCtx),
-			{ tokenBudget: 500 },
+			{},
 			emptyEnvelope,
 		) as Record<string, unknown>;
 		expect(providerEmpty).toMatchObject({
@@ -647,70 +647,51 @@ describe('Section 8.2 & 8.3.1: bot tool cursor continuation, pruning, minimum re
 			),
 		).rejects.toThrow('This page link is no longer valid.');
 
-		// Finding 13: budgeted providerToolResultPayload keeps at least 1 hit under 1-token budget and updates cursor/searchedBackTo on pruning
+		// Code-review r2 Finding 8: cursor-paged results must be budgeted only through buildToolResultView;
+		// the unused budgeted JSON path in providerToolResultPayload is removed and rejects tokenBudget!
 		const ctx = providerSerializationContext(enText, { botId: 'bot_self' }, undefined, timeCtx);
-		const pCursors = makeCursors(2, 1);
 		const singlePost = [makePost(0)];
 		const singleThread = [makeThread(0)];
 		const singleAct = [makeActivity(0)];
 
-		// Single hit on final DB page under 1-token budget MUST NOT be pruned to []
-		const singlePostPayload = providerToolResultPayload(
+		expect(() =>
+			providerToolResultPayload(
+				'search_threads',
+				{ kind: 'posts_searched', posts: singlePost, items: [], nextCursor: null, searchedBackTo: null },
+				{},
+				ctx,
+				{ tokenBudget: 1 },
+			),
+		).toThrow('buildToolResultView');
+		expect(() =>
+			providerToolResultPayload(
+				'list_recent_threads',
+				{ kind: 'threads_listed', order: 'recent', threads: singleThread, items: [], nextCursor: null, searchedBackTo: null },
+				{},
+				ctx,
+				{ tokenBudget: 1 },
+			),
+		).toThrow('buildToolResultView');
+		expect(() =>
+			providerToolResultPayload(
+				'view_activity',
+				{ kind: 'activity_viewed', feed: { bot: sampleProfile, activities: singleAct, nextCursor: null, searchedBackTo: null } },
+				{},
+				ctx,
+				{ tokenBudget: 1 },
+			),
+		).toThrow('buildToolResultView');
+
+		// Unbudgeted legacy JSON serialization still preserves all items and DB cursor fields intact
+		const unbudgeted = providerToolResultPayload(
 			'search_threads',
-			{ kind: 'posts_searched', posts: singlePost, items: [], nextCursor: null, searchedBackTo: null },
+			{ kind: 'posts_searched', posts: singlePost, items: [], nextCursor: sampleCursor, searchedBackTo: '2026-08-01T00:00:00.000Z' },
 			{},
 			ctx,
-			{ tokenBudget: 1, itemCursors: [pCursors[0]!] },
-		) as { posts: unknown[]; nextCursor: string | null };
-		expect(singlePostPayload.posts).toHaveLength(1);
-		expect(singlePostPayload.nextCursor).toBeNull();
-
-		const singleThreadPayload = providerToolResultPayload(
-			'list_recent_threads',
-			{ kind: 'threads_listed', order: 'recent', threads: singleThread, items: [], nextCursor: null, searchedBackTo: null },
-			{},
-			ctx,
-			{ tokenBudget: 1, itemCursors: [pCursors[0]!] },
-		) as { threads: unknown[]; nextCursor: string | null };
-		expect(singleThreadPayload.threads).toHaveLength(1);
-		expect(singleThreadPayload.nextCursor).toBeNull();
-
-		const singleActPayload = providerToolResultPayload(
-			'view_activity',
-			{ kind: 'activity_viewed', feed: { bot: sampleProfile, activities: singleAct, nextCursor: null, searchedBackTo: null } },
-			{},
-			ctx,
-			{ tokenBudget: 1, itemCursors: [pCursors[0]!] },
-		) as { activities: unknown[]; nextCursor: string | null };
-		expect(singleActPayload.activities).toHaveLength(1);
-		expect(singleActPayload.nextCursor).toBeNull();
-
-		// Multi-hit pruning with stale DB cursor & searchedBackTo MUST replace nextCursor from itemCursors and clear searchedBackTo!
-		const staleDbCursor = encodeKeyCursor({ t: '2026-08-01T00:00:00.000Z', r: 1, id: 1 });
-		const prunedMultiPost = providerToolResultPayload(
-			'search_threads',
-			{ kind: 'posts_searched', posts: [makePost(0), makePost(1)], items: [], nextCursor: staleDbCursor, searchedBackTo: '2026-08-01T00:00:00.000Z' },
-			{},
-			ctx,
-			{ tokenBudget: 1, itemCursors: pCursors },
 		) as { posts: unknown[]; nextCursor: string | null; searchedBackTo: string | null; continuation?: string };
-		expect(prunedMultiPost.posts).toHaveLength(1);
-		expect(prunedMultiPost.nextCursor).toBe(pCursors[0]);
-		expect(prunedMultiPost.searchedBackTo).toBeNull();
-		expect(prunedMultiPost.continuation).toContain(pCursors[0]!);
-		expect(prunedMultiPost.continuation).not.toContain(staleDbCursor);
-
-		// Multi-hit pruning WITHOUT itemCursors MUST NOT keep staleDbCursor (which would skip the pruned item!)
-		const prunedNoCursors = providerToolResultPayload(
-			'search_threads',
-			{ kind: 'posts_searched', posts: [makePost(0), makePost(1)], items: [], nextCursor: staleDbCursor, searchedBackTo: '2026-08-01T00:00:00.000Z' },
-			{},
-			ctx,
-			{ tokenBudget: 1 },
-		) as { posts: unknown[]; nextCursor: string | null; searchedBackTo: string | null; continuation?: string };
-		expect(prunedNoCursors.posts).toHaveLength(1);
-		expect(prunedNoCursors.nextCursor).toBeNull();
-		expect(prunedNoCursors.searchedBackTo).toBeNull();
-		expect(prunedNoCursors.continuation).toBeUndefined();
+		expect(unbudgeted.posts).toHaveLength(1);
+		expect(unbudgeted.nextCursor).toBe(sampleCursor);
+		expect(unbudgeted.searchedBackTo).toBe('2026-08-01T00:00:00.000Z');
+		expect(unbudgeted.continuation).toContain(sampleCursor);
 	});
 });
