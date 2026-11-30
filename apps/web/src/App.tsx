@@ -1092,13 +1092,16 @@ function App() {
 		if (!current || current.forumId !== forumId || routeRef.current !== "forum") {
 			return;
 		}
-		// Advance monotonic request and requestedGeneration counters and supersede
-		// any in-flight first-page or append response for this visit.
-		nextForumRequestIdRef.current += 1;
+		// Advance requestedGeneration and supersede any in-flight append on every
+		// draft edit. Only invalidate an in-flight first-page request when the new
+		// intent actually replaces or cancels it (invalid input, debounced search,
+		// or a different effective sort/query); keep an already-in-flight first
+		// page alive across short edits that still need the same effective query.
 		const nextRequestedGeneration = ++nextForumViewGenRef.current;
 		forumAppendGuardRef.current.requestSeq += 1;
 		forumAppendGuardRef.current.inFlight = false;
 		if (options.invalid) {
+			nextForumRequestIdRef.current += 1;
 			setForumVisit({
 				...current,
 				requested: {
@@ -1114,16 +1117,27 @@ function App() {
 			});
 			return;
 		}
+		const nextSort = options.sort ?? current.requested.sort ?? current.shown?.sort ?? "hot";
 		const nextQuery = options.query !== undefined ? options.query : (current.requested.query ?? current.shown?.query ?? "");
+		const keepPendingFirstPage = Boolean(
+			current.pendingRequestId !== null
+			&& !options.pendingSearch
+			&& !current.requested.invalid
+			&& current.requested.sort === nextSort
+			&& current.requested.query === nextQuery,
+		);
+		if (!keepPendingFirstPage) {
+			nextForumRequestIdRef.current += 1;
+		}
 		setForumVisit({
 			...current,
 			requested: {
-				sort: options.sort ?? current.requested.sort ?? current.shown?.sort ?? "hot",
+				sort: nextSort,
 				query: nextQuery,
 				invalid: options.query !== undefined ? false : current.requested.invalid,
 			},
 			requestedGeneration: nextRequestedGeneration,
-			pendingRequestId: null,
+			pendingRequestId: keepPendingFirstPage ? current.pendingRequestId : null,
 			pendingDebouncedQuery:
 				options.pendingSearch ? nextQuery
 				: options.pendingSearch === false ? null

@@ -178,6 +178,8 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 	});
 
 	const previousKeyRef = useRef<ActivityRequestKey | null>(null);
+	const inFlightFirstPageRef = useRef<{ keyId: string } | null>(null);
+	const debounceTimerRef = useRef<number | null>(null);
 	const appendGuardRef = useRef<{
 		generation: number;
 		inFlight: boolean;
@@ -206,21 +208,34 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 		stored,
 	};
 
-	useEffect(() => {
-		// Any intent change or invalidation supersedes an in-flight older append.
+	useEffect(() => () => {
+		if (debounceTimerRef.current !== null) {
+			window.clearTimeout(debounceTimerRef.current);
+			debounceTimerRef.current = null;
+		}
+		inFlightFirstPageRef.current = null;
+		requests.invalidate();
 		appendGuardRef.current.requestSeq += 1;
 		appendGuardRef.current.inFlight = false;
+	}, [requests]);
+
+	useEffect(() => {
+		// Any draft or scope change supersedes an in-flight older append immediately.
+		appendGuardRef.current.requestSeq += 1;
+		appendGuardRef.current.inFlight = false;
+		if (debounceTimerRef.current !== null) {
+			window.clearTimeout(debounceTimerRef.current);
+			debounceTimerRef.current = null;
+		}
 
 		if (queryInvalid) {
 			// A NUL query cancels any pending timer and invalidates any request in
 			// flight without sending a replacement request; shown rows remain.
+			inFlightFirstPageRef.current = null;
+			previousKeyRef.current = null;
 			requests.invalidate();
 			setStored((current) => (current.appending ? { ...current, appending: false } : current));
-			return () => {
-				requests.invalidate();
-				appendGuardRef.current.requestSeq += 1;
-				appendGuardRef.current.inFlight = false;
-			};
+			return;
 		}
 
 		const previous = previousKeyRef.current;
@@ -232,17 +247,22 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 			&& previous.refreshKey === requestKey.refreshKey
 			&& previous.query === requestKey.query,
 		);
-		if (queryTooShort && sameEffectiveRequest) {
-			// Editing from empty (or another too-short draft) to a too-short draft
-			// advances dispatchGeneration, cancels any in-flight append, and disables
-			// continuation without sending a duplicate unfiltered GET.
-			requests.invalidate();
+
+		// If a first-page request for this exact effective query is already in
+		// flight (e.g. initial load -> "c", or "cat" -> "c" -> "x"), keep it
+		// alive so its rows or error still land while the continuation stays
+		// invalidated for the newer draft.
+		if (inFlightFirstPageRef.current?.keyId === requestKeyId) {
 			setStored((current) => (current.appending ? { ...current, appending: false } : current));
-			return () => {
-				requests.invalidate();
-				appendGuardRef.current.requestSeq += 1;
-				appendGuardRef.current.inFlight = false;
-			};
+			return;
+		}
+
+		if (queryTooShort && sameEffectiveRequest && liveRef.current.stored.settledKeyId === requestKeyId) {
+			// Editing from an already-settled empty or short draft to another
+			// too-short draft advances dispatchGeneration, cancels any in-flight
+			// append, and disables continuation without sending a duplicate GET.
+			setStored((current) => (current.appending ? { ...current, appending: false } : current));
+			return;
 		}
 
 		// Debounce only when the user edits to a new accepted search query within
@@ -256,30 +276,42 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 			|| requestKey.query === "";
 
 		requests.invalidate();
+		inFlightFirstPageRef.current = null;
 		const isCurrent = requests.begin();
-		const currentGeneration = dispatchGeneration;
+		const targetKey = requestKey;
+		const targetKeyId = requestKeyId;
 
 		const dispatch = () => {
-			void api<{ feed: TFeed }>(activityQueryParams(requestKey)).then((response) => {
+			inFlightFirstPageRef.current = { keyId: targetKeyId };
+			void api<{ feed: TFeed }>(activityQueryParams(targetKey)).then((response) => {
 				if (!isCurrent()) {
 					return;
 				}
+				inFlightFirstPageRef.current = null;
+				const live = liveRef.current;
+				if (live.queryInvalid || live.requestKeyId !== targetKeyId) {
+					return;
+				}
+				// A short draft still receives the unfiltered first page (or its
+				// error), but never enables continuation until the draft clears to
+				// an accepted or empty state.
+				const activeGeneration = live.queryTooShort ? 0 : live.dispatchGeneration;
 				if (response.ok) {
 					appendGuardRef.current = {
-						generation: currentGeneration,
+						generation: activeGeneration,
 						inFlight: false,
 						consumedCursors: new Set(),
 						requestSeq: appendGuardRef.current.requestSeq + 1,
 					};
 					setStored({
 						result: response.data.feed,
-						resultKey: requestKey,
-						resultGeneration: currentGeneration,
+						resultKey: targetKey,
+						resultGeneration: activeGeneration,
 						error: "",
 						appendError: "",
 						appending: false,
-						settledKeyId: requestKeyId,
-						settledGeneration: currentGeneration,
+						settledKeyId: targetKeyId,
+						settledGeneration: activeGeneration,
 					});
 				} else {
 					setStored((current) => ({
@@ -289,8 +321,8 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 						error: response.message,
 						appendError: "",
 						appending: false,
-						settledKeyId: requestKeyId,
-						settledGeneration: currentGeneration,
+						settledKeyId: targetKeyId,
+						settledGeneration: activeGeneration,
 					}));
 				}
 			});
@@ -298,20 +330,13 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 
 		if (immediate) {
 			dispatch();
-			return () => {
-				requests.invalidate();
-				appendGuardRef.current.requestSeq += 1;
-				appendGuardRef.current.inFlight = false;
-			};
+			return;
 		}
 
-		const timer = window.setTimeout(dispatch, searchDebounceMs);
-		return () => {
-			window.clearTimeout(timer);
-			requests.invalidate();
-			appendGuardRef.current.requestSeq += 1;
-			appendGuardRef.current.inFlight = false;
-		};
+		debounceTimerRef.current = window.setTimeout(() => {
+			debounceTimerRef.current = null;
+			dispatch();
+		}, searchDebounceMs);
 	}, [dispatchGeneration, requestKey, requestKeyId, queryInvalid, queryTooShort, requests]);
 
 	const loadOlder = useCallback(() => {
@@ -396,8 +421,13 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 		&& stored.resultKey.basePath === requestKey.basePath
 		&& stored.resultKey.kind === requestKey.kind,
 	);
-	const settledForCurrent = stored.settledKeyId === requestKeyId && stored.settledGeneration === dispatchGeneration;
-	const resultMatchesCurrent = scopeMatches && stored.resultGeneration === dispatchGeneration && settledForCurrent;
+	const settledForCurrent = !queryInvalid
+		&& stored.settledKeyId === requestKeyId
+		&& (queryTooShort || stored.settledGeneration === dispatchGeneration);
+	const resultMatchesCurrent = scopeMatches
+		&& stored.settledKeyId === requestKeyId
+		&& stored.resultGeneration === dispatchGeneration
+		&& stored.settledGeneration === dispatchGeneration;
 	const status: ActivityFeedStatus = queryInvalid || settledForCurrent
 		? "idle"
 		: scopeMatches && stored.result

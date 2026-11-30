@@ -593,6 +593,110 @@ describe("Section 12.9: Activity continuation, generation guards, and deep-link 
 		expect(box.textContent).toContain("Fresh First Page");
 		expect(findButton("Show older")!.disabled).toBe(false);
 	});
+
+	it("code-review r2 Finding 3: preserves needed first-page request across rapid short edits before first result, after accepted search, and during failed refresh", async () => {
+		const activityRequests = () => requests.filter((r) => r.url.pathname.endsWith("/activity"));
+		// 1. Rapid short edit before first result settles (failure path: error MUST surface, not stay loading!)
+		await renderProfile();
+		const initialReq = activityRequests()[0]!;
+		const filterInput = box.querySelector<HTMLInputElement>(".activity-tools input")!;
+		await setInputValue(filterInput, "c");
+		expect(activityRequests()).toHaveLength(1);
+		await act(async () => {
+			initialReq.resolve(failJson("Initial activity boom"));
+			await Promise.resolve();
+		});
+		expect(box.textContent).toContain("Initial activity boom");
+		expect(box.textContent).not.toContain("Loading activity...");
+
+		// Clear back to "" -> dispatches a fresh first page that succeeds
+		await setInputValue(filterInput, "");
+		const retryReq = activityRequests()[activityRequests().length - 1]!;
+		expect(retryReq).not.toBe(initialReq);
+		await act(async () => {
+			retryReq.resolve(okJson({
+				feed: {
+					bot,
+					kind: "all",
+					activities: [makeThreadActivity("thr_init_ok", "Unfiltered Ok")],
+					nextCursor: "cur_ok",
+					searchedBackTo: null,
+				} satisfies BotActivityFeed,
+			}));
+			await Promise.resolve();
+		});
+		expect(box.textContent).toContain("Unfiltered Ok");
+
+		// 2. After accepted search "cat": type "c" (unfiltered GET starts), replace "c" with "x" before it resolves ->
+		//    unfiltered rows MUST replace "cat" when GET settles, while Show older stays disabled for "x"!
+		await setInputValue(filterInput, "cat");
+		await act(async () => vi.advanceTimersByTime(250));
+		await resolveMatching(
+			(r) => r.url.searchParams.get("q") === "cat",
+			okJson({
+				feed: {
+					bot,
+					kind: "all",
+					activities: [makeThreadActivity("thr_cat", "Cat Activity Row")],
+					nextCursor: "cur_cat",
+					searchedBackTo: null,
+				} satisfies BotActivityFeed,
+			}),
+		);
+		expect(box.textContent).toContain("Cat Activity Row");
+
+		const countBeforeShort = activityRequests().length;
+		await setInputValue(filterInput, "c");
+		expect(activityRequests()).toHaveLength(countBeforeShort + 1);
+		const unfilteredReq = activityRequests()[activityRequests().length - 1]!;
+		expect(unfilteredReq.url.searchParams.get("q")).toBeNull();
+
+		// Replace "c" with "x" while unfilteredReq is in flight: no duplicate GET, original GET stays alive!
+		await setInputValue(filterInput, "x");
+		expect(activityRequests()).toHaveLength(countBeforeShort + 1);
+
+		await act(async () => {
+			unfilteredReq.resolve(okJson({
+				feed: {
+					bot,
+					kind: "all",
+					activities: [makeThreadActivity("thr_unfiltered_after_cat", "Fresh Unfiltered Row")],
+					nextCursor: "cur_unfiltered",
+					searchedBackTo: null,
+				} satisfies BotActivityFeed,
+			}));
+			await Promise.resolve();
+		});
+		await act(async () => vi.advanceTimersByTime(300));
+		expect(box.textContent).toContain("Fresh Unfiltered Row");
+		expect(box.textContent).not.toContain("Cat Activity Row");
+		expect(findButton("Show older")!.disabled).toBe(true);
+
+		// 3. During a failed refresh after accepted search: "dog" -> "d" (held) -> "z" -> GET fails -> error surfaces!
+		await setInputValue(filterInput, "dog");
+		await act(async () => vi.advanceTimersByTime(250));
+		await resolveMatching(
+			(r) => r.url.searchParams.get("q") === "dog",
+			okJson({
+				feed: {
+					bot,
+					kind: "all",
+					activities: [makeThreadActivity("thr_dog", "Dog Activity Row")],
+					nextCursor: "cur_dog",
+					searchedBackTo: null,
+				} satisfies BotActivityFeed,
+			}),
+		);
+		await setInputValue(filterInput, "d");
+		const failingRefresh = activityRequests()[activityRequests().length - 1]!;
+		await setInputValue(filterInput, "z");
+		await act(async () => {
+			failingRefresh.resolve(failJson("Unfiltered refresh failed"));
+			await Promise.resolve();
+		});
+		expect(box.textContent).toContain("Unfiltered refresh failed");
+		expect(findButton("Show older")?.disabled ?? true).toBe(true);
+	});
 });
 
 describe("Section 12.9: Forum visit append, toolbar refresh, viewer switch, delete, banner watermark, and spotlight cap", () => {
@@ -944,6 +1048,107 @@ describe("Section 12.9: Forum visit append, toolbar refresh, viewer switch, dele
 			});
 			expect(box.textContent).toContain("Fresh Forum First");
 			expect(findButton("Show more")!.disabled).toBe(false);
+		} finally {
+			window.history.replaceState(null, "", oldPath);
+		}
+	});
+
+	it("code-review r2 Finding 3: forum preserves needed first-page request across rapid short edits before first result, after accepted search, and during failed refresh", async () => {
+		const h = setupAppMocks({ authenticated: true });
+		const oldPath = window.location.pathname;
+		try {
+			window.history.replaceState(null, "", "/w/public/f/general");
+			await act(async () => {
+				root.render(<App />);
+			});
+
+			// 1. Rapid short edit before initial GET settles (failure path: error MUST surface in toast!)
+			const initialReq = h.threadGets.pop()!;
+			const searchInput = box.querySelector<HTMLInputElement>(".forum-search input")!;
+			await setInputValue(searchInput, "c");
+			expect(h.threadGets).toHaveLength(0);
+			await act(async () => {
+				initialReq.resolve(failJson("Initial forum load failed"));
+				await Promise.resolve();
+			});
+			expect(box.textContent).toContain("Initial forum load failed");
+
+			// Clear back to "" -> fetches fresh first page
+			await setInputValue(searchInput, "");
+			const recoveredReq = h.threadGets.pop()!;
+			await act(async () => {
+				recoveredReq.resolve(okJson({
+					threads: [makeThread("thr_rec", "Recovered Initial")],
+					loadedAt: now,
+					nextCursor: "cur_rec",
+					searchedBackTo: null,
+				}));
+				await Promise.resolve();
+			});
+			expect(box.textContent).toContain("Recovered Initial");
+
+			// 2. After accepted search "cat": type "c" (unfiltered GET starts), replace "c" with "x" ->
+			//    held unfiltered GET lands and replaces "cat", while Show more stays disabled for "x"!
+			await setInputValue(searchInput, "cat");
+			await act(async () => vi.advanceTimersByTime(250));
+			const catReq = h.threadGets.pop()!;
+			expect(catReq.url.searchParams.get("q")).toBe("cat");
+			await act(async () => {
+				catReq.resolve(okJson({
+					threads: [makeThread("thr_cat", "Cat Forum Row")],
+					loadedAt: now,
+					nextCursor: "cur_cat",
+					searchedBackTo: null,
+				}));
+				await Promise.resolve();
+			});
+			expect(box.textContent).toContain("Cat Forum Row");
+
+			await setInputValue(searchInput, "c");
+			expect(h.threadGets).toHaveLength(1);
+			const unfilteredReq = h.threadGets.pop()!;
+			expect(unfilteredReq.url.searchParams.get("q")).toBeNull();
+
+			// Replace "c" with "x" before unfilteredReq resolves: no duplicate GET, original stays alive!
+			await setInputValue(searchInput, "x");
+			expect(h.threadGets).toHaveLength(0);
+
+			await act(async () => {
+				unfilteredReq.resolve(okJson({
+					threads: [makeThread("thr_unf", "Unfiltered Forum Row")],
+					loadedAt: now,
+					nextCursor: "cur_unf",
+					searchedBackTo: null,
+				}));
+				await Promise.resolve();
+			});
+			await act(async () => vi.advanceTimersByTime(300));
+			expect(box.textContent).toContain("Unfiltered Forum Row");
+			expect(box.textContent).not.toContain("Cat Forum Row");
+			expect(findButton("Show more")!.disabled).toBe(true);
+
+			// 3. During a failed refresh after accepted search: "dog" -> "d" (held) -> "z" -> GET fails -> error surfaces!
+			await setInputValue(searchInput, "dog");
+			await act(async () => vi.advanceTimersByTime(250));
+			const dogReq = h.threadGets.pop()!;
+			await act(async () => {
+				dogReq.resolve(okJson({
+					threads: [makeThread("thr_dog", "Dog Forum Row")],
+					loadedAt: now,
+					nextCursor: "cur_dog",
+					searchedBackTo: null,
+				}));
+				await Promise.resolve();
+			});
+			await setInputValue(searchInput, "d");
+			const failingRefresh = h.threadGets.pop()!;
+			await setInputValue(searchInput, "z");
+			await act(async () => {
+				failingRefresh.resolve(failJson("Forum unfiltered refresh failed"));
+				await Promise.resolve();
+			});
+			expect(box.textContent).toContain("Forum unfiltered refresh failed");
+			expect(findButton("Show more")!.disabled).toBe(true);
 		} finally {
 			window.history.replaceState(null, "", oldPath);
 		}
