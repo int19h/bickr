@@ -44,7 +44,7 @@ characters. `shortSubstringTokens` generates unique tokens in one linear pass.
 
 `upsertThreadIndex` and `upsertCommentIndex` write these derived tokens alongside
 the source text. Normal mutations, durable mutation plans, and projection repair
-all use these writers. New writers must use `substringIndexFields`. It returns the paired search text and tokens. The removed sweep used the same tokenizer for stored source text.
+all use these writers. New writers must use `substringIndexFields`. It returns the paired search text and tokens. `substringIndexFields` replaces each NUL character (`\u0000`) with a space in `searchText` so FTS5 trigrams do not truncate text after a NUL and the `instr()` text test matches the indexed text; visible post text is unchanged. Because of that replacement, a query such as `d f` matches a stored post containing `red\0fox`. The removed sweep used the same tokenizer for stored source text.
 
 SQL insert/update/delete triggers update both FTS indexes in the same source
 transaction. Unchanged text and tokens do not rewrite indexes. Soft deletion and

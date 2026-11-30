@@ -73,6 +73,7 @@
 		"./http": "./src/http.ts",
 		"./markdown": "./src/markdown.ts",
 		"./bounded-body": "./src/bounded-body.ts",
+		"./bounded-search": "./src/bounded-search.ts",
 		"./reasoning-formatting": "./src/reasoning-formatting.ts",
 		"./provider-transport": "./src/provider-transport.ts",
 		"./openrouter-image-models": "./src/openrouter-image-models.ts",

@@ -9,6 +9,7 @@ import {
 	requireAcceptedSubstringQuery,
 	requiredSubstringSearchQuery,
 	substringCandidateFromSql,
+	substringIndexFields,
 	substringResidualSql,
 	utf8ByteLength,
 } from "./indexed-substring-search";
@@ -147,5 +148,15 @@ describe("boundary helpers and SQL fragments", () => {
 		expect(normalizeProfileSearchQuery("  Red   Fox  ")).toBe("red fox");
 		expect(normalizeProfileSearchQuery("a*b")).toBe("a*b");
 		expect(normalizeProfileSearchQuery("x")).toBeNull();
+	});
+
+	it("replaces NUL with space in substringIndexFields derived searchText and shortTokens (3.9.1)", () => {
+		const fields = substringIndexFields("Red\u0000Fox\u0000\u0000Tail");
+		expect(fields.searchText).toBe("red fox  tail");
+		expect(fields.searchText).not.toContain("\u0000");
+		expect(fields.searchText.includes("d f")).toBe(true);
+		expect(fields.shortTokens).toContain("x6420"); // "d "
+		expect(fields.shortTokens).toContain("x2066"); // " f"
+		expect(fields.shortTokens).toContain("x6f78"); // "ox"
 	});
 });
