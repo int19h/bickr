@@ -10467,42 +10467,8 @@ export function agentRuntimeNotFoundResponse(): Response {
 	);
 }
 
-// Declared side-effect-free GET operations handled by `BotRuntime.fetch`.
-// Shared with the outer agent-runtime Worker router so both error boundaries
-// apply identical overload policy. Side-effecting GETs such as WebSocket
-// `/monitor`, all mutations, and undeclared paths stay non-pure-read (`false`).
-const botRuntimePureReadGetPatterns: readonly RegExp[] = [
-	/^\/bots\/[^/]+\/notes\/export$/,
-	/^\/bots\/[^/]+\/notes$/,
-	/^\/bots\/[^/]+\/status$/,
-	/^\/bots\/[^/]+\/events$/,
-	/^\/bots\/[^/]+\/messages$/,
-	/^\/bots\/[^/]+\/inference-logs$/,
-	/^\/bots\/[^/]+\/messages\/\d+\/logs$/,
-	/^\/bots\/[^/]+\/requests\/[^/]+$/,
-	/^\/bots\/[^/]+\/compaction-sessions\/[^/]+$/,
-	/^\/bots\/[^/]+\/submissions$/,
-	/^\/bots\/[^/]+\/submissions\/\d+$/,
-	/^\/bots\/[^/]+\/token-usage$/,
-	/^\/bots\/[^/]+\/token-spend$/,
-	/^\/bots\/[^/]+\/context-budget$/,
-	/^\/bots\/[^/]+\/localization\/status$/,
-];
-
-const botRuntimePureReadPostPatterns: readonly RegExp[] = [
-	/^\/bots\/[^/]+\/notes\/list$/,
-	/^\/bots\/[^/]+\/notes\/read$/,
-];
-
-export function isBotRuntimePureReadRoute(pathname: string, method: string): boolean {
-	if (method === 'GET') {
-		return botRuntimePureReadGetPatterns.some((pattern) => pattern.test(pathname));
-	}
-	if (method === 'POST') {
-		return botRuntimePureReadPostPatterns.some((pattern) => pattern.test(pathname));
-	}
-	return false;
-}
+export { isBotRuntimePureReadRoute } from '@bickr/shared/service-route-policy';
+import { isBotRuntimePureReadRoute } from '@bickr/shared/service-route-policy';
 
 export function errorResponse(error: unknown, options?: { pureRead?: boolean }): Response {
 	if (error instanceof MaintenanceModeEnabledError || error instanceof MaintenanceControlUnavailableError) {

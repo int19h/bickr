@@ -2420,4 +2420,272 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 		expect(forumOuterBody).toEqual({ ok: false, error: "service_busy", message: serviceBusyMessage });
 		expect(JSON.stringify(forumOuterBody)).not.toContain("LEAK_FORUM_OUTER");
 	});
+
+	it("code-review r6 Findings 1, 5, and 6: preserves declared outcomes across forwarding workers, reuses runtime route policy in service-proxy, and bounds 503 inspection", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const bot = await createBotForTest(cookie, "r6-f156-bot");
+
+		// Finding 1: outer agent-runtime and forum-coordinator preserve declared BotServiceIssue (committed & refused) even when inner 503 carries service_busy_unknown_outcome.
+		const makeOuterBotEnv = (respond: () => Response) => ({
+			...testEnv,
+			INTERNAL_SERVICE_SECRET: "test-secret",
+			BOT_RUNTIME: {
+				idFromName: (name: string) => name as unknown as DurableObjectId,
+				get: () => ({ fetch: async () => respond() }),
+			} as unknown as DurableObjectNamespace,
+		});
+
+		const committedOuterRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
+				method: "POST",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => Response.json(
+				{
+					ok: false,
+					error: "service_busy_unknown_outcome",
+					message: "The mutation committed, but its result is unavailable.",
+					details: { botIssue: botServiceIssue("issue.service.mutationReceiptUnavailable", {}) },
+					privateCanary: "LEAK_COMMITTED",
+				},
+				{ status: 503 },
+			)) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(committedOuterRes.status).toBe(503);
+		expect(committedOuterRes.headers.get("retry-after")).toBeNull();
+		const committedBody = await committedOuterRes.json();
+		expect(committedBody).toEqual({
+			ok: false,
+			error: "server_error",
+			message: "The mutation committed, but its result is unavailable.",
+			details: { botIssue: { key: "issue.service.mutationReceiptUnavailable", parameters: {} } },
+		});
+		expect(JSON.stringify(committedBody)).not.toContain("LEAK_COMMITTED");
+
+		const refusedOuterRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
+				method: "POST",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => Response.json(
+				{
+					ok: false,
+					error: "service_busy_unknown_outcome",
+					message: "Forum not found.",
+					details: { botIssue: botServiceIssue("issue.service.forumMissing", {}) },
+					privateCanary: "LEAK_REFUSED",
+				},
+				{ status: 503 },
+			)) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(refusedOuterRes.status).toBe(503);
+		const refusedBody = await refusedOuterRes.json();
+		expect(refusedBody).toEqual({
+			ok: false,
+			error: "not_found",
+			message: "Forum not found.",
+			details: { botIssue: { key: "issue.service.forumMissing", parameters: {} } },
+		});
+		expect(JSON.stringify(refusedBody)).not.toContain("LEAK_REFUSED");
+
+		// Forum worker also preserves a declared issue on 503.
+		const forumCommittedRes = await forumCoordinatorWorker.fetch(
+			new Request(internalServiceUrl("/threads/thr_r6/comments"), {
+				method: "POST",
+				headers: {
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-id": "usr_owner",
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({ body: { lang: "en", text: "hi" } }),
+			}),
+			{
+				...testEnv,
+				INTERNAL_SERVICE_SECRET: "test-secret",
+				FORUM_COORDINATOR: {
+					idFromName: (name: string) => name as unknown as DurableObjectId,
+					get: () => ({
+						fetch: async () => Response.json(
+							{
+								ok: false,
+								error: "service_busy_unknown_outcome",
+								message: "Committed in forum.",
+								details: { botIssue: botServiceIssue("issue.service.mutationReceiptUnavailable", {}) },
+								privateCanary: "LEAK_FORUM_COMMITTED",
+							},
+							{ status: 503 },
+						),
+					}),
+				} as unknown as DurableObjectNamespace,
+			} as unknown as Parameters<typeof forumCoordinatorWorker.fetch>[1],
+		);
+		expect(forumCommittedRes.status).toBe(503);
+		const forumCommittedBody = await forumCommittedRes.json();
+		expect(forumCommittedBody).toEqual({
+			ok: false,
+			error: "server_error",
+			message: "Committed in forum.",
+			details: { botIssue: { key: "issue.service.mutationReceiptUnavailable", parameters: {} } },
+		});
+		expect(JSON.stringify(forumCommittedBody)).not.toContain("LEAK_FORUM_COMMITTED");
+
+		// Minor 5: service-proxy uses runtime route declarations for both rejected and completed overloads, keeping maintenance separate.
+		const proxyHeaders = {
+			"content-type": "application/json",
+			"x-test-auth-secret": "test-proxy-secret",
+		};
+		const rejectingProxyEnv = {
+			...testEnv,
+			TEST_AUTH_SECRET: "test-proxy-secret",
+			INTERNAL_SERVICE_SECRET: "test-secret",
+			AGENT_RUNTIME: {
+				fetch: async () => {
+					throw resourceOverloadError();
+				},
+			} as unknown as Fetcher,
+		};
+		for (const pureReadPath of [
+			`/bots/${bot.id}/notes/export`,
+			`/bots/${bot.id}/localization/status`,
+			"/users/usr_owner/inference-translation/annotation",
+			"/users/usr_owner/inference-configurations/fixed/account_default",
+		]) {
+			const res = await serviceProxyRoute(contextFor<typeof serviceProxyRoute>(
+				new Request("http://127.0.0.1/api/__test__/service-proxy", {
+					method: "POST",
+					headers: proxyHeaders,
+					body: JSON.stringify({
+						service: "agent-runtime",
+						method: "GET",
+						path: pureReadPath,
+						headers: { "x-bickr-user-id": "usr_owner" },
+					}),
+				}),
+				{},
+				rejectingProxyEnv,
+			));
+			expect(res.status, pureReadPath).toBe(503);
+			expect(res.headers.get("retry-after"), pureReadPath).toBe("10");
+			expect(await res.json(), pureReadPath).toEqual({
+				ok: false,
+				error: "service_busy",
+				message: serviceBusyMessage,
+			});
+		}
+
+		// Completed read-style 503 on POST /notes/write (non-pure-read) is corrected to neutral unknown-outcome with no Retry-After.
+		const completedReadBusyOnWriteEnv = {
+			...testEnv,
+			TEST_AUTH_SECRET: "test-proxy-secret",
+			INTERNAL_SERVICE_SECRET: "test-secret",
+			AGENT_RUNTIME: {
+				fetch: async () => Response.json(
+					{ ok: false, error: "service_busy", message: serviceBusyMessage },
+					{ status: 503, headers: { "retry-after": "10" } },
+				),
+			} as unknown as Fetcher,
+		};
+		const writeBusyRes = await serviceProxyRoute(contextFor<typeof serviceProxyRoute>(
+			new Request("http://127.0.0.1/api/__test__/service-proxy", {
+				method: "POST",
+				headers: proxyHeaders,
+				body: JSON.stringify({
+					service: "agent-runtime",
+					method: "POST",
+					path: `/bots/${bot.id}/notes/write`,
+					headers: { "x-bickr-user-id": "usr_owner" },
+					body: { id: "PLAN", content: "hi" },
+				}),
+			}),
+			{},
+			completedReadBusyOnWriteEnv,
+		));
+		expect(writeBusyRes.status).toBe(503);
+		expect(writeBusyRes.headers.get("retry-after")).toBeNull();
+		expect(await writeBusyRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		// Maintenance 503 stays separate and preserves its Retry-After: 300 header.
+		const completedMaintEnv = {
+			...completedReadBusyOnWriteEnv,
+			AGENT_RUNTIME: {
+				fetch: async () => Response.json(
+					{
+						ok: false,
+						error: "maintenance",
+						message: "Maintenance active.",
+						details: { botIssue: botServiceIssue("issue.service.maintenanceEnabled", {}) },
+					},
+					{ status: 503, headers: { "retry-after": "300" } },
+				),
+			} as unknown as Fetcher,
+		};
+		const maintRes = await serviceProxyRoute(contextFor<typeof serviceProxyRoute>(
+			new Request("http://127.0.0.1/api/__test__/service-proxy", {
+				method: "POST",
+				headers: proxyHeaders,
+				body: JSON.stringify({
+					service: "agent-runtime",
+					method: "POST",
+					path: `/bots/${bot.id}/notes/write`,
+					headers: { "x-bickr-user-id": "usr_owner" },
+					body: { id: "PLAN", content: "hi" },
+				}),
+			}),
+			{},
+			completedMaintEnv,
+		));
+		expect(maintRes.status).toBe(503);
+		expect(maintRes.headers.get("retry-after")).toBe("300");
+		expect(await maintRes.json()).toMatchObject({ ok: false, error: "maintenance" });
+
+		// Minor 6: non-JSON 503 stream returns immediately before the stream closes, delivering the original body untouched.
+		let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+		const openTextStream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				streamController = controller;
+				controller.enqueue(new TextEncoder().encode("chunk-1:"));
+			},
+		});
+		const streamRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/status`), {
+				method: "GET",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => new Response(openTextStream, {
+				status: 503,
+				headers: { "content-type": "text/plain; charset=utf-8" },
+			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(streamRes.status).toBe(503);
+		expect(streamRes.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+		// Stream is still open; enqueue second chunk and close after response headers have already resolved.
+		streamController!.enqueue(new TextEncoder().encode("chunk-2"));
+		streamController!.close();
+		expect(await streamRes.text()).toBe("chunk-1:chunk-2");
+
+		// Oversized JSON 503 (> 64 KiB) is forwarded untouched without rewriting.
+		const oversizedJson = JSON.stringify({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			padding: "x".repeat(70 * 1024),
+		});
+		const oversizedRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/status`), {
+				method: "GET",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => new Response(oversizedJson, {
+				status: 503,
+				headers: { "content-type": "application/json" },
+			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(oversizedRes.status).toBe(503);
+		expect(oversizedRes.headers.get("retry-after")).toBeNull();
+		expect(await oversizedRes.text()).toBe(oversizedJson);
+	});
 });

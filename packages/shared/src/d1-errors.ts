@@ -1,3 +1,9 @@
+import {
+	botServiceIssueOutcome,
+	extractPublicBotServiceIssue,
+	type BotServiceIssue,
+} from "./bot-service-issues";
+
 const d1UniqueConstraintPattern = /\bUNIQUE constraint failed:/i;
 const d1RollbackErrorPattern = /\b(?:SQLITE_[A-Z_]+|(?:UNIQUE|FOREIGN KEY|NOT NULL|CHECK|PRIMARY KEY) constraint failed)\b/i;
 
@@ -66,27 +72,243 @@ export function isServiceBusyCode(value: unknown): value is ServiceBusyCode {
 	return value === "service_busy" || value === "service_busy_unknown_outcome";
 }
 
+export const maxServiceBusyInspectionBytes = 64 * 1024;
+export const serviceBusyInspectionTimeoutMs = 250;
+
+export type ServiceFailurePrecedence =
+	| {
+		kind: "declared_issue";
+		outcome: "committed" | "refused" | "not_started";
+		issue: BotServiceIssue;
+		code: string;
+		message: string;
+	}
+	| {
+		kind: "overload";
+		code: ServiceBusyCode;
+		message: string;
+	}
+	| {
+		kind: "other";
+		code: string | null;
+		message: string | null;
+		issue: BotServiceIssue | null;
+	};
+
+function defaultCodeForDeclaredIssue(
+	issue: BotServiceIssue,
+	outcome: "committed" | "refused" | "not_started",
+	status: number | null,
+): string {
+	if (issue.key === "issue.service.maintenanceEnabled" || issue.key === "issue.service.maintenanceUnavailable") {
+		return "maintenance";
+	}
+	if (outcome === "committed") {
+		return "server_error";
+	}
+	if (status === 404 || issue.key.endsWith("Missing")) return "not_found";
+	if (status === 403) return "forbidden";
+	if (status === 401) return "unauthorized";
+	if (status === 409) return "conflict";
+	if (status === 429) return "rate_limited";
+	if (status !== null && status >= 400 && status < 500) return "bad_request";
+	return "server_error";
+}
+
 /**
- * Inspect a completed downstream HTTP 503 response for a typed service-busy
- * error code (`service_busy` or `service_busy_unknown_outcome`). Outer Worker
- * boundaries use this to re-apply their own declared `pureRead` overload policy
- * and strip any undeclared inner body fields before returning the response.
- * Non-503 responses (including 101 WebSocket upgrades) are never inspected.
+ * Single outcome-precedence classifier shared across every forwarding boundary
+ * (agent-runtime Worker, forum-coordinator Worker, test service proxy), the
+ * internal service response decoder, and MCP:
+ * 1. A declared `BotServiceIssue` with a definite outcome (`committed`,
+ *    `refused`, or `not_started`) always decides first, keeping its declared
+ *    parameters projected by name and a non-busy error code.
+ * 2. Generic overload handling (`isOverloadError` or `service_busy*` code)
+ *    applies only when the service gave no definite outcome.
+ * 3. Any other failure falls through to boundary-specific status/error mapping.
  */
-export async function inspectServiceBusyResponse(response: Response): Promise<ServiceBusyError | null> {
-	if (response.status !== 503) {
+export function classifyServiceFailurePrecedence(
+	raw: unknown,
+	options: { status?: number | null; fallbackMessage?: string } = {},
+): ServiceFailurePrecedence {
+	const record = raw && typeof raw === "object" && !Array.isArray(raw)
+		? raw as Record<string, unknown>
+		: null;
+	const rawCode =
+		typeof record?.code === "string" && record.code && raw instanceof Error
+			? record.code
+			: typeof record?.error === "string" && record.error
+				? record.error
+				: null;
+	const rawMessage =
+		raw instanceof Error
+			? raw.message || null
+			: typeof record?.message === "string" && record.message
+				? record.message
+				: null;
+	const status = options.status ?? null;
+	const issue = extractPublicBotServiceIssue(raw);
+	if (issue) {
+		const outcome = botServiceIssueOutcome(issue);
+		if (outcome === "committed" || outcome === "refused" || outcome === "not_started") {
+			const code = rawCode && !isServiceBusyCode(rawCode)
+				? rawCode
+				: defaultCodeForDeclaredIssue(issue, outcome, status);
+			const message = rawMessage ?? options.fallbackMessage ?? "Request failed.";
+			return { kind: "declared_issue", outcome, issue, code, message };
+		}
+	}
+	if (isOverloadError(raw) || isServiceBusyCode(rawCode)) {
+		const code: ServiceBusyCode = isServiceBusyCode(rawCode) ? rawCode : "service_busy_unknown_outcome";
+		const message = rawMessage ?? options.fallbackMessage ?? (code === "service_busy" ? serviceBusyMessage : serviceBusyUnknownOutcomeMessage);
+		return { kind: "overload", code, message };
+	}
+	return { kind: "other", code: rawCode, message: rawMessage, issue };
+}
+
+function isJsonContentType(contentType: string | null): boolean {
+	if (!contentType) {
+		return false;
+	}
+	return /^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType.trim());
+}
+
+async function readBoundedJsonRecord(
+	response: Response,
+	maxBytes: number,
+	timeoutMs: number,
+): Promise<Record<string, unknown> | null> {
+	const contentLengthHeader = response.headers.get("content-length");
+	if (contentLengthHeader !== null) {
+		const declaredBytes = Number(contentLengthHeader);
+		if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
+			return null;
+		}
+	}
+	const clone = response.clone();
+	const stream = clone.body;
+	if (!stream) {
 		return null;
 	}
-	const body = await response.clone().json().catch(() => null);
-	if (!body || typeof body !== "object" || Array.isArray(body)) {
+	const reader = stream.getReader();
+	const chunks: Uint8Array[] = [];
+	let totalBytes = 0;
+	let timer: ReturnType<typeof setTimeout> | null = null;
+	let timedOut = false;
+	const timeoutPromise = new Promise<{ timedOut: true }>((resolve) => {
+		timer = setTimeout(() => {
+			timedOut = true;
+			resolve({ timedOut: true });
+		}, timeoutMs);
+	});
+	try {
+		while (true) {
+			const step = await Promise.race([
+				reader.read().then((result) => ({ timedOut: false as const, result })),
+				timeoutPromise,
+			]);
+			if (step.timedOut || timedOut) {
+				void reader.cancel().catch(() => undefined);
+				return null;
+			}
+			const { done, value } = step.result;
+			if (done) {
+				break;
+			}
+			if (value && value.byteLength > 0) {
+				totalBytes += value.byteLength;
+				if (totalBytes > maxBytes) {
+					void reader.cancel().catch(() => undefined);
+					return null;
+				}
+				chunks.push(value);
+			}
+		}
+	} catch {
+		void reader.cancel().catch(() => undefined);
+		return null;
+	} finally {
+		if (timer !== null) {
+			clearTimeout(timer);
+		}
+		reader.releaseLock();
+	}
+	if (totalBytes === 0) {
 		return null;
 	}
-	const record = body as Record<string, unknown>;
-	if (!isServiceBusyCode(record.error)) {
+	const combined = new Uint8Array(totalBytes);
+	let offset = 0;
+	for (const chunk of chunks) {
+		combined.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	try {
+		const parsed = JSON.parse(new TextDecoder().decode(combined)) as unknown;
+		return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+			? parsed as Record<string, unknown>
+			: null;
+	} catch {
 		return null;
 	}
-	const message = typeof record.message === "string" && record.message ? record.message : serviceBusyMessage;
-	return new ServiceBusyError(record.error, message);
+}
+
+/**
+ * Enforce the forwarding boundary's outcome precedence and declared `pureRead`
+ * overload policy on a completed downstream `Response`:
+ * - Non-503 responses (including 101 WebSocket upgrades) and non-JSON 503s
+ *   return immediately without reading the body.
+ * - JSON 503 bodies are inspected with a strict byte limit and time limit; if
+ *   reading exceeds either bound or fails to parse as a JSON object, the
+ *   original response is forwarded untouched.
+ * - A declared `BotServiceIssue` decides first and survives (with its declared
+ *   fields projected and non-busy error code), while maintenance responses stay
+ *   separate and keep their `Retry-After` header.
+ * - Only a generic overload without a definite outcome is rewritten through
+ *   `makeBusyResponse` according to the outer route's declared `pureRead` policy.
+ */
+export async function enforceForwardedServiceBusyPolicy(
+	response: Response,
+	options: {
+		pureRead: boolean;
+		makeBusyResponse: (error: ServiceBusyError, pureRead: boolean) => Response;
+		maxBytes?: number;
+		timeoutMs?: number;
+	},
+): Promise<Response> {
+	if (response.status !== 503 || !isJsonContentType(response.headers.get("content-type"))) {
+		return response;
+	}
+	const record = await readBoundedJsonRecord(
+		response,
+		options.maxBytes ?? maxServiceBusyInspectionBytes,
+		options.timeoutMs ?? serviceBusyInspectionTimeoutMs,
+	);
+	if (!record) {
+		return response;
+	}
+	const precedence = classifyServiceFailurePrecedence(record, { status: 503 });
+	if (precedence.kind === "declared_issue") {
+		if (record.error === "maintenance" && precedence.code === "maintenance") {
+			return response;
+		}
+		const headers = new Headers({
+			"content-type": "application/json; charset=utf-8",
+			"cache-control": "no-store",
+		});
+		const retryAfter = response.headers.get("retry-after");
+		if (precedence.code === "maintenance" && retryAfter !== null) {
+			headers.set("retry-after", retryAfter);
+		}
+		return new Response(JSON.stringify({
+			ok: false,
+			error: precedence.code,
+			message: precedence.message,
+			details: { botIssue: precedence.issue },
+		}), { status: 503, headers });
+	}
+	if (precedence.kind === "overload") {
+		return options.makeBusyResponse(new ServiceBusyError(precedence.code, precedence.message), options.pureRead);
+	}
+	return response;
 }
 
 function errorChain(error: unknown): Error[] {

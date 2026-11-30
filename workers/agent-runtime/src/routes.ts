@@ -14,7 +14,17 @@ export { dispatchDueBots } from './runtime/scheduler';
 import { dismissDiscordInvite } from "@bickr/shared/discord-invite";
 import { assertLegacyInferenceWriteSupported } from '@bickr/shared/inference-configuration-write-policy';
 import { fail, ok, readJsonBody } from '@bickr/shared/api';
-import { inspectServiceBusyResponse } from '@bickr/shared/d1-errors';
+import { enforceForwardedServiceBusyPolicy } from '@bickr/shared/d1-errors';
+import {
+	agentRuntimeRouteDeclarations,
+	isAgentRuntimeRouteDeclarationPureRead,
+	matchAgentRuntimeRouteDeclaration,
+	type AccountBootstrapDispatchRouteDeclaration,
+	type AgentRuntimeHandlerRouteDeclaration,
+	type AgentRuntimeHandlerRouteId,
+	type AgentRuntimeRouteDeclarationMatch,
+	type BotRuntimeDispatchRouteDeclaration,
+} from '@bickr/shared/service-route-policy';
 import type { AccountMutationResult } from '@bickr/shared/account-mutation-protocol';
 import {
 	copyAvatarImage,
@@ -199,7 +209,6 @@ import {
 	effectiveAvatarSettingsLanguageForWorld,
 	effectiveProviderSettingsForBotCanonical,
 	errorResponse,
-	isBotRuntimePureReadRoute,
 	parseTranslationInput,
 	readOptionalJsonBody,
 	requireAuthenticatedServiceRequest,
@@ -279,33 +288,14 @@ const {
 
 type AgentRuntimeRouteHandler = (context: AgentRuntimeRouteContext) => Promise<Response>;
 
-type AgentRuntimeHandlerRoute = {
-	id: string;
-	method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | '*';
-	pattern: RegExp;
-	dispatch: 'direct' | 'user-coordinator';
-	pureRead: boolean;
+type AgentRuntimeHandlerRoute = AgentRuntimeHandlerRouteDeclaration & {
 	handler: AgentRuntimeRouteHandler;
 };
 
-type BotRuntimeDispatchRoute = {
-	id: string;
-	method: '*';
-	pattern: RegExp;
-	dispatch: 'bot-runtime';
-};
-
-type AccountBootstrapDispatchRoute = {
-	id: 'account-bootstrap-dispatch';
-	method: 'POST';
-	pattern: RegExp;
-	dispatch: 'account-bootstrap';
-	pureRead: false;
-};
-
-type AgentRuntimeRoute = AgentRuntimeHandlerRoute | BotRuntimeDispatchRoute | AccountBootstrapDispatchRoute;
-
-const userBotPattern = /^\/users\/([^/]+)\/bots\/([^/]+)$/;
+type AgentRuntimeRoute =
+	| AgentRuntimeHandlerRoute
+	| BotRuntimeDispatchRouteDeclaration
+	| AccountBootstrapDispatchRouteDeclaration;
 
 async function worldForUpdateMutation(
 	context: AgentRuntimeRouteContext,
@@ -499,22 +489,9 @@ function publicEffectiveModelFailureEvent(
 	};
 }
 
-export const agentRuntimeRouteTable = [
-	{
-		id: 'auth-maintenance',
-		method: 'POST',
-		pattern: /^\/auth\/maintenance$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: handleAuthMaintenance,
-	},
-	{
-		id: 'account-index-repair',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)(?:\/bots\/([^/]+))?\/repair-index$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntimeRouteHandler> = {
+	'auth-maintenance': handleAuthMaintenance,
+	'account-index-repair': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			}
@@ -541,21 +518,7 @@ export const agentRuntimeRouteTable = [
 			if (actualOwner !== ownerId) throw new RepositoryError('forbidden', 'This account does not own the index entry.', 403);
 			return ok({ repair: await repairOwnedObjectIndex(context.env, request) });
 		},
-	},
-	{
-		id: 'account-bootstrap-dispatch',
-		method: 'POST',
-		pattern: /^\/accounts\/bootstrap$/,
-		dispatch: 'account-bootstrap',
-		pureRead: false,
-	},
-	{
-		id: 'resolve-blocked-creation',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/lifecycle\/operations\/([^/]+)\/resolve$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async context => {
+	'resolve-blocked-creation': async context => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
@@ -567,14 +530,7 @@ export const agentRuntimeRouteTable = [
 				return ok({ resolution: await resolveBlockedBotCreation(context, decodeURIComponent(context.match[2] ?? ''), revision, { kind: input.kind }) });
 			} finally { await armNextUserLifecycleAlarm(context.env.BICKR_D1, context.coordinator); }
 		},
-	},
-	{
-		id: 'lifecycle-recovery',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/lifecycle\/recover$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'lifecycle-recovery': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			}
@@ -588,50 +544,22 @@ export const agentRuntimeRouteTable = [
 			await armNextUserLifecycleAlarm(context.env.BICKR_D1, context.coordinator);
 			return ok(result);
 		},
-	},
-	{
-		id: 'user-avatar-upload',
-		method: 'PUT',
-		pattern: /^\/users\/([^/]+)\/avatar$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'user-avatar-upload': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const avatar = await storedAvatarFromRequest(context, { kind: 'user', userId });
 			return ok({ profile: await updateUserAvatar(context.env.BICKR_KV, context.env.BICKR_D1, userId, avatar), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'user-avatar-delete',
-		method: 'DELETE',
-		pattern: /^\/users\/([^/]+)\/avatar$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'user-avatar-delete': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			return ok({ profile: await updateUserAvatar(context.env.BICKR_KV, context.env.BICKR_D1, userId, undefined), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'user-avatar-crop',
-		method: 'PATCH',
-		pattern: /^\/users\/([^/]+)\/avatar\/crop$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'user-avatar-crop': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const user = await userById(context.env.BICKR_KV, userId);
 			const avatar = await croppedAvatarFromRequest(context.request, user.avatar, 'Your profile does not have an avatar to crop.');
 			return ok({ profile: await updateUserAvatar(context.env.BICKR_KV, context.env.BICKR_D1, userId, avatar), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'bot-avatar-upload',
-		method: 'PUT',
-		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'bot-avatar-upload': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			const bot = await botById(context.env.BICKR_KV, context.env.BICKR_D1, botId);
@@ -640,27 +568,13 @@ export const agentRuntimeRouteTable = [
 			const updated = await updateBotAvatar(context.env.BICKR_KV, context.env.BICKR_D1, botId, userId, avatar);
 			return ok({ bot: updated, affectedBots: await refreshLinkedCloneIndexes(context.env.BICKR_KV, context.env.BICKR_D1, botId), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'bot-avatar-delete',
-		method: 'DELETE',
-		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'bot-avatar-delete': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			const updated = await deleteBotAvatar(context.env.BICKR_KV, context.env.BICKR_D1, botId, userId);
 			return ok({ bot: updated, affectedBots: await refreshLinkedCloneIndexes(context.env.BICKR_KV, context.env.BICKR_D1, botId), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'bot-avatar-crop',
-		method: 'PATCH',
-		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar\/crop$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'bot-avatar-crop': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			const bot = await rawBotById(context.env.BICKR_KV, context.env.BICKR_D1, botId);
@@ -669,14 +583,7 @@ export const agentRuntimeRouteTable = [
 			const updated = await updateBotAvatar(context.env.BICKR_KV, context.env.BICKR_D1, botId, userId, avatar);
 			return ok({ bot: updated, affectedBots: await refreshLinkedCloneIndexes(context.env.BICKR_KV, context.env.BICKR_D1, botId), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'world-avatar-upload',
-		method: 'PUT',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'world-avatar-upload': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const worldRef = await worldByHandle(context.env.BICKR_D1, worldHandle);
@@ -686,28 +593,14 @@ export const agentRuntimeRouteTable = [
 			const result = await requestOwnerWorldMutation(context, world.id, userId, { kind: 'avatar_update', worldHandle, avatar });
 			return ok({ world: requiredWorldMutationResult(result), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'world-avatar-delete',
-		method: 'DELETE',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'world-avatar-delete': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
 			const result = await requestOwnerWorldMutation(context, world.id, userId, { kind: 'avatar_update', worldHandle });
 			return ok({ world: requiredWorldMutationResult(result), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'world-avatar-crop',
-		method: 'PATCH',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar\/crop$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'world-avatar-crop': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const worldRef = await worldByHandle(context.env.BICKR_D1, worldHandle);
@@ -717,14 +610,7 @@ export const agentRuntimeRouteTable = [
 			const result = await requestOwnerWorldMutation(context, world.id, userId, { kind: 'avatar_update', worldHandle, avatar });
 			return ok({ world: requiredWorldMutationResult(result), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'account-bootstrap',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/account\/bootstrap$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'account-bootstrap': async (context) => {
 			const userId = decodeURIComponent(context.match[1] ?? '');
 			if (!userId || context.coordinator.ownerUserId && context.coordinator.ownerUserId !== userId) {
 				throw new RepositoryError('forbidden', 'Account bootstrap was dispatched to the wrong coordinator.', 403);
@@ -752,40 +638,19 @@ export const agentRuntimeRouteTable = [
 			} satisfies AccountMutationResult;
 			return ok({ ...result, coordinator: context.objectId }, { status: 201 });
 		},
-	},
-	{
-		id: 'inference-graph-migration-status',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/inference-graph\/migration$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'inference-graph-migration-status': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			if (context.coordinator.ownerUserId !== userId) throw new RepositoryError('forbidden', 'Migration status was dispatched to the wrong coordinator.', 403);
 			return ok({ migration: await inferenceGraphMigrationStatus(context.env.BICKR_D1, userId), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'run-inference-graph-migration',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/inference-graph\/migrate$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'run-inference-graph-migration': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			if (context.coordinator.ownerUserId !== userId) throw new RepositoryError('forbidden', 'Migration was dispatched to the wrong coordinator.', 403);
 			return ok({ migration: await runInferenceGraphMigrationStep(context.env, userId), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'run-inference-provider-default-barrier-sweep',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/inference-graph\/provider-default-barrier-sweep$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'run-inference-provider-default-barrier-sweep': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
@@ -795,14 +660,7 @@ export const agentRuntimeRouteTable = [
 				coordinator: context.objectId,
 			});
 		},
-	},
-	{
-		id: 'translation-role-migration-status',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/inference-translation-role\/migration$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'translation-role-migration-status': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const maintenance = await readMaintenanceState(context.env.BICKR_D1);
@@ -814,14 +672,7 @@ export const agentRuntimeRouteTable = [
 				context.env.BICKR_D1, userId, Boolean(user.inferenceSettings?.translation?.enabled),
 			), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'migrate-translation-role',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/inference-translation-role\/migrate$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'migrate-translation-role': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const maintenance = await readMaintenanceState(context.env.BICKR_D1);
@@ -833,14 +684,7 @@ export const agentRuntimeRouteTable = [
 				context.env.BICKR_D1, userId, Boolean(user.inferenceSettings?.translation?.enabled),
 			), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'rollback-inference-graph',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/inference-graph\/rollback$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'rollback-inference-graph': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const maintenance = await readMaintenanceState(context.env.BICKR_D1);
@@ -850,14 +694,7 @@ export const agentRuntimeRouteTable = [
 			await rollbackInferenceGraphCutover(context.env.BICKR_D1, userId);
 			return ok({ rolledBack: true, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'reactivate-inference-graph',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/inference-graph\/reactivate$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'reactivate-inference-graph': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
@@ -865,14 +702,7 @@ export const agentRuntimeRouteTable = [
 			await reactivateInferenceGraphCutover(context.env.BICKR_D1, userId);
 			return ok({ reactivated: true, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'account-export',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/export$/,
-		dispatch: 'direct',
-		pureRead: true,
-		handler: async (context) => {
+	'account-export': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const user = await userById(context.env.BICKR_KV, userId);
 			return ok(await accountExportPage(
@@ -882,14 +712,7 @@ export const agentRuntimeRouteTable = [
 				await bickrInferenceDefaultsFromEnvironment(context.env),
 			));
 		},
-	},
-	{
-		id: 'list-inference-configurations',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/inference-configurations$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'list-inference-configurations': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const selection = inferenceLibrarySelection(context.url);
 			const input = {
@@ -906,14 +729,7 @@ export const agentRuntimeRouteTable = [
 				coordinator: context.objectId,
 			});
 		},
-	},
-	{
-		id: 'create-inference-configuration',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/inference-configurations$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'create-inference-configuration': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
 			const configuration = await createInferenceConfiguration(context.env.BICKR_D1, userId, {
@@ -926,14 +742,7 @@ export const agentRuntimeRouteTable = [
 				context.env.BICKR_D1, userId, configuration.id, await bickrInferenceDefaultsFromEnvironment(context.env),
 			), coordinator: context.objectId }, { status: 201 });
 		},
-	},
-	{
-		id: 'inference-configuration-parent-candidates',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)\/parent-candidates$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'inference-configuration-parent-candidates': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			return ok({ candidates: await listInferenceParentCandidates(
 				context.env.BICKR_D1,
@@ -942,14 +751,7 @@ export const agentRuntimeRouteTable = [
 				{ ...inferenceListingInput(context.url), defaults: await bickrInferenceDefaultsFromEnvironment(context.env) },
 			), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'inference-configuration-children',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)\/children$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'inference-configuration-children': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			return ok({ children: await listImmediateInferenceChildren(
 				context.env.BICKR_D1,
@@ -958,14 +760,7 @@ export const agentRuntimeRouteTable = [
 				{ ...inferenceListingInput(context.url), defaults: await bickrInferenceDefaultsFromEnvironment(context.env) },
 			), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'inference-configuration-impact',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)\/impact$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'inference-configuration-impact': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const configurationId = decodeURIComponent(context.match[2] ?? '');
 			const candidateParentId = context.url.searchParams.get('parentId');
@@ -977,14 +772,7 @@ export const agentRuntimeRouteTable = [
 				coordinator: context.objectId,
 			});
 		},
-	},
-	{
-		id: 'rename-inference-configuration',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)\/rename$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'rename-inference-configuration': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
 			const configuration = await renameInferenceConfiguration(context.env.BICKR_D1, userId, {
@@ -996,14 +784,7 @@ export const agentRuntimeRouteTable = [
 				context.env.BICKR_D1, userId, configuration.id, await bickrInferenceDefaultsFromEnvironment(context.env),
 			), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'reparent-inference-configuration',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)\/reparent$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'reparent-inference-configuration': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
 			const configuration = await reparentInferenceConfiguration(context.env.BICKR_D1, userId, {
@@ -1015,34 +796,12 @@ export const agentRuntimeRouteTable = [
 				context.env.BICKR_D1, userId, configuration.id, await bickrInferenceDefaultsFromEnvironment(context.env),
 			), coordinator: context.objectId });
 		},
-	},
-	{
-		// Read-only consumer presentation deliberately bypasses the edit cutover
-		// gate. Authorization and entity ownership remain mandatory, while the
-		// resolver follows the same 0/1/2 state machine as provider execution.
-		id: 'get-inference-consumer-annotations',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/inference-consumers\/annotations$/,
-		dispatch: 'direct',
-		pureRead: true,
-		handler: async (context) => {
+	'get-inference-consumer-annotations': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const request = parseCanonicalInferenceAnnotationRequest(await readJsonBody(context.request));
 			return ok(await canonicalInferenceAnnotations(context, userId, request));
 		},
-	},
-	{
-		// Set-oriented canonical model labels for the participants an owner screen
-		// is already rendering. It answers with resolved model strings only, so an
-		// owner UI never reconstructs an effective model locally and never reads a
-		// configuration per row. Registered before the single-configuration route,
-		// whose pattern would otherwise claim this path segment.
-		id: 'inference-configuration-bot-effective-models',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/inference-configurations\/effective-models$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'inference-configuration-bot-effective-models': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			if (context.coordinator.ownerUserId !== userId) {
 				throw new RepositoryError('forbidden', 'Inference consumer request was dispatched to the wrong coordinator.', 403);
@@ -1067,30 +826,7 @@ export const agentRuntimeRouteTable = [
 				coordinator: context.objectId,
 			});
 		},
-	},
-	{
-		// The single inference fact a public participant profile publishes.
-		//
-		// Every viewer reads the same string because resolution is pinned to the
-		// participant's own owner and the caller is never an input: the Pages
-		// proxy sends no viewer identity, and this handler asks for none. It runs
-		// the same canonical resolution the runtime runs for a real tick, so the
-		// value is live rather than a publish-time snapshot, and it projects only
-		// the effective model out of the resolved provider settings — never the
-		// base URL, provider routing, credential, or the configuration graph that
-		// produced it.
-		//
-		// Addressing is the world/handle pair the rest of the public profile
-		// already uses, so visibility and not-found behavior are exactly the
-		// public profile's: one participant per request, no batch, no
-		// enumeration. Everything past that addressed lookup is owner-scoped and
-		// fails opaquely — see publicEffectiveModelForBot.
-		id: 'public-bot-effective-model',
-		method: 'GET',
-		pattern: /^\/worlds\/([^/]+)\/bots\/([^/]+)\/effective-model$/,
-		dispatch: 'direct',
-		pureRead: true,
-		handler: async (context) => {
+	'public-bot-effective-model': async (context) => {
 			const world = await worldByHandle(context.env.BICKR_D1, decodeURIComponent(context.match[1] ?? ''));
 			const bot = await botByHandle(
 				context.env.BICKR_KV,
@@ -1108,18 +844,7 @@ export const agentRuntimeRouteTable = [
 				} satisfies PublicBotEffectiveModel,
 			});
 		},
-	},
-	{
-		// Owner-authenticated lookup of the fixed entry belonging to one account,
-		// world, or participant. Ownership of the named entity is checked before
-		// its configuration address is derived, so a client never derives one and
-		// an unowned entity is an ordinary not-found.
-		id: 'get-fixed-inference-configuration',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/inference-configurations\/fixed\/([^/]+)\/?([^/]*)$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'get-fixed-inference-configuration': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const reference = parseFixedInferenceConfigurationReference(
 				decodeURIComponent(context.match[2] ?? ''),
@@ -1133,14 +858,7 @@ export const agentRuntimeRouteTable = [
 				await bickrInferenceDefaultsFromEnvironment(context.env),
 			), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'get-inference-configuration',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'get-inference-configuration': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			return ok({ configuration: await inferenceConfigurationOwnerDto(
 				context.env.BICKR_D1,
@@ -1149,14 +867,7 @@ export const agentRuntimeRouteTable = [
 				await bickrInferenceDefaultsFromEnvironment(context.env),
 			), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'update-inference-configuration',
-		method: 'PATCH',
-		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'update-inference-configuration': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
 			if (body.overrides === undefined && body.credential === undefined) throw new InputError('An overrides or credential update is required.');
@@ -1170,14 +881,7 @@ export const agentRuntimeRouteTable = [
 				context.env.BICKR_D1, userId, configuration.id, await bickrInferenceDefaultsFromEnvironment(context.env),
 			), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'delete-inference-configuration',
-		method: 'DELETE',
-		pattern: /^\/users\/([^/]+)\/inference-configurations\/([^/]+)$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'delete-inference-configuration': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
 			const impact = await deleteInferenceConfiguration(context.env.BICKR_D1, userId, {
@@ -1187,14 +891,7 @@ export const agentRuntimeRouteTable = [
 			});
 			return ok({ impact, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'get-inference-translation-annotation',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/inference-translation\/annotation$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'get-inference-translation-annotation': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			if (context.coordinator.ownerUserId !== userId) {
 				throw new RepositoryError('forbidden', 'Translation annotation was dispatched to the wrong coordinator.', 403);
@@ -1217,16 +914,7 @@ export const agentRuntimeRouteTable = [
 				coordinator: context.objectId,
 			});
 		},
-	},
-	{
-		// After both handle censuses reach zero, advance the view schema version
-		// and delete this route with the owned backfill function.
-		id: 'deleted-reference-handle-backfill',
-		method: 'POST',
-		pattern: /^\/maintenance\/tool-result-handles$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: async (context) => {
+	'deleted-reference-handle-backfill': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const body = requiredRecord(await readOptionalJsonBody(context.request));
@@ -1239,15 +927,7 @@ export const agentRuntimeRouteTable = [
 			const repair = accountIndexRepairEnvironment(context.env).repairOwnedObject;
 			return ok({ page: await backfillDeletedReferenceHandles(context.env.BICKR_D1, repair, cursor) });
 		},
-	},
-	{
-		// Retire after a zero active-row census and the next view schema version.
-		id: 'legacy-history-maintenance',
-		method: 'POST',
-		pattern: /^\/maintenance\/legacy-history\/(census|compact)$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: async (context) => {
+	'legacy-history-maintenance': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const body = requiredRecord(await readOptionalJsonBody(context.request));
@@ -1255,14 +935,7 @@ export const agentRuntimeRouteTable = [
 			if (!context.env.BOT_RUNTIME) throw new RepositoryError('server_error', 'Runtime binding is unavailable.', 500);
 			return ok({ page: await legacyHistoryFleetPage({ ...context.env, BOT_RUNTIME: context.env.BOT_RUNTIME }, context.match[1] === 'census' ? 'census' : 'compact', cursor, body.limit) });
 		},
-	},
-	{
-		id: 'instruction-localization-sweep',
-		method: 'POST',
-		pattern: /^\/maintenance\/instruction-localization\/(runtime|bootstrap)$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: async (context) => {
+	'instruction-localization-sweep': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const maintenance = await readMaintenanceState(context.env.BICKR_D1);
@@ -1275,14 +948,7 @@ export const agentRuntimeRouteTable = [
 				? await sweepRuntimeLocalization({ ...context.env, BOT_RUNTIME: context.env.BOT_RUNTIME }, cursor)
 				: await sweepBootstrapLocalization(context.env.BICKR_KV, context.env.BICKR_D1, cursor) });
 		},
-	},
-	{
-		id: 'inference-provider-default-barrier-sweep-fleet-status',
-		method: 'GET',
-		pattern: /^\/inference-graph\/provider-default-barrier-sweep\/status$/,
-		dispatch: 'direct',
-		pureRead: true,
-		handler: async (context) => {
+	'inference-provider-default-barrier-sweep-fleet-status': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			}
@@ -1294,14 +960,7 @@ export const agentRuntimeRouteTable = [
 				...(context.url.searchParams.get('limit') ? { limit: requiredPositiveInteger(context.url.searchParams.get('limit'), 'limit') } : {}),
 			}) });
 		},
-	},
-	{
-		id: 'run-inference-provider-default-barrier-sweep-fleet',
-		method: 'POST',
-		pattern: /^\/inference-graph\/provider-default-barrier-sweep$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: async (context) => {
+	'run-inference-provider-default-barrier-sweep-fleet': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			}
@@ -1319,14 +978,7 @@ export const agentRuntimeRouteTable = [
 					: { INTERNAL_SERVICE_SECRET: context.env.INTERNAL_SERVICE_SECRET }),
 			}, { limit: requestedLimit }) });
 		},
-	},
-	{
-		id: 'inference-graph-fleet-status',
-		method: 'GET',
-		pattern: /^\/inference-graph\/fleet-status$/,
-		dispatch: 'direct',
-		pureRead: true,
-		handler: async (context) => {
+	'inference-graph-fleet-status': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			}
@@ -1336,14 +988,7 @@ export const agentRuntimeRouteTable = [
 				...(context.url.searchParams.get('limit') ? { limit: requiredPositiveInteger(context.url.searchParams.get('limit'), 'limit') } : {}),
 			}) });
 		},
-	},
-	{
-		id: 'inference-graph-cleanup',
-		method: 'POST',
-		pattern: /^\/inference-graph\/cleanup$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: async (context) => {
+	'inference-graph-cleanup': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			}
@@ -1364,66 +1009,31 @@ export const agentRuntimeRouteTable = [
 				body.limit === undefined ? undefined : requiredPositiveInteger(body.limit, 'limit'),
 			) });
 		},
-	},
-	{
-		id: 'activate-inference-graph-lifecycle',
-		method: 'POST',
-		pattern: /^\/inference-graph\/activate-lifecycle$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: async (context) => {
+	'activate-inference-graph-lifecycle': async (context) => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) {
 				throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			}
 			requireSchedulerServiceRequest(context.request);
 			return ok(await activateInferenceGraphLifecycle(context.env.BICKR_D1));
 		},
-	},
-	{
-		id: 'health',
-		method: '*',
-		pattern: /^\/health$/,
-		dispatch: 'direct',
-		pureRead: true,
-		handler: async ({ env }) =>
+	'health': async ({ env }) =>
 			json({
 				maintenance: await readMaintenanceState(env.BICKR_D1),
 				ok: true,
 				runtime: 'agent-runtime-worker',
 			}),
-	},
-	{
-		id: 'translate',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/translate$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: async (context) => {
+	'translate': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseTranslationInput(await readJsonBody(context.request));
 			const translation = await translateForUser(context.env, userId, input.text);
 			return ok({ translation, coordinator: context.objectId });
 		},
-	},
-    {
-        id: 'dismiss-discord-invite',
-        method: 'POST',
-        pattern: /^\/users\/([^/]+)\/discord-invite\/dismiss$/,
-        dispatch: 'user-coordinator',
-        pureRead: false,
-        handler: async (context) => {
+	'dismiss-discord-invite': async (context) => {
             const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
             await userById(context.env.BICKR_KV, userId);
             return ok(await dismissDiscordInvite(context.env.BICKR_D1, userId));
         },
-    },
-	{
-		id: 'update-profile',
-		method: 'PATCH',
-		pattern: /^\/users\/([^/]+)\/profile$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'update-profile': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseUpdateUserProfileInput(await readJsonBody(context.request));
 			const compatibilityFieldMask = input.inferenceSettings === undefined ? null : legacyInferenceCompatibilityFieldMask(input.inferenceSettings);
@@ -1477,28 +1087,14 @@ export const agentRuntimeRouteTable = [
 			} satisfies AccountMutationResult;
 			return ok({ ...result, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'link-provider-identity',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/auth\/identities$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'link-provider-identity': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const profile = providerProfileFromUnknown(await readJsonBody(context.request));
 			const user = await linkProviderIdentity(context.env.BICKR_KV, context.env.BICKR_D1, userId, profile);
 			const result = { kind: 'provider_identity_linked', profile: userProfile(user, await listUserAuthIdentities(context.env.BICKR_D1, userId)) } satisfies AccountMutationResult;
 			return ok({ ...result, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'unlink-provider-identity',
-		method: 'DELETE',
-		pattern: /^\/users\/([^/]+)\/auth\/identities\/([^/]+)$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'unlink-provider-identity': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const providerValue = decodeURIComponent(context.match[2] ?? '');
 			if (!(authProviders as readonly string[]).includes(providerValue)) {
@@ -1508,14 +1104,7 @@ export const agentRuntimeRouteTable = [
 			const result = { kind: 'provider_identity_unlinked', profile: userProfile(await userById(context.env.BICKR_KV, userId), identities) } satisfies AccountMutationResult;
 			return ok({ ...result, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'search-entities',
-		method: 'GET',
-		pattern: /^\/search\/entities$/,
-		dispatch: 'direct',
-		pureRead: true,
-		handler: async (context) => {
+	'search-entities': async (context) => {
 			requireAuthenticatedServiceRequest(context.request);
 			const mode = parseSearchMode(context.url.searchParams.get('mode'));
 			if (mode !== 'semantic') {
@@ -1534,41 +1123,20 @@ export const agentRuntimeRouteTable = [
 			});
 			return ok({ search: result, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'reindex-search-vectors',
-		method: 'POST',
-		pattern: /^\/search\/reindex-vectors$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: async (context) => {
+	'reindex-search-vectors': async (context) => {
 			requireSchedulerServiceRequest(context.request);
 			const limit = Number(context.url.searchParams.get('limit') ?? 100);
 			const result = await reindexSearchVectors(context.env.BICKR_D1, context.env, Number.isFinite(limit) ? limit : 100);
 			return ok({ reindex: result, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'inference-cost-statistics',
-		method: 'GET',
-		pattern: /^\/statistics\/inference-costs$/,
-		dispatch: 'direct',
-		pureRead: true,
-		handler: async (context) => {
+	'inference-cost-statistics': async (context) => {
 			requireAuthenticatedServiceRequest(context.request);
 			return ok({
 				stats: publicGlobalInferenceCostStats(await cachedGlobalInferenceCostStats(context.env.BICKR_D1)),
 				coordinator: context.objectId,
 			});
 		},
-	},
-	{
-		id: 'owned-bot-token-spend',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/bots\/token-spend$/,
-		dispatch: 'direct',
-		pureRead: true,
-		handler: async (context) => {
+	'owned-bot-token-spend': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const now = new Date();
 			const [owner, bots] = await Promise.all([
@@ -1590,27 +1158,13 @@ export const agentRuntimeRouteTable = [
 				coordinator: context.objectId,
 			});
 		},
-	},
-	{
-		id: 'spread-owned-bot-ticks',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/bots\/spread-ticks$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'spread-owned-bot-ticks': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseSpreadBotTicksInput(await readJsonBody(context.request));
 			const spread = await spreadUserBotTicks(context.env.BICKR_KV, context.env.BICKR_D1, userId, input.botIds);
 			return ok({ spread, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'user-avatar-prompt',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/avatar\/prompt$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'user-avatar-prompt': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseAvatarPromptRequest(await readOptionalJsonBody(context.request));
 			if (context.request.headers.get('accept')?.includes('text/event-stream')) {
@@ -1626,14 +1180,7 @@ export const agentRuntimeRouteTable = [
 			const prompt = await prefillAvatarPrompt(context.env, { kind: 'user', userId }, input, avatarProvider, avatarPromptSettingsRuntime);
 			return ok({ prompt, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'user-avatar-generate',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/avatar\/generate$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'user-avatar-generate': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseAvatarGenerationRequest(await readJsonBody(context.request));
 			if (context.request.headers.get('accept')?.includes('text/event-stream')) {
@@ -1642,14 +1189,7 @@ export const agentRuntimeRouteTable = [
 			const candidate = await generateAvatar(context.env, { kind: 'user', userId }, input, avatarProvider);
 			return ok({ candidate, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'user-avatar-apply',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/avatar\/apply$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'user-avatar-apply': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const body = runtimeRecord(await readJsonBody(context.request));
 			// The client stamps apply settings with the entity's effective language
@@ -1689,14 +1229,7 @@ export const agentRuntimeRouteTable = [
 			}
 			return ok({ profile, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'create-bot',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/bots$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'create-bot': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const input = parseCreateBotInput(await readJsonBody(context.request));
@@ -1709,14 +1242,7 @@ export const agentRuntimeRouteTable = [
 			const bot = await botSummaryById(context.env.BICKR_KV, context.env.BICKR_D1, operation.entityId);
 			return ok({ bot, coordinator: context.objectId }, { status: 201 });
 		},
-	},
-	{
-		id: 'create-world',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/worlds$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'create-world': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseCreateWorldInput(await readJsonBody(context.request));
 			const operation = await reserveWorldCreate(context, userId, input);
@@ -1727,14 +1253,7 @@ export const agentRuntimeRouteTable = [
 			}
 			return ok({ world, coordinator: context.objectId }, { status: 201 });
 		},
-	},
-	{
-		id: 'update-world',
-		method: 'PATCH',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'update-world': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 				const input = parseUpdateWorldInput(await readJsonBody(context.request));
@@ -1752,14 +1271,7 @@ export const agentRuntimeRouteTable = [
 			if (compatibilityFieldMask) await resumePendingLegacyInferenceCompatibilityWrite(context, userId);
 			return ok({ world: updated, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'delete-world',
-		method: 'DELETE',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'delete-world': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const operation = await reserveWorldDelete(context, userId, worldHandle);
@@ -1770,14 +1282,7 @@ export const agentRuntimeRouteTable = [
 			}
 			return ok({ world: worldSummaryFromDocument(deleted), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'create-bot-group',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/groups$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'create-bot-group': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
@@ -1788,14 +1293,7 @@ export const agentRuntimeRouteTable = [
 			});
 			return ok({ group: requiredBotGroupMutationResult(result, 'bot_group_created'), coordinator: context.objectId }, { status: 201 });
 		},
-	},
-	{
-		id: 'update-bot-group',
-		method: 'PATCH',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/groups\/([^/]+)$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'update-bot-group': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
@@ -1807,14 +1305,7 @@ export const agentRuntimeRouteTable = [
 			});
 			return ok({ group: requiredBotGroupMutationResult(result, 'bot_group_updated'), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'delete-bot-group',
-		method: 'DELETE',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/groups\/([^/]+)$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'delete-bot-group': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
@@ -1823,14 +1314,7 @@ export const agentRuntimeRouteTable = [
 			});
 			return ok({ group: requiredBotGroupMutationResult(result, 'bot_group_deleted'), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'add-bot-group-members',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/groups\/([^/]+)\/bots$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'add-bot-group-members': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
@@ -1842,14 +1326,7 @@ export const agentRuntimeRouteTable = [
 			});
 			return ok({ group: requiredBotGroupMutationResult(result, 'bot_group_updated'), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'remove-bot-group-member',
-		method: 'DELETE',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/groups\/([^/]+)\/bots\/([^/]+)$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'remove-bot-group-member': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
@@ -1861,42 +1338,21 @@ export const agentRuntimeRouteTable = [
 			});
 			return ok({ group: requiredBotGroupMutationResult(result, 'bot_group_updated'), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'context-budget-migration-sweep',
-		method: 'POST',
-		pattern: /^\/maintenance\/context-budget$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: async context => {
+	'context-budget-migration-sweep': async context => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const body = requiredRecord(await readOptionalJsonBody(context.request));
 			if (!context.env.USER_BOTS) throw new RepositoryError('server_error', 'Owner coordinator binding is unavailable.', 500);
 			return ok({ page: await migrateContextBudgetPage({ ...context.env, USER_BOTS: context.env.USER_BOTS }, contextBudgetMigrationCursor(body.cursor)) });
 		},
-	},
-	{
-		id: 'migrate-owned-context-budget',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/context-budget-migration$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async context => {
+	'migrate-owned-context-budget': async context => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);
 			requireSchedulerServiceRequest(context.request);
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			if (context.coordinator.ownerUserId !== userId || !context.coordinator.queue) throw new RepositoryError('forbidden', 'The owner coordinator must run this migration.', 403);
 			return ok({ migration: contextBudgetMigrationResult(await migrateOwnedContextBudget(context.env.BICKR_KV, context.env.BICKR_D1, decodeURIComponent(context.match[2] ?? ''), userId)) });
 		},
-	},
-	{
-		id: 'participant-time-sweep',
-		method: 'POST',
-		pattern: /^\/maintenance\/participant-time$/,
-		dispatch: 'direct',
-		pureRead: false,
-		handler: async (context) => {
+	'participant-time-sweep': async (context) => {
 			requireSchedulerServiceRequest(context.request);
 			if (!context.env.USER_BOTS) throw new RepositoryError('server_error', 'Owner coordinator binding is unavailable.', 500);
 			const owners = context.env.USER_BOTS;
@@ -1912,14 +1368,7 @@ export const agentRuntimeRouteTable = [
 				return payload.data.normalization;
 			} }, 'bot', { purpose: 'participant_time' }) });
 		},
-	},
-	{
-		id: 'normalize-bot-time',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/normalize-time$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'normalize-bot-time': async (context) => {
 			requireSchedulerServiceRequest(context.request);
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
@@ -1934,14 +1383,7 @@ export const agentRuntimeRouteTable = [
 			await writeJson(context.env.BICKR_KV, kvKeys.bot(botId), normalized);
 			return ok({ normalization: { kind: 'rewritten' } });
 		},
-	},
-	{
-		id: 'update-bot',
-		method: 'PATCH',
-		pattern: userBotPattern,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'update-bot': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			// This check and the write run under the owner coordinator queue. A
@@ -1996,14 +1438,7 @@ export const agentRuntimeRouteTable = [
 			// With a revision guard, the owner queue proves the write advanced it exactly once.
 			return ok({ bot, affectedBots, ...(expectedRevision !== null ? { revision: Number(expectedRevision) + 1 } : {}), coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'unlink-bot-clone',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/clone\/unlink$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'unlink-bot-clone': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			const rawBot = await rawBotById(context.env.BICKR_KV, context.env.BICKR_D1, botId);
@@ -2028,14 +1463,7 @@ export const agentRuntimeRouteTable = [
 			await Promise.all(affectedBots.map((affectedBot) => upsertBotVector(context.env, affectedBot)));
 			return ok({ bot, affectedBots, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'relink-bot-clone',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/clone\/relink$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'relink-bot-clone': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			const bot = await relinkBotClone(context.env.BICKR_KV, context.env.BICKR_D1, botId, userId);
@@ -2044,14 +1472,7 @@ export const agentRuntimeRouteTable = [
 			await Promise.all(affectedBots.map((affectedBot) => upsertBotVector(context.env, affectedBot)));
 			return ok({ bot, affectedBots, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'bot-avatar-prompt',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar\/prompt$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'bot-avatar-prompt': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			const input = parseAvatarPromptRequest(await readOptionalJsonBody(context.request));
@@ -2074,14 +1495,7 @@ export const agentRuntimeRouteTable = [
 			);
 			return ok({ prompt, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'bot-avatar-generate',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar\/generate$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'bot-avatar-generate': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			const input = parseAvatarGenerationRequest(await readJsonBody(context.request));
@@ -2091,14 +1505,7 @@ export const agentRuntimeRouteTable = [
 			const candidate = await generateAvatar(context.env, { kind: 'bot', userId, botId }, input, avatarProvider);
 			return ok({ candidate, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'bot-avatar-apply',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/bots\/([^/]+)\/avatar\/apply$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'bot-avatar-apply': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			const body = runtimeRecord(await readJsonBody(context.request));
@@ -2145,14 +1552,7 @@ export const agentRuntimeRouteTable = [
 			await Promise.all(affectedBots.map((affectedBot) => upsertBotVector(context.env, affectedBot)));
 			return ok({ bot, affectedBots, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'world-avatar-prompt',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar\/prompt$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'world-avatar-prompt': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const input = parseAvatarPromptRequest(await readOptionalJsonBody(context.request));
@@ -2175,14 +1575,7 @@ export const agentRuntimeRouteTable = [
 			);
 			return ok({ prompt, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'world-avatar-prompt-settings',
-		method: 'GET',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar\/prompt-settings$/,
-		dispatch: 'user-coordinator',
-		pureRead: true,
-		handler: async (context) => {
+	'world-avatar-prompt-settings': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const settings = await resolvedWorldAvatarPromptSettings(
@@ -2192,14 +1585,7 @@ export const agentRuntimeRouteTable = [
 			);
 			return ok({ settings, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'world-avatar-generate',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar\/generate$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'world-avatar-generate': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const input = parseAvatarGenerationRequest(await readJsonBody(context.request));
@@ -2209,14 +1595,7 @@ export const agentRuntimeRouteTable = [
 			const candidate = await generateAvatar(context.env, { kind: 'world', userId, worldHandle }, input, avatarProvider);
 			return ok({ candidate, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'world-avatar-apply',
-		method: 'POST',
-		pattern: /^\/users\/([^/]+)\/worlds\/([^/]+)\/avatar\/apply$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'world-avatar-apply': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const body = runtimeRecord(await readJsonBody(context.request));
@@ -2258,14 +1637,7 @@ export const agentRuntimeRouteTable = [
 			}
 			return ok({ world, coordinator: context.objectId });
 		},
-	},
-	{
-		id: 'delete-bot',
-		method: 'DELETE',
-		pattern: userBotPattern,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'delete-bot': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			const operation = await reserveBotDelete(context, userId, botId);
@@ -2275,14 +1647,7 @@ export const agentRuntimeRouteTable = [
 				coordinator: context.objectId,
 			});
 		},
-	},
-	{
-		id: 'delete-profile',
-		method: 'DELETE',
-		pattern: /^\/users\/([^/]+)\/profile$/,
-		dispatch: 'user-coordinator',
-		pureRead: false,
-		handler: async (context) => {
+	'delete-profile': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = await readJsonBody(context.request);
 			if (!input || typeof input !== 'object' || Array.isArray(input) || (input as { confirmCascade?: unknown }).confirmCascade !== true) {
@@ -2304,14 +1669,17 @@ export const agentRuntimeRouteTable = [
 				coordinator: context.objectId,
 			}, { status: result.kind === 'account_delete_pending' ? 202 : 200 });
 		},
-	},
-	{
-		id: 'bot-runtime',
-		method: '*',
-		pattern: /^\/bots\/([^/]*)(?:\/.*)?$/,
-		dispatch: 'bot-runtime',
-	},
-] as const satisfies readonly AgentRuntimeRoute[];
+};
+
+export const agentRuntimeRouteTable: readonly AgentRuntimeRoute[] = agentRuntimeRouteDeclarations.map((route) => {
+	if (route.dispatch === 'bot-runtime' || route.dispatch === 'account-bootstrap') {
+		return route;
+	}
+	return {
+		...route,
+		handler: agentRuntimeRouteHandlers[route.id],
+	};
+});
 
 type LegacyInferenceCompatibilityWrite =
 	| { kind: 'account'; entityId: string; revision: number; settings: BotInferenceSettings }
@@ -2829,21 +2197,13 @@ type ResolvedAgentRuntimeRoute = {
 	match: RegExpExecArray;
 };
 
-export type AgentRuntimeRouteMatch = {
-	handlerId: (typeof agentRuntimeRouteTable)[number]['id'];
-	dispatch: (typeof agentRuntimeRouteTable)[number]['dispatch'];
-	pureRead: boolean;
-	params: readonly string[];
-};
+export type AgentRuntimeRouteMatch = AgentRuntimeRouteDeclarationMatch;
 
 function isResolvedRoutePureRead(resolved: ResolvedAgentRuntimeRoute | null, pathname: string, method: string): boolean {
 	if (!resolved) {
 		return false;
 	}
-	if ('pureRead' in resolved.route) {
-		return resolved.route.pureRead;
-	}
-	return isBotRuntimePureReadRoute(pathname, method);
+	return isAgentRuntimeRouteDeclarationPureRead(resolved.route, pathname, method);
 }
 
 function resolveAgentRuntimeRoute(pathname: string, method: string): ResolvedAgentRuntimeRoute | null {
@@ -2860,15 +2220,7 @@ function resolveAgentRuntimeRoute(pathname: string, method: string): ResolvedAge
 }
 
 export function matchAgentRuntimeRoute(pathname: string, method: string): AgentRuntimeRouteMatch | null {
-	const resolved = resolveAgentRuntimeRoute(pathname, method);
-	return resolved
-		? {
-				handlerId: resolved.route.id,
-				dispatch: resolved.route.dispatch,
-				pureRead: isResolvedRoutePureRead(resolved, pathname, method),
-				params: resolved.match.slice(1),
-			}
-		: null;
+	return matchAgentRuntimeRouteDeclaration(pathname, method);
 }
 
 // Retained only while a personal-forum rename/profile projection is stale.
@@ -3089,8 +2441,10 @@ export async function runUserBotsConvergenceAlarm(
 }
 
 async function applyOuterWorkerBusyPolicy(response: Response, pureRead: boolean): Promise<Response> {
-	const busy = await inspectServiceBusyResponse(response);
-	return busy ? errorResponse(busy, { pureRead }) : response;
+	return await enforceForwardedServiceBusyPolicy(response, {
+		pureRead,
+		makeBusyResponse: (error, isPureRead) => errorResponse(error, { pureRead: isPureRead }),
+	});
 }
 
 export async function handleAgentRuntimeWorkerRequest(request: Request, env: Env): Promise<Response> {

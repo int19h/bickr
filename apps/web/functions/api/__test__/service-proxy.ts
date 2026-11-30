@@ -1,6 +1,8 @@
 import { readJsonBody } from "@bickr/shared/api";
+import { enforceForwardedServiceBusyPolicy } from "@bickr/shared/d1-errors";
 import { addInternalServiceAuthHeader, internalServiceUrl } from "@bickr/shared/internal-service";
-import { isExplicitMaintenanceRequest, isPureReadBotNoteRequest, mutationMaintenanceResponse } from "@bickr/shared/maintenance";
+import { isExplicitMaintenanceRequest, mutationMaintenanceResponse } from "@bickr/shared/maintenance";
+import { isAgentRuntimePureReadRoute, isForumCoordinatorPureReadRoute } from "@bickr/shared/service-route-policy";
 import { asRecord, InputError, requiredText } from "@bickr/shared/validation";
 import { type AppEnv } from "../_auth";
 import { pageErrorResponse } from "../_errors";
@@ -49,7 +51,10 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 			headers: serviceProxyHeaders(input.headers, env.INTERNAL_SERVICE_SECRET),
 			method: input.method,
 		});
-		innerPureRead = isPureReadServiceProxyTarget(input.service, serviceRequest);
+		const servicePathname = new URL(serviceRequest.url).pathname;
+		innerPureRead = input.service === "agent-runtime"
+			? isAgentRuntimePureReadRoute(servicePathname, input.method)
+			: isForumCoordinatorPureReadRoute(servicePathname, input.method);
 		// Maintenance routes enforce their own service authentication and action rules.
 		const maintenanceOperation = input.service === "agent-runtime" && isExplicitMaintenanceRequest(serviceRequest);
 		const maintenanceResponse = maintenanceOperation ? null : await mutationMaintenanceResponse(serviceRequest, env.BICKR_D1, {
@@ -60,7 +65,13 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 		if (maintenanceResponse) {
 			return maintenanceResponse;
 		}
-		const response = await serviceBinding(env, input.service).fetch(serviceRequest);
+		const response = await enforceForwardedServiceBusyPolicy(
+			await serviceBinding(env, input.service).fetch(serviceRequest),
+			{
+				pureRead: innerPureRead,
+				makeBusyResponse: (error, isPureRead) => pageErrorResponse(error, { pureRead: isPureRead }),
+			},
+		);
 		return safeServiceProxyResponse(response);
 	} catch (error) {
 		return pageErrorResponse(error, { pureRead: innerPureRead });
@@ -182,34 +193,6 @@ function requiredString(value: unknown, label: string, maxLength: number, allowE
 		throw new InputError(`${label} must be ${maxLength} characters or fewer.`);
 	}
 	return value;
-}
-
-function isPureReadServiceProxyTarget(service: ServiceProxyService, request: Request): boolean {
-	const method = request.method.toUpperCase();
-	const pathname = new URL(request.url).pathname;
-	if (service === "forum-coordinator") {
-		return method === "GET" && (pathname === "/health" || /^\/threads\/[^/]+$/.test(pathname));
-	}
-	if (isPureReadBotNoteRequest(request)) {
-		return true;
-	}
-	if (method === "POST" && /^\/users\/[^/]+\/inference-consumers\/annotations$/.test(pathname)) {
-		return true;
-	}
-	if (method !== "GET") {
-		return false;
-	}
-	return (
-		pathname === "/health"
-		|| pathname === "/statistics/inference-costs"
-		|| pathname === "/search/entities"
-		|| /^\/worlds\/[^/]+\/bots\/[^/]+\/effective-model$/.test(pathname)
-		|| /^\/users\/[^/]+\/bots\/token-spend$/.test(pathname)
-		|| /^\/users\/[^/]+\/worlds\/[^/]+\/avatar\/prompt-settings$/.test(pathname)
-		|| /^\/users\/[^/]+\/inference-configurations(?:\/[^/]+(?:\/(?:parent-candidates|children|impact))?)?$/.test(pathname)
-		|| /^\/bots\/[^/]+\/(?:status|messages|events|inference-logs|submissions|token-spend|token-usage|context-budget|notes)$/.test(pathname)
-		|| /^\/bots\/[^/]+\/(?:messages\/[^/]+\/logs|requests\/[^/]+|compaction-sessions\/[^/]+|submissions\/[^/]+)$/.test(pathname)
-	);
 }
 
 function safeServiceProxyResponse(response: Response): Response {

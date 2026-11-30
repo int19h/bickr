@@ -11,7 +11,7 @@ import { projectGovernanceDeletionIntent, readGovernanceDeletionIntent, type Gov
 import { parseInferenceAttribution } from "@bickr/shared/inference-attribution";
 import { fail, ok, readJsonBody } from "@bickr/shared/api";
 import {
-	inspectServiceBusyResponse,
+	enforceForwardedServiceBusyPolicy,
 	isD1UniqueConstraintError,
 	isOverloadError,
 	serviceBusyMessage,
@@ -35,6 +35,7 @@ import { worldCoordinatorRepositoryMutations, RepositoryError, rawForumSummaryBy
 import { parseOwnerWorldMutation } from "@bickr/shared/owner-world-mutation";
 import type { WorldLifecycleMutationResult } from "@bickr/shared/world-lifecycle-protocol";
 import { deleteSearchVector, upsertForumSearchVector, upsertWorldSearchVector } from "@bickr/shared/search";
+import { isForumCoordinatorPureReadRoute } from "@bickr/shared/service-route-policy";
 import {
 	commentAvatarOverlay,
 	commentWithCurrentAvatar,
@@ -992,8 +993,10 @@ export default {
 		const pureRead = isPureReadCoordinatorRequest(request);
 		try {
 			const response = await handleForumWorkerFetch(request, env);
-			const busy = await inspectServiceBusyResponse(response);
-			return busy ? errorResponse(busy, { pureRead }) : response;
+			return await enforceForwardedServiceBusyPolicy(response, {
+				pureRead,
+				makeBusyResponse: (error, isPureRead) => errorResponse(error, { pureRead: isPureRead }),
+			});
 		} catch (error) {
 			return errorResponse(error, { pureRead });
 		}
@@ -2136,10 +2139,7 @@ function forumCoordinatorNotFoundResponse(): Response {
 }
 
 function isPureReadCoordinatorRequest(request: Request): boolean {
-	if (request.method !== "GET") {
-		return false;
-	}
-	return /^\/threads\/[^/]+$/.test(new URL(request.url).pathname);
+	return isForumCoordinatorPureReadRoute(new URL(request.url).pathname, request.method);
 }
 
 function errorResponse(error: unknown, options?: { pureRead?: boolean }): Response {
