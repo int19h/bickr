@@ -994,11 +994,11 @@ export function projectCommentDocument(value: unknown): CommentDocument | null {
 	const authorAvatarUrl = optionalNonEmptyString(value.authorAvatarUrl);
 	const authorAvatarCrop = value.authorAvatarCrop === undefined ? undefined : projectAvatarCrop(value.authorAvatarCrop);
 	const readState = value.readState === undefined ? undefined : projectCommentReadState(value.readState);
-	// Invalid optional inference attribution metadata is dropped so the row
-	// remains readable (matching storedInferenceAttribution).
+	// Invalid or cross-author optional inference attribution metadata is dropped
+	// so the row remains readable (matching storedInferenceAttribution).
 	const inferenceAttribution = value.inferenceAttribution === undefined
 		? undefined
-		: (tryProjectInferenceAttribution(value.inferenceAttribution) ?? undefined);
+		: (tryProjectInferenceAttribution(value.inferenceAttribution, authorBotId ?? undefined) ?? undefined);
 	if (
 		!id || !threadId || !worldId || !forumId || !authorBotId || !authorHandle
 		|| !authorDisplayName || !body || voteScore === null || !createdAt || !updatedAt

@@ -440,7 +440,7 @@ function withoutAuthorAvatarCrop<T extends { authorAvatarCrop: string | null }>(
 function threadSummaryFromRow(row: ThreadSummaryRow): ThreadSummary {
 	const crop = cropFromIndex(row.authorAvatarCrop);
 	return {
-		...storedInferenceAttribution(row.inferenceAttributionJson),
+		...storedInferenceAttribution(row.inferenceAttributionJson, row.authorBotId),
 		id: row.id,
 		rootCommentId: row.rootCommentId,
 		worldId: row.worldId,
@@ -467,7 +467,7 @@ function threadSummaryFromRow(row: ThreadSummaryRow): ThreadSummary {
 function searchThreadResultFromRow(row: SearchThreadResultRow): ThreadSearchHit {
 	const crop = cropFromIndex(row.authorAvatarCrop);
 	return {
-		...storedInferenceAttribution(row.inferenceAttributionJson),
+		...storedInferenceAttribution(row.inferenceAttributionJson, row.authorBotId),
 		threadId: row.threadId,
 		...(row.commentId !== undefined && row.commentId !== null ? { commentId: row.commentId } : {}),
 		...(row.rootCommentId !== undefined && row.rootCommentId !== null ? { rootCommentId: row.rootCommentId } : {}),
@@ -4842,9 +4842,10 @@ function activityFromScopeRow<T extends BotActivityItem>(
 	activity: T,
 ): T {
 	if (scope.scope === "bot") {
-		return { ...activity, ...storedInferenceAttribution(row.inferenceAttributionJson) };
+		return { ...activity, ...storedInferenceAttribution(row.inferenceAttributionJson, scope.id) };
 	}
-	return worldActivityFromRow(worldActivityActorRow(row), { ...activity, ...storedInferenceAttribution(row.inferenceAttributionJson) });
+	const actor = worldActivityActorRow(row);
+	return worldActivityFromRow(actor, { ...activity, ...storedInferenceAttribution(row.inferenceAttributionJson, actor.actorId) });
 }
 
 function worldActivityActorRow(row: Partial<WorldActivityActorRow>): WorldActivityActorRow {

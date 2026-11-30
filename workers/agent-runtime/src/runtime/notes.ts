@@ -2,6 +2,7 @@ import { participantListLimits } from '@bickr/shared/content-limits';
 import { agentIssue } from '../localization/issues';
 import { AgentInputError, AgentRepositoryError } from '../errors';
 import type { FactoryText } from '@bickr/shared/localization';
+import { storedInferenceAttribution } from '@bickr/shared/inference-attribution';
 import type { InferenceAttribution } from '@bickr/shared/model';
 import { extractCanonicalEntityReferences, type CanonicalEntityReference } from '@bickr/shared/mentions';
 import { RepositoryError } from '@bickr/shared/repository';
@@ -251,7 +252,7 @@ export class BotNotesStore {
 			'SELECT entity_kind, entity_id, handle FROM note_links WHERE note_id = ? ORDER BY entity_kind, handle LIMIT ?', id, maxNoteLinks,
 		).toArray().map((link) => ({ kind: link.entity_kind, entityId: link.entity_id, handle: link.handle }));
 		const metadata = { createdAt: row.created_at, updatedAt: row.updated_at, revision: row.revision, links,
-			...(row.inference_attribution_json ? { inferenceAttribution: JSON.parse(row.inference_attribution_json) as InferenceAttribution } : {}) };
+			...storedInferenceAttribution(row.inference_attribution_json) };
 		if (row.content_source === 'factory') {
 			if (row.note_id !== planNoteId || row.content !== '') throw new Error('Invalid stored factory note.');
 			return { ...metadata, source: 'factory', id: planNoteId, content: '' };

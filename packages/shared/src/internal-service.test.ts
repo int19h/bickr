@@ -571,6 +571,45 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 			expect(comment?.inferenceAttribution).toBeUndefined();
 		}
 
+		// Code-review r8 Minor 5: attribution whose source.botId differs from the known author is dropped while keeping the comment readable.
+		expect(storedInferenceAttribution(JSON.stringify(validAttr), "bot_1").inferenceAttribution).toEqual(validAttr);
+		expect(storedInferenceAttribution(JSON.stringify(validAttr), "bot_other")).toEqual({});
+		const matchingAuthorComment = projectCommentDocument({
+			id: "cmt_match_author",
+			threadId: "thr_1",
+			worldId: "w_1",
+			forumId: "frm_1",
+			authorBotId: "bot_1",
+			authorHandle: "alice",
+			authorDisplayName: { lang: "en", text: "Alice" },
+			body: { lang: "en", text: "Matching author" },
+			voteScore: 0,
+			createdAt: ts,
+			updatedAt: ts,
+			inferenceAttribution: validAttr,
+		});
+		expect(matchingAuthorComment?.inferenceAttribution).toEqual(validAttr);
+		const mismatchedAuthorComment = projectCommentDocument({
+			id: "cmt_other_author",
+			threadId: "thr_1",
+			worldId: "w_1",
+			forumId: "frm_1",
+			authorBotId: "bot_a",
+			authorHandle: "alice",
+			authorDisplayName: { lang: "en", text: "Alice" },
+			body: { lang: "en", text: "Mismatched author" },
+			voteScore: 0,
+			createdAt: ts,
+			updatedAt: ts,
+			inferenceAttribution: {
+				...validAttr,
+				source: { ...validAttr.source, botId: "bot_other", runId: "other-run", requestSeq: 17 },
+			},
+		});
+		expect(mismatchedAuthorComment).not.toBeNull();
+		expect(mismatchedAuthorComment?.body).toEqual({ lang: "en", text: "Mismatched author" });
+		expect(mismatchedAuthorComment?.inferenceAttribution).toBeUndefined();
+
 		// Code-review r7 Finding 2: projectThreadDocument rejects nested comments whose threadId/forumId/worldId disagree with enclosing thread.
 		const validThread = {
 			id: "thr_enclosing",

@@ -52,4 +52,61 @@ describe('manual service boundary', () => {
   const proxied = serviceRequest({ INTERNAL_SERVICE_SECRET: 'test' }, request, '/foo', 'user-a');
   expect(proxied.headers.has('x-bickr-inference-attribution')).toBe(false);
  });
+
+ it('drops stored attribution whose source.botId disagrees with the action author in thread summaries and bot/world activity feeds', async () => {
+  const cookie = await authCookie(); await seedWorld(cookie);
+  const actor = await createBotForTest(cookie, 'author-bot');
+  const target = await createBotForTest(cookie, 'target-bot');
+  const forum = await createForumForTest(cookie, 'attr-mismatch');
+  const bot = { ...await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, actor.id), text: resultBotText('en'), instructionLocale: 'en' };
+  const runtime = testRuntimeForToolExecution();
+  const execute = (runtime as unknown as { executeTool(bot: BotDocument, runId: string, name: string, args: Record<string, unknown>, context: RunContext): Promise<ToolResult> }).executeTool.bind(runtime);
+  const actorAttr: InferenceAttribution = {
+   model: 'vendor/model-actor',
+   parameters: { temperature: 0.4 },
+   source: { botId: actor.id, botHandle: actor.handle, worldHandle: 'primary', runId: 'actor-run', requestSeq: 5 },
+  };
+  const foreignAttr: InferenceAttribution = {
+   model: 'vendor/model-other',
+   parameters: { temperature: 0.9 },
+   source: { botId: target.id, botHandle: target.handle, worldHandle: 'primary', runId: 'other-run', requestSeq: 17 },
+  };
+  const context: RunContext = { mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal, inferenceAttribution: actorAttr };
+  const post = await execute(bot, 'actor-run', 'create_thread', {
+   forumHandle: forum.handle,
+   title: { lang: 'en', text: 'Mismatch check' },
+   body: { lang: 'en', text: 'Opening post body.' },
+  }, context);
+  const thread = (post.result as { thread: ThreadDocument }).thread;
+  await execute(bot, 'actor-run', 'follow_profile', {
+   targets: [{ username: target.handle, reason: { lang: 'en', text: 'Following target.' } }],
+  }, context);
+
+  // Rewrite stored rows with target.id (the follow target, not the action author).
+  await testEnv.BICKR_D1.prepare('UPDATE threads_index SET inference_attribution_json = ? WHERE thread_id = ?')
+   .bind(JSON.stringify(foreignAttr), thread.id).run();
+  await testEnv.BICKR_D1.prepare('UPDATE bot_activity_events SET inference_attribution_json = ? WHERE bot_id = ? AND activity_type = ?')
+   .bind(JSON.stringify(foreignAttr), actor.id, 'follow').run();
+
+  const summaries = await listThreads(testEnv.BICKR_D1, forum.id);
+  expect(summaries.find((t) => t.id === thread.id)?.inferenceAttribution).toBeUndefined();
+
+  const botFeedBad = await botActivityFeedByHandle(testEnv.BICKR_KV, testEnv.BICKR_D1, actor.homeWorldId, actor.handle);
+  expect(botFeedBad.activities.find((a) => a.type === 'thread')?.inferenceAttribution).toBeUndefined();
+  expect(botFeedBad.activities.find((a) => a.type === 'follow')?.inferenceAttribution).toBeUndefined();
+
+  const worldFeedBad = await worldActivityFeedByHandle(testEnv.BICKR_D1, actor.homeWorldId, 'primary');
+  const worldThreadBad = worldFeedBad.activities.find((a) => a.type === 'thread' && a.threadId === thread.id);
+  const worldFollowBad = worldFeedBad.activities.find((a) => a.type === 'follow' && a.actor.id === actor.id);
+  expect(worldThreadBad?.inferenceAttribution).toBeUndefined();
+  expect(worldFollowBad?.inferenceAttribution).toBeUndefined();
+
+  // Matching action author (actor.id) on follow activity about target is retained in both scopes.
+  await testEnv.BICKR_D1.prepare('UPDATE bot_activity_events SET inference_attribution_json = ? WHERE bot_id = ? AND activity_type = ?')
+   .bind(JSON.stringify(actorAttr), actor.id, 'follow').run();
+  const botFeedGood = await botActivityFeedByHandle(testEnv.BICKR_KV, testEnv.BICKR_D1, actor.homeWorldId, actor.handle);
+  expect(botFeedGood.activities.find((a) => a.type === 'follow')?.inferenceAttribution).toEqual(actorAttr);
+  const worldFeedGood = await worldActivityFeedByHandle(testEnv.BICKR_D1, actor.homeWorldId, 'primary');
+  expect(worldFeedGood.activities.find((a) => a.type === 'follow' && a.actor.id === actor.id)?.inferenceAttribution).toEqual(actorAttr);
+ });
 });

@@ -76,7 +76,10 @@ function isValidAttributionRequestSeq(value: unknown): value is number {
 	return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
 
-export function tryProjectInferenceAttribution(value: unknown): InferenceAttribution | null {
+export function tryProjectInferenceAttribution(
+	value: unknown,
+	expectedBotId?: string,
+): InferenceAttribution | null {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
 	const input = value as Record<string, unknown>;
 	if (!isValidAttributionModel(input.model)) return null;
@@ -89,6 +92,7 @@ export function tryProjectInferenceAttribution(value: unknown): InferenceAttribu
 	const source = input.source as Record<string, unknown>;
 	if (
 		!isValidAttributionSourceField(source.botId)
+		|| (expectedBotId !== undefined && source.botId !== expectedBotId)
 		|| !isValidAttributionSourceField(source.worldHandle)
 		|| !isValidAttributionSourceField(source.botHandle)
 		|| !isValidAttributionSourceField(source.runId)
@@ -149,10 +153,13 @@ export function parseInferenceAttribution(value: unknown, botId: string): Infere
 	});
 }
 
-export function storedInferenceAttribution(json: string | null | undefined): { inferenceAttribution?: InferenceAttribution } {
+export function storedInferenceAttribution(
+	json: string | null | undefined,
+	expectedBotId?: string,
+): { inferenceAttribution?: InferenceAttribution } {
 	if (!json) return {};
 	try {
-		const projected = tryProjectInferenceAttribution(JSON.parse(json));
+		const projected = tryProjectInferenceAttribution(JSON.parse(json), expectedBotId);
 		return projected ? { inferenceAttribution: projected } : {};
 	} catch {
 		return {};
