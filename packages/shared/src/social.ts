@@ -562,6 +562,7 @@ export function normalizeThreadDefaults(document: ThreadDocument): ThreadDocumen
 	const normalized: ThreadDocument = {
 		...current,
 		schemaVersion,
+		title: localizedTextFromStored(current.title),
 		comments,
 		commentCount: comments.length,
 		voteScore: rootComment.voteScore,
@@ -585,7 +586,7 @@ function isCurrentThreadDocumentShape(document: ThreadDocument): boolean {
 	);
 }
 
-function normalizeCommentDocument(comment: CommentDocument): CommentDocument {
+export function normalizeCommentDocument(comment: CommentDocument): CommentDocument {
 	const raw = comment as CommentDocument & Record<string, unknown>;
 	// The avatar fields are not part of a stored comment (§2.7): they are a
 	// read-time overlay, and dropping them here is what retires the ones older

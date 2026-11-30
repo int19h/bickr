@@ -1,7 +1,8 @@
-import { projectPublicInferenceParameters } from "./inference-attribution";
+import { tryProjectInferenceAttribution } from "./inference-attribution";
 import { instructionLanguageNames, type InstructionLanguagePreference, type InstructionLocale } from "./instruction-language";
 import type { IndexedEntityType } from "./index-versions";
 import {
+	localizedTextFromStored,
 	schemaVersion as currentSchemaVersion,
 	type AvatarCrop,
 	type AvatarImage,
@@ -22,7 +23,6 @@ import {
 	type CommentReadState,
 	type ForumDocument,
 	type ForumSummary,
-	type InferenceAttribution,
 	type JsonObject,
 	type LanguageTag,
 	type LocalizedText,
@@ -46,6 +46,13 @@ import {
 	type WorldDocument,
 	type WorldSummary,
 } from "./model";
+import {
+	normalizeBotDefaults,
+	normalizeForumDefaults,
+	normalizeUserDefaults,
+	normalizeWorldDefaults,
+} from "./repository";
+import { normalizeCommentDocument, normalizeThreadDefaults } from "./social";
 import { parseProviderRouting } from "./validation";
 
 export type ProjectedIndexedDocument =
@@ -86,9 +93,11 @@ function safeInteger(value: unknown): number | null {
 	return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 }
 
-function projectStoredLanguage(value: unknown): LanguageTag | null | undefined {
-	if (value === undefined || value === null) return null;
-	return typeof value === "string" && value.length > 0 ? (value as LanguageTag) : undefined;
+function isStoredLocalizedTextInput(value: unknown): boolean {
+	if (typeof value === "string") return true;
+	return isPlainRecord(value)
+		&& typeof value.text === "string"
+		&& (value.lang === undefined || value.lang === null || typeof value.lang === "string");
 }
 
 function projectProviderRouting(value: unknown): JsonObject | null {
@@ -109,12 +118,16 @@ function projectStringArray(value: unknown): string[] | null {
 	return out;
 }
 
-export function projectLocalizedText(value: unknown): LocalizedText | null {
+export function projectLocalizedText(
+	value: unknown,
+	fallbackLang: LanguageTag | null = null,
+): LocalizedText | null {
 	if (!isPlainRecord(value)) return null;
 	if (typeof value.text !== "string") return null;
-	const lang = nullableLanguageTag(value.lang);
-	if (lang === undefined) return null;
-	return { lang, text: value.text };
+	if (value.lang !== undefined && value.lang !== null && typeof value.lang !== "string") {
+		return null;
+	}
+	return localizedTextFromStored(value, fallbackLang);
 }
 
 function projectStoredLocalizedText(
@@ -123,12 +136,12 @@ function projectStoredLocalizedText(
 	allowMissing = false,
 ): LocalizedText | null {
 	if (value === undefined) {
-		return allowMissing ? { lang: fallbackLang, text: "" } : null;
+		return allowMissing ? localizedTextFromStored(undefined, fallbackLang) : null;
 	}
-	if (typeof value === "string") {
-		return { lang: fallbackLang, text: value };
+	if (!isStoredLocalizedTextInput(value)) {
+		return null;
 	}
-	return projectLocalizedText(value);
+	return localizedTextFromStored(value, fallbackLang);
 }
 
 export function projectAvatarCrop(value: unknown): AvatarCrop | null {
@@ -716,7 +729,7 @@ function projectPublicUser(value: unknown): PublicUser | null {
 	const id = nonEmptyString(value.id);
 	const handle = nonEmptyString(value.handle);
 	const language = nullableLanguageTag(value.language);
-	const displayName = projectLocalizedText(value.displayName);
+	const displayName = language === undefined ? null : projectLocalizedText(value.displayName, language);
 	const avatar = value.avatar === undefined ? undefined : projectAvatarImage(value.avatar);
 	const avatarUrl = optionalNonEmptyString(value.avatarUrl);
 	const avatarCrop = value.avatarCrop === undefined ? undefined : projectAvatarCrop(value.avatarCrop);
@@ -747,18 +760,18 @@ export function projectWorldSummary(value: unknown): WorldSummary | null {
 	const id = nonEmptyString(value.id);
 	const handle = nonEmptyString(value.handle);
 	const language = nullableLanguageTag(value.language);
-	const name = projectLocalizedText(value.name);
-	const description = projectLocalizedText(value.description);
-	const prompt = projectLocalizedText(value.prompt);
-	const recurringPrompt = projectLocalizedText(value.recurringPrompt);
-	const initialBotNotification = projectLocalizedText(value.initialBotNotification);
+	const name = language === undefined ? null : projectLocalizedText(value.name, language);
+	const description = language === undefined ? null : projectLocalizedText(value.description, language);
+	const prompt = language === undefined ? null : projectLocalizedText(value.prompt, language);
+	const recurringPrompt = language === undefined ? null : projectLocalizedText(value.recurringPrompt, language);
+	const initialBotNotification = language === undefined ? null : projectLocalizedText(value.initialBotNotification, language);
 	const createdByUserId = nonEmptyString(value.createdByUserId);
 	const createdAt = nonEmptyString(value.createdAt);
 	const updatedAt = nonEmptyString(value.updatedAt);
 	const avatar = value.avatar === undefined ? undefined : projectAvatarImage(value.avatar);
 	const avatarUrl = optionalNonEmptyString(value.avatarUrl);
 	const avatarCrop = value.avatarCrop === undefined ? undefined : projectAvatarCrop(value.avatarCrop);
-	const imageGeneration = value.imageGeneration === undefined ? undefined : projectBotImageGenerationSettings(value.imageGeneration);
+	const imageGeneration = value.imageGeneration === undefined ? undefined : projectBotImageGenerationSettings(value.imageGeneration, { fallbackLang: language ?? null });
 	const postingSettings = value.postingSettings === undefined ? undefined : projectPostingSettings(value.postingSettings);
 	const threadSettings = value.threadSettings === undefined ? undefined : projectThreadSettings(value.threadSettings);
 	if (
@@ -799,7 +812,7 @@ export function projectForumSummary(value: unknown): ForumSummary | null {
 	const worldHandle = nonEmptyString(value.worldHandle);
 	const handle = nonEmptyString(value.handle);
 	const language = nullableLanguageTag(value.language);
-	const description = projectLocalizedText(value.description);
+	const description = language === undefined ? null : projectLocalizedText(value.description, language);
 	const createdByUserId = nonEmptyString(value.createdByUserId);
 	const createdAt = nonEmptyString(value.createdAt);
 	const updatedAt = nonEmptyString(value.updatedAt);
@@ -836,16 +849,16 @@ export function projectBotSummary(value: unknown): BotSummary | null {
 	const ownerUserId = nonEmptyString(value.ownerUserId);
 	const handle = nonEmptyString(value.handle);
 	const language = nullableLanguageTag(value.language);
-	const displayName = projectLocalizedText(value.displayName);
-	const shortBio = projectLocalizedText(value.shortBio);
+	const displayName = language === undefined ? null : projectLocalizedText(value.displayName, language);
+	const shortBio = language === undefined ? null : projectLocalizedText(value.shortBio, language);
 	const createdAt = nonEmptyString(value.createdAt);
 	const updatedAt = nonEmptyString(value.updatedAt);
 	const owner = value.owner === undefined ? undefined : projectPublicUser(value.owner);
 	const avatar = value.avatar === undefined ? undefined : projectAvatarImage(value.avatar);
 	const avatarUrl = optionalNonEmptyString(value.avatarUrl);
 	const avatarCrop = value.avatarCrop === undefined ? undefined : projectAvatarCrop(value.avatarCrop);
-	const prompt = value.prompt === undefined ? undefined : projectLocalizedText(value.prompt);
-	const inferenceSettings = projectBotInferenceSettings(value.inferenceSettings, { omitApiKey: true }) as PublicBotInferenceSettings | null;
+	const prompt = value.prompt === undefined ? undefined : (language === undefined ? null : projectLocalizedText(value.prompt, language));
+	const inferenceSettings = projectBotInferenceSettings(value.inferenceSettings, { omitApiKey: true, fallbackLang: language ?? null }) as PublicBotInferenceSettings | null;
 	const toolSettings = value.toolSettings === undefined ? undefined : projectBotToolSettings(value.toolSettings);
 	const postingSettings = projectPostingSettings(value.postingSettings);
 	const effectivePostingSettings = projectEffectivePostingSettings(value.effectivePostingSettings);
@@ -945,32 +958,6 @@ export function projectBotGroupSummary(value: unknown): BotGroupSummary | null {
 	};
 }
 
-function projectInferenceAttribution(value: unknown): InferenceAttribution | null {
-	if (!isPlainRecord(value)) return null;
-	const model = nonEmptyString(value.model);
-	if (!model || !isPlainRecord(value.parameters) || !isPlainRecord(value.source)) return null;
-	const parameters = projectPublicInferenceParameters(value.parameters);
-	const botId = nonEmptyString(value.source.botId);
-	const worldHandle = nonEmptyString(value.source.worldHandle);
-	const botHandle = nonEmptyString(value.source.botHandle);
-	const runId = nonEmptyString(value.source.runId);
-	const requestSeq = safeInteger(value.source.requestSeq);
-	if (!botId || !worldHandle || !botHandle || !runId || requestSeq === null) {
-		return null;
-	}
-	return {
-		model,
-		parameters,
-		source: {
-			botId,
-			worldHandle,
-			botHandle,
-			runId,
-			requestSeq,
-		},
-	};
-}
-
 function projectCommentReadState(value: unknown): CommentReadState | null {
 	if (!isPlainRecord(value) || typeof value.isNew !== "boolean") return null;
 	return { isNew: value.isNew };
@@ -991,37 +978,43 @@ function projectThreadReadState(value: unknown): ThreadReadState | null {
 
 export function projectCommentDocument(
 	value: unknown,
-	options: { allowLegacyText?: boolean } = {},
+	options: { normalizeLegacy?: boolean } = {},
 ): CommentDocument | null {
 	if (!isPlainRecord(value)) return null;
-	const id = nonEmptyString(value.id);
-	const threadId = nonEmptyString(value.threadId);
-	const worldId = nonEmptyString(value.worldId);
-	const forumId = nonEmptyString(value.forumId);
-	const authorBotId = nonEmptyString(value.authorBotId);
-	const authorHandle = nonEmptyString(value.authorHandle);
-	const authorDisplayName = options.allowLegacyText
-		? projectStoredLocalizedText(value.authorDisplayName, null)
-		: projectLocalizedText(value.authorDisplayName);
-	const body = options.allowLegacyText
-		? projectStoredLocalizedText(value.body, null)
-		: projectLocalizedText(value.body);
-	const voteScore = finiteNumber(value.voteScore);
-	const createdAt = nonEmptyString(value.createdAt);
-	const updatedAt = nonEmptyString(value.updatedAt);
-	const parentCommentId = optionalNonEmptyString(value.parentCommentId);
-	const editedAt = optionalNonEmptyString(value.editedAt);
-	const deletedAt = optionalNonEmptyString(value.deletedAt);
-	const authorAvatarUrl = optionalNonEmptyString(value.authorAvatarUrl);
-	const authorAvatarCrop = value.authorAvatarCrop === undefined ? undefined : projectAvatarCrop(value.authorAvatarCrop);
-	const readState = value.readState === undefined ? undefined : projectCommentReadState(value.readState);
-	const inferenceAttribution = value.inferenceAttribution === undefined ? undefined : projectInferenceAttribution(value.inferenceAttribution);
+	if (!isStoredLocalizedTextInput(value.authorDisplayName) || !isStoredLocalizedTextInput(value.body)) {
+		return null;
+	}
+	const source: Record<string, unknown> = options.normalizeLegacy
+		? (normalizeCommentDocument(value as CommentDocument) as unknown as Record<string, unknown>)
+		: value;
+	const id = nonEmptyString(source.id);
+	const threadId = nonEmptyString(source.threadId);
+	const worldId = nonEmptyString(source.worldId);
+	const forumId = nonEmptyString(source.forumId);
+	const authorBotId = nonEmptyString(source.authorBotId);
+	const authorHandle = nonEmptyString(source.authorHandle);
+	const authorDisplayName = projectStoredLocalizedText(source.authorDisplayName, null);
+	const body = projectStoredLocalizedText(source.body, null);
+	const voteScore = finiteNumber(source.voteScore);
+	const createdAt = nonEmptyString(source.createdAt);
+	const updatedAt = nonEmptyString(source.updatedAt);
+	const parentCommentId = optionalNonEmptyString(source.parentCommentId);
+	const editedAt = optionalNonEmptyString(source.editedAt);
+	const deletedAt = optionalNonEmptyString(source.deletedAt);
+	const authorAvatarUrl = optionalNonEmptyString(source.authorAvatarUrl);
+	const authorAvatarCrop = source.authorAvatarCrop === undefined ? undefined : projectAvatarCrop(source.authorAvatarCrop);
+	const readState = source.readState === undefined ? undefined : projectCommentReadState(source.readState);
+	// Invalid optional inference attribution metadata is dropped so the row
+	// remains readable (matching storedInferenceAttribution).
+	const inferenceAttribution = source.inferenceAttribution === undefined
+		? undefined
+		: (tryProjectInferenceAttribution(source.inferenceAttribution) ?? undefined);
 	if (
 		!id || !threadId || !worldId || !forumId || !authorBotId || !authorHandle
 		|| !authorDisplayName || !body || voteScore === null || !createdAt || !updatedAt
 		|| parentCommentId === null || editedAt === null || deletedAt === null
 		|| authorAvatarUrl === null || authorAvatarCrop === null
-		|| readState === null || inferenceAttribution === null
+		|| readState === null
 	) {
 		return null;
 	}
@@ -1078,36 +1071,41 @@ function projectEntityBase(value: Record<string, unknown>, expectedType: Indexed
 
 export function projectThreadDocument(value: unknown): ThreadDocument | null {
 	if (!isPlainRecord(value)) return null;
-	const base = projectEntityBase(value, "thread");
+	if (!projectEntityBase(value, "thread")) return null;
+	let normalized: ThreadDocument;
+	try {
+		normalized = normalizeThreadDefaults(value as ThreadDocument);
+	} catch {
+		return null;
+	}
+	const record = normalized as unknown as Record<string, unknown>;
+	const base = projectEntityBase(record, "thread");
 	if (!base) return null;
-	const worldId = nonEmptyString(value.worldId);
-	const worldHandle = nonEmptyString(value.worldHandle);
-	const forumId = nonEmptyString(value.forumId);
-	const forumHandle = nonEmptyString(value.forumHandle);
-	const title = projectStoredLocalizedText(value.title, null);
-	const rootCommentId = nonEmptyString(value.rootCommentId);
-	const url = optionalNonEmptyString(value.url);
-	const readState = value.readState === undefined ? undefined : projectThreadReadState(value.readState);
+	const worldId = nonEmptyString(record.worldId);
+	const worldHandle = nonEmptyString(record.worldHandle);
+	const forumId = nonEmptyString(record.forumId);
+	const forumHandle = nonEmptyString(record.forumHandle);
+	const title = projectLocalizedText(record.title, null);
+	const rootCommentId = nonEmptyString(record.rootCommentId);
+	const url = optionalNonEmptyString(record.url);
+	const commentCount = safeInteger(record.commentCount);
+	const voteScore = finiteNumber(record.voteScore);
+	const recentCommentCount = safeInteger(record.recentCommentCount);
+	const lastActivityAt = nonEmptyString(record.lastActivityAt);
+	const readState = record.readState === undefined ? undefined : projectThreadReadState(record.readState);
 	if (
 		!worldId || !worldHandle || !forumId || !forumHandle || !title || !rootCommentId
-		|| url === null || !Array.isArray(value.comments) || readState === null
+		|| url === null || !Array.isArray(record.comments)
+		|| commentCount === null || voteScore === null || recentCommentCount === null
+		|| !lastActivityAt || readState === null
 	) {
 		return null;
 	}
 	const comments: CommentDocument[] = [];
-	for (const item of value.comments) {
-		const projected = projectCommentDocument(item, { allowLegacyText: true });
+	for (const item of record.comments) {
+		const projected = projectCommentDocument(item);
 		if (!projected) return null;
 		comments.push(projected);
-	}
-	const rootComment = comments.find((comment) => comment.id === rootCommentId);
-	const commentCount = value.commentCount === undefined ? comments.length : safeInteger(value.commentCount);
-	const voteScore = value.voteScore === undefined ? (rootComment?.voteScore ?? 0) : finiteNumber(value.voteScore);
-	const recentCommentCount = value.recentCommentCount === undefined ? 0 : safeInteger(value.recentCommentCount);
-	const latestCommentAt = comments.reduce((latest, comment) => (comment.createdAt > latest ? comment.createdAt : latest), base.createdAt);
-	const lastActivityAt = value.lastActivityAt === undefined ? latestCommentAt : nonEmptyString(value.lastActivityAt);
-	if (commentCount === null || voteScore === null || recentCommentCount === null || !lastActivityAt) {
-		return null;
 	}
 	return {
 		...base,
@@ -1130,24 +1128,33 @@ export function projectThreadDocument(value: unknown): ThreadDocument | null {
 
 export function projectForumDocument(value: unknown): ForumDocument | null {
 	if (!isPlainRecord(value)) return null;
-	const base = projectEntityBase(value, "forum");
+	if (!projectEntityBase(value, "forum")) return null;
+	if (value.language !== undefined && value.language !== null && typeof value.language !== "string") return null;
+	if (value.readOnly !== undefined && typeof value.readOnly !== "boolean") return null;
+	if (!isStoredLocalizedTextInput(value.description)) return null;
+	if (value.threadSettings !== undefined && !projectThreadSettings(value.threadSettings)) return null;
+	let normalized: ForumDocument;
+	try {
+		normalized = normalizeForumDefaults(value as ForumDocument);
+	} catch {
+		return null;
+	}
+	const record = normalized as unknown as Record<string, unknown>;
+	const base = projectEntityBase(record, "forum");
 	if (!base) return null;
-	const worldId = nonEmptyString(value.worldId);
-	const worldHandle = nonEmptyString(value.worldHandle);
-	const handle = nonEmptyString(value.handle);
-	const handleAtDeletion = optionalNonEmptyString(value.handleAtDeletion);
-	const language = projectStoredLanguage(value.language);
-	const description = language === undefined ? null : projectStoredLocalizedText(value.description, language);
-	const createdByUserId = nonEmptyString(value.createdByUserId);
-	const personalBotId = optionalNonEmptyString(value.personalBotId);
-	const threadSettings = value.threadSettings === undefined ? undefined : projectThreadSettings(value.threadSettings);
-	// Pre-#168 stored forum documents omit readOnly and normalize to false
-	// (matching normalizeForumDefaults in repository.ts).
-	const readOnly = value.readOnly === undefined ? false : typeof value.readOnly === "boolean" ? value.readOnly : null;
+	const worldId = nonEmptyString(record.worldId);
+	const worldHandle = nonEmptyString(record.worldHandle);
+	const handle = nonEmptyString(record.handle);
+	const handleAtDeletion = optionalNonEmptyString(record.handleAtDeletion);
+	const language = nullableLanguageTag(record.language);
+	const description = language === undefined ? null : projectLocalizedText(record.description, language);
+	const createdByUserId = nonEmptyString(record.createdByUserId);
+	const personalBotId = optionalNonEmptyString(record.personalBotId);
+	const threadSettings = record.threadSettings === undefined ? undefined : projectThreadSettings(record.threadSettings);
 	if (
 		!worldId || !worldHandle || !handle || handleAtDeletion === null
 		|| language === undefined || !description || !createdByUserId
-		|| personalBotId === null || threadSettings === null || readOnly === null
+		|| personalBotId === null || threadSettings === null || typeof record.readOnly !== "boolean"
 	) {
 		return null;
 	}
@@ -1163,37 +1170,48 @@ export function projectForumDocument(value: unknown): ForumDocument | null {
 		createdByUserId,
 		...(personalBotId !== undefined ? { personalBotId } : {}),
 		...(threadSettings !== undefined ? { threadSettings } : {}),
-		readOnly,
+		readOnly: record.readOnly,
 	};
 }
 
 export function projectWorldDocument(value: unknown): WorldDocument | null {
 	if (!isPlainRecord(value)) return null;
-	const base = projectEntityBase(value, "world");
+	if (!projectEntityBase(value, "world")) return null;
+	if (value.language !== undefined && value.language !== null && typeof value.language !== "string") return null;
+	if (value.recurringPromptEnabled !== undefined && typeof value.recurringPromptEnabled !== "boolean") return null;
+	if (value.visibility !== undefined && value.visibility !== "public") return null;
+	if (!isStoredLocalizedTextInput(value.name) || !isStoredLocalizedTextInput(value.description)) return null;
+	if (value.imageGeneration !== undefined && !isPlainRecord(value.imageGeneration)) return null;
+	if (value.postingSettings !== undefined && !projectPostingSettings(value.postingSettings)) return null;
+	if (value.threadSettings !== undefined && !projectThreadSettings(value.threadSettings)) return null;
+	let normalized: WorldDocument;
+	try {
+		normalized = normalizeWorldDefaults(value as WorldDocument);
+	} catch {
+		return null;
+	}
+	const record = normalized as unknown as Record<string, unknown>;
+	const base = projectEntityBase(record, "world");
 	if (!base) return null;
-	const handle = nonEmptyString(value.handle);
-	const handleAtDeletion = optionalNonEmptyString(value.handleAtDeletion);
-	const language = projectStoredLanguage(value.language);
-	const name = language === undefined ? null : projectStoredLocalizedText(value.name, language);
-	const description = language === undefined ? null : projectStoredLocalizedText(value.description, language);
-	const prompt = language === undefined ? null : projectStoredLocalizedText(value.prompt, language, true);
-	const recurringPromptEnabled =
-		value.recurringPromptEnabled === undefined ? false
-		: typeof value.recurringPromptEnabled === "boolean" ? value.recurringPromptEnabled
-		: null;
-	const recurringPrompt = language === undefined ? null : projectStoredLocalizedText(value.recurringPrompt, language, true);
-	const initialBotNotification = language === undefined ? null : projectStoredLocalizedText(value.initialBotNotification, language, true);
-	const createdByUserId = nonEmptyString(value.createdByUserId);
-	const avatar = value.avatar === undefined ? undefined : projectAvatarImage(value.avatar);
+	const handle = nonEmptyString(record.handle);
+	const handleAtDeletion = optionalNonEmptyString(record.handleAtDeletion);
+	const language = nullableLanguageTag(record.language);
+	const name = language === undefined ? null : projectLocalizedText(record.name, language);
+	const description = language === undefined ? null : projectLocalizedText(record.description, language);
+	const prompt = language === undefined ? null : projectLocalizedText(record.prompt, language);
+	const recurringPrompt = language === undefined ? null : projectLocalizedText(record.recurringPrompt, language);
+	const initialBotNotification = language === undefined ? null : projectLocalizedText(record.initialBotNotification, language);
+	const createdByUserId = nonEmptyString(record.createdByUserId);
+	const avatar = record.avatar === undefined ? undefined : projectAvatarImage(record.avatar);
 	const imageGeneration =
-		value.imageGeneration === undefined ? undefined
-		: projectBotImageGenerationSettings(value.imageGeneration, { allowLegacyText: true, fallbackLang: language ?? null });
-	const postingSettings = value.postingSettings === undefined ? undefined : projectPostingSettings(value.postingSettings);
-	const threadSettings = value.threadSettings === undefined ? undefined : projectThreadSettings(value.threadSettings);
-	const visibility = value.visibility === undefined ? "public" : value.visibility === "public" ? "public" : null;
+		record.imageGeneration === undefined ? undefined
+		: projectBotImageGenerationSettings(record.imageGeneration, { allowLegacyText: true, fallbackLang: language ?? null });
+	const postingSettings = record.postingSettings === undefined ? undefined : projectPostingSettings(record.postingSettings);
+	const threadSettings = record.threadSettings === undefined ? undefined : projectThreadSettings(record.threadSettings);
+	const visibility = record.visibility === undefined ? "public" : record.visibility === "public" ? "public" : null;
 	if (
 		!handle || handleAtDeletion === null || language === undefined
-		|| !name || !description || !prompt || recurringPromptEnabled === null
+		|| !name || !description || !prompt || typeof record.recurringPromptEnabled !== "boolean"
 		|| !recurringPrompt || !initialBotNotification || !createdByUserId
 		|| avatar === null || imageGeneration === null || postingSettings === null
 		|| threadSettings === null || visibility === null
@@ -1209,7 +1227,7 @@ export function projectWorldDocument(value: unknown): WorldDocument | null {
 		name,
 		description,
 		prompt,
-		recurringPromptEnabled,
+		recurringPromptEnabled: record.recurringPromptEnabled,
 		recurringPrompt,
 		...(avatar !== undefined ? { avatar } : {}),
 		...(imageGeneration !== undefined ? { imageGeneration } : {}),
@@ -1223,16 +1241,27 @@ export function projectWorldDocument(value: unknown): WorldDocument | null {
 
 export function projectUserDocument(value: unknown): UserDocument | null {
 	if (!isPlainRecord(value)) return null;
-	const base = projectEntityBase(value, "user");
+	if (!projectEntityBase(value, "user")) return null;
+	if (value.language !== undefined && value.language !== null && typeof value.language !== "string") return null;
+	if (!isStoredLocalizedTextInput(value.displayName)) return null;
+	if (value.inferenceSettings !== undefined && !isPlainRecord(value.inferenceSettings)) return null;
+	let normalized: UserDocument;
+	try {
+		normalized = normalizeUserDefaults(value as UserDocument);
+	} catch {
+		return null;
+	}
+	const record = normalized as unknown as Record<string, unknown>;
+	const base = projectEntityBase(record, "user");
 	if (!base) return null;
-	const handle = nonEmptyString(value.handle);
-	const language = projectStoredLanguage(value.language);
-	const displayName = language === undefined ? null : projectStoredLocalizedText(value.displayName, language);
-	const avatar = value.avatar === undefined ? undefined : projectAvatarImage(value.avatar);
+	const handle = nonEmptyString(record.handle);
+	const language = nullableLanguageTag(record.language);
+	const displayName = language === undefined ? null : projectLocalizedText(record.displayName, language);
+	const avatar = record.avatar === undefined ? undefined : projectAvatarImage(record.avatar);
 	const inferenceSettings =
-		value.inferenceSettings === undefined ? undefined
-		: projectBotInferenceSettings(value.inferenceSettings, { allowLegacyText: true, fallbackLang: language ?? null });
-	const profileCompletedAt = optionalNonEmptyString(value.profileCompletedAt);
+		record.inferenceSettings === undefined ? undefined
+		: projectBotInferenceSettings(record.inferenceSettings, { allowLegacyText: true, fallbackLang: language ?? null });
+	const profileCompletedAt = optionalNonEmptyString(record.profileCompletedAt);
 	if (!handle || language === undefined || !displayName || avatar === null || inferenceSettings === null || profileCompletedAt === null) {
 		return null;
 	}
@@ -1241,7 +1270,7 @@ export function projectUserDocument(value: unknown): UserDocument | null {
 		type: "user",
 		handle,
 		language,
-		...(typeof value.uiLocale === "string" ? { uiLocale: value.uiLocale as UiLocalePreference } : {}),
+		...(typeof record.uiLocale === "string" ? { uiLocale: record.uiLocale as UiLocalePreference } : {}),
 		displayName,
 		...(avatar !== undefined ? { avatar } : {}),
 		...(inferenceSettings !== undefined ? { inferenceSettings } : {}),
@@ -1249,59 +1278,63 @@ export function projectUserDocument(value: unknown): UserDocument | null {
 	};
 }
 
-function projectStoredBotTickSettings(value: unknown): BotTickSettings | null {
-	if (value === undefined) {
-		return { enabled: false, intervalSeconds: 86_400, compactionThreshold: 0.75 };
-	}
-	if (!isPlainRecord(value)) return null;
-	const normalized: Record<string, unknown> = {
-		...value,
-		enabled: value.enabled === undefined ? false : value.enabled,
-		intervalSeconds: value.intervalSeconds === undefined ? 86_400 : value.intervalSeconds,
-		compactionThreshold: value.compactionThreshold === undefined ? 0.75 : value.compactionThreshold,
-	};
-	return projectBotTickSettings(normalized);
-}
-
 export function projectBotDocument(value: unknown): BotDocument | null {
 	if (!isPlainRecord(value)) return null;
-	const base = projectEntityBase(value, "bot");
+	if (!projectEntityBase(value, "bot")) return null;
+	if (value.language !== undefined && value.language !== null && typeof value.language !== "string") return null;
+	if (
+		value.includeLanguageInSystemPrompt !== undefined
+		&& value.includeLanguageInSystemPrompt !== null
+		&& typeof value.includeLanguageInSystemPrompt !== "boolean"
+		&& value.includeLanguageInSystemPrompt !== 0
+		&& value.includeLanguageInSystemPrompt !== 1
+	) {
+		return null;
+	}
+	if (
+		!isStoredLocalizedTextInput(value.displayName)
+		|| !isStoredLocalizedTextInput(value.shortBio)
+		|| !isStoredLocalizedTextInput(value.prompt)
+	) {
+		return null;
+	}
+	if (value.inferenceSettings !== undefined && !isPlainRecord(value.inferenceSettings)) return null;
+	if (value.toolSettings !== undefined && !projectBotToolSettings(value.toolSettings)) return null;
+	if (value.postingSettings !== undefined && !projectPostingSettings(value.postingSettings)) return null;
+	if (value.tickSettings !== undefined && !isPlainRecord(value.tickSettings)) return null;
+	let normalized: BotDocument;
+	try {
+		normalized = normalizeBotDefaults(value as BotDocument);
+	} catch {
+		return null;
+	}
+	const record = normalized as unknown as Record<string, unknown>;
+	const base = projectEntityBase(record, "bot");
 	if (!base) return null;
-	const homeWorldId = nonEmptyString(value.homeWorldId);
-	const homeWorldHandle = nonEmptyString(value.homeWorldHandle);
-	const ownerUserId = nonEmptyString(value.ownerUserId);
-	const handle = nonEmptyString(value.handle);
-	const handleAtDeletion = optionalNonEmptyString(value.handleAtDeletion);
-	const language = projectStoredLanguage(value.language);
-	const rawIncludeLanguage = value.includeLanguageInSystemPrompt;
-	const includeLanguageInSystemPrompt =
-		typeof rawIncludeLanguage === "boolean" ? rawIncludeLanguage
-		: rawIncludeLanguage === null || rawIncludeLanguage === undefined ? null
-		: rawIncludeLanguage === 0 ? false
-		: rawIncludeLanguage === 1 ? true
-		: undefined;
-	const displayName = language === undefined ? null : projectStoredLocalizedText(value.displayName, language);
-	const shortBio = language === undefined ? null : projectStoredLocalizedText(value.shortBio, language);
-	const prompt = language === undefined ? null : projectStoredLocalizedText(value.prompt, language);
-	const inferenceSettings =
-		value.inferenceSettings === undefined ? {}
-		: projectBotInferenceSettings(value.inferenceSettings, { allowLegacyText: true, fallbackLang: language ?? null });
-	const toolSettings =
-		value.toolSettings === undefined ? { bickrNotes: { enabled: true } }
-		: projectBotToolSettings(value.toolSettings);
-	const postingSettings = value.postingSettings === undefined ? undefined : projectPostingSettings(value.postingSettings);
-	const timeSettings = value.timeSettings === undefined ? undefined : projectTimeSettings(value.timeSettings);
-	const tickSettings = projectStoredBotTickSettings(value.tickSettings);
-	const importSource = value.importSource === undefined ? undefined : projectChirperImportSource(value.importSource);
-	const cloneSource = value.cloneSource === undefined ? undefined : projectBotCloneSourceSummary(value.cloneSource);
-	const localOverrides = value.localOverrides === undefined ? undefined : projectBotLocalOverrides(value.localOverrides, false);
-	const instructionLanguage = value.instructionLanguage === undefined ? undefined : projectInstructionLanguagePreference(value.instructionLanguage);
-	const avatar = value.avatar === undefined ? undefined : projectAvatarImage(value.avatar);
+	const homeWorldId = nonEmptyString(record.homeWorldId);
+	const homeWorldHandle = nonEmptyString(record.homeWorldHandle);
+	const ownerUserId = nonEmptyString(record.ownerUserId);
+	const handle = nonEmptyString(record.handle);
+	const handleAtDeletion = optionalNonEmptyString(record.handleAtDeletion);
+	const language = nullableLanguageTag(record.language);
+	const displayName = language === undefined ? null : projectLocalizedText(record.displayName, language);
+	const shortBio = language === undefined ? null : projectLocalizedText(record.shortBio, language);
+	const prompt = language === undefined ? null : projectLocalizedText(record.prompt, language);
+	const inferenceSettings = projectBotInferenceSettings(record.inferenceSettings, { allowLegacyText: true, fallbackLang: language ?? null });
+	const toolSettings = projectBotToolSettings(record.toolSettings);
+	const postingSettings = record.postingSettings === undefined ? undefined : projectPostingSettings(record.postingSettings);
+	const timeSettings = record.timeSettings === undefined ? undefined : projectTimeSettings(record.timeSettings);
+	const tickSettings = projectBotTickSettings(record.tickSettings);
+	const importSource = record.importSource === undefined ? undefined : projectChirperImportSource(record.importSource);
+	const cloneSource = record.cloneSource === undefined ? undefined : projectBotCloneSourceSummary(record.cloneSource);
+	const localOverrides = record.localOverrides === undefined ? undefined : projectBotLocalOverrides(record.localOverrides, false);
+	const instructionLanguage = record.instructionLanguage === undefined ? undefined : projectInstructionLanguagePreference(record.instructionLanguage);
+	const avatar = record.avatar === undefined ? undefined : projectAvatarImage(record.avatar);
 	if (
 		instructionLanguage === null
 		|| !homeWorldId || !homeWorldHandle || !ownerUserId || !handle || handleAtDeletion === null
 		|| language === undefined
-		|| includeLanguageInSystemPrompt === undefined
+		|| (record.includeLanguageInSystemPrompt !== null && typeof record.includeLanguageInSystemPrompt !== "boolean")
 		|| !displayName || !shortBio || !prompt || !inferenceSettings || !toolSettings
 		|| postingSettings === null || timeSettings === null || !tickSettings
 		|| importSource === null || cloneSource === null || localOverrides === null || avatar === null
@@ -1318,7 +1351,7 @@ export function projectBotDocument(value: unknown): BotDocument | null {
 		handle,
 		...(handleAtDeletion !== undefined ? { handleAtDeletion } : {}),
 		language,
-		includeLanguageInSystemPrompt,
+		includeLanguageInSystemPrompt: record.includeLanguageInSystemPrompt,
 		displayName,
 		shortBio,
 		prompt,

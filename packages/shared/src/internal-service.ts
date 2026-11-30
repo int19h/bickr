@@ -1,13 +1,17 @@
 import { extractPublicBotServiceIssue } from "./bot-service-issues";
-import { isServiceBusyCode, ServiceBusyError } from "./d1-errors";
+import { classifyServiceFailurePrecedence, ServiceBusyError } from "./d1-errors";
 import { MaintenanceControlUnavailableError, MaintenanceModeEnabledError } from "./maintenance";
 import { RepositoryError, type RepositoryErrorDetails } from "./repository-error";
 export {
+	projectBotDocument,
 	projectBotGroupSummary,
+	projectCommentDocument,
 	projectForumDocument,
 	projectForumSummary,
 	projectIndexedDocument,
 	projectThreadDocument,
+	projectUserDocument,
+	projectWorldDocument,
 	projectWorldSummary,
 } from "./internal-documents";
 
@@ -153,25 +157,44 @@ export async function decodeInternalServiceResponse<TData>(
 	const errorStatus = response.status >= 400 ? response.status : 502;
 	if (record) {
 		options.onErrorPayload?.(record, response);
-		const code = typeof record.error === "string" && record.error ? record.error : null;
-		const message = typeof record.message === "string" && record.message ? record.message : fallbackMessage;
-		const issue = extractPublicBotServiceIssue(record);
-		if (isServiceBusyCode(code)) {
-			throw new ServiceBusyError(code, message);
-		}
-		if (code === "maintenance") {
-			if (issue?.key === "issue.service.maintenanceUnavailable") {
-				throw new MaintenanceControlUnavailableError(message);
+		const precedence = classifyServiceFailurePrecedence(record, { status: errorStatus, fallbackMessage });
+		if (precedence.kind === "declared_issue") {
+			if (precedence.issue.key === "issue.service.maintenanceUnavailable") {
+				throw new MaintenanceControlUnavailableError(precedence.message);
 			}
+			if (precedence.issue.key === "issue.service.maintenanceEnabled") {
+				throw new MaintenanceModeEnabledError({
+					enabled: true,
+					message: precedence.message,
+					activatedAt: null,
+					updatedAt: new Date().toISOString(),
+				});
+			}
+			const repoCode = isRepositoryErrorCode(precedence.code) ? precedence.code : "server_error";
+			const parsedDetails = parseServiceErrorDetails(record);
+			throw new RepositoryError(repoCode, precedence.message, errorStatus, {
+				...(parsedDetails ?? {}),
+				botIssue: precedence.issue,
+			});
+		}
+		if (precedence.kind === "overload") {
+			throw new ServiceBusyError(precedence.code, precedence.message);
+		}
+		if (precedence.code === "maintenance") {
 			throw new MaintenanceModeEnabledError({
 				enabled: true,
-				message,
+				message: precedence.message ?? fallbackMessage,
 				activatedAt: null,
 				updatedAt: new Date().toISOString(),
 			});
 		}
-		if (isRepositoryErrorCode(code)) {
-			throw new RepositoryError(code, message, errorStatus, parseServiceErrorDetails(record));
+		if (isRepositoryErrorCode(precedence.code)) {
+			throw new RepositoryError(
+				precedence.code,
+				precedence.message ?? fallbackMessage,
+				errorStatus,
+				parseServiceErrorDetails(record),
+			);
 		}
 	}
 	throw new RepositoryError("server_error", fallbackMessage, errorStatus);

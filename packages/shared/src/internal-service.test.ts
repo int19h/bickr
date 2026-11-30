@@ -1,16 +1,27 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { storedInferenceAttribution } from "./inference-attribution";
 import { parseOwnedObjectIndexRepairResult } from "./index-repair";
-import { projectBotDocument } from "./internal-documents";
+import { projectBotDocument, projectCommentDocument } from "./internal-documents";
 import {
 	decodeInternalServiceResponse,
 	internalServiceAuthHeader,
 	isTrustedInternalServiceRequest,
+	projectForumDocument,
 	projectIndexedDocument,
 	projectThreadDocument,
+	projectUserDocument,
+	projectWorldDocument,
 	projectWorldSummary,
 } from "./internal-service";
 import { parseOwnerWorldMutationResult } from "./owner-world-mutation";
+import {
+	normalizeBotDefaults,
+	normalizeForumDefaults,
+	normalizeUserDefaults,
+	normalizeWorldDefaults,
+} from "./repository";
+import { normalizeThreadDefaults } from "./social";
+import type { BotDocument, ForumDocument, ThreadDocument, UserDocument, WorldDocument } from "./model";
 import { InputError } from "./validation";
 
 const configuredSecret = "configured-internal-service-secret";
@@ -261,7 +272,7 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 		expect(JSON.stringify(projectedUser)).not.toContain("legacy.example");
 		expect(JSON.stringify(projectedUser)).not.toContain("DROP_USER");
 
-		// 5. Legacy ThreadDocument (string title/body/authorDisplayName, omitted derived counts)
+		// 5. Legacy ThreadDocument (schema 1 with { text } title, string comment text, omitted derived counts)
 		const legacyThread = {
 			id: "thr_legacy",
 			type: "thread",
@@ -271,7 +282,7 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 			worldHandle: "main",
 			forumId: "frm_1",
 			forumHandle: "general",
-			title: "Old Title",
+			title: { text: "Old Title" },
 			rootCommentId: "cmt_root",
 			comments: [
 				{
@@ -295,6 +306,7 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 		const projectedThread = projectIndexedDocument(legacyThread, "thread", "thr_legacy");
 		expect(projectedThread).toMatchObject({
 			id: "thr_legacy",
+			schemaVersion: 2,
 			title: { lang: null, text: "Old Title" },
 			commentCount: 1,
 			voteScore: 3,
@@ -302,6 +314,221 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 			lastActivityAt: ts,
 		});
 		expect(JSON.stringify(projectedThread)).not.toContain("DROP_THREAD");
+	});
+
+	it("code-review r6 Findings 1, 3, and 4: shares decoder precedence, matches repository normalizers across all 5 document kinds, and drops malformed optional attribution", async () => {
+		// Finding 1: decodeInternalServiceResponse preserves declared BotServiceIssue even alongside a busy error code.
+		await expect(
+			decodeInternalServiceResponse(
+				Response.json(
+					{
+						ok: false,
+						error: "service_busy_unknown_outcome",
+						message: "Committed but receipt unavailable.",
+						details: { botIssue: { key: "issue.service.mutationReceiptUnavailable", parameters: {} } },
+					},
+					{ status: 503 },
+				),
+				"Fallback.",
+				{ parseData: (data) => data },
+			),
+		).rejects.toMatchObject({
+			name: "RepositoryError",
+			code: "server_error",
+			status: 503,
+			details: { botIssue: { key: "issue.service.mutationReceiptUnavailable", parameters: {} } },
+		});
+
+		await expect(
+			decodeInternalServiceResponse(
+				Response.json(
+					{
+						ok: false,
+						error: "service_busy_unknown_outcome",
+						message: "Forum not found.",
+						details: { botIssue: { key: "issue.service.forumMissing", parameters: {} } },
+					},
+					{ status: 503 },
+				),
+				"Fallback.",
+				{ parseData: (data) => data },
+			),
+		).rejects.toMatchObject({
+			name: "RepositoryError",
+			code: "not_found",
+			status: 503,
+			details: { botIssue: { key: "issue.service.forumMissing", parameters: {} } },
+		});
+
+		const ts = "2026-05-01T00:00:00.000Z";
+		const recentTs = new Date(Date.now() - 60_000).toISOString();
+
+		// Finding 3: compare every document kind reader directly against its repository normalizer on legacy stored shapes.
+		// 1. Forum (schema 1, { text } without lang, and { lang: null, text } with language: "en")
+		for (const rawDesc of [{ text: "Hi" }, { lang: null, text: "Hi" }, "Hi"]) {
+			const forumInput = {
+				id: "frm_norm",
+				type: "forum",
+				schemaVersion: 1,
+				revision: 1,
+				worldId: "w_1",
+				worldHandle: "main",
+				handle: "general",
+				language: "en",
+				description: rawDesc,
+				createdByUserId: "usr_1",
+				createdAt: ts,
+				updatedAt: ts,
+			};
+			const expectedForum = normalizeForumDefaults(forumInput as unknown as ForumDocument);
+			expect(projectForumDocument({ ...forumInput, extraCanary: "DROP" })).toEqual(expectedForum);
+			const repairResult = parseOwnedObjectIndexRepairResult(
+				{ kind: "repaired", document: forumInput },
+				{ entityType: "forum", id: "frm_norm" },
+			);
+			expect(repairResult).toEqual({ kind: "repaired", document: expectedForum });
+		}
+
+		// 2. World (schema 1, { text } without lang, omitted prompt/recurring fields)
+		const worldInput = {
+			id: "w_norm",
+			type: "world",
+			schemaVersion: 1,
+			revision: 1,
+			handle: "norm-world",
+			language: "ja",
+			name: { text: "世界" },
+			description: { lang: null, text: "説明" },
+			createdByUserId: "usr_1",
+			visibility: "public",
+			createdAt: ts,
+			updatedAt: ts,
+		};
+		const expectedWorld = normalizeWorldDefaults(worldInput as unknown as WorldDocument);
+		const expectedWorldClean = Object.fromEntries(
+			Object.entries(expectedWorld).filter(([, v]) => v !== undefined),
+		);
+		expect(projectWorldDocument({ ...worldInput, extraCanary: "DROP" })).toEqual(expectedWorldClean);
+
+		// 3. User (schema 1, { text } without lang, legacy avatarUrl)
+		const userInput = {
+			id: "usr_norm",
+			type: "user",
+			schemaVersion: 1,
+			revision: 1,
+			handle: "norm-user",
+			language: "fr",
+			displayName: { text: "Alice" },
+			avatarUrl: "https://legacy.example/a.png",
+			createdAt: ts,
+			updatedAt: ts,
+		};
+		const expectedUser = normalizeUserDefaults(userInput as unknown as UserDocument);
+		expect(projectUserDocument({ ...userInput, extraCanary: "DROP" })).toEqual(expectedUser);
+
+		// 4. Bot (schema 1, numeric includeLanguageInSystemPrompt, { text } without lang, omitted settings)
+		const botInput = {
+			id: "bot_norm",
+			type: "bot",
+			schemaVersion: 1,
+			revision: 1,
+			homeWorldId: "w_1",
+			homeWorldHandle: "main",
+			ownerUserId: "usr_1",
+			handle: "norm-bot",
+			language: "de",
+			includeLanguageInSystemPrompt: 1,
+			displayName: { text: "Bot" },
+			shortBio: { lang: null, text: "Bio" },
+			prompt: "Prompt",
+			createdAt: ts,
+			updatedAt: ts,
+		};
+		const expectedBot = normalizeBotDefaults(botInput as unknown as BotDocument);
+		const expectedBotClean = Object.fromEntries(
+			Object.entries(expectedBot).filter(([, v]) => v !== undefined),
+		);
+		expect(projectBotDocument({ ...botInput, extraCanary: "DROP" })).toEqual(expectedBotClean);
+
+		// 5. Thread (schema 1, two comments, omitted totals AND stale totals 91 / 77)
+		const baseThreadInput = {
+			id: "thr_norm",
+			type: "thread",
+			schemaVersion: 1,
+			revision: 2,
+			worldId: "w_1",
+			worldHandle: "main",
+			forumId: "frm_1",
+			forumHandle: "general",
+			title: { text: "Legacy Thread" },
+			rootCommentId: "cmt_1",
+			comments: [
+				{
+					id: "cmt_1",
+					threadId: "thr_norm",
+					worldId: "w_1",
+					forumId: "frm_1",
+					authorBotId: "bot_1",
+					authorHandle: "alice",
+					authorDisplayName: "Alice",
+					body: "Old opening post",
+					voteScore: 4,
+					createdAt: ts,
+					updatedAt: ts,
+				},
+				{
+					id: "cmt_2",
+					threadId: "thr_norm",
+					worldId: "w_1",
+					forumId: "frm_1",
+					authorBotId: "bot_2",
+					authorHandle: "bob",
+					authorDisplayName: { text: "Bob" },
+					body: { text: "Recent reply" },
+					voteScore: 1,
+					createdAt: recentTs,
+					updatedAt: recentTs,
+				},
+			],
+			createdAt: ts,
+			updatedAt: recentTs,
+		};
+		for (const variant of [
+			baseThreadInput,
+			{ ...baseThreadInput, commentCount: 91, recentCommentCount: 77, voteScore: 999 },
+		]) {
+			const expectedThread = normalizeThreadDefaults(variant as unknown as ThreadDocument);
+			const projected = projectThreadDocument({ ...variant, extraCanary: "DROP" });
+			expect(projected).toEqual(expectedThread);
+			expect(projected?.schemaVersion).toBe(2);
+			expect(projected?.commentCount).toBe(2);
+			expect(projected?.recentCommentCount).toBe(1);
+			expect(projected?.voteScore).toBe(4);
+			expect(projected?.lastActivityAt).toBe(recentTs);
+		}
+
+		// Minor 4: malformed optional inferenceAttribution (missing source or invalid JSON) drops metadata and keeps row usable.
+		expect(
+			storedInferenceAttribution(JSON.stringify({ model: "openai/gpt-5", parameters: { temperature: 0.5 } })),
+		).toEqual({});
+		expect(storedInferenceAttribution("{not-json")).toEqual({});
+
+		const commentWithPartialAttr = projectCommentDocument({
+			id: "cmt_partial",
+			threadId: "thr_1",
+			worldId: "w_1",
+			forumId: "frm_1",
+			authorBotId: "bot_1",
+			authorHandle: "alice",
+			authorDisplayName: { lang: "en", text: "Alice" },
+			body: { lang: "en", text: "Body" },
+			voteScore: 0,
+			createdAt: ts,
+			updatedAt: ts,
+			inferenceAttribution: { model: "openai/gpt-5", parameters: { temperature: 0.5 } },
+		});
+		expect(commentWithPartialAttr).not.toBeNull();
+		expect(commentWithPartialAttr?.inferenceAttribution).toBeUndefined();
 	});
 
 	it("Finding 6: projects inferenceAttribution.parameters via public allowlist and toolSettings.openRouter via declared fields only", () => {

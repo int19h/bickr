@@ -61,6 +61,38 @@ export function projectPublicInferenceParameters(value: unknown): JsonObject {
 	return parameters;
 }
 
+export function tryProjectInferenceAttribution(value: unknown): InferenceAttribution | null {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+	const input = value as Record<string, unknown>;
+	const model = typeof input.model === "string" && input.model.length > 0 ? input.model : null;
+	if (!model || !input.parameters || typeof input.parameters !== "object" || Array.isArray(input.parameters)) {
+		return null;
+	}
+	if (!input.source || typeof input.source !== "object" || Array.isArray(input.source)) {
+		return null;
+	}
+	const source = input.source as Record<string, unknown>;
+	const botId = typeof source.botId === "string" && source.botId.length > 0 ? source.botId : null;
+	const worldHandle = typeof source.worldHandle === "string" && source.worldHandle.length > 0 ? source.worldHandle : null;
+	const botHandle = typeof source.botHandle === "string" && source.botHandle.length > 0 ? source.botHandle : null;
+	const runId = typeof source.runId === "string" && source.runId.length > 0 ? source.runId : null;
+	const requestSeq = typeof source.requestSeq === "number" && Number.isSafeInteger(source.requestSeq) ? source.requestSeq : null;
+	if (!botId || !worldHandle || !botHandle || !runId || requestSeq === null) {
+		return null;
+	}
+	return {
+		model,
+		parameters: projectPublicInferenceParameters(input.parameters),
+		source: {
+			botId,
+			worldHandle,
+			botHandle,
+			runId,
+			requestSeq,
+		},
+	};
+}
+
 export function projectInferenceAttribution(attribution: InferenceAttribution): InferenceAttribution {
 	return {
 		model: attribution.model,
@@ -96,8 +128,12 @@ export function parseInferenceAttribution(value: unknown, botId: string): Infere
 
 export function storedInferenceAttribution(json: string | null | undefined): { inferenceAttribution?: InferenceAttribution } {
 	if (!json) return {};
-	const parsed = JSON.parse(json) as InferenceAttribution;
-	return { inferenceAttribution: projectInferenceAttribution(parsed) };
+	try {
+		const projected = tryProjectInferenceAttribution(JSON.parse(json));
+		return projected ? { inferenceAttribution: projected } : {};
+	} catch {
+		return {};
+	}
 }
 
 /** HTTP headers accept bytes, while handles and provider names can contain Unicode. */
