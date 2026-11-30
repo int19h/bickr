@@ -6,7 +6,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 	try {
 		const user = await requireUser(env, request);
 		const body = await request.text();
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(env, request, `/users/${encodeURIComponent(user.id)}/translate`, user.id, body),
 		);
 	} catch (error) {

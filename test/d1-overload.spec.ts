@@ -43,6 +43,12 @@ import { onRequestGet as postSearchRoute } from "../apps/web/functions/api/searc
 import { onRequestGet as forumThreadsRoute } from "../apps/web/functions/api/worlds/[worldHandle]/forums/[forumHandle]/threads";
 import { onRequestGet as threadGetRoute } from "../apps/web/functions/api/worlds/[worldHandle]/forums/[forumHandle]/threads/[threadId]";
 import { onRequestPatch as subscriptionsPatchRoute, onRequestPut as subscriptionsPutRoute } from "../apps/web/functions/api/me/subscriptions";
+import { onRequestPost as notesListRoute } from "../apps/web/functions/api/me/bots/[botId]/notes/list";
+import { onRequestPost as notesReadRoute } from "../apps/web/functions/api/me/bots/[botId]/notes/read";
+import { onRequestPost as notesWriteRoute } from "../apps/web/functions/api/me/bots/[botId]/notes/write";
+import { onRequest as runtimeMonitorRoute } from "../apps/web/functions/api/me/bots/[botId]/runtime/monitor";
+import { onRequest as inferenceConfigsRoute } from "../apps/web/functions/api/me/inference-configurations/[[path]]";
+import { onRequestPost as serviceProxyRoute } from "../apps/web/functions/api/__test__/service-proxy";
 import { onRequest as pagesMiddleware } from "../apps/web/functions/_middleware";
 import { onRequestPost as mcpPost } from "../apps/web/functions/mcp";
 import { pageErrorResponse } from "../apps/web/functions/api/_errors";
@@ -2165,5 +2171,253 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 		} finally {
 			await testEnv.BICKR_D1.prepare(`UPDATE maintenance_control SET enabled = 0, activated_at = NULL WHERE id = 1`).run();
 		}
+	});
+
+	it("code-review r5 Finding 4: awaits Pages bindings inside try, preserves service-proxy Retry-After & pureRead policy, and enforces outer Worker busy policy on completed 503s", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const bot = await createBotForTest(cookie, "r5-f4-bot");
+
+		const rejectingAgentEnv = {
+			...testEnv,
+			AGENT_RUNTIME: {
+				fetch: async () => {
+					throw resourceOverloadError();
+				},
+			} as unknown as Fetcher,
+		};
+
+		// 1. Pages pure-read note POST routes catch rejecting AGENT_RUNTIME.fetch -> 503 service_busy + Retry-After: 10
+		for (const [label, route, url, body] of [
+			["notes/list", notesListRoute, `https://bickr.social/api/me/bots/${bot.id}/notes/list`, {}],
+			["notes/read", notesReadRoute, `https://bickr.social/api/me/bots/${bot.id}/notes/read`, { id: "PLAN" }],
+		] as const) {
+			const res = await route(contextFor<typeof notesListRoute>(
+				jsonRequest(url, "POST", body, cookie),
+				{ botId: bot.id },
+				rejectingAgentEnv,
+			));
+			expect(res.status, label).toBe(503);
+			expect(res.headers.get("retry-after"), label).toBe("10");
+			expect(await res.json(), label).toEqual({
+				ok: false,
+				error: "service_busy",
+				message: serviceBusyMessage,
+			});
+		}
+
+		// 2. Pages non-pure-read routes (notes/write and runtime/monitor) catch rejecting binding -> neutral 503 service_busy_unknown_outcome with no Retry-After
+		const writeRes = await notesWriteRoute(contextFor<typeof notesWriteRoute>(
+			jsonRequest(`https://bickr.social/api/me/bots/${bot.id}/notes/write`, "POST", { id: "PLAN", content: "hi" }, cookie),
+			{ botId: bot.id },
+			rejectingAgentEnv,
+		));
+		expect(writeRes.status).toBe(503);
+		expect(writeRes.headers.get("retry-after")).toBeNull();
+		expect(await writeRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		const monitorRes = await runtimeMonitorRoute(contextFor<typeof runtimeMonitorRoute>(
+			new Request(`https://bickr.social/api/me/bots/${bot.id}/runtime/monitor`, { headers: { cookie } }),
+			{ botId: bot.id },
+			rejectingAgentEnv,
+		));
+		expect(monitorRes.status).toBe(503);
+		expect(monitorRes.headers.get("retry-after")).toBeNull();
+		expect(await monitorRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		// 3. Mixed-method inference-configurations route: GET is pureRead, POST is non-pure-read
+		const icGetRes = await inferenceConfigsRoute(contextFor<typeof inferenceConfigsRoute>(
+			new Request("https://bickr.social/api/me/inference-configurations", { method: "GET", headers: { cookie } }),
+			{ path: [] },
+			rejectingAgentEnv,
+		));
+		expect(icGetRes.status).toBe(503);
+		expect(icGetRes.headers.get("retry-after")).toBe("10");
+		expect(await icGetRes.json()).toEqual({ ok: false, error: "service_busy", message: serviceBusyMessage });
+
+		const icPostRes = await inferenceConfigsRoute(contextFor<typeof inferenceConfigsRoute>(
+			jsonRequest("https://bickr.social/api/me/inference-configurations", "POST", { name: "x" }, cookie),
+			{ path: [] },
+			rejectingAgentEnv,
+		));
+		expect(icPostRes.status).toBe(503);
+		expect(icPostRes.headers.get("retry-after")).toBeNull();
+		expect(await icPostRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		// 4. Test service-proxy preserves Retry-After on completed 503 and applies inner pureRead policy when binding rejects
+		const proxyHeaders = {
+			"content-type": "application/json",
+			"x-test-auth-secret": "test-proxy-secret",
+		};
+		const completedBusyProxyEnv = {
+			...testEnv,
+			TEST_AUTH_SECRET: "test-proxy-secret",
+			INTERNAL_SERVICE_SECRET: "test-secret",
+			AGENT_RUNTIME: {
+				fetch: async () => Response.json(
+					{ ok: false, error: "service_busy", message: serviceBusyMessage },
+					{ status: 503, headers: { "retry-after": "10" } },
+				),
+			} as unknown as Fetcher,
+		};
+		const proxyCompletedRes = await serviceProxyRoute(contextFor<typeof serviceProxyRoute>(
+			new Request("http://127.0.0.1/api/__test__/service-proxy", {
+				method: "POST",
+				headers: proxyHeaders,
+				body: JSON.stringify({
+					service: "agent-runtime",
+					method: "GET",
+					path: `/bots/${bot.id}/status`,
+					headers: { "x-bickr-user-id": "usr_owner" },
+				}),
+			}),
+			{},
+			completedBusyProxyEnv,
+		));
+		expect(proxyCompletedRes.status).toBe(503);
+		expect(proxyCompletedRes.headers.get("retry-after")).toBe("10");
+		expect(await proxyCompletedRes.json()).toEqual({
+			ok: false,
+			error: "service_busy",
+			message: serviceBusyMessage,
+		});
+
+		const rejectingProxyEnv = {
+			...completedBusyProxyEnv,
+			AGENT_RUNTIME: {
+				fetch: async () => {
+					throw resourceOverloadError();
+				},
+			} as unknown as Fetcher,
+		};
+		const proxyPureReadReject = await serviceProxyRoute(contextFor<typeof serviceProxyRoute>(
+			new Request("http://127.0.0.1/api/__test__/service-proxy", {
+				method: "POST",
+				headers: proxyHeaders,
+				body: JSON.stringify({
+					service: "agent-runtime",
+					method: "POST",
+					path: `/bots/${bot.id}/notes/list`,
+					headers: { "x-bickr-user-id": "usr_owner" },
+					body: {},
+				}),
+			}),
+			{},
+			rejectingProxyEnv,
+		));
+		expect(proxyPureReadReject.status).toBe(503);
+		expect(proxyPureReadReject.headers.get("retry-after")).toBe("10");
+		expect(await proxyPureReadReject.json()).toEqual({
+			ok: false,
+			error: "service_busy",
+			message: serviceBusyMessage,
+		});
+
+		const proxyWriteReject = await serviceProxyRoute(contextFor<typeof serviceProxyRoute>(
+			new Request("http://127.0.0.1/api/__test__/service-proxy", {
+				method: "POST",
+				headers: proxyHeaders,
+				body: JSON.stringify({
+					service: "agent-runtime",
+					method: "POST",
+					path: `/bots/${bot.id}/notes/write`,
+					headers: { "x-bickr-user-id": "usr_owner" },
+					body: { id: "PLAN", content: "hi" },
+				}),
+			}),
+			{},
+			rejectingProxyEnv,
+		));
+		expect(proxyWriteReject.status).toBe(503);
+		expect(proxyWriteReject.headers.get("retry-after")).toBeNull();
+		expect(await proxyWriteReject.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		// 5. Outer agent-runtime Worker re-applies declared pureRead policy and strips private fields from completed inner DO 503 busy responses
+		const makeCompletedBusyOuterEnv = (innerResponse: () => Response) => ({
+			...testEnv,
+			INTERNAL_SERVICE_SECRET: "test-secret",
+			BOT_RUNTIME: {
+				idFromName: (name: string) => name as unknown as DurableObjectId,
+				get: () => ({ fetch: async () => innerResponse() }),
+			} as unknown as DurableObjectNamespace,
+		});
+
+		const outerStatusRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/status`), {
+				method: "GET",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeCompletedBusyOuterEnv(() => Response.json(
+				{ ok: false, error: "service_busy_unknown_outcome", message: "inner busy", privateCanary: "LEAK_OUTER" },
+				{ status: 503 },
+			)) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(outerStatusRes.status).toBe(503);
+		expect(outerStatusRes.headers.get("retry-after")).toBe("10");
+		const outerStatusBody = await outerStatusRes.json();
+		expect(outerStatusBody).toEqual({ ok: false, error: "service_busy", message: serviceBusyMessage });
+		expect(JSON.stringify(outerStatusBody)).not.toContain("LEAK_OUTER");
+
+		const outerMonitorRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/monitor`), {
+				method: "GET",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeCompletedBusyOuterEnv(() => Response.json(
+				{ ok: false, error: "service_busy", message: "inner busy", privateCanary: "LEAK_MONITOR" },
+				{ status: 503, headers: { "retry-after": "10" } },
+			)) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(outerMonitorRes.status).toBe(503);
+		expect(outerMonitorRes.headers.get("retry-after")).toBeNull();
+		const outerMonitorBody = await outerMonitorRes.json();
+		expect(outerMonitorBody).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+		expect(JSON.stringify(outerMonitorBody)).not.toContain("LEAK_MONITOR");
+
+		// 6. Outer forum-coordinator Worker likewise enforces pureRead policy on completed 503 busy responses
+		const forumOuterRes = await forumCoordinatorWorker.fetch(
+			new Request(internalServiceUrl("/threads/thr_busy_outer"), {
+				method: "GET",
+				headers: { [internalServiceAuthHeader]: "test-secret" },
+			}),
+			{
+				...testEnv,
+				INTERNAL_SERVICE_SECRET: "test-secret",
+				FORUM_COORDINATOR: {
+					idFromName: (name: string) => name as unknown as DurableObjectId,
+					get: () => ({
+						fetch: async () => Response.json(
+							{ error: "service_busy_unknown_outcome", message: "inner", privateCanary: "LEAK_FORUM_OUTER" },
+							{ status: 503 },
+						),
+					}),
+				} as unknown as DurableObjectNamespace,
+			} as unknown as Parameters<typeof forumCoordinatorWorker.fetch>[1],
+		);
+		expect(forumOuterRes.status).toBe(503);
+		expect(forumOuterRes.headers.get("retry-after")).toBe("10");
+		const forumOuterBody = await forumOuterRes.json();
+		expect(forumOuterBody).toEqual({ ok: false, error: "service_busy", message: serviceBusyMessage });
+		expect(JSON.stringify(forumOuterBody)).not.toContain("LEAK_FORUM_OUTER");
 	});
 });

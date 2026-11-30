@@ -8,7 +8,7 @@ export const onRequestDelete: PagesFunction<AppEnv, "provider"> = async ({ env, 
 	try {
 		const provider = authProviderFromParam(Array.isArray(params.provider) ? params.provider[0] : params.provider);
 		const user = await requireUser(env, request);
-		return env.AGENT_RUNTIME.fetch(serviceRequest(
+		return await env.AGENT_RUNTIME.fetch(serviceRequest(
 			env,
 			request,
 			`/users/${encodeURIComponent(user.id)}/auth/identities/${encodeURIComponent(provider)}`,

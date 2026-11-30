@@ -13,7 +13,7 @@ export const onRequestPatch: PagesFunction<AppEnv, "worldHandle" | "forumHandle"
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
 		const forumHandle = normalizeHandleParam(params.forumHandle, "Forum handle");
 		const body = await request.text();
-		return env.FORUM_COORDINATOR_SERVICE.fetch(
+		return await env.FORUM_COORDINATOR_SERVICE.fetch(
 			serviceRequest(
 				env,
 				request,
@@ -36,7 +36,7 @@ export const onRequestDelete: PagesFunction<AppEnv, "worldHandle" | "forumHandle
 		const user = await requireCompleteUser(env, request);
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
 		const forumHandle = normalizeHandleParam(params.forumHandle, "Forum handle");
-		return env.FORUM_COORDINATOR_SERVICE.fetch(
+		return await env.FORUM_COORDINATOR_SERVICE.fetch(
 			serviceRequest(
 				env,
 				request,

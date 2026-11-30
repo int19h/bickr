@@ -8,7 +8,7 @@ export const onRequestGet: PagesFunction<AppEnv, "botId"> = async ({ env, reques
 		const botId = Array.isArray(params.botId) ? params.botId[0] : params.botId;
 		const url = new URL(request.url);
 		const query = url.searchParams.toString();
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(
 				env,
 				request,
@@ -17,6 +17,6 @@ export const onRequestGet: PagesFunction<AppEnv, "botId"> = async ({ env, reques
 			),
 		);
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };

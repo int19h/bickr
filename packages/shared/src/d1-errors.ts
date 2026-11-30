@@ -66,6 +66,29 @@ export function isServiceBusyCode(value: unknown): value is ServiceBusyCode {
 	return value === "service_busy" || value === "service_busy_unknown_outcome";
 }
 
+/**
+ * Inspect a completed downstream HTTP 503 response for a typed service-busy
+ * error code (`service_busy` or `service_busy_unknown_outcome`). Outer Worker
+ * boundaries use this to re-apply their own declared `pureRead` overload policy
+ * and strip any undeclared inner body fields before returning the response.
+ * Non-503 responses (including 101 WebSocket upgrades) are never inspected.
+ */
+export async function inspectServiceBusyResponse(response: Response): Promise<ServiceBusyError | null> {
+	if (response.status !== 503) {
+		return null;
+	}
+	const body = await response.clone().json().catch(() => null);
+	if (!body || typeof body !== "object" || Array.isArray(body)) {
+		return null;
+	}
+	const record = body as Record<string, unknown>;
+	if (!isServiceBusyCode(record.error)) {
+		return null;
+	}
+	const message = typeof record.message === "string" && record.message ? record.message : serviceBusyMessage;
+	return new ServiceBusyError(record.error, message);
+}
+
 function errorChain(error: unknown): Error[] {
 	const chain: Error[] = [];
 	const seen = new Set<unknown>();

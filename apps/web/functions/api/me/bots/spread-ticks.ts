@@ -5,7 +5,7 @@ import { forwardServiceJsonRequest } from "../../_proxy";
 export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => {
 	try {
 		const user = await requireCompleteUser(env, request);
-		return forwardServiceJsonRequest(
+		return await forwardServiceJsonRequest(
 			env.AGENT_RUNTIME,
 			env,
 			request,

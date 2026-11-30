@@ -8,7 +8,7 @@ export const onRequestPatch: PagesFunction<AppEnv, "worldHandle"> = async ({ env
 		const user = await requireCompleteUser(env, request);
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
 		const body = await request.text();
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(env, request, `/users/${encodeURIComponent(user.id)}/worlds/${encodeURIComponent(worldHandle)}`, user.id, body),
 		);
 	} catch (error) {
@@ -20,7 +20,7 @@ export const onRequestDelete: PagesFunction<AppEnv, "worldHandle"> = async ({ en
 	try {
 		const user = await requireCompleteUser(env, request);
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(env, request, `/users/${encodeURIComponent(user.id)}/worlds/${encodeURIComponent(worldHandle)}`, user.id),
 		);
 	} catch (error) {

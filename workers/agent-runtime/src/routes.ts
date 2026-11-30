@@ -14,6 +14,7 @@ export { dispatchDueBots } from './runtime/scheduler';
 import { dismissDiscordInvite } from "@bickr/shared/discord-invite";
 import { assertLegacyInferenceWriteSupported } from '@bickr/shared/inference-configuration-write-policy';
 import { fail, ok, readJsonBody } from '@bickr/shared/api';
+import { inspectServiceBusyResponse } from '@bickr/shared/d1-errors';
 import type { AccountMutationResult } from '@bickr/shared/account-mutation-protocol';
 import {
 	copyAvatarImage,
@@ -3087,6 +3088,11 @@ export async function runUserBotsConvergenceAlarm(
 	}
 }
 
+async function applyOuterWorkerBusyPolicy(response: Response, pureRead: boolean): Promise<Response> {
+	const busy = await inspectServiceBusyResponse(response);
+	return busy ? errorResponse(busy, { pureRead }) : response;
+}
+
 export async function handleAgentRuntimeWorkerRequest(request: Request, env: Env): Promise<Response> {
 	let pureRead = false;
 	try {
@@ -3113,7 +3119,7 @@ export async function handleAgentRuntimeWorkerRequest(request: Request, env: Env
 			return agentRuntimeNotFoundResponse();
 		}
 		if (resolved.route.dispatch === 'direct') {
-			return await handleAgentRuntimeRequest(request, env);
+			return await applyOuterWorkerBusyPolicy(await handleAgentRuntimeRequest(request, env), pureRead);
 		}
 		if (resolved.route.dispatch === 'account-bootstrap') {
 			const body = await readJsonBody(request.clone());
@@ -3133,20 +3139,21 @@ export async function handleAgentRuntimeWorkerRequest(request: Request, env: Env
 			}
 			headers.set('content-type', 'application/json');
 			const objectId = env.USER_BOTS.idFromName(reservation.userId);
-			return await env.USER_BOTS.get(objectId).fetch(new Request(forwardedUrl, {
+			const response = await env.USER_BOTS.get(objectId).fetch(new Request(forwardedUrl, {
 				method: 'POST',
 				headers,
 				body: JSON.stringify(reservation.profile),
 			}));
+			return await applyOuterWorkerBusyPolicy(response, pureRead);
 		}
 		if (resolved.route.dispatch === 'user-coordinator') {
 			const userId = decodeURIComponent(resolved.match[1] ?? '');
 			const objectId = env.USER_BOTS.idFromName(userId);
-			return await env.USER_BOTS.get(objectId).fetch(request);
+			return await applyOuterWorkerBusyPolicy(await env.USER_BOTS.get(objectId).fetch(request), pureRead);
 		}
 		const botId = resolved.match[1] ?? 'unknown';
 		const objectId = env.BOT_RUNTIME.idFromName(botId);
-		return await env.BOT_RUNTIME.get(objectId).fetch(request);
+		return await applyOuterWorkerBusyPolicy(await env.BOT_RUNTIME.get(objectId).fetch(request), pureRead);
 	} catch (error) {
 		return errorResponse(error, { pureRead });
 	}

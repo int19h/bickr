@@ -6,7 +6,7 @@ async function avatarMutation(env: AppEnv, request: Request, value: string | str
 	try {
 		const user = await requireCompleteUser(env, request);
 		const botId = Array.isArray(value) ? value[0] ?? "" : value;
-		return env.AGENT_RUNTIME.fetch(streamingServiceRequest(
+		return await env.AGENT_RUNTIME.fetch(streamingServiceRequest(
 			env,
 			request,
 			`/users/${encodeURIComponent(user.id)}/bots/${encodeURIComponent(botId)}/avatar`,

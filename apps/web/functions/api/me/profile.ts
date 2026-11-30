@@ -59,7 +59,7 @@ export const onRequestPatch: PagesFunction<AppEnv> = async ({ env, request }) =>
 	try {
 		const user = await requireUser(env, request);
 		const input = parseUpdateUserProfileInput(await request.json());
-		return env.AGENT_RUNTIME.fetch(serviceRequest(
+		return await env.AGENT_RUNTIME.fetch(serviceRequest(
 			env,
 			request,
 			`/users/${encodeURIComponent(user.id)}/profile`,

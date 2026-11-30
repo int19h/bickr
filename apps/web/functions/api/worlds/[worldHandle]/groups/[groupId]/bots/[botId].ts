@@ -13,7 +13,7 @@ export const onRequestDelete: PagesFunction<AppEnv, "worldHandle" | "groupId" | 
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
 		const groupId = singleParam(params.groupId);
 		const botId = singleParam(params.botId);
-		return env.AGENT_RUNTIME.fetch(serviceRequest(env, request, `/users/${encodeURIComponent(user.id)}/worlds/${encodeURIComponent(worldHandle)}/groups/${encodeURIComponent(groupId)}/bots/${encodeURIComponent(botId)}`, user.id));
+		return await env.AGENT_RUNTIME.fetch(serviceRequest(env, request, `/users/${encodeURIComponent(user.id)}/worlds/${encodeURIComponent(worldHandle)}/groups/${encodeURIComponent(groupId)}/bots/${encodeURIComponent(botId)}`, user.id));
 	} catch (error) {
 		return pageErrorResponse(error);
 	}

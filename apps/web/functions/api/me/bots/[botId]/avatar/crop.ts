@@ -6,7 +6,7 @@ export const onRequestPatch: PagesFunction<AppEnv, "botId"> = async ({ env, requ
 	try {
 		const user = await requireCompleteUser(env, request);
 		const botId = Array.isArray(params.botId) ? params.botId[0] ?? "" : params.botId;
-		return env.AGENT_RUNTIME.fetch(streamingServiceRequest(
+		return await env.AGENT_RUNTIME.fetch(streamingServiceRequest(
 			env,
 			request,
 			`/users/${encodeURIComponent(user.id)}/bots/${encodeURIComponent(botId)}/avatar/crop`,

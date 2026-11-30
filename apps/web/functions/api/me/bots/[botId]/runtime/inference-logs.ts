@@ -7,8 +7,8 @@ export const onRequestGet: PagesFunction<AppEnv, "botId"> = async ({ env, reques
 		const user = await requireCompleteUser(env, request);
 		const botId = Array.isArray(params.botId) ? params.botId[0] : params.botId;
 		const query = new URL(request.url).searchParams.toString();
-		return env.AGENT_RUNTIME.fetch(serviceRequest(env, request, `/bots/${encodeURIComponent(botId)}/inference-logs?${query}`, user.id));
+		return await env.AGENT_RUNTIME.fetch(serviceRequest(env, request, `/bots/${encodeURIComponent(botId)}/inference-logs?${query}`, user.id));
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };

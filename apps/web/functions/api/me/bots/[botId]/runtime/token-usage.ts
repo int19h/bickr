@@ -6,10 +6,10 @@ export const onRequestGet: PagesFunction<AppEnv, "botId"> = async ({ env, reques
 	try {
 		const user = await requireUser(env, request);
 		const botId = Array.isArray(params.botId) ? params.botId[0] : params.botId;
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(env, request, `/bots/${encodeURIComponent(botId)}/token-usage`, user.id),
 		);
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };

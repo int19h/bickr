@@ -12,7 +12,7 @@ export const onRequestPost: PagesFunction<AppEnv, "worldHandle" | "groupId"> = a
 		const user = await requireCompleteUser(env, request);
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
 		const groupId = singleParam(params.groupId);
-		return env.AGENT_RUNTIME.fetch(serviceRequest(env, request, `/users/${encodeURIComponent(user.id)}/worlds/${encodeURIComponent(worldHandle)}/groups/${encodeURIComponent(groupId)}/bots`, user.id, await request.text()));
+		return await env.AGENT_RUNTIME.fetch(serviceRequest(env, request, `/users/${encodeURIComponent(user.id)}/worlds/${encodeURIComponent(worldHandle)}/groups/${encodeURIComponent(groupId)}/bots`, user.id, await request.text()));
 	} catch (error) {
 		return pageErrorResponse(error);
 	}

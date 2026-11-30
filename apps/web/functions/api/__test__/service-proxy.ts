@@ -28,6 +28,7 @@ const pathControlPattern = /[\u0000-\u001f\u007f]/;
 const headerValueControlPattern = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 
 export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => {
+	let innerPureRead = false;
 	try {
 		const authFailure = await testAuthFailureResponse(env, request);
 		if (authFailure) {
@@ -48,12 +49,13 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 			headers: serviceProxyHeaders(input.headers, env.INTERNAL_SERVICE_SECRET),
 			method: input.method,
 		});
+		innerPureRead = isPureReadServiceProxyTarget(input.service, serviceRequest);
 		// Maintenance routes enforce their own service authentication and action rules.
 		const maintenanceOperation = input.service === "agent-runtime" && isExplicitMaintenanceRequest(serviceRequest);
 		const maintenanceResponse = maintenanceOperation ? null : await mutationMaintenanceResponse(serviceRequest, env.BICKR_D1, {
 			allowRuntimeStop: true,
 			allowRuntimeStaleRunRecovery: true,
-			pureRead: input.service === "agent-runtime" && isPureReadBotNoteRequest(serviceRequest),
+			pureRead: innerPureRead,
 		});
 		if (maintenanceResponse) {
 			return maintenanceResponse;
@@ -61,7 +63,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 		const response = await serviceBinding(env, input.service).fetch(serviceRequest);
 		return safeServiceProxyResponse(response);
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: innerPureRead });
 	}
 };
 
@@ -182,6 +184,34 @@ function requiredString(value: unknown, label: string, maxLength: number, allowE
 	return value;
 }
 
+function isPureReadServiceProxyTarget(service: ServiceProxyService, request: Request): boolean {
+	const method = request.method.toUpperCase();
+	const pathname = new URL(request.url).pathname;
+	if (service === "forum-coordinator") {
+		return method === "GET" && (pathname === "/health" || /^\/threads\/[^/]+$/.test(pathname));
+	}
+	if (isPureReadBotNoteRequest(request)) {
+		return true;
+	}
+	if (method === "POST" && /^\/users\/[^/]+\/inference-consumers\/annotations$/.test(pathname)) {
+		return true;
+	}
+	if (method !== "GET") {
+		return false;
+	}
+	return (
+		pathname === "/health"
+		|| pathname === "/statistics/inference-costs"
+		|| pathname === "/search/entities"
+		|| /^\/worlds\/[^/]+\/bots\/[^/]+\/effective-model$/.test(pathname)
+		|| /^\/users\/[^/]+\/bots\/token-spend$/.test(pathname)
+		|| /^\/users\/[^/]+\/worlds\/[^/]+\/avatar\/prompt-settings$/.test(pathname)
+		|| /^\/users\/[^/]+\/inference-configurations(?:\/[^/]+(?:\/(?:parent-candidates|children|impact))?)?$/.test(pathname)
+		|| /^\/bots\/[^/]+\/(?:status|messages|events|inference-logs|submissions|token-spend|token-usage|context-budget|notes)$/.test(pathname)
+		|| /^\/bots\/[^/]+\/(?:messages\/[^/]+\/logs|requests\/[^/]+|compaction-sessions\/[^/]+|submissions\/[^/]+)$/.test(pathname)
+	);
+}
+
 function safeServiceProxyResponse(response: Response): Response {
 	const headers = new Headers({
 		"cache-control": "no-store",
@@ -189,6 +219,10 @@ function safeServiceProxyResponse(response: Response): Response {
 	const contentType = response.headers.get("content-type");
 	if (contentType !== null) {
 		headers.set("content-type", contentType);
+	}
+	const retryAfter = response.headers.get("retry-after");
+	if (retryAfter !== null) {
+		headers.set("retry-after", retryAfter);
 	}
 	return new Response(response.body, {
 		headers,

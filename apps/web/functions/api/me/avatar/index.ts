@@ -5,7 +5,7 @@ import { streamingServiceRequest } from "../../_proxy";
 async function avatarMutation(env: AppEnv, request: Request): Promise<Response> {
 	try {
 		const user = await requireUser(env, request);
-		return env.AGENT_RUNTIME.fetch(streamingServiceRequest(
+		return await env.AGENT_RUNTIME.fetch(streamingServiceRequest(
 			env,
 			request,
 			`/users/${encodeURIComponent(user.id)}/avatar`,

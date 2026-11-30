@@ -6,7 +6,7 @@ export const onRequestPatch: PagesFunction<AppEnv, "botId"> = async ({ env, requ
 	try {
 		const user = await requireCompleteUser(env, request);
 		const body = await request.text();
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(
 				env,
 				request,
@@ -23,7 +23,7 @@ export const onRequestPatch: PagesFunction<AppEnv, "botId"> = async ({ env, requ
 export const onRequestDelete: PagesFunction<AppEnv, "botId"> = async ({ env, request, params }) => {
 	try {
 		const user = await requireCompleteUser(env, request);
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(
 				env,
 				request,

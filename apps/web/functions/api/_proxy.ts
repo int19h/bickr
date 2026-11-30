@@ -82,7 +82,7 @@ export async function forwardServiceJsonRequest(
 	userId: string,
 ): Promise<Response> {
 	const body = await request.text();
-	return service.fetch(serviceRequest(env, request, path, userId, body));
+	return await service.fetch(serviceRequest(env, request, path, userId, body));
 }
 
 export function streamingServiceRequest(

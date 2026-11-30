@@ -11,6 +11,7 @@ import { projectGovernanceDeletionIntent, readGovernanceDeletionIntent, type Gov
 import { parseInferenceAttribution } from "@bickr/shared/inference-attribution";
 import { fail, ok, readJsonBody } from "@bickr/shared/api";
 import {
+	inspectServiceBusyResponse,
 	isD1UniqueConstraintError,
 	isOverloadError,
 	serviceBusyMessage,
@@ -988,10 +989,13 @@ function spotlightIdFromRequestBody(body: unknown): string | undefined {
 
 export default {
 	async fetch(request, env) {
+		const pureRead = isPureReadCoordinatorRequest(request);
 		try {
-			return await handleForumWorkerFetch(request, env);
+			const response = await handleForumWorkerFetch(request, env);
+			const busy = await inspectServiceBusyResponse(response);
+			return busy ? errorResponse(busy, { pureRead }) : response;
 		} catch (error) {
-			return errorResponse(error, { pureRead: isPureReadCoordinatorRequest(request) });
+			return errorResponse(error, { pureRead });
 		}
 	},
 

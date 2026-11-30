@@ -7,7 +7,7 @@ export const onRequestGet: PagesFunction<AppEnv, "botId" | "id"> = async ({ env,
 		const user = await requireCompleteUser(env, request);
 		const botId = Array.isArray(params.botId) ? params.botId[0] : params.botId;
 		const id = Array.isArray(params.id) ? params.id[0] : params.id;
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(
 				env,
 				request,
@@ -16,6 +16,6 @@ export const onRequestGet: PagesFunction<AppEnv, "botId" | "id"> = async ({ env,
 			),
 		);
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };
