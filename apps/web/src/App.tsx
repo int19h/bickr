@@ -293,8 +293,8 @@ function App() {
 	const [activeThreadId, setActiveThreadId] = useState<string | null>(initialRoute.threadId ?? null);
 	const routeRef = useRef(route);
 	routeRef.current = route;
-	const activeThreadIdRef = useRef(activeThreadId);
-	activeThreadIdRef.current = activeThreadId;
+	const activeWorldHandleRef = useRef(activeWorldHandle);
+	activeWorldHandleRef.current = activeWorldHandle;
 	const [activeCommentId, setActiveCommentId] = useState<string | null>(initialRoute.commentId ?? null);
 	const [activeDrawing, setActiveDrawing] = useState<DrawingRef | null>(initialRoute.drawing ?? null);
 	const [activeBotHandle, setActiveBotHandle] = useState<string | null>(initialRoute.botHandle ?? null);
@@ -411,13 +411,11 @@ function App() {
 	const previousViewerIdRef = useRef<string | null>(currentViewerId);
 
 	function findForumById(forumId: string): ForumSummary | null {
-		for (const list of Object.values(forumsByWorldRef.current)) {
-			const found = list.find((item) => item.id === forumId);
-			if (found) {
-				return found;
-			}
+		const worldHandle = activeWorldHandleRef.current;
+		if (!worldHandle) {
+			return null;
 		}
-		return null;
+		return (forumsByWorldRef.current[worldHandle] ?? []).find((item) => item.id === forumId) ?? null;
 	}
 
 	function resetForumStateForViewerChange(): void {
@@ -720,7 +718,7 @@ function App() {
 
 	function applyRoute(parsed: ParsedRoute): void {
 		routeRef.current = parsed.route;
-		activeThreadIdRef.current = parsed.threadId ?? null;
+		activeWorldHandleRef.current = parsed.worldHandle ?? null;
 		setRoute(parsed.route);
 		setActiveWorldHandle(parsed.worldHandle ?? null);
 		setActiveForumHandle(parsed.forumHandle ?? null);
@@ -1138,11 +1136,14 @@ function App() {
 		const shownPage = currentVisit.shown?.pagination;
 		const selectedSort = options?.sort ?? currentVisit.requested.sort ?? shownPage?.sort ?? "hot";
 		const selectedQuery = options?.query !== undefined ? options.query : (currentVisit.requested.query ?? shownPage?.query ?? "");
-		// Mutation and banner refreshes honor the live visit's requested page; top-bar
-		// refresh keeps the committed page when an uncommitted page click is in flight.
+		// Mutation/banner refreshes and refreshes consuming a pending debounced search
+		// honor the live visit's requested page; top-bar refresh retains the committed
+		// page when an uncommitted page click is in flight.
+		const consumingPendingSearch =
+			options?.query === undefined && currentVisit.pendingDebouncedQuery !== null;
 		const selectedPage =
 			options?.page
-			?? (mode?.preserveRequestedPage
+			?? (mode?.preserveRequestedPage || consumingPendingSearch
 				? currentVisit.requested.page
 				: (selectedQuery !== (shownPage?.query ?? "") ? 1 : (shownPage?.currentPage ?? currentVisit.requested.page ?? 1)));
 		const requestId = ++nextForumRequestIdRef.current;
@@ -2004,9 +2005,6 @@ function App() {
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}`,
 				{ method: "DELETE" },
 			));
-			if (viewerGenerationRef.current !== startedViewerGen) {
-				return "Deleted thread.";
-			}
 			setThreadDocuments((current) => {
 				if (!(thread.id in current)) return current;
 				const next = { ...current };
@@ -2014,9 +2012,7 @@ function App() {
 				return next;
 			});
 			if (activeThreadId === thread.id) {
-				if (routeRef.current === "thread" && activeThreadIdRef.current === thread.id) {
-					navigate({ route: "forum", worldHandle: forum.worldHandle, forumHandle: forum.handle });
-				}
+				navigate({ route: "forum", worldHandle: forum.worldHandle, forumHandle: forum.handle });
 				return "Deleted thread.";
 			}
 			const liveVisit = forumVisitRef.current;
@@ -2026,6 +2022,7 @@ function App() {
 				&& liveVisit
 				&& liveVisit.visitId === startedVisitId
 				&& liveVisit.viewerGeneration === startedViewerGen
+				&& viewerGenerationRef.current === startedViewerGen
 				&& liveVisit.forumId === forum.id
 			) {
 				// Still on the originating visit: refresh the live visit's requested
@@ -2267,17 +2264,16 @@ function App() {
 				body: { confirmCascade: true },
 			}));
 			return applyAccountDeletionResult(result.data, () => {
-				if (viewerGenerationRef.current !== startedViewerGen) {
-					return;
-				}
-				previousViewerIdRef.current = null;
 				setSession({ authenticated: false, user: null });
 				setUserProfile(null);
 				setBots([]);
 				setBotsByWorld({});
 				setBotGroupsByWorld({});
 				setForumsByWorld({});
-				resetForumStateForViewerChange();
+				if (viewerGenerationRef.current === startedViewerGen) {
+					previousViewerIdRef.current = null;
+					resetForumStateForViewerChange();
+				}
 				setThreadDocuments({});
 				setSubscriptions([]);
 				setSubscriptionTreeResponse(null);
@@ -2386,10 +2382,10 @@ function App() {
 	}
 
 	function clearAuthenticatedState(expectedViewerGen?: number): void {
-		if (expectedViewerGen !== undefined && viewerGenerationRef.current !== expectedViewerGen) {
-			return;
-		}
-		if (previousViewerIdRef.current !== null) {
+		if (
+			(expectedViewerGen === undefined || viewerGenerationRef.current === expectedViewerGen)
+			&& previousViewerIdRef.current !== null
+		) {
 			previousViewerIdRef.current = null;
 			resetForumStateForViewerChange();
 		}
