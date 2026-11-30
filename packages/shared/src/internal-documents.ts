@@ -66,8 +66,10 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+// Every field checked here is an identifier, handle, URL, timestamp, or token
+// (never free-form localized prose), so whitespace-only strings are invalid.
 function nonEmptyString(value: unknown): string | null {
-	return typeof value === "string" && value.length > 0 ? value : null;
+	return typeof value === "string" && value.trim().length > 0 ? value : null;
 }
 
 function optionalNonEmptyString(value: unknown): string | undefined | null {

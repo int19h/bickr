@@ -3946,6 +3946,176 @@ describe("MCP endpoint", () => {
 			["op3", "succeeded"],
 		]);
 
+		// - Code-review r9 Finding 1: whitespace-only stable IDs ("   ") on middle receipt are rejected as indeterminate while keeping op 1 and running op 3.
+		for (const [label, blankPatch] of [
+			["blank forum.id", { id: "   " }],
+			["blank forum.worldId", { worldId: "   " }],
+		] as const) {
+			let calls = 0;
+			const blankForumBatch = (await jsonResponse(await callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 126,
+				method: "tools/call",
+				params: {
+					name: "update_forum",
+					arguments: {
+						operations: [
+							{ operationId: "b1", worldHandle: "w", forumHandle: "f1", readOnly: true },
+							{ operationId: "b2", worldHandle: "w", forumHandle: "f2", readOnly: true },
+							{ operationId: "b3", worldHandle: "w", forumHandle: "f3", readOnly: true },
+						],
+					},
+				},
+			}, {
+				FORUM_COORDINATOR_SERVICE: {
+					fetch: async () => {
+						calls += 1;
+						return Response.json({
+							ok: true,
+							data: {
+								forum: {
+									id: `frm_${calls}`,
+									worldId: "w_1",
+									worldHandle: "w",
+									handle: `f${calls}`,
+									language: "en",
+									description: { lang: "en", text: `Forum ${calls}` },
+									createdByUserId: "usr_mcp",
+									readOnly: true,
+									createdAt: ts,
+									updatedAt: ts,
+									...(calls === 2 ? blankPatch : {}),
+								},
+							},
+						});
+					},
+				},
+				INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			}))).result as {
+				isError?: boolean;
+				structuredContent: {
+					succeeded: number;
+					failed: number;
+					indeterminate: number;
+					results: Array<{ operationId: string; status: string }>;
+				};
+			};
+			expect(calls, label).toBe(3);
+			expect(blankForumBatch.isError, label).toBeUndefined();
+			expect(blankForumBatch.structuredContent, label).toMatchObject({
+				succeeded: 2,
+				failed: 0,
+				indeterminate: 1,
+			});
+			expect(blankForumBatch.structuredContent.results.map((r) => [r.operationId, r.status]), label).toEqual([
+				["b1", "succeeded"],
+				["b2", "indeterminate"],
+				["b3", "succeeded"],
+			]);
+		}
+
+		// - Whitespace-only stable IDs rejected on create_world, create_bot, and create_group receipts.
+		const blankWorldRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 127,
+			method: "tools/call",
+			params: {
+				name: "create_world",
+				arguments: {
+					operations: [{
+						operationId: "bw1",
+						handle: "blank-world",
+						lang: "en",
+						name: { lang: "en", text: "Blank World" },
+						description: { lang: "en", text: "Desc" },
+					}],
+				},
+			},
+		}, {
+			BICKR_D1: emptyD1(),
+			AGENT_RUNTIME: {
+				fetch: async () => Response.json({ ok: true, data: { world: { ...deletedWorldDoc, id: "   ", handle: "blank-world" } } }),
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+		expect(blankWorldRes.isError).toBe(true);
+		expect(blankWorldRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
+
+		const blankBotRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 128,
+			method: "tools/call",
+			params: {
+				name: "create_bot",
+				arguments: {
+					operations: [{
+						operationId: "bb1",
+						worldHandle: "mcp-world",
+						handle: "blank-bot",
+						lang: "en",
+						displayName: { lang: "en", text: "Blank Bot" },
+						shortBio: { lang: "en", text: "Bio" },
+						prompt: { lang: "en", text: "Prompt" },
+					}],
+				},
+			},
+		}, {
+			BICKR_D1: emptyD1(),
+			AGENT_RUNTIME: {
+				fetch: async () => Response.json({ ok: true, data: { bot: { ...bot, id: "   ", ownerUserId: "usr_mcp" } } }),
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+		expect(blankBotRes.isError).toBe(true);
+		expect(blankBotRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
+
+		const blankGroupRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 129,
+			method: "tools/call",
+			params: {
+				name: "create_group",
+				arguments: {
+					operations: [{
+						operationId: "bg1",
+						worldHandle: "mcp-world",
+						lang: "en",
+					}],
+				},
+			},
+		}, {
+			BICKR_D1: emptyD1(),
+			AGENT_RUNTIME: {
+				fetch: async () => Response.json({ ok: true, data: { group: { id: "   ", worldId: "w_mcp", ownerUserId: "usr_mcp", bots: [] } } }),
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+		expect(blankGroupRes.isError).toBe(true);
+		expect(blankGroupRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
+
+		const blankProfileRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 130,
+			method: "tools/call",
+			params: {
+				name: "update_profile",
+				arguments: {
+					operations: [{
+						operationId: "bp1",
+						handle: "mcp-user",
+					}],
+				},
+			},
+		}, {
+			BICKR_D1: emptyD1(),
+			AGENT_RUNTIME: {
+				fetch: async () => Response.json({ ok: true, data: { profile: { id: "   ", handle: "mcp-user" } } }),
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+		expect(blankProfileRes.isError).toBe(true);
+		expect(blankProfileRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
+
 		// - Non-canonical handle string ("bad handle!") on a second receipt never throws out of the batch.
 		let badHandleSyntaxCalls = 0;
 		const badHandleSyntaxRes = (await jsonResponse(await callMcp(kv, accessToken, {

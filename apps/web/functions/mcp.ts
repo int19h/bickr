@@ -1484,11 +1484,15 @@ function serviceFailureFromResponse(status: number, payload: unknown): Record<st
 	};
 }
 
+function isNonBlankString(value: unknown): value is string {
+	return typeof value === "string" && value.trim().length > 0;
+}
+
 function resolveNamedCommentInThread(
 	rawComment: unknown,
 	thread: ThreadDocument,
 ): CommentDocument | null {
-	if (!isPlainRecordValue(rawComment) || typeof rawComment.id !== "string" || !rawComment.id) {
+	if (!isPlainRecordValue(rawComment) || !isNonBlankString(rawComment.id)) {
 		return null;
 	}
 	if (rawComment.threadId !== undefined && rawComment.threadId !== thread.id) {
@@ -1527,20 +1531,17 @@ function matchesMutationReceiptIdentity(
 			return (
 				isPlainRecordValue(data.world)
 				&& data.world.createdByUserId === ctx.auth.user.id
-				&& (dispatchState.expectedWorldId === undefined || data.world.id === dispatchState.expectedWorldId)
 			);
 		case "create_forum":
 		case "update_forum":
-			return (
-				isPlainRecordValue(data.forum)
-				&& (dispatchState.expectedWorldId === undefined || data.forum.worldId === dispatchState.expectedWorldId)
-				&& (dispatchState.expectedForumId === undefined || data.forum.id === dispatchState.expectedForumId)
-			);
+			return isPlainRecordValue(data.forum);
 		case "create_thread":
 			return (
 				projectedThread !== null
-				&& (dispatchState.expectedWorldId === undefined || projectedThread.worldId === dispatchState.expectedWorldId)
-				&& (dispatchState.expectedForumId === undefined || projectedThread.forumId === dispatchState.expectedForumId)
+				&& dispatchState.expectedWorldId !== undefined
+				&& dispatchState.expectedForumId !== undefined
+				&& projectedThread.worldId === dispatchState.expectedWorldId
+				&& projectedThread.forumId === dispatchState.expectedForumId
 			);
 		case "create_comment": {
 			if (!projectedThread) return false;
@@ -1623,18 +1624,16 @@ function isValidMutationSuccessPayload(
 			case "opaque":
 				break;
 			case "profile":
-				if (!isPlainRecordValue(data.profile) || typeof data.profile.id !== "string" || !data.profile.id) return false;
+				if (!isPlainRecordValue(data.profile) || !isNonBlankString(data.profile.id)) return false;
 				break;
 			case "world":
-				if (!isPlainRecordValue(data.world) || typeof data.world.id !== "string" || !data.world.id) return false;
+				if (!isPlainRecordValue(data.world) || !isNonBlankString(data.world.id)) return false;
 				break;
 			case "forum":
 				if (
 					!isPlainRecordValue(data.forum)
-					|| typeof data.forum.id !== "string"
-					|| !data.forum.id
-					|| typeof data.forum.worldId !== "string"
-					|| !data.forum.worldId
+					|| !isNonBlankString(data.forum.id)
+					|| !isNonBlankString(data.forum.worldId)
 				) {
 					return false;
 				}
@@ -1648,13 +1647,12 @@ function isValidMutationSuccessPayload(
 				}
 				break;
 			case "bot":
-				if (!isPlainRecordValue(data.bot) || typeof data.bot.id !== "string" || !data.bot.id) return false;
+				if (!isPlainRecordValue(data.bot) || !isNonBlankString(data.bot.id)) return false;
 				break;
 			case "group":
 				if (
 					!isPlainRecordValue(data.group)
-					|| typeof data.group.id !== "string"
-					|| !data.group.id
+					|| !isNonBlankString(data.group.id)
 					|| !Array.isArray(data.group.bots)
 				) {
 					return false;
