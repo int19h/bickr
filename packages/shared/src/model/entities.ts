@@ -637,6 +637,7 @@ export type ThreadReadState = {
 	isNew: boolean;
 	hasNewComments: boolean;
 	newCommentCount: number;
+	capped?: boolean;
 };
 
 export type CommentReadState = {

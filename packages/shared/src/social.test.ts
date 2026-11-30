@@ -1085,7 +1085,7 @@ describe("thread list read state", () => {
 				comment.createdAt > seenThroughAt,
 			).length;
 
-		const threads = await listThreadsWithReadState(db, "frm_read", "usr_reader");
+		const { threads } = await listThreadsWithReadState(db, "frm_read", "usr_reader");
 		const stateById = new Map(threads.map((thread) => [thread.id, thread.readState]));
 
 		expect(stateById.get("thr_seen")).toMatchObject({ isNew: false, hasNewComments: false, newCommentCount: 0 });
@@ -2302,12 +2302,9 @@ class ReadStateFakeD1 implements D1DatabaseLike {
 	}
 
 	all<T>(query: string, bindings: unknown[]): D1Result<T> {
-		if (query.includes("WITH page_threads AS") || query.includes("WITH seen AS")) {
+		if (query.includes("page_threads AS") || query.includes("WITH seen AS")) {
 			this.groupedCountQueries.push(bindings);
-			const limit = Number(bindings.at(-4) ?? this.threads.length);
-			const offset = Number(bindings.at(-3) ?? 0);
-			const pageThreads = this.threads.slice(offset, offset + limit);
-			const rows = pageThreads.map((thread) => ({
+			const rows = this.threads.map((thread) => ({
 				threadId: thread.id,
 				seenThroughAt: this.seenThroughAt ?? "",
 				count: this.commentCount(thread.id, this.seenThroughAt ?? ""),
@@ -2316,6 +2313,32 @@ class ReadStateFakeD1 implements D1DatabaseLike {
 		}
 
 		if (query.includes("FROM threads_index")) {
+			if (query.includes("_isStatus")) {
+				const dataRows = this.threads.map((thread, idx) => ({
+					...thread,
+					_isStatus: 0,
+					_branch: null,
+					_gateCount: null,
+					_gatePostings: null,
+					_rawCount: null,
+					_floorTime: null,
+					_floorId: null,
+					_keyId: this.threads.length - idx,
+					_keyTime: thread.lastActivityAt,
+				}));
+				const statusRow = {
+					_isStatus: 1,
+					_branch: "walk",
+					_gateCount: null,
+					_gatePostings: 0,
+					_rawCount: this.threads.length,
+					_floorTime: null,
+					_floorId: null,
+					_keyId: null,
+					_keyTime: null,
+				};
+				return { success: true, results: [...dataRows, statusRow] as T[] };
+			}
 			const limit = Number(bindings.at(-2) ?? this.threads.length);
 			const offset = Number(bindings.at(-1) ?? 0);
 			return { success: true, results: this.threads.slice(offset, offset + limit) as T[] };

@@ -572,11 +572,9 @@ export type PostSearchResult = PostSearchThreadResult | PostSearchCommentResult;
 
 export type PostSearchResponse = {
 	query: string;
-	page: number;
-	pageSize: number;
-	total: number;
-	hasNextPage: boolean;
 	results: PostSearchResult[];
+	nextCursor: string | null;
+	searchedBackTo: string | null;
 };
 
 export type ThreadSearchHit = {
@@ -670,7 +668,8 @@ export type SearchableActivityKind = "all" | "threads" | "replies";
 export type BotActivityFeed = {
 	bot: BotPublicProfile;
 	kind: ActivityKind;
-	hasMore: boolean;
+	nextCursor: string | null;
+	searchedBackTo: string | null;
 	activities: BotActivityItem[];
 };
 
@@ -681,7 +680,8 @@ export type WorldActivityItem = BotActivityItem & {
 export type WorldActivityFeed = {
 	world: Pick<WorldSummary, "id" | "handle">;
 	kind: ActivityKind;
-	hasMore: boolean;
+	nextCursor: string | null;
+	searchedBackTo: string | null;
 	activities: WorldActivityItem[];
 };
 
@@ -729,6 +729,9 @@ export type SpotlightTargetType = "threads" | "comments";
  * inside its limits no matter how large the owner's selection is.
  */
 export const maxSpotlightSendBots = 8;
+
+/** Maximum threads a single spotlight send request may include (spec section 6.5). */
+export const maxSpotlightThreads = 40;
 
 export type SpotlightTargetInput = {
 	targetType: SpotlightTargetType;

@@ -3041,7 +3041,7 @@ describe("MCP endpoint", () => {
 		};
 		for (const [toolName, toolArgs] of [
 			["search", { query: "lantern", mode: "fts" }],
-			["search_posts", { query: "lantern" }],
+			["search_posts", { query: "lantern", world: "mcp-w" }],
 			["list_threads", { worldHandle: "mcp-w", forumHandle: "mcp-f" }],
 		] as const) {
 			const res = await callMcp(testEnv.BICKR_KV, d1AccessToken, {
@@ -3080,9 +3080,8 @@ describe("MCP endpoint", () => {
 		expect(searchPostsRes.structuredContent).toMatchObject({
 			search: {
 				query: "lantern",
-				page: 1,
-				total: 1,
-				hasNextPage: false,
+				nextCursor: null,
+				searchedBackTo: null,
 				results: [{
 					type: "thread",
 					id: "thread:thr_mcp_1",

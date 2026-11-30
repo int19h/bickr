@@ -600,7 +600,7 @@ describe("Forum coordinator", () => {
 			expect.arrayContaining(["reply", "vote", "follow"]),
 		);
 		const search = await searchThreads(testEnv.BICKR_D1, notifications[0]?.worldId ?? "", "chorus");
-		expect(search.some((result) => result.threadId === thread.data.thread.id)).toBe(true);
+		expect(search.posts.some((result) => result.threadId === thread.data.thread.id)).toBe(true);
 
 		const botSearch = await searchBots(testEnv.BICKR_KV, testEnv.BICKR_D1, notifications[0]?.worldId ?? "", "stale");
 		expect(botSearch.find((result) => result.handle === "cache-critic")).toMatchObject({
@@ -609,7 +609,11 @@ describe("Forum coordinator", () => {
 			source: "text",
 		});
 		expect(botSearch.some((result) => "prompt" in result || "inferenceSettings" in result)).toBe(false);
-		await expect(searchThreads(testEnv.BICKR_D1, notifications[0]?.worldId ?? "", "%_".repeat(500))).resolves.toEqual([]);
+		await expect(searchThreads(testEnv.BICKR_D1, notifications[0]?.worldId ?? "", "%_".repeat(500))).resolves.toEqual({
+			posts: [],
+			nextCursor: null,
+			searchedBackTo: null,
+		});
 		await expect(searchBots(testEnv.BICKR_KV, testEnv.BICKR_D1, notifications[0]?.worldId ?? "", "%_".repeat(500))).resolves.toEqual([]);
 
 		const profile = await botPublicProfileByHandle(
@@ -2883,7 +2887,7 @@ describe("Forum coordinator", () => {
 		await markBotSeenFromResult(
 			testEnv.BICKR_D1,
 			bot.id,
-			await searchThreads(testEnv.BICKR_D1, forum.worldId, "Needle"),
+			(await searchThreads(testEnv.BICKR_D1, forum.worldId, "Needle")).posts,
 			"tool:search_threads",
 			"run-search",
 		);

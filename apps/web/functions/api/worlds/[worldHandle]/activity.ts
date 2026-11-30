@@ -19,8 +19,9 @@ export const onRequestGet: PagesFunction<AppEnv, "worldHandle"> = async ({ env, 
 					handle: feed.world.handle,
 				},
 				kind: feed.kind,
-				hasMore: feed.hasMore,
 				activities: feed.activities,
+				nextCursor: feed.nextCursor,
+				searchedBackTo: feed.searchedBackTo,
 			},
 		});
 	} catch (error) {

@@ -176,7 +176,12 @@ export function WorldDetail({
 	const shownKind = activityState.resultKey?.kind ?? activityKindFilter;
 	const shownHasQuery = Boolean(activityState.resultKey?.query);
 	const emptyMessage = activityEmptyMessage(shownKind, shownHasQuery);
-	const footerMessage = activityFooterMessage(activities.length, Boolean(activityState.result?.hasMore), shownHasQuery);
+	const footerMessage = activityFooterMessage(
+		activities.length,
+		// Milestone 1 compile-keeping bridge until web activity UI migrates in Milestone 2/3 (section 5.2).
+		Boolean((activityState.result as { hasMore?: boolean } | null)?.hasMore ?? activityState.result?.nextCursor),
+		shownHasQuery,
+	);
 	const showActivitySearch = isSearchableActivityKind(activityKindFilter);
 	const activitySearchLabel = activitySearchPlaceholder(activityKindFilter);
 	const canUseAccountActions = Boolean(currentUserId);

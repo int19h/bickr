@@ -3,7 +3,6 @@ import { maxSearchPage, postSearchPageSize } from "@bickr/shared/post-search";
 import type {
 	BotSummary,
 	GlobalInferenceCostPublicStats,
-	PostSearchResponse,
 	PostSearchResult,
 	PostSearchType,
 	ProjectedDirectorySearchResponse,
@@ -49,9 +48,19 @@ type SearchResultGroup = {
 	worldResult: SearchResult | null;
 };
 
+// Milestone 1 compile-keeping bridge until web post search migrates to cursors in Milestone 2/3 (section 7.2).
+type LegacyWebPostSearchResponse = {
+	query: string;
+	page: number;
+	pageSize: number;
+	total: number;
+	hasNextPage: boolean;
+	results: PostSearchResult[];
+};
+
 type SearchOutcome =
 	| { scope: "directory"; routeKey: string; response: ProjectedDirectorySearchResponse }
-	| { scope: "posts"; routeKey: string; response: PostSearchResponse };
+	| { scope: "posts"; routeKey: string; response: LegacyWebPostSearchResponse };
 
 const maxPagedResults = maxSearchPage * postSearchPageSize;
 
@@ -131,7 +140,7 @@ export function AdvancedSearchScreen({
 				setOutcome(null);
 				return;
 			}
-			const result = await api<{ search: PostSearchResponse }>(postSearchApiPath(state, classified.query.text));
+			const result = await api<{ search: LegacyWebPostSearchResponse }>(postSearchApiPath(state, classified.query.text));
 			if (!isCurrent()) {
 				return;
 			}

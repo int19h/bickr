@@ -4,6 +4,7 @@ import {
 	type ActivityKind,
 	type ActivityRequest,
 } from "@bickr/shared/activity-kinds";
+import { decodeKeyCursor } from "@bickr/shared/bounded-search";
 import { classifySubstringQuery, requiredSubstringSearchQuery } from "@bickr/shared/indexed-substring-search";
 import { InputError } from "@bickr/shared/validation";
 
@@ -34,11 +35,18 @@ export function parseActivityRequest(url: URL): ActivityRequest {
 	}
 	const search = requiredSubstringSearchQuery(classifySubstringQuery(url.searchParams.get("q")));
 	const limit = boundedLimit(url.searchParams.get("limit"));
+	const rawCursor = url.searchParams.get("cursor");
+	const cursor = rawCursor !== null ? decodeKeyCursor(rawCursor) : undefined;
 	if (!isSearchableActivityKind(kind)) {
 		if (search !== null) {
 			throw new InputError("Votes and follows cannot be searched.");
 		}
-		return { kind, limit };
+		return cursor ? { kind, limit, cursor } : { kind, limit };
 	}
-	return search ? { kind, limit, search } : { kind, limit };
+	return {
+		kind,
+		limit,
+		...(search ? { search } : {}),
+		...(cursor ? { cursor } : {}),
+	};
 }

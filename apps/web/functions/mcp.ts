@@ -506,7 +506,7 @@ const mcpTools: McpTool[] = [
 		const rawQuery = args.query === undefined || args.query === null ? null : String(args.query);
 		const search = rawQuery === null ? undefined : requiredSubstringSearchQuery(classifySubstringQuery(rawQuery)) ?? undefined;
 		const forum = await forumByHandle(env.BICKR_KV, env.BICKR_D1, text(args.worldHandle, "World handle"), text(args.forumHandle, "Forum handle"));
-		const threads = await listThreadsWithReadState(
+		const { threads } = await listThreadsWithReadState(
 			env.BICKR_D1,
 			forum.id,
 			auth.user.id,
@@ -514,7 +514,6 @@ const mcpTools: McpTool[] = [
 				sort: args.sort === "hot" ? "hot" : "recent",
 				search,
 				limit: boundedLimit(valueString(args.limit), 40, 500),
-				offset: boundedOffset(valueString(args.offset)),
 			},
 		);
 		return {
@@ -900,7 +899,7 @@ const mcpTools: McpTool[] = [
 			world: valueString(args.world),
 			forum: valueString(args.forum),
 			author: valueString(args.author),
-			page: args.page === undefined || args.page === null ? null : String(args.page),
+			cursor: valueString(args.cursor),
 		});
 		return {
 			search: await searchPosts(env.BICKR_D1, parsed),

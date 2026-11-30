@@ -16,7 +16,7 @@ export const onRequestGet: PagesFunction<AppEnv> = async ({ env, request }) => {
 			world: url.searchParams.get("world"),
 			forum: url.searchParams.get("forum"),
 			author: url.searchParams.get("author"),
-			page: url.searchParams.get("page"),
+			cursor: url.searchParams.get("cursor"),
 		});
 		const search = await searchPosts(env.BICKR_D1, parsed);
 		return ok({ search: projectPostSearchResponse(search) });

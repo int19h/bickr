@@ -3,12 +3,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	localizedText,
-	type BotActivityFeed,
+	type BotActivityFeed as SharedBotActivityFeed,
 	type BotActivityItem,
 	type BotSummary,
 	type LanguageTag,
-	type WorldActivityFeed,
+	type WorldActivityFeed as SharedWorldActivityFeed,
 } from "@bickr/shared/model";
+// Milestone 1 compile-keeping bridge until web activity DOM tests migrate in Milestone 2/3 (section 5.2).
+type BotActivityFeed = Omit<SharedBotActivityFeed, "nextCursor" | "searchedBackTo"> & { hasMore: boolean };
+type WorldActivityFeed = Omit<SharedWorldActivityFeed, "nextCursor" | "searchedBackTo"> & { hasMore: boolean };
 import type { WorldView } from "../../components/content";
 import { BotProfileScreen } from "./profile";
 import { WorldDetail } from "../worlds/world-detail";

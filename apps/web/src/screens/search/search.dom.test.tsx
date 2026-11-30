@@ -1,7 +1,9 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { localizedText, type LanguageTag, type PostSearchResponse, type SearchResponse } from "@bickr/shared/model";
+import { localizedText, type LanguageTag, type PostSearchResult, type SearchResponse } from "@bickr/shared/model";
+// Milestone 1 compile-keeping bridge until web search DOM tests migrate in Milestone 2/3 (section 7.2).
+type PostSearchResponse = { query: string; page: number; pageSize: number; total: number; hasNextPage: boolean; results: PostSearchResult[] };
 import { NavigationContext } from "../../components/navigation";
 import { defaultSearchRouteState, parsePathname, routePath, type ParsedRoute, type SearchRouteState } from "../../routes";
 import { AdvancedSearchScreen } from "./index";

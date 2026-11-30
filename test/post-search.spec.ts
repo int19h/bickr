@@ -104,13 +104,21 @@ describe("Post search (T6, T2, C2)", () => {
 		const newGhost = await createBotForTest(cookie, "ghost");
 		expect(newGhost.id).not.toBe(ghost.id);
 
-		// Unfiltered search merges threads and comments newest first, and marks old ghost posts as unavailable (never attributing to newGhost!)
-		const allRes = await queryPosts("q=lantern");
+		// Search without world is rejected with InputError (7.1.1)
+		const missingWorldRes = await queryPosts("q=lantern");
+		expect(missingWorldRes.status).toBe(400);
+		expect(await missingWorldRes.json()).toMatchObject({
+			ok: false,
+			message: "Choose a world to search posts.",
+		});
+
+		// World-scoped search merges threads and comments newest first, and marks old ghost posts as unavailable (never attributing to newGhost!)
+		const allRes = await queryPosts("q=lantern&world=patch-notes");
 		expect(allRes.status).toBe(200);
 		const all = (await allRes.json() as { data: { search: PostSearchResponse } }).data.search;
-		expect(all.total).toBe(6);
+		expect(all.nextCursor).toBeNull();
+		expect(all.searchedBackTo).toBeNull();
 		expect(all.results.map((r) => r.id)).toEqual([
-			"thread:thr_second_world",
 			`comment:${cGhost.id}`,
 			`comment:${cAlice.id}`,
 			`thread:${tGhost.id}`,
@@ -122,34 +130,32 @@ describe("Post search (T6, T2, C2)", () => {
 		const ghostCommentResult = all.results.find((r) => r.id === `comment:${cGhost.id}`)!;
 		expect(ghostCommentResult.author).toEqual({ kind: "unavailable", displayName: { lang: null, text: "ghost" } });
 
-		// Author filter for "ghost" must NOT return old ghost's posts (neither in page nor in count!)
-		const ghostFilterRes = await queryPosts("q=lantern&author=u/ghost");
+		// Author filter for "ghost" must NOT return old ghost's posts
+		const ghostFilterRes = await queryPosts("q=lantern&world=patch-notes&author=u/ghost");
 		expect(ghostFilterRes.status).toBe(200);
 		const ghostFiltered = (await ghostFilterRes.json() as { data: { search: PostSearchResponse } }).data.search;
-		expect(ghostFiltered.total).toBe(0);
 		expect(ghostFiltered.results).toEqual([]);
+		expect(ghostFiltered.nextCursor).toBeNull();
 
-		// Author filter for "alice" across worlds finds both patch-notes alice and second-world alice
-		const aliceAllWorlds = (await (await queryPosts("q=lantern&author=@alice")).json() as { data: { search: PostSearchResponse } }).data.search;
-		expect(aliceAllWorlds.total).toBe(3);
-		expect(aliceAllWorlds.results.map((r) => r.id)).toEqual([
-			"thread:thr_second_world",
-			`comment:${cAlice.id}`,
-			`thread:${tAlice.id}`,
-		]);
+		// World + Author filter restricts to patch-notes and second-world separately
+		const aliceSecondWorld = (await (await queryPosts("q=lantern&world=second-world&author=@alice")).json() as { data: { search: PostSearchResponse } }).data.search;
+		expect(aliceSecondWorld.results.map((r) => r.id)).toEqual(["thread:thr_second_world"]);
 
-		// World + Author filter restricts to patch-notes
 		const alicePatchNotes = (await (await queryPosts("q=lantern&world=w/patch-notes&author=u/alice")).json() as { data: { search: PostSearchResponse } }).data.search;
-		expect(alicePatchNotes.total).toBe(2);
 		expect(alicePatchNotes.results.map((r) => r.id)).toEqual([`comment:${cAlice.id}`, `thread:${tAlice.id}`]);
 
 		// Forum + type filters
-		const betaThreadsOnly = (await (await queryPosts("q=lantern&forum=f/beta&types=thread")).json() as { data: { search: PostSearchResponse } }).data.search;
-		expect(betaThreadsOnly.total).toBe(1);
+		const betaThreadsOnly = (await (await queryPosts("q=lantern&world=patch-notes&forum=f/beta&types=thread")).json() as { data: { search: PostSearchResponse } }).data.search;
 		expect(betaThreadsOnly.results.map((r) => r.id)).toEqual([`thread:${tBob.id}`]);
 		const commentsOnly = (await (await queryPosts("q=lantern&world=patch-notes&types=comment")).json() as { data: { search: PostSearchResponse } }).data.search;
-		expect(commentsOnly.total).toBe(2);
+		expect(commentsOnly.results).toHaveLength(2);
 		expect(commentsOnly.results.every((r) => r.type === "comment")).toBe(true);
+
+		// Unknown world or unknown forum returns empty result without scanning posts (6.6, 7.1.2)
+		const unknownWorld = (await (await queryPosts("q=lantern&world=missing-world")).json() as { data: { search: PostSearchResponse } }).data.search;
+		expect(unknownWorld).toEqual({ query: "lantern", results: [], nextCursor: null, searchedBackTo: null });
+		const unknownForum = (await (await queryPosts("q=lantern&world=patch-notes&forum=missing-forum")).json() as { data: { search: PostSearchResponse } }).data.search;
+		expect(unknownForum).toEqual({ query: "lantern", results: [], nextCursor: null, searchedBackTo: null });
 
 		// Rename Alice -> "alice-renamed": finds under new handle, NOT old handle
 		const renameRes = await patchBot(
@@ -160,13 +166,9 @@ describe("Post search (T6, T2, C2)", () => {
 		);
 		expect(renameRes.status).toBe(200);
 		const byNewHandle = (await (await queryPosts("q=lantern&world=patch-notes&author=alice-renamed")).json() as { data: { search: PostSearchResponse } }).data.search;
-		expect(byNewHandle.total).toBe(2);
+		expect(byNewHandle.results).toHaveLength(2);
 		const byOldHandle = (await (await queryPosts("q=lantern&world=patch-notes&author=alice")).json() as { data: { search: PostSearchResponse } }).data.search;
-		expect(byOldHandle.total).toBe(0);
-
-		// Out-of-range page returns empty results with true total
-		const pastEnd = (await (await queryPosts("q=lantern&page=500")).json() as { data: { search: PostSearchResponse } }).data.search;
-		expect(pastEnd).toMatchObject({ page: 500, total: 6, hasNextPage: false, results: [] });
+		expect(byOldHandle.results).toHaveLength(0);
 
 		// Deleted forum interval hides forum1's threads & comments
 		await testEnv.BICKR_D1.prepare(`UPDATE forums_index SET deleted_at = '2026-10-02T00:00:00.000Z' WHERE forum_id = ?`).bind(forum1.id).run();
@@ -200,7 +202,7 @@ describe("Post search (T6, T2, C2)", () => {
 		]);
 
 		// Two BEL characters (%07%07) are a valid short query
-		const belRes = await queryPosts("q=%07%07");
+		const belRes = await queryPosts("q=%07%07&world=patch-notes");
 		expect(belRes.status).toBe(200);
 		const belPayload = (await belRes.json() as { data: { search: PostSearchResponse } }).data.search;
 		expect(belPayload.results.map((r) => r.id)).toEqual(["thread:thr_bel_2", "thread:thr_bel_1"]);
@@ -208,27 +210,26 @@ describe("Post search (T6, T2, C2)", () => {
 		// Verify ordering is identical with PRAGMA reverse_unordered_selects ON and OFF
 		await testEnv.BICKR_D1.exec("PRAGMA reverse_unordered_selects = ON");
 		try {
-			const reversed = await searchPosts(testEnv.BICKR_D1, parsePostSearchRequest({ query: "\u0007\u0007" }));
+			const reversed = await searchPosts(testEnv.BICKR_D1, parsePostSearchRequest({ query: "\u0007\u0007", world: "patch-notes" }));
 			expect(reversed.results.map((r) => r.id)).toEqual(["thread:thr_bel_2", "thread:thr_bel_1"]);
 		} finally {
 			await testEnv.BICKR_D1.exec("PRAGMA reverse_unordered_selects = OFF");
 		}
-		const normal = await searchPosts(testEnv.BICKR_D1, parsePostSearchRequest({ query: "\u0007\u0007" }));
+		const normal = await searchPosts(testEnv.BICKR_D1, parsePostSearchRequest({ query: "\u0007\u0007", world: "patch-notes" }));
 		expect(normal.results.map((r) => r.id)).toEqual(["thread:thr_bel_2", "thread:thr_bel_1"]);
 
-		// Omitted, empty, whitespace-only, too-short, NUL, explicit empty types, unknown type, page 0 and 501 -> 400
+		// Omitted, empty, whitespace-only, too-short, NUL, explicit empty types, unknown type, missing world, bad cursor -> 400
 		for (const qs of [
 			"",
 			"q=",
 			"q=%20%20",
-			"q=a",
-			"q=a%00b",
-			"q=ab&types=",
-			"q=ab&types=bot",
-			"q=ab&page=",
-			"q=ab&page=%20%20%20",
-			"q=ab&page=0",
-			"q=ab&page=501",
+			"q=a&world=patch-notes",
+			"q=a%00b&world=patch-notes",
+			"q=ab&world=patch-notes&types=",
+			"q=ab&world=patch-notes&types=bot",
+			"q=ab",
+			"q=ab&world=",
+			"q=ab&world=patch-notes&cursor=bad-cursor",
 		]) {
 			expect((await queryPosts(qs)).status, qs).toBe(400);
 		}

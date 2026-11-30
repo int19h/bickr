@@ -767,6 +767,9 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 		async (toolName) => {
 			const recorder = toolExecutionRecorder();
 			const legacyRow = {
+				_isStatus: 0,
+				_keyId: 42,
+				_keyTime: '2026-08-10T09:00:00.000Z',
 				threadId: 'thr_legacy_1',
 				rootCommentId: 'cmt_legacy_root_1',
 				commentId: 'cmt_legacy_root_1',
@@ -789,6 +792,15 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 				sortId: 'thr_legacy_1',
 				unexpectedSecretColumn: 'LEAK_ROW_SECRET',
 			};
+			const doneStatusRow = {
+				_isStatus: 1,
+				_branch: 'candidate',
+				_gateCount: 1,
+				_gatePostings: 1,
+				_rawCount: 1,
+				_floorTime: null,
+				_floorId: null,
+			};
 			const makeStmt = (sql: string) => {
 				const stmt = {
 					sql,
@@ -808,8 +820,8 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 				BICKR_D1: {
 					prepare: (sql: string) => makeStmt(sql),
 					batch: async () => [
-						{ success: true, results: [legacyRow] },
-						{ success: true, results: [] },
+						{ success: true, results: [legacyRow, doneStatusRow] },
+						{ success: true, results: [{ ...doneStatusRow, _gateCount: 0, _gatePostings: 0, _rawCount: 0 }] },
 					],
 				},
 				BICKR_KV: { get: async () => null, put: async () => {} },
@@ -929,23 +941,48 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 						if (/FROM threads_index/i.test(sql)) {
 							return {
 								success: true,
-								results: [{
-									threadId: 'thr_act_1',
-									rootCommentId: 'cmt_act_1',
-									worldHandle: 'world-one',
-									forumHandle: 'general',
-									title: 'Activity Thread',
-									titleLang: 'en',
-									bodyPreview: 'Activity body preview',
-									bodyPreviewLang: 'en',
-									voteScore: 2,
-									commentCount: 1,
-									createdAt: '2026-08-10T10:00:00.000Z',
-									inferenceAttributionJson: null,
-								}],
+								results: [
+									{
+										_isStatus: 0,
+										_keyId: 7,
+										_keyTime: '2026-08-10T10:00:00.000Z',
+										threadId: 'thr_act_1',
+										rootCommentId: 'cmt_act_1',
+										worldHandle: 'world-one',
+										forumHandle: 'general',
+										title: 'Activity Thread',
+										titleLang: 'en',
+										bodyPreview: 'Activity body preview',
+										bodyPreviewLang: 'en',
+										voteScore: 2,
+										commentCount: 1,
+										createdAt: '2026-08-10T10:00:00.000Z',
+										inferenceAttributionJson: null,
+									},
+									{
+										_isStatus: 1,
+										_branch: 'walk',
+										_gateCount: null,
+										_gatePostings: 0,
+										_rawCount: 1,
+										_floorTime: null,
+										_floorId: null,
+									},
+								],
 							};
 						}
-						return { success: true, results: [] };
+						return {
+							success: true,
+							results: [{
+								_isStatus: 1,
+								_branch: 'walk',
+								_gateCount: null,
+								_gatePostings: 0,
+								_rawCount: 0,
+								_floorTime: null,
+								_floorId: null,
+							}],
+						};
 					}),
 			},
 			BICKR_KV: {

@@ -19,7 +19,7 @@ import {
 	followedBotIdSet,
 	forumByHandle,
 	listHotThreads,
-	listThreads,
+	listThreadsWithReadState,
 	listWorldPublicProfiles,
 	markBotSeenContent,
 	seenItemsFromToolResultEnvelope,
@@ -182,10 +182,13 @@ export class RuntimeTools {
 			}
 			case 'list_recent_threads': {
 				const forum = await this.forumFromArgs(bot, normalizedArgs);
-				const threads = await this.annotateThreadSummariesFollowStatus(
-					bot.id,
-					await listThreads(this.runtime.env.BICKR_D1, forum.id, { sort: 'recent', limit: numberArg(normalizedArgs.limit, 20) }),
+				const { threads: rawThreads } = await listThreadsWithReadState(
+					this.runtime.env.BICKR_D1,
+					forum.id,
+					null,
+					{ sort: 'recent', limit: numberArg(normalizedArgs.limit, 20) },
 				);
+				const threads = await this.annotateThreadSummariesFollowStatus(bot.id, rawThreads);
 				result = threads;
 				envelope = { kind: 'threads_listed', order: 'recent', threads, items: uniqueToolResultContentItems(threads.map(threadSummaryContentItem)) };
 				break;
@@ -336,9 +339,10 @@ export class RuntimeTools {
 			}
 			case 'search_threads':
 			case 'search_threads_semantic': {
+				const searched = await searchThreads(this.runtime.env.BICKR_D1, bot.homeWorldId, stringArg(normalizedArgs.query, 'query'));
 				const threads = await this.annotateSearchThreadsFollowStatus(
 					bot.id,
-					await searchThreads(this.runtime.env.BICKR_D1, bot.homeWorldId, stringArg(normalizedArgs.query, 'query')),
+					searched.posts,
 				);
 				result = threads;
 				envelope = { kind: 'posts_searched', posts: threads, items: uniqueToolResultContentItems(threads.flatMap(searchThreadContentItems)) };

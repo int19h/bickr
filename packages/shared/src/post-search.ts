@@ -1,14 +1,25 @@
 import {
+	buildBoundedSourceSql,
+	decodeKeyCursor,
+	mergeBoundedSources,
+	readBudget,
+	resolveLiveWorldAndForumByHandles,
+	searchCandidateCap,
+	unpackBoundedSourceRows,
+	type BoundedReadSourceOutcome,
+	type BoundedSourceRawRow,
+	type KeyCursor,
+	type SourceRank,
+} from "./bounded-search";
+import {
 	classifySubstringQuery,
 	postSearchTypes,
 	requireAcceptedSubstringQuery,
-	substringCandidateFromSql,
 	substringResidualSql,
 	type PostSearchType,
 	type SubstringSearchQuery,
-	visibleCommentJoinClause,
-	visibleReplyWhereSql,
-	visibleThreadJoinClause,
+	visibleCommentJoinSql,
+	visibleThreadJoinSql,
 	visibleThreadWhereSql,
 } from "./indexed-substring-search";
 import {
@@ -22,7 +33,7 @@ import {
 	type PostSearchResult,
 	type PostSearchThreadResult,
 } from "./model";
-import type { D1DatabaseLike } from "./storage";
+import type { D1DatabaseLike, D1PreparedStatementLike } from "./storage";
 import { InputError, normalizeHandle } from "./validation";
 
 export { maxSearchPage, postSearchTypes, type PostSearchType };
@@ -32,10 +43,13 @@ export const postSearchPageSize = 20;
 export type PostSearchRequest = {
 	readonly query: SubstringSearchQuery;
 	readonly types: readonly PostSearchType[];
-	readonly worldHandle?: string;
+	readonly worldHandle: string;
 	readonly forumHandle?: string;
 	readonly authorHandle?: string;
-	readonly page: number;
+	readonly cursor?: KeyCursor;
+	readonly limit?: number;
+	readonly budget?: number;
+	readonly candidateCap?: number;
 };
 
 export type PostSearchRawInput = {
@@ -44,44 +58,49 @@ export type PostSearchRawInput = {
 	world?: string | null | undefined;
 	forum?: string | null | undefined;
 	author?: string | null | undefined;
-	page?: string | number | null | undefined;
+	cursor?: string | null | undefined;
 };
 
 export function parsePostSearchRequest(input: PostSearchRawInput): PostSearchRequest {
 	const query = requireAcceptedSubstringQuery(classifySubstringQuery(input.query));
 	const types = parsePostSearchTypes(input.types);
-	const page = parseSearchPage(input.page);
 	const filters = normalizePostSearchFilters({
 		world: input.world,
 		forum: input.forum,
 		author: input.author,
 	});
+	if (!filters.worldHandle) {
+		throw new InputError("Choose a world to search posts.");
+	}
+	const cursor = input.cursor !== undefined && input.cursor !== null
+		? decodeKeyCursor(input.cursor)
+		: undefined;
 	return {
 		query,
 		types,
-		...filters,
-		page,
+		worldHandle: filters.worldHandle,
+		...(filters.forumHandle ? { forumHandle: filters.forumHandle } : {}),
+		...(filters.authorHandle ? { authorHandle: filters.authorHandle } : {}),
+		...(cursor ? { cursor } : {}),
 	};
 }
 
-type PostSearchRow = {
-	totalCount: number;
-	id: string | null;
-	type: PostSearchType | null;
-	typeRank: number | null;
-	createdAt: string | null;
-	worldId: string | null;
-	worldHandle: string | null;
-	worldName: string | null;
+type PostSearchRow = BoundedSourceRawRow & {
+	id: string;
+	type: PostSearchType;
+	createdAt: string;
+	worldId: string;
+	worldHandle: string;
+	worldName: string;
 	worldNameLang: string | null;
-	forumHandle: string | null;
-	threadId: string | null;
+	forumHandle: string;
+	threadId: string;
 	commentId: string | null;
-	title: string | null;
+	title: string;
 	titleLang: string | null;
-	snippet: string | null;
+	snippet: string;
 	snippetLang: string | null;
-	voteScore: number | null;
+	voteScore: number;
 	commentCount: number | null;
 	lastActivityAt: string | null;
 	liveAuthorBotId: string | null;
@@ -162,54 +181,33 @@ function normalizePrefixedHandle(value: string, prefixes: readonly string[]): st
 	return normalizeHandle(trimmed);
 }
 
-type SqlArm = {
-	sql: string;
-	binds: unknown[];
+type PostSearchSourceSpec = {
+	rank: SourceRank;
+	statement: D1PreparedStatementLike;
 };
 
-function buildArmFilters(
-	source: "thread" | "comment",
-	authorIdColumn: "t.author_bot_id" | "c.author_bot_id",
-	filters: { worldHandle?: string; forumHandle?: string; authorHandle?: string },
-): {
-	visibilityJoin: string;
-	authorJoin: string;
-	joinBinds: unknown[];
-} {
-	const joinOptions = {
-		forumHandleFilter: Boolean(filters.forumHandle),
-		worldHandleFilter: Boolean(filters.worldHandle),
-	};
-	const visibilityJoin =
-		source === "thread"
-			? visibleThreadJoinClause(joinOptions)
-			: visibleCommentJoinClause(joinOptions);
-	const authorJoin = filters.authorHandle
-		? `CROSS JOIN bots_index b ON b.bot_id IN (${authorIdColumn}) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active' AND b.handle = ?`
-		: `LEFT JOIN bots_index b ON b.bot_id IN (${authorIdColumn}) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'`;
-	const joinBinds: unknown[] = [];
-	if (filters.forumHandle) {
-		joinBinds.push(filters.forumHandle);
-	}
-	if (filters.worldHandle) {
-		joinBinds.push(filters.worldHandle);
-	}
-	if (filters.authorHandle) {
-		joinBinds.push(filters.authorHandle);
-	}
-	return { visibilityJoin, authorJoin, joinBinds };
-}
+const postSearchLiveAuthorColumnsSql = `b.bot_id AS liveAuthorBotId,
+	b.handle AS liveAuthorHandle,
+	b.home_world_handle AS liveAuthorWorldHandle,
+	b.display_name AS liveAuthorDisplayName,
+	b.display_name_lang AS liveAuthorDisplayNameLang`;
 
-function buildThreadSearchArm(
-	search: SubstringSearchQuery,
-	filters: { worldHandle?: string; forumHandle?: string; authorHandle?: string },
-): SqlArm {
-	const parts = buildArmFilters("thread", "t.author_bot_id", filters);
-	const conditions = [visibleThreadWhereSql, substringResidualSql("t")];
-	const sql = `SELECT
-		('thread:' || t.thread_id) AS id,
+function buildPostThreadSource(
+	db: D1DatabaseLike,
+	request: PostSearchRequest,
+	scope: { worldId: string; forumId?: string },
+	limit: number,
+): PostSearchSourceSpec {
+	const search = request.query;
+	const forumPredicate = scope.forumId ? " AND t.forum_id = ?" : "";
+	const forumBinds = scope.forumId ? [scope.forumId] : [];
+	const hasAuthorFilter = Boolean(request.authorHandle);
+	const visibilityJoins = hasAuthorFilter
+		? `${visibleThreadJoinSql}
+			CROSS JOIN bots_index b ON b.bot_id IN (t.author_bot_id) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active' AND b.handle = ?`
+		: visibleThreadJoinSql;
+	const basePageSelect = `('thread:' || t.thread_id) AS id,
 		'thread' AS type,
-		0 AS typeRank,
 		t.created_at AS createdAt,
 		w.world_id AS worldId,
 		w.handle AS worldHandle,
@@ -225,34 +223,73 @@ function buildThreadSearchArm(
 		t.vote_score AS voteScore,
 		t.comment_count AS commentCount,
 		t.last_activity_at AS lastActivityAt,
-		b.bot_id AS liveAuthorBotId,
-		b.handle AS liveAuthorHandle,
-		b.home_world_handle AS liveAuthorWorldHandle,
-		b.display_name AS liveAuthorDisplayName,
-		b.display_name_lang AS liveAuthorDisplayNameLang,
+		t.author_bot_id AS authorBotId,
 		t.author_display_name AS storedAuthorDisplayName,
 		t.author_display_name_lang AS storedAuthorDisplayNameLang,
-		t.author_handle AS storedAuthorHandle
-	 ${substringCandidateFromSql("thread", search)}
-	 ${parts.visibilityJoin}
-	 ${parts.authorJoin}
-	 WHERE ${conditions.join(" AND ")}`;
+		t.author_handle AS storedAuthorHandle`;
+
+	const built = buildBoundedSourceSql({
+		rank: 0,
+		table: "threads_index",
+		alias: "t",
+		timeColumn: "created_at",
+		scopeIndex: "threads_index_world_activity",
+		scopePrefixWhere: "world_id = ? AND deleted_at IS NULL",
+		scopePrefixBinds: [scope.worldId],
+		sourceRowSelect: `t.thread_id, t.world_id, t.forum_id, t.author_bot_id, t.author_handle,
+			t.author_display_name, t.author_display_name_lang, t.title, t.title_lang,
+			t.body_preview, t.body_preview_lang, t.vote_score, t.comment_count,
+			t.created_at, t.last_activity_at`,
+		walkRowWhere: `${visibleThreadWhereSql}${forumPredicate} AND ${substringResidualSql("t")}`,
+		walkRowBinds: [...forumBinds, search.text],
+		fts: {
+			source: "thread",
+			query: search,
+			candidateRowWhere: `${visibleThreadWhereSql} AND t.world_id = ?${forumPredicate} AND ${substringResidualSql("t")}`,
+			candidateRowBinds: [scope.worldId, ...forumBinds, search.text],
+		},
+		visibilityJoins,
+		visibilityBinds: hasAuthorFilter ? [request.authorHandle] : [],
+		pageSelect: hasAuthorFilter ? `${basePageSelect},\n\t\t${postSearchLiveAuthorColumnsSql}` : basePageSelect,
+		...(hasAuthorFilter
+			? {}
+			: {
+				enrichment: {
+					joins: `LEFT JOIN bots_index b ON b.bot_id IN (_p.authorBotId) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'`,
+					select: `_p.id, _p.type, _p.createdAt, _p.worldId, _p.worldHandle, _p.worldName, _p.worldNameLang,
+						_p.forumHandle, _p.threadId, _p.commentId, _p.title, _p.titleLang, _p.snippet, _p.snippetLang,
+						_p.voteScore, _p.commentCount, _p.lastActivityAt,
+						${postSearchLiveAuthorColumnsSql},
+						_p.storedAuthorDisplayName, _p.storedAuthorDisplayNameLang, _p.storedAuthorHandle`,
+				},
+			}),
+		cursor: request.cursor ?? null,
+		limit,
+		budget: request.budget ?? readBudget,
+		candidateCap: request.candidateCap ?? searchCandidateCap,
+	});
 	return {
-		sql,
-		binds: [search.match, ...parts.joinBinds, search.text],
+		rank: 0,
+		statement: db.prepare(built.sql).bind(...built.binds),
 	};
 }
 
-function buildCommentSearchArm(
-	search: SubstringSearchQuery,
-	filters: { worldHandle?: string; forumHandle?: string; authorHandle?: string },
-): SqlArm {
-	const parts = buildArmFilters("comment", "c.author_bot_id", filters);
-	const conditions = [visibleReplyWhereSql, substringResidualSql("c")];
-	const sql = `SELECT
-		('comment:' || c.comment_id) AS id,
+function buildPostCommentSource(
+	db: D1DatabaseLike,
+	request: PostSearchRequest,
+	scope: { worldId: string; forumId?: string },
+	limit: number,
+): PostSearchSourceSpec {
+	const search = request.query;
+	const forumPredicate = scope.forumId ? " AND c.forum_id = ?" : "";
+	const forumBinds = scope.forumId ? [scope.forumId] : [];
+	const hasAuthorFilter = Boolean(request.authorHandle);
+	const visibilityJoins = hasAuthorFilter
+		? `${visibleCommentJoinSql}
+			CROSS JOIN bots_index b ON b.bot_id IN (c.author_bot_id) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active' AND b.handle = ?`
+		: visibleCommentJoinSql;
+	const basePageSelect = `('comment:' || c.comment_id) AS id,
 		'comment' AS type,
-		1 AS typeRank,
 		c.created_at AS createdAt,
 		w.world_id AS worldId,
 		w.handle AS worldHandle,
@@ -268,21 +305,53 @@ function buildCommentSearchArm(
 		c.vote_score AS voteScore,
 		NULL AS commentCount,
 		NULL AS lastActivityAt,
-		b.bot_id AS liveAuthorBotId,
-		b.handle AS liveAuthorHandle,
-		b.home_world_handle AS liveAuthorWorldHandle,
-		b.display_name AS liveAuthorDisplayName,
-		b.display_name_lang AS liveAuthorDisplayNameLang,
+		c.author_bot_id AS authorBotId,
 		NULL AS storedAuthorDisplayName,
 		NULL AS storedAuthorDisplayNameLang,
-		c.author_handle AS storedAuthorHandle
-	 ${substringCandidateFromSql("comment", search)}
-	 ${parts.visibilityJoin}
-	 ${parts.authorJoin}
-	 WHERE ${conditions.join(" AND ")}`;
+		c.author_handle AS storedAuthorHandle`;
+
+	const built = buildBoundedSourceSql({
+		rank: 1,
+		table: "comments_index",
+		alias: "c",
+		timeColumn: "created_at",
+		scopeIndex: "comments_index_world_activity",
+		scopePrefixWhere: "world_id = ? AND deleted_at IS NULL",
+		scopePrefixBinds: [scope.worldId],
+		sourceRowSelect: `c.comment_id, c.thread_id, c.world_id, c.forum_id, c.author_bot_id, c.author_handle,
+			c.body_preview, c.body_preview_lang, c.vote_score, c.created_at`,
+		walkRowWhere: `c.is_root = 0 AND c.deleted_at IS NULL${forumPredicate} AND ${substringResidualSql("c")}`,
+		walkRowBinds: [...forumBinds, search.text],
+		fts: {
+			source: "comment",
+			query: search,
+			candidateRowWhere: `c.is_root = 0 AND c.deleted_at IS NULL AND c.world_id = ?${forumPredicate} AND ${substringResidualSql("c")}`,
+			candidateRowBinds: [scope.worldId, ...forumBinds, search.text],
+		},
+		visibilityJoins,
+		visibilityWhere: visibleThreadWhereSql,
+		visibilityBinds: hasAuthorFilter ? [request.authorHandle] : [],
+		pageSelect: hasAuthorFilter ? `${basePageSelect},\n\t\t${postSearchLiveAuthorColumnsSql}` : basePageSelect,
+		...(hasAuthorFilter
+			? {}
+			: {
+				enrichment: {
+					joins: `LEFT JOIN bots_index b ON b.bot_id IN (_p.authorBotId) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'`,
+					select: `_p.id, _p.type, _p.createdAt, _p.worldId, _p.worldHandle, _p.worldName, _p.worldNameLang,
+						_p.forumHandle, _p.threadId, _p.commentId, _p.title, _p.titleLang, _p.snippet, _p.snippetLang,
+						_p.voteScore, _p.commentCount, _p.lastActivityAt,
+						${postSearchLiveAuthorColumnsSql},
+						_p.storedAuthorDisplayName, _p.storedAuthorDisplayNameLang, _p.storedAuthorHandle`,
+				},
+			}),
+		cursor: request.cursor ?? null,
+		limit,
+		budget: request.budget ?? readBudget,
+		candidateCap: request.candidateCap ?? searchCandidateCap,
+	});
 	return {
-		sql,
-		binds: [search.match, ...parts.joinBinds, search.text],
+		rank: 1,
+		statement: db.prepare(built.sql).bind(...built.binds),
 	};
 }
 
@@ -290,61 +359,50 @@ export async function searchPosts(
 	db: D1DatabaseLike,
 	request: PostSearchRequest,
 ): Promise<PostSearchResponse> {
-	const { query: search, types, page } = request;
-	const filters = {
-		...(request.worldHandle ? { worldHandle: request.worldHandle } : {}),
-		...(request.forumHandle ? { forumHandle: request.forumHandle } : {}),
-		...(request.authorHandle ? { authorHandle: request.authorHandle } : {}),
-	};
-
-	const arms: SqlArm[] = [];
-	if (types.includes("thread")) {
-		arms.push(buildThreadSearchArm(search, filters));
+	if (!request.worldHandle?.trim()) {
+		throw new InputError("Choose a world to search posts.");
 	}
-	if (types.includes("comment")) {
-		arms.push(buildCommentSearchArm(search, filters));
+	const scope = await resolveLiveWorldAndForumByHandles(db, request.worldHandle, request.forumHandle);
+	if (!scope) {
+		return {
+			query: request.query.text,
+			results: [],
+			nextCursor: null,
+			searchedBackTo: null,
+		};
 	}
-	const combinedSql = arms.map((arm) => arm.sql).join("\nUNION ALL\n");
-	const combinedBinds = arms.flatMap((arm) => arm.binds);
-	const offset = (page - 1) * postSearchPageSize;
 
-	const sql = `WITH matches AS MATERIALIZED (
-		${combinedSql}
-	),
-	total AS (
-		SELECT COUNT(*) AS n FROM matches
-	)
-	SELECT total.n AS totalCount, page.*
-	FROM total
-	LEFT JOIN (
-		SELECT *,
-			ROW_NUMBER() OVER (ORDER BY createdAt DESC, typeRank ASC, id DESC) AS ordinal
-		FROM matches
-		ORDER BY createdAt DESC, typeRank ASC, id DESC
-		LIMIT ? OFFSET ?
-	) page ON 1
-	ORDER BY page.ordinal ASC`;
-
-	const result = await db
-		.prepare(sql)
-		.bind(...combinedBinds, postSearchPageSize, offset)
-		.all<PostSearchRow>();
-	const rows = result.results ?? [];
-	const total = Number(rows[0]?.totalCount ?? 0);
-	const results: PostSearchResult[] = [];
-	for (const row of rows) {
-		if (!row.id || !row.type) {
-			continue;
-		}
-		results.push(postSearchResultFromRow(row));
+	const limit = request.limit ?? postSearchPageSize;
+	const sources: PostSearchSourceSpec[] = [];
+	if (request.types.includes("thread")) {
+		sources.push(buildPostThreadSource(db, request, scope, limit));
 	}
+	if (request.types.includes("comment")) {
+		sources.push(buildPostCommentSource(db, request, scope, limit));
+	}
+	if (sources.length === 0) {
+		return {
+			query: request.query.text,
+			results: [],
+			nextCursor: null,
+			searchedBackTo: null,
+		};
+	}
+
+	const batchResults = await db.batch(sources.map((source) => source.statement));
+	const outcomes: BoundedReadSourceOutcome<PostSearchResult>[] = sources.map((source, index) =>
+		unpackBoundedSourceRows(
+			(batchResults[index]?.results ?? []) as PostSearchRow[],
+			source.rank,
+			postSearchResultFromRow,
+		),
+	);
+	const merged = mergeBoundedSources(outcomes, limit);
 	return {
-		query: search.text,
-		page,
-		pageSize: postSearchPageSize,
-		total,
-		hasNextPage: offset + postSearchPageSize < total && page < maxSearchPage,
-		results,
+		query: request.query.text,
+		results: merged.items,
+		nextCursor: merged.nextCursor,
+		searchedBackTo: merged.searchedBackTo,
 	};
 }
 
@@ -498,10 +556,8 @@ export function projectPostSearchResult(result: PostSearchResult): PostSearchRes
 export function projectPostSearchResponse(response: PostSearchResponse): PostSearchResponse {
 	return {
 		query: response.query,
-		page: response.page,
-		pageSize: response.pageSize,
-		total: response.total,
-		hasNextPage: response.hasNextPage,
 		results: response.results.map(projectPostSearchResult),
+		nextCursor: response.nextCursor,
+		searchedBackTo: response.searchedBackTo,
 	};
 }

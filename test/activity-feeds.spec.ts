@@ -104,31 +104,32 @@ describe("Per-kind activity feeds (T1, T2, T4)", () => {
 		await followBot(testEnv.BICKR_KV, testEnv.BICKR_D1, actor.id, inactiveTarget.id, "2026-07-01T00:00:00.000Z");
 		await testEnv.BICKR_D1.prepare(`UPDATE bots_index SET deleted_at = '2026-07-02T00:00:00.000Z' WHERE bot_id IN (?, ?)`).bind(inactiveActor.id, inactiveTarget.id).run();
 
-		// threads kind returns the 3 old threads with hasMore = false
+		// threads kind returns the 3 old threads with nextCursor = null
 		const threadsFeed = await botActivityFeedByHandle(testEnv.BICKR_KV, testEnv.BICKR_D1, forum.worldId, actor.handle, { kind: "threads", limit: 100 });
 		expect(threadsFeed.kind).toBe("threads");
-		expect(threadsFeed.hasMore).toBe(false);
+		expect(threadsFeed.nextCursor).toBeNull();
+		expect(threadsFeed.searchedBackTo).toBeNull();
 		expect(threadsFeed.activities).toHaveLength(3);
 		expect(threadsFeed.activities.every((a) => a.type === "thread")).toBe(true);
 
-		// hasMore boundary at exact limit (3) vs limit - 1 (2)
+		// nextCursor boundary at exact limit (3) vs limit - 1 (2)
 		const exactLimit = await botActivityFeedByHandle(testEnv.BICKR_KV, testEnv.BICKR_D1, forum.worldId, actor.handle, { kind: "threads", limit: 3 });
 		expect(exactLimit.activities).toHaveLength(3);
-		expect(exactLimit.hasMore).toBe(false);
+		expect(exactLimit.nextCursor).toBeNull();
 		const overflowLimit = await botActivityFeedByHandle(testEnv.BICKR_KV, testEnv.BICKR_D1, forum.worldId, actor.handle, { kind: "threads", limit: 2 });
 		expect(overflowLimit.activities).toHaveLength(2);
-		expect(overflowLimit.hasMore).toBe(true);
+		expect(overflowLimit.nextCursor).not.toBeNull();
 
-		// replies kind returns 100 with hasMore = true
+		// replies kind returns 100 with nextCursor !== null
 		const repliesFeed = await botActivityFeedByHandle(testEnv.BICKR_KV, testEnv.BICKR_D1, forum.worldId, actor.handle, { kind: "replies", limit: 100 });
 		expect(repliesFeed.kind).toBe("replies");
 		expect(repliesFeed.activities).toHaveLength(100);
-		expect(repliesFeed.hasMore).toBe(true);
+		expect(repliesFeed.nextCursor).not.toBeNull();
 
-		// all kind returns 100 newest of all kinds with hasMore = true
+		// all kind returns 100 newest of all kinds with nextCursor !== null
 		const allFeed = await botActivityFeedByHandle(testEnv.BICKR_KV, testEnv.BICKR_D1, forum.worldId, actor.handle, { kind: "all", limit: 100 });
 		expect(allFeed.activities).toHaveLength(100);
-		expect(allFeed.hasMore).toBe(true);
+		expect(allFeed.nextCursor).not.toBeNull();
 
 		// all merge where no single source overflows: 3 threads + 1 follow = 4 items, limit 3
 		await followBot(testEnv.BICKR_KV, testEnv.BICKR_D1, target.id, actor.id, "2026-08-01T00:00:00.000Z");
@@ -148,7 +149,7 @@ describe("Per-kind activity feeds (T1, T2, T4)", () => {
 		).bind(forum.worldId, forum.id, target.id, target.handle, substringIndexFields("target reply").searchText, substringIndexFields("target reply").shortTokens).run();
 		const targetAll = await botActivityFeedByHandle(testEnv.BICKR_KV, testEnv.BICKR_D1, forum.worldId, target.handle, { kind: "all", limit: 2 });
 		expect(targetAll.activities).toHaveLength(2);
-		expect(targetAll.hasMore).toBe(true);
+		expect(targetAll.nextCursor).not.toBeNull();
 
 		// Search for word in oldest thread finds it under threads and all, not under replies
 		const search = requireAcceptedSubstringQuery(classifySubstringQuery("quartzite"));
@@ -177,7 +178,7 @@ describe("Per-kind activity feeds (T1, T2, T4)", () => {
 		const allTied = await worldActivityFeedByHandle(testEnv.BICKR_D1, forum.worldId, "patch-notes", { kind: "follows", limit: 3 });
 		const cutTied = await worldActivityFeedByHandle(testEnv.BICKR_D1, forum.worldId, "patch-notes", { kind: "follows", limit: 2 });
 		expect(cutTied.activities.map((a) => a.id)).toEqual(allTied.activities.slice(0, 2).map((a) => a.id));
-		expect(cutTied.hasMore).toBe(true);
+		expect(cutTied.nextCursor).not.toBeNull();
 	});
 
 	it("hides deleted forum posts/votes in the deletion interval and 404s when scope is deleted before batch (T2)", async () => {
@@ -295,7 +296,7 @@ describe("Per-kind activity feeds (T1, T2, T4)", () => {
 		);
 		expect(nulQ.status).toBe(400);
 
-		// Good request returns kind and hasMore
+		// Good request returns kind, nextCursor, searchedBackTo (no hasMore)
 		const okRes = await botActivityRoute(
 			contextFor<typeof botActivityRoute>(
 				new Request(`http://example.com/api/worlds/patch-notes/bots/${bot.handle}/activity?kind=threads&limit=10`),
@@ -308,7 +309,8 @@ describe("Per-kind activity feeds (T1, T2, T4)", () => {
 			data: {
 				feed: {
 					kind: "threads",
-					hasMore: false,
+					nextCursor: null,
+					searchedBackTo: null,
 					activities: [],
 				},
 			},

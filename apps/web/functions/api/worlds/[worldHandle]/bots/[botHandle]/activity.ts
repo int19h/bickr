@@ -17,8 +17,9 @@ export const onRequestGet: PagesFunction<AppEnv, "worldHandle" | "botHandle"> = 
 			feed: {
 				bot: feed.bot,
 				kind: feed.kind,
-				hasMore: feed.hasMore,
 				activities: feed.activities,
+				nextCursor: feed.nextCursor,
+				searchedBackTo: feed.searchedBackTo,
 			},
 		});
 	} catch (error) {
