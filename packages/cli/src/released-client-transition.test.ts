@@ -1,5 +1,16 @@
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	copyFileSync,
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -55,15 +66,15 @@ const releasedFixtureFiles = [
 const repoRoot = resolve(import.meta.dirname, "../../..");
 
 let extractedDir: string | null = null;
+const extraTempDirs: string[] = [];
 let stub: StubApi | undefined;
 
-function extractReleasedTree(): string {
-	if (extractedDir) return extractedDir;
+function createReleasedTree(): string {
 	const dir = mkdtempSync(join(tmpdir(), "bickr-released-502ce320-"));
 	for (const file of ["package.json", "tsconfig.base.json", "tsconfig.json", "vitest.config.mts"]) {
 		copyFileSync(join(repoRoot, file), join(dir, file));
 	}
-	for (const linkedDir of ["node_modules", "scripts", "test", "workers"]) {
+	for (const linkedDir of ["scripts", "test", "workers"]) {
 		symlinkSync(join(repoRoot, linkedDir), join(dir, linkedDir), "dir");
 	}
 	const skipDirNames = new Set(["node_modules", "dist", ".wrangler", "coverage", "__fixtures__"]);
@@ -76,6 +87,31 @@ function extractReleasedTree(): string {
 			},
 		});
 	}
+	// Construct a real node_modules directory whose external packages link to the
+	// repo cache while `@bickr/*` workspace links point into this extracted tree
+	// so both CLI and Vite/Vitest execute the packaged released shared modules
+	// rather than resolving back to the candidate checkout.
+	const targetNodeModules = join(dir, "node_modules");
+	const sourceNodeModules = join(repoRoot, "node_modules");
+	mkdirSync(targetNodeModules, { recursive: true });
+	for (const entry of readdirSync(sourceNodeModules)) {
+		if (entry === "@bickr") continue;
+		symlinkSync(join(sourceNodeModules, entry), join(targetNodeModules, entry));
+	}
+	const workspaceScopeDir = join(targetNodeModules, "@bickr");
+	mkdirSync(workspaceScopeDir, { recursive: true });
+	const workspaceTargets: Record<string, string> = {
+		shared: join(dir, "packages/shared"),
+		cli: join(dir, "packages/cli"),
+		web: join(dir, "apps/web"),
+		"agent-runtime": join(dir, "workers/agent-runtime"),
+		"forum-coordinator": join(dir, "workers/forum-coordinator"),
+	};
+	for (const [pkg, target] of Object.entries(workspaceTargets)) {
+		if (existsSync(target)) {
+			symlinkSync(target, join(workspaceScopeDir, pkg), "dir");
+		}
+	}
 	for (const relPath of releasedFixtureFiles) {
 		const srcPath = join(releasedFixtureRoot, `${relPath}.txt`);
 		if (!existsSync(srcPath)) {
@@ -85,8 +121,13 @@ function extractReleasedTree(): string {
 		mkdirSync(dirname(dstPath), { recursive: true });
 		copyFileSync(srcPath, dstPath);
 	}
-	extractedDir = dir;
 	return dir;
+}
+
+function extractReleasedTree(): string {
+	if (extractedDir) return extractedDir;
+	extractedDir = createReleasedTree();
+	return extractedDir;
 }
 
 function runReleasedCli(releasedRoot: string, port: number, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -120,47 +161,13 @@ afterAll(() => {
 		rmSync(extractedDir, { recursive: true, force: true });
 		extractedDir = null;
 	}
+	while (extraTempDirs.length > 0) {
+		const dir = extraTempDirs.pop()!;
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
-describe("Section 11.5: actual released 502ce320 CLI and browser clients against cursor transition routes", () => {
-	it("stops the actual released 502ce320 CLI on its first request without looping for threads list --all and search --posts", async () => {
-		const releasedRoot = extractReleasedTree();
-		const outdatedBody = {
-			ok: false,
-			error: "client_outdated",
-			message: "Bickr was updated. Reload the page, or update the Bickr CLI.",
-		};
-		stub = await startStubApi((request) => {
-			if (request.pathname === "/api/cli/refs") {
-				return { body: { ok: true, data: { ref: { type: "forum", path: "/w/public/f/general" } } } };
-			}
-			if (request.pathname.endsWith("/threads") || request.pathname === "/api/search/posts") {
-				return { status: 400, body: outdatedBody };
-			}
-			return undefined;
-		});
-
-		const threads = await runReleasedCli(releasedRoot, stub.port, ["threads", "list", "f/general", "--all"]);
-		const threadGets = stub.requests.filter((request) => request.pathname.endsWith("/threads"));
-		expect(threads.code).toBe(1);
-		expect(threads.stderr).toContain(outdatedBody.message);
-		expect(threadGets).toHaveLength(1);
-		expect(threadGets[0]!.searchParams.get("paging")).toBeNull();
-
-		const search = await runReleasedCli(releasedRoot, stub.port, ["search", "--posts", "needle"]);
-		const postSearchGets = stub.requests.filter((request) => request.pathname === "/api/search/posts");
-		expect(search.code).toBe(1);
-		expect(search.stderr).toContain(outdatedBody.message);
-		expect(postSearchGets).toHaveLength(1);
-		expect(postSearchGets[0]!.searchParams.get("paging")).toBeNull();
-	}, 30_000);
-
-	it("exercises the actual released 502ce320 browser App forum banner poll and refresh toast without looping", () => {
-		const releasedRoot = extractReleasedTree();
-		const testFile = join(releasedRoot, "apps/web/src/screens/forums/released-transition-probe.dom.test.tsx");
-		writeFileSync(
-			testFile,
-			`import { act } from "react";
+const browserTransitionProbeSource = `import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { localizedText, type ForumSummary, type LanguageTag, type ThreadSummary } from "@bickr/shared/model";
@@ -257,13 +264,50 @@ it("shows legacy banner counts using the original watermark and surfaces client_
 		Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia });
 	}
 });
-`,
-		);
+`;
+
+describe("Section 11.5: actual released 502ce320 CLI and browser clients against cursor transition routes", () => {
+	it("stops the actual released 502ce320 CLI on its first request without looping for threads list --all and search --posts", async () => {
+		const releasedRoot = extractReleasedTree();
+		const outdatedBody = {
+			ok: false,
+			error: "client_outdated",
+			message: "Bickr was updated. Reload the page, or update the Bickr CLI.",
+		};
+		stub = await startStubApi((request) => {
+			if (request.pathname === "/api/cli/refs") {
+				return { body: { ok: true, data: { ref: { type: "forum", path: "/w/public/f/general" } } } };
+			}
+			if (request.pathname.endsWith("/threads") || request.pathname === "/api/search/posts") {
+				return { status: 400, body: outdatedBody };
+			}
+			return undefined;
+		});
+
+		const threads = await runReleasedCli(releasedRoot, stub.port, ["threads", "list", "f/general", "--all"]);
+		const threadGets = stub.requests.filter((request) => request.pathname.endsWith("/threads"));
+		expect(threads.code).toBe(1);
+		expect(threads.stderr).toContain(outdatedBody.message);
+		expect(threadGets).toHaveLength(1);
+		expect(threadGets[0]!.searchParams.get("paging")).toBeNull();
+
+		const search = await runReleasedCli(releasedRoot, stub.port, ["search", "--posts", "needle"]);
+		const postSearchGets = stub.requests.filter((request) => request.pathname === "/api/search/posts");
+		expect(search.code).toBe(1);
+		expect(search.stderr).toContain(outdatedBody.message);
+		expect(postSearchGets).toHaveLength(1);
+		expect(postSearchGets[0]!.searchParams.get("paging")).toBeNull();
+	}, 30_000);
+
+	it("exercises the actual released 502ce320 browser App forum banner poll and refresh toast without looping", () => {
+		const releasedRoot = extractReleasedTree();
+		const testFile = join(releasedRoot, "apps/web/src/screens/forums/released-transition-probe.dom.test.tsx");
+		writeFileSync(testFile, browserTransitionProbeSource);
 
 		execFileSync(
 			process.execPath,
 			[
-				join(repoRoot, "node_modules/vitest/vitest.mjs"),
+				join(releasedRoot, "node_modules/vitest/vitest.mjs"),
 				"run",
 				"--project",
 				"dom",
@@ -271,5 +315,44 @@ it("shows legacy banner counts using the original watermark and surfaces client_
 			],
 			{ cwd: releasedRoot, stdio: "pipe", timeout: 45_000 },
 		);
+	}, 60_000);
+
+	it("executes the packaged released @bickr/shared modules rather than the candidate checkout", () => {
+		const mutatedRoot = createReleasedTree();
+		extraTempDirs.push(mutatedRoot);
+		const classifierPath = join(mutatedRoot, "packages/shared/src/indexed-substring-search.ts");
+		const originalClassifier = readFileSync(classifierPath, "utf8");
+		const marker = "PACKAGED_RELEASED_CLASSIFIER_MARKER";
+		const patchedClassifier = originalClassifier.replace(
+			"export function classifySubstringQuery(",
+			`export function classifySubstringQuery(raw: string): never { void raw; throw new Error("${marker}"); }\nfunction _unusedClassifySubstringQuery(`,
+		);
+		expect(patchedClassifier).not.toBe(originalClassifier);
+		writeFileSync(classifierPath, patchedClassifier);
+
+		const relProbe = "apps/web/src/screens/forums/released-transition-probe.dom.test.tsx";
+		writeFileSync(join(mutatedRoot, relProbe), browserTransitionProbeSource);
+
+		let failedOutput = "";
+		let threw = false;
+		try {
+			execFileSync(
+				process.execPath,
+				[
+					join(mutatedRoot, "node_modules/vitest/vitest.mjs"),
+					"run",
+					"--project",
+					"dom",
+					relProbe,
+				],
+				{ cwd: mutatedRoot, stdio: "pipe", timeout: 45_000, encoding: "utf8" },
+			);
+		} catch (error) {
+			threw = true;
+			const err = error as { stdout?: string; stderr?: string };
+			failedOutput = `${err.stdout ?? ""}\n${err.stderr ?? ""}`;
+		}
+		expect(threw).toBe(true);
+		expect(failedOutput).toContain(marker);
 	}, 60_000);
 });

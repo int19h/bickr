@@ -241,10 +241,10 @@ The one-time sweep and the maintenance routes `GET /maintenance/search-index/sta
 1. Deploy the new `forum-coordinator` and `web` builds containing the
    NUL-as-space `substringIndexFields` writer.
 2. Wait until the coordinator's wake registry (`thread_mutation_wakes`) is empty
-   or **one hour** has passed, whichever comes first:
+   (`has_pending = 0`) or **one hour** has passed, whichever comes first:
 
    ```sql
-   SELECT COUNT(*) AS remaining FROM thread_mutation_wakes;
+   SELECT EXISTS(SELECT 1 FROM thread_mutation_wakes) AS has_pending;
    ```
 
 3. Run a complete paced census over **every** live thread and live reply in
