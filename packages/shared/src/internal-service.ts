@@ -99,7 +99,7 @@ export async function decodeInternalServiceResponse<TData = unknown>(
 	const record = payload && typeof payload === "object" && !Array.isArray(payload)
 		? payload as Record<string, unknown>
 		: null;
-	if (response.ok && record && record.ok === true) {
+	if (response.ok && record && record.ok !== false) {
 		return record.data as TData;
 	}
 	const code = typeof record?.error === "string" && record.error ? record.error : null;
