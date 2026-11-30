@@ -1,6 +1,6 @@
 import { readJsonBody } from "@bickr/shared/api";
 import { addInternalServiceAuthHeader, internalServiceUrl } from "@bickr/shared/internal-service";
-import { isExplicitMaintenanceRequest, mutationMaintenanceResponse } from "@bickr/shared/maintenance";
+import { isExplicitMaintenanceRequest, isPureReadBotNoteRequest, mutationMaintenanceResponse } from "@bickr/shared/maintenance";
 import { asRecord, InputError, requiredText } from "@bickr/shared/validation";
 import { type AppEnv } from "../_auth";
 import { pageErrorResponse } from "../_errors";
@@ -53,6 +53,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 		const maintenanceResponse = maintenanceOperation ? null : await mutationMaintenanceResponse(serviceRequest, env.BICKR_D1, {
 			allowRuntimeStop: true,
 			allowRuntimeStaleRunRecovery: true,
+			pureRead: input.service === "agent-runtime" && isPureReadBotNoteRequest(serviceRequest),
 		});
 		if (maintenanceResponse) {
 			return maintenanceResponse;

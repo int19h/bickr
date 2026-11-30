@@ -11,7 +11,7 @@ import {
 	serviceBusyUnknownOutcomeMessage,
 } from "@bickr/shared/d1-errors";
 import { classifyLifecycleFailure } from "@bickr/shared/entity-lifecycle";
-import { requestObjectIndexRepair } from "@bickr/shared/index-repair";
+import { repairObjectIndexes, requestObjectIndexRepair } from "@bickr/shared/index-repair";
 import {
 	decodeInternalServiceResponse,
 	internalServiceAuthHeader,
@@ -22,8 +22,11 @@ import {
 	maintenanceFailureResponse,
 	MaintenanceModeEnabledError,
 } from "@bickr/shared/maintenance";
+import { localizedText, type LanguageTag, type WorldSummary } from "@bickr/shared/model";
 import { followBot } from "@bickr/shared/social";
+import { kvKeys } from "@bickr/shared/storage";
 import { RepositoryError } from "@bickr/shared/repository";
+import { InputError } from "@bickr/shared/validation";
 import {
 	authCookie,
 	contextFor,
@@ -1615,5 +1618,552 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 			code: "maintenance",
 			retryable: true,
 		});
+	});
+
+	it("Code-review r4 Findings 1, 2, 4, and 5: unified MCP outcome rule, InputError formatting, committed rename follow-ups, strict acknowledgment/identity validation, and pure-read note POSTs", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const worldId = await seededWorldId();
+		const forum = await createForumForTest(cookie, "r4-forum");
+		const bot = await createBotForTest(cookie, "r4-bot");
+		const threadA = await createThreadForTest(forum.id, bot.id, "Thread A", "Body A");
+		const threadB = await createThreadForTest(forum.id, bot.id, "Thread B", "Body B");
+		const token = await issueValidMcpToken(["bickr.read", "bickr.write"]);
+		const makeMcpReq = (body: unknown) =>
+			new Request("https://bickr.social/mcp", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${token}`,
+					"content-type": "application/json",
+				},
+				body: JSON.stringify(body),
+			});
+
+		// Finding 1a + Finding 5: Pre-dispatch validation errors (update_profile "!", mark_notifications_read invalid anchor)
+		// send ZERO service requests and report failed (refusal) with public code "bad_request" (never "InputError" or indeterminate).
+		let profileCalls = 0;
+		const countingAgentService = {
+			fetch: async () => {
+				profileCalls += 1;
+				return Response.json({ ok: true, data: {} });
+			},
+		} as unknown as Fetcher;
+		const invalidProfileRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq({
+				jsonrpc: "2.0",
+				id: 80,
+				method: "tools/call",
+				params: {
+					name: "update_profile",
+					arguments: {
+						operations: [{ operationId: "op_bad_handle", handle: "!" }],
+					},
+				},
+			}),
+			{},
+			{ ...testEnv, AGENT_RUNTIME: countingAgentService },
+		));
+		expect(profileCalls).toBe(0);
+		const invalidProfileRpc = await invalidProfileRes.json() as {
+			result: {
+				structuredContent: {
+					succeeded: number;
+					failed: number;
+					indeterminate: number;
+					results: Array<{ operationId: string; status: string; error?: Record<string, unknown> }>;
+				};
+				content: Array<{ text: string }>;
+			};
+		};
+		expect(invalidProfileRpc.result.structuredContent).toMatchObject({ succeeded: 0, failed: 1, indeterminate: 0 });
+		expect(invalidProfileRpc.result.structuredContent.results[0]).toMatchObject({
+			operationId: "op_bad_handle",
+			status: "failed",
+			error: { error: "bad_request" },
+		});
+		expect(JSON.parse(invalidProfileRpc.result.content[0]!.text)).toEqual(invalidProfileRpc.result.structuredContent);
+
+		const invalidAnchorRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq({
+				jsonrpc: "2.0",
+				id: 81,
+				method: "tools/call",
+				params: {
+					name: "mark_notifications_read",
+					arguments: {
+						operations: [{ operationId: "op_bad_anchor", anchorNotificationId: "ntf_1", anchorCreatedAt: "not-a-date" }],
+					},
+				},
+			}),
+			{},
+			{ ...testEnv },
+		));
+		const invalidAnchorRpc = await invalidAnchorRes.json() as {
+			result: {
+				structuredContent: {
+					succeeded: number;
+					failed: number;
+					indeterminate: number;
+					results: Array<{ operationId: string; status: string; error?: Record<string, unknown> }>;
+				};
+			};
+		};
+		expect(invalidAnchorRpc.result.structuredContent).toMatchObject({ succeeded: 0, failed: 1, indeterminate: 0 });
+		expect(invalidAnchorRpc.result.structuredContent.results[0]).toMatchObject({
+			operationId: "op_bad_anchor",
+			status: "failed",
+			error: { error: "bad_request" },
+		});
+
+		// Finding 5: Thrown InputError with a declared botIssue formats as bad_request + issue in BOTH channels
+		const textRequiredRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq({
+				jsonrpc: "2.0",
+				id: 82,
+				method: "tools/call",
+				params: {
+					name: "create_forum",
+					arguments: {
+						operations: [{ operationId: "op_text_req", worldHandle: "patch-notes", handle: "f-r4-txt", lang: "en", description: { lang: "en", text: "ok" } }],
+					},
+				},
+			}),
+			{},
+			{
+				...testEnv,
+				FORUM_COORDINATOR_SERVICE: {
+					fetch: async () => {
+						throw new InputError("body.text is required.", botServiceIssue("issue.service.textRequired", { field: "body.text" }));
+					},
+				} as unknown as Fetcher,
+			},
+		));
+		const textRequiredRpc = await textRequiredRes.json() as {
+			result: {
+				structuredContent: {
+					failed: number;
+					indeterminate: number;
+					results: Array<{ operationId: string; status: string; error?: Record<string, unknown> }>;
+				};
+				content: Array<{ text: string }>;
+			};
+		};
+		expect(textRequiredRpc.result.structuredContent).toMatchObject({ failed: 1, indeterminate: 0 });
+		expect(textRequiredRpc.result.structuredContent.results[0]).toEqual({
+			operationId: "op_text_req",
+			status: "failed",
+			error: {
+				error: "bad_request",
+				message: "body.text is required.",
+				issue: {
+					key: "issue.service.textRequired",
+					parameters: { field: "body.text" },
+				},
+			},
+		});
+		expect(JSON.parse(textRequiredRpc.result.content[0]!.text)).toEqual(textRequiredRpc.result.structuredContent);
+
+		// Finding 1b: After dispatch without a typed issue: 5xx (returned or thrown) -> indeterminate; 4xx -> failed
+		let dispatchIdx = 0;
+		const statusOutcomeService = {
+			fetch: async () => {
+				dispatchIdx += 1;
+				if (dispatchIdx === 1) {
+					return Response.json({ ok: false, error: "server_error", message: "Unexpected failure" }, { status: 500 });
+				}
+				if (dispatchIdx === 2) {
+					throw new Error("transport reset");
+				}
+				return Response.json({ ok: false, error: "not_found", message: "Missing entity" }, { status: 404 });
+			},
+		} as unknown as Fetcher;
+		const postDispatchRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq({
+				jsonrpc: "2.0",
+				id: 83,
+				method: "tools/call",
+				params: {
+					name: "create_forum",
+					arguments: {
+						operations: [
+							{ operationId: "op_500_ret", worldHandle: "patch-notes", handle: "f-r4-a", lang: "en", description: { lang: "en", text: "a" } },
+							{ operationId: "op_throw", worldHandle: "patch-notes", handle: "f-r4-b", lang: "en", description: { lang: "en", text: "b" } },
+							{ operationId: "op_404_ret", worldHandle: "patch-notes", handle: "f-r4-c", lang: "en", description: { lang: "en", text: "c" } },
+						],
+					},
+				},
+			}),
+			{},
+			{ ...testEnv, FORUM_COORDINATOR_SERVICE: statusOutcomeService },
+		));
+		const postDispatchRpc = await postDispatchRes.json() as {
+			result: {
+				structuredContent: {
+					succeeded: number;
+					failed: number;
+					indeterminate: number;
+					results: Array<{ operationId: string; status: string }>;
+				};
+			};
+		};
+		expect(postDispatchRpc.result.structuredContent).toMatchObject({ succeeded: 0, failed: 1, indeterminate: 2 });
+		expect(postDispatchRpc.result.structuredContent.results.map((r) => [r.operationId, r.status])).toEqual([
+			["op_500_ret", "indeterminate"],
+			["op_throw", "indeterminate"],
+			["op_404_ret", "failed"],
+		]);
+
+		// Finding 1c: Real coordinator forum rename & world rename with failing setAlarm return 503 committed issue -> MCP reports succeeded + resultWarning
+		const failingAlarmStorage = {
+			get: async () => undefined,
+			put: async () => undefined,
+			delete: async () => true,
+			setAlarm: async () => {
+				throw new Error("simulated setAlarm failure");
+			},
+			deleteAlarm: async () => undefined,
+		} as unknown as DurableObjectStorage;
+		const realRenameCoordinator = {
+			fetch: (request: Request) => handleForumCoordinatorRequest(request, {
+				...testEnv,
+				INTERNAL_SERVICE_SECRET: "test-secret",
+			} as unknown as Parameters<typeof handleForumCoordinatorRequest>[1], {
+				objectId: forum.id,
+				queue: new ExclusiveOperationQueue(),
+				storage: failingAlarmStorage,
+			}),
+		} as unknown as Fetcher;
+		const forumRenameRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq({
+				jsonrpc: "2.0",
+				id: 84,
+				method: "tools/call",
+				params: {
+					name: "update_forum",
+					arguments: {
+						operations: [{ operationId: "op_rename_forum", worldHandle: "patch-notes", forumHandle: forum.handle, handle: "r4-forum-renamed" }],
+					},
+				},
+			}),
+			{},
+			{ ...testEnv, INTERNAL_SERVICE_SECRET: "test-secret", FORUM_COORDINATOR_SERVICE: realRenameCoordinator },
+		));
+		const forumRenameRpc = await forumRenameRes.json() as {
+			result: {
+				structuredContent: {
+					succeeded: number;
+					failed: number;
+					indeterminate: number;
+					results: Array<{ operationId: string; status: string; result: unknown; resultWarning?: Record<string, unknown> }>;
+				};
+			};
+		};
+		expect(forumRenameRpc.result.structuredContent).toMatchObject({ succeeded: 1, failed: 0, indeterminate: 0 });
+		expect(forumRenameRpc.result.structuredContent.results[0]).toMatchObject({
+			operationId: "op_rename_forum",
+			status: "succeeded",
+			result: null,
+			resultWarning: {
+				kind: "committed_result_unavailable",
+				issue: { key: "issue.service.mutationReceiptUnavailable", parameters: {} },
+			},
+		});
+
+		// Direct world PATCH rename with failing setAlarm also returns 503 with issue.service.mutationReceiptUnavailable
+		await createWorldForTest(cookie, "r4-rename-world", "R4 Rename World");
+		const worldRow = (await testEnv.BICKR_D1.prepare(
+			`SELECT world_id AS id, created_by_user_id AS ownerId FROM worlds_index WHERE handle = 'r4-rename-world' LIMIT 1`,
+		).first<{ id: string; ownerId: string }>())!;
+		const worldPatchRes = await handleForumCoordinatorRequest(
+			new Request(internalServiceUrl("/worlds/r4-rename-world"), {
+				method: "PATCH",
+				headers: {
+					"content-type": "application/json",
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-coordinator": "1",
+					"x-bickr-user-id": worldRow.ownerId,
+				},
+				body: JSON.stringify({ handle: "r4-renamed-world" }),
+			}),
+			{
+				...testEnv,
+				INTERNAL_SERVICE_SECRET: "test-secret",
+			} as unknown as Parameters<typeof handleForumCoordinatorRequest>[1],
+			{ objectId: worldRow.id, queue: new ExclusiveOperationQueue(), storage: failingAlarmStorage },
+		);
+		expect(worldPatchRes.status).toBe(503);
+		expect(await worldPatchRes.json()).toMatchObject({
+			ok: false,
+			error: "server_error",
+			details: { botIssue: { key: "issue.service.mutationReceiptUnavailable", parameters: {} } },
+		});
+
+		// Owner world mutation (/owner/worlds/:id/mutate world_update) rename with failing setAlarm also returns 503 committed issue
+		const ownerWorldRenameRes = await handleForumCoordinatorRequest(
+			new Request(internalServiceUrl(`/owner/worlds/${encodeURIComponent(worldRow.id)}/mutate`), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-coordinator": "1",
+					"x-bickr-user-id": worldRow.ownerId,
+				},
+				body: JSON.stringify({ kind: "world_update", worldHandle: "r4-renamed-world", input: { handle: "r4-renamed-world-2" } }),
+			}),
+			{
+				...testEnv,
+				INTERNAL_SERVICE_SECRET: "test-secret",
+			} as unknown as Parameters<typeof handleForumCoordinatorRequest>[1],
+			{ objectId: worldRow.id, queue: new ExclusiveOperationQueue(), storage: failingAlarmStorage },
+		);
+		expect(ownerWorldRenameRes.status).toBe(503);
+		expect(await ownerWorldRenameRes.json()).toMatchObject({
+			ok: false,
+			error: "server_error",
+			details: { botIssue: { key: "issue.service.mutationReceiptUnavailable", parameters: {} } },
+		});
+
+		// Finding 2: Strict acknowledgment validation, identity comparison, document projection, and sweep checkpoint preservation
+		// 2a. Contradictory ok:true + error field rejected with 502 before parseData
+		await expect(
+			decodeInternalServiceResponse(
+				Response.json({ ok: true, error: "service_busy_unknown_outcome", data: { committed: true } }, { status: 200 }),
+				"fallback",
+				{ parseData: (d) => (d && typeof d === "object" ? d : null) },
+			),
+		).rejects.toMatchObject({ name: "RepositoryError", code: "server_error", status: 502 });
+
+		// 2b. NUL repair rejects unknown status ("nonsense") and wrong thread/post ID with HTTP 502
+		for (const badOutcome of [
+			{ id: threadA.id, kind: "thread", threadId: threadA.id, status: "nonsense" },
+			{ id: threadB.id, kind: "thread", threadId: threadB.id, status: "repaired" },
+		]) {
+			const badNulRes = await forumCoordinatorWorker.fetch(
+				new Request(internalServiceUrl("/maintenance/search-index/repair"), {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						[internalServiceAuthHeader]: "test-secret",
+					},
+					body: JSON.stringify({ posts: [{ kind: "thread", id: threadA.id }] }),
+				}) as never,
+				{
+					BICKR_D1: testEnv.BICKR_D1,
+					BICKR_KV: testEnv.BICKR_KV,
+					FORUM_COORDINATOR: {
+						idFromName: (id: string) => id as unknown as DurableObjectId,
+						get: () => ({ fetch: async () => Response.json({ ok: true, data: { outcome: badOutcome } }) }),
+					} as unknown as DurableObjectNamespace,
+					INTERNAL_SERVICE_SECRET: "test-secret",
+				} as unknown as Parameters<typeof forumCoordinatorWorker.fetch>[1],
+			);
+			expect(badNulRes.status).toBe(502);
+		}
+
+		// 2c. Object index repair rejects missing document and wrong entity/id, and sweep does NOT advance its cursor
+		await expect(
+			requestObjectIndexRepair(
+				{ fetch: async () => Response.json({ ok: true, data: { repair: { kind: "repaired" } } }) },
+				"test-secret",
+				{ entityType: "thread", id: threadA.id },
+			),
+		).rejects.toMatchObject({ name: "RepositoryError", code: "server_error", status: 502 });
+		const forumDoc = JSON.parse((await testEnv.BICKR_KV.get(kvKeys.forum(forum.id)))!);
+		await expect(
+			requestObjectIndexRepair(
+				{ fetch: async () => Response.json({ ok: true, data: { repair: { kind: "repaired", document: forumDoc } } }) },
+				"test-secret",
+				{ entityType: "thread", id: threadA.id },
+			),
+		).rejects.toMatchObject({ name: "RepositoryError", code: "server_error", status: 502 });
+
+		// Force threadA to look stale in objects_index so repairObjectIndexes calls repairOwnedObject, then inject a bad result
+		await testEnv.BICKR_D1.prepare(`UPDATE objects_index SET revision = 0 WHERE object_id = ?`).bind(threadA.id).run();
+		await testEnv.BICKR_KV.delete(kvKeys.objectIndexRepairCursor);
+		await expect(
+			repairObjectIndexes({
+				BICKR_D1: testEnv.BICKR_D1,
+				BICKR_KV: testEnv.BICKR_KV,
+				repairOwnedObject: async () => ({ kind: "repaired", document: forumDoc }),
+			}, { chunkSize: 1, maxRowsPerRun: 10 }),
+		).rejects.toMatchObject({ name: "RepositoryError", code: "server_error", status: 502 });
+		// Saved cursor may checkpoint earlier clean chunks before threadA, but MUST NOT advance to or past threadA.id!
+		const savedCursorRaw = await testEnv.BICKR_KV.get(kvKeys.objectIndexRepairCursor);
+		const savedCursor = savedCursorRaw ? (JSON.parse(savedCursorRaw) as { afterObjectId?: string }) : null;
+		expect(savedCursor?.afterObjectId).not.toBe(threadA.id);
+		if (savedCursor?.afterObjectId) {
+			expect(savedCursor.afterObjectId < threadA.id).toBe(true);
+		}
+
+		// 2d. Owner world mutation rejects empty world and wrong world ID, and strips undeclared privateMarker from valid world summary
+		const lang = "en" as LanguageTag;
+		const validWorldA: WorldSummary = {
+			id: worldId,
+			handle: "patch-notes",
+			language: lang,
+			name: localizedText("Patch Notes", lang),
+			description: localizedText("Desc", lang),
+			prompt: localizedText("Prompt", lang),
+			recurringPromptEnabled: false,
+			recurringPrompt: localizedText("", lang),
+			initialBotNotification: localizedText("Welcome", lang),
+			createdByUserId: "usr_owner",
+			createdAt: "2026-08-01T00:00:00.000Z",
+			updatedAt: "2026-08-01T00:00:00.000Z",
+		};
+		for (const badWorld of [{}, { ...validWorldA, id: "wld_wrong_b" }]) {
+			await expect(
+				requestOwnerWorldMutation(
+					{
+						env: {
+							...testEnv,
+							INTERNAL_SERVICE_SECRET: "test-secret",
+							FORUM_COORDINATOR_SERVICE: {
+								fetch: async () => Response.json({ ok: true, data: { result: { kind: "world_updated", world: badWorld } } }),
+							} as unknown as Fetcher,
+						} as unknown as Parameters<typeof requestOwnerWorldMutation>[0]["env"],
+						coordinator: { objectId: "usr_owner" },
+					},
+					worldId,
+					"usr_owner",
+					{ kind: "world_update", worldHandle: "patch-notes", input: {} },
+				),
+			).rejects.toMatchObject({ name: "RepositoryError", code: "server_error", status: 502 });
+		}
+		const projectedOwnerWorld = await requestOwnerWorldMutation(
+			{
+				env: {
+					...testEnv,
+					INTERNAL_SERVICE_SECRET: "test-secret",
+					FORUM_COORDINATOR_SERVICE: {
+						fetch: async () => Response.json({
+							ok: true,
+							data: { result: { kind: "world_updated", world: { ...validWorldA, privateMarker: "PRIVATE_MARKER" } } },
+						}),
+					} as unknown as Fetcher,
+				} as unknown as Parameters<typeof requestOwnerWorldMutation>[0]["env"],
+				coordinator: { objectId: "usr_owner" },
+			},
+			worldId,
+			"usr_owner",
+			{ kind: "world_update", worldHandle: "patch-notes", input: {} },
+		);
+		expect(projectedOwnerWorld).toEqual({ kind: "world_updated", world: validWorldA });
+		expect(JSON.stringify(projectedOwnerWorld)).not.toContain("PRIVATE_MARKER");
+
+		// 2e. Governance deletion rejects mismatched forum ID with 502
+		await expect(
+			requestCoordinatorGovernanceDeletion(
+				{
+					INTERNAL_SERVICE_SECRET: "test-secret",
+					FORUM_COORDINATOR_SERVICE: {
+						fetch: async () => Response.json({ ok: true, data: { forum: { ...forum, id: "frm_other_wrong" } } }),
+					} as unknown as Fetcher,
+				},
+				`/worlds/patch-notes/forums/${forum.handle}`,
+				"usr_owner",
+				{ forumId: forum.id, worldHandle: "patch-notes" },
+			),
+		).rejects.toMatchObject({ name: "RepositoryError", code: "server_error", status: 502 });
+
+		// Finding 4: POST /bots/:id/notes/list and /read are pure reads at outer Worker, inner DO, and Pages maintenance middleware;
+		// POST /notes/write stays non-pure-read and blocked under maintenance.
+		const overloadedD1 = failingD1(testEnv.BICKR_D1, () => resourceOverloadError());
+		const outerBotEnv = {
+			...testEnv,
+			INTERNAL_SERVICE_SECRET: "test-secret",
+			BICKR_D1: testEnv.BICKR_D1,
+			BOT_RUNTIME: {
+				idFromName: (id: string) => id as unknown as DurableObjectId,
+				get: () => ({
+					fetch: async () => {
+						throw resourceOverloadError();
+					},
+				}),
+			} as unknown as DurableObjectNamespace,
+		};
+		const makeInnerBotRuntime = (d1: D1Database) => {
+			const runtime = Object.create(BotRuntime.prototype) as BotRuntime;
+			Object.assign(runtime, {
+				env: { ...testEnv, INTERNAL_SERVICE_SECRET: "test-secret", BICKR_D1: d1 },
+				state: {},
+			});
+			return runtime;
+		};
+		const notePostReq = (path: string, body: unknown = {}) =>
+			new Request(internalServiceUrl(path), {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-id": "usr_owner",
+				},
+				body: JSON.stringify(body),
+			});
+
+		for (const readNotePath of [`/bots/${bot.id}/notes/list`, `/bots/${bot.id}/notes/read`]) {
+			const body = readNotePath.endsWith("/read") ? { id: "PLAN" } : {};
+			for (const res of [
+				await handleAgentRuntimeWorkerRequest(notePostReq(readNotePath, body), outerBotEnv as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1]),
+				await makeInnerBotRuntime(overloadedD1).fetch(notePostReq(readNotePath, body)),
+			]) {
+				expect(res.status, readNotePath).toBe(503);
+				expect(res.headers.get("retry-after"), readNotePath).toBe("10");
+				expect(await res.json(), readNotePath).toEqual({
+					ok: false,
+					error: "service_busy",
+					message: serviceBusyMessage,
+				});
+			}
+		}
+		for (const res of [
+			await handleAgentRuntimeWorkerRequest(
+				notePostReq(`/bots/${bot.id}/notes/write`, { id: "note", content: "hi" }),
+				outerBotEnv as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+			),
+			await makeInnerBotRuntime(overloadedD1).fetch(notePostReq(`/bots/${bot.id}/notes/write`, { id: "note", content: "hi" })),
+		]) {
+			expect(res.status).toBe(503);
+			expect(res.headers.get("retry-after")).toBeNull();
+			expect(await res.json()).toEqual({
+				ok: false,
+				error: "service_busy_unknown_outcome",
+				message: serviceBusyUnknownOutcomeMessage,
+			});
+		}
+
+		// Under maintenance enabled: Pages middleware allows POST /api/me/bots/:id/notes/list and /read through, blocks /notes/write
+		await testEnv.BICKR_D1.prepare(
+			`UPDATE maintenance_control SET enabled = 1, activated_at = '2026-11-30T00:00:00.000Z', message = 'Maintenance active.' WHERE id = 1`,
+		).run();
+		try {
+			for (const readPath of [`/api/me/bots/${bot.id}/notes/list`, `/api/me/bots/${bot.id}/notes/read`]) {
+				let reachedNext = false;
+				const mwRes = await pagesMiddleware({
+					request: new Request(`https://bickr.social${readPath}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }),
+					env: testEnv,
+					next: async () => {
+						reachedNext = true;
+						return Response.json({ ok: true });
+					},
+				} as unknown as Parameters<typeof pagesMiddleware>[0]);
+				expect(reachedNext, readPath).toBe(true);
+				expect(mwRes.status, readPath).toBe(200);
+			}
+			let writeReachedNext = false;
+			const mwWriteRes = await pagesMiddleware({
+				request: new Request(`https://bickr.social/api/me/bots/${bot.id}/notes/write`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }),
+				env: testEnv,
+				next: async () => {
+					writeReachedNext = true;
+					return Response.json({ ok: true });
+				},
+			} as unknown as Parameters<typeof pagesMiddleware>[0]);
+			expect(writeReachedNext).toBe(false);
+			expect(mwWriteRes.status).toBe(503);
+			expect(await mwWriteRes.json()).toMatchObject({ ok: false, error: "maintenance" });
+		} finally {
+			await testEnv.BICKR_D1.prepare(`UPDATE maintenance_control SET enabled = 0, activated_at = NULL WHERE id = 1`).run();
+		}
 	});
 });

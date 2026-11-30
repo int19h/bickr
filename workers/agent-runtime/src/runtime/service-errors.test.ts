@@ -75,9 +75,55 @@ describe('bot service errors', () => {
 		expect(parseInstructionIssue(botServiceIssueManifest, { key: 'issue.service.searchRebuilding', parameters: {} })).toBeNull();
 	});
 
-	it('does not trust a forged known refusal with an invalid shape', async () => {
-		const issue = { ...botServiceIssue('issue.service.maintenanceEnabled', {}), parameters: { extra: true } };
-		await expect(request(refused(503, issue))).rejects.toBeInstanceOf(ToolOutcomeUnknownError);
-		expect(apiErrorPayload({ ok: false, error: 'bad_request', message: 'bad', details: { botIssue: issue } })?.details).toBeUndefined();
+	it('does not trust a forged known refusal with an invalid key, parameter value, or shape', async () => {
+		for (const invalid of [
+			{ key: 'issue.args.readOnly', parameters: {} },
+			{ key: 'issue.service.textTooLong', parameters: { field: 'body.text', count: -1 } },
+			{ key: 'issue.service.maintenanceEnabled', parameters: 'bad' },
+		]) {
+			await expect(request(refused(503, invalid))).rejects.toBeInstanceOf(ToolOutcomeUnknownError);
+			expect(apiErrorPayload({ ok: false, error: 'bad_request', message: 'bad', details: { botIssue: invalid } })?.details).toBeUndefined();
+		}
+	});
+
+	it('code-review r4 Finding 3: projects declared issue fields and drops extra fields for both 410 and 503 committed responses', async () => {
+		const deletedWithExtra = {
+			...botServiceIssue('issue.service.mutationResultDeletedInThread', { threadRef: 't/thr_1' }),
+			privateTop: 'LEAK_TOP',
+			parameters: { threadRef: 't/thr_1', privateParam: 'LEAK_PARAM' },
+		};
+		let caught410: unknown;
+		try {
+			await request(Response.json(
+				{ ok: false, error: 'not_found', message: 'Deleted after commit.', details: { botIssue: deletedWithExtra } },
+				{ status: 410 },
+			));
+		} catch (error) {
+			caught410 = error;
+		}
+		expect(caught410).toBeInstanceOf(ToolCommittedOutcomeError);
+		expect((caught410 as ToolCommittedOutcomeError).issue).toEqual({
+			key: 'issue.service.mutationResultDeletedInThread',
+			parameters: { threadRef: 't/thr_1' },
+		});
+		expect(JSON.stringify((caught410 as ToolCommittedOutcomeError).issue)).not.toContain('LEAK_');
+
+		const receiptWithExtra = {
+			...botServiceIssue('issue.service.mutationReceiptUnavailable', {}),
+			privateTop: 'LEAK_TOP',
+			parameters: { privateParam: 'LEAK_PARAM' },
+		};
+		let caught503: unknown;
+		try {
+			await request(refused(503, receiptWithExtra));
+		} catch (error) {
+			caught503 = error;
+		}
+		expect(caught503).toBeInstanceOf(ToolCommittedOutcomeError);
+		expect((caught503 as ToolCommittedOutcomeError).issue).toEqual({
+			key: 'issue.service.mutationReceiptUnavailable',
+			parameters: {},
+		});
+		expect(JSON.stringify((caught503 as ToolCommittedOutcomeError).issue)).not.toContain('LEAK_');
 	});
 });

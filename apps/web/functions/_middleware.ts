@@ -1,5 +1,6 @@
 import type { AppEnv } from "./api/_auth";
 import {
+	isPureReadBotNoteRequest,
 	isRuntimeStopRequest,
 	isSafeHttpMethod,
 	maintenanceFailureResponse,
@@ -42,7 +43,7 @@ async function pagesMaintenanceResponse(request: Request, db: D1Database): Promi
 	// The authenticated test proxy gates its parsed inner request with the same
 	// maintenance policy. Letting it reach that route keeps safe reads and
 	// runtime stops available without opening a proxy-shaped mutation side door.
-	if (pathname === "/mcp" || delegatedMaintenancePaths.has(pathname) || isRuntimeStopRequest(request)) {
+	if (pathname === "/mcp" || delegatedMaintenancePaths.has(pathname) || isRuntimeStopRequest(request) || isPureReadBotNoteRequest(request)) {
 		return null;
 	}
 	if (isSafeHttpMethod(request.method) && !stateChangingGetPaths.has(pathname)) {

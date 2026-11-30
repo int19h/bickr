@@ -29,8 +29,7 @@ import { applyNoteNewlineMigration, inspectNoteNewlineMigration, reviewedNoteRep
 import { ToolBatchOutcomeError } from '../errors';
 import { seenItemsFromToolResultEnvelope } from '@bickr/shared/social';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
-import { botServiceIssue, botServiceIssueManifest, isCommittedBotServiceIssue } from '@bickr/shared/bot-service-issues';
-import { parseInstructionIssue } from '@bickr/shared/instruction-issues';
+import { botServiceIssue, isCommittedBotServiceIssue, projectPublicBotServiceIssue } from '@bickr/shared/bot-service-issues';
 import { ToolCommittedOutcomeError } from '../errors';
 import { legacyReadContentFocus } from './tool-results';
 import { toolFailureGuidance, toolFailureGuidanceText, unknownToolOutcomeMessage } from './tool-recovery';
@@ -9643,7 +9642,7 @@ function apiErrorDetails(value: unknown): ApiErrorPayload['details'] | undefined
 	const existingThread = apiErrorExistingThread(details.existingThread);
 	const forumWriteCause = apiErrorForumWriteCause(details.forumWriteCause);
 	const followCause = details.followCause === 'self_follow' || details.followCause === 'batch_rolled_back' ? details.followCause : undefined;
-	const botIssue = parseInstructionIssue(botServiceIssueManifest, details.botIssue);
+	const botIssue = details.botIssue !== undefined ? projectPublicBotServiceIssue(details.botIssue) : null;
 	const instructionLanguageCause = details.instructionLanguageCause === 'source_not_linked' ? details.instructionLanguageCause : undefined;
 	if (!existingThread && !forumWriteCause && !followCause && !botIssue && !instructionLanguageCause) {
 		return undefined;
@@ -10490,11 +10489,19 @@ const botRuntimePureReadGetPatterns: readonly RegExp[] = [
 	/^\/bots\/[^/]+\/localization\/status$/,
 ];
 
+const botRuntimePureReadPostPatterns: readonly RegExp[] = [
+	/^\/bots\/[^/]+\/notes\/list$/,
+	/^\/bots\/[^/]+\/notes\/read$/,
+];
+
 export function isBotRuntimePureReadRoute(pathname: string, method: string): boolean {
-	if (method !== 'GET') {
-		return false;
+	if (method === 'GET') {
+		return botRuntimePureReadGetPatterns.some((pattern) => pattern.test(pathname));
 	}
-	return botRuntimePureReadGetPatterns.some((pattern) => pattern.test(pathname));
+	if (method === 'POST') {
+		return botRuntimePureReadPostPatterns.some((pattern) => pattern.test(pathname));
+	}
+	return false;
 }
 
 export function errorResponse(error: unknown, options?: { pureRead?: boolean }): Response {

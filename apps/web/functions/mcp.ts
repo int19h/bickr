@@ -212,11 +212,17 @@ type McpPayloadEnvelope =
 	| { kind: "group"; payload: unknown }
 	| { kind: "groups"; payload: unknown };
 
+type McpMutationDispatchState = {
+	dispatched: boolean;
+	lastResponseStatus: number | null;
+};
+
 type ToolContext = {
 	env: AppEnv;
 	request: Request;
 	auth: McpAuthContext;
 	mutationOperationId?: string;
+	mutationDispatch?: McpMutationDispatchState;
 };
 
 class InsufficientScopeError extends Error {
@@ -392,18 +398,19 @@ async function callMutationTool(
 			// Retire this singleton path after 2026-09-01 once clients have refreshed tools/list.
 			const legacyArguments = tool.legacyArguments ? tool.legacyArguments(args) : args;
 			tool.validateOperation(legacyArguments, "Arguments");
+			const dispatchState: McpMutationDispatchState = { dispatched: false, lastResponseStatus: null };
 			let result: unknown;
 			try {
-				result = await tool.executeOperation(ctx, legacyArguments);
+				result = await tool.executeOperation({ ...ctx, mutationDispatch: dispatchState }, legacyArguments);
 			} catch (error) {
-				const classified = classifyMcpMutationFailure(error, { source: "thrown" });
+				const classified = classifyMcpMutationFailure(error, dispatchState);
 				if (classified.kind === "committed") {
 					return successfulSingletonCommittedWithWarning(errorPayload(error, { pureRead: false }), classified.issue);
 				}
-				throw error;
+				return toolError(errorPayload(error, { pureRead: false }), { pureRead: false });
 			}
 			if (isApiFailure(result)) {
-				const classified = classifyMcpMutationFailure(result, { source: "returned" });
+				const classified = classifyMcpMutationFailure(result, dispatchState);
 				if (classified.kind === "committed") {
 					return successfulSingletonCommittedWithWarning(result, classified.issue);
 				}
@@ -420,11 +427,15 @@ async function callMutationTool(
 		const results: MutationOperationResult[] = [];
 		// Preserve input order and avoid concurrent writes to the same logical entity.
 		for (const operation of operations) {
+			const dispatchState: McpMutationDispatchState = { dispatched: false, lastResponseStatus: null };
 			let payload: unknown;
 			try {
-				payload = await tool.executeOperation({ ...ctx, mutationOperationId: operation.operationId }, operation.arguments);
+				payload = await tool.executeOperation(
+					{ ...ctx, mutationOperationId: operation.operationId, mutationDispatch: dispatchState },
+					operation.arguments,
+				);
 			} catch (error) {
-				const classified = classifyMcpMutationFailure(error, { source: "thrown" });
+				const classified = classifyMcpMutationFailure(error, dispatchState);
 				if (classified.kind === "committed") {
 					results.push({
 						operationId: operation.operationId,
@@ -434,10 +445,6 @@ async function callMutationTool(
 					});
 					continue;
 				}
-				// Known refusals from the issue manifest (such as a preflight
-				// missing-forum throw) fail cleanly like returned refusals. Unknown
-				// exceptions and mutation overloads stay indeterminate so callers
-				// do not assume an unsafe automatic retry is safe.
 				const status = classified.kind === "refused" ? "failed" : "indeterminate";
 				results.push({
 					operationId: operation.operationId,
@@ -447,7 +454,7 @@ async function callMutationTool(
 				continue;
 			}
 			if (isApiFailure(payload)) {
-				const classified = classifyMcpMutationFailure(payload, { source: "returned" });
+				const classified = classifyMcpMutationFailure(payload, dispatchState);
 				if (classified.kind === "committed") {
 					results.push({
 						operationId: operation.operationId,
@@ -504,6 +511,7 @@ const mcpTools: McpTool[] = [
 		uiLocale: uiLocaleSchema("UI language preference."),
 		inferenceSettings: profilePromptInferenceSettingsSchema("Profile-owned Translation toggle/prompt and account avatar prompt."),
 	}), async (ctx, args) => {
+		const input = parseUpdateUserProfileInput(mcpEntityLanguageBody(args));
 		const payload = await servicePayload(
 			ctx.env.AGENT_RUNTIME,
 			ctx.env,
@@ -511,8 +519,9 @@ const mcpTools: McpTool[] = [
 			`/users/${encodeURIComponent(ctx.auth.user.id)}/profile`,
 			"PATCH",
 			ctx.auth.user.id,
-			parseUpdateUserProfileInput(mcpEntityLanguageBody(args)),
+			input,
 			ctx.mutationOperationId ? { "idempotency-key": `mcp:${ctx.auth.user.id}:${ctx.mutationOperationId}` } : {},
+			ctx.mutationDispatch,
 		);
 		if (isApiFailure(payload)) return payload;
 		const envelope = recordValue(payload, "Profile mutation envelope");
@@ -1034,15 +1043,22 @@ const mcpTools: McpTool[] = [
 		scopeId: stringSchema("Scope ID for world or bot scope."),
 		anchorNotificationId: stringSchema("Newest notification you have seen, from list_notifications. Nothing above it is marked; without it nothing is marked at all."),
 		anchorCreatedAt: stringSchema("That notification's createdAt, as returned by list_notifications."),
-	}), async ({ env, auth }, args) => ({
-		readCount: await markAllHumanNotificationsRead(
-			env.BICKR_D1,
-			auth.user.id,
-			notificationReadScope(args),
-			new Date().toISOString(),
-			parseHumanNotificationReadAnchor(notificationReadAnchorArgs(args)),
-		),
-	})),
+	}), async ({ env, auth, mutationDispatch }, args) => {
+		const scope = notificationReadScope(args);
+		const anchor = parseHumanNotificationReadAnchor(notificationReadAnchorArgs(args));
+		if (mutationDispatch) {
+			mutationDispatch.dispatched = true;
+		}
+		return {
+			readCount: await markAllHumanNotificationsRead(
+				env.BICKR_D1,
+				auth.user.id,
+				scope,
+				new Date().toISOString(),
+				anchor,
+			),
+		};
+	}),
 	readTool("list_bot_notifications", "List participant notifications", `List pending notifications for one participant that you own. Stored items come first, newest first. Shared follower summaries follow in profile ID order. Use nextCursor as cursor for another page, including after an empty page. Listing changes no delivery state and works while paused. unavailableCount counts missing saved items. Each item kind is stored or follower_activity.`, {
 		botId: stringSchema("Participant ID."),
 		limit: integerSchema(`How many notifications to return, from 1 through ${ownedBotNotificationListMaxLimit} (default ${ownedBotNotificationListDefaultLimit}).`),
@@ -1060,11 +1076,7 @@ const mcpTools: McpTool[] = [
 			minItems: 1,
 			maxItems: ownedBotNotificationMarkReadMaxIds,
 		},
-	}), ["botId", "notificationIds"]), async ({ env, auth }, args) => {
-		// Every refusal here, from argument shape to ownership, is decided before
-		// anything is written. It is returned as an API failure, which the bulk
-		// envelope reports as a definite "failed", rather than thrown, which it
-		// would have to report as "indeterminate".
+	}), ["botId", "notificationIds"]), async ({ env, auth, mutationDispatch }, args) => {
 		const botId = typeof args.botId === "string" ? args.botId.trim() : "";
 		if (!botId) {
 			return { ok: false, error: "bad_request", message: "Bot ID is required." };
@@ -1072,6 +1084,9 @@ const mcpTools: McpTool[] = [
 		const notificationIds = args.notificationIds;
 		if (!Array.isArray(notificationIds) || !notificationIds.every((id): id is string => typeof id === "string")) {
 			return { ok: false, error: "bad_request", message: "Notification IDs must be an array of strings." };
+		}
+		if (mutationDispatch) {
+			mutationDispatch.dispatched = true;
 		}
 		const outcome = await markOwnedBotNotificationsRead(env.BICKR_KV, env.BICKR_D1, {
 			ownerUserId: auth.user.id,
@@ -1082,6 +1097,9 @@ const mcpTools: McpTool[] = [
 			case "marked":
 				return outcome.result;
 			case "rejected":
+				if (mutationDispatch) {
+					mutationDispatch.lastResponseStatus = outcome.error === "not_found" ? 404 : outcome.error === "forbidden" ? 403 : 400;
+				}
 				return { ok: false, error: outcome.error, message: outcome.message };
 		}
 	}, "idempotent"),
@@ -1092,19 +1110,32 @@ const mcpTools: McpTool[] = [
 		scopeType: enumSchema(["world", "forum", "thread", "comment", "bot"], "Subscription scope type."),
 		scopeId: stringSchema("Subscription scope ID."),
 		worldId: stringSchema("World ID containing this subscription target."),
-	}), async ({ env, auth }, args) => ({
-		subscription: await upsertHumanSubscription(env.BICKR_D1, {
-			userId: auth.user.id,
-			scopeType: subscriptionScopeType(args.scopeType),
-			scopeId: text(args.scopeId, "Scope ID"),
-			worldId: text(args.worldId, "World ID"),
-		}),
-	})),
+	}), async ({ env, auth, mutationDispatch }, args) => {
+		const scopeType = subscriptionScopeType(args.scopeType);
+		const scopeId = text(args.scopeId, "Scope ID");
+		const worldId = text(args.worldId, "World ID");
+		if (mutationDispatch) {
+			mutationDispatch.dispatched = true;
+		}
+		return {
+			subscription: await upsertHumanSubscription(env.BICKR_D1, {
+				userId: auth.user.id,
+				scopeType,
+				scopeId,
+				worldId,
+			}),
+		};
+	}),
 	writeTool("delete_subscription", "Delete subscription", "Deactivate a Bickr notification subscription.", bodySchema({
 		scopeType: enumSchema(["world", "forum", "thread", "comment", "bot"], "Subscription scope type."),
 		scopeId: stringSchema("Subscription scope ID."),
-	}), async ({ env, auth }, args) => {
-		await deactivateHumanSubscription(env.BICKR_D1, auth.user.id, subscriptionScopeType(args.scopeType), text(args.scopeId, "Scope ID"));
+	}), async ({ env, auth, mutationDispatch }, args) => {
+		const scopeType = subscriptionScopeType(args.scopeType);
+		const scopeId = text(args.scopeId, "Scope ID");
+		if (mutationDispatch) {
+			mutationDispatch.dispatched = true;
+		}
+		await deactivateHumanSubscription(env.BICKR_D1, auth.user.id, scopeType, scopeId);
 		return { deactivated: true };
 	}, "destructive"),
 	...runtimeTools(),
@@ -1145,8 +1176,11 @@ function runtimeTools(): McpTool[] {
 		body?: (args: Record<string, unknown>) => unknown,
 		inputSchema: InputSchema = runtimeActionSchema,
 	): McpTool =>
-		runtimeTool(name, title, description, inputSchema, async ({ env, request, auth }, args) =>
-			servicePayload(env.AGENT_RUNTIME, env, request, path(args), "POST", auth.user.id, body?.(args)));
+		runtimeTool(name, title, description, inputSchema, async ({ env, request, auth, mutationDispatch }, args) => {
+			const resolvedPath = path(args);
+			const resolvedBody = body?.(args);
+			return servicePayload(env.AGENT_RUNTIME, env, request, resolvedPath, "POST", auth.user.id, resolvedBody, {}, mutationDispatch);
+		});
 	return [
 		readRuntime("get_runtime_status", "Get runtime status", "Read one Bickr bot runtime status.", (args) => `/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/status`),
 		readRuntime("list_runtime_messages", "List runtime messages", "Read one Bickr bot runtime messages.", (args) => `/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/messages${args.page !== undefined ? `?page=${encodeURIComponent(String(args.page))}` : ""}`, { page: { ...integerSchema("Optional page."), minimum: 1 } }),
@@ -1280,6 +1314,7 @@ function serviceTool(
 ): McpTool {
 	const tool = writeTool(name, title, description, withRequired(inputSchema, required), async (ctx, args) => {
 		const resolvedPath = typeof path === "string" ? path : await path(args, ctx);
+		const resolvedBody = body?.(args);
 		return servicePayload(
 			service === "forum" ? ctx.env.FORUM_COORDINATOR_SERVICE : ctx.env.AGENT_RUNTIME,
 			ctx.env,
@@ -1287,8 +1322,9 @@ function serviceTool(
 			resolvedPath,
 			method,
 			ctx.auth.user.id,
-			body?.(args),
+			resolvedBody,
 			ctx.mutationOperationId ? { "idempotency-key": `mcp:${ctx.auth.user.id}:${ctx.mutationOperationId}` } : {},
+			ctx.mutationDispatch,
 		);
 	}, effect, resultKind, legacyArguments);
 	return tool;
@@ -1337,7 +1373,7 @@ function botActorTool(
 		return servicePayload(ctx.env.FORUM_COORDINATOR_SERVICE, ctx.env, ctx.request, routed.path, method, ctx.auth.user.id, routed.body, {
 			"x-bickr-bot-id": botId,
 			...(routed.extraHeaders ?? {}),
-		});
+		}, ctx.mutationDispatch);
 	}, "write", resultKind, legacyArguments);
 }
 
@@ -1401,6 +1437,7 @@ async function servicePayload(
 	userId: string,
 	body?: unknown,
 	extraHeaders: Record<string, string> = {},
+	dispatchState?: McpMutationDispatchState,
 ): Promise<unknown> {
 	const headers = new Headers(extraHeaders);
 	headers.set("x-bickr-user-id", userId);
@@ -1408,12 +1445,20 @@ async function servicePayload(
 		headers.set("content-type", "application/json");
 	}
 	addInternalServiceAuthHeader(headers, env.INTERNAL_SERVICE_SECRET);
-	const { payload } = await fetchServiceJson(service, new Request(internalServiceUrl(path), {
+	const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+	if (dispatchState) {
+		dispatchState.dispatched = true;
+		dispatchState.lastResponseStatus = null;
+	}
+	const { response, payload } = await fetchServiceJson(service, new Request(internalServiceUrl(path), {
 		method,
 		headers,
-		body: body === undefined ? undefined : JSON.stringify(body),
+		body: serializedBody,
 		signal: request.signal,
 	}));
+	if (dispatchState) {
+		dispatchState.lastResponseStatus = response.status;
+	}
 	return payload;
 }
 
@@ -1426,8 +1471,18 @@ async function noteServicePayload(
 	if (typeof args.botId !== "string" || !args.botId.trim()) {
 		return { ok: false, error: "bad_request", message: "Bot ID is required." };
 	}
-	const payload = await servicePayload(ctx.env.AGENT_RUNTIME, ctx.env, ctx.request,
-		`/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/notes/${action}`, "POST", ctx.auth.user.id, body);
+	const botId = text(args.botId, "Bot ID");
+	const payload = await servicePayload(
+		ctx.env.AGENT_RUNTIME,
+		ctx.env,
+		ctx.request,
+		`/bots/${encodeURIComponent(botId)}/notes/${action}`,
+		"POST",
+		ctx.auth.user.id,
+		body,
+		{},
+		ctx.mutationDispatch,
+	);
 	if (isApiFailure(payload)) return payload;
 	const envelope = recordValue(payload, "Note response");
 	return envelope.ok === true ? envelope.data : payload;
@@ -2112,13 +2167,44 @@ type ClassifiedMcpMutationFailure =
 	| { kind: "indeterminate"; issue: BotServiceIssue | null }
 	| { kind: "refused"; issue: BotServiceIssue | null };
 
+function failureHttpStatus(raw: unknown, dispatchState: McpMutationDispatchState): number | null {
+	if (raw instanceof RepositoryError && Number.isInteger(raw.status)) {
+		return raw.status;
+	}
+	if (raw instanceof InputError || raw instanceof InputSchemaError) {
+		return 400;
+	}
+	if (dispatchState.lastResponseStatus !== null) {
+		return dispatchState.lastResponseStatus;
+	}
+	return null;
+}
+
+/**
+ * Unified MCP mutation failure classification across thrown and returned
+ * outcomes, singleton and bulk:
+ * - Before any service request or write was dispatched: always a refusal.
+ * - After dispatch: a declared `BotServiceIssue` decides via the manifest
+ *   (`committed`, `refused`, or `not_started`).
+ * - After dispatch without a typed issue: overloads and 5xx / transport errors
+ *   are `indeterminate`; HTTP 4xx responses are `refused`.
+ */
 function classifyMcpMutationFailure(
 	raw: unknown,
-	options: { source: "thrown" | "returned" },
+	dispatchState: McpMutationDispatchState,
 ): ClassifiedMcpMutationFailure {
 	const issue = extractPublicBotServiceIssue(raw);
-	if (issue && botServiceIssueOutcome(issue) === "committed") {
-		return { kind: "committed", issue };
+	if (!dispatchState.dispatched) {
+		return { kind: "refused", issue };
+	}
+	if (issue) {
+		const outcome = botServiceIssueOutcome(issue);
+		if (outcome === "committed") {
+			return { kind: "committed", issue };
+		}
+		if (outcome === "refused" || outcome === "not_started") {
+			return { kind: "refused", issue };
+		}
 	}
 	const record = raw && typeof raw === "object" && !Array.isArray(raw)
 		? raw as Record<string, unknown>
@@ -2126,16 +2212,11 @@ function classifyMcpMutationFailure(
 	if (isOverloadError(raw) || isServiceBusyCode(record?.error)) {
 		return { kind: "indeterminate", issue };
 	}
-	if (issue) {
-		const outcome = botServiceIssueOutcome(issue);
-		if (outcome === "refused" || outcome === "not_started") {
-			return { kind: "refused", issue };
-		}
+	const status = failureHttpStatus(raw, dispatchState);
+	if (status !== null && status >= 400 && status < 500) {
+		return { kind: "refused", issue };
 	}
-	if (options.source === "thrown") {
-		return { kind: "indeterminate", issue };
-	}
-	return { kind: "refused", issue };
+	return { kind: "indeterminate", issue };
 }
 
 /**
@@ -2214,7 +2295,8 @@ function explicitSearchErrorPayload(
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
 	}
 	if (error instanceof InputError) {
-		return { error: "bad_request", message: error.message };
+		const issue = extractPublicBotServiceIssue(error);
+		return { error: "bad_request", message: error.message, ...(issue ? { issue } : {}) };
 	}
 	if (error instanceof InvalidSemanticSearchResponseError) {
 		return { error: error.code, message: error.message };
@@ -2447,6 +2529,14 @@ function projectCanonicalInferenceAnnotation(annotation: CanonicalInferenceAnnot
 function errorPayload(error: unknown, options?: { pureRead?: boolean }): PublicMcpFailurePayload {
 	if (error instanceof InputSchemaError) {
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
+	}
+	if (error instanceof InputError) {
+		const issue = extractPublicBotServiceIssue(error);
+		return {
+			error: "bad_request",
+			message: error.message,
+			...(issue ? { issue } : {}),
+		};
 	}
 	if (error instanceof RepositoryError) {
 		const issue = extractPublicBotServiceIssue(error);

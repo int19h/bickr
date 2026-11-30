@@ -978,12 +978,12 @@ describe("MCP endpoint", () => {
 			scopeType: "all",
 			anchorNotificationId: "hnt_mcp_theirs",
 			anchorCreatedAt: anchorAt,
-		})).toMatchObject({ isError: true, structuredContent: { error: "InputError" } });
+		})).toMatchObject({ isError: true, structuredContent: { error: "bad_request" } });
 		expect(await markRead({
 			scopeType: "all",
 			anchorNotificationId: "hnt_mcp_new",
 			anchorCreatedAt: "sometime yesterday",
-		})).toMatchObject({ isError: true, structuredContent: { error: "InputError" } });
+		})).toMatchObject({ isError: true, structuredContent: { error: "bad_request" } });
 		expect(await unreadIds()).toEqual(["hnt_mcp_new"]);
 	});
 
@@ -1144,7 +1144,7 @@ describe("MCP endpoint", () => {
 		});
 		expect(await call("list_bot_notifications", { botId: "bot_mcp_paused", limit: 51 })).toMatchObject({
 			isError: true,
-			structuredContent: { error: "InputError" },
+			structuredContent: { error: "bad_request" },
 		});
 		expect(await pendingIds()).toEqual(["ntf_mcp_foreign", "ntf_mcp_old", "ntf_mcp_sibling"]);
 	});

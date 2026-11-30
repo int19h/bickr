@@ -105,6 +105,20 @@ export function isRuntimeStopRequest(request: Request): boolean {
 	return /^\/bots\/[^/]+\/stop$/.test(pathname) || /^\/api\/me\/bots\/[^/]+\/runtime\/stop$/.test(pathname);
 }
 
+/**
+ * Structured note reads use POST to pass filter/id arguments in the body,
+ * perform zero writes, and stay allowed during maintenance and retryable on
+ * overload across Pages, the test proxy, and both agent-runtime boundaries.
+ */
+export function isPureReadBotNoteRequest(request: Request): boolean {
+	if (request.method !== 'POST') {
+		return false;
+	}
+	const pathname = new URL(request.url).pathname;
+	return /^\/bots\/[^/]+\/notes\/(?:list|read)$/.test(pathname)
+		|| /^\/api\/me\/bots\/[^/]+\/notes\/(?:list|read)$/.test(pathname);
+}
+
 export function isRuntimeStaleRunRecoveryRequest(request: Request): boolean {
 	if (request.method !== 'POST' || request.headers.get('x-bickr-scheduler') !== '1') {
 		return false;

@@ -113,6 +113,7 @@ import {
 	runInferenceGraphMigrationStep,
 	runInferenceProviderDefaultBarrierSweepStep,
 } from '@bickr/shared/inference-configuration-migration';
+import { botServiceIssue } from '@bickr/shared/bot-service-issues';
 import { addInternalServiceAuthHeader, internalServiceUrl, isTrustedInternalServiceRequest } from '@bickr/shared/internal-service';
 import { isExplicitMaintenanceRequest, mutationMaintenanceResponse, readMaintenanceState } from '@bickr/shared/maintenance';
 import {
@@ -1961,24 +1962,35 @@ export const agentRuntimeRouteTable = [
 					await prepareLegacyInferenceCompatibilityWrite(context, userId, 'bot', botId, current.revision, compatibilityFieldMask);
 				}
 				const bot = await updateBot(context.env.BICKR_KV, context.env.BICKR_D1, botId, userId, input, updatedAt);
-			if (compatibilityFieldMask) await resumePendingLegacyInferenceCompatibilityWrite(context, userId);
-			await upsertBotVector(context.env, bot);
-			const affectedBots = await refreshLinkedCloneIndexes(context.env.BICKR_KV, context.env.BICKR_D1, bot.id);
-			await Promise.all(affectedBots.map((affectedBot) => upsertBotVector(context.env, affectedBot)));
-			const personalForum = await context.env.BICKR_D1.prepare(
-				`SELECT forum_id AS id
-							 FROM forums_index
-							 WHERE personal_bot_id = ? AND deleted_at IS NULL
-							 LIMIT 1`,
-			)
-				.bind(bot.id)
-				.first<{ id: string }>();
-			if (personalForum) {
-				await startUserBotsConvergenceTask(context.env, context.coordinator, {
-					kind: 'object_index_convergence',
-					scope: { kind: 'forum', forumId: personalForum.id },
-					updatedAt,
-				});
+			let affectedBots: Awaited<ReturnType<typeof refreshLinkedCloneIndexes>>;
+			try {
+				if (compatibilityFieldMask) await resumePendingLegacyInferenceCompatibilityWrite(context, userId);
+				await upsertBotVector(context.env, bot);
+				affectedBots = await refreshLinkedCloneIndexes(context.env.BICKR_KV, context.env.BICKR_D1, bot.id);
+				await Promise.all(affectedBots.map((affectedBot) => upsertBotVector(context.env, affectedBot)));
+				const personalForum = await context.env.BICKR_D1.prepare(
+					`SELECT forum_id AS id
+								 FROM forums_index
+								 WHERE personal_bot_id = ? AND deleted_at IS NULL
+								 LIMIT 1`,
+				)
+					.bind(bot.id)
+					.first<{ id: string }>();
+				if (personalForum) {
+					await startUserBotsConvergenceTask(context.env, context.coordinator, {
+						kind: 'object_index_convergence',
+						scope: { kind: 'forum', forumId: personalForum.id },
+						updatedAt,
+					});
+				}
+			} catch (error) {
+				console.error('Participant update committed, but follow-up step failed', error);
+				throw new RepositoryError(
+					'server_error',
+					'The mutation committed, but its result is unavailable.',
+					503,
+					{ botIssue: botServiceIssue('issue.service.mutationReceiptUnavailable', {}) },
+				);
 			}
 			// With a revision guard, the owner queue proves the write advanced it exactly once.
 			return ok({ bot, affectedBots, ...(expectedRevision !== null ? { revision: Number(expectedRevision) + 1 } : {}), coordinator: context.objectId });

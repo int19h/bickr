@@ -8,6 +8,6 @@ export const onRequestPost: PagesFunction<AppEnv, "botId"> = async ({ env, reque
 		const botId = Array.isArray(params.botId) ? params.botId[0] : params.botId;
 		return env.AGENT_RUNTIME.fetch(serviceRequest(env, request, `/bots/${encodeURIComponent(botId)}/notes/list`, user.id, await request.text()));
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };

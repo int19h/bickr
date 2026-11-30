@@ -182,5 +182,12 @@ describe('agent runtime route matching', () => {
 		expect(matchAgentRuntimeRoute('/bots/bot-1/tick', 'POST')?.pureRead).toBe(false);
 		expect(matchAgentRuntimeRoute('/bots/bot-1/context-budget', 'POST')?.pureRead).toBe(false);
 		expect(matchAgentRuntimeRoute('/bots/bot-1/context-budget', 'GET')?.pureRead).toBe(true);
+		// Code-review r4 Finding 4: structured note reads (POST /notes/list and /notes/read) are pure reads; note writes stay non-pure-read.
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/list', 'POST')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/read', 'POST')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/write', 'POST')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/create', 'POST')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/edit', 'POST')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/delete', 'POST')?.pureRead).toBe(false);
 	});
 });
