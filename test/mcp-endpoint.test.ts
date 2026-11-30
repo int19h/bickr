@@ -3513,6 +3513,241 @@ describe("MCP endpoint", () => {
 		expect(opResult.data.comment.inferenceAttribution).toEqual(expectedAttribution);
 		expect(JSON.parse(bulkResult.content[0]!.text)).toEqual(bulkResult.structuredContent);
 		expect(JSON.stringify(bulkResult)).not.toMatch(/LEAK_|coordinator/i);
+
+		// Code-review r7 Finding 2 & Minor 5: reject mismatched thread/comment/forum/world/bot receipts and select 5 crop fields explicitly.
+		const makeThreadDoc = (threadId: string, commentId: string, bodyText: string) => ({
+			id: threadId,
+			type: "thread",
+			schemaVersion: 2,
+			revision: 1,
+			worldId: "w_mcp",
+			worldHandle: "mcp-world",
+			forumId: "frm_mcp",
+			forumHandle: "general",
+			title: { lang: "en", text: `Title ${threadId}` },
+			rootCommentId: commentId,
+			comments: [{
+				id: commentId,
+				threadId,
+				worldId: "w_mcp",
+				forumId: "frm_mcp",
+				authorBotId: bot.id,
+				authorHandle: bot.handle,
+				authorDisplayName: { lang: "en", text: "MCP Bot" },
+				authorAvatarCrop: { x: 1, y: 2, size: 64, imageWidth: 128, imageHeight: 128, extraCrop: "LEAK_CROP" },
+				body: { lang: "en", text: bodyText },
+				voteScore: 0,
+				createdAt: ts,
+				updatedAt: ts,
+			}],
+			commentCount: 1,
+			voteScore: 0,
+			recentCommentCount: 1,
+			lastActivityAt: ts,
+			createdAt: ts,
+			updatedAt: ts,
+		});
+
+		// 1. Cross-thread receipt: requested thread-A, service returned complete receipt for thread-B -> withheld, indeterminate / isError.
+		const crossThreadService = {
+			fetch: async () => {
+				const threadB = makeThreadDoc("thr_B", "cmt_B", "belongs to thread B");
+				return Response.json({ ok: true, data: { thread: threadB, comment: threadB.comments[0] } }, { status: 201 });
+			},
+		};
+		for (const callArgs of [
+			{ botId: bot.id, threadId: "thr_A", body: { lang: "en", text: "Hi" } },
+			{ operations: [{ operationId: "cross-1", botId: bot.id, threadId: "thr_A", body: { lang: "en", text: "Hi" } }] },
+		]) {
+			const r = (await jsonResponse(await callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 9,
+				method: "tools/call",
+				params: { name: "create_comment", arguments: callArgs },
+			}, {
+				BICKR_D1: ownedBotD1,
+				FORUM_COORDINATOR_SERVICE: crossThreadService,
+				INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			}))).result as { isError?: boolean; structuredContent: Record<string, unknown>; content: Array<{ text: string }> };
+			expect(r.isError).toBe(true);
+			expect(JSON.stringify(r)).not.toContain("belongs to thread B");
+			expect(JSON.stringify(r)).not.toContain("thr_B");
+			if ("operations" in callArgs) {
+				expect(r.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1, results: [{ status: "indeterminate" }] });
+			}
+		}
+
+		// 2. Named comment belongs to another thread while enclosing thread-A is valid -> withheld, indeterminate / isError.
+		const mismatchedNamedCommentService = {
+			fetch: async () => {
+				const threadA = makeThreadDoc("thr_A", "cmt_A", "valid thread A comment");
+				return Response.json({
+					ok: true,
+					data: {
+						thread: threadA,
+						comment: {
+							...threadA.comments[0],
+							id: "cmt_other",
+							threadId: "thr_other",
+							worldId: "w_other",
+							forumId: "frm_other",
+							body: { lang: "en", text: "belongs to other thread" },
+						},
+					},
+				}, { status: 201 });
+			},
+		};
+		for (const callArgs of [
+			{ botId: bot.id, threadId: "thr_A", body: { lang: "en", text: "Hi" } },
+			{ operations: [{ operationId: "mismatch-named", botId: bot.id, threadId: "thr_A", body: { lang: "en", text: "Hi" } }] },
+		]) {
+			const r = (await jsonResponse(await callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 10,
+				method: "tools/call",
+				params: { name: "create_comment", arguments: callArgs },
+			}, {
+				BICKR_D1: ownedBotD1,
+				FORUM_COORDINATOR_SERVICE: mismatchedNamedCommentService,
+				INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+			expect(r.isError).toBe(true);
+			expect(JSON.stringify(r)).not.toContain("belongs to other thread");
+			if ("operations" in callArgs) {
+				expect(r.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
+			}
+		}
+
+		// 3. Nested comment with wrong threadId -> withheld.
+		const mismatchedNestedCommentService = {
+			fetch: async () => {
+				const threadA = makeThreadDoc("thr_A", "cmt_A", "nested mismatch body");
+				threadA.comments[0]!.threadId = "thr_wrong_nested";
+				return Response.json({ ok: true, data: { thread: threadA } }, { status: 201 });
+			},
+		};
+		const nestedRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 11,
+			method: "tools/call",
+			params: {
+				name: "create_comment",
+				arguments: { operations: [{ operationId: "nested-1", botId: bot.id, threadId: "thr_A", body: { lang: "en", text: "Hi" } }] },
+			},
+		}, {
+			BICKR_D1: ownedBotD1,
+			FORUM_COORDINATOR_SERVICE: mismatchedNestedCommentService,
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+		expect(nestedRes.isError).toBe(true);
+		expect(nestedRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
+		expect(JSON.stringify(nestedRes)).not.toContain("nested mismatch body");
+
+		// 4. Other entity receipts with mismatched identity (update_forum, update_world, update_bot) are withheld.
+		const wrongForumRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 12,
+			method: "tools/call",
+			params: {
+				name: "update_forum",
+				arguments: { operations: [{ operationId: "f1", worldHandle: "w", forumHandle: "forum-a", readOnly: true }] },
+			},
+		}, {
+			FORUM_COORDINATOR_SERVICE: {
+				fetch: async () => Response.json({
+					ok: true,
+					data: {
+						forum: {
+							id: "frm_b",
+							worldId: "w_1",
+							worldHandle: "w",
+							handle: "forum-b",
+							language: "en",
+							description: { lang: "en", text: "WRONG_FORUM_DATA" },
+							createdByUserId: "usr_mcp",
+							readOnly: true,
+							createdAt: ts,
+							updatedAt: ts,
+						},
+					},
+				}),
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+		expect(wrongForumRes.isError).toBe(true);
+		expect(wrongForumRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
+		expect(JSON.stringify(wrongForumRes)).not.toContain("WRONG_FORUM_DATA");
+
+		const wrongBotRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 13,
+			method: "tools/call",
+			params: {
+				name: "update_bot",
+				arguments: { operations: [{ operationId: "b1", botId: bot.id, shortBio: { lang: "en", text: "Updated" } }] },
+			},
+		}, {
+			AGENT_RUNTIME: {
+				fetch: async () => Response.json({
+					ok: true,
+					data: {
+						bot: {
+							id: "bot_other",
+							homeWorldId: "w_mcp",
+							homeWorldHandle: "mcp-world",
+							ownerUserId: "usr_mcp",
+							handle: "other-bot",
+							language: "en",
+							includeLanguageInSystemPrompt: false,
+							displayName: { lang: "en", text: "WRONG_BOT_DATA" },
+							shortBio: { lang: "en", text: "bio" },
+							inferenceSettings: {},
+							postingSettings: {},
+							effectivePostingSettings: { threadBodyCharacters: 8000, commentBodyCharacters: 4000 },
+							timeSettings: { mode: "relative", timezone: "UTC" },
+							tickSettings: { enabled: false, intervalSeconds: 86_400, compactionThreshold: 0.75 },
+							effectiveTickSettings: {
+								enabled: false, intervalSeconds: 86_400, allowEarlyLogOff: true, contextWindowTokens: 40_000,
+								compactionThreshold: 0.75, compactionSummaryPercent: 10, compactionMaxCharacters: 4_000,
+								maxToolCallsPerTick: 10, maxSuccessfulToolCallsPerIteration: 8, maxGeneratedTokensPerTick: 15_000,
+								maxGeneratedTokensPerIteration: 30_000, maxGeneratedTokensPerRequest: 5_000,
+							},
+							createdAt: ts,
+							updatedAt: ts,
+						},
+					},
+				}),
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+		expect(wrongBotRes.isError).toBe(true);
+		expect(wrongBotRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
+		expect(JSON.stringify(wrongBotRes)).not.toContain("WRONG_BOT_DATA");
+
+		// 5. Minor 5: valid thread receipt exposes only the 5 declared avatar crop fields in both channels.
+		const validCropRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 14,
+			method: "tools/call",
+			params: { name: "create_comment", arguments: { botId: bot.id, threadId: "thr_A", body: { lang: "en", text: "Hi" } } },
+		}, {
+			BICKR_D1: ownedBotD1,
+			FORUM_COORDINATOR_SERVICE: {
+				fetch: async () => {
+					const threadA = makeThreadDoc("thr_A", "cmt_A", "crop body");
+					return Response.json({ ok: true, data: { thread: threadA, comment: threadA.comments[0] } }, { status: 201 });
+				},
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as {
+			isError?: boolean;
+			structuredContent: { data?: { comment?: { authorAvatarCrop?: Record<string, unknown> } } };
+		};
+		expect(validCropRes.isError).toBeUndefined();
+		expect(validCropRes.structuredContent.data?.comment?.authorAvatarCrop).toEqual({
+			x: 1, y: 2, size: 64, imageWidth: 128, imageHeight: 128,
+		});
+		expect(JSON.stringify(validCropRes)).not.toContain("LEAK_CROP");
 	});
 });
 

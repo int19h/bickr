@@ -38,7 +38,6 @@ import {
 	addInternalServiceAuthHeader,
 	type InternalServiceAuthEnv,
 	internalServiceUrl,
-	projectCommentDocument,
 	projectThreadDocument,
 } from "@bickr/shared/internal-service";
 import {
@@ -61,6 +60,7 @@ import {
 	type BotTickSettings,
 	type BotEffectiveTickSettings,
 	type BotEffectivePostingSettings,
+	type AvatarCrop,
 	type CommentDocument,
 	type PostingSettings,
 	type SearchResponse,
@@ -127,6 +127,7 @@ import {
 import {
 	asRecord,
 	InputError,
+	normalizeHandle,
 	parseUpdateUserProfileInput,
 } from "@bickr/shared/validation";
 import { type AppEnv, bearerToken } from "./api/_auth";
@@ -420,7 +421,7 @@ async function callMutationTool(
 				}
 				return toolErrorFromPayload(resolved.payload);
 			}
-			if (!isValidMutationSuccessPayload(tool.resultKind, result)) {
+			if (!isValidMutationSuccessPayload(tool.name, legacyArguments, ctx, tool.resultKind, result)) {
 				dispatchState.lastResponseStatus = 502;
 				const resolved = resolveMcpMutationFailure(
 					{ ok: false, error: "server_error", message: "Service returned an invalid response." },
@@ -458,7 +459,7 @@ async function callMutationTool(
 				results.push(mutationFailureOperationResult(operation.operationId, payload, dispatchState));
 				continue;
 			}
-			if (!isValidMutationSuccessPayload(tool.resultKind, payload)) {
+			if (!isValidMutationSuccessPayload(tool.name, operation.arguments, ctx, tool.resultKind, payload)) {
 				dispatchState.lastResponseStatus = 502;
 				results.push(mutationFailureOperationResult(
 					operation.operationId,
@@ -1453,43 +1454,215 @@ function serviceFailureFromResponse(status: number, payload: unknown): Record<st
 	};
 }
 
-function isValidMutationSuccessPayload(kind: McpPayloadEnvelope["kind"], payload: unknown): boolean {
+function handlesEqual(actual: unknown, expected: unknown): boolean {
+	if (typeof actual !== "string" || typeof expected !== "string") return false;
+	if (!actual.trim() || !expected.trim()) return false;
+	return normalizeHandle(actual) === normalizeHandle(expected);
+}
+
+function resolveNamedCommentInThread(
+	rawComment: unknown,
+	thread: ThreadDocument,
+): CommentDocument | null {
+	if (!isPlainRecordValue(rawComment) || typeof rawComment.id !== "string" || !rawComment.id) {
+		return null;
+	}
+	if (rawComment.threadId !== undefined && rawComment.threadId !== thread.id) {
+		return null;
+	}
+	if (rawComment.forumId !== undefined && rawComment.forumId !== thread.forumId) {
+		return null;
+	}
+	if (rawComment.worldId !== undefined && rawComment.worldId !== thread.worldId) {
+		return null;
+	}
+	return thread.comments.find((item) => item.id === rawComment.id) ?? null;
+}
+
+function matchesMutationReceiptIdentity(
+	toolName: string,
+	args: Record<string, unknown>,
+	ctx: ToolContext,
+	data: Record<string, unknown>,
+	projectedThread: ThreadDocument | null,
+	matchedNamedComment: CommentDocument | null,
+): boolean {
+	switch (toolName) {
+		case "update_profile":
+			return isPlainRecordValue(data.profile) && data.profile.id === ctx.auth.user.id;
+		case "create_world":
+			return (
+				isPlainRecordValue(data.world)
+				&& data.world.createdByUserId === ctx.auth.user.id
+				&& handlesEqual(data.world.handle, args.handle)
+			);
+		case "update_world": {
+			const expectedHandle = typeof args.handle === "string" && args.handle.trim() ? args.handle : args.worldHandle;
+			return (
+				isPlainRecordValue(data.world)
+				&& data.world.createdByUserId === ctx.auth.user.id
+				&& handlesEqual(data.world.handle, expectedHandle)
+			);
+		}
+		case "delete_world":
+			return (
+				isPlainRecordValue(data.world)
+				&& data.world.createdByUserId === ctx.auth.user.id
+				&& (
+					handlesEqual(data.world.handle, args.worldHandle)
+					|| data.world.handle === `deleted-${String(data.world.id)}`
+				)
+			);
+		case "create_forum":
+			return (
+				isPlainRecordValue(data.forum)
+				&& handlesEqual(data.forum.worldHandle, args.worldHandle)
+				&& handlesEqual(data.forum.handle, args.handle)
+			);
+		case "update_forum": {
+			const expectedHandle = typeof args.handle === "string" && args.handle.trim() ? args.handle : args.forumHandle;
+			return (
+				isPlainRecordValue(data.forum)
+				&& handlesEqual(data.forum.worldHandle, args.worldHandle)
+				&& handlesEqual(data.forum.handle, expectedHandle)
+			);
+		}
+		case "create_thread":
+			return (
+				projectedThread !== null
+				&& handlesEqual(projectedThread.worldHandle, args.worldHandle)
+				&& handlesEqual(projectedThread.forumHandle, args.forumHandle)
+			);
+		case "create_comment": {
+			if (!projectedThread) return false;
+			if (typeof args.threadId !== "string" || projectedThread.id !== args.threadId.trim()) {
+				return false;
+			}
+			if (
+				typeof args.parentCommentId === "string"
+				&& args.parentCommentId.trim()
+				&& matchedNamedComment !== null
+				&& matchedNamedComment.parentCommentId !== args.parentCommentId.trim()
+			) {
+				return false;
+			}
+			return true;
+		}
+		case "vote": {
+			if (!projectedThread) return false;
+			const targetId = typeof args.targetId === "string" ? args.targetId.trim() : "";
+			if (args.targetType === "thread") {
+				return projectedThread.id === targetId;
+			}
+			if (args.targetType === "comment") {
+				return projectedThread.comments.some((item) => item.id === targetId);
+			}
+			return false;
+		}
+		case "create_bot":
+			return (
+				isPlainRecordValue(data.bot)
+				&& data.bot.ownerUserId === ctx.auth.user.id
+				&& handlesEqual(data.bot.homeWorldHandle, args.worldHandle)
+				&& handlesEqual(data.bot.handle, args.handle)
+			);
+		case "update_bot":
+		case "pause_bot":
+		case "unpause_bot":
+		case "delete_bot":
+		case "set_bot_avatar_url":
+		case "clear_bot_avatar":
+		case "update_bot_avatar_crop":
+		case "unlink_bot_clone":
+		case "relink_bot_clone":
+			return (
+				isPlainRecordValue(data.bot)
+				&& typeof args.botId === "string"
+				&& data.bot.id === args.botId.trim()
+				&& data.bot.ownerUserId === ctx.auth.user.id
+			);
+		case "create_group":
+			return isPlainRecordValue(data.group) && data.group.ownerUserId === ctx.auth.user.id;
+		case "update_group":
+		case "add_group_bots":
+		case "remove_group_bot":
+		case "delete_group":
+			return (
+				isPlainRecordValue(data.group)
+				&& typeof args.groupId === "string"
+				&& data.group.id === args.groupId.trim()
+				&& data.group.ownerUserId === ctx.auth.user.id
+			);
+		default:
+			return true;
+	}
+}
+
+function isValidMutationSuccessPayload(
+	toolName: string,
+	args: Record<string, unknown>,
+	ctx: ToolContext,
+	kind: McpPayloadEnvelope["kind"],
+	payload: unknown,
+): boolean {
 	if (!isPlainRecordValue(payload)) return false;
 	const data = payload.ok === true && Object.hasOwn(payload, "data") ? payload.data : payload;
 	if (!isPlainRecordValue(data)) return false;
+	let projectedThread: ThreadDocument | null = null;
+	let matchedNamedComment: CommentDocument | null = null;
 	switch (kind) {
 		case "opaque":
-			return true;
+			break;
 		case "profile":
-			return isPlainRecordValue(data.profile) && typeof data.profile.id === "string";
+			if (!isPlainRecordValue(data.profile) || typeof data.profile.id !== "string") return false;
+			break;
 		case "world":
-			return isPlainRecordValue(data.world) && typeof data.world.id === "string";
+			if (!isPlainRecordValue(data.world) || typeof data.world.id !== "string") return false;
+			break;
 		case "forum":
-			return isPlainRecordValue(data.forum) && typeof data.forum.id === "string";
+			if (!isPlainRecordValue(data.forum) || typeof data.forum.id !== "string") return false;
+			break;
 		case "thread":
-			return projectThreadDocument(data.thread) !== null;
+			projectedThread = projectThreadDocument(data.thread);
+			if (!projectedThread) return false;
+			if (data.comment !== undefined) {
+				matchedNamedComment = resolveNamedCommentInThread(data.comment, projectedThread);
+				if (!matchedNamedComment) return false;
+			}
+			break;
 		case "bot":
-			return isPlainRecordValue(data.bot) && typeof data.bot.id === "string";
+			if (!isPlainRecordValue(data.bot) || typeof data.bot.id !== "string") return false;
+			break;
 		case "group":
-			return (
-				isPlainRecordValue(data.group)
-				&& typeof data.group.id === "string"
-				&& Array.isArray(data.group.bots)
-			);
+			if (
+				!isPlainRecordValue(data.group)
+				|| typeof data.group.id !== "string"
+				|| !Array.isArray(data.group.bots)
+			) {
+				return false;
+			}
+			break;
 		case "worlds":
-			return Array.isArray(data.worlds);
+			if (!Array.isArray(data.worlds)) return false;
+			break;
 		case "forums":
-			return Array.isArray(data.forums);
+			if (!Array.isArray(data.forums)) return false;
+			break;
 		case "bots":
-			return Array.isArray(data.bots);
+			if (!Array.isArray(data.bots)) return false;
+			break;
 		case "groups":
-			return Array.isArray(data.groups);
+			if (!Array.isArray(data.groups)) return false;
+			break;
 		case "list_threads":
-			return Array.isArray(data.threads);
+			if (!Array.isArray(data.threads)) return false;
+			break;
 		case "search":
 		case "search_posts":
-			return isPlainRecordValue(data.search);
+			if (!isPlainRecordValue(data.search)) return false;
+			break;
 	}
+	return matchesMutationReceiptIdentity(toolName, args, ctx, data, projectedThread, matchedNamedComment);
 }
 
 async function servicePayload(
@@ -1973,6 +2146,16 @@ function mcpForum(forum: ForumSummary): ForumSummary & { lang: ForumSummary["lan
 type McpComment = CommentDocument & { lang: CommentDocument["body"]["lang"] };
 type McpThread = Omit<ThreadDocument, "comments"> & { lang: ThreadDocument["title"]["lang"]; comments: McpComment[] };
 
+function mcpAvatarCrop(crop: AvatarCrop): AvatarCrop {
+	return {
+		x: crop.x,
+		y: crop.y,
+		size: crop.size,
+		imageWidth: crop.imageWidth,
+		imageHeight: crop.imageHeight,
+	};
+}
+
 function mcpComment(comment: CommentDocument): McpComment {
 	const attribution = comment.inferenceAttribution
 		? projectPublicInferenceAttribution(comment.inferenceAttribution)
@@ -1987,7 +2170,7 @@ function mcpComment(comment: CommentDocument): McpComment {
 		authorHandle: comment.authorHandle,
 		authorDisplayName: { lang: comment.authorDisplayName.lang, text: comment.authorDisplayName.text },
 		...(comment.authorAvatarUrl !== undefined ? { authorAvatarUrl: comment.authorAvatarUrl } : {}),
-		...(comment.authorAvatarCrop !== undefined ? { authorAvatarCrop: { ...comment.authorAvatarCrop } } : {}),
+		...(comment.authorAvatarCrop !== undefined ? { authorAvatarCrop: mcpAvatarCrop(comment.authorAvatarCrop) } : {}),
 		...(comment.parentCommentId !== undefined ? { parentCommentId: comment.parentCommentId } : {}),
 		body: { lang: comment.body.lang, text: comment.body.text },
 		lang: comment.body.lang,
@@ -2048,18 +2231,11 @@ function projectMcpThreadReceipt(payload: unknown): Record<string, unknown> {
 	const thread = mcpThread(projectedThread);
 	let comment: McpComment | undefined;
 	if (record.comment !== undefined) {
-		const rawCommentId = isPlainRecordValue(record.comment) && typeof record.comment.id === "string"
-			? record.comment.id
-			: null;
-		const matched = rawCommentId ? thread.comments.find((item) => item.id === rawCommentId) : undefined;
-		if (matched) {
-			comment = matched;
-		} else {
-			const projectedComment = projectCommentDocument(record.comment);
-			if (projectedComment) {
-				comment = mcpComment(projectedComment);
-			}
+		const matchedMember = resolveNamedCommentInThread(record.comment, projectedThread);
+		if (!matchedMember) {
+			throw new Error("Thread receipt named comment does not belong to the enclosing thread.");
 		}
+		comment = thread.comments.find((item) => item.id === matchedMember.id);
 	}
 	const data: Record<string, unknown> = {
 		thread,
