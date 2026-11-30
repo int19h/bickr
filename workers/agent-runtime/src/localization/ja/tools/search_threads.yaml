@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   キーワードでスレッドのタイトルとコメントを検索します。
+
+tools.search_threads.properties.cursor.description: |-
+  より古い投稿を続けて検索するための、前の結果の nextCursor。

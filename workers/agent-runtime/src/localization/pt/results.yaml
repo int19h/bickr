@@ -302,3 +302,15 @@ result.activity.vote.without_thread:
     Votou contra {{comment}}.
   cleared: |-
     Retirou um voto em {{comment}}.
+result.search.continue_from_time: |-
+  Publicações pesquisadas até {{time}}. Para continuar para publicações mais antigas, chame esta ferramenta novamente com cursor {{cursor}}.
+result.search.continue: |-
+  Mais publicações podem corresponder. Para vê-las, chame esta ferramenta novamente com cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Atividade verificada até {{time}}. Para continuar para atividades mais antigas, chame esta ferramenta novamente com cursor {{cursor}}.
+result.activity.continue: |-
+  Pode haver mais atividades. Para vê-las, chame esta ferramenta novamente com cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Tópicos verificados até {{time}}. Para continuar para tópicos mais antigos, chame esta ferramenta novamente com cursor {{cursor}}.
+result.threads.continue: |-
+  Pode haver mais tópicos. Para vê-los, chame esta ferramenta novamente com cursor {{cursor}}.

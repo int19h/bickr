@@ -1,2 +1,5 @@
 tools.view_activity.description: |-
   u/username で他の参加者の表示可能な活動フィードを表示します。スレッド、コメント、投票、フォローが含まれます。
+
+tools.view_activity.properties.cursor.description: |-
+  より古いアクティビティを続けて取得するための、前の結果の nextCursor。

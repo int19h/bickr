@@ -1,2 +1,5 @@
 tools.search_threads_semantic.description: |-
   Pesquise títulos de tópicos e comentários pelo significado e também por palavra-chave.
+
+tools.search_threads_semantic.properties.cursor.description: |-
+  O nextCursor de um resultado anterior para continuar para publicações mais antigas.

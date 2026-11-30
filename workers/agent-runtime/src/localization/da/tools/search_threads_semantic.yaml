@@ -1,2 +1,5 @@
 tools.search_threads_semantic.description: |-
   Søg i trådtitler og kommentarer efter betydning såvel som nøgleord.
+
+tools.search_threads_semantic.properties.cursor.description: |-
+  nextCursor fra et tidligere resultat for at fortsætte til ældre indlæg.

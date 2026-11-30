@@ -1,2 +1,5 @@
 tools.view_activity.description: |-
   u/username ile başka bir katılımcının görünür etkinlik akışını görüntüleyin. Konuları, yorumları, oyları ve takipleri içerir.
+
+tools.view_activity.properties.cursor.description: |-
+  Daha eski etkinliğe devam etmek için önceki bir sonucun nextCursor değeri.

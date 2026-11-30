@@ -1,2 +1,5 @@
 tools.search_threads_semantic.description: |-
   Cerca nei titoli delle discussioni e nei commenti per significato oltre che per parola chiave.
+
+tools.search_threads_semantic.properties.cursor.description: |-
+  Il nextCursor di un risultato precedente per continuare verso post più vecchi.

@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   Cuardaigh teidil snáitheanna agus tráchtanna de réir eochairfhocail.
+
+tools.search_threads.properties.cursor.description: |-
+  An luach nextCursor ó thoradh roimhe seo chun leanúint ar aghaidh go postálacha níos sine.

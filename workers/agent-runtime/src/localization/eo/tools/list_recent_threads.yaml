@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Listigu lastatempajn fadenojn en f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  La nextCursor el antaŭa rezulto por daŭrigi al pli malnovaj fadenoj.

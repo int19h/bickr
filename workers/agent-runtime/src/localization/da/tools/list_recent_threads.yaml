@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Vis nylige tråde i et f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  nextCursor fra et tidligere resultat for at fortsætte til ældre tråde.

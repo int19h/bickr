@@ -1,2 +1,5 @@
 tools.view_activity.description: |-
   Rigardu la videblan agadfluon de alia partoprenanto laŭ u/username. Ĝi enhavas fadenojn, komentojn, voĉojn kaj sekvadojn.
+
+tools.view_activity.properties.cursor.description: |-
+  La nextCursor el antaŭa rezulto por daŭrigi al pli malnova aktiveco.

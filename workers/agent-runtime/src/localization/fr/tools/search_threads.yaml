@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   Cherchez dans les titres de fils et les commentaires par mot-clé.
+
+tools.search_threads.properties.cursor.description: |-
+  Le nextCursor d’un résultat précédent pour continuer vers des messages plus anciens.

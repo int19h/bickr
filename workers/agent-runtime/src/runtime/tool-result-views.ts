@@ -32,10 +32,10 @@ type ProfileView = {
 };
 type ViewBase = { schemaVersion: 1; writtenAt: string; facets: ResultFacetValue[]; omittedCount: number; contextProfiles?: ProfileView[] };
 export type ForumListView = ViewBase & { kind: 'list_accessible_forums'; forums: { ref: ResultEntityReference; description: Facet; readOnly: boolean }[] };
-export type ThreadListView = ViewBase & { kind: 'list_threads'; includeForum: boolean; threads: ThreadView[] };
+export type ThreadListView = ViewBase & { kind: 'list_threads'; includeForum: boolean; threads: ThreadView[]; nextCursor?: string | null; searchedBackTo?: string | null };
 export type ReadThreadView = ViewBase & { kind: 'read_thread'; operation: string; context: ResultText; pruning: { tokenBudget: number; omittedReplyCount: number; trimmedBodyCount: number } | null; thread: ThreadView; targetCommentId?: string; content: CommentView[] };
 export type ReadCommentView = Omit<ReadThreadView, 'kind'> & { kind: 'read_comment_by_id' };
-export type SearchThreadsView = ViewBase & { kind: 'search_threads'; posts: { threadId: string; commentId?: string; forum: ResultEntityReference; title?: Facet; snippet?: Facet; author: Author; when: ResultInstant }[] };
+export type SearchThreadsView = ViewBase & { kind: 'search_threads'; posts: { threadId: string; commentId?: string; forum: ResultEntityReference; title?: Facet; snippet?: Facet; author: Author; when: ResultInstant }[]; nextCursor?: string | null; searchedBackTo?: string | null };
 export type ProfilesView = ViewBase & { kind: 'profiles'; source: 'view' | 'search' | 'list'; profiles: ProfileView[]; page?: { mode: 'random'; limit: number; total: number } | { mode: 'window'; limit: number; total: number; offset: number; hasMore: boolean } };
 export type ReadNoteView = ViewBase & { kind: 'read_note'; id: string; content: string; links: NoteLinkView[] };
 export type WriteNoteView = ViewBase & { kind: 'write_note'; outcome: 'created' | 'replaced'; id: string; links: NoteLinkView[]; unknownReferences: string[] };
@@ -71,7 +71,7 @@ type ActivityView =
 	| { kind: 'vote'; id: string; value: number; threadId?: string; forum?: ResultEntityReference; title?: string; reason?: string; targetComment?: ActivityCommentView; when: ResultInstant }
 	| { kind: 'follow'; profile: ResultEntityReference; reason?: string; when: ResultInstant }
 	| { kind: 'unfollow'; profile: ResultEntityReference; reason?: string; when: ResultInstant };
-export type ActivityFeedView = ViewBase & { kind: 'view_activity'; profile: ResultEntityReference; activities: ActivityView[] };
+export type ActivityFeedView = ViewBase & { kind: 'view_activity'; profile: ResultEntityReference; activities: ActivityView[]; nextCursor?: string | null; searchedBackTo?: string | null };
 export type FollowersView = ViewBase & { kind: 'query_followers'; profile: ResultEntityReference; direction: 'followers' | 'following'; total: number; participants: ResultEntityReference[] };
 export type FailureView = ViewBase & { kind: 'failure'; existingForum?: ResultEntityReference; fields: Omit<import('../types').ToolFailurePayload, 'message' | 'guidance'>; message: ResultText; guidance?: ResultText };
 export type SettlementView = ViewBase & { kind: 'settlement'; outcome: { kind: 'not_dispatched' | 'interrupted'; message: ResultText } | { kind: 'not_attempted' | 'completed_result_unavailable' | 'outcome_unknown' | 'result_unavailable'; message: ResultText } };
@@ -88,7 +88,9 @@ export type ViewBuildContext = {
 	/** The legacy adapter can use this map to resolve an ID from a handle. */
 	references: ReadonlyMap<string, string>;
 	contentIdentities?: ResultContentIdentities;
- retainKnownBodyValues?: boolean;
+	retainKnownBodyValues?: boolean;
+	/** Internal per-item encoded cursors used only while pruning a cursor-paged view. Never stored on the view. */
+	itemCursors?: readonly string[];
 	time: ResultTimeContext;
 };
 export class UnresolvedResultReferenceError extends Error {
@@ -275,14 +277,22 @@ async function activityFeed(feed: import('@bickr/shared/tool-results').ToolActiv
 			case 'unfollow': return { kind: item.type, profile: ref('participant', item.bot.id, item.bot.handle), reason: value(item.reason), when: instant(item.createdAt, context) };
 		}
 	});
-	return { ...common, kind: 'view_activity', profile: ref('participant', feed.bot.id, feed.bot.handle), activities };
+	return {
+		...common,
+		kind: 'view_activity',
+		profile: ref('participant', feed.bot.id, feed.bot.handle),
+		activities,
+		...(feed.nextCursor !== undefined || feed.searchedBackTo !== undefined
+			? { nextCursor: feed.nextCursor ?? null, searchedBackTo: feed.searchedBackTo ?? null }
+			: {}),
+	};
 }
 
 /** Every source field is selected here. Internal entity records never become views. */
 export async function buildToolResultView(envelope: ToolResultEnvelope, context: ViewBuildContext, tokenBudget?: number): Promise<ToolResultView | null> {
 	const view = await buildUnprunedToolResultView(envelope, { ...context, scope: context.scope.clone(), retainKnownBodyValues: envelope.kind === 'posts_read' });
 	if (view) {
-		pruneToolResultView(view, resultViewBuildRenderContext(view, context), tokenBudget);
+		pruneToolResultView(view, resultViewBuildRenderContext(view, context), tokenBudget, context.itemCursors);
 		if (view.kind === 'read_thread' || view.kind === 'read_comment_by_id') {
 			const scope = context.scope.clone();
 			for (let index = 0; index < view.facets.length; index += 1) {
@@ -308,16 +318,31 @@ async function buildUnprunedToolResultView(envelope: ToolResultEnvelope, context
 		case 'activity_viewed': return activityFeed(envelope.feed, context, common);
 		case 'followers_queried': return { ...common, kind: 'query_followers', profile: ref('participant', envelope.result.profile.id, envelope.result.profile.handle), direction: envelope.result.direction, total: envelope.result.total, participants: envelope.result.participants.map(participant => ref('participant', participant.id, participant.handle)) };
 		case 'forums_listed': return { ...common, kind: 'list_accessible_forums', forums: await sequential(envelope.forums, async forum => ({ ref: ref('forum', forum.id, forum.handle), description: await facet(forum.id, 'forum_description', value(forum.description) ?? '', context, facets), readOnly: forum.readOnly })) };
-		case 'threads_listed': return { ...common, kind: 'list_threads', includeForum: envelope.order === 'hot', threads: await sequential(envelope.threads, item => thread(item, context, facets)) };
+		case 'threads_listed': return {
+			...common,
+			kind: 'list_threads',
+			includeForum: envelope.order === 'hot',
+			threads: await sequential(envelope.threads, item => thread(item, context, facets)),
+			...(envelope.order === 'recent' && (envelope.nextCursor !== undefined || envelope.searchedBackTo !== undefined)
+				? { nextCursor: envelope.nextCursor ?? null, searchedBackTo: envelope.searchedBackTo ?? null }
+				: {}),
+		};
 		case 'posts_read': return { ...common, kind: envelope.read.operation === 'read_comment_by_id' ? 'read_comment_by_id' : 'read_thread', operation: envelope.read.operation, pruning: envelope.read.contextDecision ? { tokenBudget: envelope.read.contextDecision.tokenBudget, omittedReplyCount: envelope.read.contextDecision.omittedReplyCount, trimmedBodyCount: envelope.read.contextDecision.trimmedBodyCount } : null, context: envelope.read.contextDecision ? readContextText(envelope.read.contextDecision) : { kind: 'literal', value: envelope.read.context }, thread: await thread(envelope.read.thread, context, facets, false), ...(envelope.read.targetCommentId ? { targetCommentId: envelope.read.targetCommentId } : {}), content: await sequential(envelope.read.content, item => comment(item, context, facets)) };
-		case 'posts_searched': return { ...common, kind: 'search_threads', posts: await sequential(envelope.posts, async post => {
-			const commentId = post.commentId ?? post.rootCommentId;
-			const title = value(post.title), snippet = value(post.snippet);
-			return { threadId: post.threadId, ...(commentId ? { commentId } : {}), forum: ref('forum', context.contentIdentities?.forumsByThreadId.get(post.threadId) ?? context.references.get(`f/${post.forumHandle}`) ?? '', post.forumHandle),
-				...(title ? { title: await facet(post.threadId, 'thread_title', title, context, facets) } : {}),
-				...(snippet ? { snippet: await facet(commentId ?? post.threadId, commentId ? 'comment_body' : 'thread_body', snippet, context, facets) } : {}),
-				author: await author(post.authorBotId, post.authorHandle, post.authorDisplayName, context, facets), when: instant(post.createdAt, context) };
-		}) };
+		case 'posts_searched': return {
+			...common,
+			kind: 'search_threads',
+			posts: await sequential(envelope.posts, async post => {
+				const commentId = post.commentId ?? post.rootCommentId;
+				const title = value(post.title), snippet = value(post.snippet);
+				return { threadId: post.threadId, ...(commentId ? { commentId } : {}), forum: ref('forum', context.contentIdentities?.forumsByThreadId.get(post.threadId) ?? context.references.get(`f/${post.forumHandle}`) ?? '', post.forumHandle),
+					...(title ? { title: await facet(post.threadId, 'thread_title', title, context, facets) } : {}),
+					...(snippet ? { snippet: await facet(commentId ?? post.threadId, commentId ? 'comment_body' : 'thread_body', snippet, context, facets) } : {}),
+					author: await author(post.authorBotId, post.authorHandle, post.authorDisplayName, context, facets), when: instant(post.createdAt, context) };
+			}),
+			...(envelope.nextCursor !== undefined || envelope.searchedBackTo !== undefined
+				? { nextCursor: envelope.nextCursor ?? null, searchedBackTo: envelope.searchedBackTo ?? null }
+				: {}),
+		};
 		case 'profile_viewed': return { ...common, kind: 'profiles', source: 'view', profiles: await sequential(envelope.profiles, item => profile(item, context, facets)) };
 		case 'profiles_searched': return { ...common, kind: 'profiles', source: 'search', profiles: await sequential(envelope.profiles, item => profile(item, context, facets)) };
 		case 'profiles_listed': return { ...common, kind: 'profiles', source: 'list', profiles: await sequential(envelope.page.profiles, item => profile(item, context, facets)), page: envelope.page.mode === 'random'
@@ -415,7 +440,12 @@ function retainReferencedFacets(view: ToolResultView): void {
 }
 
 /** Budget decisions happen once. Rendering never re-prunes stored history. */
-export function pruneToolResultView(view: ToolResultView, context: ResultRenderContext, tokenBudget?: number): void {
+export function pruneToolResultView(
+	view: ToolResultView,
+	context: ResultRenderContext,
+	tokenBudget?: number,
+	itemCursors?: readonly string[],
+): void {
 	if ((view.kind === 'read_thread' || view.kind === 'read_comment_by_id') && view.pruning) {
 		const estimate = (): number => {
 			const allBodies = view.facets.map(item => item.facet === 'comment_body' || item.facet === 'thread_body' ? { ...item, state: 'shown' as const, value: item.value ?? '' } : item);
@@ -471,7 +501,22 @@ export function pruneToolResultView(view: ToolResultView, context: ResultRenderC
 			apply(accepted);
 		}
 	}
+	const isCursorPaged = (
+		view.kind === 'search_threads'
+		|| view.kind === 'view_activity'
+		|| (view.kind === 'list_threads' && !view.includeForum)
+	) && (itemCursors !== undefined || view.nextCursor !== undefined);
+	const cursorPagedLength = (): number => {
+		if (view.kind === 'search_threads') return view.posts.length;
+		if (view.kind === 'list_threads') return view.threads.length;
+		if (view.kind === 'view_activity') return view.activities.length;
+		return 0;
+	};
+	const minCursorItems = isCursorPaged && cursorPagedLength() > 0 ? 1 : 0;
 	while (estimate() > budget) {
+		if (isCursorPaged && cursorPagedLength() <= minCursorItems) {
+			break;
+		}
 		let dropped = false;
 		switch (view.kind) {
 			case 'list_accessible_forums': dropped = view.forums.pop() !== undefined; break;
@@ -491,6 +536,45 @@ export function pruneToolResultView(view: ToolResultView, context: ResultRenderC
 		}
 		if (!dropped) break;
 		if (view.kind !== 'check_notifications') view.omittedCount += 1;
+		// Whenever a cursor-paged view drops a hit, continue from the last shown hit
+		// and clear searchedBackTo before the next budget check so the continuation
+		// line is always sized into the view (8.2).
+		if (isCursorPaged) {
+			const remaining = cursorPagedLength();
+			const lastShownCursor = remaining > 0 ? itemCursors?.[remaining - 1] : undefined;
+			if (lastShownCursor) {
+				if (view.kind === 'search_threads' || view.kind === 'list_threads' || view.kind === 'view_activity') {
+					view.nextCursor = lastShownCursor;
+					view.searchedBackTo = null;
+				}
+			}
+		}
+	}
+	// Minimum response for cursor-paged tools: keep one compact item (plus its
+	// continuation line if any) even when the per-tool allowance is tiny (8.2).
+	if (isCursorPaged && cursorPagedLength() === 1 && estimate() > budget) {
+		if (view.kind === 'search_threads') {
+			const first = view.posts[0]!;
+			delete first.snippet;
+			if (estimate() > budget) delete first.title;
+		} else if (view.kind === 'list_threads') {
+			delete view.threads[0]!.title;
+		} else if (view.kind === 'view_activity') {
+			const first = view.activities[0]!;
+			if (first.kind === 'thread') {
+				delete first.bodyPreview;
+				if (estimate() > budget) delete first.title;
+			} else if (first.kind === 'comment') {
+				delete first.bodyPreview;
+				if (first.replyTo) delete first.replyTo.bodyPreview;
+			} else if (first.kind === 'vote') {
+				delete first.reason;
+				delete first.title;
+				if (first.targetComment) delete first.targetComment.bodyPreview;
+			} else if (first.kind === 'follow' || first.kind === 'unfollow') {
+				delete first.reason;
+			}
+		}
 	}
 	retainReferencedFacets(view);
 }

@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Listen Sie aktuelle Diskussionsfäden in einem f/forum auf.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  Der nextCursor eines früheren Ergebnisses, um zu älteren Diskussionsfäden fortzufahren.

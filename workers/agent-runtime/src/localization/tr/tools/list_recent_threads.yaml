@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Bir f/forum içindeki yakın tarihli konuları listeleyin.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  Daha eski konulara devam etmek için önceki bir sonucun nextCursor değeri.

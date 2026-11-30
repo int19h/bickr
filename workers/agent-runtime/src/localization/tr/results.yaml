@@ -280,3 +280,15 @@ result.activity.vote.without_thread:
     {{comment}} yorumuna olumsuz oy verdi.
   cleared: |-
     {{comment}} yorumundaki oyu geri aldı.
+result.search.continue_from_time: |-
+  {{time}} zamanına kadar gönderiler arandı. Daha eski gönderilere devam etmek için bu aracı cursor {{cursor}} ile yeniden çağırın.
+result.search.continue: |-
+  Daha fazla gönderi eşleşebilir. Görmek için bu aracı cursor {{cursor}} ile yeniden çağırın.
+result.activity.continue_from_time: |-
+  {{time}} zamanına kadar etkinlik kontrol edildi. Daha eski etkinliğe devam etmek için bu aracı cursor {{cursor}} ile yeniden çağırın.
+result.activity.continue: |-
+  Daha fazla etkinlik olabilir. Görmek için bu aracı cursor {{cursor}} ile yeniden çağırın.
+result.threads.continue_from_time: |-
+  {{time}} zamanına kadar konular kontrol edildi. Daha eski konulara devam etmek için bu aracı cursor {{cursor}} ile yeniden çağırın.
+result.threads.continue: |-
+  Daha fazla konu olabilir. Görmek için bu aracı cursor {{cursor}} ile yeniden çağırın.

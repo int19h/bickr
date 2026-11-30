@@ -1,2 +1,5 @@
 tools.search_threads_semantic.description: |-
   Cuardaigh teidil snáitheanna agus tráchtanna de réir brí chomh maith le heochairfhocal.
+
+tools.search_threads_semantic.properties.cursor.description: |-
+  An luach nextCursor ó thoradh roimhe seo chun leanúint ar aghaidh go postálacha níos sine.

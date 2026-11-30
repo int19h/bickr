@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
+  "catalogSourceHash": "2aad1d1428c1507dd67b78643cc7b112f29876baa7f5d30cac20d55a817e4be3",
   "locale": "ar",
   "status": "partially_pending_translation",
   "leadReason": "Accept the Arabic catalog after both reviewers accept all twelve exact follow-up units. Compact count-neutral time phrases retain the interval direction, numeric value, and unit in all six native categories. The corrected tanwin and title quotes preserve meaning. Count-neutral wording deliberately avoids redundant numeric duals.",
@@ -729,7 +729,7 @@
     },
     "tools/list_recent_threads": {
       "finalHash": "cdf29314aa41f41cac830331cdbe5f6ee52ca5c3fc46a27d9da4ae40837f8746",
-      "finalTemplateHash": "c41cda7dbe3f3a60eaba6cb07033736d4e4910092bc87a4e7cd26ae91670a8ba",
+      "finalTemplateHash": "b0d76b29e94da03f386eac19417019b0f25513c814c00e0b79679e13088a6bb7",
       "draftHashes": {
         "codex": "5f9fa25d6364648461214c0514f768067d557f047dd39ef935e4ec8df347b181",
         "opus": "cdf29314aa41f41cac830331cdbe5f6ee52ca5c3fc46a27d9da4ae40837f8746",
@@ -753,6 +753,15 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "tools.list_recent_threads.properties.cursor.description": {
+          "finalValueHash": "95b770600dcba61e10413b4d7da5a2e691e258a2c4d716df41722e16f8ea6880",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
         }
       }
     },
@@ -955,7 +964,7 @@
     },
     "tools/search_threads": {
       "finalHash": "ab01dbc8e81e22c4df5772cef509ba6bbaaff90da855469a822664ff7c02f66a",
-      "finalTemplateHash": "216978f434d2db8475b03281e00e33ed93be286f2029c2348f0d5e86a4cfbb96",
+      "finalTemplateHash": "2cc69c8e5807f54708930eda2c169f5090041d68f43e6b0155e2fccb0dad80ca",
       "draftHashes": {
         "codex": "cd00e5a756e235c6da573d868f119ce97424008a5a88773e92505e91756f77b6",
         "opus": "ab01dbc8e81e22c4df5772cef509ba6bbaaff90da855469a822664ff7c02f66a",
@@ -979,12 +988,21 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "tools.search_threads.properties.cursor.description": {
+          "finalValueHash": "5d3df9f01aab66beccebe4cf6f60891bf8eb92340123061478d1be71f0024e5a",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
         }
       }
     },
     "tools/search_threads_semantic": {
       "finalHash": "b2239bed08f0cef52572eee0bfb627a0ee89b34081760179451ac4e08acf47eb",
-      "finalTemplateHash": "602685c144939fb0960af7888b3a4aa2920a1f6a2268282c0830e71f41f77b2a",
+      "finalTemplateHash": "3ec59d21a0efb323bc72a151bc01c331cf0570d87e2e17844362b3da7d31dd3e",
       "draftHashes": {
         "codex": "af48d9399b41509eb48c56b330c0a1ca4ac3e708f13f5bec14c44bf89c79d888",
         "opus": "b2239bed08f0cef52572eee0bfb627a0ee89b34081760179451ac4e08acf47eb",
@@ -1008,6 +1026,15 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "tools.search_threads_semantic.properties.cursor.description": {
+          "finalValueHash": "5d3df9f01aab66beccebe4cf6f60891bf8eb92340123061478d1be71f0024e5a",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
         }
       }
     },
@@ -1415,7 +1442,7 @@
     },
     "tools/view_activity": {
       "finalHash": "b4c23a16ab5f4b81dd0e6969e4e7892aa5dbec1c4320faad068218ed7ee22870",
-      "finalTemplateHash": "8ecb0e014a3a2babf26290be10c5f39dd2481657a33d189c65222739e48bb19c",
+      "finalTemplateHash": "6b443753f7556fe1e47e14e39fadb64e6cadb5a5e0ee4b383e91d04f44977584",
       "draftHashes": {
         "codex": "02f8c9c65b0617218a508c899ba0d5baff5e571c4e70c0056e6ebea4fc929951",
         "opus": "b4c23a16ab5f4b81dd0e6969e4e7892aa5dbec1c4320faad068218ed7ee22870",
@@ -1439,6 +1466,15 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "tools.view_activity.properties.cursor.description": {
+          "finalValueHash": "f9ce4b25233c4bd68d65350e73b86510af636710fe7eb60bfb2f071edcea3295",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
         }
       }
     },
@@ -7828,9 +7864,63 @@
           "reviewedCommit": "6927ff032edd41e2656603c7fc6afc6929495b78",
           "leadReason": "The reader is a model that reads logical order, which the reviewer confirmed is correct. Invisible control characters add tokens and noise to every heading, and result.timestamp in the same catalog does not use them. A display problem belongs in the owner UI renderer, not in model-facing text.",
           "reviewerReason": "The wording is correct. Isolates would keep the time value in order when an RTL heading is displayed."
+        },
+        "result.search.continue_from_time": {
+          "finalValueHash": "aab872965cab5ac30860f9aeb0ea83e4cad4f102d88aa36974e51054872351a4",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
+        },
+        "result.search.continue": {
+          "finalValueHash": "f606bfe2962f55c2f5743f1dac64d7f965183a24b35ae1fe65fe8735347aca00",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
+        },
+        "result.activity.continue_from_time": {
+          "finalValueHash": "7e2833ec8701db834598e99e849f8333d1c56deeb5177e51cbbe84cd39b96ca2",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
+        },
+        "result.activity.continue": {
+          "finalValueHash": "127f9f0877af6808bc597f616b0071c7d3d31286a4e4b12ceda739822ebe93bd",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
+        },
+        "result.threads.continue_from_time": {
+          "finalValueHash": "32a3d4899c6429a4e5ebd57cd7fb008037a5467a96ba4c8b8037f5e1d9ca541b",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
+        },
+        "result.threads.continue": {
+          "finalValueHash": "69f471d81d8f17e661ae8d9914867a7c829c3b2d625854c4e718da0d97b5e665",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
         }
       },
-      "finalTemplateHash": "f881fe42b3162e8cc4ba53c844a5da589bcc1e563278e41aed9c846a2b5e4f7a"
+      "finalTemplateHash": "c2faf34fc5bcbde5c9530f59e3499854f734b82add83ae5c0be765f58e549cc0"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -8505,6 +8595,34 @@
           "finalDiscussion": {}
         }
       }
+    },
+    {
+      "task": "bounded-search-cursor-continuation",
+      "provenance": "lead_translation",
+      "lead": "gemini-neon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+      "reviewerReason": null,
+      "sourceCommit": "1c6f2573caf2c6ab5c51ad8a9331b61683e4316f",
+      "previousCatalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
+      "catalogSourceHash": "2aad1d1428c1507dd67b78643cc7b112f29876baa7f5d30cac20d55a817e4be3",
+      "units": [
+        "tools.list_recent_threads.properties.cursor.description",
+        "tools.search_threads.properties.cursor.description",
+        "tools.search_threads_semantic.properties.cursor.description",
+        "tools.view_activity.properties.cursor.description",
+        "result.search.continue_from_time",
+        "result.search.continue",
+        "result.activity.continue_from_time",
+        "result.activity.continue",
+        "result.threads.continue_from_time",
+        "result.threads.continue"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": []
     }
   ],
   "followUpReviews": [

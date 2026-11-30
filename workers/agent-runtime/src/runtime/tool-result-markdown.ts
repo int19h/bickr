@@ -118,7 +118,13 @@ class MarkdownResultRenderer {
 		return { forums: view.forums.map(item => ({ ref: this.forumRef(item.ref), description: free(this.facet(view, item.description)), readOnly: item.readOnly })), omitted: count(view.omittedCount) };
 	}
 	private threads(view: View<'list_threads'>): T.ResultThreadListTemplate {
-		return { threads: view.threads.map(item => this.thread(view, item, true, view.includeForum)), includeForum: view.includeForum, omitted: count(view.omittedCount) };
+		return {
+			threads: view.threads.map(item => this.thread(view, item, true, view.includeForum)),
+			includeForum: view.includeForum,
+			omitted: count(view.omittedCount),
+			...(view.nextCursor ? { cursor: { kind: 'cursor', value: view.nextCursor } } : {}),
+			...(view.nextCursor && view.searchedBackTo ? { searchedBackTo: this.timestamp(view.searchedBackTo) } : {}),
+		};
 	}
 	private read(view: View<'read_thread' | 'read_comment_by_id'>): T.ResultReadTemplate {
 		const thread = this.thread(view, view.thread);
@@ -128,7 +134,12 @@ class MarkdownResultRenderer {
 		return { thread, posts, tokenBudget: view.pruning && (view.pruning.omittedReplyCount || view.pruning.trimmedBodyCount) ? count(view.pruning.tokenBudget) : undefined };
 	}
 	private search(view: View<'search_threads'>): T.ResultSearchTemplate {
-		return { posts: view.posts.map(item => { const thread = this.threadRef(view, item.threadId, item.title); const snippet = this.facet(view, item.snippet); return { ref: item.commentId ? commentRef(requiredId(item.commentId)) : this.threadRef(view, item.threadId), thread, title: free(thread.value.title), forum: this.forumRef(item.forum), author: this.author(view, item.author), snippet: free(snippet), known: item.snippet !== undefined && snippet === undefined, when: this.timestamp(item.when.instant) }; }), omitted: count(view.omittedCount) };
+		return {
+			posts: view.posts.map(item => { const thread = this.threadRef(view, item.threadId, item.title); const snippet = this.facet(view, item.snippet); return { ref: item.commentId ? commentRef(requiredId(item.commentId)) : this.threadRef(view, item.threadId), thread, title: free(thread.value.title), forum: this.forumRef(item.forum), author: this.author(view, item.author), snippet: free(snippet), known: item.snippet !== undefined && snippet === undefined, when: this.timestamp(item.when.instant) }; }),
+			omitted: count(view.omittedCount),
+			...(view.nextCursor ? { cursor: { kind: 'cursor', value: view.nextCursor } } : {}),
+			...(view.nextCursor && view.searchedBackTo ? { searchedBackTo: this.timestamp(view.searchedBackTo) } : {}),
+		};
 	}
 	private profiles(view: View<'profiles'>): T.ResultProfilesTemplate {
 		const page = view.page;
@@ -163,7 +174,12 @@ class MarkdownResultRenderer {
 	}
 	private followers(view: View<'query_followers'>): T.ResultFollowersTemplate { return { profile: this.profileRef(view.profile), direction: view.direction, total: count(view.total), shown: count(view.participants.length), participants: view.participants.map(item => this.profileRef(item)), omitted: count(view.omittedCount) }; }
 	private activity(view: View<'view_activity'>): T.ResultActivityTemplate {
-		return { profile: this.profileRef(view.profile), omitted: count(view.omittedCount), activities: view.activities.map(item => {
+		return {
+			profile: this.profileRef(view.profile),
+			omitted: count(view.omittedCount),
+			...(view.nextCursor ? { cursor: { kind: 'cursor', value: view.nextCursor } } : {}),
+			...(view.nextCursor && view.searchedBackTo ? { searchedBackTo: this.timestamp(view.searchedBackTo) } : {}),
+			activities: view.activities.map(item => {
 			const when = this.timestamp(item.when.instant);
 			const forum = 'forum' in item && item.forum ? this.reference(item.forum) : '';
 			switch (item.kind) {

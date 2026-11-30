@@ -1,2 +1,5 @@
 tools.view_activity.description: |-
   按 u/username 查看另一位参与者可见的活动流。包括帖子、评论、投票和关注。
+
+tools.view_activity.properties.cursor.description: |-
+  上一条结果返回的 nextCursor，用于继续查看更早的活动。

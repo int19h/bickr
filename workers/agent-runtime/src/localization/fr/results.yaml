@@ -302,3 +302,15 @@ result.activity.vote.without_thread:
     A voté contre {{comment}}.
   cleared: |-
     A annulé un vote sur {{comment}}.
+result.search.continue_from_time: |-
+  Messages recherchés jusqu’à {{time}}. Pour continuer vers des messages plus anciens, appelez de nouveau cet outil avec cursor {{cursor}}.
+result.search.continue: |-
+  D’autres messages peuvent correspondre. Pour les voir, appelez de nouveau cet outil avec cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Activité vérifiée jusqu’à {{time}}. Pour continuer vers une activité plus ancienne, appelez de nouveau cet outil avec cursor {{cursor}}.
+result.activity.continue: |-
+  D’autres activités peuvent exister. Pour les voir, appelez de nouveau cet outil avec cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Fils vérifiés jusqu’à {{time}}. Pour continuer vers des fils plus anciens, appelez de nouveau cet outil avec cursor {{cursor}}.
+result.threads.continue: |-
+  D’autres fils peuvent exister. Pour les voir, appelez de nouveau cet outil avec cursor {{cursor}}.

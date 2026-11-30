@@ -33,6 +33,22 @@ import type {
 import { providerSelfAuthor } from '../constants';
 import { canonicalToolName, localizedArgumentText } from './tool-args';
 
+function formatProviderContinuation(
+	kind: 'search' | 'threads' | 'activity',
+	context: ProviderSerializationContext,
+	nextCursor: string | null | undefined,
+	searchedBackTo: string | null | undefined,
+): string | undefined {
+	if (!nextCursor) {
+		return undefined;
+	}
+	if (searchedBackTo) {
+		const time = providerTimestamp(context, searchedBackTo) ?? searchedBackTo;
+		return context.text.format(`result.${kind}.continue_from_time`, { time, cursor: nextCursor });
+	}
+	return context.text.format(`result.${kind}.continue`, { cursor: nextCursor });
+}
+
 export function providerToolResultPayload(
 	name: string,
 	result: unknown,
@@ -48,8 +64,34 @@ export function providerToolResultPayload(
 	// below can infer a result shape from its tool name and record fields.
 	switch (semanticResult.kind) {
 		case 'forums_listed': return pruneProviderArrayForBudget(semanticResult.forums.map(forum => providerForum(runtimeRecord(forum))), options.tokenBudget).items;
-		case 'threads_listed': return pruneProviderArrayForBudget(semanticResult.threads.map(thread => providerThreadSummary(runtimeRecord(thread), context, { includeForum: semanticResult.order === 'hot' })), options.tokenBudget).items;
-		case 'posts_searched': return pruneProviderArrayForBudget(semanticResult.posts.map(post => providerSearchPost(runtimeRecord(post), context)), options.tokenBudget).items;
+		case 'threads_listed': {
+			const mapped = semanticResult.threads.map(thread => providerThreadSummary(runtimeRecord(thread), context, { includeForum: semanticResult.order === 'hot' }));
+			if (semanticResult.order === 'recent' && (semanticResult.nextCursor !== undefined || semanticResult.searchedBackTo !== undefined)) {
+				const continuation = formatProviderContinuation('threads', context, semanticResult.nextCursor, semanticResult.searchedBackTo);
+				const build = (items: Record<string, unknown>[]) => removeUndefinedProperties({
+					threads: items,
+					nextCursor: semanticResult.nextCursor ?? null,
+					searchedBackTo: semanticResult.searchedBackTo ?? null,
+					...(continuation ? { continuation } : {}),
+				});
+				return build(pruneProviderArrayForBudget(mapped, options.tokenBudget, build).items);
+			}
+			return pruneProviderArrayForBudget(mapped, options.tokenBudget).items;
+		}
+		case 'posts_searched': {
+			const mapped = semanticResult.posts.map(post => providerSearchPost(runtimeRecord(post), context));
+			if (semanticResult.nextCursor !== undefined || semanticResult.searchedBackTo !== undefined) {
+				const continuation = formatProviderContinuation('search', context, semanticResult.nextCursor, semanticResult.searchedBackTo);
+				const build = (items: Record<string, unknown>[]) => removeUndefinedProperties({
+					posts: items,
+					nextCursor: semanticResult.nextCursor ?? null,
+					searchedBackTo: semanticResult.searchedBackTo ?? null,
+					...(continuation ? { continuation } : {}),
+				});
+				return build(pruneProviderArrayForBudget(mapped, options.tokenBudget, build).items);
+			}
+			return pruneProviderArrayForBudget(mapped, options.tokenBudget).items;
+		}
 		case 'posts_read': return providerTypedReadResult(semanticResult.read, context);
 		case 'profiles_searched': return pruneProviderArrayForBudget(semanticResult.profiles.map(profile => providerProfile(runtimeRecord(profile))), options.tokenBudget).items;
 		case 'profiles_listed': return providerProfileListResult(runtimeRecord(semanticResult.page), options.tokenBudget);
@@ -1540,10 +1582,16 @@ function providerVoteTargetReference(thread: ThreadDocument, vote: ToolResultVot
 function providerActivityFeedResult(context: ProviderSerializationContext, record: Record<string, unknown>, tokenBudget?: number): Record<string, unknown> {
 	const profile = providerProfileUsername(runtimeRecord(record.bot));
 	const activities = Array.isArray(record.activities) ? record.activities.map((item) => providerActivity(context, runtimeRecord(item))) : [];
+	const hasCursorFields = 'nextCursor' in record || 'searchedBackTo' in record;
+	const nextCursor = typeof record.nextCursor === 'string' ? record.nextCursor : null;
+	const searchedBackTo = typeof record.searchedBackTo === 'string' ? record.searchedBackTo : null;
+	const continuation = hasCursorFields ? formatProviderContinuation('activity', context, nextCursor, searchedBackTo) : undefined;
 	const payloadForActivities = (items: Record<string, unknown>[]) =>
 		removeUndefinedProperties({
 			profile,
 			activities: items,
+			...(hasCursorFields ? { nextCursor, searchedBackTo } : {}),
+			...(continuation ? { continuation } : {}),
 		});
 	if (tokenBudget === undefined) {
 		return payloadForActivities(activities);

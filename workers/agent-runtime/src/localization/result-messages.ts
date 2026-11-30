@@ -659,5 +659,44 @@ export const resultMessageDefinitions = {
 			"down",
 			"cleared"
 		]
+	},
+	"result.search.continue_from_time": {
+		"kind": "text",
+		"parameters": [
+			"time",
+			"cursor"
+		]
+	},
+	"result.search.continue": {
+		"kind": "text",
+		"parameters": [
+			"cursor"
+		]
+	},
+	"result.activity.continue_from_time": {
+		"kind": "text",
+		"parameters": [
+			"time",
+			"cursor"
+		]
+	},
+	"result.activity.continue": {
+		"kind": "text",
+		"parameters": [
+			"cursor"
+		]
+	},
+	"result.threads.continue_from_time": {
+		"kind": "text",
+		"parameters": [
+			"time",
+			"cursor"
+		]
+	},
+	"result.threads.continue": {
+		"kind": "text",
+		"parameters": [
+			"cursor"
+		]
 	}
 } as const;

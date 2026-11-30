@@ -25,3 +25,10 @@ Recent activity of u/alice:
 {{#if omitted}}
 {{t "result.list.omitted" count=omitted}}
 {{/if}}
+{{#if cursor}}
+{{#if searchedBackTo}}
+{{t "result.activity.continue_from_time" time=searchedBackTo cursor=cursor}}
+{{else}}
+{{t "result.activity.continue" cursor=cursor}}
+{{/if}}
+{{/if}}

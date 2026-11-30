@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   f/forum फ़ोरम के हाल के थ्रेड की सूची दें।
+
+tools.list_recent_threads.properties.cursor.description: |-
+  पुराने थ्रेड देखने के लिए पिछले परिणाम का nextCursor।

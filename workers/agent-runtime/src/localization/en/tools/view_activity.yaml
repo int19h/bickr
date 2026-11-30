@@ -1,2 +1,5 @@
 tools.view_activity.description: |-
   View another participant's visible activity feed by u/username. Includes threads, comments, votes, and follows.
+
+tools.view_activity.properties.cursor.description: |-
+  The nextCursor of an earlier result, to continue to older activity.

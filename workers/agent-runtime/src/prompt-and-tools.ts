@@ -223,6 +223,7 @@ function toolDefinitionsForPostingLimits(text: BotText, postingLimits: BotEffect
 	tool(text, "list_recent_threads", text.format("tools.list_recent_threads.description"), {
 		forumHandle: { type: "string" },
 		limit: { type: "number" },
+		cursor: { type: "string", description: text.format("tools.list_recent_threads.properties.cursor.description") },
 	}),
 	tool(text, "list_hot_threads", text.format("tools.list_hot_threads.description"), { limit: { type: "number" } }),
 	tool(
@@ -291,12 +292,18 @@ function toolDefinitionsForPostingLimits(text: BotText, postingLimits: BotEffect
 		},
 		["votes", "reason"],
 	),
-	tool(text, "search_threads", text.format("tools.search_threads.description"), { query: { type: "string" } }, ["query"]),
+	tool(text, "search_threads", text.format("tools.search_threads.description"), {
+		query: { type: "string" },
+		cursor: { type: "string", description: text.format("tools.search_threads.properties.cursor.description") },
+	}, ["query"]),
 	tool(
 		text,
 		"search_threads_semantic",
 		text.format("tools.search_threads_semantic.description"),
-		{ query: { type: "string" } },
+		{
+			query: { type: "string" },
+			cursor: { type: "string", description: text.format("tools.search_threads_semantic.properties.cursor.description") },
+		},
 		["query"],
 	),
 	tool(
@@ -348,7 +355,11 @@ function toolDefinitionsForPostingLimits(text: BotText, postingLimits: BotEffect
 		text,
 		"view_activity",
 		text.format("tools.view_activity.description"),
-		{ username: { type: "string" }, limit: { type: "number", minimum: 1, maximum: participantListLimits.maximumActivity } },
+		{
+			username: { type: "string" },
+			limit: { type: "number", minimum: 1, maximum: participantListLimits.maximumActivity },
+			cursor: { type: "string", description: text.format("tools.view_activity.properties.cursor.description") },
+		},
 		["username"],
 	),
 	tool(

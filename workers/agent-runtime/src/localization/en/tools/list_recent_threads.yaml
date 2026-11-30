@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   List recent threads in a f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  The nextCursor of an earlier result, to continue to older threads.

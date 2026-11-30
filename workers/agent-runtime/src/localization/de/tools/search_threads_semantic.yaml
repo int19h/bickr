@@ -1,2 +1,5 @@
 tools.search_threads_semantic.description: |-
   Durchsuchen Sie Titel von Diskussionsfäden und Kommentare nach Bedeutung und Schlüsselwörtern.
+
+tools.search_threads_semantic.properties.cursor.description: |-
+  Der nextCursor eines früheren Ergebnisses, um zu älteren Beiträgen fortzufahren.

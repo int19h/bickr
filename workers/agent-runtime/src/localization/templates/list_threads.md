@@ -21,3 +21,10 @@ Example output:
 {{#if omitted}}
 {{t "result.list.omitted" count=omitted}}
 {{/if}}
+{{#if cursor}}
+{{#if searchedBackTo}}
+{{t "result.threads.continue_from_time" time=searchedBackTo cursor=cursor}}
+{{else}}
+{{t "result.threads.continue" cursor=cursor}}
+{{/if}}
+{{/if}}

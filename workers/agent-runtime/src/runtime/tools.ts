@@ -11,15 +11,16 @@ import { agentIssue } from '../localization/issues';
 import type { BotText } from '../localization';
 import { boundedCleanup } from './run-liveness';
 import { runtimeErrorCause } from '../errors';
+import { decodeKeyCursor, encodeKeyCursor, type KeyCursor } from '@bickr/shared/bounded-search';
 import {
-	botActivityFeedByHandle,
+	botActivityFeedWithKeys,
 	botProfileRelationshipSummaries,
 	botPublicProfilesByHandles,
 	followBot,
 	followedBotIdSet,
 	forumByHandle,
 	listHotThreads,
-	listThreadsWithReadState,
+	listThreadsWithReadStateAndKeys,
 	listWorldPublicProfiles,
 	markBotSeenContent,
 	seenItemsFromToolResultEnvelope,
@@ -29,7 +30,7 @@ import {
 	recordSpotlightToolHumanNotification,
 	rootCommentForThread,
 	searchBots,
-	searchThreads,
+	searchThreadsWithKeys,
 	unfollowBot,
 } from '@bickr/shared/social';
 import { listForums, RepositoryError } from '@bickr/shared/repository';
@@ -161,6 +162,7 @@ export class RuntimeTools {
 		let effectiveArgs: Record<string, unknown> | undefined;
 		let selfCorrectionMessages: string[] | undefined;
 		let extraSeenItems: SeenContentItem[] = [];
+		let itemCursors: string[] | undefined;
 		// Read configuration before dispatch: a failed read must not hide an
 		// already accepted mutation behind a failed tool outcome.
 		const providerResultTokenBudget = providerToolResultUsesTokenBudget(canonicalName)
@@ -181,16 +183,29 @@ export class RuntimeTools {
 				break;
 			}
 			case 'list_recent_threads': {
+				const cursor = optionalKeyCursorArg(normalizedArgs.cursor);
 				const forum = await this.forumFromArgs(bot, normalizedArgs);
-				const { threads: rawThreads } = await listThreadsWithReadState(
+				const page = await listThreadsWithReadStateAndKeys(
 					this.runtime.env.BICKR_D1,
 					forum.id,
 					null,
-					{ sort: 'recent', limit: numberArg(normalizedArgs.limit, 20) },
+					{ sort: 'recent', limit: numberArg(normalizedArgs.limit, 20), ...(cursor ? { cursor } : {}) },
 				);
-				const threads = await this.annotateThreadSummariesFollowStatus(bot.id, rawThreads);
-				result = threads;
-				envelope = { kind: 'threads_listed', order: 'recent', threads, items: uniqueToolResultContentItems(threads.map(threadSummaryContentItem)) };
+				const threads = await this.annotateThreadSummariesFollowStatus(bot.id, page.threads);
+				itemCursors = page.keys.map(encodeKeyCursor);
+				result = {
+					threads,
+					nextCursor: page.nextCursor,
+					searchedBackTo: page.searchedBackTo,
+				};
+				envelope = {
+					kind: 'threads_listed',
+					order: 'recent',
+					threads,
+					items: uniqueToolResultContentItems(threads.map(threadSummaryContentItem)),
+					nextCursor: page.nextCursor,
+					searchedBackTo: page.searchedBackTo,
+				};
 				break;
 			}
 			case 'list_hot_threads': {
@@ -339,13 +354,32 @@ export class RuntimeTools {
 			}
 			case 'search_threads':
 			case 'search_threads_semantic': {
-				const searched = await searchThreads(this.runtime.env.BICKR_D1, bot.homeWorldId, stringArg(normalizedArgs.query, 'query'));
+				const cursor = optionalKeyCursorArg(normalizedArgs.cursor);
+				const searched = await searchThreadsWithKeys(
+					this.runtime.env.BICKR_D1,
+					bot.homeWorldId,
+					stringArg(normalizedArgs.query, 'query'),
+					20,
+					undefined,
+					cursor,
+				);
 				const threads = await this.annotateSearchThreadsFollowStatus(
 					bot.id,
 					searched.posts,
 				);
-				result = threads;
-				envelope = { kind: 'posts_searched', posts: threads, items: uniqueToolResultContentItems(threads.flatMap(searchThreadContentItems)) };
+				itemCursors = searched.keys.map(encodeKeyCursor);
+				result = {
+					posts: threads,
+					nextCursor: searched.nextCursor,
+					searchedBackTo: searched.searchedBackTo,
+				};
+				envelope = {
+					kind: 'posts_searched',
+					posts: threads,
+					items: uniqueToolResultContentItems(threads.flatMap(searchThreadContentItems)),
+					nextCursor: searched.nextCursor,
+					searchedBackTo: searched.searchedBackTo,
+				};
 				break;
 			}
 			case 'search_profiles': {
@@ -426,21 +460,29 @@ export class RuntimeTools {
 				break;
 			}
 			case 'view_activity': {
+				const cursor = optionalKeyCursorArg(normalizedArgs.cursor);
 				const activityLimit = numberArg(normalizedArgs.limit, 10, 20);
-				const feed = await botActivityFeedByHandle(
+				const feed = await botActivityFeedWithKeys(
 					this.runtime.env.BICKR_KV,
 					this.runtime.env.BICKR_D1,
 					bot.homeWorldId,
 					usernameArg(normalizedArgs.username),
-					{ kind: 'all', limit: activityLimit },
+					{ kind: 'all', limit: activityLimit, ...(cursor ? { cursor } : {}) },
 				);
 				extraSeenItems = [{ type: 'bot', id: feed.bot.id }];
+				itemCursors = feed.keys.map(encodeKeyCursor);
 				const annotated = await this.annotateActivityFeedFollowStatus(bot.id, {
 					bot: feed.bot,
 					activities: feed.activities,
 				});
-				result = annotated;
-				envelope = { kind: 'activity_viewed', feed: annotated };
+				const feedWithCursor = {
+					bot: annotated.bot,
+					activities: annotated.activities,
+					nextCursor: feed.nextCursor,
+					searchedBackTo: feed.searchedBackTo,
+				};
+				result = feedWithCursor;
+				envelope = { kind: 'activity_viewed', feed: feedWithCursor };
 				break;
 			}
 			case 'draw_random_integers': {
@@ -483,8 +525,61 @@ export class RuntimeTools {
 		}
 		const contentIdentities = await resultContentIdentities(this.runtime.env.BICKR_D1, threadIds, commentIds);
 		const references = new Map<string, string>();
-		const view = await buildToolResultView(envelope, { time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt }, text: bot.text, selfId: bot.id, scope: await this.runtime.resultContextScope(), writtenAt: new Date().toISOString(), references, contentIdentities }, providerResultTokenBudget);
+		const view = await buildToolResultView(
+			envelope,
+			{
+				time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt },
+				text: bot.text,
+				selfId: bot.id,
+				scope: await this.runtime.resultContextScope(),
+				writtenAt: new Date().toISOString(),
+				references,
+				contentIdentities,
+				...(itemCursors ? { itemCursors } : {}),
+			},
+			providerResultTokenBudget,
+		);
 		if (!view) throw new Error('The tool result has no typed view.');
+		// Both output views and seen-content bookkeeping must use the exact visible
+		// hits after output-budget pruning, never pruned items (8.2).
+		if (envelope.kind === 'posts_searched' && view.kind === 'search_threads') {
+			const visiblePosts = envelope.posts.slice(0, view.posts.length);
+			const nextCursor = view.nextCursor ?? null;
+			const searchedBackTo = view.searchedBackTo ?? null;
+			envelope = {
+				kind: 'posts_searched',
+				posts: visiblePosts,
+				items: uniqueToolResultContentItems(visiblePosts.flatMap(searchThreadContentItems)),
+				nextCursor,
+				searchedBackTo,
+			};
+			result = { posts: visiblePosts, nextCursor, searchedBackTo };
+		} else if (envelope.kind === 'threads_listed' && envelope.order === 'recent' && view.kind === 'list_threads') {
+			const visibleThreads = envelope.threads.slice(0, view.threads.length);
+			const nextCursor = view.nextCursor ?? null;
+			const searchedBackTo = view.searchedBackTo ?? null;
+			envelope = {
+				kind: 'threads_listed',
+				order: 'recent',
+				threads: visibleThreads,
+				items: uniqueToolResultContentItems(visibleThreads.map(threadSummaryContentItem)),
+				nextCursor,
+				searchedBackTo,
+			};
+			result = { threads: visibleThreads, nextCursor, searchedBackTo };
+		} else if (envelope.kind === 'activity_viewed' && view.kind === 'view_activity') {
+			const visibleActivities = envelope.feed.activities.slice(0, view.activities.length);
+			const nextCursor = view.nextCursor ?? null;
+			const searchedBackTo = view.searchedBackTo ?? null;
+			const visibleFeed = {
+				bot: envelope.feed.bot,
+				activities: visibleActivities,
+				nextCursor,
+				searchedBackTo,
+			};
+			envelope = { kind: 'activity_viewed', feed: visibleFeed };
+			result = visibleFeed;
+		}
 		const providerResult: unknown = renderToolResultView(view, resultViewBuildRenderContext(view, { text: bot.text, time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt } }));
 		const toolResultPayload = {
 			name: canonicalName,
@@ -1352,6 +1447,16 @@ function truncateForContext(text: string, maxLength: number): string {
 		return repaired;
 	}
 	return `${unicodeSafeSlice(repaired, Math.max(0, maxLength - 1))}…`;
+}
+
+export function optionalKeyCursorArg(value: unknown): KeyCursor | undefined {
+	if (value === undefined || value === null) {
+		return undefined;
+	}
+	if (typeof value !== 'string') {
+		throw new InputError('This page link is no longer valid.');
+	}
+	return decodeKeyCursor(value);
 }
 
 export async function completeToolBookkeeping(

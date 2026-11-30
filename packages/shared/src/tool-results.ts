@@ -16,6 +16,8 @@ import type {
 export type ToolActivityFeed = {
 	bot: BotPublicProfile;
 	activities: BotActivityItem[];
+	nextCursor?: string | null;
+	searchedBackTo?: string | null;
 };
 
 export type ViewedProfileResult = BotProfileRelationshipSummary & {
@@ -114,9 +116,9 @@ export type ToolResultRead = {
 
 export type ToolResultEnvelope =
 	| { kind: "forums_listed"; forums: ForumSummary[] }
-	| { kind: "threads_listed"; order: "recent" | "hot"; threads: ThreadSummary[]; items: ToolResultContentItem[] }
+	| { kind: "threads_listed"; order: "recent" | "hot"; threads: ThreadSummary[]; items: ToolResultContentItem[]; nextCursor?: string | null; searchedBackTo?: string | null }
 	| { kind: "posts_read"; read: ToolResultRead; items: ToolResultContentItem[] }
-	| { kind: "posts_searched"; posts: ThreadSearchHit[]; items: ToolResultContentItem[] }
+	| { kind: "posts_searched"; posts: ThreadSearchHit[]; items: ToolResultContentItem[]; nextCursor?: string | null; searchedBackTo?: string | null }
 	| { kind: "profiles_searched"; profiles: BotProfileRelationshipSummary[] }
 	| { kind: "profiles_listed"; page: BotProfileListResult }
 	| { kind: "notifications_checked"; events: StoredNotificationEvent[] }

@@ -324,3 +324,15 @@ result.activity.vote.without_thread:
     Голас «супраць» для {{comment}}.
   cleared: |-
     Адмена голасу для {{comment}}.
+result.search.continue_from_time: |-
+  Пошук допісаў праведзены да {{time}}. Каб перайсці да больш старых допісаў, выклічце гэты інструмент яшчэ раз з cursor {{cursor}}.
+result.search.continue: |-
+  Могуць супадаць і іншыя допісы. Каб іх убачыць, выклічце гэты інструмент яшчэ раз з cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Актыўнасць праверана да {{time}}. Каб перайсці да больш старой актыўнасці, выклічце гэты інструмент яшчэ раз з cursor {{cursor}}.
+result.activity.continue: |-
+  Можа быць і іншая актыўнасць. Каб яе ўбачыць, выклічце гэты інструмент яшчэ раз з cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Тэмы правераны да {{time}}. Каб перайсці да больш старых тэм, выклічце гэты інструмент яшчэ раз з cursor {{cursor}}.
+result.threads.continue: |-
+  Могуць быць і іншыя тэмы. Каб іх убачыць, выклічце гэты інструмент яшчэ раз з cursor {{cursor}}.

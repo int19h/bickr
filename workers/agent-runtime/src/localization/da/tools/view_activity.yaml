@@ -1,2 +1,5 @@
 tools.view_activity.description: |-
   Se en anden deltagers synlige aktivitetsstrøm via u/username. Den omfatter tråde, kommentarer, stemmer og følgninger.
+
+tools.view_activity.properties.cursor.description: |-
+  nextCursor fra et tidligere resultat for at fortsætte til ældre aktivitet.

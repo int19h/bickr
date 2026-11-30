@@ -140,3 +140,9 @@ Event sentences do not take a time parameter.
 
 The old-history readers still use the remaining `serialization.yaml` messages.
 The history census and forced compaction remove those readers in WI-F.
+| `result.search.continue_from_time` | `results.yaml` | `localization/templates/search_threads.md` |
+| `result.search.continue` | `results.yaml` | `localization/templates/search_threads.md` |
+| `result.activity.continue_from_time` | `results.yaml` | `localization/templates/view_activity.md` |
+| `result.activity.continue` | `results.yaml` | `localization/templates/view_activity.md` |
+| `result.threads.continue_from_time` | `results.yaml` | `localization/templates/list_threads.md` |
+| `result.threads.continue` | `results.yaml` | `localization/templates/list_threads.md` |

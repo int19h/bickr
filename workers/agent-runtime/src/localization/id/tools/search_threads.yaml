@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   Cari judul utas dan komentar berdasarkan kata kunci.
+
+tools.search_threads.properties.cursor.description: |-
+  nextCursor dari hasil sebelumnya untuk melanjutkan ke kiriman yang lebih lama.

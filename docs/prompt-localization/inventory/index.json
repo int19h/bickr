@@ -1,7 +1,7 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "sourceUnitCount": 522,
-  "catalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
+  "sourceUnitCount": 532,
+  "catalogSourceHash": "2aad1d1428c1507dd67b78643cc7b112f29876baa7f5d30cac20d55a817e4be3",
   "baseCommit": "cd3c3d2db56d1ab7281a11bfbfc37eafac2ea62a",
   "groups": [
     {
@@ -22,7 +22,7 @@
     {
       "group": "tools/list_recent_threads",
       "file": "tools/list_recent_threads.json",
-      "units": 1
+      "units": 2
     },
     {
       "group": "tools/list_hot_threads",
@@ -52,12 +52,12 @@
     {
       "group": "tools/search_threads",
       "file": "tools/search_threads.json",
-      "units": 1
+      "units": 2
     },
     {
       "group": "tools/search_threads_semantic",
       "file": "tools/search_threads_semantic.json",
-      "units": 1
+      "units": 2
     },
     {
       "group": "tools/search_profiles",
@@ -102,7 +102,7 @@
     {
       "group": "tools/view_activity",
       "file": "tools/view_activity.json",
-      "units": 1
+      "units": 2
     },
     {
       "group": "tools/follow_profile",
@@ -212,7 +212,7 @@
     {
       "group": "results",
       "file": "results.json",
-      "units": 111
+      "units": 117
     },
     {
       "group": "reports",
@@ -530,6 +530,29 @@
       "previousCatalogSourceHash": "9e0bc5f98d28edf8caf9f35e8a6315b5d01512cacf38164f4bd5a3dff3ef0e2c",
       "catalogSourceHash": "fccf6536ad73ade5b65ab4ff2271b2b82b90f8f3483a35cdea87591dd9437263",
       "review": "The lead applied every finding from the three independent Codex reports. Irish remains best effort."
+    },
+    {
+      "task": "bounded-search-cursor-continuation",
+      "date": "2026-11-30",
+      "provenance": "lead_translation",
+      "lead": "gemini-neon",
+      "sourceCommit": "1c6f2573caf2c6ab5c51ad8a9331b61683e4316f",
+      "changedUnits": [
+        "tools.list_recent_threads.properties.cursor.description",
+        "tools.search_threads.properties.cursor.description",
+        "tools.search_threads_semantic.properties.cursor.description",
+        "tools.view_activity.properties.cursor.description",
+        "result.search.continue_from_time",
+        "result.search.continue",
+        "result.activity.continue_from_time",
+        "result.activity.continue",
+        "result.threads.continue_from_time",
+        "result.threads.continue"
+      ],
+      "previousCatalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
+      "catalogSourceHash": "2aad1d1428c1507dd67b78643cc7b112f29876baa7f5d30cac20d55a817e4be3",
+      "sourceFreeze": "Add cursor argument descriptions for list_recent_threads, search_threads, search_threads_semantic, and view_activity, and localized continuation lines with and without searchedBackTo time.",
+      "review": "Independent translation review is pending."
     }
   ],
   "sourceUpdates": [
@@ -585,7 +608,17 @@
     }
   ],
   "pendingTranslationKeys": [
-    "issue.args.localizedObjectSentAsString"
+    "issue.args.localizedObjectSentAsString",
+    "tools.list_recent_threads.properties.cursor.description",
+    "tools.search_threads.properties.cursor.description",
+    "tools.search_threads_semantic.properties.cursor.description",
+    "tools.view_activity.properties.cursor.description",
+    "result.search.continue_from_time",
+    "result.search.continue",
+    "result.activity.continue_from_time",
+    "result.activity.continue",
+    "result.threads.continue_from_time",
+    "result.threads.continue"
   ],
   "pendingUnits": []
 }

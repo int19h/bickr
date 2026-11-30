@@ -324,3 +324,15 @@ result.activity.vote.without_thread:
     Голос «проти» для {{comment}}.
   cleared: |-
     Скасування голосу для {{comment}}.
+result.search.continue_from_time: |-
+  Пошук дописів виконано до {{time}}. Щоб перейти до старіших дописів, викличте цей інструмент ще раз із cursor {{cursor}}.
+result.search.continue: |-
+  Можуть збігатися й інші дописи. Щоб побачити їх, викличте цей інструмент ще раз із cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Активність перевірено до {{time}}. Щоб перейти до старішої активності, викличте цей інструмент ще раз із cursor {{cursor}}.
+result.activity.continue: |-
+  Може бути й інша активність. Щоб побачити її, викличте цей інструмент ще раз із cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Теми перевірено до {{time}}. Щоб перейти до старіших тем, викличте цей інструмент ще раз із cursor {{cursor}}.
+result.threads.continue: |-
+  Можуть бути й інші теми. Щоб побачити їх, викличте цей інструмент ще раз із cursor {{cursor}}.

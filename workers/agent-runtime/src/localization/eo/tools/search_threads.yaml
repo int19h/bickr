@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   Serĉu titolojn de fadenoj kaj komentojn laŭ ŝlosilvorto.
+
+tools.search_threads.properties.cursor.description: |-
+  La nextCursor el antaŭa rezulto por daŭrigi al pli malnovaj afiŝoj.

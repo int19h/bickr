@@ -20,3 +20,10 @@ Example output:
 {{#if omitted}}
 {{t "result.list.omitted" count=omitted}}
 {{/if}}
+{{#if cursor}}
+{{#if searchedBackTo}}
+{{t "result.search.continue_from_time" time=searchedBackTo cursor=cursor}}
+{{else}}
+{{t "result.search.continue" cursor=cursor}}
+{{/if}}
+{{/if}}
