@@ -3643,14 +3643,73 @@ describe("MCP endpoint", () => {
 		expect(nestedRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
 		expect(JSON.stringify(nestedRes)).not.toContain("nested mismatch body");
 
-		// 4. Other entity receipts with mismatched identity (update_forum, update_world, update_bot) are withheld.
-		const wrongForumRes = (await jsonResponse(await callMcp(kv, accessToken, {
+		// 4. Stable ID receipt checks (code-review r8 Findings 1 & 2):
+		// - Shortened tombstone handle on delete_world succeeds (singleton and bulk).
+		const generatedWorldId = "wld_87819bd1-d703-449d-85ed-58938827e549";
+		const deletedWorldDoc = {
+			id: generatedWorldId,
+			handle: "deleted-wld_87819bd1-d703-449d-8",
+			language: "en",
+			name: { lang: "en", text: "Deleted World" },
+			description: { lang: "en", text: "Tombstoned" },
+			prompt: { lang: "en", text: "" },
+			recurringPromptEnabled: false,
+			recurringPrompt: { lang: "en", text: "" },
+			initialBotNotification: { lang: "en", text: "" },
+			createdByUserId: "usr_mcp",
+			createdAt: ts,
+			updatedAt: ts,
+			deletedAt: ts,
+		};
+		const deleteWorldService = {
+			fetch: async (request: Request) => {
+				if (new URL(request.url).pathname.endsWith("/inference-consumers/annotations")) {
+					return Response.json({ ok: true, data: { annotations: [], graphRevision: 1 } });
+				}
+				return Response.json({ ok: true, data: { world: deletedWorldDoc } });
+			},
+		};
+		const deleteWorldSingle = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 120,
+			method: "tools/call",
+			params: { name: "delete_world", arguments: { worldHandle: "my-world" } },
+		}, {
+			BICKR_D1: emptyD1(),
+			AGENT_RUNTIME: deleteWorldService,
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: { data?: { world?: Record<string, unknown> } } };
+		expect(deleteWorldSingle.isError).toBeUndefined();
+		expect(deleteWorldSingle.structuredContent.data?.world).toMatchObject({
+			id: generatedWorldId,
+			handle: "deleted-wld_87819bd1-d703-449d-8",
+		});
+
+		const deleteWorldBulk = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 121,
+			method: "tools/call",
+			params: { name: "delete_world", arguments: { operations: [{ operationId: "del-w1", worldHandle: "my-world" }] } },
+		}, {
+			BICKR_D1: emptyD1(),
+			AGENT_RUNTIME: deleteWorldService,
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+		expect(deleteWorldBulk.isError).toBeUndefined();
+		expect(deleteWorldBulk.structuredContent).toMatchObject({
+			succeeded: 1,
+			failed: 0,
+			indeterminate: 0,
+		});
+
+		// - Stale worldHandle in a forum document after world rename ("old-world" -> "new-world") succeeds.
+		const renamedWorldForumRes = (await jsonResponse(await callMcp(kv, accessToken, {
 			jsonrpc: "2.0",
 			id: 12,
 			method: "tools/call",
 			params: {
 				name: "update_forum",
-				arguments: { operations: [{ operationId: "f1", worldHandle: "w", forumHandle: "forum-a", readOnly: true }] },
+				arguments: { operations: [{ operationId: "f1", worldHandle: "new-world", forumHandle: "forum-a", readOnly: true }] },
 			},
 		}, {
 			FORUM_COORDINATOR_SERVICE: {
@@ -3658,12 +3717,12 @@ describe("MCP endpoint", () => {
 					ok: true,
 					data: {
 						forum: {
-							id: "frm_b",
+							id: "frm_a",
 							worldId: "w_1",
-							worldHandle: "w",
-							handle: "forum-b",
+							worldHandle: "old-world",
+							handle: "forum-a",
 							language: "en",
-							description: { lang: "en", text: "WRONG_FORUM_DATA" },
+							description: { lang: "en", text: "Updated after world rename" },
 							createdByUserId: "usr_mcp",
 							readOnly: true,
 							createdAt: ts,
@@ -3674,9 +3733,269 @@ describe("MCP endpoint", () => {
 			},
 			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
 		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
-		expect(wrongForumRes.isError).toBe(true);
-		expect(wrongForumRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
-		expect(JSON.stringify(wrongForumRes)).not.toContain("WRONG_FORUM_DATA");
+		expect(renamedWorldForumRes.isError).toBeUndefined();
+		expect(renamedWorldForumRes.structuredContent).toMatchObject({
+			succeeded: 1,
+			failed: 0,
+			indeterminate: 0,
+		});
+
+		// - create_thread carries stable worldId + forumId from forumByHandle: stale worldHandle succeeds, mismatched forumId is indeterminate.
+		const forumLookupD1 = {
+			prepare: (sql: string) => ({
+				bind: (..._args: unknown[]) => ({
+					first: async () => {
+						if (sql.includes("FROM worlds_index w")) {
+							return { worldId: "w_A", forumId: "frm_A" };
+						}
+						if (sql.includes("FROM forums_index f")) {
+							return { worldId: "w_A", forumDeletedAt: null, worldDeletedAt: null };
+						}
+						if (sql.includes("FROM bots_index")) {
+							return { ownerUserId: "usr_mcp" };
+						}
+						return null;
+					},
+					all: async () => ({ results: [] }),
+					run: async () => ({ success: true, meta: {} }),
+				}),
+				first: async () => null,
+				all: async () => ({ results: [] }),
+				run: async () => ({ success: true, meta: {} }),
+			}),
+			batch: async () => [],
+		} as unknown as ReturnType<typeof emptyD1>;
+		await kv.put(kvKeys.world("w_A"), JSON.stringify({
+			id: "w_A",
+			type: "world",
+			schemaVersion: 1,
+			revision: 2,
+			handle: "new-world",
+			language: "en",
+			name: { lang: "en", text: "New World" },
+			description: { lang: "en", text: "Renamed world" },
+			prompt: { lang: "en", text: "" },
+			recurringPromptEnabled: false,
+			recurringPrompt: { lang: "en", text: "" },
+			initialBotNotification: { lang: "en", text: "" },
+			createdByUserId: "usr_mcp",
+			createdAt: ts,
+			updatedAt: ts,
+		}));
+		await kv.put(kvKeys.forum("frm_A"), JSON.stringify({
+			id: "frm_A",
+			type: "forum",
+			schemaVersion: 1,
+			revision: 1,
+			worldId: "w_A",
+			worldHandle: "old-world",
+			handle: "general",
+			language: "en",
+			description: { lang: "en", text: "General" },
+			createdByUserId: "usr_mcp",
+			readOnly: false,
+			createdAt: ts,
+			updatedAt: ts,
+		}));
+		const createThreadStaleHandleRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 122,
+			method: "tools/call",
+			params: {
+				name: "create_thread",
+				arguments: {
+					operations: [{
+						operationId: "t-stale",
+						worldHandle: "new-world",
+						forumHandle: "general",
+						botId: bot.id,
+						title: { lang: "en", text: "Title" },
+						body: { lang: "en", text: "Body" },
+					}],
+				},
+			},
+		}, {
+			BICKR_D1: forumLookupD1,
+			FORUM_COORDINATOR_SERVICE: {
+				fetch: async () => {
+					const thread = {
+						...makeThreadDoc("thr_new", "cmt_new", "Body"),
+						worldId: "w_A",
+						worldHandle: "old-world",
+						forumId: "frm_A",
+						forumHandle: "general",
+						comments: [{
+							...makeThreadDoc("thr_new", "cmt_new", "Body").comments[0],
+							worldId: "w_A",
+							forumId: "frm_A",
+						}],
+					};
+					return Response.json({ ok: true, data: { thread } }, { status: 201 });
+				},
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+		expect(createThreadStaleHandleRes.isError).toBeUndefined();
+		expect(createThreadStaleHandleRes.structuredContent).toMatchObject({ succeeded: 1, failed: 0, indeterminate: 0 });
+
+		const createThreadWrongForumIdRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 123,
+			method: "tools/call",
+			params: {
+				name: "create_thread",
+				arguments: {
+					operations: [{
+						operationId: "t-wrong-forum",
+						worldHandle: "new-world",
+						forumHandle: "general",
+						botId: bot.id,
+						title: { lang: "en", text: "Title" },
+						body: { lang: "en", text: "Body" },
+					}],
+				},
+			},
+		}, {
+			BICKR_D1: forumLookupD1,
+			FORUM_COORDINATOR_SERVICE: {
+				fetch: async () => {
+					const thread = {
+						...makeThreadDoc("thr_wrong", "cmt_wrong", "WRONG_FORUM_THREAD"),
+						worldId: "w_A",
+						forumId: "frm_OTHER",
+						comments: [{
+							...makeThreadDoc("thr_wrong", "cmt_wrong", "WRONG_FORUM_THREAD").comments[0],
+							worldId: "w_A",
+							forumId: "frm_OTHER",
+						}],
+					};
+					return Response.json({ ok: true, data: { thread } }, { status: 201 });
+				},
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+		expect(createThreadWrongForumIdRes.isError).toBe(true);
+		expect(createThreadWrongForumIdRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
+		expect(JSON.stringify(createThreadWrongForumIdRes)).not.toContain("WRONG_FORUM_THREAD");
+
+		// - Finding 2: 3-operation batch with a malformed second receipt keeps op 1, marks op 2 indeterminate, and runs op 3 (never throws out of batch).
+		let batchMalformedCalls = 0;
+		const threeOpMalformedRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 124,
+			method: "tools/call",
+			params: {
+				name: "update_forum",
+				arguments: {
+					operations: [
+						{ operationId: "op1", worldHandle: "w", forumHandle: "f1", readOnly: true },
+						{ operationId: "op2", worldHandle: "w", forumHandle: "f2", readOnly: true },
+						{ operationId: "op3", worldHandle: "w", forumHandle: "f3", readOnly: true },
+					],
+				},
+			},
+		}, {
+			FORUM_COORDINATOR_SERVICE: {
+				fetch: async () => {
+					batchMalformedCalls += 1;
+					if (batchMalformedCalls === 2) {
+						return Response.json({
+							ok: true,
+							data: { forum: { id: "", worldId: "w_1", worldHandle: "bad handle!", handle: "f2" } },
+						});
+					}
+					return Response.json({
+						ok: true,
+						data: {
+							forum: {
+								id: `frm_${batchMalformedCalls}`,
+								worldId: "w_1",
+								worldHandle: "w",
+								handle: `f${batchMalformedCalls}`,
+								language: "en",
+								description: { lang: "en", text: `Forum ${batchMalformedCalls}` },
+								createdByUserId: "usr_mcp",
+								readOnly: true,
+								createdAt: ts,
+								updatedAt: ts,
+							},
+						},
+					});
+				},
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as {
+			isError?: boolean;
+			structuredContent: {
+				succeeded: number;
+				failed: number;
+				indeterminate: number;
+				results: Array<{ operationId: string; status: string }>;
+			};
+		};
+		expect(batchMalformedCalls).toBe(3);
+		expect(threeOpMalformedRes.isError).toBeUndefined();
+		expect(threeOpMalformedRes.structuredContent).toMatchObject({
+			succeeded: 2,
+			failed: 0,
+			indeterminate: 1,
+		});
+		expect(threeOpMalformedRes.structuredContent.results.map((r) => [r.operationId, r.status])).toEqual([
+			["op1", "succeeded"],
+			["op2", "indeterminate"],
+			["op3", "succeeded"],
+		]);
+
+		// - Non-canonical handle string ("bad handle!") on a second receipt never throws out of the batch.
+		let badHandleSyntaxCalls = 0;
+		const badHandleSyntaxRes = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 125,
+			method: "tools/call",
+			params: {
+				name: "update_forum",
+				arguments: {
+					operations: [
+						{ operationId: "h1", worldHandle: "w", forumHandle: "f1", readOnly: true },
+						{ operationId: "h2", worldHandle: "w", forumHandle: "f2", readOnly: true },
+						{ operationId: "h3", worldHandle: "w", forumHandle: "f3", readOnly: true },
+					],
+				},
+			},
+		}, {
+			FORUM_COORDINATOR_SERVICE: {
+				fetch: async () => {
+					badHandleSyntaxCalls += 1;
+					return Response.json({
+						ok: true,
+						data: {
+							forum: {
+								id: `frm_${badHandleSyntaxCalls}`,
+								worldId: "w_1",
+								worldHandle: badHandleSyntaxCalls === 2 ? "bad handle!" : "w",
+								handle: `f${badHandleSyntaxCalls}`,
+								language: "en",
+								description: { lang: "en", text: `Forum ${badHandleSyntaxCalls}` },
+								createdByUserId: "usr_mcp",
+								readOnly: true,
+								createdAt: ts,
+								updatedAt: ts,
+							},
+						},
+					});
+				},
+			},
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as {
+			isError?: boolean;
+			structuredContent: { succeeded: number; failed: number; indeterminate: number; results: Array<{ operationId: string; status: string }> };
+		};
+		expect(badHandleSyntaxCalls).toBe(3);
+		expect(badHandleSyntaxRes.structuredContent.results.map((r) => r.operationId)).toEqual(["h1", "h2", "h3"]);
+		expect(badHandleSyntaxRes.structuredContent.results[0]?.status).toBe("succeeded");
+		expect(badHandleSyntaxRes.structuredContent.results[2]?.status).toBe("succeeded");
+
+		// - Mismatched stable botId on update_bot is withheld as indeterminate.
 
 		const wrongBotRes = (await jsonResponse(await callMcp(kv, accessToken, {
 			jsonrpc: "2.0",
