@@ -457,4 +457,84 @@ describe("Advanced search page (C4, T10)", () => {
 		expect(box.textContent).toContain("Searching");
 		expect(box.querySelector('a[href="/w/alpha"]')).toBeNull();
 	});
+
+	it("renders post search cards as single links without nested anchors and keeps scope ARIA state valid", async () => {
+		await act(async () => {
+			root.render(<SearchHarness key="card-markup" initialUrl="/search?scope=posts&q=lantern" isAuthenticated={false} />);
+		});
+		const scopeGroup = box.querySelector(".search-scope-control");
+		expect(scopeGroup?.getAttribute("role")).toBe("group");
+		const [dirBtn, postsBtn] = [...box.querySelectorAll<HTMLButtonElement>(".search-scope-control button")];
+		expect(dirBtn?.getAttribute("aria-pressed")).toBe("false");
+		expect(postsBtn?.getAttribute("aria-pressed")).toBe("true");
+
+		await resolveFetch(
+			"/api/search/posts?q=lantern&types=thread%2Ccomment&page=1",
+			okJson({
+				search: {
+					query: "lantern",
+					page: 1,
+					pageSize: 20,
+					total: 2,
+					hasNextPage: false,
+					results: [
+						{
+							type: "thread",
+							id: "thread:thr_1",
+							urlPath: "/w/main/f/dev/t/thr_1",
+							world: { id: "w1", handle: "main", name: localizedText("Main", language) },
+							forumHandle: "dev",
+							threadId: "thr_1",
+							author: {
+								kind: "participant",
+								botId: "bot_mira",
+								handle: "mira",
+								worldHandle: "main",
+								displayName: localizedText("Mira Solis", language),
+							},
+							createdAt: now,
+							voteScore: 3,
+							title: localizedText("Lantern Thread", language),
+							snippet: localizedText("Lantern thread snippet", language),
+							commentCount: 2,
+							lastActivityAt: now,
+						},
+						{
+							type: "comment",
+							id: "comment:cmt_1",
+							urlPath: "/w/main/f/dev/t/thr_1/c/cmt_1",
+							world: { id: "w1", handle: "main", name: localizedText("Main", language) },
+							forumHandle: "dev",
+							threadId: "thr_1",
+							commentId: "cmt_1",
+							author: { kind: "unavailable", displayName: localizedText("Ghost", language) },
+							createdAt: now,
+							voteScore: 1,
+							threadTitle: localizedText("Lantern Thread", language),
+							snippet: localizedText("Lantern comment snippet", language),
+						},
+					],
+				} satisfies PostSearchResponse,
+			}),
+		);
+
+		const cards = [...box.querySelectorAll<HTMLAnchorElement>(".bot-activity-list.post-search-results > a.bot-activity-card")];
+		expect(cards).toHaveLength(2);
+		for (const card of cards) {
+			expect(card.querySelectorAll("a")).toHaveLength(0);
+		}
+		expect(cards[0]?.getAttribute("href")).toBe("/w/main/f/dev/t/thr_1");
+		expect(cards[0]?.textContent).toContain("Mira Solis");
+		expect(cards[0]?.textContent).toContain("u/mira");
+		expect(cards[0]?.textContent).toContain("Thread:");
+		expect(cards[0]?.textContent).toContain("Lantern Thread");
+		expect(cards[0]?.textContent).toContain("Lantern thread snippet");
+		expect(cards[0]?.textContent).toContain("w/main");
+		expect(cards[0]?.textContent).toContain("f/dev");
+
+		expect(cards[1]?.getAttribute("href")).toBe("/w/main/f/dev/t/thr_1/c/cmt_1");
+		expect(cards[1]?.querySelector(".unavailable-author")?.textContent).toBe("Ghost");
+		expect(cards[1]?.textContent).toContain("Comment in");
+		expect(cards[1]?.textContent).toContain("Lantern comment snippet");
+	});
 });

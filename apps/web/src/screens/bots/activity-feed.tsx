@@ -338,22 +338,24 @@ function ActivityQuote({
 	);
 }
 
-function ActivityAuthorLabel({
+export function ActivityAuthorLabel({
 	displayName,
 	handle,
+	link = true,
 	worldHandle,
 }: {
 	displayName: TextLike | undefined;
 	handle: string;
+	link?: boolean;
 	worldHandle?: string;
 }) {
 	const cleanName = textValue(displayName).trim();
 	if (!cleanName) {
-		return <Reference isBot kind="bot" name={handle} worldHandle={worldHandle} />;
+		return <Reference isBot kind="bot" link={link} name={handle} worldHandle={worldHandle} />;
 	}
 	return (
 		<>
-				<TranslatableText as="span" text={displayName ?? cleanName} /> (<Reference isBot kind="bot" name={handle} worldHandle={worldHandle} />)
+			<TranslatableText as="span" text={displayName ?? cleanName} /> (<Reference isBot kind="bot" link={link} name={handle} worldHandle={worldHandle} />)
 		</>
 	);
 }

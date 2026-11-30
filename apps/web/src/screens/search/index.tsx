@@ -35,12 +35,13 @@ import {
 } from "../../routes";
 import { useRequestIdentity } from "../../use-request-identity";
 import { formatFullDate, formatShortDate, searchResultMeta } from "../chrome";
+import { ActivityAuthorLabel } from "../bots/activity-feed";
 import {
 	formatPerMillionTokenCost,
 	globalInferenceCostFractionDigits,
 } from "../bots/token-usage";
 import { globalInferenceCostTableHeaders, globalInferenceCostTableRows } from "../../token-usage-chart";
-import { Field, Icon } from "../../ui";
+import { Field, Icon, textValue } from "../../ui";
 
 type SearchResultGroup = {
 	rows: SearchResult[];
@@ -318,10 +319,9 @@ export function AdvancedSearchScreen({
 					submit();
 				}}
 			>
-				<div className="seg search-scope-control" role="tablist" aria-label="Search scope">
+				<div className="seg search-scope-control" role="group" aria-label="Search scope">
 					<button
 						aria-pressed={draft.scope === "directory"}
-						className={draft.scope === "directory" ? "active" : ""}
 						onClick={() => switchScope("directory")}
 						type="button"
 					>
@@ -329,7 +329,6 @@ export function AdvancedSearchScreen({
 					</button>
 					<button
 						aria-pressed={draft.scope === "posts"}
-						className={draft.scope === "posts" ? "active" : ""}
 						onClick={() => switchScope("posts")}
 						type="button"
 					>
@@ -549,7 +548,7 @@ export function AdvancedSearchScreen({
 							<div className="empty compact-empty">No results match this search.</div>
 						)
 					) : (
-						<div className="post-search-results">
+						<div className="bot-activity-list post-search-results">
 							{postSearch.results.map((result) => (
 								<PostSearchResultRow key={result.id} result={result} />
 							))}
@@ -578,30 +577,56 @@ function PostSearchResultRow({ result }: { result: PostSearchResult }) {
 		threadId: result.threadId,
 		...(result.type === "comment" ? { commentId: result.commentId } : {}),
 	};
-	const headingText = result.type === "thread" ? result.title : result.threadTitle;
+	const snippetText = textValue(result.snippet).trim();
 	return (
-		<article className="post-search-result">
-			<div className="post-search-result-head">
-				<span className="post-search-type-label">{result.type === "thread" ? "Thread" : "Comment"}</span>
-				<SpaLink className="post-search-title-link" to={route}>
-					<TranslatableText as="span" text={headingText} />
-				</SpaLink>
-			</div>
-			<TranslatableText as="p" className="post-search-snippet" text={result.snippet} />
-			<div className="post-search-meta">
-				<span>w/{result.world.handle}</span>
-				{" · "}
-				<span>f/{result.forumHandle}</span>
-				{" · "}
+		<SpaLink className="bot-activity-card" to={route}>
+			<span className="activity-title">
 				{result.author.kind === "participant" ? (
-					<Reference isBot kind="bot" name={result.author.handle} worldHandle={result.author.worldHandle} />
+					<ActivityAuthorLabel
+						displayName={result.author.displayName}
+						handle={result.author.handle}
+						link={false}
+						worldHandle={result.author.worldHandle}
+					/>
 				) : (
 					<TranslatableText as="span" className="unavailable-author" text={result.author.displayName} />
 				)}
-				{" · "}
+				{" / "}
+				{result.type === "thread" ? (
+					<>
+						{"Thread: "}
+						<TranslatableText as="span" text={result.title} />
+					</>
+				) : (
+					<>
+						{"Comment in \""}
+						<TranslatableText as="span" text={result.threadTitle} />
+						{"\""}
+					</>
+				)}
+			</span>
+			{snippetText && (
+				<div className="activity-body">
+					<blockquote className="activity-quote">
+						<span className="activity-quote-label">{result.type === "thread" ? "Post" : "Comment"}</span>
+						<TranslatableText
+							as="div"
+							className="activity-quote-text"
+							directionMode="lines"
+							text={result.snippet}
+							verticalScriptLayout="block"
+						/>
+					</blockquote>
+				</div>
+			)}
+			<span className="activity-meta">
+				<Reference kind="world" link={false} name={result.world.handle} />
+				{" / "}
+				<Reference kind="forum" link={false} name={result.forumHandle} worldHandle={result.world.handle} />
+				{" / "}
 				<TimeAgoLabel value={result.createdAt} />
-			</div>
-		</article>
+			</span>
+		</SpaLink>
 	);
 }
 
