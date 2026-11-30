@@ -28,6 +28,7 @@ import {
 	type InferenceConfigurationSummary,
 	type InferenceEffectiveCredentialAvailability,
 } from "@bickr/shared/inference-configuration-owner";
+import { projectInferenceAttribution as projectPublicInferenceAttribution } from "@bickr/shared/inference-attribution";
 import type { InferenceSource } from "@bickr/shared/inference-configuration";
 import {
 	classifySubstringQuery,
@@ -403,18 +404,30 @@ async function callMutationTool(
 			try {
 				result = await tool.executeOperation({ ...ctx, mutationDispatch: dispatchState }, legacyArguments);
 			} catch (error) {
-				const classified = classifyMcpMutationFailure(error, dispatchState);
-				if (classified.kind === "committed") {
-					return successfulSingletonCommittedWithWarning(errorPayload(error, { pureRead: false }), classified.issue);
+				const resolved = resolveMcpMutationFailure(error, dispatchState, { preserveOkFalseOnRefusal: false });
+				if (resolved.status === "succeeded") {
+					return successfulSingletonCommittedWithWarning(resolved.warning);
 				}
-				return toolError(errorPayload(error, { pureRead: false }), { pureRead: false });
+				return toolErrorFromPayload(resolved.payload);
 			}
 			if (isApiFailure(result)) {
-				const classified = classifyMcpMutationFailure(result, dispatchState);
-				if (classified.kind === "committed") {
-					return successfulSingletonCommittedWithWarning(result, classified.issue);
+				const resolved = resolveMcpMutationFailure(result, dispatchState, { preserveOkFalseOnRefusal: false });
+				if (resolved.status === "succeeded") {
+					return successfulSingletonCommittedWithWarning(resolved.warning);
 				}
-				return toolError(result, { pureRead: false });
+				return toolErrorFromPayload(resolved.payload);
+			}
+			if (!isValidMutationSuccessPayload(tool.resultKind, result)) {
+				dispatchState.lastResponseStatus = 502;
+				const resolved = resolveMcpMutationFailure(
+					{ ok: false, error: "server_error", message: "Service returned an invalid response." },
+					dispatchState,
+					{ preserveOkFalseOnRefusal: false },
+				);
+				if (resolved.status === "succeeded") {
+					return successfulSingletonCommittedWithWarning(resolved.warning);
+				}
+				return toolErrorFromPayload(resolved.payload);
 			}
 			try {
 				return await toolResult({ kind: tool.resultKind, payload: result }, ctx, { pureRead: false });
@@ -435,41 +448,20 @@ async function callMutationTool(
 					operation.arguments,
 				);
 			} catch (error) {
-				const classified = classifyMcpMutationFailure(error, dispatchState);
-				if (classified.kind === "committed") {
-					results.push({
-						operationId: operation.operationId,
-						status: "succeeded",
-						result: null,
-						resultWarning: jsonCompatible(committedResultWarning(errorPayload(error, { pureRead: false }), classified.issue)),
-					});
-					continue;
-				}
-				const status = classified.kind === "refused" ? "failed" : "indeterminate";
-				results.push({
-					operationId: operation.operationId,
-					status,
-					error: jsonCompatible(projectMcpFailurePayload(errorPayload(error, { pureRead: false }), { pureRead: false })),
-				});
+				results.push(mutationFailureOperationResult(operation.operationId, error, dispatchState));
 				continue;
 			}
 			if (isApiFailure(payload)) {
-				const classified = classifyMcpMutationFailure(payload, dispatchState);
-				if (classified.kind === "committed") {
-					results.push({
-						operationId: operation.operationId,
-						status: "succeeded",
-						result: null,
-						resultWarning: jsonCompatible(committedResultWarning(payload, classified.issue)),
-					});
-					continue;
-				}
-				const projected = projectMcpFailurePayload(payload, {
-					pureRead: false,
-					preserveOkFalse: classified.kind === "refused",
-				});
-				const status = classified.kind === "indeterminate" ? "indeterminate" : "failed";
-				results.push({ operationId: operation.operationId, status, error: jsonCompatible(projected) });
+				results.push(mutationFailureOperationResult(operation.operationId, payload, dispatchState));
+				continue;
+			}
+			if (!isValidMutationSuccessPayload(tool.resultKind, payload)) {
+				dispatchState.lastResponseStatus = 502;
+				results.push(mutationFailureOperationResult(
+					operation.operationId,
+					{ ok: false, error: "server_error", message: "Service returned an invalid response." },
+					dispatchState,
+				));
 				continue;
 			}
 			results.push(await successfulMutationOperationResult(operation.operationId, tool.resultKind, payload, ctx));
@@ -1428,6 +1420,80 @@ function legacyVoteArguments(args: Record<string, unknown>): Record<string, unkn
 	};
 }
 
+function isPlainRecordValue(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function serviceFailureFromResponse(status: number, payload: unknown): Record<string, unknown> {
+	const record = isPlainRecordValue(payload) ? payload : null;
+	const error = typeof record?.error === "string" && record.error
+		? record.error
+		: status >= 500 ? "server_error" : "bad_request";
+	const message = typeof record?.message === "string" && record.message
+		? record.message
+		: "Request failed.";
+	const issue = extractPublicBotServiceIssue(record);
+	const retryAfterSeconds =
+		typeof record?.retryAfterSeconds === "number"
+		&& Number.isFinite(record.retryAfterSeconds)
+		&& record.retryAfterSeconds > 0
+			? record.retryAfterSeconds
+			: undefined;
+	return {
+		ok: false as const,
+		error,
+		message,
+		...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+		...(typeof record?.path === "string" ? { path: record.path } : {}),
+		...(typeof record?.keyword === "string" ? { keyword: record.keyword } : {}),
+		...(issue ? { details: { botIssue: issue } } : {}),
+	};
+}
+
+function isValidMutationSuccessPayload(kind: McpPayloadEnvelope["kind"], payload: unknown): boolean {
+	if (!isPlainRecordValue(payload)) return false;
+	const data = payload.ok === true && Object.hasOwn(payload, "data") ? payload.data : payload;
+	if (!isPlainRecordValue(data)) return false;
+	switch (kind) {
+		case "opaque":
+			return true;
+		case "profile":
+			return isPlainRecordValue(data.profile) && typeof data.profile.id === "string";
+		case "world":
+			return isPlainRecordValue(data.world) && typeof data.world.id === "string";
+		case "forum":
+			return isPlainRecordValue(data.forum) && typeof data.forum.id === "string";
+		case "thread":
+			return (
+				isPlainRecordValue(data.thread)
+				&& typeof data.thread.id === "string"
+				&& isPlainRecordValue(data.thread.title)
+				&& Array.isArray(data.thread.comments)
+			);
+		case "bot":
+			return isPlainRecordValue(data.bot) && typeof data.bot.id === "string";
+		case "group":
+			return (
+				isPlainRecordValue(data.group)
+				&& typeof data.group.id === "string"
+				&& Array.isArray(data.group.bots)
+			);
+		case "worlds":
+			return Array.isArray(data.worlds);
+		case "forums":
+			return Array.isArray(data.forums);
+		case "bots":
+			return Array.isArray(data.bots);
+		case "groups":
+			return Array.isArray(data.groups);
+		case "list_threads":
+			return Array.isArray(data.threads);
+		case "search":
+		case "search_posts":
+			return isPlainRecordValue(data.search);
+	}
+}
+
 async function servicePayload(
 	service: Fetcher,
 	env: InternalServiceAuthEnv,
@@ -1458,6 +1524,27 @@ async function servicePayload(
 	}));
 	if (dispatchState) {
 		dispatchState.lastResponseStatus = response.status;
+	}
+	if (!response.ok) {
+		return serviceFailureFromResponse(response.status, payload);
+	}
+	if (dispatchState) {
+		const record = isPlainRecordValue(payload) ? payload : null;
+		const validSuccessEnvelope = Boolean(
+			record
+			&& record.ok === true
+			&& Object.hasOwn(record, "data")
+			&& record.error === undefined
+			&& record.lifecycleFailure === undefined,
+		);
+		if (!validSuccessEnvelope) {
+			dispatchState.lastResponseStatus = 502;
+			return {
+				ok: false as const,
+				error: "server_error",
+				message: "Service returned an invalid response.",
+			};
+		}
 	}
 	return payload;
 }
@@ -1889,7 +1976,13 @@ function mcpThread(thread: ThreadDocument): ThreadDocument & { lang: ThreadDocum
 	return {
 		...thread,
 		lang: thread.title.lang,
-		comments: thread.comments.map((comment) => ({ ...comment, lang: comment.body.lang })),
+		comments: thread.comments.map((comment) => ({
+			...comment,
+			...(comment.inferenceAttribution
+				? { inferenceAttribution: projectPublicInferenceAttribution(comment.inferenceAttribution) }
+				: {}),
+			lang: comment.body.lang,
+		})),
 	};
 }
 
@@ -2077,24 +2170,44 @@ async function toolResult(
 	};
 }
 
-function committedResultWarning(raw: unknown, issue: BotServiceIssue): Record<string, unknown> {
-	const projected = projectMcpFailurePayload(raw, { pureRead: false });
+function committedResultWarning(error: string, message: string, issue: BotServiceIssue): Record<string, unknown> {
 	return {
 		kind: "committed_result_unavailable",
-		error: projected.error,
-		message: projected.message,
+		error,
+		message,
 		issue,
 	};
 }
 
-function successfulSingletonCommittedWithWarning(raw: unknown, issue: BotServiceIssue): Record<string, unknown> {
+function successfulSingletonCommittedWithWarning(warning: Record<string, unknown>): Record<string, unknown> {
 	const structuredContent = {
 		result: null,
-		resultWarning: jsonCompatible(committedResultWarning(raw, issue)),
+		resultWarning: jsonCompatible(warning),
 	};
 	return {
 		structuredContent,
 		content: [{ type: "text", text: JSON.stringify(structuredContent, null, 2) }],
+	};
+}
+
+function mutationFailureOperationResult(
+	operationId: string,
+	raw: unknown,
+	dispatchState: McpMutationDispatchState,
+): MutationOperationResult {
+	const resolved = resolveMcpMutationFailure(raw, dispatchState, { preserveOkFalseOnRefusal: true });
+	if (resolved.status === "succeeded") {
+		return {
+			operationId,
+			status: "succeeded",
+			result: null,
+			resultWarning: jsonCompatible(resolved.warning),
+		};
+	}
+	return {
+		operationId,
+		status: resolved.status,
+		error: jsonCompatible(resolved.payload),
 	};
 }
 
@@ -2162,10 +2275,10 @@ type PublicMcpFailurePayload = {
 	issue?: BotServiceIssue;
 };
 
-type ClassifiedMcpMutationFailure =
-	| { kind: "committed"; issue: BotServiceIssue }
-	| { kind: "indeterminate"; issue: BotServiceIssue | null }
-	| { kind: "refused"; issue: BotServiceIssue | null };
+type ResolvedMcpMutationFailure =
+	| { status: "succeeded"; issue: BotServiceIssue; warning: Record<string, unknown> }
+	| { status: "failed"; payload: PublicMcpFailurePayload }
+	| { status: "indeterminate"; payload: PublicMcpFailurePayload };
 
 function failureHttpStatus(raw: unknown, dispatchState: McpMutationDispatchState): number | null {
 	if (raw instanceof RepositoryError && Number.isInteger(raw.status)) {
@@ -2180,43 +2293,163 @@ function failureHttpStatus(raw: unknown, dispatchState: McpMutationDispatchState
 	return null;
 }
 
+function refusalErrorCodeForIssue(issue: BotServiceIssue, status: number | null): string {
+	if (issue.key === "issue.service.maintenanceEnabled" || issue.key === "issue.service.maintenanceUnavailable") {
+		return "maintenance";
+	}
+	if (status === 404 || issue.key.endsWith("Missing")) return "not_found";
+	if (status === 403) return "forbidden";
+	if (status === 401) return "unauthorized";
+	if (status === 409) return "conflict";
+	if (status === 429) return "rate_limited";
+	if (status !== null && status >= 400 && status < 500) return "bad_request";
+	return "request_refused";
+}
+
+function nonBusyFailurePayloadFromRaw(
+	raw: unknown,
+	options: {
+		preserveOkFalse: boolean;
+		fallbackError: string;
+		issue: BotServiceIssue | null;
+	},
+): PublicMcpFailurePayload {
+	if (raw instanceof InputSchemaError) {
+		return { error: "bad_request", message: raw.message, path: raw.path, keyword: raw.keyword };
+	}
+	if (raw instanceof InputError) {
+		return {
+			error: "bad_request",
+			message: raw.message,
+			...(options.issue ? { issue: options.issue } : {}),
+		};
+	}
+	if (raw instanceof RepositoryError) {
+		const code = isServiceBusyCode(raw.code) ? options.fallbackError : raw.code;
+		return {
+			error: code,
+			message: raw.message,
+			...(options.issue ? { issue: options.issue } : {}),
+		};
+	}
+	if (raw instanceof Error) {
+		return {
+			error: isServiceBusyCode(raw.name) ? options.fallbackError : raw.name,
+			message: raw.message || "Request failed.",
+			...(options.issue ? { issue: options.issue } : {}),
+		};
+	}
+	const record = isPlainRecordValue(raw) ? raw : null;
+	const rawCode = typeof record?.error === "string" && record.error ? record.error : null;
+	const error = rawCode && !isServiceBusyCode(rawCode) ? rawCode : options.fallbackError;
+	const message = typeof record?.message === "string" && record.message ? record.message : "Request failed.";
+	const retryAfterSeconds =
+		typeof record?.retryAfterSeconds === "number"
+		&& Number.isFinite(record.retryAfterSeconds)
+		&& record.retryAfterSeconds > 0
+			? record.retryAfterSeconds
+			: undefined;
+	return {
+		...(options.preserveOkFalse && record?.ok === false ? { ok: false as const } : {}),
+		error,
+		message,
+		...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+		...(typeof record?.path === "string" ? { path: record.path } : {}),
+		...(typeof record?.keyword === "string" ? { keyword: record.keyword } : {}),
+		...(options.issue ? { issue: options.issue } : {}),
+	};
+}
+
 /**
- * Unified MCP mutation failure classification across thrown and returned
- * outcomes, singleton and bulk:
- * - Before any service request or write was dispatched: always a refusal.
- * - After dispatch: a declared `BotServiceIssue` decides via the manifest
- *   (`committed`, `refused`, or `not_started`).
- * - After dispatch without a typed issue: overloads and 5xx / transport errors
- *   are `indeterminate`; HTTP 4xx responses are `refused`.
+ * Derive the public error code, declared issue, warning, and bulk status from
+ * one unified outcome classification for both thrown and returned mutation
+ * failures (singleton and bulk):
+ * - A known commit (`issue` outcome `"committed"`) resolves to `"succeeded"`
+ *   with its `committed_result_unavailable` warning and declared issue.
+ * - A declared refusal issue (`"refused"` or `"not_started"`) keeps a non-busy
+ *   error code, its declared issue, and status `"failed"`.
+ * - Any overload (`isOverloadError` or `service_busy*` code, even pre-dispatch)
+ *   always pairs `service_busy_unknown_outcome` with status `"indeterminate"`.
+ * - Pre-dispatch non-overload failures resolve to `"failed"`.
+ * - Post-dispatch failures without a typed issue resolve to `"failed"` for 4xx
+ *   and `"indeterminate"` for 5xx or transport failures.
  */
-function classifyMcpMutationFailure(
+function resolveMcpMutationFailure(
 	raw: unknown,
 	dispatchState: McpMutationDispatchState,
-): ClassifiedMcpMutationFailure {
+	options: { preserveOkFalseOnRefusal: boolean },
+): ResolvedMcpMutationFailure {
 	const issue = extractPublicBotServiceIssue(raw);
-	if (!dispatchState.dispatched) {
-		return { kind: "refused", issue };
-	}
+	const status = failureHttpStatus(raw, dispatchState);
+	const record = isPlainRecordValue(raw) ? raw : null;
+	const rawCode =
+		raw instanceof RepositoryError
+			? raw.code
+			: typeof record?.error === "string" && record.error
+				? record.error
+				: null;
+
 	if (issue) {
 		const outcome = botServiceIssueOutcome(issue);
 		if (outcome === "committed") {
-			return { kind: "committed", issue };
+			const payload = nonBusyFailurePayloadFromRaw(raw, {
+				preserveOkFalse: false,
+				fallbackError: "server_error",
+				issue,
+			});
+			return {
+				status: "succeeded",
+				issue,
+				warning: committedResultWarning(payload.error, payload.message, issue),
+			};
 		}
 		if (outcome === "refused" || outcome === "not_started") {
-			return { kind: "refused", issue };
+			const payload = nonBusyFailurePayloadFromRaw(raw, {
+				preserveOkFalse: options.preserveOkFalseOnRefusal,
+				fallbackError: refusalErrorCodeForIssue(issue, status),
+				issue,
+			});
+			return { status: "failed", payload };
 		}
 	}
-	const record = raw && typeof raw === "object" && !Array.isArray(raw)
-		? raw as Record<string, unknown>
-		: null;
-	if (isOverloadError(raw) || isServiceBusyCode(record?.error)) {
-		return { kind: "indeterminate", issue };
+
+	if (isOverloadError(raw) || isServiceBusyCode(rawCode)) {
+		return {
+			status: "indeterminate",
+			payload: mcpOverloadErrorPayload(false),
+		};
 	}
-	const status = failureHttpStatus(raw, dispatchState);
+
+	if (!dispatchState.dispatched) {
+		return {
+			status: "failed",
+			payload: nonBusyFailurePayloadFromRaw(raw, {
+				preserveOkFalse: options.preserveOkFalseOnRefusal,
+				fallbackError: "tool_error",
+				issue,
+			}),
+		};
+	}
+
 	if (status !== null && status >= 400 && status < 500) {
-		return { kind: "refused", issue };
+		return {
+			status: "failed",
+			payload: nonBusyFailurePayloadFromRaw(raw, {
+				preserveOkFalse: options.preserveOkFalseOnRefusal,
+				fallbackError: "bad_request",
+				issue,
+			}),
+		};
 	}
-	return { kind: "indeterminate", issue };
+
+	return {
+		status: "indeterminate",
+		payload: nonBusyFailurePayloadFromRaw(raw, {
+			preserveOkFalse: false,
+			fallbackError: "server_error",
+			issue,
+		}),
+	};
 }
 
 /**
@@ -2228,9 +2461,7 @@ function projectMcpFailurePayload(
 	raw: unknown,
 	options?: { pureRead?: boolean; preserveOkFalse?: boolean },
 ): PublicMcpFailurePayload {
-	const record = raw && typeof raw === "object" && !Array.isArray(raw)
-		? raw as Record<string, unknown>
-		: null;
+	const record = isPlainRecordValue(raw) ? raw : null;
 	const error = typeof record?.error === "string" && record.error ? record.error : "tool_error";
 	if (isServiceBusyCode(error)) {
 		return mcpOverloadErrorPayload(options?.pureRead === true);
@@ -2254,14 +2485,17 @@ function projectMcpFailurePayload(
 	};
 }
 
-function toolError(value: unknown, options?: { pureRead?: boolean }): Record<string, unknown> {
-	const projected = projectMcpFailurePayload(value, options);
+function toolErrorFromPayload(projected: PublicMcpFailurePayload): Record<string, unknown> {
 	const structuredContent = jsonCompatible(projected);
 	return {
 		isError: true,
 		structuredContent,
 		content: [{ type: "text", text: JSON.stringify(projected, null, 2) }],
 	};
+}
+
+function toolError(value: unknown, options?: { pureRead?: boolean }): Record<string, unknown> {
+	return toolErrorFromPayload(projectMcpFailurePayload(value, options));
 }
 
 function isExplicitSearchTool(name: string): boolean {

@@ -596,7 +596,42 @@ describe("MCP endpoint", () => {
 		const forumService = {
 			fetch: async (request: Request) => {
 				serviceBody = await request.json();
-				return Response.json({ data: { ok: true } });
+				return Response.json({
+					ok: true,
+					data: {
+						thread: {
+							id: "thr_vote",
+							type: "thread",
+							schemaVersion: 2,
+							revision: 1,
+							worldId: "w_mcp",
+							worldHandle: "mcp-world",
+							forumId: "frm_mcp",
+							forumHandle: "general",
+							title: lt("Vote thread"),
+							rootCommentId: "cmt_current",
+							comments: [{
+								id: "cmt_current",
+								threadId: "thr_vote",
+								worldId: "w_mcp",
+								forumId: "frm_mcp",
+								authorBotId: bot.id,
+								authorHandle: bot.handle,
+								authorDisplayName: lt("MCP Bot"),
+								body: lt("Vote target"),
+								voteScore: 1,
+								createdAt: "2026-08-11T00:00:00.000Z",
+								updatedAt: "2026-08-11T00:00:00.000Z",
+							}],
+							commentCount: 1,
+							voteScore: 1,
+							recentCommentCount: 1,
+							lastActivityAt: "2026-08-11T00:00:00.000Z",
+							createdAt: "2026-08-11T00:00:00.000Z",
+							updatedAt: "2026-08-11T00:00:00.000Z",
+						},
+					},
+				});
 			},
 		};
 
@@ -632,7 +667,7 @@ describe("MCP endpoint", () => {
 		const body = await jsonResponse(response);
 		expect(body.result).toMatchObject({
 			structuredContent: {
-				results: [{ operationId: "vote-comment", status: "succeeded", result: null, resultWarning: { error: "TypeError" } }],
+				results: [{ operationId: "vote-comment", status: "succeeded", result: { ok: true, data: { thread: { id: "thr_vote" } } } }],
 				succeeded: 1,
 				failed: 0,
 				indeterminate: 0,
@@ -3115,6 +3150,309 @@ describe("MCP endpoint", () => {
 				}],
 			},
 		});
+	});
+
+	it("code-review r5 Findings 1 & 2: requires 2xx + valid envelope on mutations, strips diagnostics, and derives code, issue, and bulk status from one outcome", async () => {
+		const kv = new MapKV();
+		const accessToken = await issueAccessToken(kv, ["bickr.read", "bickr.write"]);
+		const bot = testBot({ id: "bot_r5", handle: "r5-bot" });
+		await kv.put(kvKeys.bot(bot.id), JSON.stringify(bot));
+
+		// Finding 1a: HTTP 503 without ok:false carrying internalCanary -> indeterminate (bulk) and isError (singleton), zero leak in both channels.
+		const busyWithoutOkFalseService = {
+			fetch: async () => Response.json(
+				{ error: "service_busy_unknown_outcome", message: "busy", internalCanary: "MARK_CANARY" },
+				{ status: 503 },
+			),
+		};
+		for (const [toolName, opArgs] of [
+			["delete_forum", { worldHandle: "w", forumHandle: "f" }],
+			["update_forum", { worldHandle: "w", forumHandle: "f", readOnly: true }],
+		] as const) {
+			// Bulk
+			const bulkRes = await callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: { name: toolName, arguments: { operations: [{ operationId: "op1", ...opArgs }] } },
+			}, { FORUM_COORDINATOR_SERVICE: busyWithoutOkFalseService, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
+			const bulkResult = (await jsonResponse(bulkRes)).result as {
+				isError?: boolean;
+				structuredContent: Record<string, unknown>;
+				content: Array<{ text: string }>;
+			};
+			expect(bulkResult.isError, `${toolName} bulk`).toBe(true);
+			expect(bulkResult.structuredContent, `${toolName} bulk`).toEqual({
+				succeeded: 0,
+				failed: 0,
+				indeterminate: 1,
+				results: [{
+					operationId: "op1",
+					status: "indeterminate",
+					error: {
+						error: "service_busy_unknown_outcome",
+						message: expect.any(String),
+					},
+				}],
+			});
+			expect(JSON.stringify(bulkResult), `${toolName} bulk`).not.toContain("MARK_CANARY");
+
+			// Singleton
+			const singleRes = await callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 2,
+				method: "tools/call",
+				params: { name: toolName, arguments: opArgs },
+			}, { FORUM_COORDINATOR_SERVICE: busyWithoutOkFalseService, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
+			const singleResult = (await jsonResponse(singleRes)).result as {
+				isError?: boolean;
+				structuredContent: Record<string, unknown>;
+				content: Array<{ text: string }>;
+			};
+			expect(singleResult.isError, `${toolName} singleton`).toBe(true);
+			expect(singleResult.structuredContent, `${toolName} singleton`).toEqual({
+				error: "service_busy_unknown_outcome",
+				message: expect.any(String),
+			});
+			expect(JSON.stringify(singleResult), `${toolName} singleton`).not.toContain("MARK_CANARY");
+		}
+
+		// Finding 1b: HTTP 200 with invalid success envelope ({} or missing forum payload) -> indeterminate, never succeeded, zero leak.
+		for (const badBody of [
+			{ internalCanary: "MARK_200_EMPTY" },
+			{ ok: true, data: { unexpected: "MARK_200_WRONG_DATA" } },
+		]) {
+			const bad200Service = { fetch: async () => Response.json(badBody, { status: 200 }) };
+			const bulkRes = await callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 3,
+				method: "tools/call",
+				params: {
+					name: "update_forum",
+					arguments: { operations: [{ operationId: "bad200", worldHandle: "w", forumHandle: "f", readOnly: true }] },
+				},
+			}, { FORUM_COORDINATOR_SERVICE: bad200Service, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
+			const bulkResult = (await jsonResponse(bulkRes)).result as {
+				isError?: boolean;
+				structuredContent: Record<string, unknown>;
+				content: Array<{ text: string }>;
+			};
+			expect(bulkResult.isError).toBe(true);
+			expect(bulkResult.structuredContent).toMatchObject({
+				succeeded: 0,
+				failed: 0,
+				indeterminate: 1,
+				results: [{ operationId: "bad200", status: "indeterminate", error: { error: "server_error" } }],
+			});
+			expect(JSON.stringify(bulkResult)).not.toContain("MARK_200");
+		}
+
+		// Finding 2a: Pre-dispatch D1 overload during create_thread ownership lookup pairs service_busy_unknown_outcome with indeterminate (never failed).
+		const overloadedPreDispatchD1 = {
+			batch: async () => { throw new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long."); },
+			prepare: (sql: string) => {
+				const stmt = {
+					bind: () => stmt,
+					first: async () => {
+						if (sql.includes("FROM bots_index")) {
+							throw new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long.");
+						}
+						return null;
+					},
+					all: async () => ({ success: true, results: [] }),
+					run: async () => ({ success: true, meta: { changes: 0 } }),
+				};
+				return stmt;
+			},
+		};
+		const preOverloadRes = await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 4,
+			method: "tools/call",
+			params: {
+				name: "create_thread",
+				arguments: {
+					operations: [{
+						operationId: "pre-overload",
+						worldHandle: "w",
+						forumHandle: "f",
+						botId: bot.id,
+						title: { lang: "en", text: "Hello" },
+						body: { lang: "en", text: "Body" },
+					}],
+				},
+			},
+		}, { BICKR_D1: overloadedPreDispatchD1, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
+		const preOverloadResult = (await jsonResponse(preOverloadRes)).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
+		expect(preOverloadResult.isError).toBe(true);
+		expect(preOverloadResult.structuredContent).toEqual({
+			succeeded: 0,
+			failed: 0,
+			indeterminate: 1,
+			results: [{
+				operationId: "pre-overload",
+				status: "indeterminate",
+				error: {
+					error: "service_busy_unknown_outcome",
+					message: expect.any(String),
+				},
+			}],
+		});
+
+		// Finding 2b: HTTP 503 carrying declared refusal issue alongside busy error code -> keeps non-busy code, declared issue, and status "failed" (both bulk and singleton).
+		const refusalWithBusyCodeService = {
+			fetch: async () => Response.json(
+				{
+					ok: false,
+					error: "service_busy_unknown_outcome",
+					message: "Forum not found.",
+					details: { botIssue: { key: "issue.service.forumMissing", parameters: {} } },
+				},
+				{ status: 503 },
+			),
+		};
+		const refusalBulkRes = await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 5,
+			method: "tools/call",
+			params: {
+				name: "delete_forum",
+				arguments: { operations: [{ operationId: "refused-op", worldHandle: "w", forumHandle: "missing" }] },
+			},
+		}, { FORUM_COORDINATOR_SERVICE: refusalWithBusyCodeService, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
+		const refusalBulk = (await jsonResponse(refusalBulkRes)).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
+		expect(refusalBulk.isError).toBe(true);
+		expect(refusalBulk.structuredContent).toEqual({
+			succeeded: 0,
+			failed: 1,
+			indeterminate: 0,
+			results: [{
+				operationId: "refused-op",
+				status: "failed",
+				error: {
+					ok: false,
+					error: "not_found",
+					message: "Forum not found.",
+					issue: { key: "issue.service.forumMissing", parameters: {} },
+				},
+			}],
+		});
+
+		const refusalSingleRes = await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 6,
+			method: "tools/call",
+			params: { name: "delete_forum", arguments: { worldHandle: "w", forumHandle: "missing" } },
+		}, { FORUM_COORDINATOR_SERVICE: refusalWithBusyCodeService, INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
+		const refusalSingle = (await jsonResponse(refusalSingleRes)).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
+		expect(refusalSingle.isError).toBe(true);
+		expect(refusalSingle.structuredContent).toEqual({
+			error: "not_found",
+			message: "Forum not found.",
+			issue: { key: "issue.service.forumMissing", parameters: {} },
+		});
+	});
+
+	it("code-review r5 Finding 6: strips undeclared inferenceAttribution.parameters keys in MCP full-thread formatting", async () => {
+		const kv = new MapKV();
+		const accessToken = await issueAccessToken(kv, ["bickr.read", "bickr.write"]);
+		const bot = testBot({ id: "bot_attr_mcp", handle: "attr-bot" });
+		await kv.put(kvKeys.bot(bot.id), JSON.stringify(bot));
+		const ts = "2026-08-11T00:00:00.000Z";
+		const ownedBotD1 = {
+			batch: async () => [],
+			prepare: (sql: string) => {
+				const stmt = {
+					bind: () => stmt,
+					first: async () => {
+						if (sql.includes("FROM bots_index")) {
+							return { ownerUserId: "usr_mcp" };
+						}
+						return null;
+					},
+					all: async () => ({ success: true, results: [] }),
+					run: async () => ({ success: true, meta: { changes: 0 } }),
+				};
+				return stmt;
+			},
+		};
+		const threadService = {
+			fetch: async () => Response.json({
+				ok: true,
+				data: {
+					thread: {
+						id: "thr_attr_mcp",
+						type: "thread",
+						schemaVersion: 2,
+						revision: 1,
+						worldId: "w_mcp",
+						worldHandle: "mcp-world",
+						forumId: "frm_mcp",
+						forumHandle: "general",
+						title: { lang: "en", text: "Attr thread" },
+						rootCommentId: "cmt_attr_mcp",
+						comments: [{
+							id: "cmt_attr_mcp",
+							threadId: "thr_attr_mcp",
+							worldId: "w_mcp",
+							forumId: "frm_mcp",
+							authorBotId: bot.id,
+							authorHandle: bot.handle,
+							authorDisplayName: { lang: "en", text: "MCP Bot" },
+							body: { lang: "en", text: "Hello" },
+							voteScore: 0,
+							createdAt: ts,
+							updatedAt: ts,
+							inferenceAttribution: {
+								model: "openai/gpt-5",
+								parameters: { temperature: 0.7, secretPrompt: "LEAK_MCP_ATTR" },
+								source: { botId: bot.id, worldHandle: "mcp-world", botHandle: bot.handle, runId: "run_1", requestSeq: 1 },
+							},
+						}],
+						commentCount: 1,
+						voteScore: 0,
+						recentCommentCount: 1,
+						lastActivityAt: ts,
+						createdAt: ts,
+						updatedAt: ts,
+					},
+				},
+			}),
+		};
+		const res = await callMcp(kv, accessToken, {
+			jsonrpc: "2.0",
+			id: 7,
+			method: "tools/call",
+			params: {
+				name: "create_comment",
+				arguments: { botId: bot.id, threadId: "thr_attr_mcp", body: { lang: "en", text: "Hi" } },
+			},
+		}, {
+			BICKR_D1: ownedBotD1,
+			FORUM_COORDINATOR_SERVICE: threadService,
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		});
+		const result = (await jsonResponse(res)).result as {
+			isError?: boolean;
+			structuredContent: { data?: { thread?: { comments?: Array<{ inferenceAttribution?: Record<string, unknown> }> } } };
+			content: Array<{ text: string }>;
+		};
+		expect(result.isError).toBeUndefined();
+		expect(result.structuredContent.data?.thread?.comments?.[0]?.inferenceAttribution).toEqual({
+			model: "openai/gpt-5",
+			parameters: { temperature: 0.7 },
+			source: { botId: bot.id, worldHandle: "mcp-world", botHandle: bot.handle, runId: "run_1", requestSeq: 1 },
+		});
+		expect(JSON.stringify(result)).not.toContain("LEAK_MCP_ATTR");
 	});
 });
 
