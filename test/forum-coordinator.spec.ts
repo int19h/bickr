@@ -783,7 +783,7 @@ describe("Forum coordinator", () => {
 				testEnv.BICKR_D1,
 				notifications[0]?.worldId ?? "",
 				"patch-notes",
-				100,
+				{ kind: "all", limit: 100 },
 			);
 			expect(worldActivityFeed.activities).toEqual(expect.arrayContaining([
 				expect.objectContaining({
@@ -899,7 +899,7 @@ describe("Forum coordinator", () => {
 					.run();
 			}
 
-			const hot = await listThreads(testEnv.BICKR_D1, forum.id, "hot", 10, 0, now);
+			const hot = await listThreads(testEnv.BICKR_D1, forum.id, { sort: "hot", limit: 10, offset: 0, now });
 			const hotIds = hot.map((thread) => thread.id);
 			const expectedIds = [...inputs]
 				.sort(([, left], [, right]) => threadHotScore(right, now) - threadHotScore(left, now))
@@ -912,7 +912,7 @@ describe("Forum coordinator", () => {
 				recentCommentCount: 100,
 				lastActivityAt: "2026-05-01T12:00:00.000Z",
 			}, now)).toBe(0);
-			const recent = await listThreads(testEnv.BICKR_D1, forum.id, "recent", 10);
+			const recent = await listThreads(testEnv.BICKR_D1, forum.id, { sort: "recent", limit: 10 });
 			expect(recent.map((thread) => thread.id)).toContain(expired.id);
 			await expect(readThread(testEnv.BICKR_KV, expired.id)).resolves.toMatchObject({ id: expired.id });
 		} finally {
@@ -929,7 +929,7 @@ describe("Forum coordinator", () => {
 		const thread = await createThreadForTest(forum.id, author.id, "Thread lock summary", "Root body.");
 		await createCommentForTest(thread.id, author.id, "Comment at the limit.");
 
-		await expect(listThreads(testEnv.BICKR_D1, forum.id, "recent", 10)).resolves.toEqual([
+		await expect(listThreads(testEnv.BICKR_D1, forum.id, { sort: "recent", limit: 10 })).resolves.toEqual([
 			expect.objectContaining({
 				id: thread.id,
 				commentCount: 2,

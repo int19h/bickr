@@ -1,15 +1,31 @@
 import { encodeOwnedNotificationCursor, parseOwnedNotificationCursor, selectFollowerActivity, parseFollowerActivityReceiptId,
 	followerActivityHighWater, followerActivityAcknowledgement, type NotificationDeliveryCandidate, type FollowerActivitySelection, type FollowerActivityNotice, type FollowerActivityReceipt } from "./follower-activity";
-import { participantListLimits } from './content-limits';
+import { hotThreadWindowDays, participantListLimits } from './content-limits';
 import { botServiceIssue } from './bot-service-issues';
 import { refreshDueThreadCommentCounts } from "./thread-hot-refresh";
-import { substringSearchQuery, substringCandidateSql, substringIndexFields } from "./indexed-substring-search";
+import {
+	compareUtf8Bytes,
+	likePatternWithinD1Limit,
+	normalizeProfileSearchQuery,
+	substringCandidateFromSql,
+	substringIndexFields,
+	substringResidualSql,
+	substringSearchQuery,
+	type SubstringSearchQuery,
+	visibleCommentJoinSql,
+	visibleCommentWhereSql,
+	visibleReplyJoinSql,
+	visibleReplyWhereSql,
+	visibleThreadJoinSql,
+	visibleThreadWhereSql,
+} from "./indexed-substring-search";
+import type { ActivityRequest } from "./activity-kinds";
 import { enqueueBotNotificationFanout, type BotNotificationTemplate } from "./bot-notification-fanout";
 import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "./human-notification-fanout";
 import { insertHumanNotification, type HumanNotificationInput } from "./human-notifications";
 import { storedInferenceAttribution } from "./inference-attribution";
 import type { InferenceAttribution } from "./model";
-import { isD1UniqueConstraintError } from "./d1-errors";
+import { isD1KnownNonCommitError, isD1UniqueConstraintError } from "./d1-errors";
 import { deterministicId, formatCommentRef, formatThreadRef, isMadeId, isShortContentId, makeId, makeShortContentId, parseObjectRef, type ContentRef } from "./ids";
 import { entityIndexVersions } from "./index-versions";
 import { legacyToolResultEnvelope } from "./legacy-tool-result-adapter";
@@ -65,7 +81,7 @@ import {
 	storedNotificationEvent,
 	type NotificationProfileRef,
 	type RequiredLocalizedText,
-	type SearchThreadResult,
+	type ThreadSearchHit,
 	isSpotlightStaleReadCause,
 	maxSpotlightSendBots,
 	spotlightDeliveryCompletedStatuses,
@@ -150,9 +166,8 @@ import {
 const threadHotScoreCoefficients = {
 	voteScore: 2,
 	recentCommentCount: 1.5,
-	decayDays: 7,
+	decayDays: hotThreadWindowDays,
 } as const;
-const hotThreadWindowDays = threadHotScoreCoefficients.decayDays;
 const hotThreadWindowMs = hotThreadWindowDays * 24 * 60 * 60 * 1000;
 const threadHotScoreSql = `max(0,
 	t.vote_score * ${threadHotScoreCoefficients.voteScore}
@@ -346,7 +361,7 @@ type ThreadSummaryRow = Omit<ThreadSummary, "authorAvatarCrop" | "authorDisplayN
 	lockCommentLimit: number | null;
 	inferenceAttributionJson?: string | null;
 };
-type SearchThreadResultRow = Omit<SearchThreadResult, "authorAvatarCrop" | "authorDisplayName" | "title" | "snippet"> & {
+type SearchThreadResultRow = Omit<ThreadSearchHit, "authorAvatarCrop" | "authorDisplayName" | "title" | "snippet"> & {
 	authorAvatarCrop: string | null;
 	authorDisplayName: string;
 	authorDisplayNameLang: string | null;
@@ -355,6 +370,9 @@ type SearchThreadResultRow = Omit<SearchThreadResult, "authorAvatarCrop" | "auth
 	snippet: string;
 	snippetLang: string | null;
 	inferenceAttributionJson?: string | null;
+	sortTime: string;
+	sortKind: 0 | 1;
+	sortId: string;
 };
 type BotProfileListRow = {
 	id: string;
@@ -422,27 +440,35 @@ function threadSummaryFromRow(row: ThreadSummaryRow): ThreadSummary {
 	};
 }
 
-function searchThreadResultFromRow(row: SearchThreadResultRow): SearchThreadResult {
+function searchThreadResultFromRow(row: SearchThreadResultRow): ThreadSearchHit {
 	const crop = cropFromIndex(row.authorAvatarCrop);
-	const {
-		authorAvatarCrop: _authorAvatarCrop,
-		authorDisplayName,
-		authorDisplayNameLang,
-		title,
-		titleLang,
-		snippet,
-		snippetLang,
-		inferenceAttributionJson,
-		...thread
-	} = row;
 	return {
-		...thread,
-		...storedInferenceAttribution(inferenceAttributionJson),
-		authorDisplayName: localizedTextFromIndex(authorDisplayName, authorDisplayNameLang),
-		title: localizedTextFromIndex(title, titleLang),
-		snippet: localizedTextFromIndex(snippet, snippetLang),
+		...storedInferenceAttribution(row.inferenceAttributionJson),
+		threadId: row.threadId,
+		...(row.commentId !== undefined && row.commentId !== null ? { commentId: row.commentId } : {}),
+		...(row.rootCommentId !== undefined && row.rootCommentId !== null ? { rootCommentId: row.rootCommentId } : {}),
+		forumHandle: row.forumHandle,
+		title: localizedTextFromIndex(row.title, row.titleLang),
+		snippet: localizedTextFromIndex(row.snippet, row.snippetLang),
+		authorBotId: row.authorBotId,
+		authorHandle: row.authorHandle,
+		authorDisplayName: localizedTextFromIndex(row.authorDisplayName, row.authorDisplayNameLang),
+		...(row.authorAvatarUrl ? { authorAvatarUrl: row.authorAvatarUrl } : {}),
 		...(crop ? { authorAvatarCrop: crop } : {}),
+		createdAt: row.createdAt,
+		score: row.score,
 	};
+}
+
+function compareSearchThreadRows(left: SearchThreadResultRow, right: SearchThreadResultRow): number {
+	const timeDiff = compareUtf8Bytes(right.sortTime, left.sortTime);
+	if (timeDiff !== 0) {
+		return timeDiff;
+	}
+	if (left.sortKind !== right.sortKind) {
+		return left.sortKind - right.sortKind;
+	}
+	return compareUtf8Bytes(right.sortId, left.sortId);
 }
 
 function botAvatarFields(avatarUrl: string | null | undefined, avatarCrop: string | null | undefined): Pick<BotPublicProfile, "avatarUrl" | "avatarCrop"> {
@@ -678,18 +704,85 @@ async function assertForumAcceptsNewContent(db: D1DatabaseLike, forumId: string)
 	}
 }
 
-export async function listThreads(
+export type ListThreadsOptions = {
+	sort?: "recent" | "hot";
+	limit?: number;
+	offset?: number;
+	now?: string;
+	search?: SubstringSearchQuery | null;
+};
+
+type ResolvedListThreadsOptions = {
+	sort: "recent" | "hot";
+	limit: number;
+	offset: number;
+	now: string;
+	search: SubstringSearchQuery | null;
+};
+
+function resolveListThreadsOptions(options: ListThreadsOptions = {}): ResolvedListThreadsOptions {
+	return {
+		sort: options.sort ?? "recent",
+		limit: options.limit ?? 40,
+		offset: options.offset ?? 0,
+		now: options.now ?? new Date().toISOString(),
+		search: options.search ?? null,
+	};
+}
+
+function forumThreadBaseParts(forumId: string, options: ResolvedListThreadsOptions): {
+	fromClause: string;
+	whereClause: string;
+	whereBinds: unknown[];
+	orderClause: string;
+	orderBinds: unknown[];
+} {
+	const search = options.search;
+	const hotCutoff = options.sort === "hot" ? hotThreadCutoff(options.now) : null;
+	// Pin the forum scope-and-time index on unfiltered reads so fresh statistics
+	// cannot replace it with a table scan or the wrong sort index:
+	// - threads_index_forum_activity (forum_id, deleted_at, last_activity_at) for recent
+	// - threads_index_forum_hot (forum_id, deleted_at, last_activity_at DESC, ...) for hot
+	const unfilteredFromClause =
+		options.sort === "hot"
+			? "FROM threads_index t INDEXED BY threads_index_forum_hot"
+			: "FROM threads_index t INDEXED BY threads_index_forum_activity";
+	const fromClause = search ? substringCandidateFromSql("thread", search) : unfilteredFromClause;
+	const conditions = [visibleThreadWhereSql, "t.forum_id = ?"];
+	const whereBinds: unknown[] = [];
+	if (search) {
+		whereBinds.push(search.match);
+	}
+	whereBinds.push(forumId);
+	if (hotCutoff) {
+		conditions.push("t.last_activity_at > ?");
+		whereBinds.push(hotCutoff);
+	}
+	if (search) {
+		conditions.push(substringResidualSql("t"));
+		whereBinds.push(search.text);
+	}
+	const orderClause =
+		options.sort === "hot"
+			? `${threadHotScoreSql} DESC, t.last_activity_at DESC, t.thread_id ASC`
+			: "t.last_activity_at DESC, t.created_at DESC, t.thread_id ASC";
+	const orderBinds = options.sort === "hot" ? [options.now] : [];
+	return {
+		fromClause,
+		whereClause: conditions.join(" AND "),
+		whereBinds,
+		orderClause,
+		orderBinds,
+	};
+}
+
+function buildListThreadsStatement(
 	db: D1DatabaseLike,
 	forumId: string,
-	sort: "recent" | "hot" = "recent",
-	limit = 40,
-	offset = 0,
-	now = new Date().toISOString(),
-): Promise<ThreadSummary[]> {
-	const order =
-		sort === "hot" ? `${threadHotScoreSql} DESC, t.last_activity_at DESC, t.thread_id ASC` : "t.last_activity_at DESC, t.created_at DESC, t.thread_id ASC";
-	const hotCutoff = sort === "hot" ? hotThreadCutoff(now) : null;
-	const result = await db
+	options: ResolvedListThreadsOptions,
+): D1PreparedStatementLike {
+	const parts = forumThreadBaseParts(forumId, options);
+	return db
 		.prepare(
 			`SELECT
 				t.thread_id AS id,
@@ -714,17 +807,95 @@ export async function listThreads(
 				${threadLockCommentLimitSql} AS lockCommentLimit,
 				t.created_at AS createdAt,
 				t.last_activity_at AS lastActivityAt
-			 FROM threads_index t
-			 JOIN forums_index f ON f.forum_id = t.forum_id AND f.deleted_at IS NULL
-			 JOIN worlds_index w ON w.world_id = t.world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
-			 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id AND b.lifecycle_state = 'active'
-			 WHERE t.forum_id = ? AND t.deleted_at IS NULL
-			   ${sort === "hot" ? "AND t.last_activity_at > ?" : ""}
-			 ORDER BY ${order}
+			 ${parts.fromClause}
+			 ${visibleThreadJoinSql}
+			 LEFT JOIN bots_index b ON b.bot_id IN (t.author_bot_id) AND b.lifecycle_state = 'active'
+			 WHERE ${parts.whereClause}
+			 ORDER BY ${parts.orderClause}
 			 LIMIT ? OFFSET ?`,
 		)
-		.bind(...(hotCutoff ? [forumId, hotCutoff, now, limit, offset] : [forumId, limit, offset]))
-		.all<ThreadSummaryRow>();
+		.bind(...parts.whereBinds, ...parts.orderBinds, options.limit, options.offset);
+}
+
+function buildCountThreadsStatement(
+	db: D1DatabaseLike,
+	forumId: string,
+	options: ResolvedListThreadsOptions,
+): D1PreparedStatementLike {
+	const parts = forumThreadBaseParts(forumId, options);
+	return db
+		.prepare(
+			`SELECT COUNT(*) AS count
+			 ${parts.fromClause}
+			 ${visibleThreadJoinSql}
+			 WHERE ${parts.whereClause}`,
+		)
+		.bind(...parts.whereBinds);
+}
+
+function buildThreadReadStateStatement(
+	db: D1DatabaseLike,
+	forumId: string,
+	userId: string,
+	options: ResolvedListThreadsOptions,
+): D1PreparedStatementLike {
+	const parts = forumThreadBaseParts(forumId, options);
+	// Derive the page's thread IDs from the same page SQL inside one batch
+	// snapshot so read state and the returned page never disagree.
+	return db
+		.prepare(
+			`WITH page_threads AS (
+				SELECT t.thread_id, t.forum_id
+				${parts.fromClause}
+				${visibleThreadJoinSql}
+				WHERE ${parts.whereClause}
+				ORDER BY ${parts.orderClause}
+				LIMIT ? OFFSET ?
+			),
+			seen AS (
+				SELECT pt.thread_id AS threadId,
+					MAX(COALESCE(fr.seen_through_at, ''), COALESCE(tr.seen_through_at, '')) AS seenThroughAt
+				FROM page_threads pt
+				LEFT JOIN user_forum_reads fr ON fr.user_id = ? AND fr.forum_id = pt.forum_id
+				LEFT JOIN user_thread_reads tr ON tr.user_id = ? AND tr.thread_id = pt.thread_id
+			)
+			SELECT seen.threadId, seen.seenThroughAt, COUNT(c.comment_id) AS count
+			FROM seen
+			LEFT JOIN comments_index c ON c.thread_id = seen.threadId
+				AND c.deleted_at IS NULL AND c.created_at > seen.seenThroughAt
+			GROUP BY seen.threadId, seen.seenThroughAt`,
+		)
+		.bind(...parts.whereBinds, ...parts.orderBinds, options.limit, options.offset, userId, userId);
+}
+
+function applyThreadReadState(
+	threads: ThreadSummary[],
+	rows: Array<{ threadId: string; seenThroughAt: string; count: number }>,
+): ThreadSummary[] {
+	const seenById = new Map(rows.map((row) => [row.threadId, row]));
+	return threads.map((thread) => {
+		const seen = seenById.get(thread.id);
+		const cutoff = seen?.seenThroughAt ?? "";
+		const isNew = !cutoff || thread.createdAt > cutoff;
+		const hasNewComments = !isNew && thread.lastActivityAt > cutoff;
+		return {
+			...thread,
+			readState: {
+				isNew,
+				hasNewComments,
+				newCommentCount: isNew ? thread.commentCount : hasNewComments ? seen?.count ?? 0 : 0,
+			},
+		};
+	});
+}
+
+export async function listThreads(
+	db: D1DatabaseLike,
+	forumId: string,
+	options: ListThreadsOptions = {},
+): Promise<ThreadSummary[]> {
+	const resolved = resolveListThreadsOptions(options);
+	const result = await buildListThreadsStatement(db, forumId, resolved).all<ThreadSummaryRow>();
 	return (result.results ?? []).map(threadSummaryFromRow);
 }
 
@@ -737,50 +908,50 @@ export type ForumThreadPagination = {
 	hasMore: boolean;
 };
 
-export async function countThreads(db: D1DatabaseLike, forumId: string, sort: "recent" | "hot", now: string): Promise<number> {
-	const row = await db.prepare(`SELECT COUNT(*) AS count FROM threads_index t
-		JOIN forums_index f ON f.forum_id = t.forum_id AND f.deleted_at IS NULL
-		JOIN worlds_index w ON w.world_id = t.world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
-		WHERE t.forum_id = ? AND t.deleted_at IS NULL ${sort === "hot" ? "AND t.last_activity_at > ?" : ""}`)
-		.bind(...(sort === "hot" ? [forumId, hotThreadCutoff(now)] : [forumId])).first<{ count: number }>();
-	return row?.count ?? 0;
-}
-
 export async function listThreadsWithReadState(
 	db: D1DatabaseLike,
 	forumId: string,
 	userId: string | null,
-	sort: "recent" | "hot" = "recent",
-	limit = 40,
-	offset = 0,
-	now = new Date().toISOString(),
+	options: ListThreadsOptions = {},
 ): Promise<ThreadSummary[]> {
-	const threads = await listThreads(db, forumId, sort, limit, offset, now);
-	if (!userId || threads.length === 0) return threads;
-	// A listed page does not imply that the reader saw the rest of the forum.
-	// Resolve each displayed thread's own cutoff in one bounded query.
-	const result = await db.prepare(`WITH seen AS (
-		SELECT t.thread_id AS threadId,
-			MAX(COALESCE(fr.seen_through_at, ''), COALESCE(tr.seen_through_at, '')) AS seenThroughAt
-		FROM threads_index t
-		LEFT JOIN user_forum_reads fr ON fr.user_id = ? AND fr.forum_id = t.forum_id
-		LEFT JOIN user_thread_reads tr ON tr.user_id = ? AND tr.thread_id = t.thread_id
-		WHERE t.forum_id = ? AND t.thread_id IN (SELECT value FROM json_each(?))
-	)
-	SELECT seen.threadId, seen.seenThroughAt, COUNT(c.comment_id) AS count
-	FROM seen LEFT JOIN comments_index c ON c.thread_id = seen.threadId
-		AND c.deleted_at IS NULL AND c.created_at > seen.seenThroughAt
-	GROUP BY seen.threadId, seen.seenThroughAt`)
-		.bind(userId, userId, forumId, JSON.stringify(threads.map((thread) => thread.id)))
-		.all<{ threadId: string; seenThroughAt: string; count: number }>();
-	const seenById = new Map((result.results ?? []).map((row) => [row.threadId, row]));
-	return threads.map((thread) => {
-		const seen = seenById.get(thread.id);
-		const cutoff = seen?.seenThroughAt ?? "";
-		const isNew = !cutoff || thread.createdAt > cutoff;
-		const hasNewComments = !isNew && thread.lastActivityAt > cutoff;
-		return { ...thread, readState: { isNew, hasNewComments, newCommentCount: isNew ? thread.commentCount : hasNewComments ? seen?.count ?? 0 : 0 } };
-	});
+	const resolved = resolveListThreadsOptions(options);
+	if (!userId) {
+		return listThreads(db, forumId, resolved);
+	}
+	const results = await db.batch([
+		buildListThreadsStatement(db, forumId, resolved),
+		buildThreadReadStateStatement(db, forumId, userId, resolved),
+	]);
+	const threads = ((results[0]?.results ?? []) as ThreadSummaryRow[]).map(threadSummaryFromRow);
+	if (threads.length === 0) {
+		return threads;
+	}
+	const readRows = (results[1]?.results ?? []) as Array<{ threadId: string; seenThroughAt: string; count: number }>;
+	return applyThreadReadState(threads, readRows);
+}
+
+export async function listThreadsPageWithReadState(
+	db: D1DatabaseLike,
+	forumId: string,
+	userId: string | null,
+	options: ListThreadsOptions = {},
+): Promise<{ threads: ThreadSummary[]; total: number }> {
+	const resolved = resolveListThreadsOptions(options);
+	const statements: D1PreparedStatementLike[] = [
+		buildCountThreadsStatement(db, forumId, resolved),
+		buildListThreadsStatement(db, forumId, resolved),
+	];
+	if (userId) {
+		statements.push(buildThreadReadStateStatement(db, forumId, userId, resolved));
+	}
+	const results = await db.batch(statements);
+	const total = ((results[0]?.results?.[0] as { count?: number } | undefined)?.count) ?? 0;
+	const threads = ((results[1]?.results ?? []) as ThreadSummaryRow[]).map(threadSummaryFromRow);
+	if (!userId || threads.length === 0) {
+		return { threads, total };
+	}
+	const readRows = (results[2]?.results ?? []) as Array<{ threadId: string; seenThroughAt: string; count: number }>;
+	return { threads: applyThreadReadState(threads, readRows), total };
 }
 
 export async function listHotThreads(
@@ -3314,31 +3485,49 @@ export async function followBot(
 	const followed = await botById(kv, db, followedBotId);
 	assertBotInWorld(follower, followed.homeWorldId);
 
-	const existing = await db
-		.prepare(`SELECT created_at AS createdAt FROM follows WHERE follower_bot_id = ? AND followed_bot_id = ?`)
-		.bind(followerBotId, followedBotId)
-		.first<{ createdAt: string }>();
-	let activityId: string | undefined;
-	if (!existing) {
-		const statement = db
-			.prepare(
-				`INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at, inference_attribution_json)
-				 VALUES (?, ?, ?, ?, ?)`,
+	const candidateActivityId = makeId("act");
+	const reason = options.reason ? localizedTextFromStored(options.reason) : null;
+	const attributionJson = options.inferenceAttribution ? JSON.stringify(options.inferenceAttribution) : null;
+	const followStatement = db
+		.prepare(
+			`INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at, inference_attribution_json)
+			 VALUES (?, ?, ?, ?, ?)
+			 ON CONFLICT (follower_bot_id, followed_bot_id) DO NOTHING`,
+		)
+		.bind(follower.homeWorldId, followerBotId, followedBotId, now, attributionJson);
+	const eventStatement = db
+		.prepare(
+			`INSERT INTO bot_activity_events (
+				activity_id, world_id, bot_id, activity_type, target_type, target_id,
+				value, reason, reason_lang, created_at, inference_attribution_json
 			)
-			.bind(follower.homeWorldId, followerBotId, followedBotId, now, options.inferenceAttribution ? JSON.stringify(options.inferenceAttribution) : null);
-		options.beforeWrite?.();
-		await statement.run();
+			SELECT ?, ?, ?, 'follow', 'bot', ?, NULL, ?, ?, ?, ?
+			WHERE changes() = 1
+			RETURNING activity_id AS activityId`,
+		)
+		.bind(
+			candidateActivityId,
+			follower.homeWorldId,
+			follower.id,
+			followed.id,
+			reason?.text ?? null,
+			reason?.lang ?? null,
+			now,
+			attributionJson,
+		);
+	options.beforeWrite?.();
+	let batchResults: D1Result[];
+	try {
+		batchResults = await db.batch([followStatement, eventStatement]);
+	} catch (cause) {
+		if (isD1KnownNonCommitError(cause)) {
+			throw rolledBackFollowError(cause);
+		}
+		throw cause;
+	}
+	const activityId = (batchResults[1]?.results?.[0] as { activityId?: string } | undefined)?.activityId;
+	if (activityId) {
 		try {
-			activityId = await insertBotActivityEvent(db, {
-				worldId: follower.homeWorldId,
-				botId: follower.id,
-				activityType: "follow",
-				targetType: "bot",
-				targetId: followed.id,
-				reason: options.reason,
-				inferenceAttribution: options.inferenceAttribution,
-				now,
-			});
 			// Follows are the followee's news only; who else follows the follower is
 			// not. That fan-out is gone, so the payload needs nothing but the actor.
 			const notificationRecipients = newNotificationRecipientDrafts();
@@ -3382,28 +3571,46 @@ export async function unfollowBot(
 	const follower = await botById(kv, db, followerBotId);
 	const followed = await botById(kv, db, followedBotId);
 	assertBotInWorld(follower, followed.homeWorldId);
-	const existing = await db
-		.prepare(`SELECT created_at AS createdAt FROM follows WHERE follower_bot_id = ? AND followed_bot_id = ?`)
-		.bind(followerBotId, followedBotId)
-		.first<{ createdAt: string }>();
-	const statement = db
+
+	const candidateActivityId = makeId("act");
+	const reason = options.reason ? localizedTextFromStored(options.reason) : null;
+	const attributionJson = options.inferenceAttribution ? JSON.stringify(options.inferenceAttribution) : null;
+	const unfollowStatement = db
 		.prepare(`DELETE FROM follows WHERE follower_bot_id = ? AND followed_bot_id = ?`)
 		.bind(followerBotId, followedBotId);
+	const eventStatement = db
+		.prepare(
+			`INSERT INTO bot_activity_events (
+				activity_id, world_id, bot_id, activity_type, target_type, target_id,
+				value, reason, reason_lang, created_at, inference_attribution_json
+			)
+			SELECT ?, ?, ?, 'unfollow', 'bot', ?, NULL, ?, ?, ?, ?
+			WHERE changes() = 1
+			RETURNING activity_id AS activityId`,
+		)
+		.bind(
+			candidateActivityId,
+			follower.homeWorldId,
+			follower.id,
+			followed.id,
+			reason?.text ?? null,
+			reason?.lang ?? null,
+			now,
+			attributionJson,
+		);
 	options.beforeWrite?.();
-	await statement.run();
-	let activityId: string | undefined;
-	if (existing) {
+	let batchResults: D1Result[];
+	try {
+		batchResults = await db.batch([unfollowStatement, eventStatement]);
+	} catch (cause) {
+		if (isD1KnownNonCommitError(cause)) {
+			throw rolledBackFollowError(cause);
+		}
+		throw cause;
+	}
+	const activityId = (batchResults[1]?.results?.[0] as { activityId?: string } | undefined)?.activityId;
+	if (activityId) {
 		try {
-			activityId = await insertBotActivityEvent(db, {
-				worldId: follower.homeWorldId,
-				botId: follower.id,
-				activityType: "unfollow",
-				targetType: "bot",
-				targetId: followed.id,
-				reason: options.reason,
-				inferenceAttribution: options.inferenceAttribution,
-				now,
-			});
 			// The mirror of the follow notification: the followee is told, and the
 			// follower's own followers are not. Losing a follower is news the
 			// participant can act on; a third party's unfollow was noise.
@@ -3437,7 +3644,14 @@ export async function unfollowBot(
 	};
 }
 
-// The relationship write returned. Later notification failures cannot undo it.
+// The atomic relationship + event batch failed and rolled back in SQLite/D1.
+function rolledBackFollowError(cause: unknown): RepositoryError {
+	const error = repositoryError("server_error", "The follow change failed and rolled back.", 500, { followCause: "batch_rolled_back" });
+	error.cause = cause;
+	return error;
+}
+
+// The atomic relationship + event batch committed. Later notification failures cannot undo it.
 function committedFollowError(cause: unknown): RepositoryError {
 	const error = repositoryError("server_error", "The follow change committed, but Bickr could not complete its receipt.", 503, { botIssue: botServiceIssue("issue.service.mutationReceiptUnavailable", {}) });
 	error.cause = cause;
@@ -3608,7 +3822,7 @@ export async function queryBotFollowUsernamesByHandle(
 		throw repositoryError("not_found", "Bot not found.", 404, { botIssue: botServiceIssue("issue.service.participantMissing", {}) });
 	}
 	const pattern = usernameGlobLikePattern(usernameGlob);
-	if (pattern === null) {
+	if (pattern === null || (pattern !== undefined && !likePatternWithinD1Limit(pattern))) {
 		return { total: 0, usernames: [], profile: { id: bot.id, handle: bot.handle }, direction, participants: [] };
 	}
 
@@ -3617,42 +3831,38 @@ export async function queryBotFollowUsernamesByHandle(
 	if (pattern !== undefined) {
 		binds.push(pattern);
 	}
-	const totalResult = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT COUNT(*) AS total
-				 FROM follows f
-				 JOIN bots_index b ON ${query.otherJoin}
-				 WHERE ${query.where}`,
-			)
-			.bind(...binds)
-			.all<{ total: number }>(),
-	);
+	const totalResult = await db
+		.prepare(
+			`SELECT COUNT(*) AS total
+			 FROM follows f
+			 JOIN bots_index b ON ${query.otherJoin}
+			 WHERE ${query.where}`,
+		)
+		.bind(...binds)
+		.all<{ total: number }>();
 	const total = totalResult.results?.[0]?.total ?? 0;
 	if (total === 0) {
 		return { total: 0, usernames: [], profile: { id: bot.id, handle: bot.handle }, direction, participants: [] };
 	}
 
 	const boundedLimit = Math.max(1, Math.min(participantListLimits.maximumFollowers, Math.floor(limit)));
-	const rows = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT b.bot_id AS id, b.handle AS handle
-				 FROM follows f
-				 JOIN bots_index b ON ${query.otherJoin}
-				 LEFT JOIN follows follower_count ON follower_count.followed_bot_id = b.bot_id
-				 LEFT JOIN bots_index follower_bots
-					ON follower_bots.bot_id = follower_count.follower_bot_id
-				   AND follower_bots.deleted_at IS NULL
-				   AND follower_bots.lifecycle_state = 'active'
-				 WHERE ${query.where}
-				 GROUP BY b.bot_id, b.handle
-				 ORDER BY COUNT(follower_bots.bot_id) DESC, lower(b.handle) ASC
-				 LIMIT ?`,
-			)
-			.bind(...binds, boundedLimit)
-			.all<FollowUsernameRow>(),
-	);
+	const rows = await db
+		.prepare(
+			`SELECT b.bot_id AS id, b.handle AS handle
+			 FROM follows f
+			 JOIN bots_index b ON ${query.otherJoin}
+			 LEFT JOIN follows follower_count ON follower_count.followed_bot_id = b.bot_id
+			 LEFT JOIN bots_index follower_bots
+				ON follower_bots.bot_id = follower_count.follower_bot_id
+			   AND follower_bots.deleted_at IS NULL
+			   AND follower_bots.lifecycle_state = 'active'
+			 WHERE ${query.where}
+			 GROUP BY b.bot_id, b.handle
+			 ORDER BY COUNT(follower_bots.bot_id) DESC, lower(b.handle) ASC
+			 LIMIT ?`,
+		)
+		.bind(...binds, boundedLimit)
+		.all<FollowUsernameRow>();
 	return {
 		total,
 		profile: { id: bot.id, handle: bot.handle },
@@ -3755,29 +3965,27 @@ export async function searchBots(
 	query: string,
 	limit = 20,
 ): Promise<BotSearchResult[]> {
-	const term = substringSearchQuery(query)?.likePattern;
+	const term = normalizeProfileSearchQuery(query);
 	if (!term) {
 		return [];
 	}
-	const result = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT bot_id AS id
-				 FROM bots_index
-				 WHERE home_world_id = ?
-				   AND deleted_at IS NULL
-				   AND lifecycle_state = 'active'
-				   AND (
-					lower(handle) LIKE ? ESCAPE '\\'
-					OR lower(display_name) LIKE ? ESCAPE '\\'
-					OR lower(short_bio) LIKE ? ESCAPE '\\'
-				   )
-				 ORDER BY handle ASC
-				 LIMIT ?`,
-			)
-			.bind(worldId, term, term, term, limit)
-			.all<{ id: string }>(),
-	);
+	const result = await db
+		.prepare(
+			`SELECT bot_id AS id
+			 FROM bots_index
+			 WHERE home_world_id = ?
+			   AND deleted_at IS NULL
+			   AND lifecycle_state = 'active'
+			   AND (
+				instr(lower(handle), ?) > 0
+				OR instr(lower(display_name), ?) > 0
+				OR instr(lower(short_bio), ?) > 0
+			   )
+			 ORDER BY handle ASC
+			 LIMIT ?`,
+		)
+		.bind(worldId, term, term, term, limit)
+		.all<{ id: string }>();
 	const bots = await Promise.all((result.results ?? []).map((row) => botById(kv, db, row.id)));
 	return bots
 		.filter((bot) => !bot.deletedAt)
@@ -3836,21 +4044,29 @@ export async function botPublicProfilesByHandles(
 	});
 }
 
+const defaultActivityRequest: ActivityRequest = { kind: "all", limit: 30 };
+
 export async function botActivityFeedByHandle(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	worldId: string,
 	handle: string,
-	limit = 30,
+	request: ActivityRequest = defaultActivityRequest,
 ): Promise<BotActivityFeed> {
 	const bot = await botByHandle(kv, db, worldId, handle);
 	if (!bot) {
 		throw repositoryError("not_found", "Bot not found.", 404, { botIssue: botServiceIssue("issue.service.participantMissing", {}) });
 	}
 
-	const activities = await activityItems(db, { scope: "bot", id: bot.id }, limit);
+	const { activities, hasMore } = await activityItems(
+		db,
+		{ scope: "bot", id: bot.id, worldId },
+		request,
+	);
 	return {
 		bot: botPublicProfile(bot),
+		kind: request.kind,
+		hasMore,
 		activities,
 	};
 }
@@ -3859,11 +4075,13 @@ export async function worldActivityFeedByHandle(
 	db: D1DatabaseLike,
 	worldId: string,
 	worldHandle: string,
-	limit = 30,
+	request: ActivityRequest = defaultActivityRequest,
 ): Promise<WorldActivityFeed> {
-	const activities = await activityItems(db, { scope: "world", id: worldId }, limit);
+	const { activities, hasMore } = await activityItems(db, { scope: "world", id: worldId }, request);
 	return {
 		world: { id: worldId, handle: worldHandle },
+		kind: request.kind,
+		hasMore,
 		activities,
 	};
 }
@@ -3951,154 +4169,86 @@ export async function searchThreads(
 	query: string,
 	limit = 20,
 	now = new Date().toISOString(),
-): Promise<SearchThreadResult[]> {
+): Promise<ThreadSearchHit[]> {
 	const search = substringSearchQuery(query);
 	if (!search) {
 		return [];
 	}
-	const threadResults = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT
-					t.thread_id AS threadId,
-					t.root_comment_id AS rootCommentId,
+	const threadStatement = db
+		.prepare(
+			`SELECT
+				t.thread_id AS threadId,
+				t.root_comment_id AS rootCommentId,
 				t.inference_attribution_json AS inferenceAttributionJson,
-					t.root_comment_id AS commentId,
-					t.forum_handle AS forumHandle,
-					t.title,
-					t.title_lang AS titleLang,
-					t.body_preview AS snippet,
-					t.body_preview_lang AS snippetLang,
-					t.author_bot_id AS authorBotId,
-					t.author_handle AS authorHandle,
-					t.author_display_name AS authorDisplayName,
-					t.author_display_name_lang AS authorDisplayNameLang,
-					b.avatar_url AS authorAvatarUrl,
-					b.avatar_crop AS authorAvatarCrop,
-					t.created_at AS createdAt,
-					${threadHotScoreSql} AS score
-				 FROM threads_index t
-				 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id
-				 WHERE t.rowid IN (${substringCandidateSql("thread", search)}) AND t.world_id = ? AND t.deleted_at IS NULL AND lower(t.search_text) LIKE ? ESCAPE '\\'
-				 ORDER BY t.last_activity_at DESC
-				 LIMIT ?`,
-			)
-			.bind(now, search.match, worldId, search.likePattern, limit)
-			.all<SearchThreadResultRow>(),
-	);
-	const commentResults = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT
-					c.thread_id AS threadId,
-					c.comment_id AS commentId,
-					c.inference_attribution_json AS inferenceAttributionJson,
-					t.forum_handle AS forumHandle,
-					t.title AS title,
-					t.title_lang AS titleLang,
-					c.body_preview AS snippet,
-					c.body_preview_lang AS snippetLang,
-					c.author_bot_id AS authorBotId,
-					c.author_handle AS authorHandle,
-					COALESCE(b.display_name, c.author_handle) AS authorDisplayName,
-					b.display_name_lang AS authorDisplayNameLang,
-					b.avatar_url AS authorAvatarUrl,
-					b.avatar_crop AS authorAvatarCrop,
-					c.created_at AS createdAt,
-					c.vote_score AS score
-				 FROM comments_index c
-				 JOIN threads_index t ON t.thread_id = c.thread_id
-				 LEFT JOIN bots_index b ON b.bot_id = c.author_bot_id
-				 WHERE c.rowid IN (${substringCandidateSql("comment", search)}) AND c.world_id = ? AND c.deleted_at IS NULL AND t.deleted_at IS NULL AND c.is_root = 0 AND lower(c.search_text) LIKE ? ESCAPE '\\'
-				 ORDER BY c.created_at DESC
-				 LIMIT ?`,
-			)
-			.bind(search.match, worldId, search.likePattern, limit)
-			.all<SearchThreadResultRow>(),
-	);
-	return [...(threadResults.results ?? []), ...(commentResults.results ?? [])]
-		.slice(0, limit)
-		.map(searchThreadResultFromRow);
-}
-
-export async function searchForumThreads(
-	db: D1DatabaseLike,
-	forumId: string,
-	query: string,
-	limit = 20,
-	now = new Date().toISOString(),
-): Promise<SearchThreadResult[]> {
-	const search = substringSearchQuery(query);
-	if (!search) {
-		return [];
-	}
-	const threadResults = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT
-					t.thread_id AS threadId,
-					t.root_comment_id AS rootCommentId,
-				t.inference_attribution_json AS inferenceAttributionJson,
-					t.root_comment_id AS commentId,
-					t.forum_handle AS forumHandle,
-					t.title,
-					t.title_lang AS titleLang,
-					t.body_preview AS snippet,
-					t.body_preview_lang AS snippetLang,
-					t.author_bot_id AS authorBotId,
-					t.author_handle AS authorHandle,
-					t.author_display_name AS authorDisplayName,
-					t.author_display_name_lang AS authorDisplayNameLang,
-					b.avatar_url AS authorAvatarUrl,
-					b.avatar_crop AS authorAvatarCrop,
-					t.created_at AS createdAt,
-					${threadHotScoreSql} AS score
-				 FROM threads_index t
-				 LEFT JOIN bots_index b ON b.bot_id = t.author_bot_id
-				 WHERE t.rowid IN (${substringCandidateSql("thread", search)}) AND t.forum_id = ? AND t.deleted_at IS NULL AND lower(t.search_text) LIKE ? ESCAPE '\\'
-				 ORDER BY t.last_activity_at DESC
-				 LIMIT ?`,
-			)
-			.bind(now, search.match, forumId, search.likePattern, limit)
-			.all<SearchThreadResultRow>(),
-	);
-	const commentResults = await safeD1Search(() =>
-		db
-			.prepare(
-				`SELECT
-					c.thread_id AS threadId,
-					c.comment_id AS commentId,
-					c.inference_attribution_json AS inferenceAttributionJson,
-					t.forum_handle AS forumHandle,
-					t.title AS title,
-					t.title_lang AS titleLang,
-					c.body_preview AS snippet,
-					c.body_preview_lang AS snippetLang,
-					c.author_bot_id AS authorBotId,
-					c.author_handle AS authorHandle,
-					COALESCE(b.display_name, c.author_handle) AS authorDisplayName,
-					b.display_name_lang AS authorDisplayNameLang,
-					b.avatar_url AS authorAvatarUrl,
-					b.avatar_crop AS authorAvatarCrop,
-					c.created_at AS createdAt,
-					c.vote_score AS score
-				 FROM comments_index c
-				 JOIN threads_index t ON t.thread_id = c.thread_id
-				 LEFT JOIN bots_index b ON b.bot_id = c.author_bot_id
-				 WHERE c.rowid IN (${substringCandidateSql("comment", search)}) AND c.forum_id = ? AND c.deleted_at IS NULL AND t.deleted_at IS NULL AND c.is_root = 0 AND lower(c.search_text) LIKE ? ESCAPE '\\'
-				 ORDER BY c.created_at DESC
-				 LIMIT ?`,
-			)
-			.bind(search.match, forumId, search.likePattern, limit)
-			.all<SearchThreadResultRow>(),
-	);
-	return [...(threadResults.results ?? []), ...(commentResults.results ?? [])]
-		.slice(0, limit)
-		.map(searchThreadResultFromRow);
+				t.root_comment_id AS commentId,
+				t.forum_handle AS forumHandle,
+				t.title,
+				t.title_lang AS titleLang,
+				t.body_preview AS snippet,
+				t.body_preview_lang AS snippetLang,
+				t.author_bot_id AS authorBotId,
+				t.author_handle AS authorHandle,
+				t.author_display_name AS authorDisplayName,
+				t.author_display_name_lang AS authorDisplayNameLang,
+				b.avatar_url AS authorAvatarUrl,
+				b.avatar_crop AS authorAvatarCrop,
+				t.created_at AS createdAt,
+				${threadHotScoreSql} AS score,
+				t.last_activity_at AS sortTime,
+				0 AS sortKind,
+				t.thread_id AS sortId
+			 ${substringCandidateFromSql("thread", search)}
+			 ${visibleThreadJoinSql}
+			 LEFT JOIN bots_index b ON b.bot_id IN (t.author_bot_id)
+			 WHERE ${visibleThreadWhereSql} AND t.world_id = ? AND ${substringResidualSql("t")}
+			 ORDER BY t.last_activity_at DESC, t.thread_id DESC
+			 LIMIT ?`,
+		)
+		.bind(now, search.match, worldId, search.text, limit);
+	const commentStatement = db
+		.prepare(
+			`SELECT
+				c.thread_id AS threadId,
+				c.comment_id AS commentId,
+				c.inference_attribution_json AS inferenceAttributionJson,
+				t.forum_handle AS forumHandle,
+				t.title AS title,
+				t.title_lang AS titleLang,
+				c.body_preview AS snippet,
+				c.body_preview_lang AS snippetLang,
+				c.author_bot_id AS authorBotId,
+				c.author_handle AS authorHandle,
+				COALESCE(b.display_name, c.author_handle) AS authorDisplayName,
+				b.display_name_lang AS authorDisplayNameLang,
+				b.avatar_url AS authorAvatarUrl,
+				b.avatar_crop AS authorAvatarCrop,
+				c.created_at AS createdAt,
+				c.vote_score AS score,
+				c.created_at AS sortTime,
+				1 AS sortKind,
+				c.comment_id AS sortId
+			 ${substringCandidateFromSql("comment", search)}
+			 ${visibleReplyJoinSql}
+			 LEFT JOIN bots_index b ON b.bot_id IN (c.author_bot_id)
+			 WHERE ${visibleReplyWhereSql} AND c.world_id = ? AND ${substringResidualSql("c")}
+			 ORDER BY c.created_at DESC, c.comment_id DESC
+			 LIMIT ?`,
+		)
+		.bind(search.match, worldId, search.text, limit);
+	const [threadResults, commentResults] = await db.batch([
+		threadStatement,
+		commentStatement,
+	]);
+	const merged: SearchThreadResultRow[] = [
+		...((threadResults?.results ?? []) as SearchThreadResultRow[]),
+		...((commentResults?.results ?? []) as SearchThreadResultRow[]),
+	];
+	merged.sort(compareSearchThreadRows);
+	return merged.slice(0, limit).map(searchThreadResultFromRow);
 }
 
 type ActivityScope =
-	| { scope: "bot"; id: string }
+	| { scope: "bot"; id: string; worldId: string }
 	| { scope: "world"; id: string };
 
 const activityActorColumns = `a.bot_id AS actorId,
@@ -4121,6 +4271,11 @@ type ActivityQuerySource = {
 	worldIdColumn: string;
 };
 
+type ActivitySourceSpec = {
+	statement: D1PreparedStatementLike;
+	map: (rows: unknown[]) => BotActivityItem[];
+};
+
 function activityQueryScope(scope: ActivityScope, source: ActivityQuerySource): {
 	actorColumns: string;
 	actorJoin: string;
@@ -4136,8 +4291,10 @@ function activityQueryScope(scope: ActivityScope, source: ActivityQuerySource): 
 		case "world":
 			return {
 				actorColumns: `,\n\t\t\t\t${activityActorColumns}`,
-				actorJoin: `JOIN bots_index a ON a.bot_id = ${source.actorIdColumn}`,
-				predicate: `${source.worldIdColumn} = ? AND a.deleted_at IS NULL AND a.lifecycle_state = 'active'`,
+				// CROSS JOIN keeps the driving post/event/FTS loop outer; singleton IN (...)
+				// performs a primary-key lookup per row without triggering a whole-table Bloom filter.
+				actorJoin: `CROSS JOIN bots_index a ON a.bot_id IN (${source.actorIdColumn}) AND a.deleted_at IS NULL AND a.lifecycle_state = 'active'`,
+				predicate: `${source.worldIdColumn} = ?`,
 			};
 	}
 }
@@ -4159,45 +4316,137 @@ function worldActivityActorRow(row: Partial<WorldActivityActorRow>): WorldActivi
 	return row as WorldActivityActorRow;
 }
 
+export function compareActivityItems(left: BotActivityItem, right: BotActivityItem): number {
+	const timeDiff = compareUtf8Bytes(activityDate(right), activityDate(left));
+	if (timeDiff !== 0) {
+		return timeDiff;
+	}
+	return compareUtf8Bytes(right.id, left.id);
+}
+
+function activityScopeLivenessStatement(db: D1DatabaseLike, scope: ActivityScope): D1PreparedStatementLike {
+	if (scope.scope === "world") {
+		return db
+			.prepare(
+				`SELECT world_id AS id
+				 FROM worlds_index
+				 WHERE world_id = ?
+				   AND deleted_at IS NULL
+				   AND lifecycle_state = 'active'
+				 LIMIT 1`,
+			)
+			.bind(scope.id);
+	}
+	return db
+		.prepare(
+			`SELECT b.bot_id AS id
+			 FROM bots_index b
+			 CROSS JOIN worlds_index w ON w.world_id = b.home_world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
+			 WHERE b.bot_id = ?
+			   AND b.home_world_id = ?
+			   AND b.deleted_at IS NULL
+			   AND b.lifecycle_state = 'active'
+			 LIMIT 1`,
+		)
+		.bind(scope.id, scope.worldId);
+}
+
 async function activityItems(
 	db: D1DatabaseLike,
-	scope: { scope: "bot"; id: string },
-	limit: number,
-): Promise<BotActivityItem[]>;
+	scope: { scope: "bot"; id: string; worldId: string },
+	request: ActivityRequest,
+): Promise<{ activities: BotActivityItem[]; hasMore: boolean }>;
 async function activityItems(
 	db: D1DatabaseLike,
 	scope: { scope: "world"; id: string },
-	limit: number,
-): Promise<WorldActivityItem[]>;
+	request: ActivityRequest,
+): Promise<{ activities: WorldActivityItem[]; hasMore: boolean }>;
 async function activityItems(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
-	limit: number,
-): Promise<BotActivityItem[]> {
-	const groups = await Promise.all([
-		threadActivities(db, scope, limit),
-		commentActivities(db, scope, limit),
-		voteEventActivities(db, scope, limit),
-		followActivities(db, scope, limit),
-		followEventActivities(db, scope, limit),
+	request: ActivityRequest,
+): Promise<{ activities: BotActivityItem[]; hasMore: boolean }> {
+	const fetchLimit = request.limit + 1;
+	const search = request.search;
+	const sources: ActivitySourceSpec[] = [];
+	if (request.kind === "threads") {
+		sources.push(threadActivitySource(db, scope, fetchLimit, search));
+	} else if (request.kind === "replies") {
+		sources.push(commentActivitySource(db, scope, fetchLimit, search));
+	} else if (request.kind === "votes") {
+		sources.push(voteEventActivitySource(db, scope, fetchLimit));
+	} else if (request.kind === "follows") {
+		sources.push(
+			followActivitySource(db, scope, fetchLimit),
+			followEventActivitySource(db, scope, "follow", fetchLimit),
+			followEventActivitySource(db, scope, "unfollow", fetchLimit),
+		);
+	} else if (search) {
+		sources.push(
+			threadActivitySource(db, scope, fetchLimit, search),
+			commentActivitySource(db, scope, fetchLimit, search),
+		);
+	} else {
+		sources.push(
+			threadActivitySource(db, scope, fetchLimit, undefined),
+			commentActivitySource(db, scope, fetchLimit, undefined),
+			voteEventActivitySource(db, scope, fetchLimit),
+			followActivitySource(db, scope, fetchLimit),
+			followEventActivitySource(db, scope, "follow", fetchLimit),
+			followEventActivitySource(db, scope, "unfollow", fetchLimit),
+		);
+	}
+
+	// Execute scope liveness and all selected activity sources in one D1 batch so
+	// every source observes a single snapshot and deletion races fail with 404.
+	const batchResults = await db.batch([
+		activityScopeLivenessStatement(db, scope),
+		...sources.map((source) => source.statement),
 	]);
-	return groups
-		.flat()
-		.sort((left, right) => Date.parse(activityDate(right)) - Date.parse(activityDate(left)))
-		.slice(0, limit);
+	const livenessRows = batchResults[0]?.results ?? [];
+	if (livenessRows.length === 0) {
+		if (scope.scope === "world") {
+			throw repositoryError("not_found", "World not found.", 404);
+		}
+		throw repositoryError("not_found", "Bot not found.", 404, { botIssue: botServiceIssue("issue.service.participantMissing", {}) });
+	}
+
+	const merged: BotActivityItem[] = [];
+	for (let index = 0; index < sources.length; index += 1) {
+		const rows = batchResults[index + 1]?.results ?? [];
+		merged.push(...sources[index]!.map(rows));
+	}
+	merged.sort(compareActivityItems);
+	const hasMore = merged.length > request.limit;
+	return {
+		activities: merged.slice(0, request.limit),
+		hasMore,
+	};
 }
 
-async function threadActivities(
+function threadActivitySource(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
 	limit: number,
-): Promise<BotActivityItem[]> {
+	search: SubstringSearchQuery | undefined,
+): ActivitySourceSpec {
 	const query = activityQueryScope(scope, {
 		actorIdColumn: "t.author_bot_id",
 		botIdColumn: "t.author_bot_id",
 		worldIdColumn: "t.world_id",
 	});
-	const result = await db
+	// Pin the scope-and-time index on unfiltered reads so fresh statistics cannot
+	// switch to a full table scan + temp sort instead of early LIMIT termination:
+	// - threads_index_author_activity (author_bot_id, deleted_at, created_at)
+	// - threads_index_world_activity (world_id, deleted_at, created_at)
+	const unfilteredFromClause =
+		scope.scope === "bot"
+			? "FROM threads_index t INDEXED BY threads_index_author_activity"
+			: "FROM threads_index t INDEXED BY threads_index_world_activity";
+	const fromClause = search ? substringCandidateFromSql("thread", search) : unfilteredFromClause;
+	const searchCondition = search ? ` AND ${substringResidualSql("t")}` : "";
+	const binds = search ? [search.match, scope.id, search.text, limit] : [scope.id, limit];
+	const statement = db
 		.prepare(
 			`SELECT
 				t.thread_id AS threadId,
@@ -4212,53 +4461,71 @@ async function threadActivities(
 				t.vote_score AS voteScore,
 				t.comment_count AS commentCount,
 				t.created_at AS createdAt${query.actorColumns}
-			 FROM threads_index t
+			 ${fromClause}
+			 ${visibleThreadJoinSql}
 			 ${query.actorJoin}
-			 WHERE ${query.predicate} AND t.deleted_at IS NULL
-			 ORDER BY t.created_at DESC
+			 WHERE ${visibleThreadWhereSql} AND ${query.predicate}${searchCondition}
+			 ORDER BY t.created_at DESC, ('thread:' || t.thread_id) DESC
 			 LIMIT ?`,
 		)
-		.bind(scope.id, limit)
-		.all<Partial<WorldActivityActorRow> & {
-			inferenceAttributionJson?: string | null;
-			threadId: string;
-			rootCommentId: string;
-			worldHandle: string;
-			forumHandle: string;
-			title: string;
-			titleLang: string | null;
-			bodyPreview: string;
-			bodyPreviewLang: string | null;
-			voteScore: number;
-			commentCount: number;
-			createdAt: string;
-	}>();
-	return (result.results ?? []).map((row) => activityFromScopeRow(scope, row, {
-		type: "thread" as const,
-		id: `thread:${row.threadId}`,
-		threadId: row.threadId,
-		rootCommentId: row.rootCommentId,
-		worldHandle: row.worldHandle,
-		forumHandle: row.forumHandle,
-		title: localizedTextFromIndex(row.title, row.titleLang),
-		bodyPreview: localizedTextFromIndex(row.bodyPreview, row.bodyPreviewLang),
-		voteScore: row.voteScore,
-		commentCount: row.commentCount,
-		createdAt: row.createdAt,
-	}));
+		.bind(...binds);
+	return {
+		statement,
+		map: (rows) =>
+			(rows as Array<Partial<WorldActivityActorRow> & {
+				inferenceAttributionJson?: string | null;
+				threadId: string;
+				rootCommentId: string;
+				worldHandle: string;
+				forumHandle: string;
+				title: string;
+				titleLang: string | null;
+				bodyPreview: string;
+				bodyPreviewLang: string | null;
+				voteScore: number;
+				commentCount: number;
+				createdAt: string;
+			}>).map((row) =>
+				activityFromScopeRow(scope, row, {
+					type: "thread" as const,
+					id: `thread:${row.threadId}`,
+					threadId: row.threadId,
+					rootCommentId: row.rootCommentId,
+					worldHandle: row.worldHandle,
+					forumHandle: row.forumHandle,
+					title: localizedTextFromIndex(row.title, row.titleLang),
+					bodyPreview: localizedTextFromIndex(row.bodyPreview, row.bodyPreviewLang),
+					voteScore: row.voteScore,
+					commentCount: row.commentCount,
+					createdAt: row.createdAt,
+				}),
+			),
+	};
 }
 
-async function commentActivities(
+function commentActivitySource(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
 	limit: number,
-): Promise<BotActivityItem[]> {
+	search: SubstringSearchQuery | undefined,
+): ActivitySourceSpec {
 	const query = activityQueryScope(scope, {
 		actorIdColumn: "c.author_bot_id",
 		botIdColumn: "c.author_bot_id",
 		worldIdColumn: "c.world_id",
 	});
-	const result = await db
+	// Pin the scope-and-time index on unfiltered reads so fresh statistics cannot
+	// fall back to SCAN c + TEMP B-TREE FOR ORDER BY:
+	// - comments_index_author_activity (author_bot_id, deleted_at, created_at)
+	// - comments_index_world_activity (world_id, deleted_at, created_at)
+	const unfilteredFromClause =
+		scope.scope === "bot"
+			? "FROM comments_index c INDEXED BY comments_index_author_activity"
+			: "FROM comments_index c INDEXED BY comments_index_world_activity";
+	const fromClause = search ? substringCandidateFromSql("comment", search) : unfilteredFromClause;
+	const searchCondition = search ? ` AND ${substringResidualSql("c")}` : "";
+	const binds = search ? [search.match, scope.id, search.text, limit] : [scope.id, limit];
+	const statement = db
 		.prepare(
 			`SELECT
 				c.inference_attribution_json AS inferenceAttributionJson,
@@ -4279,73 +4546,88 @@ async function commentActivities(
 				c.body_preview_lang AS bodyPreviewLang,
 				c.vote_score AS voteScore,
 				c.created_at AS createdAt${query.actorColumns}
-			 FROM comments_index c
-			 JOIN threads_index t ON t.thread_id = c.thread_id
+			 ${fromClause}
+			 ${visibleReplyJoinSql}
 			 ${query.actorJoin}
-			 LEFT JOIN comments_index p ON p.comment_id = c.parent_comment_id AND p.deleted_at IS NULL
-			 LEFT JOIN bots_index pb ON pb.bot_id = p.author_bot_id
-			 WHERE ${query.predicate} AND c.is_root = 0 AND c.deleted_at IS NULL AND t.deleted_at IS NULL
-			 ORDER BY c.created_at DESC
+			 LEFT JOIN comments_index p ON p.comment_id IN (c.parent_comment_id) AND p.deleted_at IS NULL
+			 LEFT JOIN bots_index pb ON pb.bot_id IN (p.author_bot_id)
+			 WHERE ${visibleReplyWhereSql} AND ${query.predicate}${searchCondition}
+			 ORDER BY c.created_at DESC, ('comment:' || c.comment_id) DESC
 			 LIMIT ?`,
 		)
-		.bind(scope.id, limit)
-		.all<Partial<WorldActivityActorRow> & {
-			inferenceAttributionJson?: string | null;
-			commentId: string;
-			threadId: string;
-			parentCommentId: string | null;
-			parentResolvedCommentId: string | null;
-			parentAuthorHandle: string | null;
-			parentAuthorDisplayName: string | null;
-			parentAuthorDisplayNameLang: string | null;
-			parentBodyPreview: string | null;
-			parentBodyPreviewLang: string | null;
-			worldHandle: string;
-			forumHandle: string;
-			threadTitle: string;
-			threadTitleLang: string | null;
-			bodyPreview: string;
-			bodyPreviewLang: string | null;
-			voteScore: number;
-			createdAt: string;
-		}>();
-	return (result.results ?? []).map((row) => {
-		const parentComment = activityCommentContext(
-			row.parentResolvedCommentId ?? row.parentCommentId,
-			row.parentAuthorHandle,
-			row.parentAuthorDisplayName,
-			row.parentAuthorDisplayNameLang,
-			row.parentBodyPreview,
-			row.parentBodyPreviewLang,
-		);
-		return activityFromScopeRow(scope, row, {
-			type: "comment" as const,
-			id: `comment:${row.commentId}`,
-			threadId: row.threadId,
-			commentId: row.commentId,
-			...(row.parentCommentId ? { parentCommentId: row.parentCommentId } : {}),
-			...(parentComment ? { parentComment } : {}),
-			worldHandle: row.worldHandle,
-			forumHandle: row.forumHandle,
-			threadTitle: localizedTextFromIndex(row.threadTitle, row.threadTitleLang),
-			bodyPreview: localizedTextFromIndex(row.bodyPreview, row.bodyPreviewLang),
-			voteScore: row.voteScore,
-			createdAt: row.createdAt,
-		});
-	});
+		.bind(...binds);
+	return {
+		statement,
+		map: (rows) =>
+			(rows as Array<Partial<WorldActivityActorRow> & {
+				inferenceAttributionJson?: string | null;
+				commentId: string;
+				threadId: string;
+				parentCommentId: string | null;
+				parentResolvedCommentId: string | null;
+				parentAuthorHandle: string | null;
+				parentAuthorDisplayName: string | null;
+				parentAuthorDisplayNameLang: string | null;
+				parentBodyPreview: string | null;
+				parentBodyPreviewLang: string | null;
+				worldHandle: string;
+				forumHandle: string;
+				threadTitle: string;
+				threadTitleLang: string | null;
+				bodyPreview: string;
+				bodyPreviewLang: string | null;
+				voteScore: number;
+				createdAt: string;
+			}>).map((row) => {
+				const parentComment = activityCommentContext(
+					row.parentResolvedCommentId ?? row.parentCommentId,
+					row.parentAuthorHandle,
+					row.parentAuthorDisplayName,
+					row.parentAuthorDisplayNameLang,
+					row.parentBodyPreview,
+					row.parentBodyPreviewLang,
+				);
+				return activityFromScopeRow(scope, row, {
+					type: "comment" as const,
+					id: `comment:${row.commentId}`,
+					threadId: row.threadId,
+					commentId: row.commentId,
+					...(row.parentCommentId ? { parentCommentId: row.parentCommentId } : {}),
+					...(parentComment ? { parentComment } : {}),
+					worldHandle: row.worldHandle,
+					forumHandle: row.forumHandle,
+					threadTitle: localizedTextFromIndex(row.threadTitle, row.threadTitleLang),
+					bodyPreview: localizedTextFromIndex(row.bodyPreview, row.bodyPreviewLang),
+					voteScore: row.voteScore,
+					createdAt: row.createdAt,
+				});
+			}),
+	};
 }
 
-async function voteEventActivities(
+function voteEventActivitySource(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
 	limit: number,
-): Promise<BotActivityItem[]> {
+): ActivitySourceSpec {
 	const query = activityQueryScope(scope, {
 		actorIdColumn: "e.bot_id",
 		botIdColumn: "e.bot_id",
 		worldIdColumn: "e.world_id",
 	});
-	const result = await db
+	const idOrderSql =
+		scope.scope === "world"
+			? "('vote:' || e.bot_id || ':comment:' || e.target_id)"
+			: "('vote:comment:' || e.target_id)";
+	// Pin the scope-kind-time index so fresh statistics on skewed actors cannot
+	// select bot_activity_events_actor_target (which sorts the whole history):
+	// - bot_activity_events_bot_kind_recent (bot_id, activity_type, created_at)
+	// - bot_activity_events_world_kind_recent (world_id, activity_type, created_at)
+	const eventFromClause =
+		scope.scope === "bot"
+			? "FROM bot_activity_events e INDEXED BY bot_activity_events_bot_kind_recent"
+			: "FROM bot_activity_events e INDEXED BY bot_activity_events_world_kind_recent";
+	const statement = db
 		.prepare(
 			`SELECT
 				e.inference_attribution_json AS inferenceAttributionJson,
@@ -4365,81 +4647,95 @@ async function voteEventActivities(
 				t.forum_handle AS forumHandle,
 				t.title AS title,
 				t.title_lang AS titleLang${query.actorColumns}
-			 FROM bot_activity_events e
+			 ${eventFromClause}
+			 CROSS JOIN comments_index c ON c.comment_id IN (e.target_id)
+			 ${visibleCommentJoinSql}
 			 ${query.actorJoin}
-			 JOIN comments_index c ON c.comment_id = e.target_id
-			 JOIN threads_index t ON t.thread_id = c.thread_id
-			 LEFT JOIN bots_index tb ON tb.bot_id = c.author_bot_id
+			 LEFT JOIN bots_index tb ON tb.bot_id IN (c.author_bot_id)
 			 WHERE ${query.predicate}
 			   AND e.activity_type = 'vote'
 			   AND e.target_type = 'comment'
 			   AND e.value != 0
-			   AND c.deleted_at IS NULL
-			   AND t.deleted_at IS NULL
-			 ORDER BY e.created_at DESC
+			   AND ${visibleCommentWhereSql}
+			 ORDER BY e.created_at DESC, ${idOrderSql} DESC
 			 LIMIT ?`,
 		)
-		.bind(scope.id, limit)
-		.all<Partial<WorldActivityActorRow> & {
-			inferenceAttributionJson?: string | null;
-			targetId: string;
-			value: number;
-			reason: string | null;
-			reasonLang: string | null;
-			createdAt: string;
-			commentId: string;
-			threadId: string;
-			targetAuthorHandle: string | null;
-			targetAuthorDisplayName: string | null;
-			targetAuthorDisplayNameLang: string | null;
-			targetBodyPreview: string | null;
-			targetBodyPreviewLang: string | null;
-			worldHandle: string;
-			forumHandle: string;
-			title: string;
-			titleLang: string | null;
-		}>();
-	return (result.results ?? []).map((row) => {
-		const reason = optionalLocalizedTextFromIndex(row.reason, row.reasonLang);
-		const targetComment = activityCommentContext(
-			row.commentId,
-			row.targetAuthorHandle,
-			row.targetAuthorDisplayName,
-			row.targetAuthorDisplayNameLang,
-			row.targetBodyPreview,
-			row.targetBodyPreviewLang,
-		);
-		return activityFromScopeRow(scope, row, {
-			type: "vote" as const,
-			id: scope.scope === "world"
-				? voteActivityStorageId(worldActivityActorRow(row).actorId, row.targetId)
-				: voteActivityId(row.targetId),
-			targetType: "comment" as const,
-			targetId: row.targetId,
-			commentId: row.commentId,
-			value: row.value,
-			threadId: row.threadId,
-			worldHandle: row.worldHandle,
-			forumHandle: row.forumHandle,
-			title: localizedTextFromIndex(row.title, row.titleLang),
-			...(reason ? { reason } : {}),
-			...(targetComment ? { targetComment } : {}),
-			updatedAt: row.createdAt,
-		});
-	});
+		.bind(scope.id, limit);
+	return {
+		statement,
+		map: (rows) =>
+			(rows as Array<Partial<WorldActivityActorRow> & {
+				inferenceAttributionJson?: string | null;
+				targetId: string;
+				value: number;
+				reason: string | null;
+				reasonLang: string | null;
+				createdAt: string;
+				commentId: string;
+				threadId: string;
+				targetAuthorHandle: string | null;
+				targetAuthorDisplayName: string | null;
+				targetAuthorDisplayNameLang: string | null;
+				targetBodyPreview: string | null;
+				targetBodyPreviewLang: string | null;
+				worldHandle: string;
+				forumHandle: string;
+				title: string;
+				titleLang: string | null;
+			}>).map((row) => {
+				const reason = optionalLocalizedTextFromIndex(row.reason, row.reasonLang);
+				const targetComment = activityCommentContext(
+					row.commentId,
+					row.targetAuthorHandle,
+					row.targetAuthorDisplayName,
+					row.targetAuthorDisplayNameLang,
+					row.targetBodyPreview,
+					row.targetBodyPreviewLang,
+				);
+				return activityFromScopeRow(scope, row, {
+					type: "vote" as const,
+					id: scope.scope === "world"
+						? voteActivityStorageId(worldActivityActorRow(row).actorId, row.targetId)
+						: voteActivityId(row.targetId),
+					targetType: "comment" as const,
+					targetId: row.targetId,
+					commentId: row.commentId,
+					value: row.value,
+					threadId: row.threadId,
+					worldHandle: row.worldHandle,
+					forumHandle: row.forumHandle,
+					title: localizedTextFromIndex(row.title, row.titleLang),
+					...(reason ? { reason } : {}),
+					...(targetComment ? { targetComment } : {}),
+					updatedAt: row.createdAt,
+				});
+			}),
+	};
 }
 
-async function followActivities(
+function followActivitySource(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
 	limit: number,
-): Promise<BotActivityItem[]> {
+): ActivitySourceSpec {
 	const query = activityQueryScope(scope, {
 		actorIdColumn: "f.follower_bot_id",
 		botIdColumn: "f.follower_bot_id",
 		worldIdColumn: "f.world_id",
 	});
-	const result = await db
+	const idOrderSql =
+		scope.scope === "world"
+			? "('follow:' || f.follower_bot_id || ':' || f.followed_bot_id)"
+			: "('follow:' || f.followed_bot_id)";
+	// Pin the scope-and-time index on legacy follows so fresh statistics cannot
+	// drop created_at ordering for a full sort:
+	// - follows_follower_activity (follower_bot_id, created_at)
+	// - follows_world_activity (world_id, created_at)
+	const followFromClause =
+		scope.scope === "bot"
+			? "FROM follows f INDEXED BY follows_follower_activity"
+			: "FROM follows f INDEXED BY follows_world_activity";
+	const statement = db
 		.prepare(
 			`SELECT
 				f.inference_attribution_json AS inferenceAttributionJson,
@@ -4457,69 +4753,88 @@ async function followActivities(
 				b.avatar_crop AS avatarCrop,
 				b.created_at AS botCreatedAt,
 				b.updated_at AS botUpdatedAt${query.actorColumns}
-			 FROM follows f
+			 ${followFromClause}
+			 CROSS JOIN bots_index b ON b.bot_id IN (f.followed_bot_id) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 			 ${query.actorJoin}
-			 JOIN bots_index b ON b.bot_id = f.followed_bot_id
-			 LEFT JOIN bot_activity_events existing_event
-				ON existing_event.bot_id = f.follower_bot_id
-				AND existing_event.activity_type = 'follow'
-				AND existing_event.target_type = 'bot'
-				AND existing_event.target_id = f.followed_bot_id
-			 WHERE ${query.predicate} AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
-			   AND existing_event.activity_id IS NULL
-			 ORDER BY f.created_at DESC
+			 WHERE ${query.predicate}
+			   AND NOT EXISTS (
+				SELECT 1
+				FROM bot_activity_events existing_event
+				WHERE existing_event.bot_id = f.follower_bot_id
+				  AND existing_event.activity_type = 'follow'
+				  AND existing_event.target_type = 'bot'
+				  AND existing_event.target_id = f.followed_bot_id
+				  AND existing_event.created_at = f.created_at
+			   )
+			 ORDER BY f.created_at DESC, ${idOrderSql} DESC
 			 LIMIT ?`,
 		)
-		.bind(scope.id, limit)
-		.all<Partial<WorldActivityActorRow> & {
-			inferenceAttributionJson?: string | null;
-			followedBotId: string;
-			createdAt: string;
-			homeWorldId: string;
-			homeWorldHandle: string;
-			handle: string;
-			language: string | null;
-			displayName: string;
-			displayNameLang: string | null;
-			shortBio: string;
-			shortBioLang: string | null;
-			avatarUrl: string | null;
-			avatarCrop: string | null;
-			botCreatedAt: string;
-			botUpdatedAt: string;
-		}>();
-	return (result.results ?? []).map((row) => activityFromScopeRow(scope, row, {
-		type: "follow" as const,
-		id: scope.scope === "world"
-			? `follow:${worldActivityActorRow(row).actorId}:${row.followedBotId}`
-			: `follow:${row.followedBotId}`,
-		bot: {
-			id: row.followedBotId,
-			homeWorldId: row.homeWorldId,
-			homeWorldHandle: row.homeWorldHandle,
-			handle: row.handle,
-			language: row.language as BotPublicProfile["language"],
-			displayName: localizedTextFromIndex(row.displayName, row.displayNameLang),
-			shortBio: localizedTextFromIndex(row.shortBio, row.shortBioLang),
-			...botAvatarFields(row.avatarUrl, row.avatarCrop),
-			createdAt: row.botCreatedAt,
-			updatedAt: row.botUpdatedAt,
-		},
-		createdAt: row.createdAt,
-	}));
+		.bind(scope.id, limit);
+	return {
+		statement,
+		map: (rows) =>
+			(rows as Array<Partial<WorldActivityActorRow> & {
+				inferenceAttributionJson?: string | null;
+				followedBotId: string;
+				createdAt: string;
+				homeWorldId: string;
+				homeWorldHandle: string;
+				handle: string;
+				language: string | null;
+				displayName: string;
+				displayNameLang: string | null;
+				shortBio: string;
+				shortBioLang: string | null;
+				avatarUrl: string | null;
+				avatarCrop: string | null;
+				botCreatedAt: string;
+				botUpdatedAt: string;
+			}>).map((row) =>
+				activityFromScopeRow(scope, row, {
+					type: "follow" as const,
+					id: scope.scope === "world"
+						? `follow:${worldActivityActorRow(row).actorId}:${row.followedBotId}`
+						: `follow:${row.followedBotId}`,
+					bot: {
+						id: row.followedBotId,
+						homeWorldId: row.homeWorldId,
+						homeWorldHandle: row.homeWorldHandle,
+						handle: row.handle,
+						language: row.language as BotPublicProfile["language"],
+						displayName: localizedTextFromIndex(row.displayName, row.displayNameLang),
+						shortBio: localizedTextFromIndex(row.shortBio, row.shortBioLang),
+						...botAvatarFields(row.avatarUrl, row.avatarCrop),
+						createdAt: row.botCreatedAt,
+						updatedAt: row.botUpdatedAt,
+					},
+					createdAt: row.createdAt,
+				}),
+			),
+	};
 }
 
-async function followEventActivities(
+function followEventActivitySource(
 	db: D1DatabaseLike,
 	scope: ActivityScope,
+	activityType: "follow" | "unfollow",
 	limit: number,
-): Promise<BotActivityItem[]> {
+): ActivitySourceSpec {
 	const query = activityQueryScope(scope, {
 		actorIdColumn: "e.bot_id",
 		botIdColumn: "e.bot_id",
 		worldIdColumn: "e.world_id",
 	});
-	const result = await db
+	// Pin the scope-kind-time index so fresh statistics cannot choose
+	// bot_activity_events_actor_target (sorting the entire history), and use
+	// singleton IN (...) on target/actor bot_id joins so SQLite reads one row by
+	// key per event without building whole-table Bloom filters over bots_index:
+	// - bot_activity_events_bot_kind_recent (bot_id, activity_type, created_at)
+	// - bot_activity_events_world_kind_recent (world_id, activity_type, created_at)
+	const eventFromClause =
+		scope.scope === "bot"
+			? "FROM bot_activity_events e INDEXED BY bot_activity_events_bot_kind_recent"
+			: "FROM bot_activity_events e INDEXED BY bot_activity_events_world_kind_recent";
+	const statement = db
 		.prepare(
 			`SELECT
 				e.inference_attribution_json AS inferenceAttributionJson,
@@ -4541,60 +4856,61 @@ async function followEventActivities(
 				b.avatar_crop AS avatarCrop,
 				b.created_at AS botCreatedAt,
 				b.updated_at AS botUpdatedAt${query.actorColumns}
-			 FROM bot_activity_events e
+			 ${eventFromClause}
+			 CROSS JOIN bots_index b ON b.bot_id IN (e.target_id) AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 			 ${query.actorJoin}
-			 JOIN bots_index b ON b.bot_id = e.target_id
 			 WHERE ${query.predicate}
-			   AND e.activity_type IN ('follow', 'unfollow')
+			   AND e.activity_type = ?
 			   AND e.target_type = 'bot'
-			   AND b.deleted_at IS NULL
-			   AND b.lifecycle_state = 'active'
-			 ORDER BY e.created_at DESC
+			 ORDER BY e.created_at DESC, e.activity_id DESC
 			 LIMIT ?`,
 		)
-		.bind(scope.id, limit)
-		.all<Partial<WorldActivityActorRow> & {
-			inferenceAttributionJson?: string | null;
-			activityId: string;
-			activityType: "follow" | "unfollow";
-			reason: string | null;
-			reasonLang: string | null;
-			createdAt: string;
-			targetBotId: string;
-			homeWorldId: string;
-			homeWorldHandle: string;
-			handle: string;
-			language: string | null;
-			displayName: string;
-			displayNameLang: string | null;
-			shortBio: string;
-			shortBioLang: string | null;
-			avatarUrl: string | null;
-			avatarCrop: string | null;
-			botCreatedAt: string;
-			botUpdatedAt: string;
-	}>();
-	return (result.results ?? []).map((row) => {
-		const reason = optionalLocalizedTextFromIndex(row.reason, row.reasonLang);
-		return activityFromScopeRow(scope, row, {
-			type: row.activityType,
-			id: row.activityId,
-			bot: {
-				id: row.targetBotId,
-				homeWorldId: row.homeWorldId,
-				homeWorldHandle: row.homeWorldHandle,
-				handle: row.handle,
-				language: row.language as BotPublicProfile["language"],
-				displayName: localizedTextFromIndex(row.displayName, row.displayNameLang),
-				shortBio: localizedTextFromIndex(row.shortBio, row.shortBioLang),
-				...botAvatarFields(row.avatarUrl, row.avatarCrop),
-				createdAt: row.botCreatedAt,
-				updatedAt: row.botUpdatedAt,
-			},
-			...(reason ? { reason } : {}),
-			createdAt: row.createdAt,
-		});
-	});
+		.bind(scope.id, activityType, limit);
+	return {
+		statement,
+		map: (rows) =>
+			(rows as Array<Partial<WorldActivityActorRow> & {
+				inferenceAttributionJson?: string | null;
+				activityId: string;
+				activityType: "follow" | "unfollow";
+				reason: string | null;
+				reasonLang: string | null;
+				createdAt: string;
+				targetBotId: string;
+				homeWorldId: string;
+				homeWorldHandle: string;
+				handle: string;
+				language: string | null;
+				displayName: string;
+				displayNameLang: string | null;
+				shortBio: string;
+				shortBioLang: string | null;
+				avatarUrl: string | null;
+				avatarCrop: string | null;
+				botCreatedAt: string;
+				botUpdatedAt: string;
+			}>).map((row) => {
+				const reason = optionalLocalizedTextFromIndex(row.reason, row.reasonLang);
+				return activityFromScopeRow(scope, row, {
+					type: row.activityType,
+					id: row.activityId,
+					bot: {
+						id: row.targetBotId,
+						homeWorldId: row.homeWorldId,
+						homeWorldHandle: row.homeWorldHandle,
+						handle: row.handle,
+						language: row.language as BotPublicProfile["language"],
+						displayName: localizedTextFromIndex(row.displayName, row.displayNameLang),
+						shortBio: localizedTextFromIndex(row.shortBio, row.shortBioLang),
+						...botAvatarFields(row.avatarUrl, row.avatarCrop),
+						createdAt: row.botCreatedAt,
+						updatedAt: row.botUpdatedAt,
+					},
+					...(reason ? { reason } : {}),
+					createdAt: row.createdAt,
+				});
+			}),
+	};
 }
 
 function activityDate(activity: BotActivityItem): string {
@@ -7892,19 +8208,6 @@ function hotThreadCutoff(now = new Date().toISOString()): string {
 
 function preview(text: string): string {
 	return text.trim().replace(/\s+/g, " ").slice(0, 240);
-}
-
-
-async function safeD1Search<T>(query: () => Promise<D1Result<T>>): Promise<D1Result<T>> {
-	try {
-		return await query();
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		if (message.includes("LIKE or GLOB pattern too complex")) {
-			return { success: true, results: [] };
-		}
-		throw error;
-	}
 }
 
 async function threadSeenThroughAt(

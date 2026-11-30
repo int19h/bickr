@@ -9619,7 +9619,7 @@ function apiErrorDetails(value: unknown): ApiErrorPayload['details'] | undefined
 	const details = runtimeRecord(value);
 	const existingThread = apiErrorExistingThread(details.existingThread);
 	const forumWriteCause = apiErrorForumWriteCause(details.forumWriteCause);
-	const followCause = details.followCause === 'self_follow' ? details.followCause : undefined;
+	const followCause = details.followCause === 'self_follow' || details.followCause === 'batch_rolled_back' ? details.followCause : undefined;
 	const botIssue = parseInstructionIssue(botServiceIssueManifest, details.botIssue);
 	const instructionLanguageCause = details.instructionLanguageCause === 'source_not_linked' ? details.instructionLanguageCause : undefined;
 	if (!existingThread && !forumWriteCause && !followCause && !botIssue && !instructionLanguageCause) {

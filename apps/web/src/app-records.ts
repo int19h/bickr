@@ -14,7 +14,6 @@ import type {
 	ForumSummary,
 	PublicUser,
 	ThreadDocument,
-	ThreadSummary,
 	UserProfile,
 	WorldListSummary,
 	WorldSummary,
@@ -119,32 +118,6 @@ export function sortBotsForCascadeDelete(bots: BotSummary[]): BotSummary[] {
 	return [...bots].sort((left, right) => depth(right) - depth(left));
 }
 
-export function renameThreadSummaries(
-	current: Record<string, ThreadSummary[]>,
-	rename: {
-		worldHandle?: string;
-		nextWorldHandle?: string;
-		forumId?: string;
-		forumHandle?: string;
-		nextForumHandle?: string;
-	},
-): Record<string, ThreadSummary[]> {
-	return Object.fromEntries(
-		Object.entries(current).map(([forumId, threads]) => [
-			forumId,
-			threads.map((thread) => ({
-				...thread,
-				...(rename.worldHandle && thread.worldHandle === rename.worldHandle ?
-					{ worldHandle: rename.nextWorldHandle ?? thread.worldHandle }
-				:	{}),
-				...(rename.forumId && thread.forumId === rename.forumId && thread.forumHandle === rename.forumHandle ?
-					{ forumHandle: rename.nextForumHandle ?? thread.forumHandle }
-				:	{}),
-			})),
-		]),
-	);
-}
-
 export function renameThreadDocuments(
 	current: Record<string, ThreadDocument>,
 	rename: {
@@ -171,20 +144,6 @@ export function renameThreadDocuments(
 	);
 }
 
-export function updateThreadSummaryAuthorAvatar(
-	current: Record<string, ThreadSummary[]>,
-	botId: string,
-	avatarUrl: string,
-	avatarCrop: AvatarCrop | undefined,
-): Record<string, ThreadSummary[]> {
-	return Object.fromEntries(
-		Object.entries(current).map(([forumId, threads]) => [
-			forumId,
-			threads.map((thread) => thread.authorBotId === botId ? botAuthoredThreadWithAvatar(thread, avatarUrl, avatarCrop) : thread),
-		]),
-	);
-}
-
 export function updateThreadDocumentAuthorAvatar(
 	current: Record<string, ThreadDocument>,
 	botId: string,
@@ -202,15 +161,6 @@ export function updateThreadDocumentAuthorAvatar(
 			},
 		]),
 	);
-}
-
-export function botAuthoredThreadWithAvatar(thread: ThreadSummary, avatarUrl: string, avatarCrop: AvatarCrop | undefined): ThreadSummary {
-	const next = { ...thread, authorAvatarUrl: avatarUrl };
-	if (avatarCrop) {
-		return { ...next, authorAvatarCrop: avatarCrop };
-	}
-	delete next.authorAvatarCrop;
-	return next;
 }
 
 export function botAuthoredCommentWithAvatar(comment: CommentDocument, avatarUrl: string, avatarCrop: AvatarCrop | undefined): CommentDocument {

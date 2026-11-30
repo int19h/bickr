@@ -37,6 +37,7 @@ import { planEnabled } from '@bickr/shared/note-settings';
 import { InputError, normalizeHandleText } from '@bickr/shared/validation';
 import { legacyStoredToolResultEnvelope } from '@bickr/shared/legacy-tool-result-adapter';
 import type {
+	ToolActivityFeed,
 	ToolResultContentItem,
 	ToolResultEnvelope,
 	ToolResultProfileAction,
@@ -44,7 +45,6 @@ import type {
 } from '@bickr/shared/tool-results';
 import {
 	localizedTextString,
-	type BotActivityFeed,
 	type BotDocument,
 	type BotProfileListResult,
 	type BotPublicProfile,
@@ -53,7 +53,7 @@ import {
 	type CommentDocument,
 	type LocalizedText,
 	type RequiredLocalizedText,
-	type SearchThreadResult,
+	type ThreadSearchHit,
 	type ThreadDocument,
 	type ThreadSummary,
 } from '@bickr/shared/model';
@@ -184,7 +184,7 @@ export class RuntimeTools {
 				const forum = await this.forumFromArgs(bot, normalizedArgs);
 				const threads = await this.annotateThreadSummariesFollowStatus(
 					bot.id,
-					await listThreads(this.runtime.env.BICKR_D1, forum.id, 'recent', numberArg(normalizedArgs.limit, 20)),
+					await listThreads(this.runtime.env.BICKR_D1, forum.id, { sort: 'recent', limit: numberArg(normalizedArgs.limit, 20) }),
 				);
 				result = threads;
 				envelope = { kind: 'threads_listed', order: 'recent', threads, items: uniqueToolResultContentItems(threads.map(threadSummaryContentItem)) };
@@ -428,10 +428,13 @@ export class RuntimeTools {
 					this.runtime.env.BICKR_D1,
 					bot.homeWorldId,
 					usernameArg(normalizedArgs.username),
-					activityLimit,
+					{ kind: 'all', limit: activityLimit },
 				);
 				extraSeenItems = [{ type: 'bot', id: feed.bot.id }];
-				const annotated = await this.annotateActivityFeedFollowStatus(bot.id, feed);
+				const annotated = await this.annotateActivityFeedFollowStatus(bot.id, {
+					bot: feed.bot,
+					activities: feed.activities,
+				});
 				result = annotated;
 				envelope = { kind: 'activity_viewed', feed: annotated };
 				break;
@@ -562,16 +565,20 @@ export class RuntimeTools {
 		const targetPlan = planFollowToolTargets(bot.id, profiles, followed, shouldFollow);
 		const toolName = shouldFollow ? 'follow_profile' : 'unfollow_profile';
 		const skipsByUsername = new Map([...targetPlan.skipped, ...missingSkips].map((skip) => [skip.username, skip]));
-		const skipped = usernames.flatMap((username) => {
-			const skip = skipsByUsername.get(`u/${username}`);
-			return skip ? [skip] : [];
-		});
-		const selfCorrectionMessages = skipped.length > 0 ? [followToolSelfCorrectionMessage(bot.text, toolName, skipped)] : [];
+		const currentSelfCorrectionMessages = (): string[] => {
+			const currentSkipped = usernames.flatMap((username) => {
+				const skip = skipsByUsername.get(`u/${username}`);
+				return skip ? [skip] : [];
+			});
+			return currentSkipped.length > 0 ? [followToolSelfCorrectionMessage(bot.text, toolName, currentSkipped)] : [];
+		};
 		if (targetPlan.validProfiles.length === 0) {
-			throw new SelfCorrectingToolCallError(selfCorrectionMessages[0] ?? followToolSelfCorrectionMessage(bot.text, toolName, []));
+			const messages = currentSelfCorrectionMessages();
+			throw new SelfCorrectingToolCallError(messages[0] ?? followToolSelfCorrectionMessage(bot.text, toolName, []));
 		}
 
 		const results: ToolResultProfileAction[] = [];
+		const effectiveTargets: FollowToolTarget[] = [];
 		let relatedMutationCount = 0;
 		let unrelatedMutationCount = 0;
 		const completed: ToolBatchOutcomeItem[] = [];
@@ -595,25 +602,37 @@ export class RuntimeTools {
 				const follow = shouldFollow
 					? await followBot(this.runtime.env.BICKR_KV, this.runtime.env.BICKR_D1, bot.id, profile.id, undefined, options)
 					: await unfollowBot(this.runtime.env.BICKR_KV, this.runtime.env.BICKR_D1, bot.id, profile.id, undefined, options);
+				if (!follow.activityId) {
+					// Another concurrent request already put this relationship in the
+					// requested state: treat it as a skip so it earns no mutation credit
+					// and is never recorded as a committed item.
+					skipsByUsername.set(`u/${profile.handle}`, {
+						username: `u/${profile.handle}`,
+						reason: shouldFollow ? 'already_following' : 'not_following',
+					});
+					continue;
+				}
 				if (related) relatedMutationCount += 1;
 				else if (spotlightScope) unrelatedMutationCount += 1;
 				const result = { username: profile.handle, following: follow.following,
 					profile: { ...profile, following: follow.following }, reason: target.reason,
-					...(follow.activityId ? { activityId: follow.activityId } : {}) };
+					activityId: follow.activityId };
 				results.push(result);
+				effectiveTargets.push(target);
 				completed.push({ kind: 'recorded', target: `u/${profile.handle}`, targetParticipant: { id: profile.id, handle: profile.handle },
 					envelope: { kind: shouldFollow ? 'profile_followed' : 'profile_unfollowed', profiles: [result] }, scope });
 			} catch (error) {
 				throw new ToolBatchOutcomeError([...completed, { ...batchFailureItem(`u/${profile.handle}`, error, args, scope, dispatched), targetParticipant: { id: profile.id, handle: profile.handle } },
-					...targetPlan.validProfiles.slice(index + 1).map((remaining): ToolBatchOutcomeItem => ({ kind: 'not_attempted', target: `u/${remaining.handle}`, targetParticipant: { id: remaining.id, handle: remaining.handle } }))], error, selfCorrectionMessages);
+					...targetPlan.validProfiles.slice(index + 1).map((remaining): ToolBatchOutcomeItem => ({ kind: 'not_attempted', target: `u/${remaining.handle}`, targetParticipant: { id: remaining.id, handle: remaining.handle } }))], error, currentSelfCorrectionMessages());
 			}
+		}
+		const selfCorrectionMessages = currentSelfCorrectionMessages();
+		if (results.length === 0) {
+			throw new SelfCorrectingToolCallError(selfCorrectionMessages[0] ?? followToolSelfCorrectionMessage(bot.text, toolName, []));
 		}
 		return {
 			results,
-			effectiveTargets: targetPlan.validProfiles.flatMap((profile) => {
-				const target = targetsByUsername.get(profile.handle);
-				return target ? [target] : [];
-			}),
+			effectiveTargets,
 			selfCorrectionMessages,
 			spotlightMutation: {
 				related: relatedMutationCount > 0,
@@ -688,11 +707,10 @@ export class RuntimeTools {
 		return botProfileRelationshipSummaries(this.runtime.env.BICKR_D1, botId, profiles);
 	}
 
-	private async annotateActivityFeedFollowStatus(botId: string, feed: BotActivityFeed): Promise<BotActivityFeed> {
+	private async annotateActivityFeedFollowStatus(botId: string, feed: ToolActivityFeed): Promise<ToolActivityFeed> {
 		const profileIds = [feed.bot.id, ...feed.activities.filter((item) => item.type === 'follow').map((item) => item.bot.id)];
 		const followed = await followedBotIdSet(this.runtime.env.BICKR_D1, botId, profileIds);
 		return {
-			...feed,
 			bot: withProfileFollowStatus(feed.bot, botId, followed),
 			activities: feed.activities.map((item) =>
 				item.type === 'follow'
@@ -729,7 +747,7 @@ export class RuntimeTools {
 		return threads.map((thread) => withAuthorFollowStatus(thread, botId, followed));
 	}
 
-	private async annotateSearchThreadsFollowStatus<T extends SearchThreadResult>(
+	private async annotateSearchThreadsFollowStatus<T extends ThreadSearchHit>(
 		botId: string,
 		threads: T[],
 	): Promise<Array<T & { authorFollowing?: boolean }>> {
@@ -846,7 +864,7 @@ function batchFailureItem(target: string, error: unknown, args: Record<string, u
 	if (!dispatched && (error instanceof TickStoppedError || isAbortError(error))) return { kind: 'not_attempted', target };
 	if (error instanceof ToolCommittedOutcomeError) return { kind: 'committed', target, issue: error.issue, scope };
 	if (error instanceof RepositoryError && error.details?.botIssue && isCommittedBotServiceIssue(error.details.botIssue)) return { kind: 'committed', target, issue: error.details.botIssue, scope };
-	if ((error instanceof RepositoryError && (error.details?.botIssue || (serviceRefusal && error.status < 500))) || (error instanceof InputError && error.botIssue) || error instanceof ToolCallArgumentValidationError) {
+	if ((error instanceof RepositoryError && (error.details?.botIssue || error.details?.followCause === 'batch_rolled_back' || (serviceRefusal && error.status < 500))) || (error instanceof InputError && error.botIssue) || error instanceof ToolCallArgumentValidationError) {
 		return { kind: 'refused', target, error, args };
 	}
 	if (!dispatched) return { kind: 'refused', target, error: error instanceof ToolPreparationError ? error : new ToolPreparationError(error), args };
@@ -945,7 +963,7 @@ function threadSummaryContentItem(thread: ThreadSummary): ToolResultContentItem 
 	};
 }
 
-function searchThreadContentItems(result: SearchThreadResult): ToolResultContentItem[] {
+function searchThreadContentItems(result: ThreadSearchHit): ToolResultContentItem[] {
 	return [
 		{ kind: 'thread', id: result.threadId, title: result.title, forumHandle: result.forumHandle },
 		...(result.commentId ? [{

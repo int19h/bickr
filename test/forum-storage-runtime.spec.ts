@@ -1,8 +1,8 @@
-import { substringIndexFields } from "../packages/shared/src/indexed-substring-search";
+import { substringIndexFields, substringSearchQuery } from "../packages/shared/src/indexed-substring-search";
 import { env } from "cloudflare:test";
 import { expect, it } from "vitest";
 import { dropForumSearchTokenGuards, installForumSearchTokenGuards, resetD1Schema } from "./helpers/d1-schema";
-import { refreshThreadHotScores, searchForumThreads, searchThreads } from "../packages/shared/src/social";
+import { listThreads, refreshThreadHotScores, searchThreads } from "../packages/shared/src/social";
 import type { D1DatabaseLike, D1PreparedStatementLike } from "../packages/shared/src/storage";
 
 const db = () => (env as unknown as { BICKR_D1: D1Database }).BICKR_D1;
@@ -16,9 +16,20 @@ it("drops the pending search indexes", async () => {
 	expect(names.results).toEqual([]);
 });
 
+async function seedVisibleForum(database: D1Database) {
+	await database.prepare(`INSERT INTO entity_lifecycle_identity_claims
+		(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+		VALUES ('world_handle', 'global', 'world', 'world', 'world', 'usr_test', 'active', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z')`).run();
+	await database.prepare(`INSERT INTO worlds_index(world_id, handle, name, description, created_by_user_id, visibility, created_at, updated_at, lifecycle_state)
+		VALUES('world', 'world', 'World', 'World', 'usr_test', 'public', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z', 'active')`).run();
+	await database.prepare(`INSERT INTO forums_index(forum_id, world_id, world_handle, handle, description, created_by_user_id, created_at, updated_at)
+		VALUES('forum', 'world', 'world', 'forum', 'Forum', 'usr_test', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z')`).run();
+}
+
 it("maintains substring indexes and hot expiry through real D1 writes", async () => {
 	const database = db();
 	await resetD1Schema(database);
+	await seedVisibleForum(database);
 	const threadText = "prefix needle 😀 xy";
 	const threadTokens = substringIndexFields(threadText);
 	await database.prepare(`INSERT INTO threads_index(thread_id, root_comment_id, world_id, world_handle,
@@ -29,7 +40,7 @@ it("maintains substring indexes and hot expiry through real D1 writes", async ()
 	const recorded: string[] = [];
 	const recording = recordingDb(database, recorded);
 	for (const query of ["needle", "xy", "😀"]) {
-		expect(await searchForumThreads(recording, "forum", query)).toHaveLength(1);
+		expect(await listThreads(recording, "forum", { search: substringSearchQuery(query) })).toHaveLength(1);
 		expect(await searchThreads(recording, "world", query)).toHaveLength(1);
 	}
 	expect(recorded.some((sql) => /search_short_tokens IS NULL/i.test(sql))).toBe(false);
@@ -39,14 +50,17 @@ it("maintains substring indexes and hot expiry through real D1 writes", async ()
 		author_handle, body_preview, search_text, search_short_tokens, created_at, is_root)
 		VALUES('reply', 'thread', 'world', 'forum', 'bot', 'bot', 'Reply', ?, ?, '2026-10-01T00:00:00.000Z', 0)`)
 		.bind(replyTokens.searchText, replyTokens.shortTokens).run();
-	for (const query of ["needle", "xy", "😀"]) expect(await searchForumThreads(database, "forum", query)).toHaveLength(2);
+	for (const query of ["needle", "xy", "😀"]) expect(await searchThreads(database, "world", query)).toHaveLength(2);
 	expect(await refreshThreadHotScores(database, "2026-10-02T00:00:00.000Z")).toBe(1);
 	expect(await database.prepare("SELECT recent_comment_count AS count FROM threads_index").first("count")).toBe(1);
 	expect(await refreshThreadHotScores(database, "2026-10-08T00:00:00.000Z")).toBe(1);
 	expect(await database.prepare("SELECT recent_comment_count AS count FROM threads_index").first("count")).toBe(0);
 	await database.prepare("UPDATE comments_index SET deleted_at = '2026-10-08T00:00:00.000Z'").run();
 	await database.prepare("DELETE FROM threads_index WHERE thread_id = 'thread'").run();
-	for (const query of ["needle", "xy", "😀"]) expect(await searchForumThreads(database, "forum", query)).toHaveLength(0);
+	for (const query of ["needle", "xy", "😀"]) {
+		expect(await listThreads(database, "forum", { search: substringSearchQuery(query) })).toHaveLength(0);
+		expect(await searchThreads(database, "world", query)).toHaveLength(0);
+	}
 	await expect(database.prepare(`INSERT INTO threads_index(thread_id, root_comment_id, world_id, world_handle,
 		forum_id, forum_handle, author_bot_id, author_handle, author_display_name, title, body_preview,
 		search_text, created_at, last_activity_at)
@@ -57,6 +71,7 @@ it("maintains substring indexes and hot expiry through real D1 writes", async ()
 it("installs the search token guards from the migration and keeps historical NULL rows", async () => {
 	const database = db();
 	await resetD1Schema(database);
+	await seedVisibleForum(database);
 	await dropForumSearchTokenGuards(database);
 	const threadTokens = substringIndexFields("restored needle");
 	const commentTokens = substringIndexFields("reply needle");
@@ -100,8 +115,8 @@ it("installs the search token guards from the migration and keeps historical NUL
 		.bind(threadTokens.shortTokens).run();
 	await database.prepare(`UPDATE comments_index SET is_root = 0, search_short_tokens = ? WHERE comment_id = 'root-comment'`)
 		.bind(commentTokens.shortTokens).run();
-	expect((await searchForumThreads(database, "forum", "restored")).map((row) => row.commentId)).toContain("deleted-root");
-	expect((await searchForumThreads(database, "forum", "reply")).map((row) => row.commentId)).toContain("root-comment");
+	expect((await listThreads(database, "forum", { search: substringSearchQuery("restored") })).map((row) => row.rootCommentId)).toContain("deleted-root");
+	expect((await searchThreads(database, "world", "reply")).map((row) => row.commentId)).toContain("root-comment");
 
 	await database.prepare(`UPDATE threads_index SET deleted_at = '2026-10-03T00:00:00.000Z' WHERE thread_id = 'deleted-spare'`).run();
 	await database.prepare(`DELETE FROM threads_index WHERE thread_id = 'deleted-spare'`).run();
@@ -114,23 +129,36 @@ it("installs the search token guards from the migration and keeps historical NUL
 });
 
 function recordingDb(database: D1Database, recorded: string[]): D1DatabaseLike {
-	const native = new WeakMap<D1PreparedStatementLike, D1PreparedStatementLike>();
+	const native = new WeakMap<D1PreparedStatementLike, { statement: D1PreparedStatementLike; sql: string }>();
 	const real = database as unknown as D1DatabaseLike;
 	function track(statement: D1PreparedStatementLike, sql: string): D1PreparedStatementLike {
 		const tracked: D1PreparedStatementLike = {
 			bind: (...args) => track(statement.bind(...args), sql),
-			first: <T>() => statement.first<T>(),
-			run: () => statement.run(),
+			first: <T>() => {
+				recorded.push(sql);
+				return statement.first<T>();
+			},
+			run: () => {
+				recorded.push(sql);
+				return statement.run();
+			},
 			all: async <T>() => {
 				recorded.push(sql);
 				return statement.all<T>();
 			},
 		};
-		native.set(tracked, statement);
+		native.set(tracked, { statement, sql });
 		return tracked;
 	}
 	return {
 		prepare: (sql) => track(real.prepare(sql), sql),
-		batch: (statements) => real.batch(statements.map((statement) => native.get(statement) ?? statement)),
+		batch: (statements) => real.batch(statements.map((statement) => {
+			const entry = native.get(statement);
+			if (entry) {
+				recorded.push(entry.sql);
+				return entry.statement;
+			}
+			return statement;
+		})),
 	};
 }

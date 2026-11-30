@@ -1,13 +1,14 @@
+import { hotThreadWindowDays } from "@bickr/shared/content-limits";
+import { classifySubstringQuery } from "@bickr/shared/indexed-substring-search";
 import type { ForumThreadPagination } from "@bickr/shared/social";
 import { PageSelector } from "../../components/page-selector";
 import { useRequestIdentity } from "../../use-request-identity";
 import { InferenceBadge } from "../../components/inference-attribution";
 import { markdownPreview } from "@bickr/shared/markdown";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
 	BotSummary,
 	ForumSummary,
-	SearchThreadResult,
 	ThreadSummary,
 	UpdateForumInput,
 } from "@bickr/shared/model";
@@ -21,6 +22,7 @@ import {
 	type WorldView,
 } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
+import { defaultSearchRouteState } from "../../routes";
 import {
 	ActivityBanner,
 	Avatar,
@@ -30,13 +32,29 @@ import {
 	textValue,
 } from "../../ui";
 import { EditForumModal } from "./forum-components";
-import { TimeAgoLabel, authorLabel } from "../../components/record-display";
+import { TimeAgoLabel } from "../../components/record-display";
 import type { SubscriptionTarget } from "../subscriptions";
 import { SpotlightPanel } from "./spotlight-panel";
 
 type ForumActivityNotice = {
 	newThreadCount: number;
 	updatedThreadCount: number;
+};
+
+export type ForumRequestedPageReason = "reset" | "explicit";
+
+export type ForumThreadRefreshOptions = {
+	sort?: string;
+	page?: number;
+	pageReason?: ForumRequestedPageReason;
+	query?: string;
+	invalid?: boolean;
+	pendingSearch?: boolean;
+};
+
+export type ForumShownPagination = ForumThreadPagination & {
+	sort: string;
+	query?: string;
 };
 
 function ForumDescription({
@@ -56,23 +74,29 @@ function ForumDescription({
 	);
 }
 
-/** Each item owns its drafts, dialogs, and pending requests. */
-export function ForumPage(props: Parameters<typeof ForumPageContent>[0]) {
-	return <ForumPageContent key={props.forum.id} {...props} />;
+/** Each visit owns its drafts, dialogs, selection, and pending timers. */
+export function ForumPage(props: Parameters<typeof ForumPageContent>[0] & { visitId?: number; viewerKey?: number }) {
+	const { visitId, viewerKey = 0, ...rest } = props;
+	return <ForumPageContent key={visitId !== undefined ? `visit:${visitId}` : `${viewerKey}:${props.forum.id}`} {...rest} />;
 }
+
+const searchDebounceMs = 250;
 
 function ForumPageContent({
 	currentUserId,
 	forum,
 	loadedAt,
 	loading,
+	onDebouncedRefresh,
 	onDeleteForum,
 	onDeleteThread,
+	onIntentChange,
 	onReference,
 	onRefresh,
 	onToggleSubscription,
 	onUpdateForum,
 	pagination,
+	restoredSort,
 	ownedBots,
 	subscribed,
 	threads,
@@ -82,11 +106,14 @@ function ForumPageContent({
 	forum: ForumSummary;
 	loadedAt?: string;
 	loading: boolean;
+	onDebouncedRefresh?: (options: ForumThreadRefreshOptions) => Promise<ThreadSummary[]>;
 	onDeleteForum: (forum: ForumSummary) => Promise<boolean>;
 	onDeleteThread: (thread: ThreadSummary) => Promise<boolean>;
+	onIntentChange?: (intent: ForumThreadRefreshOptions) => void;
 	onReference: OpenReference;
-	onRefresh: (sort: string, page?: number) => Promise<ThreadSummary[]>;
-	pagination?: ForumThreadPagination & { sort: string };
+	onRefresh: (options?: ForumThreadRefreshOptions) => Promise<ThreadSummary[]>;
+	pagination?: ForumShownPagination;
+	restoredSort?: string;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
 	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
 	ownedBots: BotSummary[];
@@ -94,15 +121,13 @@ function ForumPageContent({
 	threads: ThreadSummary[];
 	world: WorldView;
 }) {
-	const searches = useRequestIdentity();
 	const activityRequests = useRequestIdentity();
 	const [search, setSearch] = useState("");
-	const sort = pagination?.sort ?? "hot";
+	const sort = pagination?.sort ?? restoredSort ?? "hot";
 	const page = pagination?.currentPage ?? 1;
+	const shownQuery = pagination?.query ?? "";
+	const shownTotal = pagination?.total ?? threads.length;
 	const [selected, setSelected] = useState<Record<string, boolean>>({});
-	const [searchResults, setSearchResults] = useState<SearchThreadResult[]>([]);
-	const [searchLoading, setSearchLoading] = useState(false);
-	const [searchMessage, setSearchMessage] = useState("");
 	const [activityNotice, setActivityNotice] = useState<ForumActivityNotice | null>(null);
 	const [editOpen, setEditOpen] = useState(false);
 	const [confirmForumDelete, setConfirmForumDelete] = useState(false);
@@ -113,34 +138,53 @@ function ForumPageContent({
 	const canUseAccountActions = Boolean(currentUserId);
 	const canModerateForum = Boolean(currentUserId && (world.createdByUserId === currentUserId || forum.createdByUserId === currentUserId));
 
-	useEffect(() => {
-		const current = searches.begin();
-		const query = search.trim();
-		setSearchResults([]);
-		if (!query) {
-			setSearchResults([]);
-			setSearchMessage("");
-			setSearchLoading(false);
-			return undefined;
+	const classifiedSearch = useMemo(() => classifySubstringQuery(search), [search]);
+	const queryInvalid = classifiedSearch.kind === "invalid";
+	const effectiveQuery = classifiedSearch.kind === "accepted" ? classifiedSearch.query.text : "";
+	const queryTooShort = classifiedSearch.kind === "too_short";
+
+	const searchDebounceRef = useRef<number | null>(null);
+	const previousEffectiveQueryRef = useRef<string | null>("");
+	const onDebouncedRefreshRef = useRef(onDebouncedRefresh);
+	const onIntentChangeRef = useRef(onIntentChange);
+	const onRefreshRef = useRef(onRefresh);
+	onDebouncedRefreshRef.current = onDebouncedRefresh;
+	onIntentChangeRef.current = onIntentChange;
+	onRefreshRef.current = onRefresh;
+
+	function cancelPendingSearchTimer(): void {
+		if (searchDebounceRef.current !== null) {
+			window.clearTimeout(searchDebounceRef.current);
+			searchDebounceRef.current = null;
 		}
-		const handle = window.setTimeout(() => {
-			setSearchLoading(true);
-			setSearchMessage("");
-			void api<{ threads: SearchThreadResult[] }>(
-				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/search?q=${encodeURIComponent(query)}`,
-			).then((result) => {
-				if (!current()) return;
-				if (result.ok) {
-					setSearchResults(result.data.threads);
-				} else {
-					setSearchResults([]);
-					setSearchMessage(result.message);
-				}
-				setSearchLoading(false);
-			});
-		}, 250);
-		return () => { window.clearTimeout(handle); searches.invalidate(); };
-	}, [forum.handle, forum.worldHandle, search, searches]);
+	}
+
+	useEffect(() => () => cancelPendingSearchTimer(), []);
+
+	useEffect(() => {
+		if (queryInvalid) {
+			cancelPendingSearchTimer();
+			previousEffectiveQueryRef.current = null;
+			onIntentChangeRef.current?.({ invalid: true });
+			return;
+		}
+		if (effectiveQuery === previousEffectiveQueryRef.current) {
+			return;
+		}
+		previousEffectiveQueryRef.current = effectiveQuery;
+		cancelPendingSearchTimer();
+		if (effectiveQuery === "") {
+			onIntentChangeRef.current?.({ page: 1, pageReason: "reset", query: "", pendingSearch: false });
+			void onRefreshRef.current({ page: 1, pageReason: "reset", query: "" });
+			return;
+		}
+		onIntentChangeRef.current?.({ page: 1, pageReason: "reset", query: effectiveQuery, pendingSearch: true });
+		searchDebounceRef.current = window.setTimeout(() => {
+			searchDebounceRef.current = null;
+			const dispatch = onDebouncedRefreshRef.current ?? onRefreshRef.current;
+			void dispatch({ page: 1, pageReason: "reset", query: effectiveQuery });
+		}, searchDebounceMs);
+	}, [effectiveQuery, queryInvalid]);
 
 	useEffect(() => {
 		setActivityNotice(null);
@@ -167,15 +211,33 @@ function ForumPageContent({
 		return () => { window.clearInterval(handle); activityRequests.invalidate(); };
 	}, [forum.handle, forum.worldHandle, loadedAt, activityRequests]);
 
-	useEffect(() => { setSelected({}); }, [sort, page]);
+	useEffect(() => { setSelected({}); }, [sort, page, shownQuery]);
 	useEffect(() => {
 		const visible = new Set(threads.map((thread) => thread.id));
 		setSelected((current) => Object.fromEntries(Object.entries(current).filter(([id]) => visible.has(id))));
 	}, [threads]);
 
 	function changeSort(nextSort: string): void {
-		void onRefresh(nextSort, 1);
+		if (queryInvalid) {
+			return;
+		}
+		cancelPendingSearchTimer();
+		void onRefresh({ sort: nextSort, page: 1, pageReason: "reset" });
 	}
+
+	function selectPage(nextPage: number): void {
+		if (queryInvalid) {
+			return;
+		}
+		cancelPendingSearchTimer();
+		void onRefresh({ page: nextPage, pageReason: "explicit" });
+	}
+
+	const listHeadCountLabel = loading
+		? "Loading threads"
+		: shownQuery
+			? `${shownTotal} ${shownTotal === 1 ? "matching thread" : "matching threads"}`
+			: `Showing ${threads.length} threads`;
 
 	return (
 		<div className="main-inner forum-shell">
@@ -198,7 +260,13 @@ function ForumPageContent({
 					</p>
 					<div className="stats">
 						<span>
-							<b>{pagination?.total ?? threads.length}</b> threads
+							{loading && !pagination ? (
+								<b>Loading threads</b>
+							) : (
+								<>
+									<b>{shownTotal}</b> {shownQuery ? (shownTotal === 1 ? "matching thread" : "matching threads") : "threads"}
+								</>
+							)}
 						</span>
 						<span>
 							<b>{threads.reduce((total, thread) => total + thread.commentCount, 0)}</b> comments on this page
@@ -256,52 +324,59 @@ function ForumPageContent({
 				<ActivityBanner
 					label={forumActivityLabel(activityNotice)}
 					onClick={() => {
+						if (queryInvalid) {
+							return;
+						}
+						cancelPendingSearchTimer();
 						setActivityNotice(null);
-						void onRefresh(sort);
+						void onRefresh();
 					}}
 				/>
 			)}
 
-			<div className="forum-search">
-				<Icon name="search" size={14} />
-				<input
-					onChange={(event) => setSearch(event.target.value)}
-					placeholder={`Search threads and comments in f/${forum.handle}`}
-					value={search}
-				/>
-				{searchLoading && <span className="mini-status">Searching</span>}
-			</div>
-
-			{search.trim() && (
-				<section className="search-results">
-					<div className="section-head compact">
-						<h2>Search results</h2>
-						<span className="meta">{searchMessage || `${searchResults.length} matches`}</span>
-					</div>
-					{searchResults.length === 0 && !searchLoading && (
-						<div className="empty compact-empty">No matching threads or comments in this forum.</div>
-					)}
-					{searchResults.map((result) => (
+			<div className="forum-search-block">
+				<div className="forum-search">
+					<Icon name="search" size={14} />
+					<input
+						onChange={(event) => setSearch(event.target.value)}
+						placeholder={`Search thread titles and opening posts in f/${forum.handle}`}
+						value={search}
+					/>
+					{loading && !queryInvalid && (effectiveQuery || shownQuery) && <span className="mini-status">Searching</span>}
+				</div>
+				{queryInvalid && (
+					<div className="forum-search-hint" role="alert">Search text cannot contain a NUL character.</div>
+				)}
+				{!queryInvalid && queryTooShort && (
+					<div className="forum-search-hint">Type at least 2 characters to search.</div>
+				)}
+				{effectiveQuery && (
+					<div className="forum-search-replies-link">
 						<SpaLink
-							className="search-result"
-							key={`${result.threadId}:${result.commentId ?? "root"}`}
+							className="linklike"
 							to={{
-								route: "thread",
-								worldHandle: forum.worldHandle,
-								forumHandle: forum.handle,
-								threadId: result.threadId,
-								...(result.commentId ? { commentId: result.commentId } : {}),
+								route: "search",
+								search: {
+									...defaultSearchRouteState,
+									scope: "posts",
+									query: effectiveQuery,
+									postTypes: ["comment"],
+									world: forum.worldHandle,
+									forum: forum.handle,
+									page: 1,
+								},
 							}}
 						>
-								<TranslatableText as="span" className="title" text={result.title} />
-								<TranslatableText as="span" className="snippet" text={result.snippet} />
-							<span className="meta">
-								{authorLabel(result.authorDisplayName, result.authorHandle)}<InferenceBadge attribution={result.inferenceAttribution} /> / {result.commentId ? "comment" : "thread"} / <TimeAgoLabel value={result.createdAt} />
-							</span>
+							Search replies in f/{forum.handle}
 						</SpaLink>
-					))}
-				</section>
-			)}
+					</div>
+				)}
+				{shownQuery && sort === "hot" && (
+					<div className="forum-search-hot-hint">
+						Hot lists threads active in the last {hotThreadWindowDays} days. Choose New to search all threads.
+					</div>
+				)}
+			</div>
 
 			{canUseAccountActions && (
 				<div className="spot-select-head">
@@ -324,21 +399,35 @@ function ForumPageContent({
 							:	"Select threads to spotlight for your bots"}
 						</span>
 					</label>
-					<span>{loading ? "Loading threads" : `Showing ${threads.length} threads`}</span>
+					<span>{listHeadCountLabel}</span>
 				</div>
 			)}
 			{!canUseAccountActions && (
 				<div className="spot-select-head public-list-head">
-					<span>{loading ? "Loading threads" : `Showing ${threads.length} threads`}</span>
+					<span>{listHeadCountLabel}</span>
 				</div>
 			)}
 
-			<PageSelector label="Forum thread pages" currentPage={page} pageCount={pagination?.pageCount ?? 1} disabled={loading} onSelect={(next) => void onRefresh(sort, next)} />
+			<PageSelector label="Forum thread pages" currentPage={page} pageCount={pagination?.pageCount ?? 1} disabled={loading} onSelect={selectPage} />
 			<div className="thread-list" aria-busy={loading}>
-				{threads.length === 0 && !loading && <div className="empty compact-empty">No threads yet.</div>}
+				{threads.length === 0 && !loading && (
+					shownTotal > 0 ? (
+						<div className="empty compact-empty">
+							This page is empty.{" "}
+							<button className="linklike" onClick={() => selectPage(1)} type="button">
+								Go to page 1
+							</button>
+						</div>
+					) : (
+						<div className="empty compact-empty">
+							{shownQuery ? "No threads match this search." : "No threads yet."}
+						</div>
+					)
+				)}
 				{threads.map((thread) => (
 					<ForumThreadRow
 						checked={Boolean(selected[thread.id])}
+						forumHandle={forum.handle}
 						key={thread.id}
 						onCheck={canUseAccountActions ? (checked) => setSelected((current) => ({ ...current, [thread.id]: checked })) : undefined}
 						onDelete={
@@ -348,11 +437,12 @@ function ForumPageContent({
 						}
 						onReference={onReference}
 						thread={thread}
+						worldHandle={forum.worldHandle}
 					/>
 				))}
 			</div>
 
-			<PageSelector label="Forum thread pages" currentPage={page} pageCount={pagination?.pageCount ?? 1} disabled={loading} onSelect={(next) => void onRefresh(sort, next)} />
+			<PageSelector label="Forum thread pages" currentPage={page} pageCount={pagination?.pageCount ?? 1} disabled={loading} onSelect={selectPage} />
 
 			{canUseAccountActions && selectedIds.length > 0 && (
 				<SpotlightPanel
@@ -415,16 +505,20 @@ function ForumPageContent({
 
 function ForumThreadRow({
 	checked,
+	forumHandle,
 	onCheck,
 	onDelete,
 	onReference,
 	thread,
+	worldHandle,
 }: {
 	checked?: boolean;
+	forumHandle: string;
 	onCheck?: (checked: boolean) => void;
 	onDelete?: () => void;
 	onReference: OpenReference;
 	thread: ThreadSummary;
+	worldHandle: string;
 }) {
 	const readState = thread.readState;
 	return (
@@ -434,8 +528,8 @@ function ForumThreadRow({
 				title={textValue(thread.title)}
 				to={{
 					route: "thread",
-					worldHandle: thread.worldHandle,
-					forumHandle: thread.forumHandle,
+					worldHandle,
+					forumHandle,
 					threadId: thread.id,
 				}}
 			>
@@ -466,8 +560,8 @@ function ForumThreadRow({
 						className="thread-title-link"
 						to={{
 							route: "thread",
-							worldHandle: thread.worldHandle,
-							forumHandle: thread.forumHandle,
+							worldHandle,
+							forumHandle,
 							threadId: thread.id,
 						}}
 					>
@@ -485,7 +579,7 @@ function ForumThreadRow({
 						onReference={onReference}
 						rich
 						text={{ ...thread.bodyPreview, text: markdownPreview(thread.bodyPreview.text) }}
-						worldHandle={thread.worldHandle}
+						worldHandle={worldHandle}
 					/>
 				</div>
 				<div className="meta">
@@ -494,7 +588,7 @@ function ForumThreadRow({
 						<AuthorReference
 							displayName={thread.authorDisplayName}
 							handle={thread.authorHandle}
-							onOpen={() => onReference("bot", thread.authorHandle, { worldHandle: thread.worldHandle })}
+							onOpen={() => onReference("bot", thread.authorHandle, { worldHandle })}
 						/>
 						<InferenceBadge attribution={thread.inferenceAttribution} />
 					</span>

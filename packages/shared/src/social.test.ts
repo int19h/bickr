@@ -2284,7 +2284,7 @@ class ReadStateFakeD1 implements D1DatabaseLike {
 	async batch(statements: D1PreparedStatementLike[]): Promise<Array<D1Result>> {
 		const results: D1Result[] = [];
 		for (const statement of statements) {
-			results.push(await statement.run());
+			results.push(await statement.all());
 		}
 		return results;
 	}
@@ -2302,12 +2302,17 @@ class ReadStateFakeD1 implements D1DatabaseLike {
 	}
 
 	all<T>(query: string, bindings: unknown[]): D1Result<T> {
-		if (query.includes("WITH seen AS")) {
+		if (query.includes("WITH page_threads AS") || query.includes("WITH seen AS")) {
 			this.groupedCountQueries.push(bindings);
-			const threadIds = JSON.parse(String(bindings.at(-1))) as string[];
-			const rows = threadIds.map((threadId) => ({threadId, seenThroughAt: this.seenThroughAt ?? "",
-				count: this.commentCount(threadId, this.seenThroughAt ?? "")}));
-			return {success: true, results: rows as T[]};
+			const limit = Number(bindings.at(-4) ?? this.threads.length);
+			const offset = Number(bindings.at(-3) ?? 0);
+			const pageThreads = this.threads.slice(offset, offset + limit);
+			const rows = pageThreads.map((thread) => ({
+				threadId: thread.id,
+				seenThroughAt: this.seenThroughAt ?? "",
+				count: this.commentCount(thread.id, this.seenThroughAt ?? ""),
+			}));
+			return { success: true, results: rows as T[] };
 		}
 
 		if (query.includes("FROM threads_index")) {

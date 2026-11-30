@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isD1UniqueConstraintError } from "./d1-errors";
+import {
+	d1PreExecutionErrorMessages,
+	isD1KnownNonCommitError,
+	isD1PreExecutionError,
+	isD1RollbackError,
+	isD1UniqueConstraintError,
+} from "./d1-errors";
 
 describe("isD1UniqueConstraintError", () => {
 	it("matches D1 unique constraint failures", () => {
@@ -13,5 +19,54 @@ describe("isD1UniqueConstraintError", () => {
 	it("rejects unrelated errors", () => {
 		expect(isD1UniqueConstraintError(new Error("D1_ERROR: no such table: bots_index"))).toBe(false);
 		expect(isD1UniqueConstraintError("UNIQUE constraint failed: bots_index.handle")).toBe(false);
+	});
+});
+
+describe("isD1RollbackError and isD1KnownNonCommitError", () => {
+	it("matches SQLite/D1 rollback errors and leaves transport failures unknown", () => {
+		expect(isD1RollbackError(new Error("D1_ERROR: trigger aborted: SQLITE_CONSTRAINT"))).toBe(true);
+		expect(isD1RollbackError(new Error("D1_ERROR: FOREIGN KEY constraint failed"))).toBe(true);
+		expect(isD1RollbackError(new Error("connection lost"))).toBe(false);
+		expect(isD1RollbackError(new Error("D1_ERROR: network failure"))).toBe(false);
+	});
+
+	it("classifies documented D1 pre-execution errors as known non-commits and leaves mid-execution/transport errors unknown", () => {
+		expect(d1PreExecutionErrorMessages).toHaveLength(9);
+		for (const documented of d1PreExecutionErrorMessages) {
+			expect(isD1PreExecutionError(new Error(`D1_ERROR: ${documented}`)), documented).toBe(true);
+			expect(isD1KnownNonCommitError(new Error(`D1_ERROR: ${documented}`)), documented).toBe(true);
+		}
+		expect(
+			isD1KnownNonCommitError(
+				new Error("D1_ERROR: Cannot resolve D1 DB due to transient issue on remote node."),
+			),
+		).toBe(true);
+		expect(
+			isD1KnownNonCommitError(
+				new Error("D1 DB is overloaded. Too many requests queued."),
+			),
+		).toBe(true);
+		const wrappedCause = new Error("D1_ERROR", {
+			cause: new Error("Cannot resolve D1 DB due to transient issue on remote node."),
+		});
+		expect(isD1KnownNonCommitError(wrappedCause)).toBe(true);
+
+		const unknownCases = [
+			"D1_ERROR: Network connection lost.",
+			"D1_ERROR: Replica disconnected from primary.",
+			"D1_ERROR: D1 DB reset because its code was updated.",
+			"D1_ERROR: Internal error in D1 DB storage caused object to be reset.",
+			"D1_ERROR: Can't read from request stream because client disconnected.",
+			"D1_ERROR: D1 DB storage operation exceeded timeout which caused object to be reset.",
+			"D1_ERROR: D1 DB's isolate exceeded its memory limit and was reset.",
+			"D1_ERROR: D1 DB exceeded its CPU time limit and was reset.",
+			"D1_ERROR: D1 query result exceeded the maximum response size limit of 50 MB",
+			"D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window",
+			"connection lost",
+		];
+		for (const message of unknownCases) {
+			expect(isD1PreExecutionError(new Error(message)), message).toBe(false);
+			expect(isD1KnownNonCommitError(new Error(message)), message).toBe(false);
+		}
 	});
 });

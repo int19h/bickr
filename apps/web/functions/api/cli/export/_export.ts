@@ -57,7 +57,7 @@ export async function exportForumRef(
 		throw new InputError("Forum export requires a w/<world>/f/<forum> reference.");
 	}
 	const forum = await forumByHandle(env.BICKR_KV, env.BICKR_D1, normalizeHandle(parsed.worldHandle), normalizeHandle(parsed.forumHandle));
-	const summaries = await listThreads(env.BICKR_D1, forum.id, "recent", range.limit, range.offset);
+	const summaries = await listThreads(env.BICKR_D1, forum.id, { sort: "recent", limit: range.limit, offset: range.offset });
 	const threads = await Promise.all(summaries.map((thread) => readThread(env.BICKR_KV, thread.id)));
 	return socialExportForThreads(env, threads);
 }

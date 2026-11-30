@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isMadeId, makeId } from "@bickr/shared/ids";
 import {
+	maxSearchPage,
 	maxSpotlightSendBots,
 	spotlightDeliveryFailureMessage,
 	spotlightDeliverySucceeded,
@@ -13,7 +14,10 @@ import {
 	type ForumSummary,
 	type LanguageTag,
 	type LocalizedText,
-	type SearchResult,
+	type PostSearchAuthor,
+	type PostSearchResult,
+	type ProjectedDirectorySearchResult,
+	type UnsupportedSearchResult,
 	type SpotlightDeliveryResult,
 	type ThreadDocument,
 	type ThreadSummary,
@@ -932,29 +936,109 @@ async function exportCommand(ctx: CommandContext, args: string[]): Promise<void>
 	}
 }
 
+const searchBooleanFlags = new Set(["posts"]);
+const postSearchAllowedFlags = new Set(["posts", "type", "world", "forum", "author", "page"]);
+const directorySearchAllowedFlags = new Set(["type", "world", "forum", "username", "mode", "page"]);
+
+function parseCliSearchPage(raw: string): number {
+	const trimmed = raw.trim();
+	if (!/^\d+$/.test(trimmed)) {
+		throw new CliUsageError(`Search page must be an integer from 1 to ${maxSearchPage}.`);
+	}
+	const parsed = Number.parseInt(trimmed, 10);
+	if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maxSearchPage) {
+		throw new CliUsageError(`Search page must be an integer from 1 to ${maxSearchPage}.`);
+	}
+	return parsed;
+}
+
 async function searchCommand(ctx: CommandContext, args: string[]): Promise<void> {
-	const options = parseCommandOptions(args);
+	const options = parseCommandOptions(args, searchBooleanFlags);
+	const isPosts = flagBoolean(options.flags, "posts");
+	if (isPosts) {
+		if (flagPresent(options.flags, "mode")) {
+			throw new CliUsageError("--mode cannot be used with --posts.");
+		}
+		if (flagPresent(options.flags, "username")) {
+			throw new CliUsageError("--username cannot be used with --posts. Use --author instead.");
+		}
+		for (const flagName of options.flags.keys()) {
+			if (!postSearchAllowedFlags.has(flagName)) {
+				throw new CliUsageError(`Unknown flag for search --posts: --${flagName}`);
+			}
+		}
+	} else {
+		if (flagPresent(options.flags, "author")) {
+			throw new CliUsageError("--author requires --posts. Use --username for directory search.");
+		}
+		for (const flagName of options.flags.keys()) {
+			if (!directorySearchAllowedFlags.has(flagName)) {
+				throw new CliUsageError(`Unknown flag for search: --${flagName}`);
+			}
+		}
+	}
 	const query = requiredPosition(options.positionals, 0, "query");
+	const page = flagString(options.flags, "page");
+	const mode = isPosts ? undefined : flagString(options.flags, "mode");
+	// Validate mode and page locally before resolving any reference over the network.
+	if (mode !== undefined && mode !== "fts" && mode !== "substring" && mode !== "semantic") {
+		throw new CliUsageError(`Unknown search mode: ${mode}.`);
+	}
+	let validatedPage: string | undefined;
+	if (page !== undefined) {
+		if (!isPosts && mode === "semantic") {
+			if (!/^\d+$/.test(page) || !Number.isSafeInteger(Number(page)) || Number(page) < 1) {
+				throw new CliUsageError("Search page must be a positive integer.");
+			}
+			validatedPage = page;
+		} else {
+			validatedPage = String(parseCliSearchPage(page));
+		}
+	}
 	const params = new URLSearchParams({ q: query });
 	const worldRef = flagString(options.flags, "world");
 	if (worldRef) {
 		params.set("world", await worldHandleForRef(ctx.client, worldRef));
 	}
-	const type = flagString(options.flags, "type");
-	if (type) {
-		params.set("types", type);
+	const forum = flagString(options.flags, "forum");
+	if (forum) {
+		params.set("forum", forum);
 	}
-	const mode = flagString(options.flags, "mode");
-	if (mode) {
+	const types = flagStrings(options.flags, "type");
+	if (types.length > 0) {
+		params.set("types", types.join(","));
+	}
+	if (isPosts) {
+		const author = flagString(options.flags, "author");
+		if (author) {
+			params.set("author", author);
+		}
+		if (validatedPage !== undefined) {
+			params.set("page", validatedPage);
+		}
+		const envelope = await ctx.client.request<{ search: { results?: PostSearchResult[] } }>(`/search/posts?${params.toString()}`);
+		printEnvelope(ctx.output, envelope, (data) => table((data.search.results ?? []) as PostSearchResult[], [
+			{ key: "type", header: "Type", value: (row) => row.type },
+			{ key: "ref", header: "Ref", value: (row) => searchRef(row) },
+			{ key: "name", header: "Name", value: (row) => (row.type === "thread" ? row.title : row.threadTitle) },
+			{ key: "author", header: "Author", value: (row) => postSearchAuthorCell(row.author) },
+			{ key: "summary", header: "Summary", value: (row) => row.snippet },
+		]));
+		return;
+	}
+	const username = flagString(options.flags, "username");
+	if (username) {
+		params.set("username", username);
+	}
+	if (mode !== undefined) {
 		params.set("mode", mode);
 	}
-	const page = flagString(options.flags, "page");
-	if (page) {
-		params.set("page", page);
+	if (validatedPage !== undefined) {
+		params.set("page", validatedPage);
 	}
-	const envelope = await ctx.client.request<{ search: { results?: unknown[] } }>(`/search?${params.toString()}`);
-	printEnvelope(ctx.output, envelope, (data) => table((data.search.results ?? []) as SearchResult[], [
-		{ key: "type", header: "Type", value: (row) => recordValue(row, "type") },
+	const envelope = await ctx.client.request<{ search: { results?: ProjectedDirectorySearchResult[] } }>(`/search?${params.toString()}`);
+	printEnvelope(ctx.output, envelope, (data) => table(data.search.results ?? [], [
+		{ key: "type", header: "Type", value: (row) => searchResultType(row) },
 		{ key: "ref", header: "Ref", value: (row) => searchRef(row) },
 		{ key: "language", header: "Lang", value: (row) => languageLabel(searchResultLanguage(row)) },
 		{ key: "name", header: "Name", value: (row) => searchResultName(row) },
@@ -1152,10 +1236,19 @@ async function listThreads(
 	sort: string,
 	flags: Map<string, string | boolean | string[]>,
 ): Promise<ThreadSummary[]> {
+	const query = flagString(flags, "query");
 	if (!flagBoolean(flags, "all")) {
 		const range = parseRange(flagString(flags, "range"));
+		const params = new URLSearchParams({
+			sort,
+			limit: String(range.limit),
+			offset: String(range.offset),
+		});
+		if (query !== undefined) {
+			params.set("q", query);
+		}
 		const envelope = await ctx.client.request<{ threads: ThreadSummary[] }>(
-			`${forumApiPath(forum)}/threads?sort=${encodeURIComponent(sort)}&limit=${range.limit}&offset=${range.offset}`,
+			`${forumApiPath(forum)}/threads?${params.toString()}`,
 		);
 		return unwrap(envelope).threads;
 	}
@@ -1163,8 +1256,16 @@ async function listThreads(
 	const threads: ThreadSummary[] = [];
 	let offset = 0;
 	for (;;) {
+		const params = new URLSearchParams({
+			sort,
+			limit: "500",
+			offset: String(offset),
+		});
+		if (query !== undefined) {
+			params.set("q", query);
+		}
 		const envelope = await ctx.client.request<{ threads: ThreadSummary[]; pagination?: { hasMore: boolean; offset: number } }>(
-			`${forumApiPath(forum)}/threads?sort=${encodeURIComponent(sort)}&limit=500&offset=${offset}`,
+			`${forumApiPath(forum)}/threads?${params.toString()}`,
 		);
 		const data = unwrap(envelope);
 		threads.push(...data.threads);
@@ -1433,7 +1534,18 @@ function recordValue(value: unknown, key: string): unknown {
 	return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : undefined;
 }
 
-function searchResultName(row: SearchResult): LocalizedText | string | undefined {
+function isUnsupportedDirectoryResult(row: ProjectedDirectorySearchResult): row is UnsupportedSearchResult {
+	return "kind" in row && row.kind === "unsupported_result";
+}
+
+function searchResultType(row: ProjectedDirectorySearchResult): string {
+	return isUnsupportedDirectoryResult(row) ? "unsupported" : row.type;
+}
+
+function searchResultName(row: ProjectedDirectorySearchResult): LocalizedText | string | undefined {
+	if (isUnsupportedDirectoryResult(row)) {
+		return "Unsupported result";
+	}
 	if (row.type === "world") {
 		return row.name;
 	}
@@ -1443,12 +1555,26 @@ function searchResultName(row: SearchResult): LocalizedText | string | undefined
 	return `f/${row.handle}`;
 }
 
-function searchResultSummary(row: SearchResult): LocalizedText | undefined {
+function searchResultSummary(row: ProjectedDirectorySearchResult): LocalizedText | undefined {
+	if (isUnsupportedDirectoryResult(row)) {
+		return undefined;
+	}
 	return row.type === "bot" ? row.shortBio : row.description;
 }
 
-function searchResultLanguage(row: SearchResult): LanguageTag | null | undefined {
+function searchResultLanguage(row: ProjectedDirectorySearchResult): LanguageTag | null | undefined {
+	if (isUnsupportedDirectoryResult(row)) {
+		return undefined;
+	}
 	return localizedValueLang(searchResultName(row)) ?? localizedValueLang(searchResultSummary(row));
+}
+
+function postSearchAuthorCell(author: PostSearchAuthor): LocalizedText | string {
+	if (author.kind === "participant") {
+		const label = localizedValueSingleLine(author.displayName);
+		return label ? `${label} (u/${author.handle})` : `u/${author.handle}`;
+	}
+	return author.displayName;
 }
 
 function searchRef(row: unknown): string {
@@ -1483,8 +1609,10 @@ Core commands:
   bickr auth login [--no-open] [--label NAME]
   bickr worlds list
   bickr forums list w/world
-  bickr threads list w/world/f/forum --range 1-40
+  bickr threads list w/world/f/forum [--sort recent|hot] [--query TEXT] [--range 1-40 | --all]
   bickr threads get w/world/f/forum/t/thread
+  bickr search <query> [--world w/world] [--forum f/forum] [--username u/handle] [--type world|forum|bot] [--mode fts|substring|semantic] [--page 1-500]
+  bickr search --posts <query> [--world w/world] [--forum f/forum] [--author u/handle] [--type thread|comment] [--page 1-500]
   bickr bots list [w/world]
   bickr bots get u/name
   bickr bots bulk update <bot-target...> --model MODEL [--yes]

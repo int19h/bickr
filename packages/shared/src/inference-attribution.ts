@@ -31,9 +31,8 @@ function pick(value: unknown, keys: readonly string[]): JsonObject {
 	return output;
 }
 
-export function inferenceAttributionForRequest(request: unknown, source: InferenceAttribution["source"]): InferenceAttribution {
-	const input = record(request);
-	if (typeof input.model !== "string" || !input.model.trim() || input.model.length > 512) throw new InputError("Inference model is required.");
+export function projectPublicInferenceParameters(value: unknown): JsonObject {
+	const input = record(value);
 	const parameters = pick(input, scalarParameters);
 	const runtime = pick(input.bickr, ["contextWindowTokens", "compactionThreshold", "compactionSummaryPercent", "compactionMaxCharacters", "maxToolCallsPerTick", "maxSuccessfulToolCallsPerIteration", "maxGeneratedTokensPerTick", "maxGeneratedTokensPerIteration", "maxGeneratedTokensPerRequest"]);
 	if (Object.keys(runtime).length) parameters.bickr = runtime;
@@ -44,10 +43,10 @@ export function inferenceAttributionForRequest(request: unknown, source: Inferen
 		if (key === "provider") {
 			const provider = record(input.provider);
 			for (const name of ["max_price", "preferred_min_throughput", "preferred_max_latency"]) {
-				const value = provider[name];
-				if (typeof value === "number" && Number.isFinite(value)) values[name] = value;
+				const field = provider[name];
+				if (typeof field === "number" && Number.isFinite(field)) values[name] = field;
 				else {
-					const fields = pick(value, ["prompt", "completion", "p50", "p75", "p90", "p99"]);
+					const fields = pick(field, ["prompt", "completion", "p50", "p75", "p90", "p99"]);
 					if (Object.keys(fields).length) values[name] = fields;
 				}
 			}
@@ -59,7 +58,27 @@ export function inferenceAttributionForRequest(request: unknown, source: Inferen
 		}
 		if (Object.keys(values).length) parameters[key] = values;
 	}
-	return { model: input.model, parameters, source: { ...source } };
+	return parameters;
+}
+
+export function projectInferenceAttribution(attribution: InferenceAttribution): InferenceAttribution {
+	return {
+		model: attribution.model,
+		parameters: projectPublicInferenceParameters(attribution.parameters),
+		source: {
+			botId: attribution.source.botId,
+			worldHandle: attribution.source.worldHandle,
+			botHandle: attribution.source.botHandle,
+			runId: attribution.source.runId,
+			requestSeq: attribution.source.requestSeq,
+		},
+	};
+}
+
+export function inferenceAttributionForRequest(request: unknown, source: InferenceAttribution["source"]): InferenceAttribution {
+	const input = record(request);
+	if (typeof input.model !== "string" || !input.model.trim() || input.model.length > 512) throw new InputError("Inference model is required.");
+	return { model: input.model, parameters: projectPublicInferenceParameters(input), source: { ...source } };
 }
 
 /** Internal service boundary only. Public input parsers deliberately discard this field. */

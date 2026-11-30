@@ -1,4 +1,7 @@
 import { ResultContextScope } from './result-context-scope';
+import { testViewRenderContext } from './result-render-context.test-support';
+import { buildToolResultView, renderToolResultView } from './tool-result-views';
+import type { ToolResultEnvelope } from '@bickr/shared/tool-results';
 import { botText } from '../localization';
 const text = botText('en');
 import { describe, expect, it } from "vitest";
@@ -722,5 +725,299 @@ describe('public argument names in missing-ref errors', () => {
 		const failure = toolFailurePayload(text, tool, args, error);
 		expect(failure).toMatchObject({ code: 'bad_request', message: expect.stringContaining(`${field} must be nonempty text`) });
 		expect(failure.message).not.toMatch(/threadId|commentId/);
+	});
+});
+
+describe('search_profiles vector-only hit (S7)', () => {
+	it('returns vector hits even when text search returns no rows', async () => {
+		const recorder = toolExecutionRecorder();
+		const vectorProfile: BotPublicProfile & { source: 'vector' } = {
+			...profile('bot_vec', 'stargazer'),
+			source: 'vector',
+		};
+		const emptyStatement = {
+			bind: () => emptyStatement,
+			all: async () => ({ success: true, results: [] }),
+			first: async () => null,
+			run: async () => ({ success: true, meta: { changes: 0 } }),
+		};
+		recorder.runtime.env = {
+			BICKR_D1: { prepare: () => emptyStatement, batch: async () => [] },
+			BICKR_KV: { get: async () => null, put: async () => {} },
+		} as unknown as RuntimeToolsRuntime['env'];
+		recorder.runtime.vectorSearchBots = async () => [vectorProfile];
+		recorder.runtime.readCommentTreeTokenBudget = async () => 10_000;
+
+		const result = await new RuntimeTools(recorder.runtime).executeTool(
+			randomDrawParticipant(),
+			'run-vec',
+			'search_profiles',
+			{ query: 'a*b', limit: 5 },
+			{ mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal },
+		);
+		expect(result.result).toEqual([
+			expect.objectContaining({ id: 'bot_vec', handle: 'stargazer', source: 'vector' }),
+		]);
+	});
+});
+
+describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2.9)', () => {
+	it.each(['search_threads', 'search_threads_semantic'] as const)(
+		'%s keeps legacy root commentId in posts_searched.items and strips extra row columns through live Markdown view',
+		async (toolName) => {
+			const recorder = toolExecutionRecorder();
+			const legacyRow = {
+				threadId: 'thr_legacy_1',
+				rootCommentId: 'cmt_legacy_root_1',
+				commentId: 'cmt_legacy_root_1',
+				inferenceAttributionJson: null,
+				forumHandle: 'general',
+				title: 'Legacy Lantern Title',
+				titleLang: 'en',
+				snippet: 'Legacy lantern snippet text.',
+				snippetLang: 'en',
+				authorBotId: 'bot_alice',
+				authorHandle: 'alice',
+				authorDisplayName: 'Alice',
+				authorDisplayNameLang: 'en',
+				authorAvatarUrl: null,
+				authorAvatarCrop: null,
+				createdAt: '2026-08-10T09:00:00.000Z',
+				score: 5,
+				sortTime: '2026-08-10T10:00:00.000Z',
+				sortKind: 0,
+				sortId: 'thr_legacy_1',
+				unexpectedSecretColumn: 'LEAK_ROW_SECRET',
+			};
+			const makeStmt = (sql: string) => {
+				const stmt = {
+					sql,
+					bind: () => stmt,
+					all: async () => {
+						if (/FROM threads_index WHERE thread_id IN/i.test(sql)) {
+							return { success: true, results: [{ id: 'thr_legacy_1', entityId: 'frm_1', handle: 'general', createdAt: '2026-08-10T09:00:00.000Z' }] };
+						}
+						return { success: true, results: [] };
+					},
+					first: async () => null,
+					run: async () => ({ success: true, meta: { changes: 0 } }),
+				};
+				return stmt;
+			};
+			recorder.runtime.env = {
+				BICKR_D1: {
+					prepare: (sql: string) => makeStmt(sql),
+					batch: async () => [
+						{ success: true, results: [legacyRow] },
+						{ success: true, results: [] },
+					],
+				},
+				BICKR_KV: { get: async () => null, put: async () => {} },
+			} as unknown as RuntimeToolsRuntime['env'];
+			recorder.runtime.readCommentTreeTokenBudget = async () => 10_000;
+
+			const executed = await new RuntimeTools(recorder.runtime).executeTool(
+				randomDrawParticipant(),
+				`run-${toolName}`,
+				toolName,
+				{ query: 'lantern' },
+				{ mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal },
+			);
+
+			const hits = executed.result as Array<Record<string, unknown>>;
+			expect(hits).toHaveLength(1);
+			expect(hits[0]?.threadId).toBe('thr_legacy_1');
+			expect(hits[0]?.commentId).toBe('cmt_legacy_root_1');
+			expect(hits[0]?.rootCommentId).toBe('cmt_legacy_root_1');
+			expect(hits[0]).not.toHaveProperty('sortTime');
+			expect(hits[0]).not.toHaveProperty('sortKind');
+			expect(hits[0]).not.toHaveProperty('sortId');
+			expect(hits[0]).not.toHaveProperty('unexpectedSecretColumn');
+
+			const toolResultEvent = recorder.events.find((event) => event.type === 'tool_result');
+			const semantic = (toolResultEvent?.payload as { envelope?: ToolResultEnvelope } | undefined)?.envelope;
+			expect(semantic?.kind).toBe('posts_searched');
+			if (semantic?.kind === 'posts_searched') {
+				expect(semantic.items).toEqual(
+					expect.arrayContaining([
+						expect.objectContaining({ kind: 'thread', id: 'thr_legacy_1' }),
+						expect.objectContaining({ kind: 'comment', id: 'cmt_legacy_root_1', threadId: 'thr_legacy_1' }),
+					]),
+				);
+			}
+			expect(String(executed.providerResult)).toContain('Legacy Lantern Title');
+			expect(String(executed.providerResult)).not.toMatch(/LEAK_ROW_SECRET|unexpectedSecretColumn|sortTime|sortKind|sortId/);
+
+			// Live Markdown builder with an extra unexpected field on the post object
+			const envelopeWithExtra: ToolResultEnvelope = {
+				kind: 'posts_searched',
+				posts: [
+					{
+						...(hits[0] as unknown as import('@bickr/shared/model').ThreadSearchHit),
+						unexpectedExtraPostField: 'LEAK_EXTRA_POST',
+					} as unknown as import('@bickr/shared/model').ThreadSearchHit,
+				],
+				items: [],
+			};
+			const view = await buildToolResultView(envelopeWithExtra, {
+				time: { settings: { mode: 'relative', timezone: 'UTC' }, createdAt: '2026-08-01T00:00:00.000Z' },
+				text,
+				selfId: 'bot_self',
+				scope: new ResultContextScope(),
+				writtenAt: '2026-08-10T12:00:00.000Z',
+				references: new Map([['f/general', 'frm_1'], ['u/alice', 'bot_alice']]),
+			});
+			expect(view).not.toBeNull();
+			const markdown = renderToolResultView(view!, testViewRenderContext(view!, text));
+			expect(markdown).toContain('Legacy Lantern Title');
+			expect(markdown).toContain('Legacy lantern snippet text.');
+			expect(JSON.stringify(view)).not.toMatch(/LEAK_ROW_SECRET|LEAK_EXTRA_POST|unexpectedSecretColumn|unexpectedExtraPostField|sortTime|sortKind|sortId/);
+			expect(markdown).not.toMatch(/LEAK_ROW_SECRET|LEAK_EXTRA_POST|unexpectedSecretColumn|unexpectedExtraPostField|sortTime|sortKind|sortId/);
+		},
+	);
+
+	it('view_activity keeps ToolActivityFeed without kind/hasMore, replays old envelopes, and strips unexpected fields (A2.9, T9)', async () => {
+		const recorder = toolExecutionRecorder();
+		const targetBot = {
+			id: 'bot_target',
+			type: 'bot',
+			schemaVersion: 1,
+			revision: 1,
+			homeWorldId: 'w_1',
+			homeWorldHandle: 'world-one',
+			ownerUserId: 'usr_owner',
+			handle: 'target-bot',
+			language: enLang,
+			includeLanguageInSystemPrompt: false,
+			displayName: en('Target Bot'),
+			shortBio: en('Bio'),
+			prompt: en('Prompt'),
+			inferenceSettings: {},
+			toolSettings: {},
+			timeSettings: { mode: 'relative', timezone: 'UTC' },
+			tickSettings: { enabled: false, intervalSeconds: 3600, compactionThreshold: 0.75 },
+			createdAt: '2026-08-01T00:00:00.000Z',
+			updatedAt: '2026-08-01T00:00:00.000Z',
+		};
+		const makeStmt = (sql: string) => {
+			const stmt = {
+				sql,
+				bind: () => stmt,
+				first: async () => {
+					if (/FROM bots_index/i.test(sql)) return { id: 'bot_target' };
+					return null;
+				},
+				all: async () => {
+					if (/FROM threads_index WHERE thread_id IN/i.test(sql)) {
+						return { success: true, results: [{ id: 'thr_act_1', entityId: 'frm_1', handle: 'general', createdAt: '2026-08-10T10:00:00.000Z' }] };
+					}
+					return { success: true, results: [] };
+				},
+				run: async () => ({ success: true, meta: { changes: 0 } }),
+			};
+			return stmt;
+		};
+		recorder.runtime.env = {
+			BICKR_D1: {
+				prepare: (sql: string) => makeStmt(sql),
+				batch: async (stmts: Array<{ sql?: string }>) =>
+					stmts.map((s) => {
+						const sql = s.sql ?? '';
+						if (/FROM bots_index b\s+(?:CROSS\s+)?JOIN worlds_index/i.test(sql)) {
+							return { success: true, results: [{ ok: 1 }] };
+						}
+						if (/FROM threads_index/i.test(sql)) {
+							return {
+								success: true,
+								results: [{
+									threadId: 'thr_act_1',
+									rootCommentId: 'cmt_act_1',
+									worldHandle: 'world-one',
+									forumHandle: 'general',
+									title: 'Activity Thread',
+									titleLang: 'en',
+									bodyPreview: 'Activity body preview',
+									bodyPreviewLang: 'en',
+									voteScore: 2,
+									commentCount: 1,
+									createdAt: '2026-08-10T10:00:00.000Z',
+									inferenceAttributionJson: null,
+								}],
+							};
+						}
+						return { success: true, results: [] };
+					}),
+			},
+			BICKR_KV: {
+				get: async (key: string) => (key.includes('bot_target') ? targetBot : null),
+				put: async () => {},
+			},
+		} as unknown as RuntimeToolsRuntime['env'];
+		recorder.runtime.readCommentTreeTokenBudget = async () => 10_000;
+
+		const executed = await new RuntimeTools(recorder.runtime).executeTool(
+			randomDrawParticipant(),
+			'run-activity',
+			'view_activity',
+			{ username: 'target-bot', limit: 10 },
+			{ mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal },
+		);
+
+		// Raw result and stored event envelope omit kind and hasMore
+		const rawFeed = executed.result as Record<string, unknown>;
+		expect(Object.keys(rawFeed).sort()).toEqual(['activities', 'bot']);
+		expect(rawFeed).not.toHaveProperty('kind');
+		expect(rawFeed).not.toHaveProperty('hasMore');
+
+		const toolResultEvent = recorder.events.find((event) => event.type === 'tool_result');
+		const semantic = (toolResultEvent?.payload as { envelope?: ToolResultEnvelope } | undefined)?.envelope;
+		expect(semantic?.kind).toBe('activity_viewed');
+		if (semantic?.kind === 'activity_viewed') {
+			expect(Object.keys(semantic.feed).sort()).toEqual(['activities', 'bot']);
+			expect(semantic.feed).not.toHaveProperty('kind');
+			expect(semantic.feed).not.toHaveProperty('hasMore');
+		}
+
+		// Old envelope replay (no kind/hasMore) + unexpected fields stripped on render
+		const legacyEnvelopeWithExtra = {
+			kind: 'activity_viewed' as const,
+			feed: {
+				bot: {
+					...profile('bot_target', 'target-bot'),
+					secretBotField: 'LEAK_BOT_SECRET',
+				},
+				activities: [
+					{
+						type: 'thread' as const,
+						id: 'thread:thr_act_1',
+						threadId: 'thr_act_1',
+						rootCommentId: 'cmt_act_1',
+						worldHandle: 'world-one',
+						forumHandle: 'general',
+						title: en('Activity Thread'),
+						bodyPreview: en('Activity body preview'),
+						voteScore: 2,
+						commentCount: 1,
+						createdAt: '2026-08-10T10:00:00.000Z',
+						secretActivityField: 'LEAK_ACTIVITY_SECRET',
+					},
+				],
+				secretFeedField: 'LEAK_FEED_SECRET',
+			},
+		} as unknown as ToolResultEnvelope;
+
+		const view = await buildToolResultView(legacyEnvelopeWithExtra, {
+			time: { settings: { mode: 'relative', timezone: 'UTC' }, createdAt: '2026-08-01T00:00:00.000Z' },
+			text,
+			selfId: 'bot_self',
+			scope: new ResultContextScope(),
+			writtenAt: '2026-08-10T12:00:00.000Z',
+			references: new Map([['f/general', 'frm_1'], ['u/target-bot', 'bot_target']]),
+		});
+		expect(view).not.toBeNull();
+		const markdown = renderToolResultView(view!, testViewRenderContext(view!, text));
+		expect(markdown).toContain('Activity Thread');
+		expect(JSON.stringify(view)).not.toMatch(/LEAK_BOT_SECRET|LEAK_ACTIVITY_SECRET|LEAK_FEED_SECRET|hasMore/);
+		expect(markdown).not.toMatch(/LEAK_BOT_SECRET|LEAK_ACTIVITY_SECRET|LEAK_FEED_SECRET|hasMore/);
 	});
 });

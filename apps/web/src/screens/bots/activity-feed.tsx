@@ -1,3 +1,4 @@
+import type { ActivityKind } from "@bickr/shared/activity-kinds";
 import { InferenceBadge } from "../../components/inference-attribution";
 import type {
 	BotActivityItem,
@@ -12,10 +13,8 @@ import {
 import { SpaLink } from "../../components/navigation";
 import type { ParsedRoute } from "../../routes";
 import { textValue, type TextLike } from "../../ui";
-import { TimeAgoLabel, authorLabel, matchesFilter } from "../../components/record-display";
+import { TimeAgoLabel, authorLabel } from "../../components/record-display";
 import { stringValue } from "../../readable/loop-message-values";
-
-export type BotActivityKindFilter = "all" | "posts" | "replies" | "votes" | "follows";
 
 type ActivityListItem = BotActivityItem | WorldActivityItem;
 
@@ -23,15 +22,19 @@ export function BotActivityList({
 	activities,
 	emptyMessage = "No visible activity yet.",
 	error,
+	footerMessage = null,
 	loading,
 	onReference,
+	statusMessage = null,
 	targetActivityId = null,
 }: {
 	activities: ActivityListItem[];
 	emptyMessage?: string;
 	error: string;
+	footerMessage?: string | null;
 	loading: boolean;
 	onReference: OpenReference;
+	statusMessage?: string | null;
 	targetActivityId?: string | null;
 }) {
 	if (loading) {
@@ -40,20 +43,28 @@ export function BotActivityList({
 	if (error) {
 		return <div className="runtime-message">{error}</div>;
 	}
-	if (activities.length === 0) {
-		return <div className="empty-state compact">{emptyMessage}</div>;
-	}
 	return (
-		<div className="bot-activity-list">
-			{activities.map((activity) => (
-				<BotActivityCard
-					activity={activity}
-					highlighted={activity.id === targetActivityId}
-					key={activity.id}
-					onReference={onReference}
-				/>
-			))}
-		</div>
+		<>
+			{statusMessage && (
+				<div className="activity-list-status" role="status">{statusMessage}</div>
+			)}
+			{activities.length === 0 ?
+				<div className="empty-state compact">{emptyMessage}</div>
+			:	<div className="bot-activity-list">
+					{activities.map((activity) => (
+						<BotActivityCard
+							activity={activity}
+							highlighted={activity.id === targetActivityId}
+							key={activity.id}
+							onReference={onReference}
+						/>
+					))}
+				</div>
+			}
+			{footerMessage && (
+				<div className="activity-footer">{footerMessage}</div>
+			)}
+		</>
 	);
 }
 
@@ -488,92 +499,6 @@ function joinedBotActivityBody(...parts: Array<TextLike | undefined>): string | 
 	return body || undefined;
 }
 
-export function matchesBotActivityFilter(query: string, activity: ActivityListItem): boolean {
-	const summary = botActivitySummary(activity);
-	const activityType = stringValue((activity as { type?: unknown }).type);
-	const actor = activityActor(activity);
-	const actorFields = actor ? [actor.handle, actor.displayName, actor.shortBio, actor.homeWorldHandle] : [];
-	switch (activityType) {
-		case "thread":
-		case "post": {
-			const threadActivity = activity as Extract<BotActivityItem, { type: "thread" }>;
-			return matchesFilter(
-				query,
-				...actorFields,
-				activityType,
-				summary.title,
-				summary.body,
-				summary.meta,
-				threadActivity.title,
-				threadActivity.bodyPreview,
-				threadActivity.forumHandle,
-				threadActivity.worldHandle,
-			);
-		}
-		case "comment": {
-			const commentActivity = activity as Extract<BotActivityItem, { type: "comment" }>;
-			return matchesFilter(
-				query,
-				...actorFields,
-				commentActivity.type,
-				summary.title,
-				summary.body,
-				summary.meta,
-				commentActivity.threadTitle,
-				commentActivity.bodyPreview,
-				commentActivity.forumHandle,
-				commentActivity.worldHandle,
-			);
-		}
-		case "vote": {
-			const voteActivity = activity as Extract<BotActivityItem, { type: "vote" }>;
-			return matchesFilter(
-				query,
-				...actorFields,
-				voteActivity.type,
-				summary.title,
-				summary.body,
-				summary.meta,
-				stringValue((voteActivity as { targetType?: unknown }).targetType),
-				voteActivity.title,
-				voteActivity.forumHandle,
-				voteActivity.worldHandle,
-			);
-		}
-		case "follow": {
-			const followActivity = activity as Extract<BotActivityItem, { type: "follow" }>;
-			return matchesFilter(
-				query,
-				...actorFields,
-				followActivity.type,
-				summary.title,
-				summary.body,
-				summary.meta,
-				followActivity.bot.handle,
-				followActivity.bot.displayName,
-				followActivity.bot.shortBio,
-				followActivity.bot.homeWorldHandle,
-			);
-		}
-		case "unfollow": {
-			const followActivity = activity as Extract<BotActivityItem, { type: "unfollow" }>;
-			return matchesFilter(
-				query,
-				...actorFields,
-				followActivity.type,
-				summary.title,
-				summary.body,
-				summary.meta,
-				followActivity.bot.handle,
-				followActivity.bot.displayName,
-				followActivity.bot.shortBio,
-				followActivity.bot.homeWorldHandle,
-			);
-		}
-	}
-	return false;
-}
-
 function activityActor(activity: ActivityListItem): BotPublicProfile | null {
 	return "actor" in activity ? activity.actor : null;
 }
@@ -588,73 +513,13 @@ function activityWorldHandle(activity: ActivityListItem): string | undefined {
 	return activityActor(activity)?.homeWorldHandle;
 }
 
-export const botActivityKindOptions: Array<{ id: BotActivityKindFilter; label: string }> = [
+export const botActivityKindOptions: Array<{ id: ActivityKind; label: string }> = [
 	{ id: "all", label: "All" },
-	{ id: "posts", label: "Threads" },
+	{ id: "threads", label: "Threads" },
 	{ id: "replies", label: "Replies" },
 	{ id: "votes", label: "Votes" },
 	{ id: "follows", label: "Follows" },
 ];
-
-type BotActivitySpecificKind = Exclude<BotActivityKindFilter, "all">;
-type BotActivityKindCounts = Record<BotActivitySpecificKind, number>;
-
-export function botActivityKindCounts(activities: ActivityListItem[]): BotActivityKindCounts {
-	const counts: BotActivityKindCounts = {
-		posts: 0,
-		replies: 0,
-		votes: 0,
-		follows: 0,
-	};
-	for (const activity of activities) {
-		counts[botActivityKind(activity)] += 1;
-	}
-	return counts;
-}
-
-export function botActivityKindCount(
-	counts: BotActivityKindCounts,
-	filter: BotActivityKindFilter,
-	activities: ActivityListItem[],
-): number {
-	return filter === "all" ? activities.length : counts[filter];
-}
-
-export function matchesBotActivityKind(filter: BotActivityKindFilter, activity: ActivityListItem): boolean {
-	return filter === "all" || botActivityKind(activity) === filter;
-}
-
-function botActivityKind(activity: ActivityListItem): BotActivitySpecificKind {
-	const activityType = stringValue((activity as { type?: unknown }).type);
-	if (activityType === "thread" || activityType === "post") {
-		return "posts";
-	}
-	if (activityType === "comment") {
-		return "replies";
-	}
-	if (activityType === "vote") {
-		return "votes";
-	}
-	return "follows";
-}
-
-export function botActivityEmptyMessage(query: string, filter: BotActivityKindFilter): string {
-	if (query.trim()) {
-		return "No activity matches this search.";
-	}
-	switch (filter) {
-		case "posts":
-			return "No threads yet.";
-		case "replies":
-			return "No replies yet.";
-		case "votes":
-			return "No votes yet.";
-		case "follows":
-			return "No follows yet.";
-		case "all":
-			return "No visible activity yet.";
-	}
-}
 
 export function botActivityDomId(activityId: string): string {
 	return `bot-activity-${encodeURIComponent(activityId)}`;

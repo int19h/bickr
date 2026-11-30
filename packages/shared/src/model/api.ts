@@ -387,6 +387,8 @@ export type PublicBotEffectiveModel = {
 	effectiveModel: string;
 };
 
+export const postSearchTypes = ["thread", "comment"] as const;
+export type PostSearchType = (typeof postSearchTypes)[number];
 export type SearchEntityType = "world" | "forum" | "bot";
 export type SearchMode = "substring" | "fts" | "semantic";
 export type SearchResultSource = "substring" | "fts" | "semantic";
@@ -434,6 +436,12 @@ export type SearchBotResult = SearchResultBase & {
 
 export type SearchResult = SearchWorldResult | SearchForumResult | SearchBotResult;
 
+export type UnsupportedSearchResult = {
+	kind: "unsupported_result";
+};
+
+export type ProjectedDirectorySearchResult = SearchResult | UnsupportedSearchResult;
+
 export type SearchResponse = {
 	hasNextPage: boolean;
 	page: number;
@@ -442,6 +450,10 @@ export type SearchResponse = {
 	results: SearchResult[];
 	total: number;
 	totalRelation: "exact" | "lower_bound";
+};
+
+export type ProjectedDirectorySearchResponse = Omit<SearchResponse, "results"> & {
+	results: ProjectedDirectorySearchResult[];
 };
 
 export type SearchSuggestResponse = {
@@ -524,7 +536,50 @@ export type ThreadSummary = {
 	readState?: ThreadReadState;
 };
 
-export type SearchThreadResult = {
+export const maxSearchPage = 500;
+
+export type PostSearchAuthor =
+	| { kind: "participant"; botId: string; handle: string; worldHandle: string; displayName: LocalizedText }
+	| { kind: "unavailable"; displayName: LocalizedText };
+
+type PostSearchResultBase = {
+	id: string;
+	urlPath: string;
+	world: { id: string; handle: string; name: LocalizedText };
+	forumHandle: string;
+	threadId: string;
+	author: PostSearchAuthor;
+	createdAt: string;
+	voteScore: number;
+};
+
+export type PostSearchThreadResult = PostSearchResultBase & {
+	type: "thread";
+	title: LocalizedText;
+	snippet: LocalizedText;
+	commentCount: number;
+	lastActivityAt: string;
+};
+
+export type PostSearchCommentResult = PostSearchResultBase & {
+	type: "comment";
+	commentId: string;
+	threadTitle: LocalizedText;
+	snippet: LocalizedText;
+};
+
+export type PostSearchResult = PostSearchThreadResult | PostSearchCommentResult;
+
+export type PostSearchResponse = {
+	query: string;
+	page: number;
+	pageSize: number;
+	total: number;
+	hasNextPage: boolean;
+	results: PostSearchResult[];
+};
+
+export type ThreadSearchHit = {
 	inferenceAttribution?: import("./runtime").InferenceAttribution;
 	threadId: string;
 	commentId?: string;
@@ -608,8 +663,14 @@ export type BotActivityItem = { inferenceAttribution?: import("./runtime").Infer
 
 );
 
+export const activityKinds = ["all", "threads", "replies", "votes", "follows"] as const;
+export type ActivityKind = (typeof activityKinds)[number];
+export type SearchableActivityKind = "all" | "threads" | "replies";
+
 export type BotActivityFeed = {
 	bot: BotPublicProfile;
+	kind: ActivityKind;
+	hasMore: boolean;
 	activities: BotActivityItem[];
 };
 
@@ -619,6 +680,8 @@ export type WorldActivityItem = BotActivityItem & {
 
 export type WorldActivityFeed = {
 	world: Pick<WorldSummary, "id" | "handle">;
+	kind: ActivityKind;
+	hasMore: boolean;
 	activities: WorldActivityItem[];
 };
 
@@ -946,7 +1009,7 @@ export type ApiErrorDetails = {
 	 * message, which is composed at each generation site.
 	 */
 	forumWriteCause?: ForumWriteErrorCause;
-	followCause?: "self_follow";
+	followCause?: "self_follow" | "batch_rolled_back";
 	/**
 	 * Typed cause for a rejected spotlight request. The send route's stale-read
 	 * retry and the owner UI both branch on this instead of the message text.

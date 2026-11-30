@@ -7,25 +7,31 @@ import {
 	type BotSummary,
 	type AvatarCrop,
 	type ForumSummary,
+	type ProjectedDirectorySearchResponse,
+	type ProjectedDirectorySearchResult,
 	type SearchEntityType,
 	type SearchMode,
 	type SearchResponse,
 	type SearchResult,
 	type SearchResultSource,
+	type UnsupportedSearchResult,
 	type WorldSummary,
 	type LocalizedText,
 } from "./model";
 import {
 	deleteKey,
 	type D1DatabaseLike,
-	type D1Result,
 	kvKeys,
 	type KVNamespaceLike,
 	readJson,
 	writeJson,
 } from "./storage";
+import { escapeLike, likePatternWithinD1Limit } from "./indexed-substring-search";
+import { maxSearchPage, parseSearchPage } from "./post-search";
 import { runBoundedSweep } from "./sweep";
 import { InputError, normalizeHandle } from "./validation";
+
+export { escapeLike, maxSearchPage, parseSearchPage };
 
 const searchPageSize = 20;
 const searchSuggestionLimit = 8;
@@ -87,15 +93,15 @@ type SearchSqlRow = {
 	forumHandle: string | null;
 	forumId: string | null;
 	forumPersonalBotId: string | null;
-	id: string;
+	id: string | null;
 	score: number | null;
 	total: number;
-	type: SearchEntityType;
-	worldDescription: string;
+	type: SearchEntityType | null;
+	worldDescription: string | null;
 	worldDescriptionLang: string | null;
-	worldHandle: string;
-	worldId: string;
-	worldName: string;
+	worldHandle: string | null;
+	worldId: string | null;
+	worldName: string | null;
 	worldNameLang: string | null;
 };
 
@@ -186,10 +192,13 @@ type SearchVectorEntity =
 	| { type: "bot"; bot: Pick<BotSummary, "displayName" | "handle" | "homeWorldHandle" | "homeWorldId" | "id" | "shortBio"> };
 
 export function parseSearchMode(value: string | null | undefined): SearchMode {
+	if (value === null || value === undefined) {
+		return "fts";
+	}
 	if (value === "fts" || value === "semantic" || value === "substring") {
 		return value;
 	}
-	return "fts";
+	throw new InputError(`Unknown search mode: ${value}.`);
 }
 
 export function parseSearchTypes(value: string | null | undefined): SearchEntityType[] {
@@ -225,6 +234,9 @@ export function normalizeSearchFilters(input: {
 }
 
 export function boundedSearchPage(value: string | number | null | undefined): number {
+	if (typeof value === "string" && value.trim() === "") {
+		throw new InputError("Page must not be empty.");
+	}
 	const parsed = Number(value ?? 1);
 	return Number.isFinite(parsed) ? Math.max(1, Math.floor(parsed)) : 1;
 }
@@ -255,7 +267,7 @@ async function searchEntitiesTextInternal(
 	overrideLimit: number | undefined,
 	ftsOptions: FtsExpressionOptions,
 ): Promise<SearchResponse> {
-	const page = boundedSearchPage(options.page);
+	const page = parseSearchPage(options.page);
 	const types = normalizeSearchTypes(options.types);
 	const limit = overrideLimit ?? searchPageSize;
 	const query = options.mode === "fts" ? normalizeSearchText(options.query) : normalizeSearchQuery(options.query);
@@ -310,6 +322,7 @@ export async function searchEntitiesSemantic(
 	const rows = await hydrateSemanticCandidates(db, candidates, options);
 	const byKey = new Map(candidates.map((candidate) => [searchEntityKey(candidate.type, candidate.id), candidate]));
 	const sorted = rows
+		.filter((row): row is SearchSqlRow & { id: string; type: SearchEntityType } => row.type !== null && row.id !== null)
 		.map((row) => {
 			const candidate = byKey.get(searchEntityKey(row.type, row.id));
 			return {
@@ -596,13 +609,27 @@ async function substringSearchEntities(
 	options: SearchQueryOptions & { mode: "substring"; page: number; query: string; types: readonly SearchEntityType[] },
 	limit: number,
 ): Promise<SearchResponse> {
-	const pattern = likePatternForAdvancedSearch(options.query);
-	if (!pattern) {
+	const normalized = normalizeSearchQuery(options.query);
+	if (normalized.length < 2 && normalized !== "*") {
 		return emptySearchResponse(options.query, options.page, limit);
 	}
 	const scoreBinds = searchScoreBinds(options.query);
-	const conditions = ["type IN (${typePlaceholders})", "search_text LIKE ? ESCAPE '\\'"];
-	const binds: unknown[] = [pattern];
+	const conditions = ["type IN (${typePlaceholders})"];
+	const binds: unknown[] = [];
+	if (normalized.includes("*")) {
+		const pattern = likePatternForAdvancedSearch(normalized);
+		if (!pattern) {
+			return emptySearchResponse(options.query, options.page, limit);
+		}
+		if (!likePatternWithinD1Limit(pattern)) {
+			throw new InputError("Wildcard search text is too long.");
+		}
+		conditions.push("search_text LIKE ? ESCAPE '\\'");
+		binds.push(pattern);
+	} else {
+		conditions.push("instr(search_text, ?) > 0");
+		binds.push(normalized);
+	}
 	appendSearchFilters(conditions, binds, options);
 	const sql = searchRowsSql({
 		source: "substring",
@@ -610,12 +637,10 @@ async function substringSearchEntities(
 		typeCount: options.types.length,
 	});
 	const offset = (options.page - 1) * limit;
-	const result = await safeSearchQuery(() =>
-		db
-			.prepare(sql)
-			.bind(...scoreBinds, ...options.types, ...binds, limit, offset)
-			.all<SearchSqlRow>(),
-	);
+	const result = await db
+		.prepare(sql)
+		.bind(...scoreBinds, ...options.types, ...binds, limit, offset)
+		.all<SearchSqlRow>();
 	return responseFromRows(options.query, options.page, limit, result.results ?? [], "substring");
 }
 
@@ -690,8 +715,8 @@ function searchRowsSql(input: {
 					NULL AS botAvatarCrop,
 					CASE
 						WHEN lower(w.handle) = ? THEN 100
-						WHEN lower(w.handle) LIKE ? ESCAPE '\\' THEN 80
-						WHEN lower(w.name) LIKE ? ESCAPE '\\' THEN 70
+						WHEN substr(lower(w.handle), 1, length(?)) = ? THEN 80
+						WHEN substr(lower(w.name), 1, length(?)) = ? THEN 70
 						ELSE 0
 					END + fts.score AS score,
 					lower(w.handle) AS sortHandle,
@@ -724,7 +749,7 @@ function searchRowsSql(input: {
 					NULL AS botAvatarCrop,
 					CASE
 						WHEN lower(f.handle) = ? THEN 100
-						WHEN lower(f.handle) LIKE ? ESCAPE '\\' THEN 80
+						WHEN substr(lower(f.handle), 1, length(?)) = ? THEN 80
 						ELSE 0
 					END + fts.score AS score,
 					lower(f.handle) AS sortHandle,
@@ -759,8 +784,8 @@ function searchRowsSql(input: {
 					b.avatar_crop AS botAvatarCrop,
 					CASE
 						WHEN lower(b.handle) = ? THEN 100
-						WHEN lower(b.handle) LIKE ? ESCAPE '\\' THEN 80
-						WHEN lower(b.display_name) LIKE ? ESCAPE '\\' THEN 70
+						WHEN substr(lower(b.handle), 1, length(?)) = ? THEN 80
+						WHEN substr(lower(b.display_name), 1, length(?)) = ? THEN 70
 						ELSE 0
 					END + fts.score AS score,
 					lower(b.handle) AS sortHandle,
@@ -795,8 +820,8 @@ function searchRowsSql(input: {
 					NULL AS botAvatarCrop,
 					CASE
 						WHEN lower(w.handle) = ? THEN 100
-						WHEN lower(w.handle) LIKE ? ESCAPE '\\' THEN 80
-						WHEN lower(w.name) LIKE ? ESCAPE '\\' THEN 70
+						WHEN substr(lower(w.handle), 1, length(?)) = ? THEN 80
+						WHEN substr(lower(w.name), 1, length(?)) = ? THEN 70
 						ELSE 30
 					END AS score,
 					lower(w.handle || ' ' || w.name || ' ' || w.description) AS search_text,
@@ -829,7 +854,7 @@ function searchRowsSql(input: {
 					NULL AS botAvatarCrop,
 					CASE
 						WHEN lower(f.handle) = ? THEN 100
-						WHEN lower(f.handle) LIKE ? ESCAPE '\\' THEN 80
+						WHEN substr(lower(f.handle), 1, length(?)) = ? THEN 80
 						ELSE 30
 					END AS score,
 					lower(f.handle || ' ' || f.description) AS search_text,
@@ -864,8 +889,8 @@ function searchRowsSql(input: {
 					b.avatar_crop AS botAvatarCrop,
 					CASE
 						WHEN lower(b.handle) = ? THEN 100
-						WHEN lower(b.handle) LIKE ? ESCAPE '\\' THEN 80
-						WHEN lower(b.display_name) LIKE ? ESCAPE '\\' THEN 70
+						WHEN substr(lower(b.handle), 1, length(?)) = ? THEN 80
+						WHEN substr(lower(b.display_name), 1, length(?)) = ? THEN 70
 						ELSE 30
 					END AS score,
 					lower(b.handle || ' ' || b.display_name || ' ' || b.short_bio) AS search_text,
@@ -875,44 +900,76 @@ function searchRowsSql(input: {
 				 JOIN worlds_index w ON w.world_id = b.home_world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
 				 WHERE b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 			 )`;
-	return `WITH ${candidates},
-		filtered AS (
-			SELECT *
-			FROM candidates
-			WHERE ${where}
-		)
-		SELECT
-			type,
-			id,
-			worldId AS worldId,
-			worldHandle AS worldHandle,
-			worldName AS worldName,
-			worldNameLang AS worldNameLang,
-			worldDescription AS worldDescription,
-			worldDescriptionLang AS worldDescriptionLang,
-			forumId AS forumId,
-			forumHandle AS forumHandle,
-			forumDescription AS forumDescription,
-			forumDescriptionLang AS forumDescriptionLang,
-			forumPersonalBotId AS forumPersonalBotId,
-			botId AS botId,
-			botHandle AS botHandle,
-			botDisplayName AS botDisplayName,
-			botDisplayNameLang AS botDisplayNameLang,
-			botShortBio AS botShortBio,
-			botShortBioLang AS botShortBioLang,
-			botAvatarUrl AS botAvatarUrl,
-			botAvatarCrop AS botAvatarCrop,
-			score,
-			COUNT(*) OVER() AS total
-		FROM filtered
-		ORDER BY
-			score DESC,
+	const orderBy = `score DESC,
 			CASE type WHEN 'world' THEN 0 WHEN 'forum' THEN 1 ELSE 2 END,
 			worldHandle ASC,
 			sortHandle ASC,
-			sortName ASC
-		LIMIT ? OFFSET ?`;
+			sortName ASC`;
+	return `WITH ${candidates},
+		filtered AS MATERIALIZED (
+			SELECT *
+			FROM candidates
+			WHERE ${where}
+		),
+		total AS (
+			SELECT COUNT(*) AS n
+			FROM filtered
+		)
+		SELECT
+			total.n AS total,
+			page.type AS type,
+			page.id AS id,
+			page.worldId AS worldId,
+			page.worldHandle AS worldHandle,
+			page.worldName AS worldName,
+			page.worldNameLang AS worldNameLang,
+			page.worldDescription AS worldDescription,
+			page.worldDescriptionLang AS worldDescriptionLang,
+			page.forumId AS forumId,
+			page.forumHandle AS forumHandle,
+			page.forumDescription AS forumDescription,
+			page.forumDescriptionLang AS forumDescriptionLang,
+			page.forumPersonalBotId AS forumPersonalBotId,
+			page.botId AS botId,
+			page.botHandle AS botHandle,
+			page.botDisplayName AS botDisplayName,
+			page.botDisplayNameLang AS botDisplayNameLang,
+			page.botShortBio AS botShortBio,
+			page.botShortBioLang AS botShortBioLang,
+			page.botAvatarUrl AS botAvatarUrl,
+			page.botAvatarCrop AS botAvatarCrop,
+			page.score AS score
+		FROM total
+		LEFT JOIN (
+			SELECT
+				type,
+				id,
+				worldId,
+				worldHandle,
+				worldName,
+				worldNameLang,
+				worldDescription,
+				worldDescriptionLang,
+				forumId,
+				forumHandle,
+				forumDescription,
+				forumDescriptionLang,
+				forumPersonalBotId,
+				botId,
+				botHandle,
+				botDisplayName,
+				botDisplayNameLang,
+				botShortBio,
+				botShortBioLang,
+				botAvatarUrl,
+				botAvatarCrop,
+				score,
+				ROW_NUMBER() OVER (ORDER BY ${orderBy}) AS ordinal
+			FROM filtered
+			ORDER BY ${orderBy}
+			LIMIT ? OFFSET ?
+		) page ON 1
+		ORDER BY page.ordinal ASC`;
 }
 
 function appendSearchFilters(conditions: string[], binds: unknown[], options: SearchFilters): void {
@@ -1363,31 +1420,33 @@ function responseFromRows(
 	rows: SearchSqlRow[],
 	source: SearchResultSource,
 ): SearchResponse {
-	const total = rows[0]?.total ?? 0;
+	const total = Number(rows[0]?.total ?? 0);
 	const offset = (page - 1) * pageSize;
+	const matchedRows = rows.filter((row): row is SearchSqlRow & { id: string; type: SearchEntityType } => row.id !== null && row.type !== null);
 	return {
-		hasNextPage: offset + pageSize < total,
+		hasNextPage: offset + pageSize < total && page < maxSearchPage,
 		page,
 		pageSize,
 		query,
-		results: rows.map((row, index) => searchResultFromRow(row, source, offset + index + 1)),
+		results: matchedRows.map((row, index) => searchResultFromRow(row, source, offset + index + 1)),
 		total,
 		totalRelation: "exact",
 	};
 }
 
 function searchResultFromRow(row: SearchSqlRow, source: SearchResultSource, rank: number): SearchResult {
-	const worldName = localizedTextFromStored({ lang: row.worldNameLang, text: row.worldName });
-	const worldDescription = localizedTextFromStored({ lang: row.worldDescriptionLang, text: row.worldDescription });
+	const worldName = localizedTextFromStored({ lang: row.worldNameLang, text: row.worldName ?? "" });
+	const worldDescription = localizedTextFromStored({ lang: row.worldDescriptionLang, text: row.worldDescription ?? "" });
+	const worldHandle = row.worldHandle ?? "";
 	const base = {
-		id: row.id,
+		id: row.id ?? "",
 		rank,
 		...(row.score !== null ? { score: row.score } : {}),
 		source,
 		urlPath: searchResultUrlPath(row),
 		world: {
-			id: row.worldId,
-			handle: row.worldHandle,
+			id: row.worldId ?? "",
+			handle: worldHandle,
 			name: worldName,
 			description: worldDescription,
 			matched: row.type === "world",
@@ -1398,7 +1457,7 @@ function searchResultFromRow(row: SearchSqlRow, source: SearchResultSource, rank
 			...base,
 			type: "world",
 			description: worldDescription,
-			handle: row.worldHandle,
+			handle: worldHandle,
 			name: worldName,
 		};
 	}
@@ -1422,13 +1481,14 @@ function searchResultFromRow(row: SearchSqlRow, source: SearchResultSource, rank
 }
 
 function searchResultUrlPath(row: SearchSqlRow): string {
+	const worldHandle = row.worldHandle ?? "";
 	if (row.type === "world") {
-		return `/w/${encodeURIComponent(row.worldHandle)}`;
+		return `/w/${encodeURIComponent(worldHandle)}`;
 	}
 	if (row.type === "forum") {
-		return `/w/${encodeURIComponent(row.worldHandle)}/f/${encodeURIComponent(row.forumHandle ?? "")}`;
+		return `/w/${encodeURIComponent(worldHandle)}/f/${encodeURIComponent(row.forumHandle ?? "")}`;
 	}
-	return `/w/${encodeURIComponent(row.worldHandle)}/u/${encodeURIComponent(row.botHandle ?? "")}`;
+	return `/w/${encodeURIComponent(worldHandle)}/u/${encodeURIComponent(row.botHandle ?? "")}`;
 }
 
 function emptySearchResponse(query: string, page: number, pageSize: number): SearchResponse {
@@ -1454,22 +1514,23 @@ export function likePatternForSearchGlob(query: string): string | null {
 
 const likePatternForAdvancedSearch = likePatternForSearchGlob;
 
-export function escapeLike(value: string): string {
-	return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
 function searchScoreBinds(query: string): unknown[] {
 	const normalized = normalizeSearchQuery(query);
-	const prefixPattern = `${escapeLike(normalized.replaceAll("*", ""))}%`;
+	const prefix = normalized.replaceAll("*", "");
 	return [
 		normalized,
-		prefixPattern,
-		prefixPattern,
+		prefix,
+		prefix,
+		prefix,
+		prefix,
 		normalized,
-		prefixPattern,
+		prefix,
+		prefix,
 		normalized,
-		prefixPattern,
-		prefixPattern,
+		prefix,
+		prefix,
+		prefix,
+		prefix,
 	];
 }
 
@@ -1524,18 +1585,6 @@ function isSearchEntityType(value: unknown): value is SearchEntityType {
 	return typeof value === "string" && (searchTypes as readonly string[]).includes(value);
 }
 
-async function safeSearchQuery<T>(query: () => Promise<D1Result<T>>): Promise<D1Result<T>> {
-	try {
-		return await query();
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		if (message.includes("LIKE or GLOB pattern too complex")) {
-			return { success: true, results: [] };
-		}
-		throw error;
-	}
-}
-
 function isFtsSyntaxError(error: unknown): boolean {
 	const message = error instanceof Error ? error.message : String(error);
 	return /fts5|MATCH|syntax|unterminated string/i.test(message);
@@ -1554,6 +1603,254 @@ function retrySearchBinding<T>(operation: string, run: () => Promise<T>): Promis
 		maxDelayMs: searchVectorRetryMaxDelayMs,
 		shouldRetry: isCloudflareRateLimitError,
 	});
+}
+
+export type {
+	ProjectedDirectorySearchResponse,
+	ProjectedDirectorySearchResult,
+	UnsupportedSearchResult,
+};
+
+export type RawDirectorySearchEnvelope = Omit<SearchResponse, "results"> & {
+	results: unknown[];
+};
+
+export type InvalidSemanticSearchResponseCause =
+	| "invalid_json"
+	| "non_object_payload"
+	| "unsuccessful_envelope"
+	| "missing_search"
+	| "invalid_search_envelope";
+
+export class InvalidSemanticSearchResponseError extends Error {
+	readonly code = "server_error" as const;
+	readonly status = 502 as const;
+	readonly causeKind: InvalidSemanticSearchResponseCause;
+
+	constructor(
+		causeKind: InvalidSemanticSearchResponseCause,
+		message = "Semantic search returned an invalid response.",
+		options?: ErrorOptions,
+	) {
+		super(message, options);
+		this.name = "InvalidSemanticSearchResponseError";
+		this.causeKind = causeKind;
+	}
+}
+
+export function parseSemanticSearchJson(rawBody: string): unknown {
+	try {
+		return JSON.parse(rawBody);
+	} catch (error) {
+		throw new InvalidSemanticSearchResponseError("invalid_json", undefined, { cause: error });
+	}
+}
+
+export function parseSemanticSearchEnvelope(payload: unknown): RawDirectorySearchEnvelope {
+	if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+		throw new InvalidSemanticSearchResponseError("non_object_payload");
+	}
+	const envelope = payload as { ok?: unknown; data?: unknown };
+	if (envelope.ok !== true) {
+		throw new InvalidSemanticSearchResponseError("unsuccessful_envelope");
+	}
+	if (!envelope.data || typeof envelope.data !== "object" || Array.isArray(envelope.data)) {
+		throw new InvalidSemanticSearchResponseError("missing_search");
+	}
+	const data = envelope.data as { search?: unknown };
+	if (!data.search || typeof data.search !== "object" || Array.isArray(data.search)) {
+		throw new InvalidSemanticSearchResponseError("missing_search");
+	}
+	const search = data.search as Record<string, unknown>;
+	if (
+		typeof search.query !== "string" ||
+		typeof search.page !== "number" || !Number.isInteger(search.page) || search.page < 1 ||
+		typeof search.pageSize !== "number" || !Number.isInteger(search.pageSize) || search.pageSize < 1 ||
+		typeof search.total !== "number" || !Number.isInteger(search.total) || search.total < 0 ||
+		(search.totalRelation !== "exact" && search.totalRelation !== "lower_bound") ||
+		typeof search.hasNextPage !== "boolean" ||
+		!Array.isArray(search.results)
+	) {
+		throw new InvalidSemanticSearchResponseError("invalid_search_envelope");
+	}
+	return {
+		query: search.query,
+		page: search.page,
+		pageSize: search.pageSize,
+		total: search.total,
+		totalRelation: search.totalRelation,
+		hasNextPage: search.hasNextPage,
+		results: search.results,
+	};
+}
+
+const validSearchResultSources: ReadonlySet<string> = new Set<SearchResultSource>(["fts", "substring", "semantic"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isSearchResultSource(value: unknown): value is SearchResultSource {
+	return typeof value === "string" && validSearchResultSources.has(value);
+}
+
+function projectDirectoryLocalizedText(value: unknown): LocalizedText | null {
+	if (!isPlainRecord(value) || typeof value.text !== "string") {
+		return null;
+	}
+	const lang = value.lang;
+	if (lang !== undefined && lang !== null && typeof lang !== "string") {
+		return null;
+	}
+	return {
+		lang: (lang ?? null) as LocalizedText["lang"],
+		text: value.text,
+	};
+}
+
+function projectDirectoryAvatarCrop(value: unknown): AvatarCrop | null {
+	if (!isPlainRecord(value)) {
+		return null;
+	}
+	const { x, y, size, imageWidth, imageHeight } = value;
+	if (
+		typeof x !== "number" || !Number.isFinite(x) ||
+		typeof y !== "number" || !Number.isFinite(y) ||
+		typeof size !== "number" || !Number.isFinite(size) ||
+		typeof imageWidth !== "number" || !Number.isFinite(imageWidth) ||
+		typeof imageHeight !== "number" || !Number.isFinite(imageHeight)
+	) {
+		return null;
+	}
+	return { x, y, size, imageWidth, imageHeight };
+}
+
+function projectDirectoryWorldContext(value: unknown): SearchResult["world"] | null {
+	if (!isPlainRecord(value)) {
+		return null;
+	}
+	if (typeof value.id !== "string" || typeof value.handle !== "string" || typeof value.matched !== "boolean") {
+		return null;
+	}
+	const name = projectDirectoryLocalizedText(value.name);
+	const description = projectDirectoryLocalizedText(value.description);
+	if (!name || !description) {
+		return null;
+	}
+	return {
+		id: value.id,
+		handle: value.handle,
+		name,
+		description,
+		matched: value.matched,
+	};
+}
+
+export function projectDirectorySearchResult(raw: unknown): ProjectedDirectorySearchResult {
+	if (!isPlainRecord(raw)) {
+		return { kind: "unsupported_result" };
+	}
+	// Check the item kind first before reading shared or kind-specific fields
+	// so an unknown future kind never throws and discards neighboring rows.
+	const type = raw.type;
+	if (type !== "world" && type !== "forum" && type !== "bot") {
+		return { kind: "unsupported_result" };
+	}
+	if (
+		!isSearchResultSource(raw.source) ||
+		typeof raw.id !== "string" ||
+		typeof raw.rank !== "number" || !Number.isFinite(raw.rank) ||
+		typeof raw.urlPath !== "string" ||
+		typeof raw.handle !== "string" ||
+		(raw.score !== undefined && (typeof raw.score !== "number" || !Number.isFinite(raw.score)))
+	) {
+		return { kind: "unsupported_result" };
+	}
+	const world = projectDirectoryWorldContext(raw.world);
+	if (!world) {
+		return { kind: "unsupported_result" };
+	}
+	const base = {
+		id: raw.id,
+		rank: raw.rank,
+		...(raw.score !== undefined ? { score: raw.score } : {}),
+		source: raw.source,
+		urlPath: raw.urlPath,
+		world,
+	};
+	switch (type) {
+		case "world": {
+			const name = projectDirectoryLocalizedText(raw.name);
+			const description = projectDirectoryLocalizedText(raw.description);
+			if (!name || !description) {
+				return { kind: "unsupported_result" };
+			}
+			return {
+				...base,
+				type: "world",
+				handle: raw.handle,
+				name,
+				description,
+			};
+		}
+		case "forum": {
+			const description = projectDirectoryLocalizedText(raw.description);
+			if (!description) {
+				return { kind: "unsupported_result" };
+			}
+			if (raw.personalBotId !== undefined && typeof raw.personalBotId !== "string") {
+				return { kind: "unsupported_result" };
+			}
+			return {
+				...base,
+				type: "forum",
+				handle: raw.handle,
+				description,
+				...(raw.personalBotId !== undefined ? { personalBotId: raw.personalBotId } : {}),
+			};
+		}
+		case "bot": {
+			const displayName = projectDirectoryLocalizedText(raw.displayName);
+			const shortBio = projectDirectoryLocalizedText(raw.shortBio);
+			if (!displayName || !shortBio) {
+				return { kind: "unsupported_result" };
+			}
+			if (raw.avatarUrl !== undefined && raw.avatarUrl !== null && typeof raw.avatarUrl !== "string") {
+				return { kind: "unsupported_result" };
+			}
+			let avatarCrop: AvatarCrop | undefined;
+			if (raw.avatarCrop !== undefined) {
+				const projectedCrop = projectDirectoryAvatarCrop(raw.avatarCrop);
+				if (!projectedCrop) {
+					return { kind: "unsupported_result" };
+				}
+				avatarCrop = projectedCrop;
+			}
+			return {
+				...base,
+				type: "bot",
+				handle: raw.handle,
+				displayName,
+				shortBio,
+				...(typeof raw.avatarUrl === "string" ? { avatarUrl: raw.avatarUrl } : {}),
+				...(avatarCrop !== undefined ? { avatarCrop } : {}),
+			};
+		}
+	}
+}
+
+export function projectDirectorySearchResponse(
+	search: SearchResponse | RawDirectorySearchEnvelope,
+): ProjectedDirectorySearchResponse {
+	return {
+		query: search.query,
+		page: search.page,
+		pageSize: search.pageSize,
+		total: search.total,
+		totalRelation: search.totalRelation,
+		hasNextPage: search.hasNextPage,
+		results: search.results.map(projectDirectorySearchResult),
+	};
 }
 
 function withSearchBindingTimeout<T>(operation: string, run: () => Promise<T>): Promise<T> {

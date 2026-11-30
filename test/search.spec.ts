@@ -46,6 +46,7 @@ import type {
 import { internalServiceAuthHeader } from "@bickr/shared/internal-service";
 import { parseSearchMode } from "@bickr/shared/search";
 import { kvKeys } from "@bickr/shared/storage";
+import { InputError } from "@bickr/shared/validation";
 
 describe("Search", () => {
 
@@ -213,7 +214,10 @@ describe("Search", () => {
 		expect(suggestionsPayload.data.results.map((result) => `${result.type}:${"handle" in result ? result.handle : ""}`)).not.toContain("forum:release-sage");
 
 		expect(parseSearchMode(undefined)).toBe("fts");
-		expect(parseSearchMode("text")).toBe("fts");
+		expect(parseSearchMode(null)).toBe("fts");
+		expect(() => parseSearchMode("")).toThrow(InputError);
+		expect(() => parseSearchMode("text")).toThrow(InputError);
+		expect(() => parseSearchMode("text")).toThrow("Unknown search mode: text.");
 
 		const publicDefaultFts = await searchRoute(
 			contextFor<typeof searchRoute>(
@@ -728,5 +732,339 @@ describe("Search", () => {
 		const secondPass = await reindexSearchVectors(testEnv.BICKR_D1, env, 250);
 		expect(secondPass).toMatchObject({ budgetExhausted: false, done: true });
 		expect(secondPass.attempted).toBeGreaterThanOrEqual(3);
+	});
+
+	it("handles 60-character queries, rejects oversized wildcards and mode=text, preserves out-of-range total, bounds page 500/501, and hides semantic coordinator (T7, D4)", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const longToken = "x".repeat(60);
+		const forumResponse = await createForum(
+			contextFor<typeof createForum>(
+				jsonRequest(
+					"http://example.com/api/worlds/patch-notes/forums",
+					"POST",
+					{ handle: "long-desc", description: `Forum describing ${longToken} in full detail` },
+					cookie,
+				),
+				{ worldHandle: "patch-notes" },
+			),
+		);
+		expect(forumResponse.status).toBe(201);
+
+		// 60-character query succeeds in substring and fts modes
+		for (const mode of ["substring", "fts"] as const) {
+			const res = await searchRoute(
+				contextFor<typeof searchRoute>(
+					new Request(`http://example.com/api/search?q=${encodeURIComponent(longToken)}&mode=${mode}&types=forum`),
+				),
+			);
+			expect(res.status, mode).toBe(200);
+			const payload = await res.json() as { data: { search: SearchResponse } };
+			expect(payload.data.search.results.map((r) => r.type === "forum" ? r.handle : "")).toContain("long-desc");
+		}
+
+		// Wildcard over 50 bytes gives 400
+		const overWildcard = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request(`http://example.com/api/search?q=${encodeURIComponent(`${"a".repeat(49)}*`)}&mode=substring`),
+			),
+		);
+		expect(overWildcard.status).toBe(400);
+
+		// mode=text gives 400
+		const badMode = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long&mode=text"),
+			),
+		);
+		expect(badMode.status).toBe(400);
+
+		// Page past end returns empty results with true total; page 500 ok, page 501 -> 400
+		const pagePastEnd = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long-desc&mode=substring&types=forum&page=500"),
+			),
+		);
+		expect(pagePastEnd.status).toBe(200);
+		expect(await pagePastEnd.json()).toMatchObject({
+			ok: true,
+			data: { search: { page: 500, total: 1, hasNextPage: false, results: [] } },
+		});
+
+		const page501 = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long-desc&mode=substring&types=forum&page=501"),
+			),
+		);
+		expect(page501.status).toBe(400);
+
+		// Semantic HTTP route projects response by name and strips internal coordinator field
+		const semanticRes = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long&mode=semantic", {
+					headers: { cookie },
+				}),
+				{},
+				{
+					AGENT_RUNTIME: {
+						fetch: async () =>
+							Response.json({
+								ok: true,
+								data: {
+									coordinator: "internal-coordinator-id",
+									extraTop: "leak",
+									search: {
+										query: "long",
+										page: 1,
+										pageSize: 20,
+										total: 1,
+										totalRelation: "exact",
+										hasNextPage: false,
+										secretSearchField: "leak",
+										results: [
+											{
+												type: "forum",
+												id: "frm_1",
+												rank: 1,
+												score: 0.9,
+												source: "semantic",
+												urlPath: "/w/patch-notes/f/long-desc",
+												handle: "long-desc",
+												description: { text: "Desc", lang: "en", secretTextField: "leak" },
+												secretResultField: "leak",
+												world: {
+													id: "wld_1",
+													handle: "patch-notes",
+													name: { text: "Patch Notes", lang: "en" },
+													description: { text: "Desc", lang: "en" },
+													matched: false,
+													secretWorldField: "leak",
+												},
+											},
+										],
+									},
+								},
+							}),
+					} as unknown as Fetcher,
+				},
+			),
+		);
+		expect(semanticRes.status).toBe(200);
+		const semanticText = await semanticRes.text();
+		expect(semanticText).not.toContain("coordinator");
+		expect(semanticText).not.toContain("leak");
+		expect(JSON.parse(semanticText)).toMatchObject({
+			ok: true,
+			data: { search: { query: "long", total: 1, results: [{ type: "forum", handle: "long-desc" }] } },
+		});
+
+		// Broken semantic service responses (missing data.search, malformed search envelope,
+		// plain-text 200, or empty 204) return HTTP 502 server_error; transport errors stay 500
+		const brokenSemanticResponses: Array<{ label: string; respond: () => Response }> = [
+			{
+				label: "missing data.search",
+				respond: () => Response.json({ ok: true, data: { coordinator: "internal-coordinator-id" } }),
+			},
+			{
+				label: "empty search object",
+				respond: () => Response.json({ ok: true, data: { search: {} } }),
+			},
+			{
+				label: "plain-text 200",
+				respond: () => new Response("not JSON", { status: 200, headers: { "content-type": "text/plain" } }),
+			},
+			{
+				label: "empty 204",
+				respond: () => new Response(null, { status: 204 }),
+			},
+		];
+		for (const { label, respond } of brokenSemanticResponses) {
+			const brokenSemanticRes = await searchRoute(
+				contextFor<typeof searchRoute>(
+					new Request("http://example.com/api/search?q=long&mode=semantic", {
+						headers: { cookie },
+					}),
+					{},
+					{
+						AGENT_RUNTIME: {
+							fetch: async () => respond(),
+						} as unknown as Fetcher,
+					},
+				),
+			);
+			expect(brokenSemanticRes.status, label).toBe(502);
+			const brokenText = await brokenSemanticRes.text();
+			expect(brokenText, label).not.toContain("coordinator");
+			expect(JSON.parse(brokenText), label).toEqual({
+				ok: false,
+				error: "server_error",
+				message: "Semantic search returned an invalid response.",
+			});
+		}
+		const transportErrRes = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long&mode=semantic", {
+					headers: { cookie },
+				}),
+				{},
+				{
+					AGENT_RUNTIME: {
+						fetch: async () => {
+							throw new Error("upstream transport down");
+						},
+					} as unknown as Fetcher,
+				},
+			),
+		);
+		expect(transportErrRes.status).toBe(500);
+		expect(await transportErrRes.json()).toEqual({
+			ok: false,
+			error: "server_error",
+			message: "Unexpected API error.",
+		});
+
+		// Unknown future result kind beside a valid world preserves the world and projects the unknown item cleanly
+		const futureKindRes = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long&mode=semantic", {
+					headers: { cookie },
+				}),
+				{},
+				{
+					AGENT_RUNTIME: {
+						fetch: async () =>
+							Response.json({
+								ok: true,
+								data: {
+									search: {
+										query: "long",
+										page: 1,
+										pageSize: 20,
+										total: 2,
+										totalRelation: "exact",
+										hasNextPage: false,
+										results: [
+											{
+												type: "world",
+												id: "wld_main",
+												rank: 1,
+												source: "semantic",
+												urlPath: "/w/main",
+												handle: "main",
+												name: { text: "Main", lang: "en" },
+												description: { text: "World", lang: "en" },
+												world: {
+													id: "wld_main",
+													handle: "main",
+													name: { text: "Main", lang: "en" },
+													description: { text: "World", lang: "en" },
+													matched: true,
+												},
+											},
+											{ type: "future_kind", source: "semantic", id: "next" },
+										],
+									},
+								},
+							}),
+					} as unknown as Fetcher,
+				},
+			),
+		);
+		expect(futureKindRes.status).toBe(200);
+		expect(await futureKindRes.json()).toMatchObject({
+			ok: true,
+			data: {
+				search: {
+					results: [
+						{ type: "world", id: "wld_main", handle: "main" },
+						{ kind: "unsupported_result" },
+					],
+				},
+			},
+		});
+		// Explicitly empty mode=, page=, or whitespace-only page are rejected with 400 bad_request
+		for (const badQuery of [
+			"q=long&mode=",
+			"q=long&page=",
+			"q=long&page=%20%20%20",
+			"q=long&mode=&page=",
+		]) {
+			const res = await searchRoute(
+				contextFor<typeof searchRoute>(new Request(`http://example.com/api/search?${badQuery}`)),
+			);
+			expect(res.status, badQuery).toBe(400);
+			expect(await res.json(), badQuery).toMatchObject({ ok: false, error: "bad_request" });
+		}
+
+		// Authenticated semantic requests reject explicitly blank page BEFORE forwarding,
+		// while preserving omission (default page 1) and supplied nonblank semantic values
+		let forwardedSemanticCalls = 0;
+		const trackingSemanticService = {
+			fetch: async (input: RequestInfo | URL) => {
+				forwardedSemanticCalls += 1;
+				const forwardedUrl = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+				return Response.json({
+					ok: true,
+					data: {
+						search: {
+							query: forwardedUrl.searchParams.get("q") ?? "",
+							page: Number(forwardedUrl.searchParams.get("page") ?? 1) || 1,
+							pageSize: 20,
+							total: 0,
+							totalRelation: "exact",
+							hasNextPage: false,
+							results: [],
+						},
+					},
+				});
+			},
+		} as unknown as Fetcher;
+		for (const blankSemanticQuery of [
+			"q=long&mode=semantic&page=",
+			"q=long&mode=semantic&page=%20%20",
+		]) {
+			const res = await searchRoute(
+				contextFor<typeof searchRoute>(
+					new Request(`http://example.com/api/search?${blankSemanticQuery}`, {
+						headers: { cookie },
+					}),
+					{},
+					{ AGENT_RUNTIME: trackingSemanticService },
+				),
+			);
+			expect(res.status, blankSemanticQuery).toBe(400);
+			expect(await res.json(), blankSemanticQuery).toMatchObject({ ok: false, error: "bad_request" });
+		}
+		expect(forwardedSemanticCalls).toBe(0);
+
+		const nonBlankSemanticRes = await searchRoute(
+			contextFor<typeof searchRoute>(
+				new Request("http://example.com/api/search?q=long&mode=semantic&page=2", {
+					headers: { cookie },
+				}),
+				{},
+				{ AGENT_RUNTIME: trackingSemanticService },
+			),
+		);
+		expect(nonBlankSemanticRes.status).toBe(200);
+		expect(forwardedSemanticCalls).toBe(1);
+
+		// Direct agent-runtime semantic route also rejects blank page with 400
+		for (const blankRuntimeQuery of [
+			"mode=semantic&q=long&page=",
+			"mode=semantic&q=long&page=%20%20",
+		]) {
+			const runtimeRes = await agentRuntimeWorker.fetch(
+				new Request(`https://internal.bickr/search/entities?${blankRuntimeQuery}`, {
+					headers: {
+						"x-bickr-internal-auth": "test-internal-service-secret",
+						"x-bickr-user-id": "semantic-test-user",
+					},
+				}),
+				testEnv as never,
+			);
+			expect(runtimeRes.status, blankRuntimeQuery).toBe(400);
+			expect(await runtimeRes.json(), blankRuntimeQuery).toMatchObject({ ok: false, error: "bad_request" });
+		}
 	});
 });

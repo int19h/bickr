@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { botText } from '../localization';
 import { RuntimeTools, type RuntimeToolsRuntime } from './tools';
-import { ToolBatchOutcomeError, type ToolBatchOutcomeItem, ToolCommittedOutcomeError, ToolOutcomeUnknownError } from '../errors';
+import { SelfCorrectingToolCallError, ToolBatchOutcomeError, type ToolBatchOutcomeItem, ToolCommittedOutcomeError, ToolOutcomeUnknownError } from '../errors';
 import { botServiceIssue } from '@bickr/shared/bot-service-issues';
 import { RepositoryError } from '@bickr/shared/repository';
+import { kvKeys } from '@bickr/shared/storage';
 import { providerBatchOutcome } from './batch-outcomes.test-support';
 import { providerSerializationContext } from './tool-results';
 import { toolFailurePayload } from './bot-runtime';
@@ -59,6 +60,204 @@ describe('per-target batch outcomes', () => {
 	it('keeps a post-write follow error committed even when its diagnostic cause is a refusal', async () => {
 		const failure = new RepositoryError('server_error', 'Receipt failed', 503, { botIssue: botServiceIssue('issue.service.mutationReceiptUnavailable', {}) });
 		expect((await run(failure)).items.map((item) => item.kind)).toEqual(['recorded', 'committed', 'not_attempted']);
+	});
+
+	it.each(['follow', 'unfollow'] as const)('classifies %s batch rollback as refused, lost response as unknown, and post-batch failure as committed', async (action) => {
+		const botDefaults = {
+			language: 'en',
+			ownerUserId: 'usr_1',
+			prompt: 'Prompt',
+			tick: { enabled: true, intervalMinutes: 60 },
+			toolSettings: {},
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-01T00:00:00.000Z',
+		};
+		const botDoc = {
+			...botDefaults,
+			id: 'bot_actor',
+			handle: 'actor',
+			homeWorldId: 'world_1',
+			homeWorldHandle: 'world',
+			displayName: { lang: 'en', text: 'Actor' },
+			shortBio: { lang: 'en', text: 'Bio' },
+			text,
+		} as unknown as BotDocument;
+		const targets = [
+			{ ...botDefaults, id: 'bot_one', handle: 'one', homeWorldId: 'world_1', homeWorldHandle: 'world', displayName: { lang: 'en', text: 'One' }, shortBio: { lang: 'en', text: '' } },
+			{ ...botDefaults, id: 'bot_two', handle: 'two', homeWorldId: 'world_1', homeWorldHandle: 'world', displayName: { lang: 'en', text: 'Two' }, shortBio: { lang: 'en', text: '' } },
+		];
+		const worldDoc = {
+			id: 'world_1',
+			handle: 'world',
+			name: { lang: 'en', text: 'World' },
+			description: { lang: 'en', text: 'World' },
+			createdByUserId: 'usr_1',
+			visibility: 'public',
+			createdAt: '2026-01-01T00:00:00.000Z',
+			updatedAt: '2026-01-01T00:00:00.000Z',
+		};
+		const kvByKey = new Map<string, unknown>([
+			[kvKeys.world(worldDoc.id), worldDoc],
+			[kvKeys.bot(botDoc.id), botDoc],
+			...targets.map((target): [string, unknown] => [kvKeys.bot(target.id), target]),
+		]);
+
+		async function runFollowPhase(
+			phase:
+				| 'rollback'
+				| 'transient_refusal'
+				| 'queue_overflow'
+				| 'resource_window_overload'
+				| 'lost'
+				| 'post_batch'
+				| 'noop'
+				| 'skip_then_refused'
+				| 'skip_then_changed',
+		) {
+			let batchCall = 0;
+			const statement = {
+				bind: () => statement,
+				first: async () => null,
+				all: async () => {
+					if (phase === 'post_batch' && batchCall === 1) throw new Error('notify read failed');
+					return { success: true, results: [] };
+				},
+				run: async () => {
+					if (phase === 'post_batch' && batchCall === 1) throw new Error('notify write failed');
+					return { success: true, meta: { changes: 1 } };
+				},
+			};
+			const db = {
+				prepare: (sql: string) => {
+					if (sql.includes('FROM bots_index') && sql.includes('WHERE bot_id = ?')) {
+						return {
+							bind: (id: string) => ({
+								first: async () => ({ id }),
+							}),
+						};
+					}
+					if (sql.includes('FROM bots_index') && sql.includes('handle IN')) {
+						return {
+							bind: () => ({
+								all: async () => ({ success: true, results: targets.map((t) => ({ id: t.id, handle: t.handle })) }),
+							}),
+						};
+					}
+					if (sql.includes('FROM follows') && sql.includes('followed_bot_id IN')) {
+						return {
+							bind: () => ({
+								all: async () => ({
+									success: true,
+									results: action === 'unfollow' ? targets.map((t) => ({ id: t.id })) : [],
+								}),
+							}),
+						};
+					}
+					return statement;
+				},
+				batch: async () => {
+					batchCall += 1;
+					if (phase === 'noop') return [{ success: true }, { success: true, results: [] }];
+					if (phase === 'skip_then_refused') {
+						if (batchCall === 1) return [{ success: true }, { success: true, results: [] }];
+						throw new Error('D1_ERROR: SQLITE_CONSTRAINT');
+					}
+					if (phase === 'skip_then_changed') {
+						if (batchCall === 1) return [{ success: true }, { success: true, results: [] }];
+						if (batchCall === 2) return [{ success: true }, { success: true, results: [{ activityId: 'act_2' }] }];
+						return [{ success: true, results: [] }];
+					}
+					if (phase === 'rollback') throw new Error('D1_ERROR: SQLITE_CONSTRAINT');
+					if (phase === 'transient_refusal') throw new Error('D1_ERROR: Cannot resolve D1 DB due to transient issue on remote node.');
+					if (phase === 'queue_overflow') throw new Error('D1 DB is overloaded. Too many requests queued.');
+					if (phase === 'resource_window_overload') {
+						throw new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window');
+					}
+					if (phase === 'lost') throw new Error('connection lost');
+					if (batchCall > 1) throw new Error('notify batch failed');
+					return [{ success: true }, { success: true, results: [{ activityId: 'act_1' }] }];
+				},
+			};
+			const runtime = {
+				throwIfStopped() {},
+				markToolDispatched() {},
+				env: {
+					BICKR_KV: { get: async (key: string) => kvByKey.get(key) ?? null },
+					BICKR_D1: db,
+				},
+			} as unknown as RuntimeToolsRuntime;
+			const tools = new RuntimeTools(runtime) as unknown as {
+				followProfilesTool: (
+					bot: BotDocument,
+					runId: string,
+					targets: Array<{ username: string; reason: RequiredLocalizedText }>,
+					shouldFollow: boolean,
+					signal: AbortSignal,
+					spotlightId?: string,
+					spotlightScope?: { authorBotIds: Set<string>; authorHandles: Set<string> },
+				) => Promise<{
+					results: Array<{ username: string; activityId?: string }>;
+					effectiveTargets: Array<{ username: string }>;
+					selfCorrectionMessages: string[];
+					spotlightMutation: { related: boolean; unrelated: boolean };
+				}>;
+			};
+			return tools.followProfilesTool(
+				botDoc,
+				'run_follow',
+				[{ username: 'one', reason }, { username: 'two', reason }],
+				action === 'follow',
+				new AbortController().signal,
+				'spt_1',
+				{ authorBotIds: new Set(['bot_one']), authorHandles: new Set(['one']) },
+			);
+		}
+
+		const rollbackErr = await runFollowPhase('rollback').catch((e) => e) as ToolBatchOutcomeError;
+		expect(rollbackErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(rollbackErr.items.map((item) => item.kind)).toEqual(['refused', 'not_attempted']);
+
+		const transientErr = await runFollowPhase('transient_refusal').catch((e) => e) as ToolBatchOutcomeError;
+		expect(transientErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(transientErr.items.map((item) => item.kind)).toEqual(['refused', 'not_attempted']);
+
+		const queueErr = await runFollowPhase('queue_overflow').catch((e) => e) as ToolBatchOutcomeError;
+		expect(queueErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(queueErr.items.map((item) => item.kind)).toEqual(['refused', 'not_attempted']);
+
+		const resourceWindowErr = await runFollowPhase('resource_window_overload').catch((e) => e) as ToolBatchOutcomeError;
+		expect(resourceWindowErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(resourceWindowErr.items.map((item) => item.kind)).toEqual(['unknown', 'not_attempted']);
+
+		const lostErr = await runFollowPhase('lost').catch((e) => e) as ToolBatchOutcomeError;
+		expect(lostErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(lostErr.items.map((item) => item.kind)).toEqual(['unknown', 'not_attempted']);
+
+		const postBatchErr = await runFollowPhase('post_batch').catch((e) => e) as ToolBatchOutcomeError;
+		expect(postBatchErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(postBatchErr.items.map((item) => item.kind)).toEqual(['committed', 'not_attempted']);
+
+		// Every target skipped by a race ends as SelfCorrectingToolCallError (same as up-front all-skipped)
+		const noopErr = await runFollowPhase('noop').catch((e) => e);
+		expect(noopErr).toBeInstanceOf(SelfCorrectingToolCallError);
+		expect((noopErr as SelfCorrectingToolCallError).message).toContain('u/one');
+		expect((noopErr as SelfCorrectingToolCallError).message).toContain('u/two');
+
+		// Race-skipped first target followed by refusal -> zero committed items, no spotlight credit, skip message preserved
+		const skipRefusedErr = await runFollowPhase('skip_then_refused').catch((e) => e) as ToolBatchOutcomeError;
+		expect(skipRefusedErr).toBeInstanceOf(ToolBatchOutcomeError);
+		expect(skipRefusedErr.items.map((item) => [item.target, item.kind])).toEqual([['u/two', 'refused']]);
+		expect(skipRefusedErr.items.filter((item) => item.kind === 'recorded' || item.kind === 'committed')).toHaveLength(0);
+		expect(skipRefusedErr.selfCorrectionMessages).toHaveLength(1);
+		expect(skipRefusedErr.selfCorrectionMessages[0]).toContain('u/one');
+
+		// Race-skipped first target + changed second target -> one recorded result, effectiveTargets only second, skip message present, no related spotlight credit for skipped first target
+		const skipChangedResult = await runFollowPhase('skip_then_changed');
+		expect(skipChangedResult.results.map((item) => item.username)).toEqual(['two']);
+		expect(skipChangedResult.effectiveTargets.map((item) => item.username)).toEqual(['two']);
+		expect(skipChangedResult.selfCorrectionMessages).toHaveLength(1);
+		expect(skipChangedResult.selfCorrectionMessages[0]).toContain('u/one');
+		expect(skipChangedResult.spotlightMutation).toEqual({ related: false, unrelated: true });
 	});
 
 	it('keeps diagnostics out of the model result and preserves the target-specific repair', () => {

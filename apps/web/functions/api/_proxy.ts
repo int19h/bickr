@@ -124,6 +124,18 @@ export class ServiceRequestTimeoutError extends Error {
 	}
 }
 
+export class ServiceJsonDecodeError extends Error {
+	readonly status: number;
+	readonly ok: boolean;
+
+	constructor(status: number, ok: boolean, cause: unknown) {
+		super(`Bickr service returned invalid JSON (HTTP ${status}).`, { cause });
+		this.name = "ServiceJsonDecodeError";
+		this.status = status;
+		this.ok = ok;
+	}
+}
+
 export async function fetchServiceJson(
 	service: Fetcher,
 	request: Request,
@@ -153,13 +165,18 @@ export async function fetchServiceJson(
 }
 
 async function readServiceJson(response: Response, signal: AbortSignal): Promise<unknown> {
-	return JSON.parse(await readLimitedResponseText(response, signal, {
+	const raw = await readLimitedResponseText(response, signal, {
 		maxBytes: serviceJsonBodyMaxBytes,
 		timeoutCancelReason: "Bickr service request timed out.",
 		timeoutMessage: "Bickr service request timed out.",
 		tooLargeCancelReason: "Bickr service response byte limit reached.",
 		tooLargeMessage: "Bickr service response was too large.",
-	}));
+	});
+	try {
+		return JSON.parse(raw);
+	} catch (error) {
+		throw new ServiceJsonDecodeError(response.status, response.ok, error);
+	}
 }
 
 export type LimitedResponseTextOptions = {
