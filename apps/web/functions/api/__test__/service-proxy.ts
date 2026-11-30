@@ -207,6 +207,15 @@ function safeServiceProxyResponse(response: Response): Response {
 	if (retryAfter !== null) {
 		headers.set("retry-after", retryAfter);
 	}
+	const webSocket = (response as Response & { webSocket?: WebSocket | null }).webSocket;
+	if (webSocket) {
+		return new Response(null, {
+			headers,
+			status: response.status,
+			statusText: response.statusText,
+			webSocket,
+		} as ResponseInit);
+	}
 	return new Response(response.body, {
 		headers,
 		status: response.status,

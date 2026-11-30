@@ -184,6 +184,15 @@ function stripInternalOverloadHeader(response: Response): Response {
 	}
 	const headers = new Headers(response.headers);
 	headers.delete(internalServiceOverloadHeader);
+	const webSocket = (response as Response & { webSocket?: WebSocket | null }).webSocket;
+	if (webSocket) {
+		return new Response(null, {
+			status: response.status,
+			statusText: response.statusText,
+			headers,
+			webSocket,
+		} as ResponseInit);
+	}
 	return new Response(response.body, {
 		status: response.status,
 		statusText: response.statusText,

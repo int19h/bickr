@@ -3029,5 +3029,98 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 		expect(unmarkedProxyMaint.status).toBe(503);
 		expect(unmarkedProxyMaint.headers.get("retry-after")).toBe("300");
 		expect((await unmarkedProxyMaint.json() as { error: string }).error).toBe("maintenance");
+
+		// 10. Code-review r9 Finding 3: stripping x-bickr-internal-overload from a 101 WebSocket upgrade preserves status 101 and webSocket on workerd across runtime worker, forum worker, and test service proxy.
+		{
+			const pair = new WebSocketPair();
+			const [client, server] = Object.values(pair);
+			server.accept();
+			const wsMonitorRes = await handleAgentRuntimeWorkerRequest(
+				new Request(internalServiceUrl(`/bots/${bot.id}/monitor`), {
+					method: "GET",
+					headers: {
+						[internalServiceAuthHeader]: "test-secret",
+						"x-bickr-user-id": "usr_owner",
+						upgrade: "websocket",
+					},
+				}),
+				makeOuterBotEnv(() => new Response(null, {
+					status: 101,
+					headers: { [internalServiceOverloadHeader]: "0" },
+					webSocket: client,
+				})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+			);
+			expect(wsMonitorRes.status).toBe(101);
+			expect(wsMonitorRes.headers.get(internalServiceOverloadHeader)).toBeNull();
+			expect(wsMonitorRes.webSocket).toBe(client);
+			server.close();
+		}
+
+		{
+			const pair = new WebSocketPair();
+			const [client, server] = Object.values(pair);
+			server.accept();
+			const wsForumRes = await forumCoordinatorWorker.fetch(
+				new Request(internalServiceUrl("/threads/thr_ws/comments"), {
+					method: "GET",
+					headers: {
+						[internalServiceAuthHeader]: "test-secret",
+						"x-bickr-user-id": "usr_owner",
+						upgrade: "websocket",
+					},
+				}),
+				{
+					...testEnv,
+					INTERNAL_SERVICE_SECRET: "test-secret",
+					FORUM_COORDINATOR: {
+						idFromName: (name: string) => name as unknown as DurableObjectId,
+						get: () => ({
+							fetch: async () => new Response(null, {
+								status: 101,
+								headers: { [internalServiceOverloadHeader]: "0" },
+								webSocket: client,
+							}),
+						}),
+					} as unknown as DurableObjectNamespace,
+				} as unknown as Parameters<typeof forumCoordinatorWorker.fetch>[1],
+			);
+			expect(wsForumRes.status).toBe(101);
+			expect(wsForumRes.headers.get(internalServiceOverloadHeader)).toBeNull();
+			expect(wsForumRes.webSocket).toBe(client);
+			server.close();
+		}
+
+		{
+			const pair = new WebSocketPair();
+			const [client, server] = Object.values(pair);
+			server.accept();
+			const wsProxyRes = await serviceProxyRoute(contextFor<typeof serviceProxyRoute>(
+				new Request("http://127.0.0.1/api/__test__/service-proxy", {
+					method: "POST",
+					headers: proxyHeaders,
+					body: JSON.stringify({
+						service: "agent-runtime",
+						method: "GET",
+						path: `/bots/${bot.id}/monitor`,
+						headers: { "x-bickr-user-id": "usr_owner" },
+					}),
+				}),
+				{},
+				{
+					...completedReadBusyOnWriteEnv,
+					AGENT_RUNTIME: {
+						fetch: async () => new Response(null, {
+							status: 101,
+							headers: { [internalServiceOverloadHeader]: "0" },
+							webSocket: client,
+						}),
+					} as unknown as Fetcher,
+				},
+			));
+			expect(wsProxyRes.status).toBe(101);
+			expect(wsProxyRes.headers.get(internalServiceOverloadHeader)).toBeNull();
+			expect(wsProxyRes.webSocket).toBe(client);
+			server.close();
+		}
 	});
 });
