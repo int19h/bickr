@@ -85,7 +85,7 @@ import {
 	internalServiceUrl,
 	isTrustedInternalServiceRequest,
 } from '@bickr/shared/internal-service';
-import { isExplicitMaintenanceRequest, mutationMaintenanceResponse, requireMaintenanceDisabled, MaintenanceModeEnabledError, MaintenanceControlUnavailableError } from '@bickr/shared/maintenance';
+import { isExplicitMaintenanceRequest, maintenanceFailureResponse, mutationMaintenanceResponse, requireMaintenanceDisabled, MaintenanceModeEnabledError, MaintenanceControlUnavailableError } from '@bickr/shared/maintenance';
 import {
 	botById,
 	botPublicProfile,
@@ -2295,22 +2295,25 @@ export class BotRuntime {
 	}
 
 	async fetch(request: Request): Promise<Response> {
+		let pureRead = false;
 		try {
 			if (!isTrustedInternalServiceRequest(request, this.env.INTERNAL_SERVICE_SECRET)) {
 				return agentRuntimeNotFoundResponse();
 			}
+			const url = new URL(request.url);
+			pureRead = isBotRuntimePureReadRoute(url.pathname, request.method);
 			const maintenanceResponse = isExplicitMaintenanceRequest(request) ? null : await mutationMaintenanceResponse(request, this.env.BICKR_D1, {
 				allowRuntimeStop: true,
 				allowRuntimeStaleRunRecovery: true,
+				pureRead,
 			});
 			if (maintenanceResponse) {
 				return maintenanceResponse;
 			}
-			const url = new URL(request.url);
 			const botId = botIdFromPath(url.pathname);
 			return await this.handleRuntimeHttpRequest(request, url, botId);
 		} catch (error) {
-			return errorResponse(error);
+			return errorResponse(error, { pureRead });
 		}
 	}
 
@@ -10465,7 +10468,39 @@ export function agentRuntimeNotFoundResponse(): Response {
 	);
 }
 
+// Declared side-effect-free GET operations handled by `BotRuntime.fetch`.
+// Shared with the outer agent-runtime Worker router so both error boundaries
+// apply identical overload policy. Side-effecting GETs such as WebSocket
+// `/monitor`, all mutations, and undeclared paths stay non-pure-read (`false`).
+const botRuntimePureReadGetPatterns: readonly RegExp[] = [
+	/^\/bots\/[^/]+\/notes\/export$/,
+	/^\/bots\/[^/]+\/notes$/,
+	/^\/bots\/[^/]+\/status$/,
+	/^\/bots\/[^/]+\/events$/,
+	/^\/bots\/[^/]+\/messages$/,
+	/^\/bots\/[^/]+\/inference-logs$/,
+	/^\/bots\/[^/]+\/messages\/\d+\/logs$/,
+	/^\/bots\/[^/]+\/requests\/[^/]+$/,
+	/^\/bots\/[^/]+\/compaction-sessions\/[^/]+$/,
+	/^\/bots\/[^/]+\/submissions$/,
+	/^\/bots\/[^/]+\/submissions\/\d+$/,
+	/^\/bots\/[^/]+\/token-usage$/,
+	/^\/bots\/[^/]+\/token-spend$/,
+	/^\/bots\/[^/]+\/context-budget$/,
+	/^\/bots\/[^/]+\/localization\/status$/,
+];
+
+export function isBotRuntimePureReadRoute(pathname: string, method: string): boolean {
+	if (method !== 'GET') {
+		return false;
+	}
+	return botRuntimePureReadGetPatterns.some((pattern) => pattern.test(pathname));
+}
+
 export function errorResponse(error: unknown, options?: { pureRead?: boolean }): Response {
+	if (error instanceof MaintenanceModeEnabledError || error instanceof MaintenanceControlUnavailableError) {
+		return maintenanceFailureResponse(error, options);
+	}
 	if (error instanceof RepositoryError) {
 		return fail(error.code, error.message, error.status, error.details);
 	}

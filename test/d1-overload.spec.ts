@@ -10,12 +10,18 @@ import {
 	serviceBusyMessage,
 	serviceBusyUnknownOutcomeMessage,
 } from "@bickr/shared/d1-errors";
+import { classifyLifecycleFailure } from "@bickr/shared/entity-lifecycle";
 import { requestObjectIndexRepair } from "@bickr/shared/index-repair";
 import {
 	decodeInternalServiceResponse,
 	internalServiceAuthHeader,
 	internalServiceUrl,
 } from "@bickr/shared/internal-service";
+import {
+	MaintenanceControlUnavailableError,
+	maintenanceFailureResponse,
+	MaintenanceModeEnabledError,
+} from "@bickr/shared/maintenance";
 import { followBot } from "@bickr/shared/social";
 import { RepositoryError } from "@bickr/shared/repository";
 import {
@@ -39,6 +45,9 @@ import { onRequestPost as mcpPost } from "../apps/web/functions/mcp";
 import { pageErrorResponse } from "../apps/web/functions/api/_errors";
 import forumCoordinatorWorker, { handleForumCoordinatorRequest } from "../workers/forum-coordinator/src/index";
 import { handleAgentRuntimeRequest, handleAgentRuntimeWorkerRequest } from "../workers/agent-runtime/src/routes";
+import { BotRuntime, errorResponse as agentErrorResponse } from "../workers/agent-runtime/src/runtime/bot-runtime";
+import { requestCoordinatorGovernanceDeletion } from "../workers/agent-runtime/src/lifecycle/common";
+import { requestOwnerWorldMutation } from "../workers/agent-runtime/src/lifecycle/world";
 
 async function pkceS256(verifier: string): Promise<string> {
 	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
@@ -1079,6 +1088,7 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 		} as unknown as DurableObjectNamespace;
 
 		// 1. Shared decoder preserves typed RepositoryError + botIssue AND ServiceBusyError
+		const anyData = (data: unknown) => (data && typeof data === "object" ? data : null);
 		await expect(
 			decodeInternalServiceResponse(
 				Response.json(
@@ -1091,6 +1101,7 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 					{ status: 409 },
 				),
 				"fallback",
+				{ parseData: anyData },
 			),
 		).rejects.toMatchObject({
 			name: "RepositoryError",
@@ -1098,7 +1109,9 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 			status: 409,
 			details: { botIssue: { key: "issue.service.forumReadOnly", parameters: {} } },
 		});
-		await expect(decodeInternalServiceResponse(overloadResponse(), "fallback")).rejects.toBeInstanceOf(ServiceBusyError);
+		await expect(
+			decodeInternalServiceResponse(overloadResponse(), "fallback", { parseData: anyData }),
+		).rejects.toBeInstanceOf(ServiceBusyError);
 
 		// 2. requestObjectIndexRepair preserves ServiceBusyError
 		await expect(
@@ -1218,6 +1231,389 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 			ok: false,
 			error: "service_busy_unknown_outcome",
 			message: serviceBusyUnknownOutcomeMessage,
+		});
+	});
+
+	it("Code-review r3 Findings 1, 3, 4, 5, and 7: strict service decoding, MCP thrown vs returned outcomes, maintenance/issue projection, BotRuntime read policy, and lifecycle failure classification", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const bot = await createBotForTest(cookie, "r3-bot");
+		const worldId = await seededWorldId();
+
+		// Finding 1a: Object index repair receiving HTTP 200 invalid JSON or HTTP 204 returns HTTP 502 (never 200 error body or 204 TypeError)
+		for (const malformedResponse of [
+			() => new Response("{not-json", { status: 200, headers: { "content-type": "application/json" } }),
+			() => new Response(null, { status: 204 }),
+		]) {
+			const malformedFetcher = { fetch: async () => malformedResponse() };
+			const res = await forumCoordinatorWorker.fetch(
+				new Request(internalServiceUrl("/maintenance/indexes/user/usr_1"), {
+					method: "POST",
+					headers: {
+						"content-type": "application/json",
+						[internalServiceAuthHeader]: "test-secret",
+					},
+					body: JSON.stringify({ documentUpdatedAt: "2026-08-20T00:00:00.000Z" }),
+				}) as never,
+				{
+					BICKR_D1: testEnv.BICKR_D1,
+					BICKR_KV: testEnv.BICKR_KV,
+					AGENT_RUNTIME_SERVICE: malformedFetcher as unknown as Fetcher,
+					INTERNAL_SERVICE_SECRET: "test-secret",
+				} as unknown as Parameters<typeof forumCoordinatorWorker.fetch>[1],
+			);
+			expect(res.status).toBe(502);
+			expect(await res.json()).toMatchObject({ ok: false, error: "server_error" });
+		}
+
+		// Finding 1b: World lifecycle decoder rejects truncated HTTP 200 JSON with 502 server_error (never 400 InputError blaming owner)
+		await expect(
+			requestOwnerWorldMutation(
+				{
+					env: {
+						...testEnv,
+						INTERNAL_SERVICE_SECRET: "test-secret",
+						FORUM_COORDINATOR_SERVICE: {
+							fetch: async () => new Response('{"ok":true,"data":', { status: 200, headers: { "content-type": "application/json" } }),
+						} as unknown as Fetcher,
+					} as unknown as Parameters<typeof requestOwnerWorldMutation>[0]["env"],
+					coordinator: { objectId: "usr_owner" },
+				},
+				worldId,
+				"usr_owner",
+				{ kind: "bot_group_delete", worldHandle: "patch-notes", groupId: "grp_1" },
+			),
+		).rejects.toMatchObject({ name: "RepositoryError", code: "server_error", status: 502 });
+
+		// Finding 1c: Account governance deletion rejects empty HTTP 200 without forum payload with 502 server_error
+		await expect(
+			requestCoordinatorGovernanceDeletion(
+				{
+					INTERNAL_SERVICE_SECRET: "test-secret",
+					FORUM_COORDINATOR_SERVICE: {
+						fetch: async () => Response.json({ ok: true, data: {} }, { status: 200 }),
+					} as unknown as Fetcher,
+				},
+				"/worlds/patch-notes/forums/general",
+				"usr_owner",
+			),
+		).rejects.toMatchObject({ name: "RepositoryError", code: "server_error", status: 502 });
+
+		// Finding 4a: Maintenance reason (maintenanceUnavailable vs maintenanceEnabled) survives decodeInternalServiceResponse AND governance deletion -> agentErrorResponse
+		const unavailRes = maintenanceFailureResponse(new MaintenanceControlUnavailableError("control unreadable"));
+		const enabledRes = maintenanceFailureResponse(
+			new MaintenanceModeEnabledError({ enabled: true, message: "Scheduled maintenance.", activatedAt: null, updatedAt: "2026-11-30T00:00:00.000Z" }),
+		);
+		let caughtUnavail: unknown;
+		try {
+			await requestCoordinatorGovernanceDeletion(
+				{
+					INTERNAL_SERVICE_SECRET: "test-secret",
+					FORUM_COORDINATOR_SERVICE: { fetch: async () => unavailRes.clone() } as unknown as Fetcher,
+				},
+				"/worlds/patch-notes/forums/general",
+				"usr_owner",
+			);
+		} catch (error) {
+			caughtUnavail = error;
+		}
+		expect(caughtUnavail).toBeInstanceOf(MaintenanceControlUnavailableError);
+		const forwardedUnavail = agentErrorResponse(caughtUnavail, { pureRead: false });
+		expect(forwardedUnavail.status).toBe(503);
+		expect(await forwardedUnavail.json()).toMatchObject({
+			ok: false,
+			error: "maintenance",
+			details: { botIssue: { key: "issue.service.maintenanceUnavailable", parameters: {} } },
+		});
+
+		let caughtEnabled: unknown;
+		try {
+			await requestCoordinatorGovernanceDeletion(
+				{
+					INTERNAL_SERVICE_SECRET: "test-secret",
+					FORUM_COORDINATOR_SERVICE: { fetch: async () => enabledRes.clone() } as unknown as Fetcher,
+				},
+				"/worlds/patch-notes/forums/general",
+				"usr_owner",
+			);
+		} catch (error) {
+			caughtEnabled = error;
+		}
+		expect(caughtEnabled).toBeInstanceOf(MaintenanceModeEnabledError);
+		const forwardedEnabled = agentErrorResponse(caughtEnabled, { pureRead: false });
+		expect(forwardedEnabled.status).toBe(503);
+		expect(await forwardedEnabled.json()).toMatchObject({
+			ok: false,
+			error: "maintenance",
+			details: { botIssue: { key: "issue.service.maintenanceEnabled", parameters: {} } },
+		});
+
+		// Finding 4b: Committed issue with extra private fields on botIssue and parameters survives decoding with private fields dropped
+		let caughtCommitted: unknown;
+		try {
+			await decodeInternalServiceResponse(
+				Response.json(
+					{
+						ok: false,
+						error: "not_found",
+						message: "The mutation succeeded, but its result was deleted.",
+						details: {
+							botIssue: {
+								key: "issue.service.mutationResultDeletedInThread",
+								parameters: { threadRef: "t/thr_r3_1", privateParam: "LEAK_PARAM" },
+								privateTop: "LEAK_TOP",
+							},
+						},
+					},
+					{ status: 410 },
+				),
+				"fallback",
+				{ parseData: (d) => (d && typeof d === "object" ? d : null) },
+			);
+		} catch (error) {
+			caughtCommitted = error;
+		}
+		expect(caughtCommitted).toBeInstanceOf(RepositoryError);
+		expect(JSON.stringify((caughtCommitted as RepositoryError).details)).not.toContain("LEAK_");
+		expect((caughtCommitted as RepositoryError).details).toEqual({
+			botIssue: {
+				key: "issue.service.mutationResultDeletedInThread",
+				parameters: { threadRef: "t/thr_r3_1" },
+			},
+		});
+
+		// Finding 3: MCP bulk classifies thrown refusal (missing forum), thrown commit (with stripped private field), and thrown unknown/overload consistently with returned outcomes
+		const token = await issueValidMcpToken(["bickr.read", "bickr.write"]);
+		const makeMcpReq = (bearer: string, body: unknown) =>
+			new Request("https://bickr.social/mcp", {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${bearer}`,
+					"content-type": "application/json",
+				},
+				body: JSON.stringify(body),
+			});
+		const missingForumBulkRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq(token, {
+				jsonrpc: "2.0",
+				id: 70,
+				method: "tools/call",
+				params: {
+					name: "create_thread",
+					arguments: {
+						operations: [
+							{
+								operationId: "op_missing_forum",
+								worldHandle: "patch-notes",
+								forumHandle: "no-such-forum-r3",
+								botId: bot.id,
+								title: { lang: "en", text: "Hello" },
+								body: { lang: "en", text: "Body" },
+							},
+						],
+					},
+				},
+			}),
+			{},
+			{ ...testEnv },
+		));
+		const missingForumRpc = await missingForumBulkRes.json() as {
+			result: {
+				structuredContent: {
+					succeeded: number;
+					failed: number;
+					indeterminate: number;
+					results: Array<Record<string, unknown>>;
+				};
+			};
+		};
+		expect(missingForumRpc.result.structuredContent).toMatchObject({
+			succeeded: 0,
+			failed: 1,
+			indeterminate: 0,
+		});
+		expect(missingForumRpc.result.structuredContent.results[0]).toEqual({
+			operationId: "op_missing_forum",
+			status: "failed",
+			error: {
+				error: "not_found",
+				message: "Forum not found.",
+				issue: {
+					key: "issue.service.forumMissing",
+					parameters: {},
+				},
+			},
+		});
+
+		// Thrown committed issue (decoded through decodeInternalServiceResponse from a response with extra private fields),
+		// thrown unknown error, and thrown ServiceBusyError in one bulk call
+		let thrownOpIdx = 0;
+		const thrownService = {
+			fetch: async () => {
+				thrownOpIdx += 1;
+				if (thrownOpIdx === 1) {
+					throw caughtCommitted;
+				}
+				if (thrownOpIdx === 2) {
+					throw new Error("socket hang up");
+				}
+				throw new ServiceBusyError("service_busy_unknown_outcome", serviceBusyUnknownOutcomeMessage);
+			},
+		} as unknown as Fetcher;
+		const thrownBulkRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq(token, {
+				jsonrpc: "2.0",
+				id: 71,
+				method: "tools/call",
+				params: {
+					name: "create_forum",
+					arguments: {
+						operations: [
+							{ operationId: "op_thrown_commit", worldHandle: "patch-notes", handle: "f-r3-1", lang: "en", description: { lang: "en", text: "a" } },
+							{ operationId: "op_thrown_unknown", worldHandle: "patch-notes", handle: "f-r3-2", lang: "en", description: { lang: "en", text: "b" } },
+							{ operationId: "op_thrown_busy", worldHandle: "patch-notes", handle: "f-r3-3", lang: "en", description: { lang: "en", text: "c" } },
+						],
+					},
+				},
+			}),
+			{},
+			{ ...testEnv, FORUM_COORDINATOR_SERVICE: thrownService },
+		));
+		const thrownBulkRaw = await thrownBulkRes.text();
+		expect(thrownBulkRaw).not.toContain("LEAK_");
+		const thrownBulkRpc = JSON.parse(thrownBulkRaw) as {
+			result: {
+				structuredContent: {
+					succeeded: number;
+					failed: number;
+					indeterminate: number;
+					results: Array<Record<string, unknown>>;
+				};
+			};
+		};
+		expect(thrownBulkRpc.result.structuredContent).toMatchObject({
+			succeeded: 1,
+			failed: 0,
+			indeterminate: 2,
+		});
+		expect(thrownBulkRpc.result.structuredContent.results[0]).toMatchObject({
+			operationId: "op_thrown_commit",
+			status: "succeeded",
+			result: null,
+			resultWarning: {
+				kind: "committed_result_unavailable",
+				issue: {
+					key: "issue.service.mutationResultDeletedInThread",
+					parameters: { threadRef: "t/thr_r3_1" },
+				},
+			},
+		});
+		expect(thrownBulkRpc.result.structuredContent.results[1]).toMatchObject({
+			operationId: "op_thrown_unknown",
+			status: "indeterminate",
+		});
+		expect(thrownBulkRpc.result.structuredContent.results[2]).toMatchObject({
+			operationId: "op_thrown_busy",
+			status: "indeterminate",
+			error: {
+				error: "service_busy_unknown_outcome",
+				message: serviceBusyUnknownOutcomeMessage,
+			},
+		});
+
+		// Finding 5: BotRuntime wildcard routes apply explicit pureRead policy identically at BOTH outer Worker and inner DO
+		const overloadedD1 = failingD1(testEnv.BICKR_D1, () => resourceOverloadError());
+		const outerBotEnv = {
+			...testEnv,
+			INTERNAL_SERVICE_SECRET: "test-secret",
+			BICKR_D1: testEnv.BICKR_D1,
+			BOT_RUNTIME: {
+				idFromName: (id: string) => id as unknown as DurableObjectId,
+				get: () => ({
+					fetch: async () => {
+						throw resourceOverloadError();
+					},
+				}),
+			} as unknown as DurableObjectNamespace,
+		};
+		const makeInnerBotRuntime = () => {
+			const runtime = Object.create(BotRuntime.prototype) as BotRuntime;
+			Object.assign(runtime, {
+				env: {
+					...testEnv,
+					INTERNAL_SERVICE_SECRET: "test-secret",
+					BICKR_D1: overloadedD1,
+				},
+				state: {},
+			});
+			return runtime;
+		};
+		const botReq = (path: string, method = "GET") =>
+			new Request(internalServiceUrl(path), {
+				method,
+				headers: {
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-id": "usr_owner",
+				},
+			});
+
+		// 5a. Declared pure read GET /bots/:id/status -> service_busy + Retry-After: 10 at BOTH boundaries
+		for (const res of [
+			await handleAgentRuntimeWorkerRequest(botReq(`/bots/${bot.id}/status`), outerBotEnv as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1]),
+			await makeInnerBotRuntime().fetch(botReq(`/bots/${bot.id}/status`)),
+		]) {
+			expect(res.status).toBe(503);
+			expect(res.headers.get("retry-after")).toBe("10");
+			expect(await res.json()).toEqual({
+				ok: false,
+				error: "service_busy",
+				message: serviceBusyMessage,
+			});
+		}
+
+		// 5b. Side-effecting GET /bots/:id/monitor and undeclared GET /bots/:id/unknown -> neutral service_busy_unknown_outcome (NO Retry-After) at BOTH boundaries
+		for (const path of [`/bots/${bot.id}/monitor`, `/bots/${bot.id}/unknown`]) {
+			const outerRes = await handleAgentRuntimeWorkerRequest(
+				botReq(path),
+				outerBotEnv as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+			);
+			expect(outerRes.status, `outer ${path}`).toBe(503);
+			expect(outerRes.headers.get("retry-after"), `outer ${path}`).toBeNull();
+			expect(await outerRes.json(), `outer ${path}`).toEqual({
+				ok: false,
+				error: "service_busy_unknown_outcome",
+				message: serviceBusyUnknownOutcomeMessage,
+			});
+		}
+		const innerMonitorRes = await makeInnerBotRuntime().fetch(botReq(`/bots/${bot.id}/monitor`));
+		expect(innerMonitorRes.status).toBe(503);
+		expect(innerMonitorRes.headers.get("retry-after")).toBeNull();
+		expect(await innerMonitorRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		// Finding 7: classifyLifecycleFailure maps ServiceBusyError, D1 overload, and maintenance errors to external_retryable with stable codes
+		expect(classifyLifecycleFailure(new ServiceBusyError("service_busy_unknown_outcome", serviceBusyUnknownOutcomeMessage))).toEqual({
+			category: "external_retryable",
+			code: "service_busy_unknown_outcome",
+			retryable: true,
+		});
+		expect(classifyLifecycleFailure(new ServiceBusyError("service_busy", serviceBusyMessage))).toEqual({
+			category: "external_retryable",
+			code: "service_busy",
+			retryable: true,
+		});
+		expect(classifyLifecycleFailure(resourceOverloadError())).toEqual({
+			category: "external_retryable",
+			code: "service_busy_unknown_outcome",
+			retryable: true,
+		});
+		expect(classifyLifecycleFailure(new MaintenanceControlUnavailableError("control unavailable"))).toEqual({
+			category: "external_retryable",
+			code: "maintenance",
+			retryable: true,
 		});
 	});
 });

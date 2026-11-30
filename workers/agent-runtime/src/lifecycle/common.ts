@@ -1,7 +1,5 @@
-import { isServiceBusyCode, ServiceBusyError } from "@bickr/shared/d1-errors";
-import { addInternalServiceAuthHeader, internalServiceUrl } from "@bickr/shared/internal-service";
+import { addInternalServiceAuthHeader, decodeInternalServiceResponse, internalServiceUrl } from "@bickr/shared/internal-service";
 import { RepositoryError } from "@bickr/shared/repository";
-import { apiErrorPayload, repositoryErrorCode, runtimeRecord } from "../runtime/bot-runtime";
 import type { AgentRuntimeRouteEnv, UserBotsCoordinatorContext } from "./types";
 
 export async function scheduleUserLifecycleAlarm(coordinator: UserBotsCoordinatorContext): Promise<void> {
@@ -21,14 +19,20 @@ export async function requestCoordinatorGovernanceDeletion(
 	const response = await env.FORUM_COORDINATOR_SERVICE.fetch(
 		new Request(internalServiceUrl(path), { method: "DELETE", headers }),
 	);
-	if (response.ok) return;
-	const payload = runtimeRecord(await response.json().catch(() => null));
-	const apiError = apiErrorPayload(payload);
-	if (apiError) {
-		if (isServiceBusyCode(apiError.error)) {
-			throw new ServiceBusyError(apiError.error, apiError.message);
-		}
-		throw new RepositoryError(repositoryErrorCode(apiError.error), apiError.message, response.status || 500, apiError.details);
-	}
-	throw new RepositoryError("server_error", "Governance deletion coordinator request failed.", response.status || 500);
+	await decodeInternalServiceResponse(
+		response,
+		"Governance deletion coordinator request failed.",
+		{
+			parseData: (data) => {
+				if (!data || typeof data !== "object" || Array.isArray(data)) {
+					return null;
+				}
+				const forum = (data as { forum?: unknown }).forum;
+				if (!forum || typeof forum !== "object" || Array.isArray(forum)) {
+					return null;
+				}
+				return typeof (forum as { id?: unknown }).id === "string" ? forum : null;
+			},
+		},
+	);
 }

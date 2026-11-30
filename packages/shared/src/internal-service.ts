@@ -1,7 +1,6 @@
-import { botServiceIssueManifest } from "./bot-service-issues";
+import { extractPublicBotServiceIssue } from "./bot-service-issues";
 import { isServiceBusyCode, ServiceBusyError } from "./d1-errors";
-import { parseInstructionIssue } from "./instruction-issues";
-import { MaintenanceModeEnabledError } from "./maintenance";
+import { MaintenanceControlUnavailableError, MaintenanceModeEnabledError } from "./maintenance";
 import { RepositoryError, type RepositoryErrorDetails } from "./repository-error";
 
 export const internalServiceHost = "internal.bickr";
@@ -72,58 +71,99 @@ function isRepositoryErrorCode(value: unknown): value is RepositoryError["code"]
 	return typeof value === "string" && repositoryErrorCodes.has(value as RepositoryError["code"]);
 }
 
-function parseServiceErrorDetails(value: unknown): RepositoryErrorDetails | undefined {
-	if (!value || typeof value !== "object" || Array.isArray(value)) {
-		return undefined;
-	}
-	const record = value as Record<string, unknown>;
-	const parsedBotIssue = record.botIssue !== undefined
-		? parseInstructionIssue(botServiceIssueManifest, record.botIssue)
-		: null;
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseServiceErrorDetails(record: Record<string, unknown>): RepositoryErrorDetails | undefined {
+	const parsedBotIssue = extractPublicBotServiceIssue(record);
 	if (!parsedBotIssue) {
 		return undefined;
 	}
 	return { botIssue: parsedBotIssue };
 }
 
+export type DecodeInternalServiceOptions<TData> = {
+	/**
+	 * Validate and extract the expected success payload from `record.data`.
+	 * Returning `null` rejects the response as a 502 protocol error so a
+	 * malformed or unexpected 2xx body can never be treated as an
+	 * acknowledgment or blamed on the caller.
+	 */
+	parseData: (data: unknown) => TData | null;
+	/**
+	 * Accept a historical HTTP 2xx `{ data: ... }` payload without an explicit
+	 * `ok: true` flag (still rejecting any `ok !== undefined` or `error` field).
+	 */
+	allowOmittedOk?: boolean;
+	/**
+	 * Optional hook invoked on parsed non-2xx error envelopes before standard
+	 * service error decoding (used by lifecycle callers to rehydrate injected
+	 * failure metadata).
+	 */
+	onErrorPayload?: (record: Record<string, unknown>, response: Response) => void;
+};
+
 /**
- * Decode an internal service JSON envelope, preserving typed overload,
- * maintenance, and repository outcomes (including declared `botIssue` details)
- * instead of collapsing them to generic 500 errors.
+ * Decode an internal service JSON envelope with an explicit expected success
+ * shape. A 2xx response must carry valid JSON matching `{ ok: true, data }`
+ * (or `{ data }` when `allowOmittedOk` is explicitly enabled and `ok`/`error`
+ * are absent) and pass `options.parseData`; any other 2xx response throws a
+ * 502 `server_error` protocol failure instead of succeeding or blaming the
+ * caller. Non-2xx responses preserve typed overload, maintenance (distinguishing
+ * enabled vs unavailable control), and repository outcomes with declared
+ * `botIssue` parameters projected by name.
  */
-export async function decodeInternalServiceResponse<TData = unknown>(
+export async function decodeInternalServiceResponse<TData>(
 	response: Response,
 	fallbackMessage: string,
+	options: DecodeInternalServiceOptions<TData>,
 ): Promise<TData> {
 	const payload = await response.json().catch(() => null);
-	const record = payload && typeof payload === "object" && !Array.isArray(payload)
-		? payload as Record<string, unknown>
-		: null;
-	if (response.ok && record && record.ok !== false) {
-		return record.data as TData;
+	const record = isPlainRecord(payload) ? payload : null;
+	if (response.ok) {
+		const validSuccessEnvelope = Boolean(
+			record && (
+				record.ok === true
+				|| (
+					options.allowOmittedOk === true
+					&& record.ok === undefined
+					&& record.error === undefined
+					&& Object.hasOwn(record, "data")
+				)
+			),
+		);
+		if (validSuccessEnvelope && record) {
+			const parsed = options.parseData(record.data);
+			if (parsed !== null) {
+				return parsed;
+			}
+		}
+		throw new RepositoryError("server_error", fallbackMessage, 502);
 	}
-	const code = typeof record?.error === "string" && record.error ? record.error : null;
-	const message = typeof record?.message === "string" && record.message ? record.message : fallbackMessage;
-	if (isServiceBusyCode(code)) {
-		throw new ServiceBusyError(code, message);
+	const errorStatus = response.status >= 400 ? response.status : 502;
+	if (record) {
+		options.onErrorPayload?.(record, response);
+		const code = typeof record.error === "string" && record.error ? record.error : null;
+		const message = typeof record.message === "string" && record.message ? record.message : fallbackMessage;
+		const issue = extractPublicBotServiceIssue(record);
+		if (isServiceBusyCode(code)) {
+			throw new ServiceBusyError(code, message);
+		}
+		if (code === "maintenance") {
+			if (issue?.key === "issue.service.maintenanceUnavailable") {
+				throw new MaintenanceControlUnavailableError(message);
+			}
+			throw new MaintenanceModeEnabledError({
+				enabled: true,
+				message,
+				activatedAt: null,
+				updatedAt: new Date().toISOString(),
+			});
+		}
+		if (isRepositoryErrorCode(code)) {
+			throw new RepositoryError(code, message, errorStatus, parseServiceErrorDetails(record));
+		}
 	}
-	if (code === "maintenance") {
-		throw new MaintenanceModeEnabledError({
-			enabled: true,
-			message,
-			activatedAt: null,
-			updatedAt: new Date().toISOString(),
-		});
-	}
-	if (isRepositoryErrorCode(code)) {
-		throw new RepositoryError(code, message, response.status || 500, parseServiceErrorDetails(record?.details));
-	}
-	throw new RepositoryError("server_error", fallbackMessage, response.status || 500);
-}
-
-export async function assertInternalServiceOk(
-	response: Response,
-	fallbackMessage: string,
-): Promise<void> {
-	await decodeInternalServiceResponse(response, fallbackMessage);
+	throw new RepositoryError("server_error", fallbackMessage, errorStatus);
 }

@@ -58,7 +58,6 @@ import { pruneBotInferenceUsage } from "@bickr/shared/token-spend";
 import { type CommentDocument, type ThreadDocument, type WorldDocument } from "@bickr/shared/model";
 import {
 	addInternalServiceAuthHeader,
-	assertInternalServiceOk,
 	decodeInternalServiceResponse,
 	type InternalServiceAuthEnv,
 	internalServiceUrl,
@@ -87,6 +86,7 @@ import {
 } from "@bickr/shared/validation";
 import { json } from "@bickr/shared/http";
 import {
+	isOwnedObjectIndexRepairResult,
 	type ObjectIndexConvergenceTask,
 	repairObjectIndexes,
 	repairOwnedObjectIndex,
@@ -1347,14 +1347,25 @@ export async function repairExplicitPostsSearchIndex(
 				targetKind,
 			}),
 		);
-		const data = await decodeInternalServiceResponse<{ outcome?: SearchIndexRepairOutcome }>(
+		const outcome = await decodeInternalServiceResponse(
 			response,
 			"Thread search index repair failed.",
+			{
+				parseData: (data) => {
+					if (!data || typeof data !== "object" || Array.isArray(data)) {
+						return null;
+					}
+					const value = (data as { outcome?: unknown }).outcome;
+					if (!value || typeof value !== "object" || Array.isArray(value)) {
+						return null;
+					}
+					return typeof (value as { status?: unknown }).status === "string"
+						? (value as SearchIndexRepairOutcome)
+						: null;
+				},
+			},
 		);
-		if (!data?.outcome) {
-			throw new RepositoryError("server_error", "Thread search index repair failed.", 500);
-		}
-		results.push(data.outcome);
+		results.push(outcome);
 	}
 	return results;
 }
@@ -1617,7 +1628,23 @@ async function requestThreadSoftDeletion(
 			objectId: input.threadId,
 			queue: new ExclusiveOperationQueue(),
 		});
-	await assertInternalServiceOk(response, "Thread deletion coordinator request failed.");
+	await decodeInternalServiceResponse(
+		response,
+		"Thread deletion coordinator request failed.",
+		{
+			parseData: (data) => {
+				if (!data || typeof data !== "object" || Array.isArray(data)) {
+					return null;
+				}
+				const deletion = (data as { deletion?: unknown }).deletion;
+				if (!deletion || typeof deletion !== "object" || Array.isArray(deletion)) {
+					return null;
+				}
+				const kind = (deletion as { kind?: unknown }).kind;
+				return kind === "deleted" || kind === "missing" ? deletion : null;
+			},
+		},
+	);
 }
 
 async function requestForumSoftDeletion(
@@ -1635,7 +1662,22 @@ async function requestForumSoftDeletion(
 			objectId: input.forumId,
 			queue: new ExclusiveOperationQueue(),
 		});
-	await assertInternalServiceOk(response, "Forum deletion coordinator request failed.");
+	await decodeInternalServiceResponse(
+		response,
+		"Forum deletion coordinator request failed.",
+		{
+			parseData: (data) => {
+				if (!data || typeof data !== "object" || Array.isArray(data)) {
+					return null;
+				}
+				const forum = (data as { forum?: unknown }).forum;
+				if (!forum || typeof forum !== "object" || Array.isArray(forum)) {
+					return null;
+				}
+				return typeof (forum as { id?: unknown }).id === "string" ? forum : null;
+			},
+		},
+	);
 }
 
 function internalJsonRequest(
@@ -1718,17 +1760,19 @@ async function requestThreadNormalization(
 			}),
 		},
 	));
-	const data = await decodeInternalServiceResponse<{ normalization?: unknown }>(
+	return decodeInternalServiceResponse(
 		response,
 		"Thread normalization coordinator request failed.",
+		{
+			parseData: (data) => {
+				if (!data || typeof data !== "object" || Array.isArray(data)) {
+					return null;
+				}
+				const normalization = (data as { normalization?: unknown }).normalization;
+				return isDocumentNormalizationOutcome(normalization) ? normalization : null;
+			},
+		},
 	);
-	const normalization = data && typeof data === "object" && !Array.isArray(data)
-		? data.normalization
-		: null;
-	if (!isDocumentNormalizationOutcome(normalization)) {
-		throw new RepositoryError("server_error", "Thread normalization coordinator returned an invalid result.", 500);
-	}
-	return normalization;
 }
 
 function parseThreadNormalizationRequest(body: unknown, threadId: string): ThreadNormalizationRequest {
@@ -2096,14 +2140,20 @@ async function routeObjectIndexRepair(env: ForumCoordinatorEnv, input: OwnedObje
 		request.headers.set("x-bickr-scheduler", "1");
 		request.headers.set("x-bickr-user-id", owner?.ownerUserId ?? input.id);
 		const response = await env.AGENT_RUNTIME_SERVICE.fetch(request);
-		const data = await decodeInternalServiceResponse<{ repair?: OwnedObjectIndexRepairResult }>(
+		return decodeInternalServiceResponse(
 			response,
 			`Account index repair returned HTTP ${response.status}.`,
+			{
+				allowOmittedOk: true,
+				parseData: (data) => {
+					if (!data || typeof data !== "object" || Array.isArray(data)) {
+						return null;
+					}
+					const repair = (data as { repair?: unknown }).repair;
+					return isOwnedObjectIndexRepairResult(repair) ? repair : null;
+				},
+			},
 		);
-		if (!data?.repair) {
-			throw new RepositoryError("server_error", "Account index repair returned an invalid result.", 500);
-		}
-		return data.repair;
 	}
 	const namespace = input.entityType === "world" ? env.WORLD_COORDINATOR : env.FORUM_COORDINATOR;
 	if (!namespace) {
@@ -2174,11 +2224,24 @@ async function renderThreadMutationReply(reply: ThreadMutationReply, env: ForumC
 		addInternalServiceAuthHeader(headers, env.INTERNAL_SERVICE_SECRET);
 		const response = await env.FORUM_COORDINATOR.get(env.FORUM_COORDINATOR.idFromName(reply.threadId)).fetch(new Request(internalServiceUrl(`/threads/${encodeURIComponent(reply.threadId)}`), { headers }));
 		if (response.status === 404) throw new RepositoryError("not_found", "The mutation succeeded, but its result was deleted.", 410, { botIssue: deletedMutationIssue(reply) });
-		const data = await decodeInternalServiceResponse<{ thread: ThreadDocument }>(
+		thread = await decodeInternalServiceResponse(
 			response,
 			`Thread receipt lookup returned HTTP ${response.status}.`,
+			{
+				parseData: (data) => {
+					if (!data || typeof data !== "object" || Array.isArray(data)) {
+						return null;
+					}
+					const value = (data as { thread?: unknown }).thread;
+					if (!value || typeof value !== "object" || Array.isArray(value)) {
+						return null;
+					}
+					return typeof (value as { id?: unknown }).id === "string"
+						? (value as ThreadDocument)
+						: null;
+				},
+			},
 		);
-		thread = data.thread;
 	}
 	if (reply.kind === "repair") return ok({ repair: { kind: "repaired", document: thread } });
 	const comment = reply.commentId ? thread.comments.find((item) => item.id === reply.commentId) : undefined;
@@ -2213,7 +2276,17 @@ async function replayCoordinatorThreadMutation(env: ForumCoordinatorEnv, coordin
 		const response = await env.FORUM_COORDINATOR.get(env.FORUM_COORDINATOR.idFromName(threadId)).fetch(
 			internalJsonRequest(env, "/maintenance/thread-mutations/commit", plan),
 		);
-		await assertInternalServiceOk(response, `Thread mutation handoff returned HTTP ${response.status}.`);
+		await decodeInternalServiceResponse(
+			response,
+			`Thread mutation handoff returned HTTP ${response.status}.`,
+			{
+				parseData: (data) => (
+					data && typeof data === "object" && !Array.isArray(data) && (data as { committed?: unknown }).committed === true
+						? { committed: true as const }
+						: null
+				),
+			},
+		);
 	});
 }
 
@@ -2241,10 +2314,17 @@ async function requestBotTimeNormalization(
 	const response = await env.AGENT_RUNTIME_SERVICE.fetch(new Request(internalServiceUrl(`/users/${encodeURIComponent(input.ownerUserId)}/bots/${encodeURIComponent(input.botId)}/normalize-time`), {
 		method: "POST", headers, body: JSON.stringify({ expectedRevision: input.expectedRevision, expectedUpdatedAt: input.expectedUpdatedAt }),
 	}));
-	const data = await decodeInternalServiceResponse<{ normalization?: unknown }>(
+	return decodeInternalServiceResponse(
 		response,
 		"Participant time migration failed.",
+		{
+			parseData: (data) => {
+				if (!data || typeof data !== "object" || Array.isArray(data)) {
+					return null;
+				}
+				const normalization = (data as { normalization?: unknown }).normalization;
+				return isDocumentNormalizationOutcome(normalization) ? normalization : null;
+			},
+		},
 	);
-	if (!isDocumentNormalizationOutcome(data?.normalization)) throw new RepositoryError("server_error", "Participant time migration returned an invalid outcome.", 500);
-	return data.normalization;
 }

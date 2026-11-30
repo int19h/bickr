@@ -198,4 +198,67 @@ describe("durable thread mutations", () => {
 		expect((await readThread(testEnv.BICKR_KV, f.thread.id)).comments).toHaveLength(1);
 		expect(await testEnv.BICKR_D1.prepare(`SELECT count(*) AS count FROM comments_index WHERE thread_id = ?`).bind(f.thread.id).first()).toEqual({ count: 1 });
 	});
+
+	it.each([
+		["http200-error-body", () => Response.json({ error: "service_busy_unknown_outcome", message: "busy" }, { status: 200 })],
+		["http200-missing-committed", () => Response.json({ ok: true, data: {} }, { status: 200 })],
+	] as const)(
+		"code-review r3 Finding 1: handoff retains pending plan and wake on invalid acknowledgment (%s)",
+		async (_label, badResponse) => {
+			const f = await fixture();
+			const owners = new Map<string, ReturnType<typeof f.context>>();
+			let rejectHandoff = true;
+			let targetCalls = 0;
+			const namespace = {
+				idFromName: (id: string) => id as unknown as DurableObjectId,
+				get: (id: DurableObjectId) => ({
+					fetch: async (request: Request) => {
+						const key = String(id);
+						if (!owners.has(key)) owners.set(key, { ...f.context(), objectId: key, storage: memoryDurableStorage().storage });
+						if (rejectHandoff) {
+							rejectHandoff = false;
+							return badResponse();
+						}
+						targetCalls += 1;
+						return handleForumCoordinatorRequest(request, f.env, owners.get(key)!);
+					},
+				}),
+			} as unknown as DurableObjectNamespace;
+			const request = () => jsonRequest(
+				`https://internal.bickr/forums/${f.forum.id}/threads`,
+				"POST",
+				{ title: requiredLt("Retained handoff"), body: requiredLt("Root body") },
+				undefined,
+				{ "x-bickr-bot-id": f.bot.id, "x-bickr-idempotency-key": "handoff-invalid-ack" },
+			);
+			const creatorStorage = memoryDurableStorage();
+			const creator = { ...f.context(), objectId: f.forum.id, storage: creatorStorage.storage };
+			const env = { ...f.env, FORUM_COORDINATOR: namespace };
+
+			// First attempt gets invalid 200 acknowledgment -> fails as committed_result_unavailable (503),
+			// leaves BOTH pending plan and wake row intact, and writes zero target threads!
+			await expectCommittedResultUnavailable(await handleForumCoordinatorRequest(request(), env, creator));
+			expect(targetCalls).toBe(0);
+			expect(await creatorStorage.storage.get("thread-mutation/pending")).toBeDefined();
+			expect(
+				await testEnv.BICKR_D1.prepare(`SELECT coordinator_id FROM thread_mutation_wakes WHERE coordinator_id = ?`).bind(f.forum.id).first(),
+			).toEqual({ coordinator_id: f.forum.id });
+			expect(
+				await testEnv.BICKR_D1.prepare(`SELECT count(*) AS count FROM threads_index WHERE forum_id = ? AND title = ?`).bind(f.forum.id, "Retained handoff").first(),
+			).toEqual({ count: 0 });
+
+			// Retry reaches real target -> commits with { ok: true, data: { committed: true } },
+			// writes the thread once, and clears BOTH pending plan and wake row!
+			const retried = await handleForumCoordinatorRequest(request(), env, creator);
+			expect(retried.status).toBe(201);
+			expect(targetCalls).toBeGreaterThanOrEqual(1);
+			expect(await creatorStorage.storage.get("thread-mutation/pending")).toBeUndefined();
+			expect(
+				await testEnv.BICKR_D1.prepare(`SELECT coordinator_id FROM thread_mutation_wakes WHERE coordinator_id = ?`).bind(f.forum.id).first(),
+			).toBeNull();
+			expect(
+				await testEnv.BICKR_D1.prepare(`SELECT count(*) AS count FROM threads_index WHERE forum_id = ? AND title = ?`).bind(f.forum.id, "Retained handoff").first(),
+			).toEqual({ count: 1 });
+		},
+	);
 });

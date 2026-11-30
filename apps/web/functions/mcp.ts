@@ -1,10 +1,9 @@
 import { maxNoteContentLength } from "@bickr/shared/note-settings";
 import {
-	botServiceIssueManifest,
-	isCommittedBotServiceIssue,
+	botServiceIssueOutcome,
+	extractPublicBotServiceIssue,
 	type BotServiceIssue,
 } from "@bickr/shared/bot-service-issues";
-import { parseInstructionIssue } from "@bickr/shared/instruction-issues";
 import {
 	isOverloadError,
 	isServiceBusyCode,
@@ -397,14 +396,14 @@ async function callMutationTool(
 			try {
 				result = await tool.executeOperation(ctx, legacyArguments);
 			} catch (error) {
-				const committedIssue = committedBotServiceIssueFrom(error);
-				if (committedIssue) {
-					return successfulSingletonCommittedWithWarning(errorPayload(error, { pureRead: false }), committedIssue);
+				const classified = classifyMcpMutationFailure(error, { source: "thrown" });
+				if (classified.kind === "committed") {
+					return successfulSingletonCommittedWithWarning(errorPayload(error, { pureRead: false }), classified.issue);
 				}
 				throw error;
 			}
 			if (isApiFailure(result)) {
-				const classified = classifyMcpMutationFailure(result);
+				const classified = classifyMcpMutationFailure(result, { source: "returned" });
 				if (classified.kind === "committed") {
 					return successfulSingletonCommittedWithWarning(result, classified.issue);
 				}
@@ -425,28 +424,30 @@ async function callMutationTool(
 			try {
 				payload = await tool.executeOperation({ ...ctx, mutationOperationId: operation.operationId }, operation.arguments);
 			} catch (error) {
-				const committedIssue = committedBotServiceIssueFrom(error);
-				if (committedIssue) {
+				const classified = classifyMcpMutationFailure(error, { source: "thrown" });
+				if (classified.kind === "committed") {
 					results.push({
 						operationId: operation.operationId,
 						status: "succeeded",
 						result: null,
-						resultWarning: jsonCompatible(committedResultWarning(errorPayload(error, { pureRead: false }), committedIssue)),
+						resultWarning: jsonCompatible(committedResultWarning(errorPayload(error, { pureRead: false }), classified.issue)),
 					});
 					continue;
 				}
-				// An exception can happen after a downstream service committed but before its
-				// response was observed (for example, a timeout). Never call that "failed":
-				// doing so would make an unsafe automatic retry look reasonable.
+				// Known refusals from the issue manifest (such as a preflight
+				// missing-forum throw) fail cleanly like returned refusals. Unknown
+				// exceptions and mutation overloads stay indeterminate so callers
+				// do not assume an unsafe automatic retry is safe.
+				const status = classified.kind === "refused" ? "failed" : "indeterminate";
 				results.push({
 					operationId: operation.operationId,
-					status: "indeterminate",
+					status,
 					error: jsonCompatible(projectMcpFailurePayload(errorPayload(error, { pureRead: false }), { pureRead: false })),
 				});
 				continue;
 			}
 			if (isApiFailure(payload)) {
-				const classified = classifyMcpMutationFailure(payload);
+				const classified = classifyMcpMutationFailure(payload, { source: "returned" });
 				if (classified.kind === "committed") {
 					results.push({
 						operationId: operation.operationId,
@@ -2106,66 +2107,32 @@ type PublicMcpFailurePayload = {
 	issue?: BotServiceIssue;
 };
 
-/**
- * Extract and validate a declared public `BotServiceIssue` from a repository
- * error or service response, keeping only the manifest's declared `key` and
- * parameter names and stripping any private/undeclared fields at every level.
- */
-function extractPublicBotServiceIssue(raw: unknown): BotServiceIssue | null {
-	const source = raw instanceof RepositoryError ? raw.details : raw;
-	if (!source || typeof source !== "object" || Array.isArray(source)) {
-		return null;
-	}
-	const record = source as Record<string, unknown>;
-	const details = record.details && typeof record.details === "object" && !Array.isArray(record.details)
-		? record.details as Record<string, unknown>
-		: null;
-	const candidate = details?.botIssue ?? record.botIssue ?? record.issue;
-	if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
-		return null;
-	}
-	const candidateRecord = candidate as Record<string, unknown>;
-	if (typeof candidateRecord.key !== "string" || !Object.hasOwn(botServiceIssueManifest, candidateRecord.key)) {
-		return null;
-	}
-	const rawParams = candidateRecord.parameters;
-	if (!rawParams || typeof rawParams !== "object" || Array.isArray(rawParams)) {
-		return null;
-	}
-	const definition = botServiceIssueManifest[candidateRecord.key as keyof typeof botServiceIssueManifest];
-	const expectedKeys = Object.keys(definition.parameters);
-	const rawParamsRecord = rawParams as Record<string, unknown>;
-	const projectedParams: Record<string, unknown> = {};
-	for (const name of expectedKeys) {
-		if (Object.hasOwn(rawParamsRecord, name)) {
-			projectedParams[name] = rawParamsRecord[name];
-		}
-	}
-	return parseInstructionIssue(botServiceIssueManifest, {
-		key: candidateRecord.key,
-		parameters: projectedParams,
-	});
-}
-
-function committedBotServiceIssueFrom(raw: unknown): BotServiceIssue | null {
-	const issue = extractPublicBotServiceIssue(raw);
-	return issue && isCommittedBotServiceIssue(issue) ? issue : null;
-}
-
 type ClassifiedMcpMutationFailure =
 	| { kind: "committed"; issue: BotServiceIssue }
 	| { kind: "indeterminate"; issue: BotServiceIssue | null }
 	| { kind: "refused"; issue: BotServiceIssue | null };
 
-function classifyMcpMutationFailure(raw: unknown): ClassifiedMcpMutationFailure {
+function classifyMcpMutationFailure(
+	raw: unknown,
+	options: { source: "thrown" | "returned" },
+): ClassifiedMcpMutationFailure {
 	const issue = extractPublicBotServiceIssue(raw);
-	if (issue && isCommittedBotServiceIssue(issue)) {
+	if (issue && botServiceIssueOutcome(issue) === "committed") {
 		return { kind: "committed", issue };
 	}
 	const record = raw && typeof raw === "object" && !Array.isArray(raw)
 		? raw as Record<string, unknown>
 		: null;
 	if (isOverloadError(raw) || isServiceBusyCode(record?.error)) {
+		return { kind: "indeterminate", issue };
+	}
+	if (issue) {
+		const outcome = botServiceIssueOutcome(issue);
+		if (outcome === "refused" || outcome === "not_started") {
+			return { kind: "refused", issue };
+		}
+	}
+	if (options.source === "thrown") {
 		return { kind: "indeterminate", issue };
 	}
 	return { kind: "refused", issue };

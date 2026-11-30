@@ -1,5 +1,6 @@
-import { isD1UniqueConstraintError } from "./d1-errors";
+import { isD1UniqueConstraintError, isOverloadError, ServiceBusyError } from "./d1-errors";
 import { makeId, sha256Hex } from "./ids";
+import { MaintenanceControlUnavailableError, MaintenanceModeEnabledError } from "./maintenance";
 import { LifecycleKvReadError, RepositoryError } from "./repository-error";
 import { InputError } from "./validation";
 import type {
@@ -1328,6 +1329,9 @@ export function classifyLifecycleFailure(error: unknown): LifecycleFailure {
 				return { category: "external_retryable", code: error.code, retryable: true };
 		}
 	}
+	if (error instanceof ServiceBusyError) {
+		return { category: "external_retryable", code: error.code, retryable: true };
+	}
 	if (error instanceof InputError) {
 		return { category: "validation", code: "invalid_external_material", retryable: false };
 	}
@@ -1341,6 +1345,12 @@ export function classifyLifecycleFailure(error: unknown): LifecycleFailure {
 			code: durableObjectError.overloaded ? "durable_object_overloaded" : "durable_object_error",
 			retryable: durableObjectError.retryable,
 		};
+	}
+	if (isOverloadError(error)) {
+		return { category: "external_retryable", code: "service_busy_unknown_outcome", retryable: true };
+	}
+	if (error instanceof MaintenanceModeEnabledError || error instanceof MaintenanceControlUnavailableError) {
+		return { category: "external_retryable", code: "maintenance", retryable: true };
 	}
 	return { category: "internal", code: "unexpected_error", retryable: true };
 }

@@ -114,7 +114,7 @@ import {
 	runInferenceProviderDefaultBarrierSweepStep,
 } from '@bickr/shared/inference-configuration-migration';
 import { addInternalServiceAuthHeader, internalServiceUrl, isTrustedInternalServiceRequest } from '@bickr/shared/internal-service';
-import { isExplicitMaintenanceRequest, isSafeHttpMethod, mutationMaintenanceResponse, readMaintenanceState } from '@bickr/shared/maintenance';
+import { isExplicitMaintenanceRequest, mutationMaintenanceResponse, readMaintenanceState } from '@bickr/shared/maintenance';
 import {
 	botByHandle,
 	botById,
@@ -197,6 +197,7 @@ import {
 	effectiveAvatarSettingsLanguageForWorld,
 	effectiveProviderSettingsForBotCanonical,
 	errorResponse,
+	isBotRuntimePureReadRoute,
 	parseTranslationInput,
 	readOptionalJsonBody,
 	requireAuthenticatedServiceRequest,
@@ -2822,14 +2823,14 @@ export type AgentRuntimeRouteMatch = {
 	params: readonly string[];
 };
 
-function isResolvedRoutePureRead(resolved: ResolvedAgentRuntimeRoute | null, method: string): boolean {
+function isResolvedRoutePureRead(resolved: ResolvedAgentRuntimeRoute | null, pathname: string, method: string): boolean {
 	if (!resolved) {
-		return isSafeHttpMethod(method);
+		return false;
 	}
 	if ('pureRead' in resolved.route) {
 		return resolved.route.pureRead;
 	}
-	return isSafeHttpMethod(method);
+	return isBotRuntimePureReadRoute(pathname, method);
 }
 
 function resolveAgentRuntimeRoute(pathname: string, method: string): ResolvedAgentRuntimeRoute | null {
@@ -2851,7 +2852,7 @@ export function matchAgentRuntimeRoute(pathname: string, method: string): AgentR
 		? {
 				handlerId: resolved.route.id,
 				dispatch: resolved.route.dispatch,
-				pureRead: isResolvedRoutePureRead(resolved, method),
+				pureRead: isResolvedRoutePureRead(resolved, pathname, method),
 				params: resolved.match.slice(1),
 			}
 		: null;
@@ -2952,7 +2953,7 @@ export async function handleAgentRuntimeRequest(
 ): Promise<Response> {
 	const url = new URL(request.url);
 	const resolved = resolveAgentRuntimeRoute(url.pathname, request.method);
-	const pureRead = isResolvedRoutePureRead(resolved, request.method);
+	const pureRead = isResolvedRoutePureRead(resolved, url.pathname, request.method);
 	// Let explicit maintenance operations and declared pure-read routes (including
 	// structured read-only POST routes like get-inference-consumer-annotations)
 	// bypass mutation maintenance blocking.
@@ -3082,7 +3083,7 @@ export async function handleAgentRuntimeWorkerRequest(request: Request, env: Env
 			return agentRuntimeNotFoundResponse();
 		}
 		const resolved = resolveAgentRuntimeRoute(url.pathname, request.method);
-		pureRead = isResolvedRoutePureRead(resolved, request.method);
+		pureRead = isResolvedRoutePureRead(resolved, url.pathname, request.method);
 		// The same exemption the coordinator entry applies: without it the Worker
 		// edge would reject explicit maintenance operations or declared pure-read
 		// POST routes before they can be routed.

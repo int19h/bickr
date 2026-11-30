@@ -171,4 +171,16 @@ describe('agent runtime route matching', () => {
 		expect(matchAgentRuntimeRoute('/bots/bot%2F1/tick', 'POST')?.params).toEqual(['bot%2F1']);
 		expect(matchAgentRuntimeRoute('/bots/', 'GET')?.handlerId).toBe('bot-runtime');
 	});
+
+	it('code-review r3 Finding 5: declares explicit pureRead policy for BotRuntime subpaths instead of inferring from HTTP method', () => {
+		expect(matchAgentRuntimeRoute('/bots/bot-1/status', 'GET')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/messages', 'GET')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/events', 'GET')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/monitor', 'GET')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/unknown', 'GET')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/extra/status', 'GET')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/tick', 'POST')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/context-budget', 'POST')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/context-budget', 'GET')?.pureRead).toBe(true);
+	});
 });

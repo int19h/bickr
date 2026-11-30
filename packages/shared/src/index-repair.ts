@@ -495,6 +495,14 @@ function positiveInteger(value: number, name: string): number {
 	return value;
 }
 
+export function isOwnedObjectIndexRepairResult(value: unknown): value is OwnedObjectIndexRepairResult {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return false;
+	}
+	const kind = (value as { kind?: unknown }).kind;
+	return kind === "missing" || kind === "unchanged" || kind === "repaired";
+}
+
 /** The service routes each identity to its sole writer before rereading data. */
 export async function requestObjectIndexRepair(
 	service: { fetch(request: Request): Promise<Response> },
@@ -506,11 +514,18 @@ export async function requestObjectIndexRepair(
 	const response = await service.fetch(new Request(internalServiceUrl(`/maintenance/indexes/${request.entityType}/${encodeURIComponent(request.id)}`), {
 		method: "POST", headers, body: JSON.stringify({ documentUpdatedAt: request.documentUpdatedAt, deletedReferenceHandle: request.deletedReferenceHandle }),
 	}));
-	const data = await decodeInternalServiceResponse<{ repair?: OwnedObjectIndexRepairResult }>(
+	return decodeInternalServiceResponse(
 		response,
 		`Object index repair coordinator returned HTTP ${response.status}.`,
+		{
+			allowOmittedOk: true,
+			parseData: (data) => {
+				if (!data || typeof data !== "object" || Array.isArray(data)) {
+					return null;
+				}
+				const repair = (data as { repair?: unknown }).repair;
+				return isOwnedObjectIndexRepairResult(repair) ? repair : null;
+			},
+		},
 	);
-	const result = data?.repair;
-	if (!result || !["missing", "unchanged", "repaired"].includes(result.kind)) throw new Error("Invalid object index repair result.");
-	return result;
 }
