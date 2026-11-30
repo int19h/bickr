@@ -248,11 +248,12 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 			&& previous.query === requestKey.query,
 		);
 
-		// If a first-page request for this exact effective query is already in
-		// flight (e.g. initial load -> "c", or "cat" -> "c" -> "x"), keep it
-		// alive so its rows or error still land while the continuation stays
-		// invalidated for the newer draft.
-		if (inFlightFirstPageRef.current?.keyId === requestKeyId) {
+		// While the draft remains too short (e.g. initial load -> "c", or
+		// "cat" -> "c" -> "x"), keep an already-in-flight unfiltered first-page
+		// request alive so its rows or error still land while continuation stays
+		// disabled. When the draft clears to "" or becomes an accepted query,
+		// always invalidate the older request and start a fresh generation.
+		if (queryTooShort && inFlightFirstPageRef.current?.keyId === requestKeyId) {
 			setStored((current) => (current.appending ? { ...current, appending: false } : current));
 			return;
 		}
@@ -280,6 +281,7 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 		const isCurrent = requests.begin();
 		const targetKey = requestKey;
 		const targetKeyId = requestKeyId;
+		const startedGeneration = dispatchGeneration;
 
 		const dispatch = () => {
 			inFlightFirstPageRef.current = { keyId: targetKeyId };
@@ -294,8 +296,11 @@ export function useActivityFeed<TFeed extends BotActivityFeed | WorldActivityFee
 				}
 				// A short draft still receives the unfiltered first page (or its
 				// error), but never enables continuation until the draft clears to
-				// an accepted or empty state.
-				const activeGeneration = live.queryTooShort ? 0 : live.dispatchGeneration;
+				// an accepted or empty state in its own fresh generation.
+				const activeGeneration =
+					live.queryTooShort || live.dispatchGeneration !== startedGeneration
+						? 0
+						: startedGeneration;
 				if (response.ok) {
 					appendGuardRef.current = {
 						generation: activeGeneration,

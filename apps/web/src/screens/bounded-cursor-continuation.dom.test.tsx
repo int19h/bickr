@@ -697,6 +697,62 @@ describe("Section 12.9: Activity continuation, generation guards, and deep-link 
 		expect(box.textContent).toContain("Unfiltered refresh failed");
 		expect(findButton("Show older")?.disabled ?? true).toBe(true);
 	});
+
+	it("code-review r3 Finding 2: clearing back to empty while the initial first page is held starts a fresh generation and ignores the old response", async () => {
+		const activityRequests = () => requests.filter((r) => r.url.pathname.endsWith("/activity"));
+		await renderProfile();
+		expect(activityRequests()).toHaveLength(1);
+		const firstReq = activityRequests()[0]!;
+		const filterInput = box.querySelector<HTMLInputElement>(".activity-tools input")!;
+
+		// Type "a" while initial GET is held -> keeps firstReq alive, sends no duplicate GET
+		await setInputValue(filterInput, "a");
+		expect(activityRequests()).toHaveLength(1);
+
+		// Clear back to "" BEFORE firstReq resolves -> invalidates firstReq and starts a fresh second GET
+		await setInputValue(filterInput, "");
+		expect(activityRequests()).toHaveLength(2);
+		const secondReq = activityRequests()[1]!;
+		expect(secondReq).not.toBe(firstReq);
+		expect(findButton("Show older")).toBeUndefined();
+
+		// Release the pre-edit firstReq -> MUST be ignored (never shows Old Activity, never enables Show older)
+		await act(async () => {
+			firstReq.resolve(okJson({
+				feed: {
+					bot,
+					kind: "all",
+					activities: [makeThreadActivity("thr_old", "Old Activity")],
+					nextCursor: "OLD",
+					searchedBackTo: null,
+				} satisfies BotActivityFeed,
+			}));
+			await Promise.resolve();
+		});
+		expect(box.textContent).not.toContain("Old Activity");
+		expect(findButton("Show older")).toBeUndefined();
+
+		// Release the fresh secondReq -> displays Fresh Activity and enables Show older with cursor=FRESH
+		await act(async () => {
+			secondReq.resolve(okJson({
+				feed: {
+					bot,
+					kind: "all",
+					activities: [makeThreadActivity("thr_fresh", "Fresh Activity")],
+					nextCursor: "FRESH",
+					searchedBackTo: null,
+				} satisfies BotActivityFeed,
+			}));
+			await Promise.resolve();
+		});
+		expect(box.textContent).toContain("Fresh Activity");
+		expect(box.textContent).not.toContain("Old Activity");
+		const showOlder = findButton("Show older")!;
+		expect(showOlder.disabled).toBe(false);
+		await act(async () => { showOlder.click(); });
+		const appendReq = activityRequests().find((r) => r.url.searchParams.has("cursor"))!;
+		expect(appendReq.url.searchParams.get("cursor")).toBe("FRESH");
+	});
 });
 
 describe("Section 12.9: Forum visit append, toolbar refresh, viewer switch, delete, banner watermark, and spotlight cap", () => {
