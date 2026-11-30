@@ -29,6 +29,7 @@ import {
 	worldConfigurationId,
 } from "@bickr/shared/inference-configuration-repository";
 import { deterministicId, makeId } from "@bickr/shared/ids";
+import { isServiceBusyCode, ServiceBusyError } from "@bickr/shared/d1-errors";
 import { addInternalServiceAuthHeader, internalServiceUrl } from "@bickr/shared/internal-service";
 import type { BotGroupSummary, CreateWorldInput, WorldDocument, WorldSummary } from "@bickr/shared/model";
 import {
@@ -377,13 +378,18 @@ async function worldDeletionHasStarted(
 }
 
 async function serviceResponseData(response: Response, fallback: string): Promise<Record<string, unknown>> {
-	const payload: unknown = await response.json();
+	const payload: unknown = await response.json().catch(() => null);
 	const record = payload && typeof payload === "object" && !Array.isArray(payload) ? payload as Record<string, unknown> : {};
 	if (!response.ok || record.ok === false) {
 		const lifecycleFailure = injectedLifecycleFailureFromSerialized(record.lifecycleFailure);
 		if (lifecycleFailure) throw lifecycleFailure;
 		const apiError = apiErrorPayload(record);
-		if (apiError) throw new RepositoryError(repositoryErrorCode(apiError.error), apiError.message, response.status || 500, apiError.details);
+		if (apiError) {
+			if (isServiceBusyCode(apiError.error)) {
+				throw new ServiceBusyError(apiError.error, apiError.message);
+			}
+			throw new RepositoryError(repositoryErrorCode(apiError.error), apiError.message, response.status || 500, apiError.details);
+		}
 		throw new RepositoryError("server_error", fallback, response.status || 500);
 	}
 	return record.data && typeof record.data === "object" && !Array.isArray(record.data)

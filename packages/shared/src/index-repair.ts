@@ -1,6 +1,6 @@
 import { backfillOwnedDeletedReferenceHandle } from "./deleted-reference-handles";
 import { migrateParticipantTime } from "./participant-time-migration";
-import { addInternalServiceAuthHeader, internalServiceUrl } from "./internal-service";
+import { addInternalServiceAuthHeader, decodeInternalServiceResponse, internalServiceUrl } from "./internal-service";
 import { entityIndexVersions, type IndexedEntityType } from "./index-versions";
 import { type ObjectIndexRepairScope } from "./object-index-scope";
 import {
@@ -506,9 +506,11 @@ export async function requestObjectIndexRepair(
 	const response = await service.fetch(new Request(internalServiceUrl(`/maintenance/indexes/${request.entityType}/${encodeURIComponent(request.id)}`), {
 		method: "POST", headers, body: JSON.stringify({ documentUpdatedAt: request.documentUpdatedAt, deletedReferenceHandle: request.deletedReferenceHandle }),
 	}));
-	if (!response.ok) throw new Error(`Object index repair coordinator returned HTTP ${response.status}.`);
-	const payload = await response.json() as { data?: { repair?: OwnedObjectIndexRepairResult } };
-	const result = payload.data?.repair;
+	const data = await decodeInternalServiceResponse<{ repair?: OwnedObjectIndexRepairResult }>(
+		response,
+		`Object index repair coordinator returned HTTP ${response.status}.`,
+	);
+	const result = data?.repair;
 	if (!result || !["missing", "unchanged", "repaired"].includes(result.kind)) throw new Error("Invalid object index repair result.");
 	return result;
 }

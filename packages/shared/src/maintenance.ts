@@ -92,13 +92,6 @@ export function isExplicitMaintenanceRequest(request: Request): boolean {
 	const pathname = new URL(request.url).pathname;
 	if (/^\/users\/[^/]+\/lifecycle\/operations\/[^/]+\/resolve$/.test(pathname)) return true;
 	if (pathname === '/maintenance/context-budget' || /^\/users\/[^/]+\/bots\/[^/]+\/context-budget-migration$/.test(pathname)) return true;
-	if (
-		pathname === '/maintenance/search-index/repair'
-		|| pathname === '/maintenance/search-index/repair-thread'
-		|| pathname === '/maintenance/thread-mutations/drain'
-		|| pathname === '/maintenance/thread-mutations/recover'
-		|| pathname === '/maintenance/thread-mutations/commit'
-	) return true;
 	return /^\/maintenance\/legacy-history\/(?:census|compact)$/.test(pathname) || /^\/bots\/[^/]+\/maintenance\/legacy-history\/compact$/.test(pathname) || pathname === "/maintenance/participant-time" || /^\/users\/[^/]+\/bots\/[^/]+\/normalize-time$/.test(pathname) || /^\/maintenance\/instruction-localization\/(?:runtime|bootstrap)$/.test(pathname) || pathname === '/auth/maintenance' || /^\/users\/[^/]+\/inference-graph\/(?:migrate|rollback|reactivate|provider-default-barrier-sweep)$/.test(pathname) ||
 		/^\/users\/[^/]+\/inference-translation-role\/migrate$/.test(pathname) ||
 		/^\/inference-graph\/(?:cleanup|activate-lifecycle|provider-default-barrier-sweep)$/.test(pathname);
@@ -176,10 +169,11 @@ export function maintenanceFailureResponse(
 export async function mutationMaintenanceResponse(
 	request: Request,
 	db: D1DatabaseLike,
-	options: { allowRuntimeStop?: boolean; allowRuntimeStaleRunRecovery?: boolean } = {},
+	options: { allowRuntimeStop?: boolean; allowRuntimeStaleRunRecovery?: boolean; pureRead?: boolean } = {},
 ): Promise<Response | null> {
 	if (
 		isSafeHttpMethod(request.method) ||
+		options.pureRead === true ||
 		(options.allowRuntimeStop && isRuntimeStopRequest(request)) ||
 		(options.allowRuntimeStaleRunRecovery && isRuntimeStaleRunRecoveryRequest(request))
 	) {
@@ -192,7 +186,7 @@ export async function mutationMaintenanceResponse(
 		if (!(error instanceof MaintenanceModeEnabledError) && !(error instanceof MaintenanceControlUnavailableError)) {
 			throw error;
 		}
-		return maintenanceFailureResponse(error);
+		return maintenanceFailureResponse(error, { pureRead: false });
 	}
 }
 

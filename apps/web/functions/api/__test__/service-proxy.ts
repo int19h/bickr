@@ -49,7 +49,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 			method: input.method,
 		});
 		// Maintenance routes enforce their own service authentication and action rules.
-		const maintenanceOperation = isExplicitMaintenanceRequest(serviceRequest);
+		const maintenanceOperation = input.service === "agent-runtime" && isExplicitMaintenanceRequest(serviceRequest);
 		const maintenanceResponse = maintenanceOperation ? null : await mutationMaintenanceResponse(serviceRequest, env.BICKR_D1, {
 			allowRuntimeStop: true,
 			allowRuntimeStaleRunRecovery: true,

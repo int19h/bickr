@@ -232,36 +232,22 @@ Migration 0075 drops `thread_search_pending` and `comment_search_pending`. No re
 
 The one-time sweep and the maintenance routes `GET /maintenance/search-index/status` and `POST /maintenance/search-index/rebuild` are removed. The recovery cron no longer rebuilds tokens.
 
-## Restore
+## Release and Restore
 
-### NUL search-index check and repair (after every restore)
+### NUL search-index check and repair (release and after every restore)
 
-Run this procedure after **every** database restore, regardless of the restore
-point (a backup taken during an earlier recovery can carry un-repaired NUL rows
-with newer timestamps):
+#### Release order (spec 3.9.4)
 
-1. Keep maintenance mode enabled (`maintenance_control.enabled = 1`) so ordinary
-   writers and scheduled jobs stay paused during recovery and validation.
-2. Verify that the deployed `forum-coordinator` and `web` builds contain the
+1. Deploy the new `forum-coordinator` and `web` builds containing the
    NUL-as-space `substringIndexFields` writer.
-3. Drain **all** registered durable thread mutations in `thread_mutation_wakes`
-   (including future/postponed wakes that the scheduled due-only scan skips) by
-   calling the explicit internal maintenance route
-   `POST /maintenance/thread-mutations/drain` on `forum-coordinator` (with `{}`
-   or `{ "limit": 100 }`) repeatedly until it returns `drained: true` and
-   `remaining: 0`, then confirm directly in D1 that the registry is empty:
+2. Wait until the coordinator's wake registry (`thread_mutation_wakes`) is empty
+   or **one hour** has passed, whichever comes first:
 
    ```sql
    SELECT COUNT(*) AS remaining FROM thread_mutation_wakes;
    ```
 
-   "Drained" means `remaining = 0` across all rows of `thread_mutation_wakes`,
-   regardless of `next_attempt_at`. Both `/maintenance/thread-mutations/drain`
-   (along with its inner `/maintenance/thread-mutations/recover` and
-   `/maintenance/thread-mutations/commit` routes) and
-   `/maintenance/search-index/repair` are allowed through the coordinator's
-   explicit maintenance guard while maintenance mode is enabled.
-4. Run a complete paced census over **every** live thread and live reply in
+3. Run a complete paced census over **every** live thread and live reply in
    windows of at most 2,000 rows with a 4-second pause between windows (do not
    run an unbounded full-table scan on production):
 
@@ -273,18 +259,19 @@ with newer timestamps):
     WHERE rowid > ? AND rowid <= ? AND deleted_at IS NULL AND instr(search_text, char(0)) > 0;
    ```
 
-5. For every row ID found (in batches of at most 50 IDs), call the permanent
+4. For every row ID found (in batches of at most 50 IDs), call the permanent
    internal maintenance route `POST /maintenance/search-index/repair` on
    `forum-coordinator` with `{ "postIds": [...] }` (or `{ "posts": [{ "kind": "thread" | "comment", "id": "..." }] }`).
-   Under each thread's coordinator queue, it completes pending work first,
-   rereads canonical state, skips deleted posts, and updates only
-   `search_text` and `search_short_tokens` on the live projection row(s)
-   (opening post and root comment together in one batch; true no-op when
-   already up to date; `missing_projection` if the live index row is absent) so
-   existing FTS triggers reindex the row without overwriting independently
-   owned fields such as `forum_handle` or `recent_comment_count`. It is safe to
-   repeat.
-6. Verify every repaired live row against its current canonical text: both
+   The repair runs **after maintenance mode ends** (normal coordinator
+   maintenance guards apply). Under each thread's coordinator queue, it
+   completes pending work first, rereads canonical state, skips deleted posts,
+   and updates only `search_text` and `search_short_tokens` on the live
+   projection row(s) (opening post and root comment together in one batch; true
+   no-op when already up to date; `missing_projection` if the live index row is
+   absent) so existing FTS triggers reindex the row without overwriting
+   independently owned fields such as `forum_handle` or `recent_comment_count`.
+   It is safe to repeat.
+5. Verify every repaired live row against its current canonical text: both
    derived fields must equal `substringIndexFields(...)`, and a probe of the
    applicable index (trigram, or short when the suffix after the former NUL is
    fewer than 3 code points; no suffix probe is needed if the NUL was at the
@@ -293,7 +280,32 @@ with newer timestamps):
    comment row `is_root = 1` is excluded from comment FTS indexes by design) and
    `comment_search_trigrams` / `comment_search_short` by `comments_index.rowid`
    for a live reply.
-7. Only disable maintenance after the drain, repair, and verification succeed.
+
+#### Restore procedure (spec 3.9.6)
+
+Run this procedure after **every** database restore, regardless of the restore
+point (a backup taken during an earlier recovery can carry un-repaired NUL rows
+with newer timestamps), **after maintenance mode ends**:
+
+1. Verify that the deployed `forum-coordinator` and `web` builds contain the
+   NUL-as-space `substringIndexFields` writer.
+2. Run the complete paced census over every live row of `threads_index` and
+   `comments_index`, repair every found row via
+   `POST /maintenance/search-index/repair`, and verify each repaired row against
+   its canonical text and applicable FTS index (steps 3–5 above).
+3. Repeat the complete paced census, repair, and verification **24 hours later**.
+
+#### Residual risk (spec 3.9.6.1)
+
+The D1 `thread_mutation_wakes` registry and the coordinator's Durable Object
+storage plans can come from different points in time after a restore, and a
+mutation admitted before maintenance mode can still stage a plan. Because of
+that, no check can prove that no pre-release plan will replay after the census.
+A plan written by pre-release code that replays after both censuses could write
+NUL into one post again, causing a rare search to miss text after that NUL in
+that post. Production had only two such posts in its entire history; the writer
+fix stops every new case, and the 24-hour repeat census covers the normal
+recovery window.
 
 ### Pre-0061 NULL short-token check
 

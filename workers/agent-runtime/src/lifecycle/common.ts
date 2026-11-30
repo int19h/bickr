@@ -1,3 +1,4 @@
+import { isServiceBusyCode, ServiceBusyError } from "@bickr/shared/d1-errors";
 import { addInternalServiceAuthHeader, internalServiceUrl } from "@bickr/shared/internal-service";
 import { RepositoryError } from "@bickr/shared/repository";
 import { apiErrorPayload, repositoryErrorCode, runtimeRecord } from "../runtime/bot-runtime";
@@ -21,9 +22,12 @@ export async function requestCoordinatorGovernanceDeletion(
 		new Request(internalServiceUrl(path), { method: "DELETE", headers }),
 	);
 	if (response.ok) return;
-	const payload = runtimeRecord(await response.json());
+	const payload = runtimeRecord(await response.json().catch(() => null));
 	const apiError = apiErrorPayload(payload);
 	if (apiError) {
+		if (isServiceBusyCode(apiError.error)) {
+			throw new ServiceBusyError(apiError.error, apiError.message);
+		}
 		throw new RepositoryError(repositoryErrorCode(apiError.error), apiError.message, response.status || 500, apiError.details);
 	}
 	throw new RepositoryError("server_error", "Governance deletion coordinator request failed.", response.status || 500);

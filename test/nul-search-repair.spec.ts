@@ -285,7 +285,7 @@ describe("Section 3.9.3-3.9.6 & 12.6: permanent forum coordinator NUL search-ind
 		).toEqual({ rowid: secondRowid });
 	});
 
-	it("preserves non-search columns (forum_handle, recent_comment_count), reports missing_projection, drains future thread_mutation_wakes under maintenance mode, and preserves downstream overload status", async () => {
+	it("preserves non-search columns (forum_handle, recent_comment_count), reports missing_projection, runs after maintenance mode ends, and preserves downstream overload status", async () => {
 		const cookie = await authCookie();
 		await seedWorld(cookie);
 		const forum = await createForumForTest(cookie, "nul-preserve");
@@ -363,55 +363,27 @@ describe("Section 3.9.3-3.9.6 & 12.6: permanent forum coordinator NUL search-ind
 				workerEnv,
 			);
 
-		// 1. Enable maintenance mode AND stage a postponed/future wake in thread_mutation_wakes (2099)
+		// 1. Maintenance mode blocks search-index repair (spec 3.9.6: repair runs after maintenance mode ends)
 		await testEnv.BICKR_D1.prepare(
 			`INSERT INTO maintenance_control (id, enabled, message, activated_at, updated_at)
 			 VALUES (1, 1, 'Scheduled maintenance', '2026-08-20T00:00:00.000Z', '2026-08-20T00:00:00.000Z')
 			 ON CONFLICT(id) DO UPDATE SET enabled = 1, message = 'Scheduled maintenance', activated_at = '2026-08-20T00:00:00.000Z', updated_at = '2026-08-20T00:00:00.000Z'`,
 		).run();
 
-		const storedDoc = JSON.parse((await testEnv.BICKR_KV.get(kvKeys.thread(openingThread.id)))!) as ThreadDocument;
-		const threadCoord = coordinatorFor(openingThread.id);
-		await commitThreadMutation(threadCoord.durable.storage, testEnv.BICKR_D1, openingThread.id, {
-			id: "postponed_wake_1",
-			createdAt: Date.now(),
-			requestHash: "hash_postponed_wake_1",
-			receiptKey: "thread-mutation/receipt/postponed_wake_1",
-			response: { status: 200, headers: [["content-type", "application/json"]], body: JSON.stringify({ ok: true }) },
-			thread: storedDoc,
-			sql: [],
-			kv: [],
-		});
-		// Push next_attempt_at far into the future to simulate backoff after a failed recovery
+		const blockedRepairRes = await callInternal("/maintenance/search-index/repair", { postIds: [openingThread.id] });
+		expect(blockedRepairRes.status).toBe(503);
+		expect(await blockedRepairRes.json()).toMatchObject({ ok: false, error: "maintenance" });
+
+		// Disable maintenance mode (normal post-release / post-restore operating state)
 		await testEnv.BICKR_D1.prepare(
-			`UPDATE thread_mutation_wakes SET next_attempt_at = '2099-01-01T00:00:00.000Z' WHERE coordinator_id = ?`,
-		).bind(openingThread.id).run();
+			`UPDATE maintenance_control SET enabled = 0, activated_at = NULL, updated_at = '2026-08-20T00:01:00.000Z' WHERE id = 1`,
+		).run();
 
-		// Ordinary mutation POST is still blocked by maintenance mode with 503 maintenance
-		const blockedRes = await callInternal(`/threads/${openingThread.id}/comments`, { body: "blocked" });
-		expect(blockedRes.status).toBe(503);
-		expect(await blockedRes.json()).toMatchObject({ ok: false, error: "maintenance" });
+		// The removed explicit drain endpoint returns 404
+		const removedDrainRes = await callInternal("/maintenance/thread-mutations/drain", { limit: 10 });
+		expect(removedDrainRes.status).toBe(404);
 
-		// 2. Explicit drain passes BOTH outer & inner maintenance guards and drains the future wake!
-		const drainRes = await callInternal("/maintenance/thread-mutations/drain", { limit: 10 });
-		expect(drainRes.status).toBe(200);
-		expect(await drainRes.json()).toEqual({
-			ok: true,
-			data: {
-				drain: {
-					drained: true,
-					attempted: 1,
-					recovered: 1,
-					failedIds: [],
-					remaining: 0,
-				},
-			},
-		});
-		expect(await readPendingThreadMutation(threadCoord.durable.storage)).toBeUndefined();
-		const wakeCount = await testEnv.BICKR_D1.prepare(`SELECT COUNT(*) AS c FROM thread_mutation_wakes`).first<{ c: number }>();
-		expect(wakeCount?.c).toBe(0);
-
-		// 3. Explicit search-index repair passes BOTH outer & inner maintenance guards and preserves forum_handle & recent_comment_count
+		// 2. Targeted search-index repair preserves forum_handle & recent_comment_count
 		const repairRes = await callInternal("/maintenance/search-index/repair", { postIds: [openingThread.id] });
 		expect(repairRes.status).toBe(200);
 		expect(await repairRes.json()).toEqual({
@@ -444,14 +416,12 @@ describe("Section 3.9.3-3.9.6 & 12.6: permanent forum coordinator NUL search-ind
 			).bind(openingThread.id).first(),
 		).toEqual({ forumHandle: "renamed-forum", recentCommentCount: 0 });
 
-		// 4. Missing projection row reports missing_projection instead of silently recreating or claiming unchanged
+		// 3. Missing projection row reports missing_projection instead of silently recreating or claiming unchanged
 		await testEnv.BICKR_D1.prepare(`DELETE FROM comments_index WHERE comment_id = ?`).bind(reply.id).run();
 		const missingProjRes = await callInternal("/maintenance/search-index/repair", {
 			posts: [{ kind: "comment", id: reply.id, threadId: openingThread.id }],
 		});
-		// When comment row is gone from D1, direct lookup without threadId returns missing; if threadId was resolved via root/thread, test root missing too:
 		expect(missingProjRes.status).toBe(200);
-		// Test missing_projection via opening thread whose root comment projection row is deleted while threads_index exists
 		await testEnv.BICKR_D1.prepare(`DELETE FROM comments_index WHERE comment_id = ?`).bind(openingThread.rootCommentId).run();
 		const missingRootProjRes = await callInternal("/maintenance/search-index/repair", { postIds: [openingThread.id] });
 		expect(missingRootProjRes.status).toBe(200);
@@ -462,7 +432,7 @@ describe("Section 3.9.3-3.9.6 & 12.6: permanent forum coordinator NUL search-ind
 			},
 		});
 
-		// 5. Downstream 503 service_busy_unknown_outcome from inner DO is preserved (NOT collapsed to 500 server_error)
+		// 4. Downstream 503 service_busy_unknown_outcome from inner DO is preserved (NOT collapsed to 500 server_error)
 		injectOverloadForThread = openingThread.id;
 		const busyRes = await callInternal("/maintenance/search-index/repair", { postIds: [openingThread.id] });
 		expect(busyRes.status).toBe(503);
