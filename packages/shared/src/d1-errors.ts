@@ -275,20 +275,23 @@ async function readBoundedJsonRecord(
  * Enforce the forwarding boundary's outcome precedence and declared `pureRead`
  * overload policy on a completed downstream `Response`:
  * - Non-503 responses (including 101 WebSocket upgrades) return immediately
- *   without reading the body (stripping any internal overload marker header).
+ *   without reading the body, stripping any `x-bickr-internal-overload` header.
  * - Non-JSON 503 responses marked with `x-bickr-internal-overload: 1` apply
  *   the outer operation's generic overload policy without exposing the body;
- *   ordinary non-JSON 503 streams without that header pass through immediately.
+ *   unmarked non-JSON 503 streams pass through immediately with any reserved
+ *   `x-bickr-internal-overload` header removed.
  * - JSON 503 bodies are inspected with strict byte (64 KiB) and time (250 ms)
- *   limits. If a definite outcome cannot be read within those limits (slow,
- *   large, or unreadable JSON), the outer boundary applies its own operation's
- *   generic overload policy (`service_busy` + 10s for pure reads; neutral
- *   `service_busy_unknown_outcome` without retry advice or inner body otherwise).
+ *   limits. When the body cannot be read within those limits (slow, large, or
+ *   unreadable JSON), only responses marked `x-bickr-internal-overload: 1`
+ *   (which producers emit solely for generic overloads without a definite
+ *   outcome or maintenance refusal) receive the outer operation's generic
+ *   overload policy; unmarked responses pass through unchanged with status,
+ *   headers, and body intact (minus any reserved internal header).
  * - Within bounds, a declared `BotServiceIssue` decides first and survives
  *   (with its declared fields projected and non-busy error code), while
  *   maintenance responses stay separate and keep their `Retry-After` header.
  * - Ordinary non-overload JSON 503 responses (no overload code, no overload
- *   marker header) pass through untouched.
+ *   marker header) pass through untouched (minus any reserved internal header).
  */
 export async function enforceForwardedServiceBusyPolicy(
 	response: Response,
@@ -308,7 +311,7 @@ export async function enforceForwardedServiceBusyPolicy(
 			void response.body?.cancel().catch(() => undefined);
 			return stripInternalOverloadHeader(options.makeBusyResponse(new ServiceBusyError(), options.pureRead));
 		}
-		return response;
+		return stripInternalOverloadHeader(response);
 	}
 	const read = await readBoundedJsonRecord(
 		response,
@@ -316,8 +319,11 @@ export async function enforceForwardedServiceBusyPolicy(
 		options.timeoutMs ?? serviceBusyInspectionTimeoutMs,
 	);
 	if (read.kind !== "parsed") {
-		void response.body?.cancel().catch(() => undefined);
-		return stripInternalOverloadHeader(options.makeBusyResponse(new ServiceBusyError(), options.pureRead));
+		if (markedOverload) {
+			void response.body?.cancel().catch(() => undefined);
+			return stripInternalOverloadHeader(options.makeBusyResponse(new ServiceBusyError(), options.pureRead));
+		}
+		return stripInternalOverloadHeader(response);
 	}
 	const record = read.record;
 	const precedence = classifyServiceFailurePrecedence(record, { status: 503 });

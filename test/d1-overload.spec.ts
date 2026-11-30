@@ -2669,8 +2669,26 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 		streamController!.close();
 		expect(await streamRes.text()).toBe("chunk-1:chunk-2");
 
-		// Finding 1 (code-review r7): slow (>250ms), oversized (>64 KiB), or header-marked overload 503s apply outer operation policy instead of passing through.
-		// 1. Mutation POST /bots/:id/tick with 70 KiB JSON 503 carrying service_busy + Retry-After: 10 -> neutral unknown-outcome, no Retry-After, no inner body.
+		// Code-review r8 Finding 3 & Minor 6:
+		// Bounded (64 KiB / 250 ms) inspection applies generic overload policy to
+		// slow/oversized bodies ONLY when marked x-bickr-internal-overload: 1;
+		// unmarked slow/oversized definite outcomes, maintenance refusals, and
+		// ordinary 503s pass through unchanged (minus any reserved internal header).
+		const makeDelayedStream = (payload: string, delayMs = 400) =>
+			new ReadableStream<Uint8Array>({
+				start(controller) {
+					setTimeout(() => {
+						try {
+							controller.enqueue(new TextEncoder().encode(payload));
+							controller.close();
+						} catch {
+							// Stream was already cancelled.
+						}
+					}, delayMs);
+				},
+			});
+
+		// 1. Marked (x-bickr-internal-overload: 1) 70 KiB mutation overload -> neutral unknown-outcome, no Retry-After, no inner body.
 		const oversizedMutationJson = JSON.stringify({
 			ok: false,
 			error: "service_busy",
@@ -2685,7 +2703,11 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 			}),
 			makeOuterBotEnv(() => new Response(oversizedMutationJson, {
 				status: 503,
-				headers: { "content-type": "application/json", "retry-after": "10" },
+				headers: {
+					"content-type": "application/json",
+					"retry-after": "10",
+					[internalServiceOverloadHeader]: "1",
+				},
 			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
 		);
 		expect(oversizedTickRes.status).toBe(503);
@@ -2699,42 +2721,34 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 		});
 		expect(JSON.stringify(oversizedTickBody)).not.toContain("LEAK_OVERSIZED_MUTATION");
 
-		// 2. Mutation POST /bots/:id/tick with slow JSON 503 (delayed > 250ms) -> neutral unknown-outcome, no Retry-After, no inner body.
-		const slowJsonStream = new ReadableStream<Uint8Array>({
-			start(controller) {
-				setTimeout(() => {
-					try {
-						controller.enqueue(new TextEncoder().encode(JSON.stringify({
-							ok: false,
-							error: "service_busy",
-							extraCanary: "LEAK_SLOW",
-						})));
-						controller.close();
-					} catch {
-						// Stream was already cancelled on timeout.
-					}
-				}, 400);
-			},
-		});
+		// 2. Marked slow (>250ms) mutation overload -> neutral unknown-outcome, no Retry-After, no inner body.
 		const slowTickRes = await handleAgentRuntimeWorkerRequest(
 			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
 				method: "POST",
 				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
 			}),
-			makeOuterBotEnv(() => new Response(slowJsonStream, {
-				status: 503,
-				headers: { "content-type": "application/json", "retry-after": "10" },
-			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+			makeOuterBotEnv(() => new Response(
+				makeDelayedStream(JSON.stringify({ ok: false, error: "service_busy", extraCanary: "LEAK_SLOW" })),
+				{
+					status: 503,
+					headers: {
+						"content-type": "application/json",
+						"retry-after": "10",
+						[internalServiceOverloadHeader]: "1",
+					},
+				},
+			)) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
 		);
 		expect(slowTickRes.status).toBe(503);
 		expect(slowTickRes.headers.get("retry-after")).toBeNull();
+		expect(slowTickRes.headers.get(internalServiceOverloadHeader)).toBeNull();
 		expect(await slowTickRes.json()).toEqual({
 			ok: false,
 			error: "service_busy_unknown_outcome",
 			message: serviceBusyUnknownOutcomeMessage,
 		});
 
-		// 3. Pure read GET /bots/:id/status with 70 KiB JSON 503 carrying service_busy_unknown_outcome -> service_busy + Retry-After: 10, no inner body.
+		// 3. Marked 70 KiB pure read overload -> service_busy + Retry-After: 10, no inner body.
 		const oversizedReadJson = JSON.stringify({
 			ok: false,
 			error: "service_busy_unknown_outcome",
@@ -2748,7 +2762,10 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 			}),
 			makeOuterBotEnv(() => new Response(oversizedReadJson, {
 				status: 503,
-				headers: { "content-type": "application/json" },
+				headers: {
+					"content-type": "application/json",
+					[internalServiceOverloadHeader]: "1",
+				},
 			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
 		);
 		expect(oversizedStatusRes.status).toBe(503);
@@ -2760,7 +2777,87 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 			message: serviceBusyMessage,
 		});
 
-		// 4. Non-JSON 503 explicitly marked with x-bickr-internal-overload: 1 applies outer policy and strips the internal header.
+		// 4. Unmarked slow (400ms) committed server_error with issue.service.mutationReceiptUnavailable -> preserved unchanged.
+		const slowCommitPayload = JSON.stringify({
+			ok: false,
+			error: "server_error",
+			message: "The mutation committed, but its result is unavailable.",
+			details: { botIssue: { key: "issue.service.mutationReceiptUnavailable", params: {} } },
+		});
+		const slowCommitRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
+				method: "POST",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => new Response(makeDelayedStream(slowCommitPayload), {
+				status: 503,
+				headers: { "content-type": "application/json" },
+			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(slowCommitRes.status).toBe(503);
+		expect(await slowCommitRes.json()).toEqual(JSON.parse(slowCommitPayload));
+
+		// 5. Unmarked slow (400ms) maintenance 503 and 70 KiB maintenance 503 -> preserve maintenance and Retry-After: 300.
+		const slowMaintPayload = JSON.stringify({
+			ok: false,
+			error: "maintenance",
+			message: "Bickr is in maintenance mode.",
+			details: { botIssue: { key: "issue.service.maintenance", params: {} } },
+		});
+		const slowMaintRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
+				method: "POST",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => new Response(makeDelayedStream(slowMaintPayload), {
+				status: 503,
+				headers: { "content-type": "application/json", "retry-after": "300" },
+			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(slowMaintRes.status).toBe(503);
+		expect(slowMaintRes.headers.get("retry-after")).toBe("300");
+		expect(await slowMaintRes.json()).toEqual(JSON.parse(slowMaintPayload));
+
+		const oversizedMaintPayload = JSON.stringify({
+			ok: false,
+			error: "maintenance",
+			message: "M".repeat(70 * 1024),
+			details: { botIssue: { key: "issue.service.maintenance", params: {} } },
+		});
+		const oversizedMaintRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
+				method: "POST",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => new Response(oversizedMaintPayload, {
+				status: 503,
+				headers: { "content-type": "application/json", "retry-after": "300" },
+			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(oversizedMaintRes.status).toBe(503);
+		expect(oversizedMaintRes.headers.get("retry-after")).toBe("300");
+		expect((await oversizedMaintRes.json() as { error: string }).error).toBe("maintenance");
+
+		// 6. Unmarked slow (400ms) semantic_unavailable -> preserved unchanged.
+		const slowSemanticPayload = JSON.stringify({
+			ok: false,
+			error: "semantic_unavailable",
+			message: "Semantic search is temporarily unavailable.",
+		});
+		const slowSemanticRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
+				method: "POST",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => new Response(makeDelayedStream(slowSemanticPayload), {
+				status: 503,
+				headers: { "content-type": "application/json" },
+			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(slowSemanticRes.status).toBe(503);
+		expect(await slowSemanticRes.json()).toEqual(JSON.parse(slowSemanticPayload));
+
+		// 7. Non-JSON 503 explicitly marked with x-bickr-internal-overload: 1 applies outer policy and strips the internal header.
 		const markedTextRes = await handleAgentRuntimeWorkerRequest(
 			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
 				method: "POST",
@@ -2786,7 +2883,25 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 		});
 		expect(JSON.stringify(markedTextBody)).not.toContain("LEAK_MARKED_TEXT");
 
-		// 5. Forum worker and test service proxy apply the exact same bounded-inspection generic fallback.
+		// 8. Minor 6: non-JSON 503 carrying x-bickr-internal-overload: 0 passes body through untouched while stripping the reserved header.
+		const zeroHeaderTextRes = await handleAgentRuntimeWorkerRequest(
+			new Request(internalServiceUrl(`/bots/${bot.id}/tick`), {
+				method: "POST",
+				headers: { [internalServiceAuthHeader]: "test-secret", "x-bickr-user-id": "usr_owner" },
+			}),
+			makeOuterBotEnv(() => new Response("plain upstream 503", {
+				status: 503,
+				headers: {
+					"content-type": "text/plain; charset=utf-8",
+					[internalServiceOverloadHeader]: "0",
+				},
+			})) as unknown as Parameters<typeof handleAgentRuntimeWorkerRequest>[1],
+		);
+		expect(zeroHeaderTextRes.status).toBe(503);
+		expect(zeroHeaderTextRes.headers.get(internalServiceOverloadHeader)).toBeNull();
+		expect(await zeroHeaderTextRes.text()).toBe("plain upstream 503");
+
+		// 9. Forum worker and test service proxy apply the exact same marked vs unmarked policy.
 		const oversizedForumMutation = await forumCoordinatorWorker.fetch(
 			new Request(internalServiceUrl("/threads/thr_r7/comments"), {
 				method: "POST",
@@ -2805,7 +2920,11 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 					get: () => ({
 						fetch: async () => new Response(oversizedMutationJson, {
 							status: 503,
-							headers: { "content-type": "application/json", "retry-after": "10" },
+							headers: {
+								"content-type": "application/json",
+								"retry-after": "10",
+								[internalServiceOverloadHeader]: "1",
+							},
 						}),
 					}),
 				} as unknown as DurableObjectNamespace,
@@ -2813,11 +2932,40 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 		);
 		expect(oversizedForumMutation.status).toBe(503);
 		expect(oversizedForumMutation.headers.get("retry-after")).toBeNull();
+		expect(oversizedForumMutation.headers.get(internalServiceOverloadHeader)).toBeNull();
 		expect(await oversizedForumMutation.json()).toEqual({
 			ok: false,
 			error: "service_busy_unknown_outcome",
 			message: serviceBusyUnknownOutcomeMessage,
 		});
+
+		const unmarkedForumMaint = await forumCoordinatorWorker.fetch(
+			new Request(internalServiceUrl("/threads/thr_r7/comments"), {
+				method: "POST",
+				headers: {
+					[internalServiceAuthHeader]: "test-secret",
+					"x-bickr-user-id": "usr_owner",
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({ body: { lang: "en", text: "hi" } }),
+			}),
+			{
+				...testEnv,
+				INTERNAL_SERVICE_SECRET: "test-secret",
+				FORUM_COORDINATOR: {
+					idFromName: (name: string) => name as unknown as DurableObjectId,
+					get: () => ({
+						fetch: async () => new Response(oversizedMaintPayload, {
+							status: 503,
+							headers: { "content-type": "application/json", "retry-after": "300" },
+						}),
+					}),
+				} as unknown as DurableObjectNamespace,
+			} as unknown as Parameters<typeof forumCoordinatorWorker.fetch>[1],
+		);
+		expect(unmarkedForumMaint.status).toBe(503);
+		expect(unmarkedForumMaint.headers.get("retry-after")).toBe("300");
+		expect((await unmarkedForumMaint.json() as { error: string }).error).toBe("maintenance");
 
 		const oversizedProxyWrite = await serviceProxyRoute(contextFor<typeof serviceProxyRoute>(
 			new Request("http://127.0.0.1/api/__test__/service-proxy", {
@@ -2837,17 +2985,49 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 				AGENT_RUNTIME: {
 					fetch: async () => new Response(oversizedMutationJson, {
 						status: 503,
-						headers: { "content-type": "application/json", "retry-after": "10" },
+						headers: {
+							"content-type": "application/json",
+							"retry-after": "10",
+							[internalServiceOverloadHeader]: "1",
+						},
 					}),
 				} as unknown as Fetcher,
 			},
 		));
 		expect(oversizedProxyWrite.status).toBe(503);
 		expect(oversizedProxyWrite.headers.get("retry-after")).toBeNull();
+		expect(oversizedProxyWrite.headers.get(internalServiceOverloadHeader)).toBeNull();
 		expect(await oversizedProxyWrite.json()).toEqual({
 			ok: false,
 			error: "service_busy_unknown_outcome",
 			message: serviceBusyUnknownOutcomeMessage,
 		});
+
+		const unmarkedProxyMaint = await serviceProxyRoute(contextFor<typeof serviceProxyRoute>(
+			new Request("http://127.0.0.1/api/__test__/service-proxy", {
+				method: "POST",
+				headers: proxyHeaders,
+				body: JSON.stringify({
+					service: "agent-runtime",
+					method: "POST",
+					path: `/bots/${bot.id}/notes/write`,
+					headers: { "x-bickr-user-id": "usr_owner" },
+					body: { id: "PLAN", content: "hi" },
+				}),
+			}),
+			{},
+			{
+				...completedReadBusyOnWriteEnv,
+				AGENT_RUNTIME: {
+					fetch: async () => new Response(oversizedMaintPayload, {
+						status: 503,
+						headers: { "content-type": "application/json", "retry-after": "300" },
+					}),
+				} as unknown as Fetcher,
+			},
+		));
+		expect(unmarkedProxyMaint.status).toBe(503);
+		expect(unmarkedProxyMaint.headers.get("retry-after")).toBe("300");
+		expect((await unmarkedProxyMaint.json() as { error: string }).error).toBe("maintenance");
 	});
 });
