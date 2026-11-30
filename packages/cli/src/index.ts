@@ -318,6 +318,7 @@ async function threadsCommand(ctx: CommandContext, args: string[]): Promise<void
 	const [subcommand, ...rest] = args;
 	if (subcommand === "list") {
 		const options = parseCommandOptions(rest, commandBooleanFlags);
+		validateListThreadsFlags(options.flags);
 		const forum = await forumPartsForRef(ctx.client, requiredPosition(options.positionals, 0, "forum reference"));
 		const sort = flagString(options.flags, "sort") ?? "recent";
 		const page = await listThreads(ctx, forum, sort, options.flags);
@@ -473,8 +474,9 @@ async function botsNotesCommand(ctx: CommandContext, args: string[]): Promise<vo
 		if (rawLimit !== undefined && (!/^\d+$/.test(rawLimit) || !Number.isInteger(limit) || limit! < 1 || limit! > 50)) {
 			throw new CliUsageError("Note list limit must be from 1 through 50.");
 		}
+		const cursor = optionalNonEmptyCursorFlag(options.flags);
 		await printGenericEnvelope(ctx, ctx.client.request(`${path}/list`, {
-			method: "POST", body: { entities: flagStrings(options.flags, "entity"), cursor: flagString(options.flags, "cursor"), limit },
+			method: "POST", body: { entities: flagStrings(options.flags, "entity"), cursor, limit },
 		}));
 		return;
 	}
@@ -526,7 +528,7 @@ async function botsNotificationsCommand(ctx: CommandContext, args: string[]): Pr
 	const path = `/me/bots/${encodeURIComponent(botId)}/notifications`;
 	if (subcommand === "list") {
 		const limit = flagString(options.flags, "limit");
-		const cursor = flagString(options.flags, "cursor");
+		const cursor = optionalNonEmptyCursorFlag(options.flags);
 		const query = new URLSearchParams({ ...(limit === undefined ? {} : { limit }), ...(cursor === undefined ? {} : { cursor }) });
 		await printGenericEnvelope(ctx, ctx.client.request(query.size ? `${path}?${query}` : path));
 		return;
@@ -1008,15 +1010,12 @@ async function searchCommand(ctx: CommandContext, args: string[]): Promise<void>
 	}
 	const query = requiredPosition(options.positionals, 0, "query");
 	const page = isPosts ? undefined : flagString(options.flags, "page");
-	const cursor = isPosts ? flagString(options.flags, "cursor") : undefined;
+	const cursor = isPosts ? optionalNonEmptyCursorFlag(options.flags) : undefined;
 	const mode = isPosts ? undefined : flagString(options.flags, "mode");
 	// Validate flags locally before resolving any reference over the network.
 	const worldRef = flagString(options.flags, "world");
 	if (isPosts && (!worldRef || !worldRef.trim())) {
 		throw new CliUsageError("Choose a world to search posts (--world w/world).");
-	}
-	if (cursor !== undefined && !cursor.trim()) {
-		throw new CliUsageError("--cursor must not be empty.");
 	}
 	if (mode !== undefined && mode !== "fts" && mode !== "substring" && mode !== "semantic") {
 		throw new CliUsageError(`Unknown search mode: ${mode}.`);
@@ -1197,12 +1196,12 @@ async function inferenceCommand(ctx: CommandContext, args: string[]): Promise<vo
 		const section = flagString(options.flags, "section");
 		const kind = flagString(options.flags, "kind");
 		const query = flagString(options.flags, "query");
-		const cursor = flagString(options.flags, "cursor");
+		const cursor = optionalNonEmptyCursorFlag(options.flags);
 		const limit = flagString(options.flags, "limit");
 		if (section) params.set("section", section);
 		if (kind) params.set("kind", kind);
 		if (query) params.set("q", query);
-		if (cursor) params.set("cursor", cursor);
+		if (cursor !== undefined) params.set("cursor", cursor);
 		if (limit) params.set("limit", limit);
 		await printGenericEnvelope(ctx, ctx.client.request(`/me/inference-configurations${params.size ? `?${params}` : ""}`));
 		return;
@@ -1241,10 +1240,10 @@ async function inferenceCommand(ctx: CommandContext, args: string[]): Promise<vo
 	if (subcommand === "parent-candidates" || subcommand === "children") {
 		const id = requiredPosition(options.positionals, 0, "configuration id");
 		const params = new URLSearchParams();
-		const cursor = flagString(options.flags, "cursor");
+		const cursor = optionalNonEmptyCursorFlag(options.flags);
 		const limit = flagString(options.flags, "limit");
 		const query = flagString(options.flags, "query");
-		if (cursor) params.set("cursor", cursor);
+		if (cursor !== undefined) params.set("cursor", cursor);
 		if (limit) params.set("limit", limit);
 		if (query) params.set("q", query);
 		await printGenericEnvelope(ctx, ctx.client.request(
@@ -1295,22 +1294,35 @@ function parseCliThreadLimit(raw: string | undefined): number {
 	return parsed;
 }
 
+function optionalNonEmptyCursorFlag(flags: Map<string, string | boolean | string[]>): string | undefined {
+	if (!flagPresent(flags, "cursor")) {
+		return undefined;
+	}
+	const value = flagString(flags, "cursor");
+	if (!value || !value.trim()) {
+		throw new CliUsageError("--cursor must not be empty.");
+	}
+	return value.trim();
+}
+
+function validateListThreadsFlags(flags: Map<string, string | boolean | string[]>): { cursor: string | undefined; limit: number } {
+	if (flagPresent(flags, "range")) {
+		throw new CliUsageError("--range is no longer supported on threads list. Use --cursor or --all instead.");
+	}
+	const cursor = optionalNonEmptyCursorFlag(flags);
+	const limit = flagBoolean(flags, "all") ? 100 : parseCliThreadLimit(flagString(flags, "limit"));
+	return { cursor, limit };
+}
+
 async function listThreads(
 	ctx: CommandContext,
 	forum: { worldHandle: string; forumHandle: string },
 	sort: string,
 	flags: Map<string, string | boolean | string[]>,
 ): Promise<{ threads: ThreadSummary[]; nextCursor: string | null; searchedBackTo: string | null }> {
-	if (flagPresent(flags, "range")) {
-		throw new CliUsageError("--range is no longer supported on threads list. Use --cursor or --all instead.");
-	}
+	const { cursor, limit } = validateListThreadsFlags(flags);
 	const query = flagString(flags, "query");
-	const cursor = flagString(flags, "cursor");
-	if (cursor !== undefined && !cursor.trim()) {
-		throw new CliUsageError("--cursor must not be empty.");
-	}
 	if (!flagBoolean(flags, "all")) {
-		const limit = parseCliThreadLimit(flagString(flags, "limit"));
 		const params = new URLSearchParams({
 			paging: "cursor",
 			sort,
@@ -1320,7 +1332,7 @@ async function listThreads(
 			params.set("q", query);
 		}
 		if (cursor !== undefined) {
-			params.set("cursor", cursor.trim());
+			params.set("cursor", cursor);
 		}
 		const envelope = await ctx.client.request<{
 			threads: ThreadSummary[];

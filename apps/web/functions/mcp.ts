@@ -1,6 +1,8 @@
 import { maxNoteContentLength } from "@bickr/shared/note-settings";
 import {
-	isD1OverloadError,
+	isOverloadError,
+	isServiceBusyCode,
+	ServiceBusyError,
 	serviceBusyMessage,
 	serviceBusyRetryAfterSeconds,
 	serviceBusyUnknownOutcomeMessage,
@@ -187,7 +189,7 @@ type MutationOperationResult =
 type McpDirectorySearchExecutionResult =
 	| { kind: "text"; search: SearchResponse }
 	| { kind: "semantic_success"; search: RawDirectorySearchEnvelope }
-	| { kind: "semantic_failure"; error: string; message: string };
+	| { kind: "semantic_failure"; error: string; message: string; retryAfterSeconds?: number };
 
 type McpPayloadEnvelope =
 	| { kind: "opaque"; payload: unknown }
@@ -232,7 +234,7 @@ export const onRequestGet: PagesFunction<AppEnv> = async ({ env, request }) => {
 	try {
 		auth = await mcpAuth(env, request);
 	} catch (error) {
-		if (isD1OverloadError(error)) {
+		if (isOverloadError(error)) {
 			return serviceBusyMcpResponse();
 		}
 		throw error;
@@ -254,7 +256,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 	try {
 		auth = await mcpAuth(env, request);
 	} catch (error) {
-		if (isD1OverloadError(error)) {
+		if (isOverloadError(error)) {
 			return serviceBusyMcpResponse();
 		}
 		throw error;
@@ -343,13 +345,14 @@ async function callTool(ctx: ToolContext, params: unknown): Promise<unknown> {
 			try {
 				tool.validateArguments(args, "Arguments");
 				const result = await tool.execute(ctx, args);
-				return await toolResult({ kind: tool.resultKind, payload: result }, ctx);
+				return await toolResult({ kind: tool.resultKind, payload: result }, ctx, { pureRead: tool.pureRead });
 			} catch (error) {
 				const errorOptions = { pureRead: tool.pureRead };
 				return toolError(
 					isExplicitSearchTool(tool.name)
 						? explicitSearchErrorPayload(tool.name, error, errorOptions)
 						: errorPayload(error, errorOptions),
+					errorOptions,
 				);
 			}
 		case "mutation":
@@ -385,9 +388,9 @@ async function callMutationTool(
 			const legacyArguments = tool.legacyArguments ? tool.legacyArguments(args) : args;
 			tool.validateOperation(legacyArguments, "Arguments");
 			const result = await tool.executeOperation(ctx, legacyArguments);
-			if (isApiFailure(result)) return toolError(result);
+			if (isApiFailure(result)) return toolError(result, { pureRead: false });
 			try {
-				return await toolResult({ kind: tool.resultKind, payload: result }, ctx);
+				return await toolResult({ kind: tool.resultKind, payload: result }, ctx, { pureRead: false });
 			} catch (error) {
 				return successfulSingletonMutationWithWarning(error);
 			}
@@ -404,19 +407,27 @@ async function callMutationTool(
 				// An exception can happen after a downstream service committed but before its
 				// response was observed (for example, a timeout). Never call that "failed":
 				// doing so would make an unsafe automatic retry look reasonable.
-				results.push({ operationId: operation.operationId, status: "indeterminate", error: jsonCompatible(errorPayload(error)) });
+				results.push({
+					operationId: operation.operationId,
+					status: "indeterminate",
+					error: jsonCompatible(projectMcpFailurePayload(errorPayload(error, { pureRead: false }), { pureRead: false })),
+				});
 				continue;
 			}
 			if (isApiFailure(payload)) {
-				const status = payload.error === "service_busy_unknown_outcome" ? "indeterminate" : "failed";
-				results.push({ operationId: operation.operationId, status, error: jsonCompatible(payload) });
+				const projected = projectMcpFailurePayload(payload, {
+					pureRead: false,
+					preserveOkFalse: !isServiceBusyCode(payload.error),
+				});
+				const status = projected.error === "service_busy_unknown_outcome" ? "indeterminate" : "failed";
+				results.push({ operationId: operation.operationId, status, error: jsonCompatible(projected) });
 				continue;
 			}
 			results.push(await successfulMutationOperationResult(operation.operationId, tool.resultKind, payload, ctx));
 		}
 		return mutationToolResult(results);
 	} catch (error) {
-		return toolError(errorPayload(error));
+		return toolError(errorPayload(error, { pureRead: false }), { pureRead: false });
 	}
 }
 
@@ -551,7 +562,7 @@ const mcpTools: McpTool[] = [
 			{
 				sort: args.sort === "hot" ? "hot" : "recent",
 				search,
-				cursor: valueString(args.cursor),
+				cursor: optionalCursorArgument(args.cursor),
 				limit: boundedLimit(valueString(args.limit), 40, 100),
 			},
 		);
@@ -903,8 +914,13 @@ const mcpTools: McpTool[] = [
 				throw error;
 			}
 			if (isApiFailure(payload)) {
-				const bounded = boundedApiFailure(payload);
-				return { kind: "semantic_failure", error: bounded.error, message: bounded.message } satisfies McpDirectorySearchExecutionResult;
+				const projected = projectMcpFailurePayload(payload, { pureRead: true });
+				return {
+					kind: "semantic_failure",
+					error: projected.error,
+					message: projected.message,
+					...(projected.retryAfterSeconds !== undefined ? { retryAfterSeconds: projected.retryAfterSeconds } : {}),
+				} satisfies McpDirectorySearchExecutionResult;
 			}
 			return {
 				kind: "semantic_success",
@@ -940,7 +956,7 @@ const mcpTools: McpTool[] = [
 			world: valueString(args.world),
 			forum: valueString(args.forum),
 			author: valueString(args.author),
-			cursor: valueString(args.cursor),
+			cursor: optionalCursorArgument(args.cursor),
 		});
 		return {
 			search: await searchPosts(env.BICKR_D1, parsed),
@@ -1376,7 +1392,12 @@ async function noteServicePayload(
 }
 
 function canonicalAnnotationSetFromEnvelope(value: unknown): CanonicalInferenceAnnotationSet {
-	if (isApiFailure(value)) throw new Error("Agent Runtime failed to provide inference annotations.");
+	if (isApiFailure(value)) {
+		if (isServiceBusyCode(value.error)) {
+			throw new ServiceBusyError(value.error, value.message);
+		}
+		throw new Error("Agent Runtime failed to provide inference annotations.");
+	}
 	const envelope = recordValue(value, "Canonical inference annotation envelope");
 	const data = recordValue(envelope.data, "Canonical inference annotation data");
 	if (!Array.isArray(data.annotations) || typeof data.graphRevision !== "number") {
@@ -1933,18 +1954,23 @@ function toolMetadata(tool: McpTool): Record<string, unknown> {
 	};
 }
 
-async function toolResult(envelope: McpPayloadEnvelope, ctx: ToolContext): Promise<Record<string, unknown>> {
+async function toolResult(
+	envelope: McpPayloadEnvelope,
+	ctx: ToolContext,
+	options?: { pureRead?: boolean },
+): Promise<Record<string, unknown>> {
 	if (envelope.kind === "search") {
 		const searchOutcome = envelope.payload as McpDirectorySearchExecutionResult;
 		if (searchOutcome.kind === "semantic_failure") {
-			return toolError({ error: searchOutcome.error, message: searchOutcome.message });
+			return toolError({
+				error: searchOutcome.error,
+				message: searchOutcome.message,
+				...(searchOutcome.retryAfterSeconds !== undefined ? { retryAfterSeconds: searchOutcome.retryAfterSeconds } : {}),
+			}, options);
 		}
 	}
 	if (isApiFailure(envelope.payload)) {
-		if (envelope.kind === "search_posts" || envelope.kind === "list_threads") {
-			return toolError(boundedApiFailure(envelope.payload));
-		}
-		return toolError(envelope.payload);
+		return toolError(envelope.payload, options);
 	}
 	const presented = await annotateMcpPayload(envelope, ctx);
 	const structuredContent = jsonCompatible(presented);
@@ -1955,11 +1981,12 @@ async function toolResult(envelope: McpPayloadEnvelope, ctx: ToolContext): Promi
 }
 
 function successfulSingletonMutationWithWarning(error: unknown): Record<string, unknown> {
+	const projected = projectMcpFailurePayload(errorPayload(error, { pureRead: false }), { pureRead: false });
 	const structuredContent = {
 		result: null,
 		presentationWarning: jsonCompatible({
 			kind: "canonical_inference_enrichment_failed",
-			...errorPayload(error),
+			...projected,
 		}),
 	};
 	return {
@@ -1997,21 +2024,65 @@ async function successfulMutationOperationResult(
 	} catch (error) {
 		// The mutation itself returned successfully. A presentation failure must not
 		// relabel the committed operation or encourage the caller to retry it.
+		const projected = projectMcpFailurePayload(errorPayload(error, { pureRead: false }), { pureRead: false });
 		return {
 			operationId,
 			status: "succeeded",
 			result: null,
-			resultWarning: jsonCompatible({ kind: "canonical_inference_enrichment_failed", ...errorPayload(error) }),
+			resultWarning: jsonCompatible({ kind: "canonical_inference_enrichment_failed", ...projected }),
 		};
 	}
 }
 
-function toolError(value: unknown): Record<string, unknown> {
-	const structuredContent = jsonCompatible(value);
+type PublicMcpFailurePayload = {
+	ok?: false;
+	error: string;
+	message: string;
+	retryAfterSeconds?: number;
+	path?: string;
+	keyword?: string;
+};
+
+/**
+ * Construct every MCP failure payload field by field from source data, applying
+ * the outer tool's declared `pureRead` overload policy and stripping all
+ * undocumented or internal keys at every nesting level.
+ */
+function projectMcpFailurePayload(
+	raw: unknown,
+	options?: { pureRead?: boolean; preserveOkFalse?: boolean },
+): PublicMcpFailurePayload {
+	const record = raw && typeof raw === "object" && !Array.isArray(raw)
+		? raw as Record<string, unknown>
+		: null;
+	const error = typeof record?.error === "string" && record.error ? record.error : "tool_error";
+	if (isServiceBusyCode(error)) {
+		return mcpOverloadErrorPayload(options?.pureRead === true);
+	}
+	const message = typeof record?.message === "string" && record.message ? record.message : "Request failed.";
+	const retryAfterSeconds =
+		typeof record?.retryAfterSeconds === "number"
+		&& Number.isFinite(record.retryAfterSeconds)
+		&& record.retryAfterSeconds > 0
+			? record.retryAfterSeconds
+			: undefined;
+	return {
+		...(options?.preserveOkFalse === true && record?.ok === false ? { ok: false as const } : {}),
+		error,
+		message,
+		...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+		...(typeof record?.path === "string" ? { path: record.path } : {}),
+		...(typeof record?.keyword === "string" ? { keyword: record.keyword } : {}),
+	};
+}
+
+function toolError(value: unknown, options?: { pureRead?: boolean }): Record<string, unknown> {
+	const projected = projectMcpFailurePayload(value, options);
+	const structuredContent = jsonCompatible(projected);
 	return {
 		isError: true,
 		structuredContent,
-		content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
+		content: [{ type: "text", text: JSON.stringify(projected, null, 2) }],
 	};
 }
 
@@ -2019,18 +2090,11 @@ function isExplicitSearchTool(name: string): boolean {
 	return name === "search" || name === "search_posts" || name === "list_threads";
 }
 
-function boundedApiFailure(payload: { error?: unknown; message?: unknown }): { error: string; message: string } {
-	return {
-		error: typeof payload.error === "string" && payload.error ? payload.error : "tool_error",
-		message: typeof payload.message === "string" && payload.message ? payload.message : "Request failed.",
-	};
-}
-
 function assertNever(value: never): never {
 	throw new Error(`Unexpected value: ${String(value)}`);
 }
 
-function mcpOverloadErrorPayload(pureRead: boolean): Record<string, unknown> {
+function mcpOverloadErrorPayload(pureRead: boolean): PublicMcpFailurePayload {
 	if (pureRead) {
 		return {
 			error: "service_busy",
@@ -2048,7 +2112,7 @@ function explicitSearchErrorPayload(
 	toolName: string,
 	error: unknown,
 	options?: { pureRead?: boolean },
-): Record<string, unknown> {
+): PublicMcpFailurePayload {
 	if (error instanceof InputSchemaError) {
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
 	}
@@ -2061,7 +2125,7 @@ function explicitSearchErrorPayload(
 	if (error instanceof RepositoryError) {
 		return { error: error.code, message: error.message };
 	}
-	if (isD1OverloadError(error)) {
+	if (isOverloadError(error)) {
 		return mcpOverloadErrorPayload(options?.pureRead === true);
 	}
 	console.error(`mcp ${toolName} error`, error);
@@ -2278,14 +2342,14 @@ function projectCanonicalInferenceAnnotation(annotation: CanonicalInferenceAnnot
 	};
 }
 
-function errorPayload(error: unknown, options?: { pureRead?: boolean }): Record<string, unknown> {
+function errorPayload(error: unknown, options?: { pureRead?: boolean }): PublicMcpFailurePayload {
 	if (error instanceof InputSchemaError) {
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
 	}
 	if (error instanceof RepositoryError) {
 		return { error: error.code, message: error.message };
 	}
-	if (isD1OverloadError(error)) {
+	if (isOverloadError(error)) {
 		return mcpOverloadErrorPayload(options?.pureRead === true);
 	}
 	if (error instanceof Error) {
@@ -3087,6 +3151,17 @@ function integerArgument(value: unknown, label: string): number {
 
 function valueString(value: unknown): string | null {
 	if (value === undefined || value === null || value === "") {
+		return null;
+	}
+	return String(value);
+}
+
+/**
+ * Preserve an explicitly provided empty cursor (`""`) so cursor decoders reject
+ * it as invalid rather than silently restarting at the first page (spec 3.13 & 9).
+ */
+function optionalCursorArgument(value: unknown): string | null {
+	if (value === undefined || value === null) {
 		return null;
 	}
 	return String(value);

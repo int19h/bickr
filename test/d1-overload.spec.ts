@@ -24,9 +24,11 @@ import { onRequestGet as postSearchRoute } from "../apps/web/functions/api/searc
 import { onRequestGet as forumThreadsRoute } from "../apps/web/functions/api/worlds/[worldHandle]/forums/[forumHandle]/threads";
 import { onRequestGet as threadGetRoute } from "../apps/web/functions/api/worlds/[worldHandle]/forums/[forumHandle]/threads/[threadId]";
 import { onRequestPatch as subscriptionsPatchRoute, onRequestPut as subscriptionsPutRoute } from "../apps/web/functions/api/me/subscriptions";
+import { onRequest as pagesMiddleware } from "../apps/web/functions/_middleware";
 import { onRequestPost as mcpPost } from "../apps/web/functions/mcp";
 import { pageErrorResponse } from "../apps/web/functions/api/_errors";
 import { handleForumCoordinatorRequest } from "../workers/forum-coordinator/src/index";
+import { handleAgentRuntimeRequest } from "../workers/agent-runtime/src/routes";
 
 async function pkceS256(verifier: string): Promise<string> {
 	const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
@@ -503,7 +505,6 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 			operationId: "op2",
 			status: "indeterminate",
 			error: {
-				ok: false,
 				error: "service_busy_unknown_outcome",
 				message: serviceBusyUnknownOutcomeMessage,
 			},
@@ -517,5 +518,269 @@ describe("Section 10 D1 overload responses (10.1-10.6)", () => {
 			},
 		});
 		expect(JSON.parse(bulkRpc.result.content[0]!.text)).toEqual(bulkRpc.result.structuredContent);
+
+		// 5. Code-review r1 Finding 4: private markers at top-level and nested levels MUST NOT leak through ANY MCP failure path
+		const canaryService = (mode: "read_fail" | "mut_fail" | "bulk_fail" | "bulk_indeterminate") =>
+			({
+				fetch: async () => {
+					if (mode === "bulk_indeterminate") {
+						return Response.json(
+							{
+								ok: false,
+								error: "service_busy_unknown_outcome",
+								message: serviceBusyUnknownOutcomeMessage,
+								internalCanaryTop: "LEAK_TOP_INDET",
+								details: { internalCanaryNested: "LEAK_NESTED_INDET" },
+							},
+							{ status: 503 },
+						);
+					}
+					return Response.json(
+						{
+							ok: false,
+							error: "conflict",
+							message: "Safe public message",
+							internalCanaryTop: `LEAK_TOP_${mode}`,
+							stack: "Error: LEAK_STACK",
+							details: {
+								internalCanaryNested: `LEAK_NESTED_${mode}`,
+								botIssue: { internalIssue: `LEAK_ISSUE_${mode}` },
+							},
+						},
+						{ status: 409 },
+					);
+				},
+			}) as unknown as Fetcher;
+
+		// 5a. Singleton read failure (semantic search via AGENT_RUNTIME_SERVICE)
+		const leakReadRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq(token, {
+				jsonrpc: "2.0",
+				id: 50,
+				method: "tools/call",
+				params: { name: "search", arguments: { query: "lantern", mode: "semantic" } },
+			}),
+			{},
+			{ ...testEnv, AGENT_RUNTIME: canaryService("read_fail") },
+		));
+		const leakReadText = await leakReadRes.text();
+		expect(leakReadText).toContain("Safe public message");
+		expect(leakReadText).not.toContain("LEAK_TOP_read_fail");
+		expect(leakReadText).not.toContain("LEAK_NESTED_read_fail");
+		expect(leakReadText).not.toContain("LEAK_ISSUE_read_fail");
+		expect(leakReadText).not.toContain("LEAK_STACK");
+
+		// 5b. Singleton mutation failure (create_forum via FORUM_COORDINATOR_SERVICE)
+		const leakMutRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq(token, {
+				jsonrpc: "2.0",
+				id: 51,
+				method: "tools/call",
+				params: {
+					name: "create_forum",
+					arguments: { worldHandle: "patch-notes", handle: "leak-check", lang: "en", description: { lang: "en", text: "ok" } },
+				},
+			}),
+			{},
+			{ ...testEnv, FORUM_COORDINATOR_SERVICE: canaryService("mut_fail") },
+		));
+		const leakMutText = await leakMutRes.text();
+		expect(leakMutText).not.toContain("LEAK_TOP_mut_fail");
+		expect(leakMutText).not.toContain("LEAK_NESTED_mut_fail");
+		expect(leakMutText).not.toContain("LEAK_ISSUE_mut_fail");
+		expect(leakMutText).not.toContain("LEAK_STACK");
+
+		// 5c. Bulk failed + bulk indeterminate
+		for (const mode of ["bulk_fail", "bulk_indeterminate"] as const) {
+			const leakBulkRes = await mcpPost(contextFor<typeof mcpPost>(
+				makeMcpReq(token, {
+					jsonrpc: "2.0",
+					id: 52,
+					method: "tools/call",
+					params: {
+						name: "create_forum",
+						arguments: {
+							operations: [
+								{ operationId: "op1", worldHandle: "patch-notes", handle: "leak-bulk", lang: "en", description: { lang: "en", text: "ok" } },
+							],
+						},
+					},
+				}),
+				{},
+				{ ...testEnv, FORUM_COORDINATOR_SERVICE: canaryService(mode) },
+			));
+			const leakBulkText = await leakBulkRes.text();
+			expect(leakBulkText).not.toContain("LEAK_TOP_");
+			expect(leakBulkText).not.toContain("LEAK_NESTED_");
+			expect(leakBulkText).not.toContain("LEAK_ISSUE_");
+			expect(leakBulkText).not.toContain("LEAK_STACK");
+		}
+
+		// 6. Code-review r1 Finding 5: overloaded maintenance_control lookup returns service_busy_unknown_outcome (NO retry-after), NOT maintenance + 300
+		const maintOverloadEnv = {
+			...testEnv,
+			BICKR_D1: failingD1(testEnv.BICKR_D1, (sql) =>
+				sql.includes("FROM maintenance_control") ? queueOverloadError() : null,
+			),
+		};
+		const mwOverloadRes = await pagesMiddleware({
+			request: jsonRequest("http://example.com/api/me/subscriptions", "PATCH", { autoSubscribeOwnBots: true }, cookie),
+			env: maintOverloadEnv,
+			params: {},
+			next: async () => new Response("should not reach handler"),
+		} as unknown as Parameters<typeof pagesMiddleware>[0]);
+		expect(mwOverloadRes.status).toBe(503);
+		expect(mwOverloadRes.headers.get("retry-after")).toBeNull();
+		expect(await mwOverloadRes.json()).toEqual({
+			ok: false,
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+
+		// MCP mutation maintenance gate overload -> service_busy_unknown_outcome with NO retryAfterSeconds
+		const mcpMaintOverloadRes = await mcpPost(contextFor<typeof mcpPost>(
+			makeMcpReq(token, {
+				jsonrpc: "2.0",
+				id: 53,
+				method: "tools/call",
+				params: {
+					name: "create_forum",
+					arguments: { worldHandle: "patch-notes", handle: "maint-ov", lang: "en", description: { lang: "en", text: "ok" } },
+				},
+			}),
+			{},
+			maintOverloadEnv,
+		));
+		const mcpMaintOverloadRpc = (await mcpMaintOverloadRes.json()) as {
+			result: { isError: boolean; structuredContent: Record<string, unknown>; content: Array<{ text: string }> };
+		};
+		expect(mcpMaintOverloadRpc.result.isError).toBe(true);
+		expect(mcpMaintOverloadRpc.result.structuredContent).toEqual({
+			error: "service_busy_unknown_outcome",
+			message: serviceBusyUnknownOutcomeMessage,
+		});
+		expect(JSON.parse(mcpMaintOverloadRpc.result.content[0]!.text)).toEqual(mcpMaintOverloadRpc.result.structuredContent);
+
+		// Confirmed maintenance mode (enabled = 1) still returns 503 maintenance + Retry-After: 300
+		await testEnv.BICKR_D1.prepare(
+			`INSERT INTO maintenance_control (id, enabled, message, activated_at, updated_at)
+			 VALUES (1, 1, 'Planned maintenance', '2026-08-20T00:00:00.000Z', '2026-08-20T00:00:00.000Z')
+			 ON CONFLICT(id) DO UPDATE SET enabled = 1, message = 'Planned maintenance', activated_at = '2026-08-20T00:00:00.000Z', updated_at = '2026-08-20T00:00:00.000Z'`,
+		).run();
+		try {
+			const mwMaintRes = await pagesMiddleware({
+				request: jsonRequest("http://example.com/api/me/subscriptions", "PATCH", { autoSubscribeOwnBots: true }, cookie),
+				env: testEnv,
+				params: {},
+				next: async () => new Response("should not reach handler"),
+			} as unknown as Parameters<typeof pagesMiddleware>[0]);
+			expect(mwMaintRes.status).toBe(503);
+			expect(mwMaintRes.headers.get("retry-after")).toBe("300");
+			expect(await mwMaintRes.json()).toMatchObject({
+				ok: false,
+				error: "maintenance",
+				message: "Planned maintenance",
+			});
+		} finally {
+			await testEnv.BICKR_D1.prepare(
+				`UPDATE maintenance_control SET enabled = 0, activated_at = NULL, updated_at = '2026-08-20T00:01:00.000Z' WHERE id = 1`,
+			).run();
+		}
+
+		// 7. Code-review r1 Finding 6: MCP pure-read semantic search preserves pure-read retry policy (service_busy + retryAfterSeconds: 10)
+		//    whether AGENT_RUNTIME_SERVICE returns 503 service_busy_unknown_outcome OR throws D1 overload
+		for (const agentService of [
+			{
+				fetch: async () =>
+					Response.json(
+						{ ok: false, error: "service_busy_unknown_outcome", message: serviceBusyUnknownOutcomeMessage },
+						{ status: 503 },
+					),
+			},
+			{
+				fetch: async () => {
+					throw resourceOverloadError();
+				},
+			},
+		] as unknown as Fetcher[]) {
+			const semRes = await mcpPost(contextFor<typeof mcpPost>(
+				makeMcpReq(token, {
+					jsonrpc: "2.0",
+					id: 54,
+					method: "tools/call",
+					params: { name: "search", arguments: { query: "lantern", mode: "semantic" } },
+				}),
+				{},
+				{ ...testEnv, AGENT_RUNTIME: agentService },
+			));
+			const semRpc = (await semRes.json()) as {
+				result: { isError: boolean; structuredContent: Record<string, unknown>; content: Array<{ text: string }> };
+			};
+			expect(semRpc.result.isError).toBe(true);
+			expect(semRpc.result.structuredContent).toEqual(expectedBusy);
+			expect(JSON.parse(semRpc.result.content[0]!.text)).toEqual(expectedBusy);
+		}
+
+		// Agent-runtime pure-read GET /users/:userId/inference-configurations on D1 overload -> HTTP 503 service_busy + retry-after: 10
+		const agentOverloadRes = await handleAgentRuntimeRequest(
+			new Request("https://agent-runtime.internal/users/usr_1/inference-configurations", {
+				method: "GET",
+				headers: { "x-bickr-user-id": "usr_1" },
+			}),
+			{
+				...testEnv,
+				BICKR_D1: failingD1(testEnv.BICKR_D1, () => resourceOverloadError()),
+			} as unknown as Parameters<typeof handleAgentRuntimeRequest>[1],
+			{ objectId: "usr_1", ownerUserId: "usr_1" },
+		);
+		expect(agentOverloadRes.status).toBe(503);
+		expect(agentOverloadRes.headers.get("retry-after")).toBe("10");
+		expect(await agentOverloadRes.json()).toEqual({
+			ok: false,
+			error: "service_busy",
+			message: serviceBusyMessage,
+		});
+
+		// 8. Code-review r1 Finding 9: explicitly empty cursor "" is rejected cleanly in MCP and HTTP (never restarts paging)
+		await createForumForTest(cookie, "empty-cur-forum");
+		for (const [toolName, toolArgs] of [
+			["list_threads", { worldHandle: "patch-notes", forumHandle: "empty-cur-forum", cursor: "" }],
+			["search_posts", { query: "lantern", world: "patch-notes", cursor: "" }],
+		] as const) {
+			const emptyCurRes = await mcpPost(contextFor<typeof mcpPost>(
+				makeMcpReq(token, {
+					jsonrpc: "2.0",
+					id: 55,
+					method: "tools/call",
+					params: { name: toolName, arguments: toolArgs },
+				}),
+				{},
+				testEnv,
+			));
+			const emptyCurRpc = (await emptyCurRes.json()) as {
+				result: { isError: boolean; structuredContent: Record<string, unknown> };
+			};
+			expect(emptyCurRpc.result.isError, toolName).toBe(true);
+			expect(emptyCurRpc.result.structuredContent, toolName).toEqual({
+				error: "bad_request",
+				message: "This page link is no longer valid.",
+			});
+		}
+
+		const httpEmptyThreadCur = await forumThreadsRoute(contextFor<typeof forumThreadsRoute>(
+			new Request("http://example.com/api/worlds/patch-notes/forums/empty-cur-forum/threads?paging=cursor&cursor="),
+			{ worldHandle: "patch-notes", forumHandle: "empty-cur-forum" },
+			testEnv,
+		));
+		expect(httpEmptyThreadCur.status).toBe(400);
+		expect(await httpEmptyThreadCur.json()).toMatchObject({ ok: false, message: "This page link is no longer valid." });
+
+		const httpEmptyPostCur = await postSearchRoute(contextFor<typeof postSearchRoute>(
+			new Request("http://example.com/api/search/posts?paging=cursor&world=patch-notes&q=lantern&cursor="),
+			{},
+			testEnv,
+		));
+		expect(httpEmptyPostCur.status).toBe(400);
+		expect(await httpEmptyPostCur.json()).toMatchObject({ ok: false, message: "This page link is no longer valid." });
 	});
 });
