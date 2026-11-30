@@ -734,7 +734,7 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 		expect(stored.inferenceAttribution).toEqual(projectedThread?.comments[0]?.inferenceAttribution);
 		expect(JSON.stringify(stored)).not.toContain("LEAK_");
 
-		// Code-review r9 Finding 1: thread and comment document readers reject whitespace-only stable IDs.
+		// Code-review r9 Finding 1 & r10 Finding 2: start from valid documents and isolate each blank stable ID field.
 		const baseComment = {
 			id: "cmt_nonblank",
 			threadId: "thr_nonblank",
@@ -748,10 +748,13 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 			createdAt: ts,
 			updatedAt: ts,
 		};
+		expect(projectCommentDocument(baseComment)).not.toBeNull();
 		for (const blankField of ["id", "threadId", "worldId", "forumId", "authorBotId", "parentCommentId"] as const) {
 			expect(projectCommentDocument({ ...baseComment, [blankField]: "   " }), `comment.${blankField}`).toBeNull();
 		}
-		const baseThread = {
+
+		// Use an empty comments array so each thread ID assertion exercises the thread ID check independently.
+		const baseThreadEmptyComments = {
 			id: "thr_nonblank",
 			type: "thread",
 			schemaVersion: 2,
@@ -762,16 +765,55 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 			forumHandle: "general",
 			title: { lang: "en", text: "Title" },
 			rootCommentId: "cmt_nonblank",
-			comments: [baseComment],
-			commentCount: 1,
+			comments: [],
+			commentCount: 0,
 			voteScore: 0,
-			recentCommentCount: 1,
+			recentCommentCount: 0,
 			lastActivityAt: ts,
 			createdAt: ts,
 			updatedAt: ts,
 		};
+		expect(projectThreadDocument(baseThreadEmptyComments)).not.toBeNull();
 		for (const blankField of ["id", "worldId", "forumId", "rootCommentId"] as const) {
-			expect(projectThreadDocument({ ...baseThread, [blankField]: "   " }), `thread.${blankField}`).toBeNull();
+			expect(
+				projectThreadDocument({ ...baseThreadEmptyComments, [blankField]: "   " }),
+				`thread.${blankField}`,
+			).toBeNull();
+		}
+
+		// Separate case: consistent blank IDs across thread and child comment are also rejected,
+		// and inconsistent nonblank child references are rejected independently.
+		const baseThreadWithChild = {
+			...baseThreadEmptyComments,
+			comments: [baseComment],
+			commentCount: 1,
+			recentCommentCount: 1,
+		};
+		expect(projectThreadDocument(baseThreadWithChild)).not.toBeNull();
+		expect(projectThreadDocument({
+			...baseThreadWithChild,
+			id: "   ",
+			comments: [{ ...baseComment, threadId: "   " }],
+		})).toBeNull();
+		expect(projectThreadDocument({
+			...baseThreadWithChild,
+			worldId: "   ",
+			comments: [{ ...baseComment, worldId: "   " }],
+		})).toBeNull();
+		expect(projectThreadDocument({
+			...baseThreadWithChild,
+			forumId: "   ",
+			comments: [{ ...baseComment, forumId: "   " }],
+		})).toBeNull();
+		for (const [label, childPatch] of [
+			["child threadId mismatch", { threadId: "thr_other" }],
+			["child worldId mismatch", { worldId: "w_other" }],
+			["child forumId mismatch", { forumId: "frm_other" }],
+		] as const) {
+			expect(
+				projectThreadDocument({ ...baseThreadWithChild, comments: [{ ...baseComment, ...childPatch }] }),
+				label,
+			).toBeNull();
 		}
 
 		// toolSettings.openRouter strips undeclared fields and rejects invalid types.

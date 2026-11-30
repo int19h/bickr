@@ -4014,105 +4014,179 @@ describe("MCP endpoint", () => {
 			]);
 		}
 
-		// - Whitespace-only stable IDs rejected on create_world, create_bot, and create_group receipts.
-		const blankWorldRes = (await jsonResponse(await callMcp(kv, accessToken, {
-			jsonrpc: "2.0",
-			id: 127,
-			method: "tools/call",
-			params: {
-				name: "create_world",
-				arguments: {
-					operations: [{
-						operationId: "bw1",
-						handle: "blank-world",
-						lang: "en",
-						name: { lang: "en", text: "Blank World" },
-						description: { lang: "en", text: "Desc" },
-					}],
+		// - Code-review r9 Finding 1 & r10 Finding 2: start each negative test from a valid receipt that succeeds, then blank only its stable ID.
+		const withAnnotations = (receiptPayload: Record<string, unknown>) => ({
+			fetch: async (request: Request) => {
+				if (new URL(request.url).pathname.endsWith("/inference-consumers/annotations")) {
+					return Response.json({ ok: true, data: { annotations: [], graphRevision: 1 } });
+				}
+				return Response.json(receiptPayload);
+			},
+		});
+
+		const validWorldReceipt = {
+			...deletedWorldDoc,
+			id: "wld_valid_r10",
+			handle: "blank-world",
+			deletedAt: undefined,
+		};
+		const validWorldCall = (worldPayload: Record<string, unknown>) =>
+			callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 127,
+				method: "tools/call",
+				params: {
+					name: "create_world",
+					arguments: {
+						operations: [{
+							operationId: "bw1",
+							handle: "blank-world",
+							lang: "en",
+							name: { lang: "en", text: "Blank World" },
+							description: { lang: "en", text: "Desc" },
+						}],
+					},
 				},
-			},
-		}, {
-			BICKR_D1: emptyD1(),
-			AGENT_RUNTIME: {
-				fetch: async () => Response.json({ ok: true, data: { world: { ...deletedWorldDoc, id: "   ", handle: "blank-world" } } }),
-			},
-			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
-		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+			}, {
+				BICKR_D1: emptyD1(),
+				AGENT_RUNTIME: withAnnotations({ ok: true, data: { world: worldPayload } }),
+				INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			});
+		const okWorldRes = (await jsonResponse(await validWorldCall(validWorldReceipt))).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
+		expect(okWorldRes.isError).toBeUndefined();
+		expect(okWorldRes.structuredContent).toMatchObject({ succeeded: 1, failed: 0, indeterminate: 0 });
+		const blankWorldRes = (await jsonResponse(await validWorldCall({ ...validWorldReceipt, id: "   " }))).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
 		expect(blankWorldRes.isError).toBe(true);
 		expect(blankWorldRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
 
-		const blankBotRes = (await jsonResponse(await callMcp(kv, accessToken, {
-			jsonrpc: "2.0",
-			id: 128,
-			method: "tools/call",
-			params: {
-				name: "create_bot",
-				arguments: {
-					operations: [{
-						operationId: "bb1",
-						worldHandle: "mcp-world",
-						handle: "blank-bot",
-						lang: "en",
-						displayName: { lang: "en", text: "Blank Bot" },
-						shortBio: { lang: "en", text: "Bio" },
-						prompt: { lang: "en", text: "Prompt" },
-					}],
+		const validBotReceipt = { ...bot, id: "bot_valid_r10", ownerUserId: "usr_mcp" };
+		const validBotCall = (botPayload: Record<string, unknown>) =>
+			callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 128,
+				method: "tools/call",
+				params: {
+					name: "create_bot",
+					arguments: {
+						operations: [{
+							operationId: "bb1",
+							worldHandle: "mcp-world",
+							handle: "blank-bot",
+							lang: "en",
+							displayName: { lang: "en", text: "Blank Bot" },
+							shortBio: { lang: "en", text: "Bio" },
+							prompt: { lang: "en", text: "Prompt" },
+						}],
+					},
 				},
-			},
-		}, {
-			BICKR_D1: emptyD1(),
-			AGENT_RUNTIME: {
-				fetch: async () => Response.json({ ok: true, data: { bot: { ...bot, id: "   ", ownerUserId: "usr_mcp" } } }),
-			},
-			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
-		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+			}, {
+				BICKR_D1: emptyD1(),
+				AGENT_RUNTIME: withAnnotations({ ok: true, data: { bot: botPayload } }),
+				INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			});
+		const okBotRes = (await jsonResponse(await validBotCall(validBotReceipt))).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
+		expect(okBotRes.isError).toBeUndefined();
+		expect(okBotRes.structuredContent).toMatchObject({ succeeded: 1, failed: 0, indeterminate: 0 });
+		const blankBotRes = (await jsonResponse(await validBotCall({ ...validBotReceipt, id: "   " }))).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
 		expect(blankBotRes.isError).toBe(true);
 		expect(blankBotRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
 
-		const blankGroupRes = (await jsonResponse(await callMcp(kv, accessToken, {
-			jsonrpc: "2.0",
-			id: 129,
-			method: "tools/call",
-			params: {
-				name: "create_group",
-				arguments: {
-					operations: [{
-						operationId: "bg1",
-						worldHandle: "mcp-world",
-						lang: "en",
-					}],
+		const validGroupReceipt = {
+			id: "grp_valid_r10",
+			worldId: "w_mcp",
+			ownerUserId: "usr_mcp",
+			language: "en",
+			customTitle: null,
+			displayTitle: "Empty group",
+			titleSource: "members",
+			bots: [],
+			createdAt: ts,
+			updatedAt: ts,
+		};
+		const validGroupCall = (groupPayload: Record<string, unknown>) =>
+			callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 129,
+				method: "tools/call",
+				params: {
+					name: "create_group",
+					arguments: {
+						operations: [{
+							operationId: "bg1",
+							worldHandle: "mcp-world",
+							lang: "en",
+						}],
+					},
 				},
-			},
-		}, {
-			BICKR_D1: emptyD1(),
-			AGENT_RUNTIME: {
-				fetch: async () => Response.json({ ok: true, data: { group: { id: "   ", worldId: "w_mcp", ownerUserId: "usr_mcp", bots: [] } } }),
-			},
-			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
-		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+			}, {
+				BICKR_D1: emptyD1(),
+				AGENT_RUNTIME: withAnnotations({ ok: true, data: { group: groupPayload } }),
+				INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			});
+		const okGroupRes = (await jsonResponse(await validGroupCall(validGroupReceipt))).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
+		expect(okGroupRes.isError).toBeUndefined();
+		expect(okGroupRes.structuredContent).toMatchObject({ succeeded: 1, failed: 0, indeterminate: 0 });
+		const blankGroupRes = (await jsonResponse(await validGroupCall({ ...validGroupReceipt, id: "   " }))).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
 		expect(blankGroupRes.isError).toBe(true);
 		expect(blankGroupRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
 
-		const blankProfileRes = (await jsonResponse(await callMcp(kv, accessToken, {
-			jsonrpc: "2.0",
-			id: 130,
-			method: "tools/call",
-			params: {
-				name: "update_profile",
-				arguments: {
-					operations: [{
-						operationId: "bp1",
-						handle: "mcp-user",
-					}],
+		const validProfileReceipt = {
+			id: "usr_mcp",
+			handle: "mcp-user",
+			language: "en",
+			displayName: { lang: "en", text: "MCP User" },
+			profileComplete: true,
+			identities: [],
+			createdAt: ts,
+			updatedAt: ts,
+		};
+		const validProfileCall = (profilePayload: Record<string, unknown>) =>
+			callMcp(kv, accessToken, {
+				jsonrpc: "2.0",
+				id: 130,
+				method: "tools/call",
+				params: {
+					name: "update_profile",
+					arguments: {
+						operations: [{
+							operationId: "bp1",
+							handle: "mcp-user",
+						}],
+					},
 				},
-			},
-		}, {
-			BICKR_D1: emptyD1(),
-			AGENT_RUNTIME: {
-				fetch: async () => Response.json({ ok: true, data: { profile: { id: "   ", handle: "mcp-user" } } }),
-			},
-			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
-		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
+			}, {
+				BICKR_D1: emptyD1(),
+				AGENT_RUNTIME: withAnnotations({ ok: true, data: { kind: "profile_updated", profile: profilePayload } }),
+				INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			});
+		const okProfileRes = (await jsonResponse(await validProfileCall(validProfileReceipt))).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
+		expect(okProfileRes.isError).toBeUndefined();
+		expect(okProfileRes.structuredContent).toMatchObject({ succeeded: 1, failed: 0, indeterminate: 0 });
+		const blankProfileRes = (await jsonResponse(await validProfileCall({ ...validProfileReceipt, id: "   " }))).result as {
+			isError?: boolean;
+			structuredContent: Record<string, unknown>;
+		};
 		expect(blankProfileRes.isError).toBe(true);
 		expect(blankProfileRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
 
