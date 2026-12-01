@@ -61,23 +61,61 @@ export function projectPublicInferenceParameters(value: unknown): JsonObject {
 	return parameters;
 }
 
-export function projectInferenceAttribution(attribution: InferenceAttribution): InferenceAttribution {
+const maxInferenceAttributionModelLength = 512;
+const maxInferenceAttributionSourceFieldLength = 128;
+
+function isValidAttributionModel(value: unknown): value is string {
+	return typeof value === "string" && value.trim().length > 0 && value.length <= maxInferenceAttributionModelLength;
+}
+
+function isValidAttributionSourceField(value: unknown): value is string {
+	return typeof value === "string" && value.trim().length > 0 && value.length <= maxInferenceAttributionSourceFieldLength;
+}
+
+function isValidAttributionRequestSeq(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+}
+
+export function tryProjectInferenceAttribution(
+	value: unknown,
+	expectedBotId?: string,
+): InferenceAttribution | null {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+	const input = value as Record<string, unknown>;
+	if (!isValidAttributionModel(input.model)) return null;
+	if (!input.parameters || typeof input.parameters !== "object" || Array.isArray(input.parameters)) {
+		return null;
+	}
+	if (!input.source || typeof input.source !== "object" || Array.isArray(input.source)) {
+		return null;
+	}
+	const source = input.source as Record<string, unknown>;
+	if (
+		!isValidAttributionSourceField(source.botId)
+		|| (expectedBotId !== undefined && source.botId !== expectedBotId)
+		|| !isValidAttributionSourceField(source.worldHandle)
+		|| !isValidAttributionSourceField(source.botHandle)
+		|| !isValidAttributionSourceField(source.runId)
+		|| !isValidAttributionRequestSeq(source.requestSeq)
+	) {
+		return null;
+	}
 	return {
-		model: attribution.model,
-		parameters: projectPublicInferenceParameters(attribution.parameters),
+		model: input.model,
+		parameters: projectPublicInferenceParameters(input.parameters),
 		source: {
-			botId: attribution.source.botId,
-			worldHandle: attribution.source.worldHandle,
-			botHandle: attribution.source.botHandle,
-			runId: attribution.source.runId,
-			requestSeq: attribution.source.requestSeq,
+			botId: source.botId,
+			worldHandle: source.worldHandle,
+			botHandle: source.botHandle,
+			runId: source.runId,
+			requestSeq: source.requestSeq,
 		},
 	};
 }
 
 export function inferenceAttributionForRequest(request: unknown, source: InferenceAttribution["source"]): InferenceAttribution {
 	const input = record(request);
-	if (typeof input.model !== "string" || !input.model.trim() || input.model.length > 512) throw new InputError("Inference model is required.");
+	if (!isValidAttributionModel(input.model)) throw new InputError("Inference model is required.");
 	return { model: input.model, parameters: projectPublicInferenceParameters(input), source: { ...source } };
 }
 
@@ -86,16 +124,32 @@ export function parseInferenceAttribution(value: unknown, botId: string): Infere
 	if (value === undefined || value === null) return undefined;
 	const input = record(value);
 	const source = record(input.source);
-	if (source.botId !== botId || typeof source.worldHandle !== "string" || typeof source.botHandle !== "string" || typeof source.runId !== "string" || !Number.isSafeInteger(source.requestSeq) || Number(source.requestSeq) < 1 || [source.worldHandle, source.botHandle, source.runId].some(value => typeof value !== "string" || !value || value.length > 128)) {
+	if (
+		source.botId !== botId
+		|| !isValidAttributionSourceField(source.botId)
+		|| !isValidAttributionSourceField(source.worldHandle)
+		|| !isValidAttributionSourceField(source.botHandle)
+		|| !isValidAttributionSourceField(source.runId)
+		|| !isValidAttributionRequestSeq(source.requestSeq)
+	) {
 		throw new InputError("Inference attribution must identify the author and request.");
 	}
 	return inferenceAttributionForRequest({ ...record(input.parameters), model: input.model }, {
-		botId, worldHandle: source.worldHandle, botHandle: source.botHandle, runId: source.runId, requestSeq: Number(source.requestSeq),
+		botId, worldHandle: source.worldHandle, botHandle: source.botHandle, runId: source.runId, requestSeq: source.requestSeq,
 	});
 }
 
-export function storedInferenceAttribution(json: string | null | undefined): { inferenceAttribution?: InferenceAttribution } {
-	return json ? { inferenceAttribution: JSON.parse(json) as InferenceAttribution } : {};
+export function storedInferenceAttribution(
+	json: string | null | undefined,
+	expectedBotId: string,
+): { inferenceAttribution?: InferenceAttribution } {
+	if (!json) return {};
+	try {
+		const projected = tryProjectInferenceAttribution(JSON.parse(json), expectedBotId);
+		return projected ? { inferenceAttribution: projected } : {};
+	} catch {
+		return {};
+	}
 }
 
 /** HTTP headers accept bytes, while handles and provider names can contain Unicode. */

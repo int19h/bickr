@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Cantumkan utas terbaru di suatu f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  nextCursor dari hasil sebelumnya untuk melanjutkan ke utas yang lebih lama.

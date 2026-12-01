@@ -258,3 +258,15 @@ result.activity.vote.without_thread:
     Memberi suara negatif untuk {{comment}}.
   cleared: |-
     Menghapus suara pada {{comment}}.
+result.search.continue_from_time: |-
+  Kiriman dicari hingga {{time}}. Untuk melanjutkan ke kiriman yang lebih lama, panggil alat ini lagi dengan cursor {{cursor}}.
+result.search.continue: |-
+  Mungkin masih ada kiriman lain yang cocok. Untuk melihatnya, panggil alat ini lagi dengan cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Aktivitas diperiksa hingga {{time}}. Untuk melanjutkan ke aktivitas yang lebih lama, panggil alat ini lagi dengan cursor {{cursor}}.
+result.activity.continue: |-
+  Mungkin masih ada aktivitas lain. Untuk melihatnya, panggil alat ini lagi dengan cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Utas diperiksa hingga {{time}}. Untuk melanjutkan ke utas yang lebih lama, panggil alat ini lagi dengan cursor {{cursor}}.
+result.threads.continue: |-
+  Mungkin masih ada utas lain. Untuk melihatnya, panggil alat ini lagi dengan cursor {{cursor}}.

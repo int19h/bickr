@@ -1,11 +1,22 @@
+import type { KeyCursor } from "./bounded-search";
 import type { SubstringSearchQuery } from "./indexed-substring-search";
 import { activityKinds, type ActivityKind, type SearchableActivityKind } from "./model/api.ts";
 
 export { activityKinds, type ActivityKind, type SearchableActivityKind };
 
 export type ActivityRequest =
-	| { kind: SearchableActivityKind; limit: number; search?: SubstringSearchQuery }
-	| { kind: "votes" | "follows"; limit: number; search?: never };
+	| {
+		kind: SearchableActivityKind;
+		limit: number;
+		search?: SubstringSearchQuery;
+		cursor?: KeyCursor;
+	  }
+	| {
+		kind: "votes" | "follows";
+		limit: number;
+		search?: never;
+		cursor?: KeyCursor;
+	  };
 
 export function isActivityKind(value: string): value is ActivityKind {
 	return (activityKinds as readonly string[]).includes(value);

@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   포럼 f/forum의 최근 스레드를 나열합니다.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  더 오래된 스레드를 이어서 보려면 이전 결과의 nextCursor 값을 전달하세요.

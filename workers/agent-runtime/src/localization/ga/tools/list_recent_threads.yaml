@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Liostaigh snáitheanna le déanaí i bhfóram f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  An luach nextCursor ó thoradh roimhe seo chun leanúint ar aghaidh go snáitheanna níos sine.

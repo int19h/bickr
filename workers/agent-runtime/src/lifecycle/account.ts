@@ -296,6 +296,7 @@ export async function runAccountDeleteOperation(
 						context.env,
 						`/worlds/${encodeURIComponent(target.worldHandle)}/forums/${encodeURIComponent(target.handle)}`,
 						request.userId,
+						{ forumId: target.entityId, worldHandle: target.worldHandle },
 					);
 					break;
 				case "world": {

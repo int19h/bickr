@@ -5,7 +5,7 @@ import { streamingServiceRequest } from "../../_proxy";
 export const onRequestPatch: PagesFunction<AppEnv> = async ({ env, request }) => {
 	try {
 		const user = await requireUser(env, request);
-		return env.AGENT_RUNTIME.fetch(streamingServiceRequest(
+		return await env.AGENT_RUNTIME.fetch(streamingServiceRequest(
 			env,
 			request,
 			`/users/${encodeURIComponent(user.id)}/avatar/crop`,

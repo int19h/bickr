@@ -1,4 +1,3 @@
-import type { ForumThreadPagination } from "@bickr/shared/social";
 import { DiscordInvite } from "./components/discord-invite";
 import {
 	localizedText,
@@ -120,7 +119,7 @@ import {
 	notificationRoute,
 	type ThemePreference,
 } from "./screens/chrome";
-import { ForumPage, ThreadPage, type ForumRequestedPageReason } from "./screens/forums";
+import { ForumPage, ThreadPage, type ForumShownView } from "./screens/forums";
 import {
 	humanNotificationReadAnchorFor,
 	humanNotificationSummaryWithoutNotification,
@@ -232,33 +231,35 @@ function App() {
 	/*
 	 * Forum visit state invariants:
 	 * - One record owns the active forum visit: { visitId, viewerGeneration, forumId,
-	 *   requested, shown, pendingRequestId, pendingDebouncedQuery }.
-	 * - visitId and request IDs come from monotonic lifetime counters that never reset,
-	 *   not even on a viewer change.
+	 *   requested, requestedGeneration, shown, pendingRequestId, pendingDebouncedQuery,
+	 *   appendingCursor, appendError }.
+	 * - visitId, requestedGeneration, and request IDs come from monotonic lifetime
+	 *   counters that never reset, not even on a viewer change.
 	 * - ForumPage is keyed by visitId, so starting a new visit for any reason remounts
 	 *   the child and resets its draft, debounce timer, and selection together (B2.3).
 	 * - Forum list requests resolve the current forum by stable ID from forumsByWorldRef.
-	 * - A list request may write visit state only if its visitId and requestId are
-	 *   still current; its finally block clears pendingRequestId only if that exact
-	 *   requestId is still pending on that visit.
+	 * - A first-page reset or refresh (sort change, query edit/clear, banner, delete,
+	 *   toolbar) loads the first page with paging=cursor and no cursor, replaces shown
+	 *   on success (including its loadedAt watermark), and supersedes any pending append.
+	 * - An append ("Show more") belongs strictly to the shown generation that produced
+	 *   its cursor: it runs at most once per cursor with one append in flight at a time,
+	 *   preserves the shown generation's loadedAt watermark, and on failure releases
+	 *   its cursor reservation while keeping rows, cursor, watermark, and an inline error.
+	 * - A list request may write visit state only if its visitId, viewerGeneration, and
+	 *   request identity are still current; its finally block clears pendingRequestId
+	 *   only if that exact requestId is still pending on that visit.
 	 * - The input debounce timer and immediate refreshes share pendingDebouncedQuery so
 	 *   a pending search is consumed once.
-	 * - requested.pageReason distinguishes a reset (search edit/clear, sort change, or
-	 *   initial entry) from an explicit page selection (or committed page). Mutation and
-	 *   banner refreshes always preserve the requested page; top-bar refresh sends the
-	 *   complete requested view when taking over or retrying a reset, and retains the
-	 *   committed page when an explicit page click is outstanding.
+	 * - Entering a forum restores only the last unfiltered sort (never a stored page)
+	 *   with an empty query.
 	 */
 	type ForumVisitRequestedView = {
 		sort: string;
-		page: number;
-		pageReason: ForumRequestedPageReason;
 		query: string;
 		invalid: boolean;
 	};
-	type ForumVisitShownState = {
+	type ForumVisitShownState = ForumShownView & {
 		threads: ThreadSummary[];
-		pagination: ForumThreadPagination & { sort: string; query: string };
 		loadedAt: string;
 	};
 	type ForumVisitState = {
@@ -266,9 +267,12 @@ function App() {
 		viewerGeneration: number;
 		forumId: string;
 		requested: ForumVisitRequestedView;
+		requestedGeneration: number;
 		shown: ForumVisitShownState | null;
 		pendingRequestId: number | null;
 		pendingDebouncedQuery: string | null;
+		appendingCursor: string | null;
+		appendError: string;
 	};
 	const [forumVisit, setForumVisitState] = useState<ForumVisitState | null>(null);
 	const forumVisitRef = useRef<ForumVisitState | null>(null);
@@ -282,7 +286,19 @@ function App() {
 	}
 	const nextForumVisitIdRef = useRef(0);
 	const nextForumRequestIdRef = useRef(0);
-	const storedUnfilteredViewByForumRef = useRef<Record<string, { sort: string; page: number }>>({});
+	const nextForumViewGenRef = useRef(0);
+	const forumAppendGuardRef = useRef<{
+		generationId: number;
+		inFlight: boolean;
+		consumedCursors: Set<string>;
+		requestSeq: number;
+	}>({
+		generationId: 0,
+		inFlight: false,
+		consumedCursors: new Set(),
+		requestSeq: 0,
+	});
+	const storedUnfilteredSortByForumRef = useRef<Record<string, string>>({});
 	const viewerGenerationRef = useRef(0);
 	const [viewerGeneration, setViewerGeneration] = useState(0);
 	const [forumRestoredSortById, setForumRestoredSortById] = useState<Record<string, string>>({});
@@ -425,8 +441,14 @@ function App() {
 	function resetForumStateForViewerChange(): void {
 		viewerGenerationRef.current += 1;
 		setViewerGeneration(viewerGenerationRef.current);
-		// Monotonic lifetime visitId and requestId counters are never reset.
-		storedUnfilteredViewByForumRef.current = {};
+		// Monotonic lifetime visitId, requestedGeneration, and requestId counters are never reset.
+		forumAppendGuardRef.current = {
+			generationId: 0,
+			inFlight: false,
+			consumedCursors: new Set(),
+			requestSeq: forumAppendGuardRef.current.requestSeq + 1,
+		};
+		storedUnfilteredSortByForumRef.current = {};
 		setForumRestoredSortById({});
 		setForumVisit(null);
 	}
@@ -683,34 +705,41 @@ function App() {
 		}
 		const forumId = activeForum.id;
 		const visitId = ++nextForumVisitIdRef.current;
-		const stored = storedUnfilteredViewByForumRef.current[forumId];
+		const storedSort = storedUnfilteredSortByForumRef.current[forumId];
 		const initialRequested: ForumVisitRequestedView = {
-			sort: stored?.sort ?? "hot",
-			page: stored?.page ?? 1,
-			pageReason: "reset",
+			sort: storedSort ?? "hot",
 			query: "",
 			invalid: false,
+		};
+		const initialRequestedGeneration = ++nextForumViewGenRef.current;
+		forumAppendGuardRef.current = {
+			generationId: 0,
+			inFlight: false,
+			consumedCursors: new Set(),
+			requestSeq: forumAppendGuardRef.current.requestSeq + 1,
 		};
 		setForumVisit({
 			visitId,
 			viewerGeneration,
 			forumId,
 			requested: initialRequested,
+			requestedGeneration: initialRequestedGeneration,
 			shown: null,
 			pendingRequestId: null,
 			pendingDebouncedQuery: null,
+			appendingCursor: null,
+			appendError: "",
 		});
-		// Entering a forum loads the last unfiltered sort and page with an empty query (B2.3).
+		// Entering a forum loads the first page with the stored sort and an empty query (6.2.1).
 		void loadThreads(forumId, {
 			sort: initialRequested.sort,
-			page: initialRequested.page,
-			pageReason: initialRequested.pageReason,
 			query: "",
 		});
 		return () => {
-			// Ending a visit drops its shown rows, pagination, loaded-at, and pending
-			// request together. Keep only the stored unfiltered view (sort and page)
-			// for re-entry.
+			// Ending a visit drops its shown rows, cursor, loaded-at, and pending
+			// requests together. Keep only the stored unfiltered sort for re-entry.
+			forumAppendGuardRef.current.requestSeq += 1;
+			forumAppendGuardRef.current.inFlight = false;
 			setForumVisit((current) => (current?.visitId === visitId ? null : current));
 		};
 	}, [route, activeForum?.id, viewerGeneration, currentViewerId]);
@@ -1054,8 +1083,6 @@ function App() {
 		forumId: string,
 		options: {
 			sort?: string;
-			page?: number;
-			pageReason?: ForumRequestedPageReason;
 			query?: string;
 			invalid?: boolean;
 			pendingSearch?: boolean;
@@ -1065,40 +1092,58 @@ function App() {
 		if (!current || current.forumId !== forumId || routeRef.current !== "forum") {
 			return;
 		}
-		const shownPage = current.shown?.pagination;
-		// Advance the monotonic request counter and clear pendingRequestId so any
-		// older in-flight list response for this visit cannot land after a newer edit.
-		nextForumRequestIdRef.current += 1;
+		// Advance requestedGeneration and supersede any in-flight append on every
+		// draft edit. Only invalidate an in-flight first-page request when the new
+		// intent actually replaces or cancels it (invalid input, debounced search,
+		// or a different effective sort/query); keep an already-in-flight first
+		// page alive across short edits that still need the same effective query.
+		const nextRequestedGeneration = ++nextForumViewGenRef.current;
+		forumAppendGuardRef.current.requestSeq += 1;
+		forumAppendGuardRef.current.inFlight = false;
 		if (options.invalid) {
+			nextForumRequestIdRef.current += 1;
 			setForumVisit({
 				...current,
 				requested: {
-					sort: current.requested.sort ?? shownPage?.sort ?? "hot",
-					page: current.requested.page ?? shownPage?.currentPage ?? 1,
-					pageReason: current.requested.pageReason,
-					query: shownPage?.query ?? "",
+					sort: current.requested.sort ?? current.shown?.sort ?? "hot",
+					query: current.shown?.query ?? "",
 					invalid: true,
 				},
+				requestedGeneration: nextRequestedGeneration,
 				pendingRequestId: null,
 				pendingDebouncedQuery: null,
+				appendingCursor: null,
+				appendError: "",
 			});
 			return;
 		}
-		const nextQuery = options.query !== undefined ? options.query : (current.requested.query ?? shownPage?.query ?? "");
+		const nextSort = options.sort ?? current.requested.sort ?? current.shown?.sort ?? "hot";
+		const nextQuery = options.query !== undefined ? options.query : (current.requested.query ?? current.shown?.query ?? "");
+		const keepPendingFirstPage = Boolean(
+			current.pendingRequestId !== null
+			&& !options.pendingSearch
+			&& !current.requested.invalid
+			&& current.requested.sort === nextSort
+			&& current.requested.query === nextQuery,
+		);
+		if (!keepPendingFirstPage) {
+			nextForumRequestIdRef.current += 1;
+		}
 		setForumVisit({
 			...current,
 			requested: {
-				sort: options.sort ?? current.requested.sort ?? shownPage?.sort ?? "hot",
-				page: options.page ?? current.requested.page ?? shownPage?.currentPage ?? 1,
-				pageReason: options.pageReason ?? current.requested.pageReason,
+				sort: nextSort,
 				query: nextQuery,
 				invalid: options.query !== undefined ? false : current.requested.invalid,
 			},
-			pendingRequestId: null,
+			requestedGeneration: nextRequestedGeneration,
+			pendingRequestId: keepPendingFirstPage ? current.pendingRequestId : null,
 			pendingDebouncedQuery:
 				options.pendingSearch ? nextQuery
 				: options.pendingSearch === false ? null
 				: current.pendingDebouncedQuery,
+			appendingCursor: null,
+			appendError: "",
 		});
 	}
 
@@ -1109,26 +1154,28 @@ function App() {
 		}
 		// Invalidate any older in-flight request issued against the previous handle.
 		nextForumRequestIdRef.current += 1;
+		forumAppendGuardRef.current.requestSeq += 1;
+		forumAppendGuardRef.current.inFlight = false;
 		if (current.requested.invalid) {
 			setForumVisit({
 				...current,
 				pendingRequestId: null,
 				pendingDebouncedQuery: null,
+				appendingCursor: null,
+				appendError: "",
 			});
 			return;
 		}
 		void loadThreads(forumId, {
 			sort: current.requested.sort,
-			page: current.requested.page,
-			pageReason: current.requested.pageReason,
 			query: current.requested.query,
 		});
 	}
 
 	async function loadThreads(
 		forumId: string,
-		options?: { sort?: string; page?: number; pageReason?: ForumRequestedPageReason; query?: string },
-		mode?: { fromDebounce?: boolean; preserveRequestedPage?: boolean },
+		options?: { sort?: string; query?: string },
+		mode?: { fromDebounce?: boolean },
 	): Promise<ThreadSummary[]> {
 		const currentVisit = forumVisitRef.current;
 		if (!currentVisit || currentVisit.forumId !== forumId || routeRef.current !== "forum") {
@@ -1136,7 +1183,7 @@ function App() {
 		}
 		if (currentVisit.requested.invalid && options?.query === undefined) {
 			// While the search box holds invalid input (NUL), no refresh path
-			// (sort, paging, banner, top-bar refresh, or post/delete refresh) may dispatch.
+			// (sort, banner, top-bar refresh, or post/delete refresh) may dispatch.
 			return [];
 		}
 		if (mode?.fromDebounce && currentVisit.pendingDebouncedQuery !== options?.query) {
@@ -1149,47 +1196,26 @@ function App() {
 		}
 		const startedVisitId = currentVisit.visitId;
 		const startedViewerGen = currentVisit.viewerGeneration;
-		const shownPage = currentVisit.shown?.pagination;
-		const selectedSort = options?.sort ?? currentVisit.requested.sort ?? shownPage?.sort ?? "hot";
-		const selectedQuery = options?.query !== undefined ? options.query : (currentVisit.requested.query ?? shownPage?.query ?? "");
-		const shownMatchesRequestedView = Boolean(
-			shownPage
-			&& selectedSort === shownPage.sort
-			&& selectedQuery === shownPage.query,
-		);
-		let selectedPage: number;
-		let requestedPageReason: ForumRequestedPageReason;
-		if (options?.page !== undefined) {
-			selectedPage = options.page;
-			requestedPageReason = options.pageReason ?? "explicit";
-		} else if (mode?.preserveRequestedPage || currentVisit.requested.pageReason === "reset") {
-			// Mutation/banner refreshes and top-bar refreshes taking over or retrying
-			// a reset (search edit/clear, sort change, initial load) send the complete
-			// requested view until it commits.
-			selectedPage = currentVisit.requested.page;
-			requestedPageReason = currentVisit.requested.pageReason;
-		} else if (shownPage && shownMatchesRequestedView) {
-			// Top-bar refresh retains the committed page when an explicit page click
-			// is outstanding on the same sort and query.
-			selectedPage = shownPage.currentPage;
-			requestedPageReason = "explicit";
-		} else {
-			selectedPage = shownPage ? 1 : currentVisit.requested.page;
-			requestedPageReason = "reset";
-		}
+		const selectedSort = options?.sort ?? currentVisit.requested.sort ?? currentVisit.shown?.sort ?? "hot";
+		const selectedQuery = options?.query !== undefined ? options.query : (currentVisit.requested.query ?? currentVisit.shown?.query ?? "");
 		const requestId = ++nextForumRequestIdRef.current;
+		const startedRequestedGen = ++nextForumViewGenRef.current;
+		// Any first-page reset or refresh supersedes an in-flight append.
+		forumAppendGuardRef.current.requestSeq += 1;
+		forumAppendGuardRef.current.inFlight = false;
 
 		setForumVisit({
 			...currentVisit,
 			requested: {
 				sort: selectedSort,
-				page: selectedPage,
-				pageReason: requestedPageReason,
 				query: selectedQuery,
 				invalid: false,
 			},
+			requestedGeneration: startedRequestedGen,
 			pendingRequestId: requestId,
 			pendingDebouncedQuery: null,
+			appendingCursor: null,
+			appendError: "",
 		});
 
 		const isCurrent = () => {
@@ -1205,46 +1231,32 @@ function App() {
 			);
 		};
 
-		const fetchPage = (pageNumber: number) => {
+		try {
 			// Always resolve canonical handles by stable ID right before sending.
 			const canonicalForum = findForumById(forumId);
 			if (!canonicalForum) {
-				return Promise.resolve({ ok: false as const, status: 404, message: "Forum not found." });
+				if (isCurrent()) {
+					reportError("Forum not found.");
+				}
+				return [];
 			}
 			const params = new URLSearchParams({
+				paging: "cursor",
 				sort: selectedSort,
-				page: String(pageNumber),
 				limit: "40",
 			});
 			if (selectedQuery) {
 				params.set("q", selectedQuery);
 			}
-			return api<{ threads: ThreadSummary[]; loadedAt: string; pagination: ForumThreadPagination }>(
+			const result = await api<{
+				threads: ThreadSummary[];
+				loadedAt: string;
+				nextCursor?: string | null;
+				searchedBackTo?: string | null;
+			}>(
 				`/api/worlds/${encodeURIComponent(canonicalForum.worldHandle)}/forums/${encodeURIComponent(canonicalForum.handle)}/threads?${params.toString()}`,
 			);
-		};
-
-		let result: Awaited<ReturnType<typeof fetchPage>>;
-		try {
-			result = await fetchPage(selectedPage);
 			if (!isCurrent()) return [];
-
-			if (
-				result.ok
-				&& result.data.pagination.currentPage > result.data.pagination.pageCount
-				&& result.data.pagination.pageCount >= 1
-			) {
-				result = await fetchPage(result.data.pagination.pageCount);
-				if (!isCurrent()) return [];
-				if (
-					result.ok
-					&& result.data.pagination.currentPage > result.data.pagination.pageCount
-					&& result.data.pagination.pageCount >= 1
-				) {
-					result = await fetchPage(1);
-					if (!isCurrent()) return [];
-				}
-			}
 
 			if (!result.ok) {
 				reportError(result.message);
@@ -1252,21 +1264,19 @@ function App() {
 			}
 
 			const responseData = result.data;
-			const shownPageResult = {
-				...responseData.pagination,
-				sort: selectedSort,
-				query: selectedQuery,
-			};
 			if (selectedQuery === "") {
-				// Only an unfiltered list updates the stored page/sort restored on re-entry.
-				storedUnfilteredViewByForumRef.current[forumId] = {
-					sort: selectedSort,
-					page: shownPageResult.currentPage,
-				};
+				// Only an unfiltered list updates the stored sort restored on re-entry.
+				storedUnfilteredSortByForumRef.current[forumId] = selectedSort;
 				setForumRestoredSortById((current) => (
 					current[forumId] === selectedSort ? current : { ...current, [forumId]: selectedSort }
 				));
 			}
+			forumAppendGuardRef.current = {
+				generationId: startedRequestedGen,
+				inFlight: false,
+				consumedCursors: new Set(),
+				requestSeq: forumAppendGuardRef.current.requestSeq + 1,
+			};
 			setForumVisit((live) => {
 				if (
 					!live
@@ -1280,17 +1290,21 @@ function App() {
 					...live,
 					requested: {
 						sort: selectedSort,
-						page: shownPageResult.currentPage,
-						pageReason: "explicit",
 						query: selectedQuery,
 						invalid: false,
 					},
 					shown: {
+						generationId: startedRequestedGen,
+						sort: selectedSort,
+						query: selectedQuery,
 						threads: responseData.threads,
-						pagination: shownPageResult,
+						...(responseData.nextCursor !== undefined ? { nextCursor: responseData.nextCursor } : {}),
+						...(responseData.searchedBackTo !== undefined ? { searchedBackTo: responseData.searchedBackTo } : {}),
 						loadedAt: responseData.loadedAt,
 					},
 					pendingRequestId: null,
+					appendingCursor: null,
+					appendError: "",
 				};
 			});
 			return responseData.threads;
@@ -1301,6 +1315,128 @@ function App() {
 					: live,
 			);
 		}
+	}
+
+	async function loadMoreThreads(forumId: string): Promise<void> {
+		const live = forumVisitRef.current;
+		if (
+			!live
+			|| routeRef.current !== "forum"
+			|| live.forumId !== forumId
+			|| !live.shown
+			|| !live.shown.nextCursor
+			|| live.requested.invalid
+			|| live.shown.generationId !== live.requestedGeneration
+			|| live.pendingRequestId !== null
+			|| live.pendingDebouncedQuery !== null
+			|| live.appendingCursor !== null
+		) {
+			return;
+		}
+		const cursor = live.shown.nextCursor;
+		const guard = forumAppendGuardRef.current;
+		if (guard.generationId !== live.shown.generationId) {
+			guard.generationId = live.shown.generationId;
+			guard.inFlight = false;
+			guard.consumedCursors = new Set();
+		}
+		if (guard.inFlight || guard.consumedCursors.has(cursor)) {
+			return;
+		}
+		const canonicalForum = findForumById(forumId);
+		if (!canonicalForum) {
+			return;
+		}
+		guard.inFlight = true;
+		const mySeq = ++guard.requestSeq;
+		const startedVisitId = live.visitId;
+		const startedViewerGen = live.viewerGeneration;
+		const startedShownGenId = live.shown.generationId;
+		const targetSort = live.shown.sort;
+		const targetQuery = live.shown.query;
+
+		setForumVisit((current) =>
+			current
+			&& current.visitId === startedVisitId
+			&& current.shown?.generationId === startedShownGenId
+				? { ...current, appendingCursor: cursor, appendError: "" }
+				: current,
+		);
+
+		const params = new URLSearchParams({
+			paging: "cursor",
+			sort: targetSort,
+			limit: "40",
+			cursor,
+		});
+		if (targetQuery) {
+			params.set("q", targetQuery);
+		}
+		const result = await api<{
+			threads: ThreadSummary[];
+			loadedAt: string;
+			nextCursor?: string | null;
+			searchedBackTo?: string | null;
+		}>(
+			`/api/worlds/${encodeURIComponent(canonicalForum.worldHandle)}/forums/${encodeURIComponent(canonicalForum.handle)}/threads?${params.toString()}`,
+		);
+
+		const activeGuard = forumAppendGuardRef.current;
+		const currentLive = forumVisitRef.current;
+		if (
+			activeGuard.requestSeq !== mySeq
+			|| activeGuard.generationId !== startedShownGenId
+			|| !currentLive
+			|| routeRef.current !== "forum"
+			|| currentLive.visitId !== startedVisitId
+			|| currentLive.viewerGeneration !== startedViewerGen
+			|| viewerGenerationRef.current !== startedViewerGen
+			|| currentLive.forumId !== forumId
+			|| currentLive.shown?.generationId !== startedShownGenId
+			|| currentLive.requestedGeneration !== startedShownGenId
+			|| currentLive.pendingRequestId !== null
+			|| currentLive.requested.invalid
+			|| currentLive.appendingCursor !== cursor
+		) {
+			return;
+		}
+		activeGuard.inFlight = false;
+		if (!result.ok) {
+			setForumVisit((current) =>
+				current
+				&& current.visitId === startedVisitId
+				&& current.shown?.generationId === startedShownGenId
+				&& current.appendingCursor === cursor
+					? { ...current, appendingCursor: null, appendError: result.message }
+					: current,
+			);
+			return;
+		}
+		activeGuard.consumedCursors.add(cursor);
+		setForumVisit((current) => {
+			if (
+				!current
+				|| current.visitId !== startedVisitId
+				|| current.shown?.generationId !== startedShownGenId
+				|| current.appendingCursor !== cursor
+			) {
+				return current;
+			}
+			const existingIds = new Set(current.shown.threads.map((item) => item.id));
+			const appended = result.data.threads.filter((item) => !existingIds.has(item.id));
+			// Preserve loadedAt watermark across appends (spec 6.3).
+			return {
+				...current,
+				shown: {
+					...current.shown,
+					threads: [...current.shown.threads, ...appended],
+					nextCursor: result.data.nextCursor,
+					searchedBackTo: result.data.searchedBackTo,
+				},
+				appendingCursor: null,
+				appendError: "",
+			};
+		});
 	}
 
 	async function loadThread(
@@ -2058,9 +2194,27 @@ function App() {
 				&& viewerGenerationRef.current === startedViewerGen
 				&& liveVisit.forumId === forum.id
 			) {
-				// Still on the originating visit: refresh the live visit's requested
-				// view using the forum's current canonical handles.
-				await loadThreads(forum.id, undefined, { preserveRequestedPage: true });
+				// Remove the deleted thread from the live visit's shown list even when
+				// invalid search input blocks a server refresh (spec 6.2.5).
+				setForumVisit((live) => {
+					if (!live || live.visitId !== startedVisitId || !live.shown) {
+						return live;
+					}
+					const filtered = live.shown.threads.filter((item) => item.id !== thread.id);
+					if (filtered.length === live.shown.threads.length) {
+						return live;
+					}
+					return {
+						...live,
+						shown: {
+							...live.shown,
+							threads: filtered,
+						},
+					};
+				});
+				// Still on the originating visit: refresh the live visit's first page
+				// using the forum's current canonical handles.
+				await loadThreads(forum.id);
 			}
 			return "Deleted thread.";
 		});
@@ -2633,19 +2787,30 @@ function App() {
 					{route === "forum" && activeWorld && activeForum && activeForumVisit && (
 						<ForumPage
 							key={activeForumVisit.visitId}
+							appendError={activeForumVisit.appendError}
+							canLoadMore={Boolean(
+								activeForumVisit.shown?.nextCursor
+								&& !activeForumVisit.requested.invalid
+								&& activeForumVisit.shown.generationId === activeForumVisit.requestedGeneration
+								&& activeForumVisit.pendingRequestId === null
+								&& activeForumVisit.pendingDebouncedQuery === null
+								&& activeForumVisit.appendingCursor === null,
+							)}
 							visitId={activeForumVisit.visitId}
 							forum={activeForum}
 							currentUserId={currentUser?.id ?? null}
 							loadedAt={activeForumVisit.shown?.loadedAt}
 							loading={activeForumVisit.pendingRequestId !== null}
+							loadingMore={activeForumVisit.appendingCursor !== null}
 							onDebouncedRefresh={(options) => loadThreads(activeForum.id, options, { fromDebounce: true })}
 							onDeleteForum={deleteForum}
 							onDeleteThread={(thread) => deleteThread(activeForum, thread)}
 							onIntentChange={(intent) => updateForumThreadIntent(activeForum.id, intent)}
+							onLoadMore={() => { void loadMoreThreads(activeForum.id); }}
 							onReference={openReference}
-							onRefresh={(options) => loadThreads(activeForum.id, options, { preserveRequestedPage: true })}
-							pagination={activeForumVisit.shown?.pagination}
+							onRefresh={(options) => loadThreads(activeForum.id, options)}
 							restoredSort={forumRestoredSortById[activeForum.id]}
+							shownView={activeForumVisit.shown ?? undefined}
 							onToggleSubscription={toggleSubscription}
 							onUpdateForum={updateForum}
 							ownedBots={currentUser ? bots : []}

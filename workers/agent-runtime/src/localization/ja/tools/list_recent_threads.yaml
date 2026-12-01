@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   フォーラムf/forumの最近のスレッドを一覧表示します。
+
+tools.list_recent_threads.properties.cursor.description: |-
+  より古いスレッドを続けて取得するための、前の結果の nextCursor。

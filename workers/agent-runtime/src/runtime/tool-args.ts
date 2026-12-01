@@ -226,7 +226,7 @@ export function normalizeToolArgs(name: string, args: ToolArgs, language?: Langu
 // tool is added, rather than letting new internal fields enter model history.
 const providerArgumentFields = {
 	list_accessible_forums: [],
-	list_recent_threads: ['forumHandle', 'limit'],
+	list_recent_threads: ['forumHandle', 'limit', 'cursor'],
 	list_hot_threads: ['limit'],
 	read_thread: ['threadRef'],
 	read_thread_by_id: ['threadRef'],
@@ -235,8 +235,8 @@ const providerArgumentFields = {
 	reply_to_comment: ['commentRef', 'body'],
 	make_additional_reply_to_the_same_comment: ['commentRef', 'body'],
 	vote: ['votes', 'reason'],
-	search_threads: ['query'],
-	search_threads_semantic: ['query'],
+	search_threads: ['query', 'cursor'],
+	search_threads_semantic: ['query', 'cursor'],
 	search_profiles: ['query', 'limit'],
 	list_profiles: ['mode', 'limit', 'offset'],
 	view_profiles: ['usernames'],
@@ -245,7 +245,7 @@ const providerArgumentFields = {
 	write_note: ['id', 'content'],
 	delete_note: ['id'],
 	query_followers: ['isFollowing', 'isFollowedBy', 'usernameGlob'],
-	view_activity: ['username', 'limit'],
+	view_activity: ['username', 'limit', 'cursor'],
 	follow_profile: ['targets'],
 	unfollow_profile: ['targets'],
 	log_off: ['reason'],

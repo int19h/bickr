@@ -41,7 +41,7 @@ it("maintains substring indexes and hot expiry through real D1 writes", async ()
 	const recording = recordingDb(database, recorded);
 	for (const query of ["needle", "xy", "😀"]) {
 		expect(await listThreads(recording, "forum", { search: substringSearchQuery(query) })).toHaveLength(1);
-		expect(await searchThreads(recording, "world", query)).toHaveLength(1);
+		expect((await searchThreads(recording, "world", query)).posts).toHaveLength(1);
 	}
 	expect(recorded.some((sql) => /search_short_tokens IS NULL/i.test(sql))).toBe(false);
 	const replyText = "reply needle 😀 xy";
@@ -50,7 +50,7 @@ it("maintains substring indexes and hot expiry through real D1 writes", async ()
 		author_handle, body_preview, search_text, search_short_tokens, created_at, is_root)
 		VALUES('reply', 'thread', 'world', 'forum', 'bot', 'bot', 'Reply', ?, ?, '2026-10-01T00:00:00.000Z', 0)`)
 		.bind(replyTokens.searchText, replyTokens.shortTokens).run();
-	for (const query of ["needle", "xy", "😀"]) expect(await searchThreads(database, "world", query)).toHaveLength(2);
+	for (const query of ["needle", "xy", "😀"]) expect((await searchThreads(database, "world", query)).posts).toHaveLength(2);
 	expect(await refreshThreadHotScores(database, "2026-10-02T00:00:00.000Z")).toBe(1);
 	expect(await database.prepare("SELECT recent_comment_count AS count FROM threads_index").first("count")).toBe(1);
 	expect(await refreshThreadHotScores(database, "2026-10-08T00:00:00.000Z")).toBe(1);
@@ -59,7 +59,7 @@ it("maintains substring indexes and hot expiry through real D1 writes", async ()
 	await database.prepare("DELETE FROM threads_index WHERE thread_id = 'thread'").run();
 	for (const query of ["needle", "xy", "😀"]) {
 		expect(await listThreads(database, "forum", { search: substringSearchQuery(query) })).toHaveLength(0);
-		expect(await searchThreads(database, "world", query)).toHaveLength(0);
+		expect((await searchThreads(database, "world", query)).posts).toHaveLength(0);
 	}
 	await expect(database.prepare(`INSERT INTO threads_index(thread_id, root_comment_id, world_id, world_handle,
 		forum_id, forum_handle, author_bot_id, author_handle, author_display_name, title, body_preview,
@@ -116,7 +116,7 @@ it("installs the search token guards from the migration and keeps historical NUL
 	await database.prepare(`UPDATE comments_index SET is_root = 0, search_short_tokens = ? WHERE comment_id = 'root-comment'`)
 		.bind(commentTokens.shortTokens).run();
 	expect((await listThreads(database, "forum", { search: substringSearchQuery("restored") })).map((row) => row.rootCommentId)).toContain("deleted-root");
-	expect((await searchThreads(database, "world", "reply")).map((row) => row.commentId)).toContain("root-comment");
+	expect((await searchThreads(database, "world", "reply")).posts.map((row) => row.commentId)).toContain("root-comment");
 
 	await database.prepare(`UPDATE threads_index SET deleted_at = '2026-10-03T00:00:00.000Z' WHERE thread_id = 'deleted-spare'`).run();
 	await database.prepare(`DELETE FROM threads_index WHERE thread_id = 'deleted-spare'`).run();

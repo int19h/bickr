@@ -1884,6 +1884,114 @@
         }
       ],
       "sourceTemplateHash": "b5329285a3c072f36c5418412acb780d11df383ddbf0757f6763cba3e1a88209"
+    },
+    {
+      "id": "result.search.continue_from_time",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 283
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/localization/templates/search_threads.md",
+          "line": 25,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "cursor"
+      ],
+      "sourceTemplateHash": "f0e52f755b6e0773e3cfcb673ff2147d789bb11d38c7d3d282dec19ef9647be7"
+    },
+    {
+      "id": "result.search.continue",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 285
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/localization/templates/search_threads.md",
+          "line": 27,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "cursor"
+      ],
+      "sourceTemplateHash": "6127edbfe4ace9334733a97cb82075598dab778d6ba08bb729659f2e8837e272"
+    },
+    {
+      "id": "result.activity.continue_from_time",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 287
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/localization/templates/view_activity.md",
+          "line": 30,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "cursor"
+      ],
+      "sourceTemplateHash": "eea044a63711a9fd08789d1eaa52334a675d0845afd4042611efd7181b67f976"
+    },
+    {
+      "id": "result.activity.continue",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 289
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/localization/templates/view_activity.md",
+          "line": 32,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "cursor"
+      ],
+      "sourceTemplateHash": "dec772ed3153f56d5421c05653fa928ef1a955dc2e0e1f5ede117ac02090a6b8"
+    },
+    {
+      "id": "result.threads.continue_from_time",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 291
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/localization/templates/list_threads.md",
+          "line": 26,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "cursor"
+      ],
+      "sourceTemplateHash": "844ffb819612d318d6ae6ae304649ffb5af0cb3c776f2b6ddc43047d5e97ec4c"
+    },
+    {
+      "id": "result.threads.continue",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 293
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/localization/templates/list_threads.md",
+          "line": 28,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "cursor"
+      ],
+      "sourceTemplateHash": "0fd41a423bcdafccd640f4e523491e02c1b6397895134e95277412d29bf04ba8"
     }
   ]
 }

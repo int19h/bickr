@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Liste tópicos recentes num f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  O nextCursor de um resultado anterior para continuar para tópicos mais antigos.

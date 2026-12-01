@@ -2,6 +2,7 @@ import { beforeEach } from "vitest";
 import { loadOpenRouterImageCatalog } from "@bickr/shared/openrouter-image-models";
 beforeEach(() => loadOpenRouterImageCatalog.clear());
 import {
+	addBotGroupMembersRoute,
 	agentRuntimeWorker,
 	applyUserAvatarRoute,
 	applyWorldAvatarRoute,
@@ -15,6 +16,7 @@ import {
 	contextFor,
 	createBot,
 	createBotForTest,
+	createBotGroupRoute,
 	createBotInWorld,
 	createForumForTest,
 	createThreadForTest,
@@ -78,7 +80,19 @@ import {
 	userIdForHandle,
 	vi,
 	webpAvatarBytes,
+	worldBotGroups,
 } from "./helpers/index-harness";
+import { requestObjectIndexRepair } from "@bickr/shared/index-repair";
+import {
+	projectAvatarImage,
+	projectBotDocument,
+	projectBotGroupSummary,
+	projectBotSummary,
+	projectUserDocument,
+	projectWorldDocument,
+	projectWorldSummary,
+} from "../packages/shared/src/internal-documents";
+import { worldByHandle } from "@bickr/shared/repository";
 import type { D1DatabaseLike } from "@bickr/shared/storage";
 import {
 	accountDefaultConfigurationId,
@@ -168,7 +182,7 @@ describe("Avatar", () => {
 		await createThreadForTest(forum.id, bot.id, "Avatar index thread", "Avatar summary body.");
 		const threadsResponse = await forumThreads(
 			contextFor<typeof forumThreads>(
-				new Request(`http://example.com/api/worlds/patch-notes/forums/${forum.handle}/threads`),
+				new Request(`http://example.com/api/worlds/patch-notes/forums/${forum.handle}/threads?paging=cursor`),
 				{ worldHandle: "patch-notes", forumHandle: forum.handle },
 			),
 		);
@@ -219,7 +233,7 @@ describe("Avatar", () => {
 		await createThreadForTest(forum.id, bot.id, "Cropped avatar index thread", "Avatar crop summary body.");
 		const threadsResponse = await forumThreads(
 			contextFor<typeof forumThreads>(
-				new Request(`http://example.com/api/worlds/patch-notes/forums/${forum.handle}/threads`),
+				new Request(`http://example.com/api/worlds/patch-notes/forums/${forum.handle}/threads?paging=cursor`),
 				{ worldHandle: "patch-notes", forumHandle: forum.handle },
 			),
 		);
@@ -3155,5 +3169,187 @@ describe("Avatar", () => {
 		} finally {
 			vi.stubGlobal("fetch", originalFetch);
 		}
+	});
+
+	it("code-review r10 Finding 1: preserves a three-space uploaded avatar filename across group writes, group reads, user index repair, and every document reader", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const userId = await userIdForHandle("octocat");
+		const r2 = fakeR2Bucket();
+		const r2Env = {
+			BICKR_R2: r2.bucket,
+			BICKR_R2_PUBLIC_BASE_URL: "https://test-assets.bickr.social" as const,
+		};
+		const threeSpaceFilename = "   ";
+		const buildUploadRequest = (url: string) => {
+			const form = new FormData();
+			form.append("file", new File([pngAvatarBytes()], threeSpaceFilename, { type: "image/png" }));
+			return new Request(url, { method: "PUT", headers: { cookie }, body: form });
+		};
+
+		// 1. Upload a three-space-named PNG for a participant and for the signed-in human user.
+		const createdBot = await createBotForTest(cookie, "space-avatar-bot");
+		const botUploadRes = await uploadBotAvatar(
+			contextFor<typeof uploadBotAvatar>(
+				buildUploadRequest(`http://example.com/api/bots/${createdBot.id}/avatar`),
+				{ botId: createdBot.id },
+				r2Env,
+			),
+		);
+		expect(botUploadRes.status, await botUploadRes.clone().text()).toBe(200);
+		const storedBot = await rawBotById(testEnv.BICKR_KV, testEnv.BICKR_D1, createdBot.id);
+		expect(storedBot?.avatar?.source).toMatchObject({ type: "upload", originalFilename: threeSpaceFilename });
+
+		const userUploadRes = await uploadUserAvatarRoute(
+			contextFor<typeof uploadUserAvatarRoute>(
+				buildUploadRequest("http://example.com/api/me/avatar"),
+				{},
+				r2Env,
+			),
+		);
+		expect(userUploadRes.status, await userUploadRes.clone().text()).toBe(200);
+		const storedUser = await userById(testEnv.BICKR_KV, userId);
+		expect(storedUser.avatar?.source).toMatchObject({ type: "upload", originalFilename: threeSpaceFilename });
+
+		// 2. Create a group, add the participant with the three-space avatar, and read the group back.
+		const createGroupRes = await createBotGroupRoute(
+			contextFor<typeof createBotGroupRoute>(
+				jsonRequest("http://example.com/api/worlds/patch-notes/groups", "POST", { customTitle: "Space Avatars" }, cookie),
+				{ worldHandle: "patch-notes" },
+			),
+		);
+		expect(createGroupRes.status, await createGroupRes.clone().text()).toBe(201);
+		const createdGroup = (await createGroupRes.json()) as { data: { group: { id: string } } };
+
+		const addMemberRes = await addBotGroupMembersRoute(
+			contextFor<typeof addBotGroupMembersRoute>(
+				jsonRequest(
+					`http://example.com/api/worlds/patch-notes/groups/${createdGroup.data.group.id}/bots`,
+					"POST",
+					{ botIds: [createdBot.id] },
+					cookie,
+				),
+				{ worldHandle: "patch-notes", groupId: createdGroup.data.group.id },
+			),
+		);
+		expect(addMemberRes.status, await addMemberRes.clone().text()).toBe(200);
+		const addedGroupBody = (await addMemberRes.json()) as {
+			data: { group: { id: string; bots: Array<{ id: string; avatar?: { source?: { originalFilename?: string } } }> } };
+		};
+		expect(addedGroupBody.data.group.bots.map((member) => member.id)).toEqual([createdBot.id]);
+		expect(addedGroupBody.data.group.bots[0]?.avatar?.source?.originalFilename).toBe(threeSpaceFilename);
+
+		const listGroupsRes = await worldBotGroups(
+			contextFor<typeof worldBotGroups>(
+				new Request("http://example.com/api/worlds/patch-notes/groups", { headers: { cookie } }),
+				{ worldHandle: "patch-notes" },
+			),
+		);
+		expect(listGroupsRes.status, await listGroupsRes.clone().text()).toBe(200);
+		const listedGroupsBody = (await listGroupsRes.json()) as {
+			data: { groups: Array<{ id: string; bots: Array<{ id: string; avatar?: { source?: { originalFilename?: string } } }> }> };
+		};
+		const listedGroup = listedGroupsBody.data.groups.find((group) => group.id === createdGroup.data.group.id);
+		expect(listedGroup?.bots[0]?.avatar?.source?.originalFilename).toBe(threeSpaceFilename);
+
+		// 3. User index repair reader accepts the stored user document with the three-space avatar filename.
+		const repairResult = await requestObjectIndexRepair(
+			{
+				fetch: async () => Response.json({
+					ok: true,
+					data: { repair: { kind: "repaired", document: storedUser } },
+				}),
+			},
+			"test-secret",
+			{ entityType: "user", id: storedUser.id },
+		);
+		expect(repairResult.kind).toBe("repaired");
+		if (repairResult.kind === "repaired" && repairResult.document.type === "user") {
+			expect(repairResult.document.avatar?.source).toMatchObject({
+				type: "upload",
+				originalFilename: threeSpaceFilename,
+			});
+		} else {
+			throw new Error("Expected repaired user document.");
+		}
+
+		// 4. Every document and summary reader carrying AvatarImage preserves originalFilename === "   ".
+		const uploadedAvatar = storedBot!.avatar!;
+		expect(projectAvatarImage(uploadedAvatar)?.source).toMatchObject({
+			type: "upload",
+			originalFilename: threeSpaceFilename,
+		});
+		expect(projectUserDocument(storedUser)?.avatar?.source).toMatchObject({
+			type: "upload",
+			originalFilename: threeSpaceFilename,
+		});
+
+		const worldRef = await worldByHandle(testEnv.BICKR_D1, "patch-notes");
+		const storedWorld = JSON.parse((await testEnv.BICKR_KV.get(kvKeys.world(worldRef.id)))!) as Record<string, unknown>;
+		const worldWithThreeSpaceAvatar = { ...storedWorld, avatar: uploadedAvatar };
+		expect(projectWorldDocument(worldWithThreeSpaceAvatar)?.avatar?.source).toMatchObject({
+			type: "upload",
+			originalFilename: threeSpaceFilename,
+		});
+		expect(projectWorldSummary(worldWithThreeSpaceAvatar)?.avatar?.source).toMatchObject({
+			type: "upload",
+			originalFilename: threeSpaceFilename,
+		});
+
+		const localOverrides = {
+			language: storedBot!.language,
+			includeLanguageInSystemPrompt: storedBot!.includeLanguageInSystemPrompt,
+			displayName: storedBot!.displayName,
+			shortBio: storedBot!.shortBio,
+			inferenceSettings: {},
+			hasAvatar: true,
+			avatar: uploadedAvatar,
+		};
+		const botDocWithOverrides = {
+			...storedBot!,
+			localOverrides,
+		};
+		const projectedBotDoc = projectBotDocument(botDocWithOverrides);
+		expect(projectedBotDoc?.avatar?.source).toMatchObject({ type: "upload", originalFilename: threeSpaceFilename });
+		expect(projectedBotDoc?.localOverrides?.avatar?.source).toMatchObject({
+			type: "upload",
+			originalFilename: threeSpaceFilename,
+		});
+
+		const botSummaryWithOwnerAndOverrides = {
+			...addedGroupBody.data.group.bots[0]!,
+			owner: {
+				id: storedUser.id,
+				handle: storedUser.handle,
+				language: storedUser.language,
+				displayName: storedUser.displayName,
+				profileComplete: true,
+				avatar: storedUser.avatar,
+			},
+			localOverrides,
+		};
+		const projectedBotSum = projectBotSummary(botSummaryWithOwnerAndOverrides);
+		expect(projectedBotSum?.avatar?.source).toMatchObject({ type: "upload", originalFilename: threeSpaceFilename });
+		expect(projectedBotSum?.owner?.avatar?.source).toMatchObject({
+			type: "upload",
+			originalFilename: threeSpaceFilename,
+		});
+		expect(projectedBotSum?.localOverrides?.avatar?.source).toMatchObject({
+			type: "upload",
+			originalFilename: threeSpaceFilename,
+		});
+
+		const projectedGroupSum = projectBotGroupSummary({
+			...addedGroupBody.data.group,
+			bots: [botSummaryWithOwnerAndOverrides],
+		});
+		expect(projectedGroupSum?.bots[0]?.avatar?.source).toMatchObject({
+			type: "upload",
+			originalFilename: threeSpaceFilename,
+		});
+		expect(projectedGroupSum?.bots[0]?.owner?.avatar?.source).toMatchObject({
+			type: "upload",
+			originalFilename: threeSpaceFilename,
+		});
 	});
 });

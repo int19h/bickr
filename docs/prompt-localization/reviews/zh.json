@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
+  "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
   "locale": "zh",
   "status": "partially_pending_translation",
   "leadReason": "The lead accepts the exact reconciled proposal. Both requested reviewers discussed every disputed unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. Every other unit received the complete four-draft comparison and both initial reviews.",
@@ -630,7 +630,7 @@
     },
     "tools/list_recent_threads": {
       "finalHash": "7cce55be6e441941c76e9d01f3d6d854dc6c2ddea83d46c5804e893c41e6ee84",
-      "finalTemplateHash": "acb71cc633c7005a5cc3a3cb5047bb617417de9c2880bc3730c7ad4232ddab8b",
+      "finalTemplateHash": "a0ade02cc12736a2eb6e3e2784e1e8a3ddd9ebd88adaf56a362717e15bf5cf42",
       "draftHashes": {
         "codex": "b40558aa3a97c8f44a3fb2f16dec097b989322a9a06075b15a62cc363fd53a63",
         "opus": "f0f8a45feede53f9fb8922e4fc9e63d1f30d505c178bc58f2cfb1d168ef8e55c",
@@ -653,12 +653,21 @@
           "grokReason": "Accept. Compared with the English source and grok. actor, tense, limits, and parameters match the English. English: List recent threads in a f/forum.",
           "changedAfterComparison": false,
           "finalDiscussion": {}
+        },
+        "tools.list_recent_threads.properties.cursor.description": {
+          "finalValueHash": "dd593416d5587748116b999a8f3471e7f4cfe205dfbef76c6c11650cfa428948",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
         }
       }
     },
     "tools/list_hot_threads": {
       "finalHash": "29a87c32af6c4e80e9ec2d07948c4a08b6ed30d6e32be50591c96254b83aaf25",
-      "finalTemplateHash": "a7903cc83504af162f64270fa290a8fbaf3f6158e591f6b1d3827342434694bd",
+      "finalTemplateHash": "7711be335e211d6da3436753de8196bd323802cdff6adfc94eed428fb63f686a",
       "draftHashes": {
         "codex": "5d8ce7566f76f78245cc0b61ba8d4ab174bbb944f66819d4060e495d2e54aed9",
         "opus": "29a87c32af6c4e80e9ec2d07948c4a08b6ed30d6e32be50591c96254b83aaf25",
@@ -671,16 +680,13 @@
       },
       "decisions": {
         "tools.list_hot_threads.description": {
-          "finalValueHash": "6dba46acdb62c03576bac3176d657b0a922263b5a69b0b9f42a184c6a4164bb0",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus and Grok match on hot threads. Gemini adds forum scope and recent activity ranking, while Codex uses a broader topic noun.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus, grok. actor, tense, limits, and parameters match the English. English: List hot threads.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "finalValueHash": "32f46ec1a5a43b2aa7152dd8e1e279202e9a6e01d191acec17f75c6ff596dc66",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
+          "reviewerReason": null
         }
       }
     },
@@ -846,7 +852,7 @@
     },
     "tools/search_threads": {
       "finalHash": "1872d79100dbd032377d047a537cb0b402ebd0c3afd7a2e47b9163b8a9d56411",
-      "finalTemplateHash": "c861ffae4dad924a2e0f59b04338a029b960cd7a15ffcee9eedcbddd88a7348b",
+      "finalTemplateHash": "8a22d40c719c8dd0c760e3750440261fd12fca617a8b4d2afdc558e96408d4bb",
       "draftHashes": {
         "codex": "0ca5be62bbef1ad0672e5d42b8d15405658df7e8149ff951ba0d6a3bd1e711ad",
         "opus": "1872d79100dbd032377d047a537cb0b402ebd0c3afd7a2e47b9163b8a9d56411",
@@ -869,12 +875,21 @@
           "grokReason": "Accept. Compared with the English source and opus, grok. actor, tense, limits, and parameters match the English. English: Search thread titles and comments by keyword.",
           "changedAfterComparison": false,
           "finalDiscussion": {}
+        },
+        "tools.search_threads.properties.cursor.description": {
+          "finalValueHash": "1704f8eecaeb71d7c45b0d23174d05926f2e347f1ac35f71bd02629338fbbaeb",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
         }
       }
     },
     "tools/search_threads_semantic": {
       "finalHash": "eaa7af569b9ae4cbdc2973e025f4fb7eda7e069c998d62e08d11257199d73542",
-      "finalTemplateHash": "0c07dcc10a2751941720cffb0b1d3e3fb11953eac9a4373571729dc42b419b1b",
+      "finalTemplateHash": "a8b0d74c9520a1fa4fe1d39245c93c107e484a8750d77a5a25427031cc787d10",
       "draftHashes": {
         "codex": "b6f51364983b9fac9c285040aac1375ecce674f68b7d8025154a1dd133974ab4",
         "opus": "c036a29c39c21ed054226198852c3e2c402a6599f6d316adb4d877c1f33fedcf",
@@ -897,6 +912,15 @@
           "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. actor, tense, limits, and parameters match the English. English: Search thread titles and comments by meaning as well as keyword.",
           "changedAfterComparison": false,
           "finalDiscussion": {}
+        },
+        "tools.search_threads_semantic.properties.cursor.description": {
+          "finalValueHash": "1704f8eecaeb71d7c45b0d23174d05926f2e347f1ac35f71bd02629338fbbaeb",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
         }
       }
     },
@@ -1236,7 +1260,7 @@
     },
     "tools/view_activity": {
       "finalHash": "a3ff18860be5c7b21942fec40b7d07ba8e1a3bd1f1ca5278d58b3d77a5ae3319",
-      "finalTemplateHash": "6965bcc637b7b54b80c7406df00f36b4b0fa069e661e4c7ce42a82cd74f10d76",
+      "finalTemplateHash": "0fd38daecf9cfd357f552f0074d6d1f3f0524f6e2ebe0ce19c9870b0ea8dc9f5",
       "draftHashes": {
         "codex": "eee54613111265e68989182cb3464714cc403da58848b87356799d43e52cc177",
         "opus": "698fec0d0a9c6e9c5fdad4e6495ddd3e40f4e0a8d9df7ad48524cf312a054965",
@@ -1259,6 +1283,15 @@
           "grokReason": "Accept. Compared with the English source and grok. actor, tense, limits, and parameters match the English. English: View another participant's visible activity feed by u/username. Includes threads, comments, votes, and follows.",
           "changedAfterComparison": false,
           "finalDiscussion": {}
+        },
+        "tools.view_activity.properties.cursor.description": {
+          "finalValueHash": "1c5a2f9ebdebb7364d15a0931bc9f04ebe4a13539d47eb0f349d220483245969",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
         }
       }
     },
@@ -7128,9 +7161,63 @@
           "reviewedCommit": "6927ff032edd41e2656603c7fc6afc6929495b78",
           "leadReason": "Accept the supplied lead translation after independent review. Keep the timestamp parameter and brackets unchanged.",
           "reviewerReason": "Matches result.timestamp in the same catalog, with natural casing and punctuation for a bracketed tag."
+        },
+        "result.search.continue_from_time": {
+          "finalValueHash": "d41cae88addc0c5a448dba6bbee702d48ea53a57dfb4167ffd8e406ad9ee5eeb",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
+        },
+        "result.search.continue": {
+          "finalValueHash": "41e40af126583f75bd354eba71ddbe830b2ab9324e7e0c8f5e26cb8d8cd11eae",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
+        },
+        "result.activity.continue_from_time": {
+          "finalValueHash": "85dcc31bb799fc80390e0033087370dd92e4ee9a025797a55b387278d27ad313",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
+        },
+        "result.activity.continue": {
+          "finalValueHash": "d5e426dc0e5c7ebc5ca08a3034e429b60046c247f43fba4535cbe4972f3026c4",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
+        },
+        "result.threads.continue_from_time": {
+          "finalValueHash": "c0b5b58bf4d7b61965876f67782e928414a8d0a88135c7e3c72457477964ddf4",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
+        },
+        "result.threads.continue": {
+          "finalValueHash": "e818cb617fa59646f085843eb6bf906897f5997936c7515d27fe77e8ebd7f995",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+          "reviewerReason": null
         }
       },
-      "finalTemplateHash": "4b59383a6b7c2687d6d9b8a1c528d32a463cf3730fa128464bc2b65fe214e494"
+      "finalTemplateHash": "479c88fa9b611533b5c197c3d8e8f240cd61940a95c0585bdae4ae15c7e936ba"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -7791,6 +7878,35 @@
           "finalDiscussion": {}
         }
       }
+    },
+    {
+      "task": "bounded-search-cursor-continuation",
+      "provenance": "lead_translation",
+      "lead": "gemini-neon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
+      "reviewerReason": null,
+      "sourceCommit": "1c6f2573caf2c6ab5c51ad8a9331b61683e4316f",
+      "previousCatalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
+      "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
+      "units": [
+        "tools.list_recent_threads.properties.cursor.description",
+        "tools.search_threads.properties.cursor.description",
+        "tools.search_threads_semantic.properties.cursor.description",
+        "tools.view_activity.properties.cursor.description",
+        "result.search.continue_from_time",
+        "result.search.continue",
+        "result.activity.continue_from_time",
+        "result.activity.continue",
+        "result.threads.continue_from_time",
+        "result.threads.continue",
+        "tools.list_hot_threads.description"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": []
     }
   ],
   "followUpReviews": [

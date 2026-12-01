@@ -39,6 +39,7 @@ import { useSpotlightSelectionCapture } from "./use-spotlight-selection";
 
 type ThreadActivityNotice = {
 	newCommentCount: number;
+	capped?: boolean;
 };
 
 type ThreadPageProps = {
@@ -257,7 +258,11 @@ function ThreadPageBody({
 
 			{activityNotice && (
 				<ActivityBanner
-					label={`${activityNotice.newCommentCount} new comment${activityNotice.newCommentCount === 1 ? "" : "s"}`}
+					label={
+						activityNotice.capped ?
+							`${activityNotice.newCommentCount}+ new comments`
+						:	`${activityNotice.newCommentCount} new comment${activityNotice.newCommentCount === 1 ? "" : "s"}`
+					}
 					onClick={() => {
 						setActivityNotice(null);
 						void onRefresh();

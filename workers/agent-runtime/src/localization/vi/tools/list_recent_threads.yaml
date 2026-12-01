@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Liệt kê các chủ đề gần đây trong diễn đàn f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  Giá trị nextCursor từ kết quả trước để tiếp tục xem các chủ đề cũ hơn.

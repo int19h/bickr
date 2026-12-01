@@ -34,7 +34,7 @@ describe('private bot notes', () => {
 		const second = notes.exportPage(first.nextCursor, 1);
 		expect(second.records).toEqual([expect.objectContaining({ id: 'a', content: 'Exact 日本語\n"quoted"', contentSource: 'authored', links: [{ kind: 'participant', entityId: 'bot-a', handle: 'alice' }] })]);
 		expect(second.nextCursor).toBeNull();
-		expect(notes.read(text, 'a')?.revision).toBe(0);
+		expect(notes.read(text, 'a', 'bot-a')?.revision).toBe(0);
 	});
 
 	it('starts at the same page for omitted, null, and empty cursors and preserves later pages', () => {
@@ -48,15 +48,21 @@ describe('private bot notes', () => {
 	it('attributes the current note content and clears attribution after manual replacement, edit, and PLAN reset', () => {
 		const attribution = { model: 'vendor/model', parameters: { temperature: 0.4 }, source: { botId: 'bot-a', worldHandle: 'primary', botHandle: 'alice', runId: 'run-a', requestSeq: 7 } };
 		notes.write('draft', 'Generated', [], attribution);
-		expect(notes.read(text, 'draft')?.inferenceAttribution).toEqual(attribution);
+		expect(notes.read(text, 'draft', 'bot-a')?.inferenceAttribution).toEqual(attribution);
+		// Code-review r9 Finding 2: attribution naming another participant is dropped while preserving the note body.
+		const foreignAttribution = { ...attribution, source: { ...attribution.source, botId: 'bot-b', botHandle: 'bob', runId: 'run-b', requestSeq: 19 } };
+		notes.write('foreign', 'Kept note body', [], foreignAttribution);
+		const foreignNote = notes.read(text, 'foreign', 'bot-a');
+		expect(foreignNote?.content).toBe('Kept note body');
+		expect(foreignNote).not.toHaveProperty('inferenceAttribution');
 		notes.write('draft', 'Manual', []);
-		expect(notes.read(text, 'draft')).not.toHaveProperty('inferenceAttribution');
+		expect(notes.read(text, 'draft', 'bot-a')).not.toHaveProperty('inferenceAttribution');
 		notes.write('draft', 'Generated again', [], attribution);
 		notes.edit('draft', 'draft', 'Edited manually', [], 2);
-		expect(notes.read(text, 'draft')).not.toHaveProperty('inferenceAttribution');
+		expect(notes.read(text, 'draft', 'bot-a')).not.toHaveProperty('inferenceAttribution');
 		notes.write(planNoteId, 'Generated PLAN', [], attribution);
 		expect(notes.delete(text, planNoteId)).toMatchObject({ kind: 'reset' });
-		expect(notes.read(text, planNoteId)).not.toHaveProperty('inferenceAttribution');
+		expect(notes.read(text, planNoteId, 'bot-a')).not.toHaveProperty('inferenceAttribution');
 	});
 
 	it('keeps replacement and deletion consistent with entity links', () => {
@@ -67,13 +73,13 @@ describe('private bot notes', () => {
 		expect(notes.list(null, 50, [forum]).ids).toEqual(['meeting']);
 
 		expect(notes.write('meeting', 'A new subject', []).kind).toBe('replaced');
-		expect(notes.read(text, 'meeting')?.links).toEqual([]);
+		expect(notes.read(text, 'meeting', 'bot-a')?.links).toEqual([]);
 		expect(notes.idsForEntity('participant', alice.entityId)).toEqual({ ids: [], total: 0 });
 		expect(notes.list(null, 50, [forum]).ids).toEqual([]);
 
 		expect(notes.delete(text, 'meeting')).toEqual({ kind: 'deleted' });
 		expect(notes.delete(text, 'meeting')).toEqual({ kind: 'not_found' });
-		expect(notes.read(text, 'meeting')).toBeNull();
+		expect(notes.read(text, 'meeting', 'bot-a')).toBeNull();
 		expect(notes.allIds()).toEqual([]);
 	});
 
@@ -119,13 +125,13 @@ describe('private bot notes', () => {
 	it('keeps PLAN uppercase, preserves edits, and resets it on delete', () => {
 		notes.ensurePlan();
 		expect(normalizeNoteId('plan')).toBe(planNoteId);
-		expect(notes.read(text, planNoteId)?.content).toBe(defaultPlanContent);
+		expect(notes.read(text, planNoteId, 'bot-a')?.content).toBe(defaultPlanContent);
 		const changed = notes.write('Plan', '- Write a poem.', []);
 		notes.ensurePlan();
-		expect(notes.read(text, planNoteId)?.content).toBe('- Write a poem.');
+		expect(notes.read(text, planNoteId, 'bot-a')?.content).toBe('- Write a poem.');
 		const reset = notes.delete(text, planNoteId);
 		expect(reset.kind).toBe('reset');
-		expect(notes.read(text, planNoteId)).toMatchObject({ content: defaultPlanContent, revision: changed.note.revision + 1 });
+		expect(notes.read(text, planNoteId, 'bot-a')).toMatchObject({ content: defaultPlanContent, revision: changed.note.revision + 1 });
 	});
 
 	it('renders factory PLAN through the current context without changing storage or revisions', () => {
@@ -134,32 +140,32 @@ describe('private bot notes', () => {
 			...englishFactoryCatalog, 'factory.plan': 'Alternate factory view: PLAN write_note.',
 		});
 		notes.ensurePlan();
-		const original = notes.read(text, planNoteId)!;
-		expect(notes.read(alternate, planNoteId)).toEqual({ ...original, content: alternate.format('factory.plan') });
+		const original = notes.read(text, planNoteId, 'bot-a')!;
+		expect(notes.read(alternate, planNoteId, 'bot-a')).toEqual({ ...original, content: alternate.format('factory.plan') });
 		expect(storage.sql.exec('SELECT content, content_source, revision FROM notes WHERE note_id = ?', planNoteId).one())
 			.toEqual({ content: '', content_source: 'factory', revision: 0 });
 		// Even a write equal to the visible factory body becomes authored content.
 		notes.write(planNoteId, original.content, []);
-		expect(notes.read(alternate, planNoteId)?.content).toBe(original.content);
-		const authoredRevision = notes.read(text, planNoteId)!.revision;
+		expect(notes.read(alternate, planNoteId, 'bot-a')?.content).toBe(original.content);
+		const authoredRevision = notes.read(text, planNoteId, 'bot-a')!.revision;
 		notes.delete(alternate, planNoteId);
-		expect(notes.read(text, planNoteId)).toMatchObject({ content: original.content, revision: authoredRevision + 1 });
-		expect(notes.read(alternate, planNoteId)?.content).toBe(alternate.format('factory.plan'));
+		expect(notes.read(text, planNoteId, 'bot-a')).toMatchObject({ content: original.content, revision: authoredRevision + 1 });
+		expect(notes.read(alternate, planNoteId, 'bot-a')?.content).toBe(alternate.format('factory.plan'));
 	});
 
 	it.each(instructionLocales)('keeps authored PLAN unchanged when its factory view switches to %s', (locale) => {
 		const target = factoryText(locale);
 		notes.ensurePlan();
-		const initial = notes.read(text, planNoteId)!;
-		expect(notes.read(target, planNoteId)).toEqual({ ...initial, content: target.format('factory.plan') });
+		const initial = notes.read(text, planNoteId, 'bot-a')!;
+		expect(notes.read(target, planNoteId, 'bot-a')).toEqual({ ...initial, content: target.format('factory.plan') });
 		expect(storage.sql.exec('SELECT content, content_source, revision FROM notes WHERE note_id = ?', planNoteId).one())
 			.toEqual({ content: '', content_source: 'factory', revision: 0 });
 		const authored = notes.write(planNoteId, target.format('factory.plan'), []).note;
-		expect(notes.read(text, planNoteId)).toMatchObject({ id: planNoteId, content: authored.content, revision: authored.revision });
-		expect(notes.read(target, planNoteId)).toMatchObject({ content: authored.content, revision: authored.revision });
+		expect(notes.read(text, planNoteId, 'bot-a')).toMatchObject({ id: planNoteId, content: authored.content, revision: authored.revision });
+		expect(notes.read(target, planNoteId, 'bot-a')).toMatchObject({ content: authored.content, revision: authored.revision });
 		notes.delete(target, planNoteId);
-		expect(notes.read(text, planNoteId)).toMatchObject({ content: initial.content, revision: authored.revision + 1 });
-		expect(notes.read(target, planNoteId)).toMatchObject({ content: target.format('factory.plan'), revision: authored.revision + 1 });
+		expect(notes.read(text, planNoteId, 'bot-a')).toMatchObject({ content: initial.content, revision: authored.revision + 1 });
+		expect(notes.read(target, planNoteId, 'bot-a')).toMatchObject({ content: target.format('factory.plan'), revision: authored.revision + 1 });
 	});
 
 	it('migrates only the untouched old default once and preserves timestamps', () => {
@@ -199,7 +205,7 @@ describe('private bot notes', () => {
 		storage.sql.exec('INSERT INTO note_links (note_id, entity_kind, entity_id, handle) VALUES (?, ?, ?, ?)', 'plan', 'participant', 'bot-alice', 'alice');
 		notes.migrateLegacyPlan();
 		notes.ensurePlan();
-		expect(notes.read(text, planNoteId)).toMatchObject({ content: '- Visit u/alice.', links: [{ entityId: 'bot-alice' }] });
+		expect(notes.read(text, planNoteId, 'bot-a')).toMatchObject({ content: '- Visit u/alice.', links: [{ entityId: 'bot-alice' }] });
 		expect(notes.allIds()).toEqual([planNoteId]);
 	});
 
@@ -208,8 +214,8 @@ describe('private bot notes', () => {
 		storage.sql.exec('INSERT INTO notes (note_id, content, created_at, updated_at) VALUES (?, ?, ?, ?)', 'plan', '- Visit u/alice.', 'old', 'old');
 		storage.sql.exec('INSERT INTO note_links (note_id, entity_kind, entity_id, handle) VALUES (?, ?, ?, ?)', 'plan', 'participant', 'bot-alice', 'alice');
 		notes.migrateLegacyPlan();
-		expect(notes.read(text, planNoteId)?.content).toBe(defaultPlanContent);
-		expect(notes.read(text, 'legacy-plan')).toMatchObject({ content: '- Visit u/alice.', links: [{ entityId: 'bot-alice' }] });
+		expect(notes.read(text, planNoteId, 'bot-a')?.content).toBe(defaultPlanContent);
+		expect(notes.read(text, 'legacy-plan', 'bot-a')).toMatchObject({ content: '- Visit u/alice.', links: [{ entityId: 'bot-alice' }] });
 		expect(notes.allIds()).toEqual([planNoteId, 'legacy-plan']);
 		notes.migrateLegacyPlan();
 		expect(notes.allIds()).toEqual([planNoteId, 'legacy-plan']);
@@ -227,10 +233,10 @@ describe('private bot notes', () => {
 
 	it('rejects a stale owner edit after a participant write', () => {
 		notes.write('draft', 'first', []);
-		const revision = notes.read(text, 'draft')!.revision;
+		const revision = notes.read(text, 'draft', 'bot-a')!.revision;
 		notes.write('draft', 'participant edit', []);
 		expect(() => notes.edit('draft', 'draft', 'owner edit', [], revision)).toThrow('changed');
-		expect(notes.read(text, 'draft')?.content).toBe('participant edit');
+		expect(notes.read(text, 'draft', 'bot-a')?.content).toBe('participant edit');
 	});
 
 	it('accepts note IDs longer than profile handles and validates note content', () => {
@@ -245,11 +251,11 @@ describe('private bot notes', () => {
 	it.each(['a', '😀'])('stores and exports the full code-point limit for %s', (character) => {
 		const content = character.repeat(maxNoteContentLength - 1) + '😀';
 		notes.write('boundary', content, []);
-		expect(notes.read(text, 'boundary')?.content).toBe(content);
+		expect(notes.read(text, 'boundary', 'bot-a')?.content).toBe(content);
 		expect(notes.exportPage(null).records).toContainEqual(expect.objectContaining({ id: 'boundary', content }));
 		expect(() => notes.write('boundary', content + 'a', [])).toThrow();
 		expect(() => notes.edit('boundary', 'boundary', content + '😀', [], 0)).toThrow();
-		expect(notes.read(text, 'boundary')?.content).toBe(content);
+		expect(notes.read(text, 'boundary', 'bot-a')?.content).toBe(content);
 	});
 
 	it('normalizes short titles and rejects invisible controls', () => {

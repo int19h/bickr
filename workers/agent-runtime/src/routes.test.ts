@@ -107,6 +107,17 @@ describe('agent runtime route matching', () => {
 		expect(routeCases.map(({ handlerId }) => handlerId)).toEqual(agentRuntimeRouteTable.map(({ id }) => id));
 	});
 
+	it('declares explicit pureRead policy on every registered route (including read-only POST annotations)', () => {
+		const pureReadPostIds = new Set(['get-inference-consumer-annotations']);
+		for (const routeCase of routeCases) {
+			const matched = matchAgentRuntimeRoute(routeCase.path, routeCase.method);
+			const expectedPureRead = routeCase.method === 'GET' || pureReadPostIds.has(routeCase.handlerId);
+			expect(matched?.pureRead, `${routeCase.method} ${routeCase.path} (${routeCase.handlerId})`).toBe(expectedPureRead);
+		}
+		expect(matchAgentRuntimeRoute('/bots/bot-1/status', 'GET')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/tick', 'POST')?.pureRead).toBe(false);
+	});
+
 	it('matches the fixed-entry lookup for every entity kind without shadowing a configuration id', () => {
 		for (const path of [
 			'/users/user-1/inference-configurations/fixed/account_default',
@@ -133,6 +144,7 @@ describe('agent runtime route matching', () => {
 		expect(matchAgentRuntimeRoute('/worlds/world-1/bots/bot-1/effective-model', 'GET')).toEqual({
 			handlerId: 'public-bot-effective-model',
 			dispatch: 'direct',
+			pureRead: true,
 			params: ['world-1', 'bot-1'],
 		});
 		for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
@@ -158,5 +170,24 @@ describe('agent runtime route matching', () => {
 	it('preserves the raw BotRuntime path segment used to name the Durable Object', () => {
 		expect(matchAgentRuntimeRoute('/bots/bot%2F1/tick', 'POST')?.params).toEqual(['bot%2F1']);
 		expect(matchAgentRuntimeRoute('/bots/', 'GET')?.handlerId).toBe('bot-runtime');
+	});
+
+	it('code-review r3 Finding 5: declares explicit pureRead policy for BotRuntime subpaths instead of inferring from HTTP method', () => {
+		expect(matchAgentRuntimeRoute('/bots/bot-1/status', 'GET')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/messages', 'GET')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/events', 'GET')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/monitor', 'GET')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/unknown', 'GET')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/extra/status', 'GET')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/tick', 'POST')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/context-budget', 'POST')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/context-budget', 'GET')?.pureRead).toBe(true);
+		// Code-review r4 Finding 4: structured note reads (POST /notes/list and /notes/read) are pure reads; note writes stay non-pure-read.
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/list', 'POST')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/read', 'POST')?.pureRead).toBe(true);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/write', 'POST')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/create', 'POST')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/edit', 'POST')?.pureRead).toBe(false);
+		expect(matchAgentRuntimeRoute('/bots/bot-1/notes/delete', 'POST')?.pureRead).toBe(false);
 	});
 });

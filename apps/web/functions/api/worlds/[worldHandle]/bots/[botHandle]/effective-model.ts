@@ -17,12 +17,12 @@ export const onRequestGet: PagesFunction<AppEnv, "worldHandle" | "botHandle"> = 
 	try {
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
 		const botHandle = normalizeHandleParam(params.botHandle, "Bot handle");
-		return env.AGENT_RUNTIME.fetch(publicServiceRequest(
+		return await env.AGENT_RUNTIME.fetch(publicServiceRequest(
 			env,
 			request,
 			`/worlds/${encodeURIComponent(worldHandle)}/bots/${encodeURIComponent(botHandle)}/effective-model`,
 		));
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };

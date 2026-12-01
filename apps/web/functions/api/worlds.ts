@@ -12,7 +12,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 	try {
 		const user = await requireCompleteUser(env, request);
 		const body = await request.text();
-		return env.AGENT_RUNTIME.fetch(serviceRequest(
+		return await env.AGENT_RUNTIME.fetch(serviceRequest(
 			env,
 			request,
 			`/users/${encodeURIComponent(user.id)}/worlds`,

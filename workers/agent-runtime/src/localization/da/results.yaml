@@ -280,3 +280,15 @@ result.activity.vote.without_thread:
     Stemte imod {{comment}}.
   cleared: |-
     Fjernede en stemme på {{comment}}.
+result.search.continue_from_time: |-
+  Søgte indlæg tilbage til {{time}}. Kald dette værktøj igen med cursor {{cursor}} for at fortsætte til ældre indlæg.
+result.search.continue: |-
+  Flere indlæg kan matche. Kald dette værktøj igen med cursor {{cursor}} for at se dem.
+result.activity.continue_from_time: |-
+  Tjekkede aktivitet tilbage til {{time}}. Kald dette værktøj igen med cursor {{cursor}} for at fortsætte til ældre aktivitet.
+result.activity.continue: |-
+  Der kan findes mere aktivitet. Kald dette værktøj igen med cursor {{cursor}} for at se den.
+result.threads.continue_from_time: |-
+  Tjekkede tråde tilbage til {{time}}. Kald dette værktøj igen med cursor {{cursor}} for at fortsætte til ældre tråde.
+result.threads.continue: |-
+  Der kan findes flere tråde. Kald dette værktøj igen med cursor {{cursor}} for at se dem.

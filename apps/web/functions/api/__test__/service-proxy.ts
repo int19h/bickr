@@ -1,6 +1,8 @@
 import { readJsonBody } from "@bickr/shared/api";
+import { enforceForwardedServiceBusyPolicy } from "@bickr/shared/d1-errors";
 import { addInternalServiceAuthHeader, internalServiceUrl } from "@bickr/shared/internal-service";
 import { isExplicitMaintenanceRequest, mutationMaintenanceResponse } from "@bickr/shared/maintenance";
+import { isAgentRuntimePureReadRoute, isForumCoordinatorPureReadRoute } from "@bickr/shared/service-route-policy";
 import { asRecord, InputError, requiredText } from "@bickr/shared/validation";
 import { type AppEnv } from "../_auth";
 import { pageErrorResponse } from "../_errors";
@@ -28,6 +30,7 @@ const pathControlPattern = /[\u0000-\u001f\u007f]/;
 const headerValueControlPattern = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 
 export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => {
+	let innerPureRead = false;
 	try {
 		const authFailure = await testAuthFailureResponse(env, request);
 		if (authFailure) {
@@ -48,19 +51,30 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 			headers: serviceProxyHeaders(input.headers, env.INTERNAL_SERVICE_SECRET),
 			method: input.method,
 		});
+		const servicePathname = new URL(serviceRequest.url).pathname;
+		innerPureRead = input.service === "agent-runtime"
+			? isAgentRuntimePureReadRoute(servicePathname, input.method)
+			: isForumCoordinatorPureReadRoute(servicePathname, input.method);
 		// Maintenance routes enforce their own service authentication and action rules.
 		const maintenanceOperation = input.service === "agent-runtime" && isExplicitMaintenanceRequest(serviceRequest);
 		const maintenanceResponse = maintenanceOperation ? null : await mutationMaintenanceResponse(serviceRequest, env.BICKR_D1, {
 			allowRuntimeStop: true,
 			allowRuntimeStaleRunRecovery: true,
+			pureRead: innerPureRead,
 		});
 		if (maintenanceResponse) {
 			return maintenanceResponse;
 		}
-		const response = await serviceBinding(env, input.service).fetch(serviceRequest);
+		const response = await enforceForwardedServiceBusyPolicy(
+			await serviceBinding(env, input.service).fetch(serviceRequest),
+			{
+				pureRead: innerPureRead,
+				makeBusyResponse: (error, isPureRead) => pageErrorResponse(error, { pureRead: isPureRead }),
+			},
+		);
 		return safeServiceProxyResponse(response);
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: innerPureRead });
 	}
 };
 
@@ -188,6 +202,19 @@ function safeServiceProxyResponse(response: Response): Response {
 	const contentType = response.headers.get("content-type");
 	if (contentType !== null) {
 		headers.set("content-type", contentType);
+	}
+	const retryAfter = response.headers.get("retry-after");
+	if (retryAfter !== null) {
+		headers.set("retry-after", retryAfter);
+	}
+	const webSocket = (response as Response & { webSocket?: WebSocket | null }).webSocket;
+	if (webSocket) {
+		return new Response(null, {
+			headers,
+			status: response.status,
+			statusText: response.statusText,
+			webSocket,
+		} as ResponseInit);
 	}
 	return new Response(response.body, {
 		headers,

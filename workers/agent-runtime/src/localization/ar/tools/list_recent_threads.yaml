@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   يعرض المواضيع الحديثة في المنتدى f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  قيمة nextCursor من نتيجة سابقة لمواصلة عرض المواضيع الأقدم.

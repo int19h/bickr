@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   Search thread titles and comments by keyword.
+
+tools.search_threads.properties.cursor.description: |-
+  The nextCursor of an earlier result, to continue to older posts.

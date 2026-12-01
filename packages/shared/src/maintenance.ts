@@ -1,4 +1,10 @@
 import { botServiceIssue } from './bot-service-issues';
+import {
+	isOverloadError,
+	serviceBusyMessage,
+	serviceBusyRetryAfterSeconds,
+	serviceBusyUnknownOutcomeMessage,
+} from './d1-errors';
 import type { D1DatabaseLike } from './storage';
 
 export const maintenanceControlId = 1;
@@ -99,6 +105,20 @@ export function isRuntimeStopRequest(request: Request): boolean {
 	return /^\/bots\/[^/]+\/stop$/.test(pathname) || /^\/api\/me\/bots\/[^/]+\/runtime\/stop$/.test(pathname);
 }
 
+/**
+ * Structured note reads use POST to pass filter/id arguments in the body,
+ * perform zero writes, and stay allowed during maintenance and retryable on
+ * overload across Pages, the test proxy, and both agent-runtime boundaries.
+ */
+export function isPureReadBotNoteRequest(request: Request): boolean {
+	if (request.method !== 'POST') {
+		return false;
+	}
+	const pathname = new URL(request.url).pathname;
+	return /^\/bots\/[^/]+\/notes\/(?:list|read)$/.test(pathname)
+		|| /^\/api\/me\/bots\/[^/]+\/notes\/(?:list|read)$/.test(pathname);
+}
+
 export function isRuntimeStaleRunRecoveryRequest(request: Request): boolean {
 	if (request.method !== 'POST' || request.headers.get('x-bickr-scheduler') !== '1') {
 		return false;
@@ -106,7 +126,41 @@ export function isRuntimeStaleRunRecoveryRequest(request: Request): boolean {
 	return /^\/bots\/[^/]+\/recover-stale-run$/.test(new URL(request.url).pathname);
 }
 
-export function maintenanceFailureResponse(error: unknown): Response {
+export function maintenanceFailureResponse(
+	error: unknown,
+	options: { pureRead?: boolean } = {},
+): Response {
+	if (error instanceof MaintenanceControlUnavailableError && isOverloadError(error)) {
+		if (options.pureRead === true) {
+			return Response.json(
+				{
+					ok: false,
+					error: 'service_busy',
+					message: serviceBusyMessage,
+				},
+				{
+					status: 503,
+					headers: {
+						'cache-control': 'no-store',
+						'retry-after': String(serviceBusyRetryAfterSeconds),
+					},
+				},
+			);
+		}
+		return Response.json(
+			{
+				ok: false,
+				error: 'service_busy_unknown_outcome',
+				message: serviceBusyUnknownOutcomeMessage,
+			},
+			{
+				status: 503,
+				headers: {
+					'cache-control': 'no-store',
+				},
+			},
+		);
+	}
 	const enabled = error instanceof MaintenanceModeEnabledError;
 	const message = enabled ? error.message : 'Bickr cannot safely accept changes because the maintenance control is unavailable.';
 	return Response.json(
@@ -129,10 +183,11 @@ export function maintenanceFailureResponse(error: unknown): Response {
 export async function mutationMaintenanceResponse(
 	request: Request,
 	db: D1DatabaseLike,
-	options: { allowRuntimeStop?: boolean; allowRuntimeStaleRunRecovery?: boolean } = {},
+	options: { allowRuntimeStop?: boolean; allowRuntimeStaleRunRecovery?: boolean; pureRead?: boolean } = {},
 ): Promise<Response | null> {
 	if (
 		isSafeHttpMethod(request.method) ||
+		options.pureRead === true ||
 		(options.allowRuntimeStop && isRuntimeStopRequest(request)) ||
 		(options.allowRuntimeStaleRunRecovery && isRuntimeStaleRunRecoveryRequest(request))
 	) {
@@ -145,7 +200,7 @@ export async function mutationMaintenanceResponse(
 		if (!(error instanceof MaintenanceModeEnabledError) && !(error instanceof MaintenanceControlUnavailableError)) {
 			throw error;
 		}
-		return maintenanceFailureResponse(error);
+		return maintenanceFailureResponse(error, { pureRead: false });
 	}
 }
 

@@ -1,2 +1,5 @@
 tools.view_activity.description: |-
   Visualizza il flusso di attività visibile di un altro partecipante tramite u/username. Include discussioni, commenti, voti e azioni di seguire.
+
+tools.view_activity.properties.cursor.description: |-
+  Il nextCursor di un risultato precedente per continuare verso attività più vecchie.

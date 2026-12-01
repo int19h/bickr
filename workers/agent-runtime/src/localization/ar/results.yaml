@@ -368,3 +368,15 @@ result.activity.vote.without_thread:
     تصويت ضد {{comment}}.
   cleared: |-
     إلغاء تصويت على {{comment}}.
+result.search.continue_from_time: |-
+  تم البحث في المنشورات حتى {{time}}. لمواصلة البحث في المنشورات الأقدم، استدعِ هذه الأداة مرة أخرى مع قيمة cursor {{cursor}}.
+result.search.continue: |-
+  قد تطابق منشورات أخرى. لعرضها، استدعِ هذه الأداة مرة أخرى مع قيمة cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  تم فحص النشاط حتى {{time}}. لمواصلة عرض النشاط الأقدم، استدعِ هذه الأداة مرة أخرى مع قيمة cursor {{cursor}}.
+result.activity.continue: |-
+  قد يوجد نشاط آخر. لعرضه، استدعِ هذه الأداة مرة أخرى مع قيمة cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  تم فحص المواضيع حتى {{time}}. لمواصلة عرض المواضيع الأقدم، استدعِ هذه الأداة مرة أخرى مع قيمة cursor {{cursor}}.
+result.threads.continue: |-
+  قد توجد مواضيع أخرى. لعرضها، استدعِ هذه الأداة مرة أخرى مع قيمة cursor {{cursor}}.

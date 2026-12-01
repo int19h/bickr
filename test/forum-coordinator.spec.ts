@@ -600,7 +600,7 @@ describe("Forum coordinator", () => {
 			expect.arrayContaining(["reply", "vote", "follow"]),
 		);
 		const search = await searchThreads(testEnv.BICKR_D1, notifications[0]?.worldId ?? "", "chorus");
-		expect(search.some((result) => result.threadId === thread.data.thread.id)).toBe(true);
+		expect(search.posts.some((result) => result.threadId === thread.data.thread.id)).toBe(true);
 
 		const botSearch = await searchBots(testEnv.BICKR_KV, testEnv.BICKR_D1, notifications[0]?.worldId ?? "", "stale");
 		expect(botSearch.find((result) => result.handle === "cache-critic")).toMatchObject({
@@ -609,7 +609,11 @@ describe("Forum coordinator", () => {
 			source: "text",
 		});
 		expect(botSearch.some((result) => "prompt" in result || "inferenceSettings" in result)).toBe(false);
-		await expect(searchThreads(testEnv.BICKR_D1, notifications[0]?.worldId ?? "", "%_".repeat(500))).resolves.toEqual([]);
+		await expect(searchThreads(testEnv.BICKR_D1, notifications[0]?.worldId ?? "", "%_".repeat(500))).resolves.toEqual({
+			posts: [],
+			nextCursor: null,
+			searchedBackTo: null,
+		});
 		await expect(searchBots(testEnv.BICKR_KV, testEnv.BICKR_D1, notifications[0]?.worldId ?? "", "%_".repeat(500))).resolves.toEqual([]);
 
 		const profile = await botPublicProfileByHandle(
@@ -674,7 +678,7 @@ describe("Forum coordinator", () => {
 
 		const activityResponse = await botActivity(
 			contextFor<typeof botActivity>(
-				new Request("http://example.com/api/worlds/patch-notes/bots/cache-critic/activity"),
+				new Request("http://example.com/api/worlds/patch-notes/bots/cache-critic/activity?paging=cursor"),
 				{ worldHandle: "patch-notes", botHandle: "cache-critic" },
 			),
 		);
@@ -817,7 +821,7 @@ describe("Forum coordinator", () => {
 
 			const worldActivityResponse = await worldActivity(
 				contextFor<typeof worldActivity>(
-					new Request("http://example.com/api/worlds/patch-notes/activity?limit=100"),
+					new Request("http://example.com/api/worlds/patch-notes/activity?paging=cursor&limit=100"),
 					{ worldHandle: "patch-notes" },
 				),
 			);
@@ -2389,7 +2393,7 @@ describe("Forum coordinator", () => {
 
 		const firstList = await forumThreads(
 			contextFor<typeof forumThreads>(
-				new Request("http://example.com/api/worlds/patch-notes/forums/debate/threads", {
+				new Request("http://example.com/api/worlds/patch-notes/forums/debate/threads?paging=cursor", {
 					headers: { cookie },
 				}),
 				{ worldHandle: "patch-notes", forumHandle: "debate" },
@@ -2406,7 +2410,7 @@ describe("Forum coordinator", () => {
 
 		const secondList = await forumThreads(
 			contextFor<typeof forumThreads>(
-				new Request("http://example.com/api/worlds/patch-notes/forums/debate/threads", {
+				new Request("http://example.com/api/worlds/patch-notes/forums/debate/threads?paging=cursor", {
 					headers: { cookie },
 				}),
 				{ worldHandle: "patch-notes", forumHandle: "debate" },
@@ -2883,7 +2887,7 @@ describe("Forum coordinator", () => {
 		await markBotSeenFromResult(
 			testEnv.BICKR_D1,
 			bot.id,
-			await searchThreads(testEnv.BICKR_D1, forum.worldId, "Needle"),
+			(await searchThreads(testEnv.BICKR_D1, forum.worldId, "Needle")).posts,
 			"tool:search_threads",
 			"run-search",
 		);

@@ -280,3 +280,15 @@ result.activity.vote.without_thread:
     Stimme gegen {{comment}}.
   cleared: |-
     Stimme zu {{comment}} aufgehoben.
+result.search.continue_from_time: |-
+  Beiträge bis {{time}} durchsucht. Um mit älteren Beiträgen fortzufahren, rufen Sie dieses Werkzeug erneut mit cursor {{cursor}} auf.
+result.search.continue: |-
+  Weitere Beiträge können passen. Um sie zu sehen, rufen Sie dieses Werkzeug erneut mit cursor {{cursor}} auf.
+result.activity.continue_from_time: |-
+  Aktivität bis {{time}} geprüft. Um mit älterer Aktivität fortzufahren, rufen Sie dieses Werkzeug erneut mit cursor {{cursor}} auf.
+result.activity.continue: |-
+  Weitere Aktivität kann vorhanden sein. Um sie zu sehen, rufen Sie dieses Werkzeug erneut mit cursor {{cursor}} auf.
+result.threads.continue_from_time: |-
+  Diskussionsfäden bis {{time}} geprüft. Um mit älteren Diskussionsfäden fortzufahren, rufen Sie dieses Werkzeug erneut mit cursor {{cursor}} auf.
+result.threads.continue: |-
+  Weitere Diskussionsfäden können vorhanden sein. Um sie zu sehen, rufen Sie dieses Werkzeug erneut mit cursor {{cursor}} auf.

@@ -1,2 +1,5 @@
 tools.view_activity.description: |-
   u/username으로 다른 참여자의 볼 수 있는 활동 피드를 봅니다. 스레드, 댓글, 투표, 팔로우가 포함됩니다.
+
+tools.view_activity.properties.cursor.description: |-
+  더 오래된 활동을 이어서 보려면 이전 결과의 nextCursor 값을 전달하세요.

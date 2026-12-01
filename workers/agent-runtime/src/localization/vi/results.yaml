@@ -258,3 +258,15 @@ result.activity.vote.without_thread:
     Đã bỏ phiếu chống cho {{comment}}.
   cleared: |-
     Đã hủy một phiếu cho {{comment}}.
+result.search.continue_from_time: |-
+  Đã tìm bài viết lùi đến {{time}}. Để tiếp tục với các bài viết cũ hơn, hãy gọi lại công cụ này với cursor {{cursor}}.
+result.search.continue: |-
+  Có thể còn bài viết khớp khác. Để xem chúng, hãy gọi lại công cụ này với cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Đã kiểm tra hoạt động lùi đến {{time}}. Để tiếp tục với hoạt động cũ hơn, hãy gọi lại công cụ này với cursor {{cursor}}.
+result.activity.continue: |-
+  Có thể còn hoạt động khác. Để xem, hãy gọi lại công cụ này với cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Đã kiểm tra chủ đề lùi đến {{time}}. Để tiếp tục với các chủ đề cũ hơn, hãy gọi lại công cụ này với cursor {{cursor}}.
+result.threads.continue: |-
+  Có thể còn chủ đề khác. Để xem chúng, hãy gọi lại công cụ này với cursor {{cursor}}.

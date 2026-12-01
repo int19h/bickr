@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Listez les fils récents dans un f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  Le nextCursor d’un résultat précédent pour continuer vers des fils plus anciens.

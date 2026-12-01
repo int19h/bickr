@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   Konu başlıklarını ve yorumları anahtar sözcüğe göre arayın.
+
+tools.search_threads.properties.cursor.description: |-
+  Daha eski gönderilere devam etmek için önceki bir sonucun nextCursor değeri.

@@ -6,11 +6,11 @@ export const onRequestGet: PagesFunction<AppEnv, "botId"> = async ({ env, reques
 	try {
 		const user = await requireCompleteUser(env, request);
 		const botId = Array.isArray(params.botId) ? params.botId[0] : params.botId;
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(env, request, `/bots/${encodeURIComponent(botId)}/context-budget`, user.id),
 		);
 	} catch (error) {
-		return pageErrorResponse(error);
+		return pageErrorResponse(error, { pureRead: true });
 	}
 };
 
@@ -19,7 +19,7 @@ export const onRequestPost: PagesFunction<AppEnv, "botId"> = async ({ env, reque
 		const user = await requireCompleteUser(env, request);
 		const botId = Array.isArray(params.botId) ? params.botId[0] : params.botId;
 		const body = await request.text();
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(env, request, `/bots/${encodeURIComponent(botId)}/context-budget`, user.id, body),
 		);
 	} catch (error) {

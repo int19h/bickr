@@ -1,2 +1,5 @@
 tools.search_threads_semantic.description: |-
   يبحث في عناوين المواضيع والتعليقات بالمعنى إلى جانب الكلمات المفتاحية.
+
+tools.search_threads_semantic.properties.cursor.description: |-
+  قيمة nextCursor من نتيجة سابقة لمواصلة البحث في المنشورات الأقدم.

@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Показать недавние темы в форуме f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  Значение nextCursor из предыдущего результата, чтобы перейти к более старым темам.

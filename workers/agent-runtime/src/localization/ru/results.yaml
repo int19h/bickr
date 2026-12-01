@@ -324,3 +324,15 @@ result.activity.vote.without_thread:
     Голос «против» для {{comment}}.
   cleared: |-
     Отмена голоса для {{comment}}.
+result.search.continue_from_time: |-
+  Поиск по публикациям выполнен до {{time}}. Чтобы перейти к более старым публикациям, вызовите этот инструмент снова с cursor {{cursor}}.
+result.search.continue: |-
+  Могут найтись и другие публикации. Чтобы увидеть их, вызовите этот инструмент снова с cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Активность проверена до {{time}}. Чтобы перейти к более старой активности, вызовите этот инструмент снова с cursor {{cursor}}.
+result.activity.continue: |-
+  Может быть и другая активность. Чтобы увидеть её, вызовите этот инструмент снова с cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Темы проверены до {{time}}. Чтобы перейти к более старым темам, вызовите этот инструмент снова с cursor {{cursor}}.
+result.threads.continue: |-
+  Могут быть и другие темы. Чтобы увидеть их, вызовите этот инструмент снова с cursor {{cursor}}.

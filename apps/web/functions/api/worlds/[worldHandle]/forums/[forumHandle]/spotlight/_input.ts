@@ -1,11 +1,16 @@
-import { type SpotlightSendInput } from "@bickr/shared/model";
+import { maxSpotlightThreads, type SpotlightSendInput } from "@bickr/shared/model";
+import { InputError } from "@bickr/shared/validation";
 
 export function parseSpotlightSendInput(value: unknown): SpotlightSendInput {
 	const record = inputRecord(value);
 	const targetType = record.targetType === "comments" ? "comments" : "threads";
+	const threadIds = Array.isArray(record.threadIds) ? record.threadIds.filter(isString) : undefined;
+	if (targetType === "threads" && threadIds && threadIds.length > maxSpotlightThreads) {
+		throw new InputError(`A spotlight request can include at most ${maxSpotlightThreads} threads.`);
+	}
 	return {
 		targetType,
-		threadIds: Array.isArray(record.threadIds) ? record.threadIds.filter(isString) : undefined,
+		threadIds,
 		threadId: typeof record.threadId === "string" ? record.threadId : undefined,
 		commentIds: Array.isArray(record.commentIds) ? record.commentIds.filter(isString) : undefined,
 		botIds: Array.isArray(record.botIds) ? record.botIds.filter(isString) : [],

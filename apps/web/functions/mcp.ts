@@ -1,4 +1,17 @@
 import { maxNoteContentLength } from "@bickr/shared/note-settings";
+import {
+	extractPublicBotServiceIssue,
+	type BotServiceIssue,
+} from "@bickr/shared/bot-service-issues";
+import {
+	classifyServiceFailurePrecedence,
+	isOverloadError,
+	isServiceBusyCode,
+	ServiceBusyError,
+	serviceBusyMessage,
+	serviceBusyRetryAfterSeconds,
+	serviceBusyUnknownOutcomeMessage,
+} from "@bickr/shared/d1-errors";
 import { hasRemovedDatetimeTool, removedDatetimeToolMessage } from "@bickr/shared/participant-time";
 import { newBotInstructionLanguageChoices, botInstructionLanguageChoices, instructionLanguagePreferenceFromChoice, newBotInstructionLanguagePreferenceFromChoice } from "@bickr/shared/instruction-language";
 import { compileInputSchema, InputSchemaError, type InputSchema, type InputValidator } from "@bickr/shared/input-schema";
@@ -15,6 +28,7 @@ import {
 	type InferenceConfigurationSummary,
 	type InferenceEffectiveCredentialAvailability,
 } from "@bickr/shared/inference-configuration-owner";
+import { tryProjectInferenceAttribution } from "@bickr/shared/inference-attribution";
 import type { InferenceSource } from "@bickr/shared/inference-configuration";
 import {
 	classifySubstringQuery,
@@ -24,6 +38,7 @@ import {
 	addInternalServiceAuthHeader,
 	type InternalServiceAuthEnv,
 	internalServiceUrl,
+	projectThreadDocument,
 } from "@bickr/shared/internal-service";
 import {
 	authForMcpAccessToken,
@@ -45,6 +60,8 @@ import {
 	type BotTickSettings,
 	type BotEffectiveTickSettings,
 	type BotEffectivePostingSettings,
+	type AvatarCrop,
+	type CommentDocument,
 	type PostingSettings,
 	type SearchResponse,
 	type ForumSummary,
@@ -96,7 +113,6 @@ import {
 	readThreadWithReadState,
 	upsertHumanSubscription,
 } from "@bickr/shared/social";
-import { projectInferenceAttribution } from "@bickr/shared/inference-attribution";
 import {
 	InvalidSemanticSearchResponseError,
 	normalizeSearchFilters,
@@ -155,6 +171,7 @@ type McpToolBase = {
 
 type ReadMcpTool = McpToolBase & {
 	kind: "read";
+	pureRead: boolean;
 	execute: (ctx: ToolContext, args: Record<string, unknown>) => Promise<unknown>;
 };
 
@@ -180,7 +197,7 @@ type MutationOperationResult =
 type McpDirectorySearchExecutionResult =
 	| { kind: "text"; search: SearchResponse }
 	| { kind: "semantic_success"; search: RawDirectorySearchEnvelope }
-	| { kind: "semantic_failure"; error: string; message: string };
+	| { kind: "semantic_failure"; error: string; message: string; retryAfterSeconds?: number };
 
 type McpPayloadEnvelope =
 	| { kind: "opaque"; payload: unknown }
@@ -198,11 +215,19 @@ type McpPayloadEnvelope =
 	| { kind: "group"; payload: unknown }
 	| { kind: "groups"; payload: unknown };
 
+type McpMutationDispatchState = {
+	dispatched: boolean;
+	lastResponseStatus: number | null;
+	expectedWorldId?: string;
+	expectedForumId?: string;
+};
+
 type ToolContext = {
 	env: AppEnv;
 	request: Request;
 	auth: McpAuthContext;
 	mutationOperationId?: string;
+	mutationDispatch?: McpMutationDispatchState;
 };
 
 class InsufficientScopeError extends Error {
@@ -221,7 +246,15 @@ export const onRequestOptions: PagesFunction<AppEnv> = async () => new Response(
 });
 
 export const onRequestGet: PagesFunction<AppEnv> = async ({ env, request }) => {
-	const auth = await mcpAuth(env, request);
+	let auth: McpAuthContext | null;
+	try {
+		auth = await mcpAuth(env, request);
+	} catch (error) {
+		if (isOverloadError(error)) {
+			return serviceBusyMcpResponse();
+		}
+		throw error;
+	}
 	if (!auth) {
 		return unauthorizedMcpResponse(request);
 	}
@@ -235,7 +268,15 @@ export const onRequestGet: PagesFunction<AppEnv> = async ({ env, request }) => {
 };
 
 export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => {
-	const auth = await mcpAuth(env, request);
+	let auth: McpAuthContext | null;
+	try {
+		auth = await mcpAuth(env, request);
+	} catch (error) {
+		if (isOverloadError(error)) {
+			return serviceBusyMcpResponse();
+		}
+		throw error;
+	}
 	if (!auth) {
 		return unauthorizedMcpResponse(request);
 	}
@@ -306,14 +347,29 @@ async function callTool(ctx: ToolContext, params: unknown): Promise<unknown> {
 		const operations = Array.isArray(args.operations) ? args.operations.slice(0, maxMutationOperations) : [args];
 		if (operations.some(hasRemovedDatetimeTool)) return toolError({ error: "bad_request", message: removedDatetimeToolMessage });
 	}
+	if (
+		(name === "list_threads" && Object.hasOwn(args, "offset"))
+		|| (name === "search_posts" && Object.hasOwn(args, "page"))
+	) {
+		return toolError({
+			error: "client_outdated",
+			message: "This tool now pages with cursor. Call it again without offset or page.",
+		});
+	}
 	switch (tool.kind) {
 		case "read":
 			try {
 				tool.validateArguments(args, "Arguments");
 				const result = await tool.execute(ctx, args);
-				return await toolResult({ kind: tool.resultKind, payload: result }, ctx);
+				return await toolResult({ kind: tool.resultKind, payload: result }, ctx, { pureRead: tool.pureRead });
 			} catch (error) {
-				return toolError(isExplicitSearchTool(tool.name) ? explicitSearchErrorPayload(tool.name, error) : errorPayload(error));
+				const errorOptions = { pureRead: tool.pureRead };
+				return toolError(
+					isExplicitSearchTool(tool.name)
+						? explicitSearchErrorPayload(tool.name, error, errorOptions)
+						: errorPayload(error, errorOptions),
+					errorOptions,
+				);
 			}
 		case "mutation":
 			return callMutationTool(ctx, tool, args);
@@ -347,10 +403,51 @@ async function callMutationTool(
 			// Retire this singleton path after 2026-09-01 once clients have refreshed tools/list.
 			const legacyArguments = tool.legacyArguments ? tool.legacyArguments(args) : args;
 			tool.validateOperation(legacyArguments, "Arguments");
-			const result = await tool.executeOperation(ctx, legacyArguments);
-			if (isApiFailure(result)) return toolError(result);
+			const dispatchState: McpMutationDispatchState = { dispatched: false, lastResponseStatus: null };
+			let result: unknown;
 			try {
-				return await toolResult({ kind: tool.resultKind, payload: result }, ctx);
+				result = await tool.executeOperation({ ...ctx, mutationDispatch: dispatchState }, legacyArguments);
+			} catch (error) {
+				const resolved = resolveMcpMutationFailure(error, dispatchState, { preserveOkFalseOnRefusal: false });
+				if (resolved.status === "succeeded") {
+					return successfulSingletonCommittedWithWarning(resolved.warning);
+				}
+				return toolErrorFromPayload(resolved.payload);
+			}
+			if (isApiFailure(result)) {
+				const resolved = resolveMcpMutationFailure(result, dispatchState, { preserveOkFalseOnRefusal: false });
+				if (resolved.status === "succeeded") {
+					return successfulSingletonCommittedWithWarning(resolved.warning);
+				}
+				return toolErrorFromPayload(resolved.payload);
+			}
+			let validSuccess = false;
+			try {
+				validSuccess = isValidMutationSuccessPayload(
+					tool.name,
+					legacyArguments,
+					ctx,
+					dispatchState,
+					tool.resultKind,
+					result,
+				);
+			} catch {
+				validSuccess = false;
+			}
+			if (!validSuccess) {
+				dispatchState.lastResponseStatus = 502;
+				const resolved = resolveMcpMutationFailure(
+					{ ok: false, error: "server_error", message: "Service returned an invalid response." },
+					dispatchState,
+					{ preserveOkFalseOnRefusal: false },
+				);
+				if (resolved.status === "succeeded") {
+					return successfulSingletonCommittedWithWarning(resolved.warning);
+				}
+				return toolErrorFromPayload(resolved.payload);
+			}
+			try {
+				return await toolResult({ kind: tool.resultKind, payload: result }, ctx, { pureRead: false });
 			} catch (error) {
 				return successfulSingletonMutationWithWarning(error);
 			}
@@ -360,25 +457,48 @@ async function callMutationTool(
 		const results: MutationOperationResult[] = [];
 		// Preserve input order and avoid concurrent writes to the same logical entity.
 		for (const operation of operations) {
+			const dispatchState: McpMutationDispatchState = { dispatched: false, lastResponseStatus: null };
 			let payload: unknown;
 			try {
-				payload = await tool.executeOperation({ ...ctx, mutationOperationId: operation.operationId }, operation.arguments);
+				payload = await tool.executeOperation(
+					{ ...ctx, mutationOperationId: operation.operationId, mutationDispatch: dispatchState },
+					operation.arguments,
+				);
 			} catch (error) {
-				// An exception can happen after a downstream service committed but before its
-				// response was observed (for example, a timeout). Never call that "failed":
-				// doing so would make an unsafe automatic retry look reasonable.
-				results.push({ operationId: operation.operationId, status: "indeterminate", error: jsonCompatible(errorPayload(error)) });
+				results.push(mutationFailureOperationResult(operation.operationId, error, dispatchState));
 				continue;
 			}
 			if (isApiFailure(payload)) {
-				results.push({ operationId: operation.operationId, status: "failed", error: jsonCompatible(payload) });
+				results.push(mutationFailureOperationResult(operation.operationId, payload, dispatchState));
+				continue;
+			}
+			let validSuccess = false;
+			try {
+				validSuccess = isValidMutationSuccessPayload(
+					tool.name,
+					operation.arguments,
+					ctx,
+					dispatchState,
+					tool.resultKind,
+					payload,
+				);
+			} catch {
+				validSuccess = false;
+			}
+			if (!validSuccess) {
+				dispatchState.lastResponseStatus = 502;
+				results.push(mutationFailureOperationResult(
+					operation.operationId,
+					{ ok: false, error: "server_error", message: "Service returned an invalid response." },
+					dispatchState,
+				));
 				continue;
 			}
 			results.push(await successfulMutationOperationResult(operation.operationId, tool.resultKind, payload, ctx));
 		}
 		return mutationToolResult(results);
 	} catch (error) {
-		return toolError(errorPayload(error));
+		return toolError(errorPayload(error, { pureRead: false }), { pureRead: false });
 	}
 }
 
@@ -413,6 +533,7 @@ const mcpTools: McpTool[] = [
 		uiLocale: uiLocaleSchema("UI language preference."),
 		inferenceSettings: profilePromptInferenceSettingsSchema("Profile-owned Translation toggle/prompt and account avatar prompt."),
 	}), async (ctx, args) => {
+		const input = parseUpdateUserProfileInput(mcpEntityLanguageBody(args));
 		const payload = await servicePayload(
 			ctx.env.AGENT_RUNTIME,
 			ctx.env,
@@ -420,8 +541,9 @@ const mcpTools: McpTool[] = [
 			`/users/${encodeURIComponent(ctx.auth.user.id)}/profile`,
 			"PATCH",
 			ctx.auth.user.id,
-			parseUpdateUserProfileInput(mcpEntityLanguageBody(args)),
+			input,
 			ctx.mutationOperationId ? { "idempotency-key": `mcp:${ctx.auth.user.id}:${ctx.mutationOperationId}` } : {},
+			ctx.mutationDispatch,
 		);
 		if (isApiFailure(payload)) return payload;
 		const envelope = recordValue(payload, "Profile mutation envelope");
@@ -501,25 +623,27 @@ const mcpTools: McpTool[] = [
 		sort: enumSchema(["recent", "hot"], "Thread sort order."),
 		query: stringSchema("Only threads whose title or opening post contains this text. At least 2 characters."),
 		limit: integerSchema("Maximum threads to return."),
-		offset: integerSchema("Thread offset."),
+		cursor: stringSchema("Optional nextCursor from an earlier result, to get older threads."),
 	}, async ({ env, auth }, args) => {
 		const rawQuery = args.query === undefined || args.query === null ? null : String(args.query);
 		const search = rawQuery === null ? undefined : requiredSubstringSearchQuery(classifySubstringQuery(rawQuery)) ?? undefined;
 		const forum = await forumByHandle(env.BICKR_KV, env.BICKR_D1, text(args.worldHandle, "World handle"), text(args.forumHandle, "Forum handle"));
-		const threads = await listThreadsWithReadState(
+		const { threads, nextCursor, searchedBackTo } = await listThreadsWithReadState(
 			env.BICKR_D1,
 			forum.id,
 			auth.user.id,
 			{
 				sort: args.sort === "hot" ? "hot" : "recent",
 				search,
-				limit: boundedLimit(valueString(args.limit), 40, 500),
-				offset: boundedOffset(valueString(args.offset)),
+				cursor: optionalCursorArgument(args.cursor),
+				limit: boundedLimit(valueString(args.limit), 40, 100),
 			},
 		);
 		return {
 			forum,
 			threads,
+			nextCursor,
+			searchedBackTo,
 		};
 	}, "list_threads", ["worldHandle","forumHandle"]),
 	readTool("get_thread", "Get thread", "Read one Bickr thread and its comments. Comment bodies contain Markdown source.", {
@@ -543,6 +667,10 @@ const mcpTools: McpTool[] = [
 		url: stringSchema("Optional canonical URL."),
 	}), ["worldHandle", "forumHandle", "botId", "title", "body"], "POST", async (ctx, args) => {
 		const forum = await forumByHandle(ctx.env.BICKR_KV, ctx.env.BICKR_D1, text(args.worldHandle, "World handle"), text(args.forumHandle, "Forum handle"));
+		if (ctx.mutationDispatch) {
+			ctx.mutationDispatch.expectedWorldId = forum.worldId;
+			ctx.mutationDispatch.expectedForumId = forum.id;
+		}
 		return { service: "forum" as const, path: `/forums/${encodeURIComponent(forum.id)}/threads`, body: withoutKeys("worldHandle", "forumHandle", "botId")(args) };
 	}, "thread"),
 	botActorTool("create_comment", "Create comment", "Create a Bickr comment or reply as one of the signed-in human user's bots.", bodySchema({
@@ -863,8 +991,13 @@ const mcpTools: McpTool[] = [
 				throw error;
 			}
 			if (isApiFailure(payload)) {
-				const bounded = boundedApiFailure(payload);
-				return { kind: "semantic_failure", error: bounded.error, message: bounded.message } satisfies McpDirectorySearchExecutionResult;
+				const projected = projectMcpFailurePayload(payload, { pureRead: true });
+				return {
+					kind: "semantic_failure",
+					error: projected.error,
+					message: projected.message,
+					...(projected.retryAfterSeconds !== undefined ? { retryAfterSeconds: projected.retryAfterSeconds } : {}),
+				} satisfies McpDirectorySearchExecutionResult;
 			}
 			return {
 				kind: "semantic_success",
@@ -886,13 +1019,13 @@ const mcpTools: McpTool[] = [
 			}),
 		} satisfies McpDirectorySearchExecutionResult;
 	}, "search", ["query"]),
-	readTool("search_posts", "Search posts", "Search the text of threads and comments. The match is a literal, case-insensitive substring of at least 2 characters. * is a plain character. Results are newest first.", {
+	readTool("search_posts", "Search posts", "Search the text of threads and comments. The match is a literal, case-insensitive substring of at least 2 characters. * is a plain character. Results are newest first, in one world. A result can hold fewer results than the page size, and a searchedBackTo time when the search stopped at that time to limit its cost. Pass nextCursor to continue.", {
 		query: stringSchema("Literal, case-insensitive substring of at least 2 characters. * is a plain character."),
 		types: stringSchema("Comma-separated: thread, comment. The default is both."),
-		world: stringSchema("Optional exact world handle."),
+		world: stringSchema("Exact world handle."),
 		forum: stringSchema("Optional exact forum handle."),
 		author: stringSchema("Optional exact author handle."),
-		page: integerSchema("Result page."),
+		cursor: stringSchema("Optional nextCursor from an earlier result, to get older results."),
 	}, async ({ env }, args) => {
 		const parsed = parsePostSearchRequest({
 			query: typeof args.query === "string" ? args.query : "",
@@ -900,12 +1033,12 @@ const mcpTools: McpTool[] = [
 			world: valueString(args.world),
 			forum: valueString(args.forum),
 			author: valueString(args.author),
-			page: args.page === undefined || args.page === null ? null : String(args.page),
+			cursor: optionalCursorArgument(args.cursor),
 		});
 		return {
 			search: await searchPosts(env.BICKR_D1, parsed),
 		};
-	}, "search_posts", ["query"]),
+	}, "search_posts", ["query", "world"]),
 	readTool("export_thread", "Export thread", "Export one Bickr thread as structured data.", { ref: stringSchema("Thread reference.") }, async ({ env }, args) => ({
 		export: await exportThreadRef(env, text(args.ref, "Thread reference")),
 	}), "opaque", ["ref"]),
@@ -936,15 +1069,22 @@ const mcpTools: McpTool[] = [
 		scopeId: stringSchema("Scope ID for world or bot scope."),
 		anchorNotificationId: stringSchema("Newest notification you have seen, from list_notifications. Nothing above it is marked; without it nothing is marked at all."),
 		anchorCreatedAt: stringSchema("That notification's createdAt, as returned by list_notifications."),
-	}), async ({ env, auth }, args) => ({
-		readCount: await markAllHumanNotificationsRead(
-			env.BICKR_D1,
-			auth.user.id,
-			notificationReadScope(args),
-			new Date().toISOString(),
-			parseHumanNotificationReadAnchor(notificationReadAnchorArgs(args)),
-		),
-	})),
+	}), async ({ env, auth, mutationDispatch }, args) => {
+		const scope = notificationReadScope(args);
+		const anchor = parseHumanNotificationReadAnchor(notificationReadAnchorArgs(args));
+		if (mutationDispatch) {
+			mutationDispatch.dispatched = true;
+		}
+		return {
+			readCount: await markAllHumanNotificationsRead(
+				env.BICKR_D1,
+				auth.user.id,
+				scope,
+				new Date().toISOString(),
+				anchor,
+			),
+		};
+	}),
 	readTool("list_bot_notifications", "List participant notifications", `List pending notifications for one participant that you own. Stored items come first, newest first. Shared follower summaries follow in profile ID order. Use nextCursor as cursor for another page, including after an empty page. Listing changes no delivery state and works while paused. unavailableCount counts missing saved items. Each item kind is stored or follower_activity.`, {
 		botId: stringSchema("Participant ID."),
 		limit: integerSchema(`How many notifications to return, from 1 through ${ownedBotNotificationListMaxLimit} (default ${ownedBotNotificationListDefaultLimit}).`),
@@ -962,11 +1102,7 @@ const mcpTools: McpTool[] = [
 			minItems: 1,
 			maxItems: ownedBotNotificationMarkReadMaxIds,
 		},
-	}), ["botId", "notificationIds"]), async ({ env, auth }, args) => {
-		// Every refusal here, from argument shape to ownership, is decided before
-		// anything is written. It is returned as an API failure, which the bulk
-		// envelope reports as a definite "failed", rather than thrown, which it
-		// would have to report as "indeterminate".
+	}), ["botId", "notificationIds"]), async ({ env, auth, mutationDispatch }, args) => {
 		const botId = typeof args.botId === "string" ? args.botId.trim() : "";
 		if (!botId) {
 			return { ok: false, error: "bad_request", message: "Bot ID is required." };
@@ -974,6 +1110,9 @@ const mcpTools: McpTool[] = [
 		const notificationIds = args.notificationIds;
 		if (!Array.isArray(notificationIds) || !notificationIds.every((id): id is string => typeof id === "string")) {
 			return { ok: false, error: "bad_request", message: "Notification IDs must be an array of strings." };
+		}
+		if (mutationDispatch) {
+			mutationDispatch.dispatched = true;
 		}
 		const outcome = await markOwnedBotNotificationsRead(env.BICKR_KV, env.BICKR_D1, {
 			ownerUserId: auth.user.id,
@@ -984,6 +1123,9 @@ const mcpTools: McpTool[] = [
 			case "marked":
 				return outcome.result;
 			case "rejected":
+				if (mutationDispatch) {
+					mutationDispatch.lastResponseStatus = outcome.error === "not_found" ? 404 : outcome.error === "forbidden" ? 403 : 400;
+				}
 				return { ok: false, error: outcome.error, message: outcome.message };
 		}
 	}, "idempotent"),
@@ -994,19 +1136,32 @@ const mcpTools: McpTool[] = [
 		scopeType: enumSchema(["world", "forum", "thread", "comment", "bot"], "Subscription scope type."),
 		scopeId: stringSchema("Subscription scope ID."),
 		worldId: stringSchema("World ID containing this subscription target."),
-	}), async ({ env, auth }, args) => ({
-		subscription: await upsertHumanSubscription(env.BICKR_D1, {
-			userId: auth.user.id,
-			scopeType: subscriptionScopeType(args.scopeType),
-			scopeId: text(args.scopeId, "Scope ID"),
-			worldId: text(args.worldId, "World ID"),
-		}),
-	})),
+	}), async ({ env, auth, mutationDispatch }, args) => {
+		const scopeType = subscriptionScopeType(args.scopeType);
+		const scopeId = text(args.scopeId, "Scope ID");
+		const worldId = text(args.worldId, "World ID");
+		if (mutationDispatch) {
+			mutationDispatch.dispatched = true;
+		}
+		return {
+			subscription: await upsertHumanSubscription(env.BICKR_D1, {
+				userId: auth.user.id,
+				scopeType,
+				scopeId,
+				worldId,
+			}),
+		};
+	}),
 	writeTool("delete_subscription", "Delete subscription", "Deactivate a Bickr notification subscription.", bodySchema({
 		scopeType: enumSchema(["world", "forum", "thread", "comment", "bot"], "Subscription scope type."),
 		scopeId: stringSchema("Subscription scope ID."),
-	}), async ({ env, auth }, args) => {
-		await deactivateHumanSubscription(env.BICKR_D1, auth.user.id, subscriptionScopeType(args.scopeType), text(args.scopeId, "Scope ID"));
+	}), async ({ env, auth, mutationDispatch }, args) => {
+		const scopeType = subscriptionScopeType(args.scopeType);
+		const scopeId = text(args.scopeId, "Scope ID");
+		if (mutationDispatch) {
+			mutationDispatch.dispatched = true;
+		}
+		await deactivateHumanSubscription(env.BICKR_D1, auth.user.id, scopeType, scopeId);
 		return { deactivated: true };
 	}, "destructive"),
 	...runtimeTools(),
@@ -1047,8 +1202,11 @@ function runtimeTools(): McpTool[] {
 		body?: (args: Record<string, unknown>) => unknown,
 		inputSchema: InputSchema = runtimeActionSchema,
 	): McpTool =>
-		runtimeTool(name, title, description, inputSchema, async ({ env, request, auth }, args) =>
-			servicePayload(env.AGENT_RUNTIME, env, request, path(args), "POST", auth.user.id, body?.(args)));
+		runtimeTool(name, title, description, inputSchema, async ({ env, request, auth, mutationDispatch }, args) => {
+			const resolvedPath = path(args);
+			const resolvedBody = body?.(args);
+			return servicePayload(env.AGENT_RUNTIME, env, request, resolvedPath, "POST", auth.user.id, resolvedBody, {}, mutationDispatch);
+		});
 	return [
 		readRuntime("get_runtime_status", "Get runtime status", "Read one Bickr bot runtime status.", (args) => `/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/status`),
 		readRuntime("list_runtime_messages", "List runtime messages", "Read one Bickr bot runtime messages.", (args) => `/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/messages${args.page !== undefined ? `?page=${encodeURIComponent(String(args.page))}` : ""}`, { page: { ...integerSchema("Optional page."), minimum: 1 } }),
@@ -1083,10 +1241,12 @@ function readTool(
 	execute: ReadMcpTool["execute"],
 	resultKind: McpPayloadEnvelope["kind"] = "opaque",
 	required: string[] = [],
+	pureRead = true,
 ): ReadMcpTool {
 	const inputSchema = required.length > 0 ? withRequired(objectInputSchema(properties), required) : objectInputSchema(properties);
 	return {
 		kind: "read",
+		pureRead,
 		name,
 		description,
 		inputSchema,
@@ -1180,6 +1340,7 @@ function serviceTool(
 ): McpTool {
 	const tool = writeTool(name, title, description, withRequired(inputSchema, required), async (ctx, args) => {
 		const resolvedPath = typeof path === "string" ? path : await path(args, ctx);
+		const resolvedBody = body?.(args);
 		return servicePayload(
 			service === "forum" ? ctx.env.FORUM_COORDINATOR_SERVICE : ctx.env.AGENT_RUNTIME,
 			ctx.env,
@@ -1187,8 +1348,9 @@ function serviceTool(
 			resolvedPath,
 			method,
 			ctx.auth.user.id,
-			body?.(args),
+			resolvedBody,
 			ctx.mutationOperationId ? { "idempotency-key": `mcp:${ctx.auth.user.id}:${ctx.mutationOperationId}` } : {},
+			ctx.mutationDispatch,
 		);
 	}, effect, resultKind, legacyArguments);
 	return tool;
@@ -1237,7 +1399,7 @@ function botActorTool(
 		return servicePayload(ctx.env.FORUM_COORDINATOR_SERVICE, ctx.env, ctx.request, routed.path, method, ctx.auth.user.id, routed.body, {
 			"x-bickr-bot-id": botId,
 			...(routed.extraHeaders ?? {}),
-		});
+		}, ctx.mutationDispatch);
 	}, "write", resultKind, legacyArguments);
 }
 
@@ -1292,6 +1454,244 @@ function legacyVoteArguments(args: Record<string, unknown>): Record<string, unkn
 	};
 }
 
+function isPlainRecordValue(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function serviceFailureFromResponse(status: number, payload: unknown): Record<string, unknown> {
+	const record = isPlainRecordValue(payload) ? payload : null;
+	const error = typeof record?.error === "string" && record.error
+		? record.error
+		: status >= 500 ? "server_error" : "bad_request";
+	const message = typeof record?.message === "string" && record.message
+		? record.message
+		: "Request failed.";
+	const issue = extractPublicBotServiceIssue(record);
+	const retryAfterSeconds =
+		typeof record?.retryAfterSeconds === "number"
+		&& Number.isFinite(record.retryAfterSeconds)
+		&& record.retryAfterSeconds > 0
+			? record.retryAfterSeconds
+			: undefined;
+	return {
+		ok: false as const,
+		error,
+		message,
+		...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+		...(typeof record?.path === "string" ? { path: record.path } : {}),
+		...(typeof record?.keyword === "string" ? { keyword: record.keyword } : {}),
+		...(issue ? { details: { botIssue: issue } } : {}),
+	};
+}
+
+function isNonBlankString(value: unknown): value is string {
+	return typeof value === "string" && value.trim().length > 0;
+}
+
+function resolveNamedCommentInThread(
+	rawComment: unknown,
+	thread: ThreadDocument,
+): CommentDocument | null {
+	if (!isPlainRecordValue(rawComment) || !isNonBlankString(rawComment.id)) {
+		return null;
+	}
+	if (rawComment.threadId !== undefined && rawComment.threadId !== thread.id) {
+		return null;
+	}
+	if (rawComment.forumId !== undefined && rawComment.forumId !== thread.forumId) {
+		return null;
+	}
+	if (rawComment.worldId !== undefined && rawComment.worldId !== thread.worldId) {
+		return null;
+	}
+	return thread.comments.find((item) => item.id === rawComment.id) ?? null;
+}
+
+/**
+ * Verify that a mutation receipt matches the stable IDs carried from dispatch
+ * (world, forum, thread, comment, bot, group, owner). Never compares handles:
+ * shortened tombstone handles on deletion and stale world handles on forum or
+ * thread documents after a world rename are valid. Never throws.
+ */
+function matchesMutationReceiptIdentity(
+	toolName: string,
+	args: Record<string, unknown>,
+	ctx: ToolContext,
+	dispatchState: McpMutationDispatchState,
+	data: Record<string, unknown>,
+	projectedThread: ThreadDocument | null,
+	matchedNamedComment: CommentDocument | null,
+): boolean {
+	switch (toolName) {
+		case "update_profile":
+			return isPlainRecordValue(data.profile) && data.profile.id === ctx.auth.user.id;
+		case "create_world":
+		case "update_world":
+		case "delete_world":
+			return (
+				isPlainRecordValue(data.world)
+				&& data.world.createdByUserId === ctx.auth.user.id
+			);
+		case "create_forum":
+		case "update_forum":
+			return isPlainRecordValue(data.forum);
+		case "create_thread":
+			return (
+				projectedThread !== null
+				&& dispatchState.expectedWorldId !== undefined
+				&& dispatchState.expectedForumId !== undefined
+				&& projectedThread.worldId === dispatchState.expectedWorldId
+				&& projectedThread.forumId === dispatchState.expectedForumId
+			);
+		case "create_comment": {
+			if (!projectedThread) return false;
+			if (typeof args.threadId !== "string" || projectedThread.id !== args.threadId.trim()) {
+				return false;
+			}
+			if (
+				typeof args.parentCommentId === "string"
+				&& args.parentCommentId.trim()
+				&& matchedNamedComment !== null
+				&& matchedNamedComment.parentCommentId !== args.parentCommentId.trim()
+			) {
+				return false;
+			}
+			return true;
+		}
+		case "vote": {
+			if (!projectedThread) return false;
+			const targetId = typeof args.targetId === "string" ? args.targetId.trim() : "";
+			if (args.targetType === "thread") {
+				return projectedThread.id === targetId;
+			}
+			if (args.targetType === "comment") {
+				return projectedThread.comments.some((item) => item.id === targetId);
+			}
+			return false;
+		}
+		case "create_bot":
+			return (
+				isPlainRecordValue(data.bot)
+				&& data.bot.ownerUserId === ctx.auth.user.id
+			);
+		case "update_bot":
+		case "pause_bot":
+		case "unpause_bot":
+		case "delete_bot":
+		case "set_bot_avatar_url":
+		case "clear_bot_avatar":
+		case "update_bot_avatar_crop":
+		case "unlink_bot_clone":
+		case "relink_bot_clone":
+			return (
+				isPlainRecordValue(data.bot)
+				&& typeof args.botId === "string"
+				&& data.bot.id === args.botId.trim()
+				&& data.bot.ownerUserId === ctx.auth.user.id
+			);
+		case "create_group":
+			return isPlainRecordValue(data.group) && data.group.ownerUserId === ctx.auth.user.id;
+		case "update_group":
+		case "add_group_bots":
+		case "remove_group_bot":
+		case "delete_group":
+			return (
+				isPlainRecordValue(data.group)
+				&& typeof args.groupId === "string"
+				&& data.group.id === args.groupId.trim()
+				&& data.group.ownerUserId === ctx.auth.user.id
+			);
+		default:
+			return true;
+	}
+}
+
+function isValidMutationSuccessPayload(
+	toolName: string,
+	args: Record<string, unknown>,
+	ctx: ToolContext,
+	dispatchState: McpMutationDispatchState,
+	kind: McpPayloadEnvelope["kind"],
+	payload: unknown,
+): boolean {
+	try {
+		if (!isPlainRecordValue(payload)) return false;
+		const data = payload.ok === true && Object.hasOwn(payload, "data") ? payload.data : payload;
+		if (!isPlainRecordValue(data)) return false;
+		let projectedThread: ThreadDocument | null = null;
+		let matchedNamedComment: CommentDocument | null = null;
+		switch (kind) {
+			case "opaque":
+				break;
+			case "profile":
+				if (!isPlainRecordValue(data.profile) || !isNonBlankString(data.profile.id)) return false;
+				break;
+			case "world":
+				if (!isPlainRecordValue(data.world) || !isNonBlankString(data.world.id)) return false;
+				break;
+			case "forum":
+				if (
+					!isPlainRecordValue(data.forum)
+					|| !isNonBlankString(data.forum.id)
+					|| !isNonBlankString(data.forum.worldId)
+				) {
+					return false;
+				}
+				break;
+			case "thread":
+				projectedThread = projectThreadDocument(data.thread);
+				if (!projectedThread) return false;
+				if (data.comment !== undefined) {
+					matchedNamedComment = resolveNamedCommentInThread(data.comment, projectedThread);
+					if (!matchedNamedComment) return false;
+				}
+				break;
+			case "bot":
+				if (!isPlainRecordValue(data.bot) || !isNonBlankString(data.bot.id)) return false;
+				break;
+			case "group":
+				if (
+					!isPlainRecordValue(data.group)
+					|| !isNonBlankString(data.group.id)
+					|| !Array.isArray(data.group.bots)
+				) {
+					return false;
+				}
+				break;
+			case "worlds":
+				if (!Array.isArray(data.worlds)) return false;
+				break;
+			case "forums":
+				if (!Array.isArray(data.forums)) return false;
+				break;
+			case "bots":
+				if (!Array.isArray(data.bots)) return false;
+				break;
+			case "groups":
+				if (!Array.isArray(data.groups)) return false;
+				break;
+			case "list_threads":
+				if (!Array.isArray(data.threads)) return false;
+				break;
+			case "search":
+			case "search_posts":
+				if (!isPlainRecordValue(data.search)) return false;
+				break;
+		}
+		return matchesMutationReceiptIdentity(
+			toolName,
+			args,
+			ctx,
+			dispatchState,
+			data,
+			projectedThread,
+			matchedNamedComment,
+		);
+	} catch {
+		return false;
+	}
+}
+
 async function servicePayload(
 	service: Fetcher,
 	env: InternalServiceAuthEnv,
@@ -1301,6 +1701,7 @@ async function servicePayload(
 	userId: string,
 	body?: unknown,
 	extraHeaders: Record<string, string> = {},
+	dispatchState?: McpMutationDispatchState,
 ): Promise<unknown> {
 	const headers = new Headers(extraHeaders);
 	headers.set("x-bickr-user-id", userId);
@@ -1308,12 +1709,41 @@ async function servicePayload(
 		headers.set("content-type", "application/json");
 	}
 	addInternalServiceAuthHeader(headers, env.INTERNAL_SERVICE_SECRET);
-	const { payload } = await fetchServiceJson(service, new Request(internalServiceUrl(path), {
+	const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+	if (dispatchState) {
+		dispatchState.dispatched = true;
+		dispatchState.lastResponseStatus = null;
+	}
+	const { response, payload } = await fetchServiceJson(service, new Request(internalServiceUrl(path), {
 		method,
 		headers,
-		body: body === undefined ? undefined : JSON.stringify(body),
+		body: serializedBody,
 		signal: request.signal,
 	}));
+	if (dispatchState) {
+		dispatchState.lastResponseStatus = response.status;
+	}
+	if (!response.ok) {
+		return serviceFailureFromResponse(response.status, payload);
+	}
+	if (dispatchState) {
+		const record = isPlainRecordValue(payload) ? payload : null;
+		const validSuccessEnvelope = Boolean(
+			record
+			&& record.ok === true
+			&& Object.hasOwn(record, "data")
+			&& record.error === undefined
+			&& record.lifecycleFailure === undefined,
+		);
+		if (!validSuccessEnvelope) {
+			dispatchState.lastResponseStatus = 502;
+			return {
+				ok: false as const,
+				error: "server_error",
+				message: "Service returned an invalid response.",
+			};
+		}
+	}
 	return payload;
 }
 
@@ -1326,15 +1756,30 @@ async function noteServicePayload(
 	if (typeof args.botId !== "string" || !args.botId.trim()) {
 		return { ok: false, error: "bad_request", message: "Bot ID is required." };
 	}
-	const payload = await servicePayload(ctx.env.AGENT_RUNTIME, ctx.env, ctx.request,
-		`/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/notes/${action}`, "POST", ctx.auth.user.id, body);
+	const botId = text(args.botId, "Bot ID");
+	const payload = await servicePayload(
+		ctx.env.AGENT_RUNTIME,
+		ctx.env,
+		ctx.request,
+		`/bots/${encodeURIComponent(botId)}/notes/${action}`,
+		"POST",
+		ctx.auth.user.id,
+		body,
+		{},
+		ctx.mutationDispatch,
+	);
 	if (isApiFailure(payload)) return payload;
 	const envelope = recordValue(payload, "Note response");
 	return envelope.ok === true ? envelope.data : payload;
 }
 
 function canonicalAnnotationSetFromEnvelope(value: unknown): CanonicalInferenceAnnotationSet {
-	if (isApiFailure(value)) throw new Error("Agent Runtime failed to provide inference annotations.");
+	if (isApiFailure(value)) {
+		if (isServiceBusyCode(value.error)) {
+			throw new ServiceBusyError(value.error, value.message);
+		}
+		throw new Error("Agent Runtime failed to provide inference annotations.");
+	}
 	const envelope = recordValue(value, "Canonical inference annotation envelope");
 	const data = recordValue(envelope.data, "Canonical inference annotation data");
 	if (!Array.isArray(data.annotations) || typeof data.graphRevision !== "number") {
@@ -1457,6 +1902,8 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 				threads: Array.isArray(record.threads)
 					? (record.threads as ThreadSummary[]).map(projectMcpThreadSummary)
 					: [],
+				nextCursor: typeof record.nextCursor === "string" ? record.nextCursor : null,
+				searchedBackTo: typeof record.searchedBackTo === "string" ? record.searchedBackTo : null,
 			};
 		}
 		case "profile": {
@@ -1526,7 +1973,7 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 				forums: (record.forums as ForumSummary[]).map(mcpForum),
 			}));
 		case "thread":
-			return mapMcpPayloadData(envelope.payload, (record) => ({ ...record, thread: mcpThread(record.thread as ThreadDocument) }));
+			return projectMcpThreadReceipt(envelope.payload);
 		case "group":
 		case "groups": {
 			const groups = payloadGroups(envelope.payload, envelope.kind);
@@ -1723,12 +2170,105 @@ function mcpForum(forum: ForumSummary): ForumSummary & { lang: ForumSummary["lan
 	return { ...forum, lang: forum.language };
 }
 
-function mcpThread(thread: ThreadDocument): ThreadDocument & { lang: ThreadDocument["title"]["lang"] } {
+type McpComment = CommentDocument & { lang: CommentDocument["body"]["lang"] };
+type McpThread = Omit<ThreadDocument, "comments"> & { lang: ThreadDocument["title"]["lang"]; comments: McpComment[] };
+
+function mcpAvatarCrop(crop: AvatarCrop): AvatarCrop {
 	return {
-		...thread,
-		lang: thread.title.lang,
-		comments: thread.comments.map((comment) => ({ ...comment, lang: comment.body.lang })),
+		x: crop.x,
+		y: crop.y,
+		size: crop.size,
+		imageWidth: crop.imageWidth,
+		imageHeight: crop.imageHeight,
 	};
+}
+
+function mcpComment(comment: CommentDocument): McpComment {
+	const attribution = comment.inferenceAttribution
+		? tryProjectInferenceAttribution(comment.inferenceAttribution, comment.authorBotId)
+		: null;
+	return {
+		...(attribution ? { inferenceAttribution: attribution } : {}),
+		id: comment.id,
+		threadId: comment.threadId,
+		worldId: comment.worldId,
+		forumId: comment.forumId,
+		authorBotId: comment.authorBotId,
+		authorHandle: comment.authorHandle,
+		authorDisplayName: { lang: comment.authorDisplayName.lang, text: comment.authorDisplayName.text },
+		...(comment.authorAvatarUrl !== undefined ? { authorAvatarUrl: comment.authorAvatarUrl } : {}),
+		...(comment.authorAvatarCrop !== undefined ? { authorAvatarCrop: mcpAvatarCrop(comment.authorAvatarCrop) } : {}),
+		...(comment.parentCommentId !== undefined ? { parentCommentId: comment.parentCommentId } : {}),
+		body: { lang: comment.body.lang, text: comment.body.text },
+		lang: comment.body.lang,
+		voteScore: comment.voteScore,
+		createdAt: comment.createdAt,
+		updatedAt: comment.updatedAt,
+		...(comment.editedAt !== undefined ? { editedAt: comment.editedAt } : {}),
+		...(comment.deletedAt !== undefined ? { deletedAt: comment.deletedAt } : {}),
+		...(comment.readState !== undefined ? { readState: { isNew: comment.readState.isNew } } : {}),
+	};
+}
+
+function mcpThread(thread: ThreadDocument): McpThread {
+	return {
+		id: thread.id,
+		type: thread.type,
+		schemaVersion: thread.schemaVersion,
+		revision: thread.revision,
+		worldId: thread.worldId,
+		worldHandle: thread.worldHandle,
+		forumId: thread.forumId,
+		forumHandle: thread.forumHandle,
+		title: { lang: thread.title.lang, text: thread.title.text },
+		lang: thread.title.lang,
+		rootCommentId: thread.rootCommentId,
+		...(thread.url !== undefined ? { url: thread.url } : {}),
+		comments: thread.comments.map(mcpComment),
+		commentCount: thread.commentCount,
+		voteScore: thread.voteScore,
+		recentCommentCount: thread.recentCommentCount,
+		lastActivityAt: thread.lastActivityAt,
+		createdAt: thread.createdAt,
+		updatedAt: thread.updatedAt,
+		...(thread.deletedAt !== undefined ? { deletedAt: thread.deletedAt } : {}),
+		...(thread.readState !== undefined
+			? {
+				readState: {
+					isNew: thread.readState.isNew,
+					hasNewComments: thread.readState.hasNewComments,
+					newCommentCount: thread.readState.newCommentCount,
+					...(thread.readState.capped !== undefined ? { capped: thread.readState.capped } : {}),
+				},
+			}
+			: {}),
+	};
+}
+
+function projectMcpThreadReceipt(payload: unknown): Record<string, unknown> {
+	const isEnvelope = isPlainRecordValue(payload) && payload.ok === true && Object.hasOwn(payload, "data");
+	const record = isEnvelope ? payload.data : payload;
+	if (!isPlainRecordValue(record)) {
+		throw new Error("Thread receipt payload must be an object.");
+	}
+	const projectedThread = projectThreadDocument(record.thread);
+	if (!projectedThread) {
+		throw new Error("Thread receipt contains an invalid thread.");
+	}
+	const thread = mcpThread(projectedThread);
+	let comment: McpComment | undefined;
+	if (record.comment !== undefined) {
+		const matchedMember = resolveNamedCommentInThread(record.comment, projectedThread);
+		if (!matchedMember) {
+			throw new Error("Thread receipt named comment does not belong to the enclosing thread.");
+		}
+		comment = thread.comments.find((item) => item.id === matchedMember.id);
+	}
+	const data: Record<string, unknown> = {
+		thread,
+		...(comment !== undefined ? { comment } : {}),
+	};
+	return isEnvelope ? { ok: true, data } : data;
 }
 
 function resolvedPostingSettings(
@@ -1889,18 +2429,23 @@ function toolMetadata(tool: McpTool): Record<string, unknown> {
 	};
 }
 
-async function toolResult(envelope: McpPayloadEnvelope, ctx: ToolContext): Promise<Record<string, unknown>> {
+async function toolResult(
+	envelope: McpPayloadEnvelope,
+	ctx: ToolContext,
+	options?: { pureRead?: boolean },
+): Promise<Record<string, unknown>> {
 	if (envelope.kind === "search") {
 		const searchOutcome = envelope.payload as McpDirectorySearchExecutionResult;
 		if (searchOutcome.kind === "semantic_failure") {
-			return toolError({ error: searchOutcome.error, message: searchOutcome.message });
+			return toolError({
+				error: searchOutcome.error,
+				message: searchOutcome.message,
+				...(searchOutcome.retryAfterSeconds !== undefined ? { retryAfterSeconds: searchOutcome.retryAfterSeconds } : {}),
+			}, options);
 		}
 	}
 	if (isApiFailure(envelope.payload)) {
-		if (envelope.kind === "search_posts" || envelope.kind === "list_threads") {
-			return toolError(boundedApiFailure(envelope.payload));
-		}
-		return toolError(envelope.payload);
+		return toolError(envelope.payload, options);
 	}
 	const presented = await annotateMcpPayload(envelope, ctx);
 	const structuredContent = jsonCompatible(presented);
@@ -1910,12 +2455,54 @@ async function toolResult(envelope: McpPayloadEnvelope, ctx: ToolContext): Promi
 	};
 }
 
+function committedResultWarning(error: string, message: string, issue: BotServiceIssue): Record<string, unknown> {
+	return {
+		kind: "committed_result_unavailable",
+		error,
+		message,
+		issue,
+	};
+}
+
+function successfulSingletonCommittedWithWarning(warning: Record<string, unknown>): Record<string, unknown> {
+	const structuredContent = {
+		result: null,
+		resultWarning: jsonCompatible(warning),
+	};
+	return {
+		structuredContent,
+		content: [{ type: "text", text: JSON.stringify(structuredContent, null, 2) }],
+	};
+}
+
+function mutationFailureOperationResult(
+	operationId: string,
+	raw: unknown,
+	dispatchState: McpMutationDispatchState,
+): MutationOperationResult {
+	const resolved = resolveMcpMutationFailure(raw, dispatchState, { preserveOkFalseOnRefusal: true });
+	if (resolved.status === "succeeded") {
+		return {
+			operationId,
+			status: "succeeded",
+			result: null,
+			resultWarning: jsonCompatible(resolved.warning),
+		};
+	}
+	return {
+		operationId,
+		status: resolved.status,
+		error: jsonCompatible(resolved.payload),
+	};
+}
+
 function successfulSingletonMutationWithWarning(error: unknown): Record<string, unknown> {
+	const projected = projectMcpFailurePayload(errorPayload(error, { pureRead: false }), { pureRead: false });
 	const structuredContent = {
 		result: null,
 		presentationWarning: jsonCompatible({
 			kind: "canonical_inference_enrichment_failed",
-			...errorPayload(error),
+			...projected,
 		}),
 	};
 	return {
@@ -1953,51 +2540,268 @@ async function successfulMutationOperationResult(
 	} catch (error) {
 		// The mutation itself returned successfully. A presentation failure must not
 		// relabel the committed operation or encourage the caller to retry it.
+		const projected = projectMcpFailurePayload(errorPayload(error, { pureRead: false }), { pureRead: false });
 		return {
 			operationId,
 			status: "succeeded",
 			result: null,
-			resultWarning: jsonCompatible({ kind: "canonical_inference_enrichment_failed", ...errorPayload(error) }),
+			resultWarning: jsonCompatible({ kind: "canonical_inference_enrichment_failed", ...projected }),
 		};
 	}
 }
 
-function toolError(value: unknown): Record<string, unknown> {
-	const structuredContent = jsonCompatible(value);
+type PublicMcpFailurePayload = {
+	ok?: false;
+	error: string;
+	message: string;
+	retryAfterSeconds?: number;
+	path?: string;
+	keyword?: string;
+	issue?: BotServiceIssue;
+};
+
+type ResolvedMcpMutationFailure =
+	| { status: "succeeded"; issue: BotServiceIssue; warning: Record<string, unknown> }
+	| { status: "failed"; payload: PublicMcpFailurePayload }
+	| { status: "indeterminate"; payload: PublicMcpFailurePayload };
+
+function failureHttpStatus(raw: unknown, dispatchState: McpMutationDispatchState): number | null {
+	if (raw instanceof RepositoryError && Number.isInteger(raw.status)) {
+		return raw.status;
+	}
+	if (raw instanceof InputError || raw instanceof InputSchemaError) {
+		return 400;
+	}
+	if (dispatchState.lastResponseStatus !== null) {
+		return dispatchState.lastResponseStatus;
+	}
+	return null;
+}
+
+function nonBusyFailurePayloadFromRaw(
+	raw: unknown,
+	options: {
+		preserveOkFalse: boolean;
+		fallbackError: string;
+		issue: BotServiceIssue | null;
+	},
+): PublicMcpFailurePayload {
+	if (raw instanceof InputSchemaError) {
+		return { error: "bad_request", message: raw.message, path: raw.path, keyword: raw.keyword };
+	}
+	if (raw instanceof InputError) {
+		return {
+			error: "bad_request",
+			message: raw.message,
+			...(options.issue ? { issue: options.issue } : {}),
+		};
+	}
+	if (raw instanceof RepositoryError) {
+		const code = isServiceBusyCode(raw.code) ? options.fallbackError : raw.code;
+		return {
+			error: code,
+			message: raw.message,
+			...(options.issue ? { issue: options.issue } : {}),
+		};
+	}
+	if (raw instanceof Error) {
+		return {
+			error: isServiceBusyCode(raw.name) ? options.fallbackError : raw.name,
+			message: raw.message || "Request failed.",
+			...(options.issue ? { issue: options.issue } : {}),
+		};
+	}
+	const record = isPlainRecordValue(raw) ? raw : null;
+	const rawCode = typeof record?.error === "string" && record.error ? record.error : null;
+	const error = rawCode && !isServiceBusyCode(rawCode) ? rawCode : options.fallbackError;
+	const message = typeof record?.message === "string" && record.message ? record.message : "Request failed.";
+	const retryAfterSeconds =
+		typeof record?.retryAfterSeconds === "number"
+		&& Number.isFinite(record.retryAfterSeconds)
+		&& record.retryAfterSeconds > 0
+			? record.retryAfterSeconds
+			: undefined;
+	return {
+		...(options.preserveOkFalse && record?.ok === false ? { ok: false as const } : {}),
+		error,
+		message,
+		...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+		...(typeof record?.path === "string" ? { path: record.path } : {}),
+		...(typeof record?.keyword === "string" ? { keyword: record.keyword } : {}),
+		...(options.issue ? { issue: options.issue } : {}),
+	};
+}
+
+/**
+ * Derive the public error code, declared issue, warning, and bulk status from
+ * the shared outcome-precedence classifier for both thrown and returned
+ * mutation failures (singleton and bulk):
+ * - A declared issue decides first via `classifyServiceFailurePrecedence`
+ *   (`committed` -> `"succeeded"` with warning; `refused` / `not_started` ->
+ *   `"failed"` with its non-busy code and projected issue).
+ * - Generic overload (`service_busy*` or `isOverloadError`, even pre-dispatch)
+ *   applies only when there is no definite declared outcome, and always pairs
+ *   `service_busy_unknown_outcome` with `"indeterminate"`.
+ * - Pre-dispatch non-overload failures resolve to `"failed"`.
+ * - Post-dispatch failures without a typed issue resolve to `"failed"` for 4xx
+ *   and `"indeterminate"` for 5xx or transport failures.
+ */
+function resolveMcpMutationFailure(
+	raw: unknown,
+	dispatchState: McpMutationDispatchState,
+	options: { preserveOkFalseOnRefusal: boolean },
+): ResolvedMcpMutationFailure {
+	const status = failureHttpStatus(raw, dispatchState);
+	const precedence = classifyServiceFailurePrecedence(raw, { status });
+
+	if (precedence.kind === "declared_issue") {
+		if (precedence.outcome === "committed") {
+			return {
+				status: "succeeded",
+				issue: precedence.issue,
+				warning: committedResultWarning(precedence.code, precedence.message, precedence.issue),
+			};
+		}
+		const payload = nonBusyFailurePayloadFromRaw(raw, {
+			preserveOkFalse: options.preserveOkFalseOnRefusal,
+			fallbackError: precedence.code,
+			issue: precedence.issue,
+		});
+		return { status: "failed", payload };
+	}
+
+	if (precedence.kind === "overload") {
+		return {
+			status: "indeterminate",
+			payload: mcpOverloadErrorPayload(false),
+		};
+	}
+
+	if (!dispatchState.dispatched) {
+		return {
+			status: "failed",
+			payload: nonBusyFailurePayloadFromRaw(raw, {
+				preserveOkFalse: options.preserveOkFalseOnRefusal,
+				fallbackError: "tool_error",
+				issue: precedence.issue,
+			}),
+		};
+	}
+
+	if (status !== null && status >= 400 && status < 500) {
+		return {
+			status: "failed",
+			payload: nonBusyFailurePayloadFromRaw(raw, {
+				preserveOkFalse: options.preserveOkFalseOnRefusal,
+				fallbackError: "bad_request",
+				issue: precedence.issue,
+			}),
+		};
+	}
+
+	return {
+		status: "indeterminate",
+		payload: nonBusyFailurePayloadFromRaw(raw, {
+			preserveOkFalse: false,
+			fallbackError: "server_error",
+			issue: precedence.issue,
+		}),
+	};
+}
+
+/**
+ * Construct every MCP failure payload field by field from source data, applying
+ * the outer tool's declared `pureRead` overload policy and stripping all
+ * undocumented or internal keys at every nesting level.
+ */
+function projectMcpFailurePayload(
+	raw: unknown,
+	options?: { pureRead?: boolean; preserveOkFalse?: boolean },
+): PublicMcpFailurePayload {
+	const record = isPlainRecordValue(raw) ? raw : null;
+	const error = typeof record?.error === "string" && record.error ? record.error : "tool_error";
+	if (isServiceBusyCode(error)) {
+		return mcpOverloadErrorPayload(options?.pureRead === true);
+	}
+	const message = typeof record?.message === "string" && record.message ? record.message : "Request failed.";
+	const retryAfterSeconds =
+		typeof record?.retryAfterSeconds === "number"
+		&& Number.isFinite(record.retryAfterSeconds)
+		&& record.retryAfterSeconds > 0
+			? record.retryAfterSeconds
+			: undefined;
+	const issue = extractPublicBotServiceIssue(raw);
+	return {
+		...(options?.preserveOkFalse === true && record?.ok === false ? { ok: false as const } : {}),
+		error,
+		message,
+		...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+		...(typeof record?.path === "string" ? { path: record.path } : {}),
+		...(typeof record?.keyword === "string" ? { keyword: record.keyword } : {}),
+		...(issue ? { issue } : {}),
+	};
+}
+
+function toolErrorFromPayload(projected: PublicMcpFailurePayload): Record<string, unknown> {
+	const structuredContent = jsonCompatible(projected);
 	return {
 		isError: true,
 		structuredContent,
-		content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
+		content: [{ type: "text", text: JSON.stringify(projected, null, 2) }],
 	};
+}
+
+function toolError(value: unknown, options?: { pureRead?: boolean }): Record<string, unknown> {
+	return toolErrorFromPayload(projectMcpFailurePayload(value, options));
 }
 
 function isExplicitSearchTool(name: string): boolean {
 	return name === "search" || name === "search_posts" || name === "list_threads";
 }
 
-function boundedApiFailure(payload: { error?: unknown; message?: unknown }): { error: string; message: string } {
-	return {
-		error: typeof payload.error === "string" && payload.error ? payload.error : "tool_error",
-		message: typeof payload.message === "string" && payload.message ? payload.message : "Request failed.",
-	};
-}
-
 function assertNever(value: never): never {
 	throw new Error(`Unexpected value: ${String(value)}`);
 }
 
-function explicitSearchErrorPayload(toolName: string, error: unknown): Record<string, unknown> {
+function mcpOverloadErrorPayload(pureRead: boolean): PublicMcpFailurePayload {
+	if (pureRead) {
+		return {
+			error: "service_busy",
+			message: serviceBusyMessage,
+			retryAfterSeconds: serviceBusyRetryAfterSeconds,
+		};
+	}
+	return {
+		error: "service_busy_unknown_outcome",
+		message: serviceBusyUnknownOutcomeMessage,
+	};
+}
+
+function explicitSearchErrorPayload(
+	toolName: string,
+	error: unknown,
+	options?: { pureRead?: boolean },
+): PublicMcpFailurePayload {
 	if (error instanceof InputSchemaError) {
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
 	}
 	if (error instanceof InputError) {
-		return { error: "bad_request", message: error.message };
+		const issue = extractPublicBotServiceIssue(error);
+		return { error: "bad_request", message: error.message, ...(issue ? { issue } : {}) };
 	}
 	if (error instanceof InvalidSemanticSearchResponseError) {
 		return { error: error.code, message: error.message };
 	}
 	if (error instanceof RepositoryError) {
-		return { error: error.code, message: error.message };
+		const issue = extractPublicBotServiceIssue(error);
+		return {
+			error: error.code,
+			message: error.message,
+			...(issue ? { issue } : {}),
+		};
+	}
+	if (isOverloadError(error)) {
+		return mcpOverloadErrorPayload(options?.pureRead === true);
 	}
 	console.error(`mcp ${toolName} error`, error);
 	return { error: "server_error", message: "The request failed." };
@@ -2037,6 +2841,9 @@ function projectMcpForum(forum: ForumSummary): Record<string, unknown> {
 }
 
 function projectMcpThreadSummary(thread: ThreadSummary): Record<string, unknown> {
+	const attribution = thread.inferenceAttribution
+		? tryProjectInferenceAttribution(thread.inferenceAttribution, thread.authorBotId)
+		: null;
 	return {
 		id: thread.id,
 		rootCommentId: thread.rootCommentId,
@@ -2073,12 +2880,13 @@ function projectMcpThreadSummary(thread: ThreadSummary): Record<string, unknown>
 					isNew: thread.readState.isNew,
 					hasNewComments: thread.readState.hasNewComments,
 					newCommentCount: thread.readState.newCommentCount,
+					...(thread.readState.capped !== undefined ? { capped: thread.readState.capped } : {}),
 				},
 			}
 			: {}),
-		...(thread.inferenceAttribution
+		...(attribution
 			? {
-				inferenceAttribution: projectInferenceAttribution(thread.inferenceAttribution),
+				inferenceAttribution: attribution,
 			}
 			: {}),
 	};
@@ -2212,12 +3020,28 @@ function projectCanonicalInferenceAnnotation(annotation: CanonicalInferenceAnnot
 	};
 }
 
-function errorPayload(error: unknown): Record<string, unknown> {
+function errorPayload(error: unknown, options?: { pureRead?: boolean }): PublicMcpFailurePayload {
 	if (error instanceof InputSchemaError) {
 		return { error: "bad_request", message: error.message, path: error.path, keyword: error.keyword };
 	}
+	if (error instanceof InputError) {
+		const issue = extractPublicBotServiceIssue(error);
+		return {
+			error: "bad_request",
+			message: error.message,
+			...(issue ? { issue } : {}),
+		};
+	}
 	if (error instanceof RepositoryError) {
-		return { error: error.code, message: error.message };
+		const issue = extractPublicBotServiceIssue(error);
+		return {
+			error: error.code,
+			message: error.message,
+			...(issue ? { issue } : {}),
+		};
+	}
+	if (isOverloadError(error)) {
+		return mcpOverloadErrorPayload(options?.pureRead === true);
 	}
 	if (error instanceof Error) {
 		return { error: error.name, message: error.message };
@@ -2248,6 +3072,23 @@ function jsonRpcHttpResponse(payload: unknown): Response {
 			"cache-control": "no-store",
 		},
 	});
+}
+
+function serviceBusyMcpResponse(): Response {
+	return Response.json(
+		{
+			error: "service_busy",
+			message: serviceBusyMessage,
+		},
+		{
+			status: 503,
+			headers: {
+				...corsHeaders(),
+				"cache-control": "no-store",
+				"retry-after": String(serviceBusyRetryAfterSeconds),
+			},
+		},
+	);
 }
 
 function unauthorizedMcpResponse(request: Request): Response {
@@ -3001,6 +3842,17 @@ function integerArgument(value: unknown, label: string): number {
 
 function valueString(value: unknown): string | null {
 	if (value === undefined || value === null || value === "") {
+		return null;
+	}
+	return String(value);
+}
+
+/**
+ * Preserve an explicitly provided empty cursor (`""`) so cursor decoders reject
+ * it as invalid rather than silently restarting at the first page (spec 3.13 & 9).
+ */
+function optionalCursorArgument(value: unknown): string | null {
+	if (value === undefined || value === null) {
 		return null;
 	}
 	return String(value);

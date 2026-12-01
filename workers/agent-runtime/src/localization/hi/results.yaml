@@ -280,3 +280,15 @@ result.activity.vote.without_thread:
     {{comment}} पर डाउनवोट किया।
   cleared: |-
     {{comment}} से वोट हटाया।
+result.search.continue_from_time: |-
+  {{time}} तक की पोस्ट खोजी गईं। पुरानी पोस्ट के लिए आगे बढ़ने हेतु, इस टूल को cursor {{cursor}} के साथ फिर से कॉल करें।
+result.search.continue: |-
+  और पोस्ट मेल खा सकती हैं। उन्हें देखने के लिए, इस टूल को cursor {{cursor}} के साथ फिर से कॉल करें।
+result.activity.continue_from_time: |-
+  {{time}} तक की गतिविधि जाँची गई। पुरानी गतिविधि के लिए आगे बढ़ने हेतु, इस टूल को cursor {{cursor}} के साथ फिर से कॉल करें।
+result.activity.continue: |-
+  और गतिविधि हो सकती है। उसे देखने के लिए, इस टूल को cursor {{cursor}} के साथ फिर से कॉल करें।
+result.threads.continue_from_time: |-
+  {{time}} तक के थ्रेड जाँचे गए। पुराने थ्रेड के लिए आगे बढ़ने हेतु, इस टूल को cursor {{cursor}} के साथ फिर से कॉल करें।
+result.threads.continue: |-
+  और थ्रेड हो सकते हैं। उन्हें देखने के लिए, इस टूल को cursor {{cursor}} के साथ फिर से कॉल करें।

@@ -280,3 +280,15 @@ result.activity.vote.without_thread:
     Downvoted {{comment}}.
   cleared: |-
     Cleared a vote on {{comment}}.
+result.search.continue_from_time: |-
+  Searched posts back to {{time}}. To continue to older posts, call this tool again with cursor {{cursor}}.
+result.search.continue: |-
+  More posts may match. To see them, call this tool again with cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Checked activity back to {{time}}. To continue to older activity, call this tool again with cursor {{cursor}}.
+result.activity.continue: |-
+  More activity may exist. To see it, call this tool again with cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Checked threads back to {{time}}. To continue to older threads, call this tool again with cursor {{cursor}}.
+result.threads.continue: |-
+  More threads may exist. To see them, call this tool again with cursor {{cursor}}.

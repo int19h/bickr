@@ -127,8 +127,11 @@ describe("bot tool searchThreads (Part E, T9, T2)", () => {
 			});
 		}
 
-		const hits = await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 20, now);
+		const page1 = await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 20, now);
+		const hits = page1.posts;
 		expect(hits).toHaveLength(20);
+		expect(page1.nextCursor).not.toBeNull();
+		expect(page1.searchedBackTo).toBeNull();
 		expect(hits.slice(0, 5).map((hit) => hit.commentId)).toEqual([
 			"cmt_new_4",
 			"cmt_new_3",
@@ -137,17 +140,26 @@ describe("bot tool searchThreads (Part E, T9, T2)", () => {
 			"cmt_new_0",
 		]);
 		expect(hits[5]?.threadId).toBe("thr_24");
-		// Internal sort columns must never leak onto ThreadSearchHit
+		// Internal sort/key columns must never leak onto ThreadSearchHit
 		for (const hit of hits) {
 			expect(hit).not.toHaveProperty("sortTime");
 			expect(hit).not.toHaveProperty("sortKind");
 			expect(hit).not.toHaveProperty("sortId");
+			expect(hit).not.toHaveProperty("_keyId");
+			expect(hit).not.toHaveProperty("_keyTime");
+			expect(hit).not.toHaveProperty("_isStatus");
 		}
+		// Continuing with nextCursor returns the remaining 10 older threads and then ends.
+		const page2 = await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 20, now, page1.nextCursor);
+		expect(page2.posts).toHaveLength(10);
+		expect(page2.posts[0]?.threadId).toBe("thr_09");
+		expect(page2.posts[9]?.threadId).toBe("thr_00");
+		expect(page2.nextCursor).toBeNull();
 	});
 
-	it("preserves legacy root commentId !== threadId and breaks equal-time ties in UTF-8 byte order across limit", async () => {
+	it("preserves legacy root commentId !== threadId and breaks equal-time ties by rank then rowid DESC across cursor pages (8.1)", async () => {
 		const sameTime = "2026-08-10T10:00:00.000Z";
-		// Legacy root whose rootCommentId differs from threadId
+		// Legacy root whose rootCommentId differs from threadId; ordered by created_at (8.1.1), not last_activity_at.
 		await insertThread({
 			threadId: "thr_legacy",
 			rootCommentId: "cmt_legacy_root",
@@ -155,30 +167,34 @@ describe("bot tool searchThreads (Part E, T9, T2)", () => {
 			createdAt: "2026-08-09T00:00:00.000Z",
 			lastActivityAt: sameTime,
 		});
-		// IDs ending in U+E000 vs U+10000: in UTF-8 bytes (SQLite BINARY),
-		// U+10000 (F0 90 80 80) > U+E000 (EE 80 80), opposite to UTF-16 code units!
-		const threadHighUtf8 = `thr_tie_\u{10000}`;
-		const threadLowUtf8 = `thr_tie_\uE000`;
+		const threadFirst = "thr_tie_first";
+		const threadSecond = "thr_tie_second";
 		await insertThread({
-			threadId: threadLowUtf8,
-			rootCommentId: "cmt_root_e000",
-			text: "Tie lantern e000",
+			threadId: threadFirst,
+			rootCommentId: "cmt_root_first",
+			text: "Tie lantern first",
 			createdAt: sameTime,
 			lastActivityAt: sameTime,
 		});
 		await insertThread({
-			threadId: threadHighUtf8,
-			rootCommentId: "cmt_root_10000",
-			text: "Tie lantern 10000",
+			threadId: threadSecond,
+			rootCommentId: "cmt_root_second",
+			text: "Tie lantern second",
 			createdAt: sameTime,
 			lastActivityAt: sameTime,
 		});
 
-		// Cutoff of 2 across equal timestamps: U+10000 must beat U+E000!
+		// Cutoff of 2 across equal timestamps: newer rowid (threadSecond) beats earlier rowid (threadFirst).
 		const cutHits = await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 2, now);
-		expect(cutHits.map((h) => h.threadId)).toEqual([threadHighUtf8, threadLowUtf8]);
+		expect(cutHits.posts.map((h) => h.threadId)).toEqual([threadSecond, threadFirst]);
+		expect(cutHits.nextCursor).not.toBeNull();
+		const cutPage2 = await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 2, now, cutHits.nextCursor);
+		expect(cutPage2.posts.map((h) => h.threadId)).toEqual(["thr_legacy"]);
+		expect(cutPage2.posts[0]?.commentId).toBe("cmt_legacy_root");
+		expect(cutPage2.posts[0]?.rootCommentId).toBe("cmt_legacy_root");
+		expect(cutPage2.nextCursor).toBeNull();
 
-		// Now add >20 equal-time hits including two replies in one thread and the legacy root
+		// Now add >20 equal-time hits including replies
 		for (let i = 0; i < 12; i += 1) {
 			const pad = String(i).padStart(2, "0");
 			await insertThread({
@@ -199,23 +215,20 @@ describe("bot tool searchThreads (Part E, T9, T2)", () => {
 		}
 
 		const fullPage = await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 20, now);
-		expect(fullPage).toHaveLength(20);
-		// All 15 threads come before replies (sortKind 0 < 1)
-		const threadHits = fullPage.slice(0, 15);
-		const replyHits = fullPage.slice(15);
+		expect(fullPage.posts).toHaveLength(20);
+		// All 14 equal-time threads come before equal-time replies (rank 0 < rank 1)
+		const threadHits = fullPage.posts.slice(0, 14);
+		const replyHits = fullPage.posts.slice(14);
 		expect(threadHits.every((h) => h.rootCommentId !== undefined)).toBe(true);
 		expect(replyHits.every((h) => h.rootCommentId === undefined)).toBe(true);
-		// Legacy root keeps its distinct commentId and its own createdAt (not lastActivityAt)
-		const legacyHit = threadHits.find((h) => h.threadId === "thr_legacy");
-		expect(legacyHit).toBeDefined();
-		expect(legacyHit?.commentId).toBe("cmt_legacy_root");
-		expect(legacyHit?.rootCommentId).toBe("cmt_legacy_root");
-		expect(legacyHit?.createdAt).toBe("2026-08-09T00:00:00.000Z");
-		// Thread tie order: U+10000 before U+E000 before 'thr_legacy' before 'thr_a_11'..'thr_a_00'
-		expect(threadHits[0]?.threadId).toBe(threadHighUtf8);
-		expect(threadHits[1]?.threadId).toBe(threadLowUtf8);
-		expect(threadHits[2]?.threadId).toBe("thr_legacy");
-		expect(replyHits.map((h) => h.commentId)).toEqual(["cmt_r_11", "cmt_r_10", "cmt_r_09", "cmt_r_08", "cmt_r_07"]);
+		expect(threadHits[0]?.threadId).toBe("thr_a_11");
+		expect(threadHits[13]?.threadId).toBe(threadFirst);
+		expect(replyHits.map((h) => h.commentId)).toEqual(["cmt_r_11", "cmt_r_10", "cmt_r_09", "cmt_r_08", "cmt_r_07", "cmt_r_06"]);
+
+		// Continuing with nextCursor returns remaining 6 equal-time replies, then the older thr_legacy
+		const nextPage = await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 20, now, fullPage.nextCursor);
+		expect(nextPage.posts.map((h) => h.commentId)).toEqual(["cmt_r_05", "cmt_r_04", "cmt_r_03", "cmt_r_02", "cmt_r_01", "cmt_r_00", "cmt_legacy_root"]);
+		expect(nextPage.nextCursor).toBeNull();
 	});
 
 	it("hides threads and replies when only their forum is deleted (T2)", async () => {
@@ -230,9 +243,9 @@ describe("bot tool searchThreads (Part E, T9, T2)", () => {
 			text: "Visible lantern reply",
 			createdAt: now,
 		});
-		expect(await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 20, now)).toHaveLength(2);
+		expect((await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 20, now)).posts).toHaveLength(2);
 
 		await env.BICKR_D1.prepare("UPDATE forums_index SET deleted_at = ? WHERE forum_id = 'f_bot_search'").bind(now).run();
-		expect(await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 20, now)).toEqual([]);
+		expect((await searchThreads(env.BICKR_D1, "w_bot_search", "lantern", 20, now)).posts).toEqual([]);
 	});
 });

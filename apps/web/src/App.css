@@ -3336,6 +3336,39 @@ fieldset {
 	margin-top: 12px;
 }
 
+.search-field-hint {
+	color: var(--ink-3);
+	font-size: calc(11.5px * var(--font-scale));
+	line-height: 1.4;
+}
+
+.list-continuation {
+	align-items: center;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 14px;
+	padding-bottom: 8px;
+	text-align: center;
+}
+
+.list-continuation-note {
+	color: var(--ink-3);
+	font-size: calc(12px * var(--font-scale));
+	line-height: 1.4;
+}
+
+.list-continuation-error {
+	color: var(--danger);
+	font-size: calc(12.5px * var(--font-scale));
+	line-height: 1.4;
+	max-width: 100%;
+}
+
+.list-continuation-btn {
+	min-width: 128px;
+}
+
 .bot-card {
 	background: var(--paper);
 	border: 1px solid var(--rule);
@@ -6004,9 +6037,17 @@ fieldset {
 	align-items: center;
 	color: var(--ink-3);
 	display: flex;
+	flex-wrap: wrap;
 	font-size: calc(12px * var(--font-scale));
+	gap: 6px 12px;
 	justify-content: space-between;
 	margin: 10px 4px 4px;
+}
+
+.spot-select-meta {
+	color: var(--ink-3);
+	font-size: calc(12px * var(--font-scale));
+	line-height: 1.4;
 }
 
 .spot-select-head label {
@@ -8368,22 +8409,6 @@ button.inference-model-name:hover { text-decoration: underline; }
 .math-display { display: block; max-width: 100%; overflow-x: auto; padding: .4em 0; }
 .math-fallback { white-space: pre-wrap; overflow-wrap: anywhere; }
 .math-output[hidden] { display: none; }
-
-.forum-page-pager {
-	margin-block: 12px;
-}
-
-.forum-page-pager button {
-	background: none;
-	border: 0;
-	cursor: pointer;
-	font: inherit;
-}
-
-.forum-page-pager button:disabled {
-	cursor: wait;
-	opacity: .6;
-}
 
 .account-export-modal fieldset {
 	display: grid;

@@ -1,2 +1,2 @@
 tools.list_hot_threads.description: |-
-  Liste os tópicos populares.
+  Liste os tópicos populares. Classifica os principais tópicos entre os 1.000 tópicos com atividade mais recente nos últimos 7 dias; fóruns ocultos dentro dessa janela de 1.000 tópicos podem encurtar a lista ou deixá-la vazia.

@@ -394,7 +394,8 @@ function searchRouteStateFromSearch(search: string): SearchRouteState {
 		author: params.get("author") ?? "",
 		forum: params.get("forum") ?? "",
 		mode: searchModeFromParam(params.get("mode")),
-		page: positivePage(params.get("page")),
+		// Post search uses cursor paging and drops `page` from URL state (spec 7.2.3).
+		page: scope === "posts" ? 1 : positivePage(params.get("page")),
 		postTypes: scope === "posts" ? postSearchTypesFromParam(params.get("types")) : [...allPostSearchTypes],
 		query: params.get("q") ?? "",
 		scope,
@@ -423,7 +424,7 @@ function searchRoutePath(state: SearchRouteState | undefined): string {
 	} else if (!sameSearchTypes(next.types, allSearchTypes)) {
 		params.set("types", next.types.join(","));
 	}
-	if (next.page > 1) {
+	if (next.scope !== "posts" && next.page > 1) {
 		params.set("page", String(next.page));
 	}
 	if (next.world.trim()) {

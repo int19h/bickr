@@ -429,11 +429,13 @@ async function forumMetadataByHandle(db: D1Database, worldHandle: string, forumH
 				f.handle,
 				f.description,
 				f.personal_bot_id AS personalBotId
-			 FROM forums_index f
-			 JOIN worlds_index w ON w.world_id = f.world_id AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
-			 WHERE f.world_handle = ? AND f.handle = ? AND f.deleted_at IS NULL`,
+			 FROM worlds_index w
+			 CROSS JOIN forums_index f
+				ON f.world_id = w.world_id AND f.handle = ? AND f.deleted_at IS NULL
+			 WHERE w.handle = ? AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
+			 LIMIT 1`,
 		)
-		.bind(worldHandle, forumHandle)
+		.bind(forumHandle, worldHandle)
 		.first<ForumMetadataRow>();
 	if (!forum) {
 		throw new RepositoryError("not_found", "Forum not found.", 404);

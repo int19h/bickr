@@ -1,3 +1,4 @@
+import { projectWorldSummary } from "./internal-documents";
 import type { CreateWorldInput, WorldSummary } from "./model";
 import { RepositoryError } from "./repository";
 
@@ -14,7 +15,7 @@ export type WorldLifecycleMutation =
 
 export type WorldLifecycleMutationResult =
 	| { kind: "world_materialized"; world: WorldSummary }
-	| { kind: "world_compensated" }
+	| { kind: "world_compensated"; worldId: string }
 	| { kind: "world_deleted"; world: WorldSummary };
 
 export function parseWorldLifecycleMutationResult(value: unknown): WorldLifecycleMutationResult {
@@ -27,13 +28,19 @@ export function parseWorldLifecycleMutationResult(value: unknown): WorldLifecycl
 	const record = value as Record<string, unknown>;
 	switch (record.kind) {
 		case "world_materialized":
-		case "world_deleted":
-			if (!record.world || typeof record.world !== "object" || Array.isArray(record.world)) {
+		case "world_deleted": {
+			const world = projectWorldSummary(record.world);
+			if (!world) {
 				throw invalidResult();
 			}
-			return { kind: record.kind, world: record.world as WorldSummary };
-		case "world_compensated":
-			return { kind: record.kind };
+			return { kind: record.kind, world };
+		}
+		case "world_compensated": {
+			if (typeof record.worldId !== "string" || !record.worldId) {
+				throw invalidResult();
+			}
+			return { kind: record.kind, worldId: record.worldId };
+		}
 		default:
 			throw invalidResult();
 	}

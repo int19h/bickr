@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   키워드로 스레드 제목과 댓글을 검색합니다.
+
+tools.search_threads.properties.cursor.description: |-
+  더 오래된 게시물을 이어서 검색하려면 이전 결과의 nextCursor 값을 전달하세요.

@@ -4,8 +4,20 @@ import {
 	type ActivityKind,
 	type ActivityRequest,
 } from "@bickr/shared/activity-kinds";
+import { decodeKeyCursor } from "@bickr/shared/bounded-search";
 import { classifySubstringQuery, requiredSubstringSearchQuery } from "@bickr/shared/indexed-substring-search";
 import { InputError } from "@bickr/shared/validation";
+import { ClientOutdatedError } from "./_errors";
+
+export function requireCursorPaging(url: URL): void {
+	if (
+		url.searchParams.get("paging") !== "cursor"
+		|| url.searchParams.has("page")
+		|| url.searchParams.has("offset")
+	) {
+		throw new ClientOutdatedError();
+	}
+}
 
 export function boundedLimit(value: string | null, defaultValue = 30, maxValue = 100): number {
 	const parsed = Number(value ?? defaultValue);
@@ -34,11 +46,18 @@ export function parseActivityRequest(url: URL): ActivityRequest {
 	}
 	const search = requiredSubstringSearchQuery(classifySubstringQuery(url.searchParams.get("q")));
 	const limit = boundedLimit(url.searchParams.get("limit"));
+	const rawCursor = url.searchParams.get("cursor");
+	const cursor = rawCursor !== null ? decodeKeyCursor(rawCursor) : undefined;
 	if (!isSearchableActivityKind(kind)) {
 		if (search !== null) {
 			throw new InputError("Votes and follows cannot be searched.");
 		}
-		return { kind, limit };
+		return cursor ? { kind, limit, cursor } : { kind, limit };
 	}
-	return search ? { kind, limit, search } : { kind, limit };
+	return {
+		kind,
+		limit,
+		...(search ? { search } : {}),
+		...(cursor ? { cursor } : {}),
+	};
 }

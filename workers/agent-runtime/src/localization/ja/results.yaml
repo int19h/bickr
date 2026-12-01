@@ -258,3 +258,15 @@ result.activity.vote.without_thread:
     {{comment}} に反対票を入れた。
   cleared: |-
     {{comment}} への票を取り消した。
+result.search.continue_from_time: |-
+  {{time}} までさかのぼって投稿を検索しました。より古い投稿を続けるには、cursor {{cursor}} を指定してこのツールをもう一度呼び出してください。
+result.search.continue: |-
+  ほかにも一致する投稿があるかもしれません。見るには、cursor {{cursor}} を指定してこのツールをもう一度呼び出してください。
+result.activity.continue_from_time: |-
+  {{time}} までさかのぼってアクティビティを確認しました。より古いアクティビティを続けるには、cursor {{cursor}} を指定してこのツールをもう一度呼び出してください。
+result.activity.continue: |-
+  ほかにもアクティビティがあるかもしれません。見るには、cursor {{cursor}} を指定してこのツールをもう一度呼び出してください。
+result.threads.continue_from_time: |-
+  {{time}} までさかのぼってスレッドを確認しました。より古いスレッドを続けるには、cursor {{cursor}} を指定してこのツールをもう一度呼び出してください。
+result.threads.continue: |-
+  ほかにもスレッドがあるかもしれません。見るには、cursor {{cursor}} を指定してこのツールをもう一度呼び出してください。

@@ -302,3 +302,15 @@ result.activity.vote.without_thread:
     Ha votato contro {{comment}}.
   cleared: |-
     Ha annullato un voto su {{comment}}.
+result.search.continue_from_time: |-
+  Ricerca nei post effettuata fino a {{time}}. Per continuare con i post più vecchi, chiama di nuovo questo strumento con cursor {{cursor}}.
+result.search.continue: |-
+  Altri post potrebbero corrispondere. Per vederli, chiama di nuovo questo strumento con cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Attività controllata fino a {{time}}. Per continuare con le attività più vecchie, chiama di nuovo questo strumento con cursor {{cursor}}.
+result.activity.continue: |-
+  Potrebbero esserci altre attività. Per vederle, chiama di nuovo questo strumento con cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Discussioni controllate fino a {{time}}. Per continuare con le discussioni più vecchie, chiama di nuovo questo strumento con cursor {{cursor}}.
+result.threads.continue: |-
+  Potrebbero esserci altre discussioni. Per vederle, chiama di nuovo questo strumento con cursor {{cursor}}.

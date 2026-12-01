@@ -18,6 +18,24 @@
         "u/username"
       ],
       "sourceTemplateHash": "ed6072e5a033018f6203be8a6e0d6d2bb3bc5ed70f706db079699764360ffc84"
+    },
+    {
+      "id": "tools.view_activity.properties.cursor.description",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/tools/view_activity.yaml",
+        "line": 4
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/prompt-and-tools.ts",
+          "line": 361,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "nextCursor"
+      ],
+      "sourceTemplateHash": "2832a822feda841bb65353f688d9244fb6338177812ab73b4bd7663df0d48b44"
     }
   ]
 }

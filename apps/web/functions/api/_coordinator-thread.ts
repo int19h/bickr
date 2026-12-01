@@ -2,6 +2,7 @@ import { addInternalServiceAuthHeader, internalServiceUrl } from "@bickr/shared/
 import { type ApiErrorCode, type ThreadDocument } from "@bickr/shared/model";
 import { RepositoryError } from "@bickr/shared/repository";
 import type { AppEnv } from "./_auth";
+import { ServiceBusyError } from "./_errors";
 import { fetchServiceJson } from "./_proxy";
 
 /**
@@ -30,6 +31,9 @@ export async function readCoordinatorThread(
 		return payload.data.thread;
 	}
 	if (isErrorPayload(payload)) {
+		if (payload.error === "service_busy" || payload.error === "service_busy_unknown_outcome") {
+			throw new ServiceBusyError(payload.error, payload.message);
+		}
 		throw new RepositoryError(repositoryErrorCode(payload.error), payload.message, response.status);
 	}
 	throw new RepositoryError("server_error", response.statusText || "Thread response was invalid.", response.status || 500);
@@ -57,5 +61,11 @@ function isErrorPayload(value: unknown): value is { ok: false; error: ApiErrorCo
 }
 
 function repositoryErrorCode(value: ApiErrorCode): RepositoryError["code"] {
-	return value === "oauth_error" ? "server_error" : value;
+	if (value === "oauth_error" || value === "service_busy" || value === "service_busy_unknown_outcome") {
+		return "server_error";
+	}
+	if (value === "client_outdated") {
+		return "bad_request";
+	}
+	return value;
 }

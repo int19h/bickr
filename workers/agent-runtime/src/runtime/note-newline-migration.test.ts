@@ -28,7 +28,7 @@ describe('one-off note newline migration', () => {
 	it('backs up exact bytes, repairs notes and correlated active examples once, and preserves audit data', async () => {
 		const attribution = { model: 'vendor/model', parameters: {}, source: { botId: 'one', worldHandle: 'primary', botHandle: 'one', runId: 'run', requestSeq: 7 } };
 		notes.write('PLAN', broken, [{ kind: 'participant', entityId: 'bot-two', handle: 'two' }], attribution);
-		const original = notes.read(text, 'PLAN')!;
+		const original = notes.read(text, 'PLAN', 'one')!;
 		const assistant = { role: 'assistant', reasoning_details: [{ type: 'reasoning.encrypted', data: 'opaque' }], tool_calls: [
 			{ id: 'w', type: 'function', function: { name: 'write_note', arguments: JSON.stringify({ id: 'PLAN', content: broken }) } },
 			{ id: 'r', type: 'function', function: { name: 'read_note', arguments: '{"id":"PLAN"}' } },
@@ -44,17 +44,17 @@ describe('one-off note newline migration', () => {
 		if (preview.kind !== 'ready') throw new Error('Expected plan.');
 		expect(preview.notes).toMatchObject([{ id: 'PLAN', revision: 0, before: broken, after: fixed }]);
 		expect(preview.messages.map((row) => row.seq)).toEqual([1, 2]);
-		expect(notes.read(text, 'PLAN')).toEqual(original);
+		expect(notes.read(text, 'PLAN', 'one')).toEqual(original);
 		const result = await applyNoteNewlineMigration(storage, preview.digest);
 		expect(result).toMatchObject({ kind: 'applied', completion: { schemaVersion: 1, notesChanged: 1, messagesChanged: 2 } });
-		expect(notes.read(text, 'PLAN')).toMatchObject({ content: fixed, revision: 1, links: original.links, inferenceAttribution: attribution, createdAt: original.createdAt });
+		expect(notes.read(text, 'PLAN', 'one')).toMatchObject({ content: fixed, revision: 1, links: original.links, inferenceAttribution: attribution, createdAt: original.createdAt });
 		const rows = storage.sql.exec<{ seq: number; message_json: string }>('SELECT seq, message_json FROM loop_messages ORDER BY seq').toArray();
 		expect(JSON.parse(rows[0]!.message_json).reasoning_details).toEqual(assistant.reasoning_details);
 		expect(rows[2]!.message_json).toContain('unrelated');
 		for (const row of rows.slice(3)) expect(row.message_json).toBe(JSON.stringify(assistant));
 		expect(storage.sql.exec<{ payload_json: string }>('SELECT payload_json FROM events').one().payload_json).toBe(JSON.stringify(assistant));
 		expect(await applyNoteNewlineMigration(storage, preview.digest)).toMatchObject({ kind: 'already_applied' });
-		expect(notes.read(text, 'PLAN')?.revision).toBe(1);
+		expect(notes.read(text, 'PLAN', 'one')?.revision).toBe(1);
 	});
 
 	it('keeps readable evidence and excludes display text from repaired message estimates', async () => {
@@ -77,7 +77,7 @@ describe('one-off note newline migration', () => {
 		if (preview.kind !== 'ready') throw new Error('Expected plan.');
 		notes.write('PLAN', 'New owner text.', []);
 		await expect(applyNoteNewlineMigration(storage, preview.digest)).rejects.toMatchObject({ details: { noteMigrationCause: 'snapshot_changed' } });
-		expect(notes.read(text, 'PLAN')?.content).toBe('New owner text.');
+		expect(notes.read(text, 'PLAN', 'one')?.content).toBe('New owner text.');
 		expect(storage.sql.exec('SELECT key FROM runtime_state WHERE key = ?', noteNewlineMigrationKey).toArray()).toEqual([]);
 	});
 
@@ -87,7 +87,7 @@ describe('one-off note newline migration', () => {
 		if (preview.kind !== 'ready') throw new Error('Expected plan.');
 		storage.database.exec(`CREATE TRIGGER reject_stamp BEFORE INSERT ON runtime_state BEGIN SELECT RAISE(ABORT, 'injected failure'); END;`);
 		await expect(applyNoteNewlineMigration(storage, preview.digest)).rejects.toThrow('injected failure');
-		expect(notes.read(text, 'PLAN')).toMatchObject({ content: broken, revision: 0 });
+		expect(notes.read(text, 'PLAN', 'one')).toMatchObject({ content: broken, revision: 0 });
 	});
 
 	it('scopes tool-result identity to its preceding assistant group and refuses duplicate IDs', async () => {
@@ -122,7 +122,7 @@ describe('one-off note newline migration', () => {
 		if (preview.kind !== 'ready') throw new Error('Expected plan.');
 		expect(preview.notes).toMatchObject([{ id: 'memory', before, after }]);
 		await applyNoteNewlineMigration(storage, preview.digest, reviewed);
-		expect(notes.read(text, 'memory')?.content).toBe(after);
+		expect(notes.read(text, 'memory', 'one')?.content).toBe(after);
 	});
 
 	it('refuses arbitrary edits or duplicate replacement inputs at the operator boundary', () => {

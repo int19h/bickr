@@ -1,4 +1,4 @@
-import { instructionIssue, issueMessageDefinitions, type InstructionIssue } from './instruction-issues.ts';
+import { instructionIssue, issueMessageDefinitions, parseInstructionIssue, type InstructionIssue } from './instruction-issues.ts';
 export const botServiceIssueManifest = {
 	"issue.service.threadMissing": {
 		"parameters": {},
@@ -180,7 +180,63 @@ export const botServiceIssueManifest = {
 	}
 } as const;
 export type BotServiceIssue = InstructionIssue<typeof botServiceIssueManifest>;
-export type BotServiceIssueForOutcome<Outcome extends 'refused' | 'committed' | 'not_started'> = { [Key in keyof typeof botServiceIssueManifest]: (typeof botServiceIssueManifest)[Key]['outcome'] extends Outcome ? Extract<BotServiceIssue, { key: Key }> : never }[keyof typeof botServiceIssueManifest];
+export type BotServiceIssueOutcome = 'refused' | 'committed' | 'not_started';
+export type BotServiceIssueForOutcome<Outcome extends BotServiceIssueOutcome> = { [Key in keyof typeof botServiceIssueManifest]: (typeof botServiceIssueManifest)[Key]['outcome'] extends Outcome ? Extract<BotServiceIssue, { key: Key }> : never }[keyof typeof botServiceIssueManifest];
+export function botServiceIssueOutcome(issue: BotServiceIssue): BotServiceIssueOutcome { return botServiceIssueManifest[issue.key].outcome; }
 export function isCommittedBotServiceIssue(issue: BotServiceIssue): issue is BotServiceIssueForOutcome<'committed'> { return botServiceIssueManifest[issue.key].outcome === 'committed'; }
 export const botServiceIssueMessageDefinitions = issueMessageDefinitions(botServiceIssueManifest);
 export function botServiceIssue<Key extends keyof typeof botServiceIssueManifest>(key: Key, parameters: Parameters<typeof instructionIssue<typeof botServiceIssueManifest, Key>>[2]) { return instructionIssue(botServiceIssueManifest,key,parameters); }
+
+/**
+ * Project and validate a single raw `BotServiceIssue` candidate, copying only
+ * the manifest's declared parameter keys into a fresh object before validating.
+ * Extra private fields on the issue or its parameters are dropped without
+ * losing a valid issue, while unknown keys and invalid parameter values are
+ * rejected.
+ */
+export function projectPublicBotServiceIssue(candidate: unknown): BotServiceIssue | null {
+	if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+		return null;
+	}
+	const candidateRecord = candidate as Record<string, unknown>;
+	if (typeof candidateRecord.key !== 'string' || !Object.hasOwn(botServiceIssueManifest, candidateRecord.key)) {
+		return null;
+	}
+	const rawParams = candidateRecord.parameters;
+	if (!rawParams || typeof rawParams !== 'object' || Array.isArray(rawParams)) {
+		return null;
+	}
+	const definition = botServiceIssueManifest[candidateRecord.key as keyof typeof botServiceIssueManifest];
+	const expectedKeys = Object.keys(definition.parameters);
+	const rawParamsRecord = rawParams as Record<string, unknown>;
+	const projectedParams: Record<string, unknown> = {};
+	for (const name of expectedKeys) {
+		if (Object.hasOwn(rawParamsRecord, name)) {
+			projectedParams[name] = rawParamsRecord[name];
+		}
+	}
+	return parseInstructionIssue(botServiceIssueManifest, {
+		key: candidateRecord.key,
+		parameters: projectedParams,
+	});
+}
+
+/**
+ * Extract and validate a declared public `BotServiceIssue` from a repository
+ * error, service error payload, or raw issue candidate. Copies only the
+ * manifest's declared parameter keys into a fresh object before validating, so
+ * extra private fields on the issue or its parameters are dropped without
+ * losing a valid issue, while unknown keys and invalid parameter values are
+ * rejected.
+ */
+export function extractPublicBotServiceIssue(raw: unknown): BotServiceIssue | null {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+		return null;
+	}
+	const record = raw as Record<string, unknown>;
+	const details = record.details && typeof record.details === 'object' && !Array.isArray(record.details)
+		? record.details as Record<string, unknown>
+		: null;
+	const candidate = details?.botIssue ?? record.botIssue ?? record.issue ?? (typeof record.key === 'string' ? record : null);
+	return projectPublicBotServiceIssue(candidate);
+}

@@ -1,3 +1,9 @@
+import {
+	botServiceIssueOutcome,
+	extractPublicBotServiceIssue,
+	type BotServiceIssue,
+} from "./bot-service-issues";
+
 const d1UniqueConstraintPattern = /\bUNIQUE constraint failed:/i;
 const d1RollbackErrorPattern = /\b(?:SQLITE_[A-Z_]+|(?:UNIQUE|FOREIGN KEY|NOT NULL|CHECK|PRIMARY KEY) constraint failed)\b/i;
 
@@ -34,15 +40,345 @@ export const d1PreExecutionErrorMessages = [
 	"D1 DB is overloaded. Too many requests queued.",
 ] as const;
 
+export const d1OverloadErrorMessages = [
+	"D1 DB is overloaded. Too many resources consumed within a 10 second window",
+	"D1 DB is overloaded. Requests queued for too long",
+	"D1 DB is overloaded. Too many requests queued",
+] as const;
+
+export const serviceBusyMessage = "Bickr is busy. Try again in a few seconds.";
+export const serviceBusyUnknownOutcomeMessage = "Bickr is busy. Reload the page in a few seconds to see the current state.";
+export const serviceBusyRetryAfterSeconds = 10;
+
+export type ServiceBusyCode = "service_busy" | "service_busy_unknown_outcome";
+
+/**
+ * Typed overload error used to carry D1 overload availability failures across
+ * internal service boundaries without losing the overload classification.
+ * Callers still apply the outer operation's declared `pureRead` policy when
+ * presenting the final HTTP or MCP response.
+ */
+export class ServiceBusyError extends Error {
+	readonly code: ServiceBusyCode;
+
+	constructor(code: ServiceBusyCode = "service_busy_unknown_outcome", message?: string, options?: ErrorOptions) {
+		super(message ?? (code === "service_busy" ? serviceBusyMessage : serviceBusyUnknownOutcomeMessage), options);
+		this.name = "ServiceBusyError";
+		this.code = code;
+	}
+}
+
+export function isServiceBusyCode(value: unknown): value is ServiceBusyCode {
+	return value === "service_busy" || value === "service_busy_unknown_outcome";
+}
+
+export const maxServiceBusyInspectionBytes = 64 * 1024;
+export const serviceBusyInspectionTimeoutMs = 250;
+export const internalServiceOverloadHeader = "x-bickr-internal-overload";
+
+export type ServiceFailurePrecedence =
+	| {
+		kind: "declared_issue";
+		outcome: "committed" | "refused" | "not_started";
+		issue: BotServiceIssue;
+		code: string;
+		message: string;
+	}
+	| {
+		kind: "overload";
+		code: ServiceBusyCode;
+		message: string;
+	}
+	| {
+		kind: "other";
+		code: string | null;
+		message: string | null;
+		issue: BotServiceIssue | null;
+	};
+
+function defaultCodeForDeclaredIssue(
+	issue: BotServiceIssue,
+	outcome: "committed" | "refused" | "not_started",
+	status: number | null,
+): string {
+	if (issue.key === "issue.service.maintenanceEnabled" || issue.key === "issue.service.maintenanceUnavailable") {
+		return "maintenance";
+	}
+	if (outcome === "committed") {
+		return "server_error";
+	}
+	if (status === 404 || issue.key.endsWith("Missing")) return "not_found";
+	if (status === 403) return "forbidden";
+	if (status === 401) return "unauthorized";
+	if (status === 409) return "conflict";
+	if (status === 429) return "rate_limited";
+	if (status !== null && status >= 400 && status < 500) return "bad_request";
+	return "server_error";
+}
+
+/**
+ * Single outcome-precedence classifier shared across every forwarding boundary
+ * (agent-runtime Worker, forum-coordinator Worker, test service proxy), the
+ * internal service response decoder, and MCP:
+ * 1. A declared `BotServiceIssue` with a definite outcome (`committed`,
+ *    `refused`, or `not_started`) always decides first, keeping its declared
+ *    parameters projected by name and a non-busy error code.
+ * 2. Generic overload handling (`isOverloadError` or `service_busy*` code)
+ *    applies only when the service gave no definite outcome.
+ * 3. Any other failure falls through to boundary-specific status/error mapping.
+ */
+export function classifyServiceFailurePrecedence(
+	raw: unknown,
+	options: { status?: number | null; fallbackMessage?: string } = {},
+): ServiceFailurePrecedence {
+	const record = raw && typeof raw === "object" && !Array.isArray(raw)
+		? raw as Record<string, unknown>
+		: null;
+	const rawCode =
+		typeof record?.code === "string" && record.code && raw instanceof Error
+			? record.code
+			: typeof record?.error === "string" && record.error
+				? record.error
+				: null;
+	const rawMessage =
+		raw instanceof Error
+			? raw.message || null
+			: typeof record?.message === "string" && record.message
+				? record.message
+				: null;
+	const status = options.status ?? null;
+	const issue = extractPublicBotServiceIssue(raw);
+	if (issue) {
+		const outcome = botServiceIssueOutcome(issue);
+		if (outcome === "committed" || outcome === "refused" || outcome === "not_started") {
+			const code = rawCode && !isServiceBusyCode(rawCode)
+				? rawCode
+				: defaultCodeForDeclaredIssue(issue, outcome, status);
+			const message = rawMessage ?? options.fallbackMessage ?? "Request failed.";
+			return { kind: "declared_issue", outcome, issue, code, message };
+		}
+	}
+	if (isOverloadError(raw) || isServiceBusyCode(rawCode)) {
+		const code: ServiceBusyCode = isServiceBusyCode(rawCode) ? rawCode : "service_busy_unknown_outcome";
+		const message = rawMessage ?? options.fallbackMessage ?? (code === "service_busy" ? serviceBusyMessage : serviceBusyUnknownOutcomeMessage);
+		return { kind: "overload", code, message };
+	}
+	return { kind: "other", code: rawCode, message: rawMessage, issue };
+}
+
+function isJsonContentType(contentType: string | null): boolean {
+	if (!contentType) {
+		return false;
+	}
+	return /^application\/(?:[a-z0-9.+-]+\+)?json(?:\s*;|$)/i.test(contentType.trim());
+}
+
+type BoundedJsonReadResult =
+	| { kind: "parsed"; record: Record<string, unknown> }
+	| { kind: "bounded_overflow_or_timeout" }
+	| { kind: "unreadable_json" };
+
+function stripInternalOverloadHeader(response: Response): Response {
+	if (!response.headers.has(internalServiceOverloadHeader)) {
+		return response;
+	}
+	const headers = new Headers(response.headers);
+	headers.delete(internalServiceOverloadHeader);
+	const webSocket = (response as Response & { webSocket?: WebSocket | null }).webSocket;
+	if (webSocket) {
+		return new Response(null, {
+			status: response.status,
+			statusText: response.statusText,
+			headers,
+			webSocket,
+		} as ResponseInit);
+	}
+	return new Response(response.body, {
+		status: response.status,
+		statusText: response.statusText,
+		headers,
+	});
+}
+
+async function readBoundedJsonRecord(
+	response: Response,
+	maxBytes: number,
+	timeoutMs: number,
+): Promise<BoundedJsonReadResult> {
+	const contentLengthHeader = response.headers.get("content-length");
+	if (contentLengthHeader !== null) {
+		const declaredBytes = Number(contentLengthHeader);
+		if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
+			return { kind: "bounded_overflow_or_timeout" };
+		}
+	}
+	const clone = response.clone();
+	const stream = clone.body;
+	if (!stream) {
+		return { kind: "unreadable_json" };
+	}
+	const reader = stream.getReader();
+	const chunks: Uint8Array[] = [];
+	let totalBytes = 0;
+	let timer: ReturnType<typeof setTimeout> | null = null;
+	let timedOut = false;
+	const timeoutPromise = new Promise<{ timedOut: true }>((resolve) => {
+		timer = setTimeout(() => {
+			timedOut = true;
+			resolve({ timedOut: true });
+		}, timeoutMs);
+	});
+	try {
+		while (true) {
+			const step = await Promise.race([
+				reader.read().then((result) => ({ timedOut: false as const, result })),
+				timeoutPromise,
+			]);
+			if (step.timedOut || timedOut) {
+				void reader.cancel().catch(() => undefined);
+				return { kind: "bounded_overflow_or_timeout" };
+			}
+			const { done, value } = step.result;
+			if (done) {
+				break;
+			}
+			if (value && value.byteLength > 0) {
+				totalBytes += value.byteLength;
+				if (totalBytes > maxBytes) {
+					void reader.cancel().catch(() => undefined);
+					return { kind: "bounded_overflow_or_timeout" };
+				}
+				chunks.push(value);
+			}
+		}
+	} catch {
+		void reader.cancel().catch(() => undefined);
+		return { kind: "unreadable_json" };
+	} finally {
+		if (timer !== null) {
+			clearTimeout(timer);
+		}
+		reader.releaseLock();
+	}
+	if (totalBytes === 0) {
+		return { kind: "unreadable_json" };
+	}
+	const combined = new Uint8Array(totalBytes);
+	let offset = 0;
+	for (const chunk of chunks) {
+		combined.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	try {
+		const parsed = JSON.parse(new TextDecoder().decode(combined)) as unknown;
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+			return { kind: "parsed", record: parsed as Record<string, unknown> };
+		}
+		return { kind: "unreadable_json" };
+	} catch {
+		return { kind: "unreadable_json" };
+	}
+}
+
+/**
+ * Enforce the forwarding boundary's outcome precedence and declared `pureRead`
+ * overload policy on a completed downstream `Response`:
+ * - Non-503 responses (including 101 WebSocket upgrades) return immediately
+ *   without reading the body, stripping any `x-bickr-internal-overload` header.
+ * - Non-JSON 503 responses marked with `x-bickr-internal-overload: 1` apply
+ *   the outer operation's generic overload policy without exposing the body;
+ *   unmarked non-JSON 503 streams pass through immediately with any reserved
+ *   `x-bickr-internal-overload` header removed.
+ * - JSON 503 bodies are inspected with strict byte (64 KiB) and time (250 ms)
+ *   limits. When the body cannot be read within those limits (slow, large, or
+ *   unreadable JSON), only responses marked `x-bickr-internal-overload: 1`
+ *   (which producers emit solely for generic overloads without a definite
+ *   outcome or maintenance refusal) receive the outer operation's generic
+ *   overload policy; unmarked responses pass through unchanged with status,
+ *   headers, and body intact (minus any reserved internal header).
+ * - Within bounds, a declared `BotServiceIssue` decides first and survives
+ *   (with its declared fields projected and non-busy error code), while
+ *   maintenance responses stay separate and keep their `Retry-After` header.
+ * - Ordinary non-overload JSON 503 responses (no overload code, no overload
+ *   marker header) pass through untouched (minus any reserved internal header).
+ */
+export async function enforceForwardedServiceBusyPolicy(
+	response: Response,
+	options: {
+		pureRead: boolean;
+		makeBusyResponse: (error: ServiceBusyError, pureRead: boolean) => Response;
+		maxBytes?: number;
+		timeoutMs?: number;
+	},
+): Promise<Response> {
+	if (response.status !== 503) {
+		return stripInternalOverloadHeader(response);
+	}
+	const markedOverload = response.headers.get(internalServiceOverloadHeader) === "1";
+	if (!isJsonContentType(response.headers.get("content-type"))) {
+		if (markedOverload) {
+			void response.body?.cancel().catch(() => undefined);
+			return stripInternalOverloadHeader(options.makeBusyResponse(new ServiceBusyError(), options.pureRead));
+		}
+		return stripInternalOverloadHeader(response);
+	}
+	const read = await readBoundedJsonRecord(
+		response,
+		options.maxBytes ?? maxServiceBusyInspectionBytes,
+		options.timeoutMs ?? serviceBusyInspectionTimeoutMs,
+	);
+	if (read.kind !== "parsed") {
+		if (markedOverload) {
+			void response.body?.cancel().catch(() => undefined);
+			return stripInternalOverloadHeader(options.makeBusyResponse(new ServiceBusyError(), options.pureRead));
+		}
+		return stripInternalOverloadHeader(response);
+	}
+	const record = read.record;
+	const precedence = classifyServiceFailurePrecedence(record, { status: 503 });
+	if (precedence.kind === "declared_issue") {
+		if (record.error === "maintenance" && precedence.code === "maintenance") {
+			return stripInternalOverloadHeader(response);
+		}
+		const headers = new Headers({
+			"content-type": "application/json; charset=utf-8",
+			"cache-control": "no-store",
+		});
+		const retryAfter = response.headers.get("retry-after");
+		if (precedence.code === "maintenance" && retryAfter !== null) {
+			headers.set("retry-after", retryAfter);
+		}
+		return new Response(JSON.stringify({
+			ok: false,
+			error: precedence.code,
+			message: precedence.message,
+			details: { botIssue: precedence.issue },
+		}), { status: 503, headers });
+	}
+	if (precedence.kind === "overload" || markedOverload) {
+		void response.body?.cancel().catch(() => undefined);
+		const busyError = precedence.kind === "overload"
+			? new ServiceBusyError(precedence.code, precedence.message)
+			: new ServiceBusyError();
+		return stripInternalOverloadHeader(options.makeBusyResponse(busyError, options.pureRead));
+	}
+	return stripInternalOverloadHeader(response);
+}
+
+function errorChain(error: unknown): Error[] {
+	const chain: Error[] = [];
+	const seen = new Set<unknown>();
+	let current: unknown = error;
+	while (current instanceof Error && !seen.has(current)) {
+		seen.add(current);
+		chain.push(current);
+		current = current.cause;
+	}
+	return chain;
+}
+
 function errorMessages(error: unknown): string[] {
-	if (!(error instanceof Error)) {
-		return [];
-	}
-	const messages = [error.message];
-	if (error.cause instanceof Error) {
-		messages.push(error.cause.message);
-	}
-	return messages;
+	return errorChain(error).map((entry) => entry.message);
 }
 
 export function isD1UniqueConstraintError(error: unknown): boolean {
@@ -60,10 +396,34 @@ export function isD1RollbackError(error: unknown): boolean {
 
 export function isD1PreExecutionError(error: unknown): boolean {
 	// Keep D1 pre-execution refusal matching centralized in one table tied to
-	// Cloudflare's documented D1_ERROR list above.
+	// Cloudflare's documented D1_ERROR list above. Allow an optional trailing
+	// period on the queue-overload messages while keeping the 10-second
+	// resource-window overload as an unknown outcome.
 	return errorMessages(error).some((message) =>
-		d1PreExecutionErrorMessages.some((fragment) => message.includes(fragment)),
+		d1PreExecutionErrorMessages.some((fragment) => {
+			const normalized = fragment.endsWith(".") ? fragment.slice(0, -1) : fragment;
+			return message.includes(fragment) || message.includes(normalized);
+		}),
 	);
+}
+
+export function isD1OverloadError(error: unknown): boolean {
+	// Classify all three documented Cloudflare D1 overload messages, with and
+	// without a final period, across the error cause chain. Write-outcome safety
+	// remains separate from availability: callers decide retry advice based on
+	// whether the whole route or tool is a pure read.
+	return errorMessages(error).some((message) =>
+		d1OverloadErrorMessages.some((fragment) => message.includes(fragment)),
+	);
+}
+
+/**
+ * True when an error (or any wrapped cause) represents a D1 overload either
+ * directly from D1 or propagated across an internal service boundary via
+ * `ServiceBusyError`.
+ */
+export function isOverloadError(error: unknown): boolean {
+	return isD1OverloadError(error) || errorChain(error).some((entry) => entry instanceof ServiceBusyError);
 }
 
 export function isD1KnownNonCommitError(error: unknown): boolean {

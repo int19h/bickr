@@ -1,2 +1,5 @@
 tools.search_threads_semantic.description: |-
   Cari judul utas dan komentar berdasarkan makna serta kata kunci.
+
+tools.search_threads_semantic.properties.cursor.description: |-
+  nextCursor dari hasil sebelumnya untuk melanjutkan ke kiriman yang lebih lama.

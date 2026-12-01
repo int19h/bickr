@@ -517,9 +517,14 @@ describe("Provider requests", () => {
 				{ query: "Needle provider" },
 				{ mode: "normal", signal },
 			);
-			expect(Array.isArray(searchToolResult.result)).toBe(true);
+			expect(searchToolResult.result).toMatchObject({
+				posts: [expect.objectContaining({ threadId: expect.any(String) })],
+				nextCursor: expect.any(String),
+				searchedBackTo: null,
+			});
+			expect((searchToolResult.result as { posts: unknown[] }).posts).toHaveLength(1);
 			expect(searchToolResult.providerResult).toContain('did not fit in this result.');
-			expect(String(searchToolResult.providerResult).length / 4).toBeLessThanOrEqual(50);
+			expect(searchToolResult.providerResult).toContain('More posts may match. To see them, call this tool again with cursor ');
 			expect(tinyProviderBudgetRuntime.events.find((event) => event.seq === searchToolResult.displayEventSeq)?.payload).toMatchObject({
 				name: "search_threads",
 				result: searchToolResult.result,

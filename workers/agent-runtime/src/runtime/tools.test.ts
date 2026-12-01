@@ -767,6 +767,9 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 		async (toolName) => {
 			const recorder = toolExecutionRecorder();
 			const legacyRow = {
+				_isStatus: 0,
+				_keyId: 42,
+				_keyTime: '2026-08-10T09:00:00.000Z',
 				threadId: 'thr_legacy_1',
 				rootCommentId: 'cmt_legacy_root_1',
 				commentId: 'cmt_legacy_root_1',
@@ -789,6 +792,15 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 				sortId: 'thr_legacy_1',
 				unexpectedSecretColumn: 'LEAK_ROW_SECRET',
 			};
+			const doneStatusRow = {
+				_isStatus: 1,
+				_branch: 'candidate',
+				_gateCount: 1,
+				_gatePostings: 1,
+				_rawCount: 1,
+				_floorTime: null,
+				_floorId: null,
+			};
 			const makeStmt = (sql: string) => {
 				const stmt = {
 					sql,
@@ -808,8 +820,8 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 				BICKR_D1: {
 					prepare: (sql: string) => makeStmt(sql),
 					batch: async () => [
-						{ success: true, results: [legacyRow] },
-						{ success: true, results: [] },
+						{ success: true, results: [legacyRow, doneStatusRow] },
+						{ success: true, results: [{ ...doneStatusRow, _gateCount: 0, _gatePostings: 0, _rawCount: 0 }] },
 					],
 				},
 				BICKR_KV: { get: async () => null, put: async () => {} },
@@ -824,7 +836,10 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 				{ mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal },
 			);
 
-			const hits = executed.result as Array<Record<string, unknown>>;
+			const resultPayload = executed.result as { posts: Array<Record<string, unknown>>; nextCursor: string | null; searchedBackTo: string | null };
+			const hits = resultPayload.posts;
+			expect(resultPayload.nextCursor).toBeNull();
+			expect(resultPayload.searchedBackTo).toBeNull();
 			expect(hits).toHaveLength(1);
 			expect(hits[0]?.threadId).toBe('thr_legacy_1');
 			expect(hits[0]?.commentId).toBe('cmt_legacy_root_1');
@@ -929,23 +944,48 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 						if (/FROM threads_index/i.test(sql)) {
 							return {
 								success: true,
-								results: [{
-									threadId: 'thr_act_1',
-									rootCommentId: 'cmt_act_1',
-									worldHandle: 'world-one',
-									forumHandle: 'general',
-									title: 'Activity Thread',
-									titleLang: 'en',
-									bodyPreview: 'Activity body preview',
-									bodyPreviewLang: 'en',
-									voteScore: 2,
-									commentCount: 1,
-									createdAt: '2026-08-10T10:00:00.000Z',
-									inferenceAttributionJson: null,
-								}],
+								results: [
+									{
+										_isStatus: 0,
+										_keyId: 7,
+										_keyTime: '2026-08-10T10:00:00.000Z',
+										threadId: 'thr_act_1',
+										rootCommentId: 'cmt_act_1',
+										worldHandle: 'world-one',
+										forumHandle: 'general',
+										title: 'Activity Thread',
+										titleLang: 'en',
+										bodyPreview: 'Activity body preview',
+										bodyPreviewLang: 'en',
+										voteScore: 2,
+										commentCount: 1,
+										createdAt: '2026-08-10T10:00:00.000Z',
+										inferenceAttributionJson: null,
+									},
+									{
+										_isStatus: 1,
+										_branch: 'walk',
+										_gateCount: null,
+										_gatePostings: 0,
+										_rawCount: 1,
+										_floorTime: null,
+										_floorId: null,
+									},
+								],
 							};
 						}
-						return { success: true, results: [] };
+						return {
+							success: true,
+							results: [{
+								_isStatus: 1,
+								_branch: 'walk',
+								_gateCount: null,
+								_gatePostings: 0,
+								_rawCount: 0,
+								_floorTime: null,
+								_floorId: null,
+							}],
+						};
 					}),
 			},
 			BICKR_KV: {
@@ -963,9 +1003,9 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 			{ mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal },
 		);
 
-		// Raw result and stored event envelope omit kind and hasMore
+		// Raw result and stored event envelope omit kind and hasMore, and include nextCursor/searchedBackTo
 		const rawFeed = executed.result as Record<string, unknown>;
-		expect(Object.keys(rawFeed).sort()).toEqual(['activities', 'bot']);
+		expect(Object.keys(rawFeed).sort()).toEqual(['activities', 'bot', 'nextCursor', 'searchedBackTo']);
 		expect(rawFeed).not.toHaveProperty('kind');
 		expect(rawFeed).not.toHaveProperty('hasMore');
 
@@ -973,7 +1013,7 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 		const semantic = (toolResultEvent?.payload as { envelope?: ToolResultEnvelope } | undefined)?.envelope;
 		expect(semantic?.kind).toBe('activity_viewed');
 		if (semantic?.kind === 'activity_viewed') {
-			expect(Object.keys(semantic.feed).sort()).toEqual(['activities', 'bot']);
+			expect(Object.keys(semantic.feed).sort()).toEqual(['activities', 'bot', 'nextCursor', 'searchedBackTo']);
 			expect(semantic.feed).not.toHaveProperty('kind');
 			expect(semantic.feed).not.toHaveProperty('hasMore');
 		}

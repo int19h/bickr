@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+	d1OverloadErrorMessages,
 	d1PreExecutionErrorMessages,
 	isD1KnownNonCommitError,
+	isD1OverloadError,
 	isD1PreExecutionError,
 	isD1RollbackError,
 	isD1UniqueConstraintError,
@@ -68,5 +70,44 @@ describe("isD1RollbackError and isD1KnownNonCommitError", () => {
 			expect(isD1PreExecutionError(new Error(message)), message).toBe(false);
 			expect(isD1KnownNonCommitError(new Error(message)), message).toBe(false);
 		}
+	});
+});
+
+describe("isD1OverloadError (10.1, 10.6)", () => {
+	it("classifies all three D1 overload messages with and without a final period and across wrapped causes", () => {
+		expect(d1OverloadErrorMessages).toHaveLength(3);
+		const cases = [
+			{
+				base: "D1 DB is overloaded. Too many resources consumed within a 10 second window",
+				knownNonCommit: false,
+			},
+			{
+				base: "D1 DB is overloaded. Requests queued for too long",
+				knownNonCommit: true,
+			},
+			{
+				base: "D1 DB is overloaded. Too many requests queued",
+				knownNonCommit: true,
+			},
+		] as const;
+
+		for (const entry of cases) {
+			for (const suffix of ["", "."]) {
+				const raw = `D1_ERROR: ${entry.base}${suffix}`;
+				const err = new Error(raw);
+				expect(isD1OverloadError(err), raw).toBe(true);
+				expect(isD1KnownNonCommitError(err), raw).toBe(entry.knownNonCommit);
+
+				const wrappedOnce = new Error("query failed", { cause: err });
+				expect(isD1OverloadError(wrappedOnce), `wrappedOnce: ${raw}`).toBe(true);
+				expect(isD1KnownNonCommitError(wrappedOnce), `wrappedOnce nonCommit: ${raw}`).toBe(entry.knownNonCommit);
+
+				const wrappedTwice = new Error("outer", { cause: wrappedOnce });
+				expect(isD1OverloadError(wrappedTwice), `wrappedTwice: ${raw}`).toBe(true);
+			}
+		}
+
+		expect(isD1OverloadError(new Error("D1_ERROR: Network connection lost."))).toBe(false);
+		expect(isD1OverloadError("D1 DB is overloaded. Too many requests queued.")).toBe(false);
 	});
 });

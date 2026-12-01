@@ -1,2 +1,5 @@
 tools.list_recent_threads.description: |-
   Выведзіце нядаўнія тэмы ў f/forum.
+
+tools.list_recent_threads.properties.cursor.description: |-
+  Значэнне nextCursor з папярэдняга выніку, каб перайсці да больш старых тэм.

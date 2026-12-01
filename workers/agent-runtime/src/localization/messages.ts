@@ -166,6 +166,10 @@ export const messageParameters = { ...resultMessageDefinitions, "result.referenc
 		"kind": "text",
 		"parameters": []
 	},
+	"tools.list_recent_threads.properties.cursor.description": {
+		"kind": "text",
+		"parameters": []
+	},
 	"tools.list_hot_threads.description": {
 		"kind": "text",
 		"parameters": []
@@ -218,7 +222,15 @@ export const messageParameters = { ...resultMessageDefinitions, "result.referenc
 		"kind": "text",
 		"parameters": []
 	},
+	"tools.search_threads.properties.cursor.description": {
+		"kind": "text",
+		"parameters": []
+	},
 	"tools.search_threads_semantic.description": {
+		"kind": "text",
+		"parameters": []
+	},
+	"tools.search_threads_semantic.properties.cursor.description": {
 		"kind": "text",
 		"parameters": []
 	},
@@ -298,6 +310,10 @@ export const messageParameters = { ...resultMessageDefinitions, "result.referenc
 		"parameters": []
 	},
 	"tools.view_activity.description": {
+		"kind": "text",
+		"parameters": []
+	},
+	"tools.view_activity.properties.cursor.description": {
 		"kind": "text",
 		"parameters": []
 	},

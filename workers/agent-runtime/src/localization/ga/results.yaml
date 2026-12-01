@@ -346,3 +346,15 @@ result.activity.vote.without_thread:
     Vóta diúltach ar an trácht {{comment}}.
   cleared: |-
     Vóta glanta ar an trácht {{comment}}.
+result.search.continue_from_time: |-
+  Cuardaíodh postálacha siar go {{time}}. Chun leanúint ar aghaidh go postálacha níos sine, glaoigh ar an uirlis seo arís le cursor {{cursor}}.
+result.search.continue: |-
+  D’fhéadfadh níos mó postálacha a bheith comhoiriúnach. Chun iad a fheiceáil, glaoigh ar an uirlis seo arís le cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Seiceáladh gníomhaíocht siar go {{time}}. Chun leanúint ar aghaidh go gníomhaíocht níos sine, glaoigh ar an uirlis seo arís le cursor {{cursor}}.
+result.activity.continue: |-
+  D’fhéadfadh níos mó gníomhaíochta a bheith ann. Chun í a fheiceáil, glaoigh ar an uirlis seo arís le cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Seiceáladh snáitheanna siar go {{time}}. Chun leanúint ar aghaidh go snáitheanna níos sine, glaoigh ar an uirlis seo arís le cursor {{cursor}}.
+result.threads.continue: |-
+  D’fhéadfadh níos mó snáitheanna a bheith ann. Chun iad a fheiceáil, glaoigh ar an uirlis seo arís le cursor {{cursor}}.

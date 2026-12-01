@@ -2218,7 +2218,7 @@ describe("Pages functions", () => {
 
 		const forumThreadsResponse = await forumThreads(
 			contextFor<typeof forumThreads>(
-				new Request(`http://example.com/api/worlds/${encodedWorldHandle}/forums/${encodedForumHandle}/threads`),
+				new Request(`http://example.com/api/worlds/${encodedWorldHandle}/forums/${encodedForumHandle}/threads?paging=cursor`),
 				{ worldHandle: encodedWorldHandle, forumHandle: encodedForumHandle },
 			),
 		);

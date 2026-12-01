@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   Искать по заголовкам тем и комментариям по ключевому слову.
+
+tools.search_threads.properties.cursor.description: |-
+  Значение nextCursor из предыдущего результата, чтобы перейти к более старым публикациям.

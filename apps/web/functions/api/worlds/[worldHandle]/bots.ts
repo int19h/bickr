@@ -18,7 +18,7 @@ export const onRequestPost: PagesFunction<AppEnv, "worldHandle"> = async ({ env,
 	try {
 		const user = await requireCompleteUser(env, request);
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
-		return forwardServiceJsonRequest(
+		return await forwardServiceJsonRequest(
 			env.AGENT_RUNTIME,
 			env,
 			request,

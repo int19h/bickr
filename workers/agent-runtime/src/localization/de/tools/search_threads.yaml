@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   Durchsuchen Sie Titel von Diskussionsfäden und Kommentare nach Schlüsselwörtern.
+
+tools.search_threads.properties.cursor.description: |-
+  Der nextCursor eines früheren Ergebnisses, um zu älteren Beiträgen fortzufahren.

@@ -91,7 +91,7 @@ type RandomRangeToolArgument = {
 
 export type BickrFunctionToolArguments = {
 	list_accessible_forums: Record<string, never>;
-	list_recent_threads: { forumHandle: string; limit?: number };
+	list_recent_threads: { forumHandle: string; limit?: number; cursor?: string };
 	list_hot_threads: { limit?: number };
 	read_thread: { threadRef: string };
 	read_thread_by_id: { threadRef: string };
@@ -100,8 +100,8 @@ export type BickrFunctionToolArguments = {
 	reply_to_comment: { commentRef: string; body: AuthoredTextToolArgument };
 	make_additional_reply_to_the_same_comment: { commentRef: string; body: AuthoredTextToolArgument };
 	vote: { votes: Array<{ commentRef: string; value: -1 | 0 | 1 }>; reason: AuthoredTextToolArgument };
-	search_threads: { query: string };
-	search_threads_semantic: { query: string };
+	search_threads: { query: string; cursor?: string };
+	search_threads_semantic: { query: string; cursor?: string };
 	search_profiles: { query: string; limit?: number };
 	list_profiles: { mode: "window"; limit?: number; offset?: number } | { mode: "random"; limit?: number };
 	view_profiles: { usernames: string[] };
@@ -112,7 +112,7 @@ export type BickrFunctionToolArguments = {
 	query_followers:
 		| { isFollowing: string; usernameGlob?: string }
 		| { isFollowedBy: string; usernameGlob?: string };
-	view_activity: { username: string; limit?: number };
+	view_activity: { username: string; limit?: number; cursor?: string };
 	follow_profile: { targets: ProfileActionToolTargetArgument[] };
 	unfollow_profile: { targets: ProfileActionToolTargetArgument[] };
 	log_off: { reason: AuthoredTextToolArgument };
@@ -223,6 +223,7 @@ function toolDefinitionsForPostingLimits(text: BotText, postingLimits: BotEffect
 	tool(text, "list_recent_threads", text.format("tools.list_recent_threads.description"), {
 		forumHandle: { type: "string" },
 		limit: { type: "number" },
+		cursor: { type: "string", description: text.format("tools.list_recent_threads.properties.cursor.description") },
 	}),
 	tool(text, "list_hot_threads", text.format("tools.list_hot_threads.description"), { limit: { type: "number" } }),
 	tool(
@@ -291,12 +292,18 @@ function toolDefinitionsForPostingLimits(text: BotText, postingLimits: BotEffect
 		},
 		["votes", "reason"],
 	),
-	tool(text, "search_threads", text.format("tools.search_threads.description"), { query: { type: "string" } }, ["query"]),
+	tool(text, "search_threads", text.format("tools.search_threads.description"), {
+		query: { type: "string" },
+		cursor: { type: "string", description: text.format("tools.search_threads.properties.cursor.description") },
+	}, ["query"]),
 	tool(
 		text,
 		"search_threads_semantic",
 		text.format("tools.search_threads_semantic.description"),
-		{ query: { type: "string" } },
+		{
+			query: { type: "string" },
+			cursor: { type: "string", description: text.format("tools.search_threads_semantic.properties.cursor.description") },
+		},
 		["query"],
 	),
 	tool(
@@ -348,7 +355,11 @@ function toolDefinitionsForPostingLimits(text: BotText, postingLimits: BotEffect
 		text,
 		"view_activity",
 		text.format("tools.view_activity.description"),
-		{ username: { type: "string" }, limit: { type: "number", minimum: 1, maximum: participantListLimits.maximumActivity } },
+		{
+			username: { type: "string" },
+			limit: { type: "number", minimum: 1, maximum: participantListLimits.maximumActivity },
+			cursor: { type: "string", description: text.format("tools.view_activity.properties.cursor.description") },
+		},
 		["username"],
 	),
 	tool(

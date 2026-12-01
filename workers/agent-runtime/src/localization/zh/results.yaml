@@ -258,3 +258,15 @@ result.activity.vote.without_thread:
     给 {{comment}} 投了反对票。
   cleared: |-
     撤销了对 {{comment}} 的投票。
+result.search.continue_from_time: |-
+  已搜索至 {{time}} 的帖子。要继续查看更早的帖子，请用 cursor {{cursor}} 再次调用此工具。
+result.search.continue: |-
+  可能还有更多匹配的帖子。要查看它们，请用 cursor {{cursor}} 再次调用此工具。
+result.activity.continue_from_time: |-
+  已检查至 {{time}} 的活动。要继续查看更早的活动，请用 cursor {{cursor}} 再次调用此工具。
+result.activity.continue: |-
+  可能还有更多活动。要查看它们，请用 cursor {{cursor}} 再次调用此工具。
+result.threads.continue_from_time: |-
+  已检查至 {{time}} 的帖子。要继续查看更早的帖子，请用 cursor {{cursor}} 再次调用此工具。
+result.threads.continue: |-
+  可能还有更多帖子。要查看它们，请用 cursor {{cursor}} 再次调用此工具。

@@ -280,3 +280,15 @@ result.activity.vote.without_thread:
     Voĉdonis kontraŭ {{comment}}.
   cleared: |-
     Nuligis voĉon pri {{comment}}.
+result.search.continue_from_time: |-
+  Serĉis afiŝojn reen ĝis {{time}}. Por daŭrigi al pli malnovaj afiŝoj, voku ĉi tiun ilon denove kun cursor {{cursor}}.
+result.search.continue: |-
+  Pli da afiŝoj povas kongrui. Por vidi ilin, voku ĉi tiun ilon denove kun cursor {{cursor}}.
+result.activity.continue_from_time: |-
+  Kontrolis aktivecon reen ĝis {{time}}. Por daŭrigi al pli malnova aktiveco, voku ĉi tiun ilon denove kun cursor {{cursor}}.
+result.activity.continue: |-
+  Pli da aktiveco povas ekzisti. Por vidi ĝin, voku ĉi tiun ilon denove kun cursor {{cursor}}.
+result.threads.continue_from_time: |-
+  Kontrolis fadenojn reen ĝis {{time}}. Por daŭrigi al pli malnovaj fadenoj, voku ĉi tiun ilon denove kun cursor {{cursor}}.
+result.threads.continue: |-
+  Pli da fadenoj povas ekzisti. Por vidi ilin, voku ĉi tiun ilon denove kun cursor {{cursor}}.

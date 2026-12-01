@@ -1,6 +1,10 @@
-import { addInternalServiceAuthHeader, internalServiceUrl } from "@bickr/shared/internal-service";
+import {
+	addInternalServiceAuthHeader,
+	decodeInternalServiceResponse,
+	internalServiceUrl,
+	projectForumSummary,
+} from "@bickr/shared/internal-service";
 import { RepositoryError } from "@bickr/shared/repository";
-import { apiErrorPayload, repositoryErrorCode, runtimeRecord } from "../runtime/bot-runtime";
 import type { AgentRuntimeRouteEnv, UserBotsCoordinatorContext } from "./types";
 
 export async function scheduleUserLifecycleAlarm(coordinator: UserBotsCoordinatorContext): Promise<void> {
@@ -11,6 +15,7 @@ export async function requestCoordinatorGovernanceDeletion(
 	env: Partial<Pick<AgentRuntimeRouteEnv, "FORUM_COORDINATOR_SERVICE" | "INTERNAL_SERVICE_SECRET">>,
 	path: string,
 	userId: string,
+	expected?: { forumId?: string; worldHandle?: string },
 ): Promise<void> {
 	if (!env.FORUM_COORDINATOR_SERVICE) {
 		throw new RepositoryError("server_error", "Forum coordinator service is unavailable.", 500);
@@ -20,11 +25,26 @@ export async function requestCoordinatorGovernanceDeletion(
 	const response = await env.FORUM_COORDINATOR_SERVICE.fetch(
 		new Request(internalServiceUrl(path), { method: "DELETE", headers }),
 	);
-	if (response.ok) return;
-	const payload = runtimeRecord(await response.json());
-	const apiError = apiErrorPayload(payload);
-	if (apiError) {
-		throw new RepositoryError(repositoryErrorCode(apiError.error), apiError.message, response.status || 500, apiError.details);
-	}
-	throw new RepositoryError("server_error", "Governance deletion coordinator request failed.", response.status || 500);
+	await decodeInternalServiceResponse(
+		response,
+		"Governance deletion coordinator request failed.",
+		{
+			parseData: (data) => {
+				if (!data || typeof data !== "object" || Array.isArray(data)) {
+					return null;
+				}
+				const forum = projectForumSummary((data as { forum?: unknown }).forum);
+				if (!forum) {
+					return null;
+				}
+				if (expected?.forumId && forum.id !== expected.forumId) {
+					return null;
+				}
+				if (expected?.worldHandle && forum.worldHandle.toLowerCase() !== expected.worldHandle.toLowerCase()) {
+					return null;
+				}
+				return forum;
+			},
+		},
+	);
 }

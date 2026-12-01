@@ -1,2 +1,2 @@
 tools.list_hot_threads.description: |-
-  Liệt kê các chủ đề nổi bật.
+  Liệt kê các chủ đề nổi bật. Xếp hạng các chủ đề hàng đầu trong 1.000 chủ đề hoạt động gần đây nhất trong 7 ngày qua; các diễn đàn bị ẩn trong cửa sổ 1.000 chủ đề đó có thể làm danh sách ngắn lại hoặc để trống.

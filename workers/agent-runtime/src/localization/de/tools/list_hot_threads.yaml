@@ -1,2 +1,2 @@
 tools.list_hot_threads.description: |-
-  Listen Sie beliebte Diskussionsfäden auf.
+  Listen Sie beliebte Diskussionsfäden auf. Bewertet die Top-Fäden aus den 1.000 zuletzt aktiven Fäden der letzten 7 Tage; ausgeblendete Foren innerhalb dieses 1.000-Fäden-Fensters können die Liste verkürzen oder leer lassen.

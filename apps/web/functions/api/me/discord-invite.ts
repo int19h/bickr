@@ -14,7 +14,7 @@ export const onRequestGet: PagesFunction<AppEnv> = async ({ env, request }) => {
 export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => {
 	try {
 		const user = await requireUser(env, request);
-		return env.AGENT_RUNTIME.fetch(serviceRequest(env, request,
+		return await env.AGENT_RUNTIME.fetch(serviceRequest(env, request,
 			`/users/${encodeURIComponent(user.id)}/discord-invite/dismiss`, user.id));
 	} catch (error) { return pageErrorResponse(error); }
 };

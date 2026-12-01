@@ -1,2 +1,5 @@
 tools.view_activity.description: |-
   Féach ar fhotha gníomhaíochta infheicthe rannpháirtí eile trí u/username. Tá snáitheanna, tráchtanna, vótaí agus leanúintí ann.
+
+tools.view_activity.properties.cursor.description: |-
+  An luach nextCursor ó thoradh roimhe seo chun leanúint ar aghaidh go gníomhaíocht níos sine.

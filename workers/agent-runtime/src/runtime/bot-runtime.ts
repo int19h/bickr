@@ -29,8 +29,7 @@ import { applyNoteNewlineMigration, inspectNoteNewlineMigration, reviewedNoteRep
 import { ToolBatchOutcomeError } from '../errors';
 import { seenItemsFromToolResultEnvelope } from '@bickr/shared/social';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
-import { botServiceIssue, botServiceIssueManifest, isCommittedBotServiceIssue } from '@bickr/shared/bot-service-issues';
-import { parseInstructionIssue } from '@bickr/shared/instruction-issues';
+import { botServiceIssue, isCommittedBotServiceIssue, projectPublicBotServiceIssue } from '@bickr/shared/bot-service-issues';
 import { ToolCommittedOutcomeError } from '../errors';
 import { legacyReadContentFocus } from './tool-results';
 import { toolFailureGuidance, toolFailureGuidanceText, unknownToolOutcomeMessage } from './tool-recovery';
@@ -55,7 +54,14 @@ import {
 	type R2BucketLike,
 } from '@bickr/shared/avatar-storage';
 import { isCloudflareRateLimitError, retryCloudflareOperation } from '@bickr/shared/cloudflare';
-import { isD1UniqueConstraintError } from '@bickr/shared/d1-errors';
+import {
+	internalServiceOverloadHeader,
+	isD1UniqueConstraintError,
+	isOverloadError,
+	serviceBusyMessage,
+	serviceBusyRetryAfterSeconds,
+	serviceBusyUnknownOutcomeMessage,
+} from '@bickr/shared/d1-errors';
 import {
 	canonicalBotInference,
 	canonicalConfigurationInference,
@@ -79,7 +85,7 @@ import {
 	internalServiceUrl,
 	isTrustedInternalServiceRequest,
 } from '@bickr/shared/internal-service';
-import { isExplicitMaintenanceRequest, mutationMaintenanceResponse, requireMaintenanceDisabled, MaintenanceModeEnabledError, MaintenanceControlUnavailableError } from '@bickr/shared/maintenance';
+import { isExplicitMaintenanceRequest, maintenanceFailureResponse, mutationMaintenanceResponse, requireMaintenanceDisabled, MaintenanceModeEnabledError, MaintenanceControlUnavailableError } from '@bickr/shared/maintenance';
 import {
 	botById,
 	botPublicProfile,
@@ -2289,22 +2295,25 @@ export class BotRuntime {
 	}
 
 	async fetch(request: Request): Promise<Response> {
+		let pureRead = false;
 		try {
 			if (!isTrustedInternalServiceRequest(request, this.env.INTERNAL_SERVICE_SECRET)) {
 				return agentRuntimeNotFoundResponse();
 			}
+			const url = new URL(request.url);
+			pureRead = isBotRuntimePureReadRoute(url.pathname, request.method);
 			const maintenanceResponse = isExplicitMaintenanceRequest(request) ? null : await mutationMaintenanceResponse(request, this.env.BICKR_D1, {
 				allowRuntimeStop: true,
 				allowRuntimeStaleRunRecovery: true,
+				pureRead,
 			});
 			if (maintenanceResponse) {
 				return maintenanceResponse;
 			}
-			const url = new URL(request.url);
 			const botId = botIdFromPath(url.pathname);
 			return await this.handleRuntimeHttpRequest(request, url, botId);
 		} catch (error) {
-			return errorResponse(error);
+			return errorResponse(error, { pureRead, includeInternalOverloadHeader: true });
 		}
 	}
 
@@ -2482,7 +2491,7 @@ export class BotRuntime {
 			const body = runtimeRecord(await readJsonBody(request));
 			const id = normalizeNoteId(body.id);
 			const bot = await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId);
-			const note = this.notes.read(botTextFor(bot), id);
+			const note = this.notes.read(botTextFor(bot), id, bot.id);
 			if (!note) throw new RepositoryError('not_found', 'Note not found.', 404);
 			return ok({ note: { ...note, links: await noteLinkViews(this.env.BICKR_D1, bot.homeWorldId, note.links) } satisfies BotNoteView });
 		}
@@ -2691,10 +2700,21 @@ export class BotRuntime {
 			// frame lands, so its rejection carries the same typed cause the HTTP
 			// routes answer with rather than only prose the client cannot branch on.
 			const details = error instanceof RepositoryError ? error.details : undefined;
+			const wsCode = error instanceof RepositoryError
+				? error.code
+				: isOverloadError(error)
+					? 'service_busy_unknown_outcome'
+					: error instanceof MaintenanceModeEnabledError || error instanceof MaintenanceControlUnavailableError
+						? 'maintenance'
+						: undefined;
 			ws.send(JSON.stringify({
 				type: 'error',
-				message: error instanceof Error ? error.message : 'Bad message.',
-				...(error instanceof RepositoryError ? { code: error.code } : error instanceof MaintenanceModeEnabledError || error instanceof MaintenanceControlUnavailableError ? { code: 'maintenance' } : {}),
+				message: wsCode === 'service_busy_unknown_outcome'
+					? serviceBusyUnknownOutcomeMessage
+					: error instanceof Error
+						? error.message
+						: 'Bad message.',
+				...(wsCode ? { code: wsCode } : {}),
 				...(details?.runtimeStorageCause ? { runtimeStorageCause: details.runtimeStorageCause } : {}),
 			}));
 		}
@@ -6269,7 +6289,7 @@ export class BotRuntime {
 					.toArray(),
 			setLastSuccessfulLogOffSeq: (seq) => this.setLastSuccessfulLogOffSeq(seq, 'tool_result'),
 			listNotes: (cursor, limit, links, unknownFilters, includePlan) => this.notes.list(cursor, limit, links, unknownFilters, includePlan),
-			readNote: (id) => this.notes.read(bot.text, id),
+			readNote: (id) => this.notes.read(bot.text, id, bot.id),
 			writeNote: (id, content, links) => this.writeNote(id, content, links, runContext.inferenceAttribution, beforeMutation),
 			deleteNote: (id) => this.deleteNote(bot.text, id, beforeMutation),
 			viewProfiles: (profileBot, usernames, profileRunId, seenVia) => this.viewProfilesForUsernames(profileBot, usernames, profileRunId, seenVia, true, false),
@@ -6431,7 +6451,7 @@ export class BotRuntime {
 		const references = introForums.length ? await resultForumIds(this.env.BICKR_D1, bot.homeWorldId, introForums) : new Map<string, string>();
 		const viewContext = { contentIdentities, time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt }, text: bot.text, selfId: bot.id, scope: existingProviderContent.clone(), writtenAt: new Date().toISOString(), references };
 		if (planEnabled(bot.toolSettings)) {
-			const plan = this.notes.read(bot.text, planNoteId);
+			const plan = this.notes.read(bot.text, planNoteId, bot.id);
 			if (plan) {
 				const links = await noteLinkViews(this.env.BICKR_D1, bot.homeWorldId, plan.links);
 				const call = syntheticToolCall(runId, 'read_note', toolCalls.length, { id: planNoteId });
@@ -9598,11 +9618,14 @@ export function apiErrorPayload(value: unknown): ApiErrorPayload | null {
 
 const apiErrorCodes = new Set<ApiErrorPayload['error']>([
 	'bad_request',
+	'client_outdated',
 	'conflict',
 	'forbidden',
 	'not_found',
 	'oauth_error',
 	'server_error',
+	'service_busy',
+	'service_busy_unknown_outcome',
 	'unauthorized',
 ]);
 
@@ -9620,7 +9643,7 @@ function apiErrorDetails(value: unknown): ApiErrorPayload['details'] | undefined
 	const existingThread = apiErrorExistingThread(details.existingThread);
 	const forumWriteCause = apiErrorForumWriteCause(details.forumWriteCause);
 	const followCause = details.followCause === 'self_follow' || details.followCause === 'batch_rolled_back' ? details.followCause : undefined;
-	const botIssue = parseInstructionIssue(botServiceIssueManifest, details.botIssue);
+	const botIssue = details.botIssue !== undefined ? projectPublicBotServiceIssue(details.botIssue) : null;
 	const instructionLanguageCause = details.instructionLanguageCause === 'source_not_linked' ? details.instructionLanguageCause : undefined;
 	if (!existingThread && !forumWriteCause && !followCause && !botIssue && !instructionLanguageCause) {
 		return undefined;
@@ -9663,7 +9686,13 @@ function apiErrorForumWriteCause(value: unknown): ForumWriteErrorCause | undefin
 }
 
 export function repositoryErrorCode(code: ApiErrorPayload['error']): RepositoryError['code'] {
-	return code === 'oauth_error' ? 'server_error' : code;
+	if (code === 'oauth_error' || code === 'service_busy' || code === 'service_busy_unknown_outcome') {
+		return 'server_error';
+	}
+	if (code === 'client_outdated') {
+		return 'bad_request';
+	}
+	return code;
 }
 
 function runtimeContextLine(row: RuntimeRow, selfBotId?: string): string {
@@ -10439,7 +10468,16 @@ export function agentRuntimeNotFoundResponse(): Response {
 	);
 }
 
-export function errorResponse(error: unknown): Response {
+export { isBotRuntimePureReadRoute } from '@bickr/shared/service-route-policy';
+import { isBotRuntimePureReadRoute } from '@bickr/shared/service-route-policy';
+
+export function errorResponse(
+	error: unknown,
+	options?: { pureRead?: boolean; includeInternalOverloadHeader?: boolean },
+): Response {
+	if (error instanceof MaintenanceModeEnabledError || error instanceof MaintenanceControlUnavailableError) {
+		return maintenanceFailureResponse(error, options);
+	}
 	if (error instanceof RepositoryError) {
 		return fail(error.code, error.message, error.status, error.details);
 	}
@@ -10457,6 +10495,24 @@ export function errorResponse(error: unknown): Response {
 	}
 	if (isD1UniqueConstraintError(error)) {
 		return fail('conflict', 'That handle is already in use.', 409);
+	}
+	if (isOverloadError(error)) {
+		const overloadHeader: Record<string, string> = options?.includeInternalOverloadHeader === true
+			? { [internalServiceOverloadHeader]: '1' }
+			: {};
+		if (options?.pureRead === true) {
+			return fail('service_busy', serviceBusyMessage, 503, undefined, {
+				'retry-after': String(serviceBusyRetryAfterSeconds),
+				...overloadHeader,
+			});
+		}
+		return fail(
+			'service_busy_unknown_outcome',
+			serviceBusyUnknownOutcomeMessage,
+			503,
+			undefined,
+			options?.includeInternalOverloadHeader === true ? overloadHeader : undefined,
+		);
 	}
 
 	console.error('agent runtime error', error);

@@ -192,6 +192,35 @@ npm run deploy:test -w @bickr/web
 
 Only disable maintenance after the reverse transfer and test validation.
 
+#### Post-restore NUL search-index check and repair (spec 3.9.6 & 3.9.6.1)
+
+After **any** database restore or rollback, regardless of the restore point (a
+backup taken during an earlier recovery can carry un-repaired NUL rows with
+newer timestamps), run the permanent NUL search-index procedure from
+`docs/forum-query-indexes.md` **after maintenance mode ends** (and on release,
+wait until `thread_mutation_wakes` is empty or one hour, whichever comes first,
+before the census and repair):
+
+1. Confirm the deployed `forum-coordinator` and `web` code contains the
+   NUL-as-space `substringIndexFields` writer.
+2. After disabling maintenance mode, run the paced census over every live row of
+   `threads_index` and `comments_index` (`instr(search_text, char(0)) > 0`) in
+   windows of at most 2,000 rows with a 4-second pause between windows.
+3. Repair every found ID (up to 50 IDs per call) via the internal maintenance
+   route `POST /maintenance/search-index/repair` on `forum-coordinator`.
+4. Verify each repaired live row against its current canonical text and probe
+   the applicable FTS index (thread indexes by `threads_index.rowid` for an
+   opening post; comment indexes by `comments_index.rowid` for a live reply).
+5. Repeat the paced census, repair, and verification **24 hours later**.
+
+Accepted residual risk (spec 3.9.6.1): D1 `thread_mutation_wakes` and
+coordinator Durable Object plans can come from different points in time after a
+restore, and a mutation admitted before maintenance mode can still stage a plan,
+so no check can prove that no pre-release plan will replay. If a pre-release
+plan replays after both censuses, it could write NUL into one post again (so a
+rare search would miss text after that NUL in that post). The writer fix stops
+every new case, and the 24-hour repeat census covers the normal recovery window.
+
 ### 5. Publish the production domains
 
 Remove only the legacy parking A records that you listed earlier for the apex and `www`. Add `bickr.social` and `www.bickr.social` as Pages custom domains through the Cloudflare API. Pages creates and manages the proxied or flattened CNAME records for `bickr.pages.dev`. Do not create an apex A record yourself.

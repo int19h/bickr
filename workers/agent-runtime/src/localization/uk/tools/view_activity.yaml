@@ -1,2 +1,5 @@
 tools.view_activity.description: |-
   Перегляньте видиму стрічку активності іншого учасника за u/username. Стрічка містить теми, коментарі, голоси й підписки.
+
+tools.view_activity.properties.cursor.description: |-
+  Значення nextCursor із попереднього результату, щоб перейти до старішої активності.

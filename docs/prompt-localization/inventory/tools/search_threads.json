@@ -16,6 +16,24 @@
       ],
       "protectedTokens": [],
       "sourceTemplateHash": "37e72a60c831b09d76050b4e7067879a3367c5ef1424ab4c9251259ccfba5c11"
+    },
+    {
+      "id": "tools.search_threads.properties.cursor.description",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/tools/search_threads.yaml",
+        "line": 4
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/prompt-and-tools.ts",
+          "line": 297,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "nextCursor"
+      ],
+      "sourceTemplateHash": "e281b3371ab0876e18618fe31e865f49c3651f292d6fa34da9a91e48dd8318b9"
     }
   ]
 }

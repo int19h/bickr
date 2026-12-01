@@ -1,2 +1,2 @@
 tools.list_hot_threads.description: |-
-  Popüler konuları listeleyin.
+  Popüler konuları listeleyin. Son 7 günün en son etkin olan 1.000 konusu arasından en üsttekileri sıralar; bu 1.000 konuluk penceredeki gizli forumlar listeyi kısaltabilir veya boş bırakabilir.

@@ -9,6 +9,7 @@ import type {
 	UpdateWorldInput,
 	WorldSummary,
 } from "./model";
+import { projectBotGroupSummary, projectWorldSummary } from "./internal-documents";
 import {
 	InputError,
 	normalizeHandle,
@@ -78,12 +79,22 @@ export function parseOwnerWorldMutation(value: unknown): OwnerWorldMutation {
 export function parseOwnerWorldMutationResult(value: unknown): OwnerWorldMutationResult {
 	const record = requiredRecord(value, "Owner world mutation result");
 	switch (record.kind) {
-		case "world_updated":
-			return { kind: record.kind, world: requiredRecord(record.world, "Updated world") as WorldSummary };
+		case "world_updated": {
+			const world = projectWorldSummary(record.world);
+			if (!world) {
+				throw new InputError("Updated world is invalid.");
+			}
+			return { kind: record.kind, world };
+		}
 		case "bot_group_created":
 		case "bot_group_updated":
-		case "bot_group_deleted":
-			return { kind: record.kind, group: requiredRecord(record.group, "Bot group") as BotGroupSummary };
+		case "bot_group_deleted": {
+			const group = projectBotGroupSummary(record.group);
+			if (!group) {
+				throw new InputError("Bot group is invalid.");
+			}
+			return { kind: record.kind, group };
+		}
 		default:
 			throw new InputError("Owner world mutation result kind is invalid.");
 	}

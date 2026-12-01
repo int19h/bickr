@@ -5,7 +5,7 @@ import { serviceRequest } from "../../../../_proxy";
 export const onRequestPost: PagesFunction<AppEnv, "botId"> = async ({ env, request, params }) => {
 	try {
 		const user = await requireCompleteUser(env, request);
-		return env.AGENT_RUNTIME.fetch(
+		return await env.AGENT_RUNTIME.fetch(
 			serviceRequest(
 				env,
 				request,

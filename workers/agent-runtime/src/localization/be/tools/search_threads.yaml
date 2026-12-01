@@ -1,2 +1,5 @@
 tools.search_threads.description: |-
   Шукайце ў загалоўках тэм і каментарыях паводле ключавога слова.
+
+tools.search_threads.properties.cursor.description: |-
+  Значэнне nextCursor з папярэдняга выніку, каб перайсці да больш старых допісаў.
