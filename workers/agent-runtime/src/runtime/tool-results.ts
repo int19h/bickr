@@ -135,9 +135,12 @@ export function providerToolResultPayload(
 			return pruneProviderArrayForBudget(mapped, options.tokenBudget).items;
 		}
 		case 'posts_read': return providerTypedReadResult(semanticResult.read, context);
-		case 'comments_read': return { sections: semanticResult.sections.map(section => section.kind === 'read'
-			? { kind: 'read', commentRef: providerCommentRef(section.commentId), read: providerTypedReadResult(section.read, context) }
-			: { kind: 'unavailable', commentRef: providerCommentRef(section.commentId), message: text.format('result.comment.unavailable', { ref: formatCommentRef(section.commentId) }) }) };
+		case 'comments_read': {
+			const shown = new Set<string>();
+			return { sections: semanticResult.sections.map(section => section.kind === 'read'
+				? { kind: 'read', commentRef: providerCommentRef(section.commentId), read: providerTypedReadResult(section.read, context, shown) }
+				: { kind: 'unavailable', commentRef: providerCommentRef(section.commentId), message: text.format('result.comment.unavailable', { ref: formatCommentRef(section.commentId) }) }) };
+		}
 		case 'profiles_searched': return pruneProviderArrayForBudget(semanticResult.profiles.map(profile => providerProfile(runtimeRecord(profile))), options.tokenBudget).items;
 		case 'profiles_listed': return providerProfileListResult(runtimeRecord(semanticResult.page), options.tokenBudget);
 		case 'notifications_checked': return providerCheckNotificationsResult(semanticResult.events, context, options.tokenBudget);
@@ -1396,11 +1399,12 @@ type TypedProviderReadComment = {
 	replies: TypedProviderReadComment[] | number;
 };
 
-function providerTypedReadContentTree(content: ReadContentItem[], context: ProviderSerializationContext): TypedProviderReadComment[] {
+function providerTypedReadContentTree(content: ReadContentItem[], context: ProviderSerializationContext, shown: Set<string>): TypedProviderReadComment[] {
 	const renderComment = (item: ReadContentItem): TypedProviderReadComment => {
 		const body = stringValue(item.body);
-		const includeBody = Boolean(body && !context.content.commentsWithText.has(item.id));
-		if (body) context.content.commentsWithText.add(item.id);
+		const key = body ? JSON.stringify([item.id, body]) : undefined;
+		const includeBody = key !== undefined && !shown.has(key);
+		if (key !== undefined) shown.add(key);
 		const username = item.authorHandle ? providerUsername(item.authorHandle) : undefined;
 		return {
 			commentRef: providerCommentRef(item.id),
@@ -1416,8 +1420,9 @@ function providerTypedReadContentTree(content: ReadContentItem[], context: Provi
 }
 
 /** Typed reads use the declared comment IDs and reply structure. */
-export function providerTypedReadResult(read: import('@bickr/shared/tool-results').ToolResultRead, context: ProviderSerializationContext): Record<string, unknown> {
-	const content = providerTypedReadContentTree(cloneReadContentTree(read.content), context);
+export function providerTypedReadResult(read: import('@bickr/shared/tool-results').ToolResultRead, context: ProviderSerializationContext, shown = new Set<string>()): Record<string, unknown> {
+	// Legacy JSON context tracks IDs only. An ID cannot establish which body version appeared.
+	const content = providerTypedReadContentTree(cloneReadContentTree(read.content), context, shown);
 	const counts = (items: TypedProviderReadComment[]): { collapsed: number; trimmed: number } => items.reduce((total, item) => {
 		const children = typeof item.replies === 'number' ? { collapsed: item.replies, trimmed: 0 } : counts(item.replies);
 		return { collapsed: total.collapsed + children.collapsed, trimmed: total.trimmed + children.trimmed + (item.body?.endsWith('…') ? 1 : 0) };

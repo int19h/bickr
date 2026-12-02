@@ -27,10 +27,33 @@ export function pruneCommentListView(view: CommentListView, budget: number, esti
 	const compact = (item: CommentView): void => {
 		if (item.body !== undefined && view.facets[item.body]?.state === 'shown') item.compact = true;
 	};
-	const tryBody = (item: CommentView): void => {
+	const tryBody = (item: CommentView, shorten = false): void => {
 		if (!item.compact) return;
 		delete item.compact;
-		if (estimate() > budget) item.compact = true;
+		if (estimate() <= budget) return;
+		const index = item.body!;
+		const original = view.facets[index];
+		if (shorten && original?.state === 'shown') {
+			const points = Array.from(original.value);
+			let low = 1;
+			let high = points.length - 2;
+			let accepted: typeof original | undefined;
+			while (low <= high) {
+				const middle = Math.floor((low + high) / 2);
+				const value = `${points.slice(0, middle).join('').trimEnd()}…`;
+				// The view builder hashes the final text after pruning. During the
+				// estimate, keep shortened text distinct from its complete body.
+				const candidate = { ...original, value, shortened: true, fingerprint: `preview:${value}` };
+				view.facets[index] = candidate;
+				if (estimate() <= budget) {
+					accepted = candidate;
+					low = middle + 1;
+				} else high = middle - 1;
+			}
+			view.facets[index] = accepted ?? original;
+			if (accepted) return;
+		}
+		item.compact = true;
 	};
 	for (const { focus } of focusSections) compact(focus);
 	if (estimate() <= budget) {
@@ -53,7 +76,7 @@ export function pruneCommentListView(view: CommentListView, budget: number, esti
 					read.upthread = upthread;
 					break;
 				}
-				tryBody(ancestor);
+				tryBody(ancestor, true);
 			}
 		}
 		// Descendants are admitted by depth. A parent keeps its direct-reply count
@@ -71,7 +94,7 @@ export function pruneCommentListView(view: CommentListView, budget: number, esti
 				continue;
 			}
 			for (const [childIndex, child] of children.entries()) {
-				tryBody(child);
+				tryBody(child, true);
 				pending.push({ item: child, source: source.replies[childIndex]! });
 			}
 		}

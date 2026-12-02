@@ -597,6 +597,12 @@ export class RuntimeTools {
 			};
 			envelope = { kind: 'activity_viewed', feed: visibleFeed };
 			result = visibleFeed;
+		} else if ((envelope.kind === 'posts_read' || envelope.kind === 'comments_read') &&
+			(view.kind === 'read_thread' || view.kind === 'read_comment_by_id' || view.kind === 'comments_read')) {
+			const shown = new Set(shownReadPosts(view).map(post => post.id));
+			const reads = envelope.kind === 'posts_read' ? [envelope.read] : envelope.sections.flatMap(section => section.kind === 'read' ? [section.read] : []);
+			const opened = new Set(reads.filter(read => read.thread.rootCommentId && shown.has(read.thread.rootCommentId)).map(read => read.thread.id));
+			envelope.items = envelope.items.filter(item => item.kind === 'comment' ? shown.has(item.id) : opened.has(item.id));
 		}
 		const providerResult: unknown = renderToolResultView(view, resultViewBuildRenderContext(view, { text: bot.text, time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt } }));
 		const toolResultPayload = {
@@ -610,9 +616,7 @@ export class RuntimeTools {
 		if (canonicalName === 'log_off' && successfulToolResultPayload(toolResultPayload)) {
 			this.runtime.setLastSuccessfulLogOffSeq(toolResultEvent.seq, 'tool_result');
 		}
-		const seenItems = [...extraSeenItems, ...(view.kind === 'read_thread' || view.kind === 'read_comment_by_id' || view.kind === 'comments_read'
-			? shownReadPosts(view).map(post => ({ type: 'comment' as const, id: post.id }))
-			: seenItemsFromToolResultEnvelope(envelope))];
+		const seenItems = [...extraSeenItems, ...seenItemsFromToolResultEnvelope(envelope)];
 		const spotlightId = runContext.spotlightId && spotlightMutation && needsPostHocSpotlightHumanNotification(canonicalName) ? runContext.spotlightId : undefined;
 		const completed: ToolResult = {
 			name: canonicalName,

@@ -48,11 +48,9 @@ type ThreadIdArgs = ToolArgs & { threadId: string };
 type ThreadRefArgs = ToolArgs & { threadRef: string };
 type CommentIdArgs = ToolArgs & { commentId: string };
 type CommentRefArgs = ToolArgs & { commentRef: string };
-export type CommentReadArgs = {
-	form: 'single' | 'list';
-	commentIds: [string, ...string[]];
-	includeParentComments?: number;
-};
+export type CommentReadArgs = (
+	{ form: 'single'; commentIds: [string] } | { form: 'list'; commentIds: [string, ...string[]] }
+) & { includeParentComments?: number };
 type CommentReadProviderArgs = (
 	{ commentRef: string; commentRefs?: never } | { commentRefs: string[]; commentRef?: never }
 ) & { includeParentComments?: number };
