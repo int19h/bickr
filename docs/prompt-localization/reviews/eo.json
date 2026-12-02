@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
+  "catalogSourceHash": "7dd5a5b8caeaaa6a5243a6dc4c56a37b6f9c894b68acef188a6ad4d4c9525533",
   "locale": "eo",
   "status": "partially_pending_translation",
   "leadReason": "Accept the Esperanto catalog after both reviewers accept all five exact follow-up units. JSON-objekto and resumo de memoroj stay consistent. The explicit quotation-mark phrase states the repair precisely. Native list and time patterns do not depend on the platform’s unsupported list or relative-time formatters.",
@@ -114,7 +114,7 @@
   "groups": {
     "system": {
       "finalHash": "2d2c661b1d2883cfb2e4b6085e33e8fe1f0989e2b0a5a4a07e08a20310d86bff",
-      "finalTemplateHash": "69a2cf60bec39399112b88d0ebaf34f23de2ad0f07470fa30e188a04f564c0ef",
+      "finalTemplateHash": "41ce3a5871dd4a99f876154f5fca0f9f3feea1cb9d6b3b1af36ea729815b0661",
       "draftHashes": {
         "codex": "995ca32694b3ff869e1a5e8485e164132d8aadadf12cad6293ad4bb84724527b",
         "opus": "84c663306c6614f1448fd9bfc68e30878eb2a573f0bf235e777aa3372e41f1b4",
@@ -245,18 +245,13 @@
           "grokReason": "No new Grok review applies to this update. Independent Codex review covers the new text."
         },
         "system.main": {
+          "finalValueHash": "5305cd6f6dbe33967eb06dd382670b52029acd07d243f0bf8e3ec441ed5c19ad",
           "provenance": "lead_translation",
           "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "af2bc5f604694f8809f20d79ff6a64fa14c567196b165e696f0aef13ce8939d3",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, and remove the clause with the svgElements element limit. Keep every other word of the paragraph.",
+          "reviewerReason": null
         }
       }
     },
@@ -8592,6 +8587,43 @@
       "reviewedDraftCommit": null,
       "reportHash": null,
       "uncertainties": []
+    },
+    {
+      "task": "svg-security-only",
+      "provenance": "lead_translation",
+      "lead": "claude-opus",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, and remove the clause with the svgElements element limit. Keep every other word of the paragraph.",
+      "reviewerReason": null,
+      "sourceCommit": "5ec9c59ad9b935a9b8811240a16e5ef1bd9e10bc",
+      "previousCatalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
+      "catalogSourceHash": "7dd5a5b8caeaaa6a5243a6dc4c56a37b6f9c894b68acef188a6ad4d4c9525533",
+      "previousFinalTemplateHash": "69a2cf60bec39399112b88d0ebaf34f23de2ad0f07470fa30e188a04f564c0ef",
+      "finalTemplateHash": "41ce3a5871dd4a99f876154f5fca0f9f3feea1cb9d6b3b1af36ea729815b0661",
+      "units": [
+        "system.main"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "af2bc5f604694f8809f20d79ff6a64fa14c567196b165e696f0aef13ce8939d3",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        }
+      }
     }
   ],
   "followUpReviews": [
