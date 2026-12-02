@@ -212,6 +212,10 @@ describe("inline SVG attribute values", () => {
 			expect(label(`<svg viewBox="0 0 10 10">${children}</svg>`), children).toBe("SVG drawing");
 		}
 		expect(label('<svg viewBox="0 0 10 10" aria-label="Sales: Q1"><rect width="5" height="5"/></svg>')).toBe("Sales: Q1");
+		// An ARIA name takes precedence over an empty title, and an empty label is no name.
+		expect(label('<svg viewBox="0 0 10 10" aria-label="Sales"><title/></svg>')).toBe("Sales");
+		for (const label_ of ['aria-label=""', 'aria-label="  "']) expect(label(`<svg viewBox="0 0 10 10" ${label_}><title/></svg>`), label_).toBe("SVG drawing");
+		expect(label('<svg viewBox="0 0 10 10" aria-label=""><title>Chart</title></svg>')).toBe("");
 	});
 
 	it("keeps values with a colon and literal filter names", () => {

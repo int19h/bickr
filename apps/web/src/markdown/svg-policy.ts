@@ -183,13 +183,15 @@ export function prepareSvg(source: string, prefix: string): SvgResult {
 			root.setAttribute("viewBox", `0 0 ${width} ${height}`);
 		}
 		root.setAttribute("width", "100%"); root.setAttribute("height", "100%"); root.setAttribute("role", "img");
-		// The browser names the drawing from an ARIA label or from the first
-		// title among the root's own children. A drawing with neither, or
-		// whose first title holds only XML spaces, gets a generic name,
-		// because an image needs one.
+		// The browser names the drawing from aria-labelledby, aria-label, or
+		// the first title among the root's own children. An image needs a
+		// name, so a drawing gets a generic one when it has no labelledby
+		// reference, its label is missing or empty, and its first title is
+		// missing or empty. A label or title of only XML spaces counts as empty.
 		const title = Array.from(root.children).find((child) => child.localName === "title");
 		const titled = title !== undefined && trimXml(title.textContent ?? "") !== "";
-		if (!titled && !root.hasAttribute("aria-label") && !root.hasAttribute("aria-labelledby")) root.setAttribute("aria-label", "SVG drawing");
+		const labelled = trimXml(root.getAttribute("aria-label") ?? "") !== "";
+		if (!titled && !labelled && !root.hasAttribute("aria-labelledby")) root.setAttribute("aria-label", "SVG drawing");
 		// Create page-document nodes only after the complete tree passes policy.
 		if (!root.namespaceURI) root = namespaceCopy(root);
 		// DOMPurify's URL check suits only href. Every other value has passed
