@@ -5,6 +5,7 @@ import path from 'node:path';
 import { openRouterFreeModel, openRouterModelCapabilities } from '../packages/shared/src/openrouter-model-capabilities.ts';
 import {
 	assertCatalogRemovalIsSafe,
+	assertReasoningOffCoverage,
 	capabilitiesNeedProbe,
 	capabilityProbeCatalogCoverage,
 	capabilityProbePassKey,
@@ -18,6 +19,7 @@ import {
 	generatedTableText,
 	legacyPrefillCapabilities,
 	legacyRequiredToolCapabilities,
+	main,
 	openRouterEndpointAvailability,
 	parseArgs,
 	probeReasoningOff,
@@ -32,8 +34,7 @@ import {
 	requiredToolProbeMatrix,
 	requiredToolProbeShapes,
 	remainingProbeBatch,
-	resumablePrefillProgress,
-	resumableRequiredToolProgress,
+	resumableProviderProgress,
 	validateCapabilityEntries,
 } from './probe-openrouter-model-capabilities.mjs';
 
@@ -400,14 +401,10 @@ describe('OpenRouter compaction reasoning metadata refresh', () => {
 		expect(remainingProbeBatch(['a', 'b', 'c'], new Set(['a']), Number.POSITIVE_INFINITY)).toEqual(['b', 'c']);
 		const observation = { status: 'supported', source: 'probe' };
 		const saved = { providers: ['decart/fp4', 'deepseek/fp8'], observations: new Map([['decart/fp4\nproviderDefault', observation]]) };
-		expect(resumableRequiredToolProgress(saved.providers, saved)).toBe(saved);
-		expect(resumableRequiredToolProgress(['decart/fp4'], saved)).toEqual({
+		const shapes = requiredToolProbeShapes({}, false);
+		expect(resumableProviderProgress(saved.providers, saved, shapes)).toEqual(saved);
+		expect(resumableProviderProgress(['decart/fp4'], saved, shapes)).toEqual({
 			providers: ['decart/fp4'],
-			observations: new Map(),
-		});
-		expect(resumablePrefillProgress(saved.providers, saved)).toBe(saved);
-		expect(resumablePrefillProgress(['deepseek/fp8'], saved)).toEqual({
-			providers: ['deepseek/fp8'],
 			observations: new Map(),
 		});
 	});
@@ -561,5 +558,196 @@ describe('OpenRouter compaction reasoning metadata refresh', () => {
 			cacheControl: false,
 		}]]))
 			.toContain('{"cacheControl":false,"compactionReasoning":');
+	});
+});
+
+describe('reasoning-off registry refresh', () => {
+	const provider = 'vendor/fast';
+	const supported = { status: 'supported', source: 'probe' };
+	const inapplicable = { status: 'not_applicable', source: 'probe' };
+	const providerRows = (off) => [{
+		provider,
+		providerDefault: supported,
+		reasoningOff: off,
+		reasoningOn: { ...supported, effort: 'low' },
+	}];
+	const toolCall = { tool_calls: [{ function: { name: 'capability_probe' } }] };
+	const usable = { content: 'Continue.' };
+	const completion = (message) => Response.json({ choices: [{ message }] });
+
+	async function fixture(models, initial, respond, test) {
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bickr-reasoning-off-'));
+		const input = path.join(directory, 'initial.ts');
+		const requests = [];
+		const endpointRequests = [];
+		const metadata = models.map(({ id, mandatory }) => ({
+			id,
+			architecture: { output_modalities: ['text'] },
+			context_length: 128_000,
+			reasoning: { mandatory, supported_efforts: ['low'] },
+			supported_parameters: ['reasoning'],
+		}));
+		vi.stubEnv('OPENROUTER_API_KEY', 'fixture-key');
+		vi.spyOn(console, 'log').mockImplementation(() => {});
+		vi.stubGlobal('fetch', async (url, options) => {
+			if (url.endsWith('/chat/completions')) {
+				const request = JSON.parse(options.body);
+				requests.push(request);
+				return respond(request);
+			}
+			if (url.endsWith('/models')) return Response.json({ data: metadata });
+			const id = new URL(url).pathname.split('/').slice(4, -1).map(decodeURIComponent).join('/');
+			const model = models.find((model) => model.id === id);
+			if (!model) throw new Error(`Unexpected catalog request for ${id}`);
+			endpointRequests.push(id);
+			return Response.json({ data: { endpoints: model.empty ? [] : [{ tag: provider, status: 0 }] } });
+		});
+		try {
+			await fs.writeFile(input, generatedTableText(initial));
+			const run = async (name, args, seed = input) => {
+				const output = path.join(directory, `${name}.ts`);
+				await main([
+					'--delay-ms', '0', '--checkpoint', path.join(directory, `${name}.json`),
+					'--input', seed, '--output', output, ...args,
+				]);
+				return { output, rows: await readExistingEntries(output) };
+			};
+			await test({ run, requests, endpointRequests, directory });
+		} finally {
+			vi.unstubAllEnvs();
+			vi.unstubAllGlobals();
+			vi.restoreAllMocks();
+			await fs.rm(directory, { recursive: true, force: true });
+		}
+	}
+
+	it('backfills all rows selected from mandatory reasoning and the endpoint catalog', async () => {
+		const models = [
+			{ id: 'vendor/optional' },
+			{ id: 'vendor/mandatory', mandatory: true },
+			{ id: 'vendor/bulk:batch', mandatory: true },
+			{ id: 'vendor/zero-endpoints', empty: true },
+			{ id: 'openrouter/free', mandatory: true, empty: true },
+		];
+		const initial = models.map(({ id }) => [id, {
+			...baseCapabilities,
+			prefill: { ...baseCapabilities.prefill, providers: providerRows(supported) },
+			requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: providerRows(supported) },
+		}]);
+		// The saved matrices are populated even for zero-endpoints. Backfill must
+		// use the catalog rather than infer endpoint coverage from those matrices.
+		await fixture(models, initial, (request) =>
+			request.tool_choice === 'required' ? completion(toolCall) : completion(usable),
+		async ({ run, requests, endpointRequests }) => {
+			const { rows } = await run('backfill', ['--mode', 'new', '--backfill-reasoning-off']);
+			expect(endpointRequests).toEqual(models.map(({ id }) => id).filter((id) => id !== 'openrouter/free').sort());
+			expect(requests.map(({ model, tool_choice }) => [model, tool_choice])).toEqual([
+				['vendor/mandatory', 'required'], ['vendor/zero-endpoints', 'required'], ['vendor/zero-endpoints', 'auto'],
+			]);
+			expect(rows.get('vendor/mandatory')).toMatchObject({
+				disabledReasoning: true, modelReasoningOff: { requiredToolCalls: 'supported' },
+			});
+			expect(rows.get('vendor/zero-endpoints').modelReasoningOff)
+				.toEqual({ requiredToolCalls: 'supported', prefill: 'supported' });
+			expect(rows.get('vendor/bulk:batch')).toMatchObject({
+				disabledReasoning: false, modelReasoningOff: { requiredToolCalls: 'unknown' },
+				prefill: { providers: providerRows(inapplicable) },
+				requiredToolCalls: { providers: providerRows(inapplicable) },
+			});
+			expect(rows.get('vendor/optional')).toEqual(new Map(initial).get('vendor/optional'));
+			expect(rows.get('openrouter/free')).toMatchObject({
+				disabledReasoning: false, prefill: { providers: [], fallback: { supported: false, source: 'conservative_policy' } },
+			});
+			expect(rows.get('vendor/mandatory').compactionReasoning).toEqual(baseCapabilities.compactionReasoning);
+
+			const catalogs = new Map(models.map(({ id, empty }) => [id, empty ? [] : [{ provider }]]));
+			expect(() => assertReasoningOffCoverage(
+				models.map(({ id, mandatory }) => ({ id, reasoning: { mandatory } })),
+				catalogs,
+				new Map([...rows, ['vendor/mandatory', {
+					...rows.get('vendor/mandatory'), modelReasoningOff: { requiredToolCalls: 'unknown' },
+				}]]),
+			)).toThrow('vendor/mandatory');
+		});
+	});
+
+	it.each([
+		['disabled-reasoning', ['required', 'auto'], { requiredToolCalls: 'supported', prefill: 'supported' }],
+		['required-tool-calls', ['required'], { requiredToolCalls: 'supported', prefill: 'unknown' }],
+		['prefill', ['auto'], { requiredToolCalls: 'unknown', prefill: 'supported' }],
+	])('retries inconclusive combined calls after a successful plain probe with --capability %s', async (capability, retryShapes, expected) => {
+		const id = 'vendor/router';
+		let ready = false;
+		await fixture([{ id, empty: true }], [[id, baseCapabilities]], (request) => {
+			if (request.tool_choice === undefined) return completion(usable);
+			if (!ready) return Response.json({ choices: [] });
+			return completion(request.tool_choice === 'required' ? toolCall : usable);
+		}, async ({ run, requests }) => {
+			const first = await run('initial', ['--mode', 'full', '--capability', 'disabled-reasoning']);
+			expect(first.rows.get(id)).toMatchObject({
+				disabledReasoning: true, modelReasoningOff: { requiredToolCalls: 'unknown', prefill: 'unknown' },
+			});
+			expect(requests.splice(0).map(({ tool_choice }) => tool_choice)).toEqual([undefined, 'required', 'auto']);
+			ready = true;
+			const { rows } = await run('retry', ['--mode', 'new', '--only-affected', '--capability', capability], first.output);
+			expect(rows.get(id)).toMatchObject({ disabledReasoning: true, modelReasoningOff: expected });
+			expect(requests.map(({ tool_choice }) => tool_choice)).toEqual(retryShapes);
+			expect(requests.every(({ provider }) => provider === undefined)).toBe(true);
+		});
+	});
+
+	it.each([false, true])('matches fresh, selective and resumed refreshes when reasoning-off acceptance becomes %s', async (accepted) => {
+		const id = 'vendor/mandatory';
+		const oldOff = accepted ? inapplicable : supported;
+		const rows = providerRows(oldOff);
+		const initial = [[id, {
+			...baseCapabilities,
+			disabledReasoning: !accepted,
+			prefill: { ...baseCapabilities.prefill, providers: rows },
+			requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: rows },
+		}]];
+		await fixture([{ id, mandatory: true }], initial, (request) => {
+			if (!accepted && request.reasoning?.effort === 'none') return new Response('{}', { status: 400 });
+			return completion(request.tool_choice === 'required' ? toolCall : usable);
+		}, async ({ run, requests, directory }) => {
+			const capabilities = ['disabled-reasoning', 'prefill', 'required-tool-calls'];
+			const full = ['--mode', 'full', ...capabilities.flatMap((capability) => ['--capability', capability])];
+			const filter = new Set(['disabledReasoning', 'prefill', 'requiredToolCalls']);
+			const passKey = capabilityProbePassKey('full', false, filter);
+			const shapeProgress = [[`${passKey}\n${id}`, {
+				providers: [provider],
+				observations: Object.entries(rows[0]).filter(([key]) => key !== 'provider')
+					.map(([key, value]) => [`${provider}\n${key}`, value]),
+			}]];
+			const { createHash } = await import('node:crypto');
+			const incompleteCheckpoint = JSON.stringify({
+				schemaVersion: 5,
+				catalogFingerprint: createHash('sha256').update(id).digest('hex'),
+				entries: [],
+				completedPasses: [],
+				processedModels: [],
+				prefillProgress: shapeProgress,
+				requiredToolProgress: shapeProgress,
+			});
+			for (const name of ['resumed', 'selective']) {
+				await fs.writeFile(path.join(directory, `${name}.json`), incompleteCheckpoint);
+			}
+			const fresh = await run('fresh', full);
+			requests.length = 0;
+			const selective = await run('selective', ['--mode', 'full', '--capability', 'disabled-reasoning']);
+			expect(selective.rows).toEqual(fresh.rows);
+			expect(requests.splice(0).filter(({ provider }) => provider)).toHaveLength(accepted ? 4 : 0);
+			const saved = JSON.parse(await fs.readFile(path.join(directory, 'selective.json'), 'utf8'));
+			for (const progress of [saved.prefillProgress, saved.requiredToolProgress]) {
+				expect(progress[0][1].observations.map(([key]) => key)).toEqual([
+					`${provider}\nproviderDefault`, `${provider}\nreasoningOn`,
+				]);
+			}
+			const resumed = await run('resumed', full);
+			expect(resumed.rows).toEqual(fresh.rows);
+			expect(requests.filter(({ provider }) => provider)).toHaveLength(accepted ? 4 : 0);
+			expect(resumed.rows.get(id).prefill.providers[0].reasoningOff).toEqual(accepted ? supported : inapplicable);
+			expect(resumed.rows.get(id).requiredToolCalls.providers[0].reasoningOff).toEqual(accepted ? supported : inapplicable);
+		});
 	});
 });

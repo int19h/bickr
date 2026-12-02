@@ -54,7 +54,7 @@ describe("model-level reasoning-off evidence", () => {
 		["~test/unknown-latest", "unknown", "provider_compatibility_incomplete"],
 		["~test/unprobed-prefill-latest", "unsupported", "required_tool_calls_unsupported"],
 	] as const)("uses conservative reasoning-off decisions for %s despite positive legacy fallbacks", (model, status, adjustment) => {
-		const routing = { only: ["provider"] };
+		const routing = undefined;
 		const prefill = resolvePrefillPolicyForModel(model, true, true, routing, "reasoning_off");
 		const toolCalls = resolveToolCallPolicyForModel(model, true, { kind: "strategy", strategy: "require" }, routing, "reasoning_off");
 		const prefillObservation = { kind: "model_observation", status: "unknown", source: "probe" };
@@ -74,6 +74,33 @@ describe("model-level reasoning-off evidence", () => {
 		});
 		expect(compactAppliedPrefillPolicy(prefill).capability).toEqual(prefillObservation);
 		expect(compactAppliedToolCallPolicy(toolCalls).capability?.observation).toEqual(toolObservation);
+	});
+
+	it.each<JsonObject>([
+		{ only: ["deepseek"] },
+		{ order: ["deepseek"], allow_fallbacks: false },
+		{ ignore: ["cloudflare", "baseten"] },
+	])("requires provider evidence for both reasoning-off shapes with %j", (routing) => {
+		// Unpinned prefill used Cloudflare and the required tool call used BaseTen.
+		// These routes exclude both providers.
+		const model = "~deepseek/deepseek-flash-latest";
+		const requireTool = { kind: "strategy", strategy: "require" } as const;
+		expect(resolvePrefillPolicyForModel(model, true, true, { order: ["deepseek"] }, "reasoning_off"))
+			.toMatchObject({ applied: true, capability: { kind: "model_observation", status: "supported" } });
+		expect(resolveToolCallPolicyForModel(model, true, requireTool, undefined, "reasoning_off"))
+			.toMatchObject({ appliedStrategy: "require" });
+		expect(resolvePrefillPolicyForModel(model, true, true, routing, "reasoning_off")).toMatchObject({
+			applied: false,
+			adjustment: "provider_compatibility_incomplete",
+			capability: { kind: "provider_aggregate", status: "unknown" },
+		});
+		expect(resolveToolCallPolicyForModel(model, true, requireTool, routing, "reasoning_off")).toMatchObject({
+			appliedStrategy: "railroad",
+			capability: {
+				adjustment: "provider_compatibility_incomplete",
+				observation: { kind: "provider_aggregate", status: "unknown" },
+			},
+		});
 	});
 });
 
@@ -105,6 +132,18 @@ describe("required tool-call request-shape evidence", () => {
 			.toMatchObject({ applied: "railroad", adjustment: "required_tool_calls_unsupported" });
 		expect(requiredToolCallResolution(capabilities, "require", "reasoning_off"))
 			.toMatchObject({ applied: "require", adjustment: null });
+	});
+
+	it("uses matching provider evidence for a restricted route with model-level evidence", () => {
+		const withModelEvidence = { ...capabilities, modelReasoningOff: "supported" } as const;
+		expect(requiredToolCallResolution(withModelEvidence, "require", "reasoning_off", { only: ["deepseek"] }))
+			.toMatchObject({ applied: "require", observation: { kind: "provider_aggregate", status: "supported" } });
+		expect(requiredToolCallResolution(withModelEvidence, "require", "reasoning_off", { only: ["unobserved"] }))
+			.toMatchObject({ applied: "railroad", observation: { kind: "provider_aggregate", status: "unknown" } });
+		expect(resolvePrefillPolicy(withModelEvidence, true, { only: ["deepseek"] }, "reasoning_off"))
+			.toMatchObject({ applied: true, capability: { kind: "provider_aggregate", status: "supported" } });
+		expect(resolvePrefillPolicy(withModelEvidence, true, { only: ["unobserved"] }, "reasoning_off"))
+			.toMatchObject({ applied: false, capability: { kind: "provider_aggregate", status: "unknown" } });
 	});
 
 	it("requires compatibility from every possible unpinned or explicitly allowed provider", () => {
@@ -161,14 +200,17 @@ describe("required tool-call request-shape evidence", () => {
 			});
 	});
 
-	it("keeps provider evidence and its fallback for a populated matrix", () => {
+	it("keeps populated matrix evidence and handles a restriction that excludes every row", () => {
 		const withModelEvidence = { ...capabilities, modelReasoningOff: "unsupported" } as const;
-		for (const routing of [undefined, { ignore: ["decart", "deepseek"] }]) {
-			expect(requiredToolCallResolution(withModelEvidence, "require", "reasoning_off", routing))
-				.toEqual(requiredToolCallResolution(capabilities, "require", "reasoning_off", routing));
-			expect(resolvePrefillPolicy(withModelEvidence, true, routing, "reasoning_off"))
-				.toEqual(resolvePrefillPolicy(capabilities, true, routing, "reasoning_off"));
-		}
+		expect(requiredToolCallResolution(withModelEvidence, "require", "reasoning_off"))
+			.toEqual(requiredToolCallResolution(capabilities, "require", "reasoning_off"));
+		expect(resolvePrefillPolicy(withModelEvidence, true, undefined, "reasoning_off"))
+			.toEqual(resolvePrefillPolicy(capabilities, true, undefined, "reasoning_off"));
+		const routing = { ignore: ["decart", "deepseek"] };
+		expect(requiredToolCallResolution(withModelEvidence, "require", "reasoning_off", routing))
+			.toMatchObject({ applied: "railroad", observation: { kind: "provider_aggregate", status: "unknown", providers: [] } });
+		expect(resolvePrefillPolicy(withModelEvidence, true, routing, "reasoning_off"))
+			.toMatchObject({ applied: false, capability: { kind: "provider_aggregate", status: "unknown", providers: [] } });
 	});
 });
 

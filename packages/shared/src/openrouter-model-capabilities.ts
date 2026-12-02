@@ -944,14 +944,18 @@ function resolveCapabilityObservation(
 			source: capabilities.source,
 		};
 	}
-	// Routing can exclude every row in a populated matrix. Only an empty
-	// matrix uses the model-level probe.
-	if (shape === "reasoning_off" && capabilities.providers.length === 0 && capabilities.modelReasoningOff !== undefined) {
-		return { kind: "model_observation", status: capabilities.modelReasoningOff, source: "probe" };
+	const restrictions = providerCapabilityRestrictions(routing);
+	const modelEvidence = shape === "reasoning_off" ? capabilities.modelReasoningOff : undefined;
+	const restricted = restrictions.only !== undefined || restrictions.ignored !== undefined;
+	// The model-level request used ordinary routing. A restricted route needs
+	// matching provider evidence even if the unpinned request succeeded.
+	if (modelEvidence !== undefined && !restricted && capabilities.providers.length === 0) {
+		return { kind: "model_observation", status: modelEvidence, source: "probe" };
 	}
 	const providerCapabilities = new Map(capabilities.providers.map((provider) => [provider.provider, provider]));
-	const candidates = providerCapabilityCandidateNames(capabilities.providers, routing);
-	if (candidates.length === 0) {
+	const candidates = providerCapabilityCandidateNames(capabilities.providers, restrictions);
+	const requireProviderEvidence = modelEvidence !== undefined && restricted;
+	if (candidates.length === 0 && !requireProviderEvidence) {
 		return {
 			kind: "fallback",
 			status: capabilities.fallback.supported ? "supported" : "unsupported",
@@ -966,7 +970,7 @@ function resolveCapabilityObservation(
 	});
 	const statuses = providers.map((provider) => provider.kind === "observed" ? provider.observation.status : "unknown");
 	const status = aggregateProviderObservationStatus(statuses);
-	if (status === "unknown") {
+	if (status === "unknown" && !requireProviderEvidence) {
 		return {
 			kind: "fallback_observation",
 			status: capabilities.fallback.supported ? "supported" : "unsupported",
@@ -987,21 +991,26 @@ function aggregateProviderObservationStatus(
 	return "supported";
 }
 
+function providerCapabilityRestrictions(routing: JsonObject | undefined) {
+	return {
+		only: explicitProviderList(routing?.only) ?? (
+			routing?.allow_fallbacks === false ? explicitProviderList(routing.order) : undefined
+		),
+		ignored: explicitProviderList(routing?.ignore),
+	};
+}
+
 function providerCapabilityCandidateNames(
 	providers: readonly { provider: string }[],
-	routing: JsonObject | undefined,
+	{ only, ignored = [] }: ReturnType<typeof providerCapabilityRestrictions>,
 ): string[] {
 	const known = providers.map(({ provider }) => provider);
-	const only = explicitProviderList(routing?.only) ?? (
-		routing?.allow_fallbacks === false ? explicitProviderList(routing.order) : undefined
-	);
 	const selected = only
 		? only.flatMap((selection) => {
 			const matches = known.filter((provider) => providerRouteSelectionMatches(selection, provider));
 			return matches.length > 0 ? matches : [selection];
 		})
 		: known;
-	const ignored = explicitProviderList(routing?.ignore) ?? [];
 	return [...new Set(selected)]
 		.filter((provider) => !ignored.some((selection) => providerRouteSelectionMatches(selection, provider)))
 		.sort(codeUnitCompare);
@@ -1024,7 +1033,7 @@ function supportsStructuredOutputs(
 	if (!capabilities.structuredOutputs) return false;
 	const overrides = structuredOutputProviderOverrides.get(normalizedModel);
 	if (!overrides) return true;
-	const candidates = providerCapabilityCandidateNames(overrides, providerRouting);
+	const candidates = providerCapabilityCandidateNames(overrides, providerCapabilityRestrictions(providerRouting));
 	return candidates.every((candidate) => !overrides.some((override) =>
 		providerRouteSelectionMatches(override.provider, candidate) && !override.supported,
 	));
