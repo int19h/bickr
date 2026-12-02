@@ -66,7 +66,7 @@ export function facetKey(identity: FacetIdentity): string {
  * Restore the newest matching reference only. A fingerprint binds a known
  * reference to the value it omitted, even when an entity changed later.
  */
-export type ResultFacetSlot = { facets: ResultFacetValue[]; index: number; excerpt?: boolean };
+export type ResultFacetSlot = { facets: ResultFacetValue[]; index: number; excerpt?: boolean; unversioned?: true };
 export function resultFacetSlotValue(slot: ResultFacetSlot): ResultFacetValue {
 	const facet = slot.facets[slot.index]!;
 	return slot.excerpt ? { ...facet, excerpt: true } : facet;
@@ -80,23 +80,33 @@ export function hydrateResultSlots(removed: readonly ResultFacetValue[], kept: r
 	const values = new Map<string, Extract<ResultFacetValue, { state: 'shown' }>>();
 	const excerpts = new Map<string, Extract<ResultFacetValue, { state: 'shown' }>>();
 	const key = (facet: ResultFacetValue) => JSON.stringify([facetKey(facet), facet.fingerprint]);
+	const latest = new Map<string, string>();
 	for (const facet of removed) {
 		if (facet.state !== 'shown') continue;
-		(facet.excerpt || facet.shortened ? excerpts : values).set(key(facet), facet);
+		const fingerprintKey = key(facet);
+		if (facet.excerpt || facet.shortened) excerpts.set(fingerprintKey, facet);
+		else {
+			values.set(fingerprintKey, facet);
+			latest.set(facetKey(facet), fingerprintKey);
+		}
 	}
 	// A kept shown value already supplies its matching known references.
 	for (const slot of kept) {
 		const facet = resultFacetSlotValue(slot);
 		if (facet.state !== 'shown') continue;
 		excerpts.delete(key(facet));
-		if (!facet.excerpt && !facet.shortened) values.delete(key(facet));
+		if (!facet.excerpt && !facet.shortened) {
+			values.delete(key(facet));
+			latest.delete(facetKey(facet));
+		}
 	}
 	let restored = 0;
 	const newest = [...kept].reverse();
 	for (const slot of newest) {
 		const facet = resultFacetSlotValue(slot);
-		if (facet.state !== 'known' || facet.excerpt) continue;
-		const fingerprintKey = key(facet);
+		if (facet.state !== 'known' || facet.excerpt || facet.shortened) continue;
+		const fingerprintKey = slot.unversioned ? latest.get(facetKey(facet)) : key(facet);
+		if (!fingerprintKey) continue;
 		const shown = values.get(fingerprintKey);
 		if (!shown) continue;
 		slot.facets[slot.index] = { ...shown };

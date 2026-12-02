@@ -1,7 +1,9 @@
 import { buildToolResultView, renderToolResultView, resultViewBuildRenderContext, shownReadPosts } from './tool-result-views';
 import { commentParentPath } from '@bickr/shared/comment-path';
+import { formatCommentRef, formatThreadRef } from '@bickr/shared/ids';
 import { maxCommentReadDepth } from '../constants';
 import { readCommentSnapshots } from './read-comment-snapshots';
+import { walkReadTree } from './read-tree';
 import { resultContentIdentities } from './result-handles';
 import type { ResultContextScope } from './result-context-scope';
 import { participantTimeSettingsOf } from "@bickr/shared/participant-time-migration";
@@ -609,8 +611,14 @@ export class RuntimeTools {
 		const toolResultPayload = {
 			name: canonicalName,
 			args: providerToolArgs(canonicalName, normalizedArgs),
-			result,
-			envelope,
+			// A read's final typed view lives in its loop message. The event keeps
+			// its requested sections and never copies a source or rendered tree.
+			...(envelope.kind === 'comments_read'
+				? { result: { kind: 'comments_read', sections: envelope.sections.map(section => ({ kind: section.kind, commentRef: formatCommentRef(section.commentId) })) } }
+				: envelope.kind === 'posts_read'
+					? { result: { kind: 'posts_read', threadRef: formatThreadRef(envelope.read.thread.id),
+						...(envelope.read.targetCommentId ? { commentRef: formatCommentRef(envelope.read.targetCommentId) } : {}) } }
+					: { result, envelope }),
 			displayContext: { worldHandle: bot.homeWorldHandle },
 		};
 		const toolResultEvent = this.runtime.appendEvent(runId, 'tool_result', toolResultPayload);
@@ -1135,25 +1143,19 @@ function readResultContentItems(result: ToolResultRead): ToolResultContentItem[]
 			...(typeof result.thread.title === 'string' ? {} : { title: result.thread.title }),
 		},
 	];
-	const visit = (content: ReadContentItem[]): void => {
-		for (const item of content) {
-			items.push({
-				kind: 'comment',
-				id: item.id,
-				threadId: item.threadId,
-				...(typeof item.body === 'string' ? {} : { body: item.body }),
-				...(typeof item.title === 'string' ? {} : { title: item.title }),
-				worldHandle: item.worldHandle,
-				forumHandle: item.forumHandle,
-				authorHandle: item.authorHandle,
-				...(typeof item.authorDisplayName === 'string' ? {} : { authorDisplayName: item.authorDisplayName }),
+	walkReadTree(result.content, item => {
+		items.push({
+			kind: 'comment',
+			id: item.id,
+			threadId: item.threadId,
+			...(typeof item.body === 'string' ? {} : { body: item.body }),
+			...(typeof item.title === 'string' ? {} : { title: item.title }),
+			worldHandle: item.worldHandle,
+			forumHandle: item.forumHandle,
+			authorHandle: item.authorHandle,
+			...(typeof item.authorDisplayName === 'string' ? {} : { authorDisplayName: item.authorDisplayName }),
 			});
-			if (Array.isArray(item.replies)) {
-				visit(item.replies);
-			}
-		}
-	};
-	visit(result.content);
+	});
 	return items;
 }
 

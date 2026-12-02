@@ -1,4 +1,5 @@
-import { localizedTextString, type CommentDocument, type ThreadDocument } from "@bickr/shared/model";
+import { localizedTextFromStored, localizedTextString, type CommentDocument, type ThreadDocument } from "@bickr/shared/model";
+import { formatCommentRef } from "@bickr/shared/ids";
 import type {
 	RandomRangeTarget,
 	ToolResultContentItem,
@@ -80,7 +81,16 @@ export const readableToolResultRenderers = {
 	forums_listed: ({ forums }) => <JsonSyntaxBlock value={forums} />,
 	threads_listed: ({ items }, context) => renderContentItems(items, context),
 	posts_read: ({ items }, context) => renderContentItems(items, context),
-	comments_read: ({ items }, context) => renderContentItems(items, context),
+	comments_read: ({ sections }, context) => (
+		<ReadableResultList empty="No comments were requested.">
+			{sections.map(section => section.kind === 'unavailable'
+				? <div key={section.commentId}>{formatCommentRef(section.commentId)} is not available.</div>
+				: <div key={section.commentId}>
+					<div>{formatCommentRef(section.commentId)}</div>
+					<ReadableCommentSection context={context} read={section.read} />
+				</div>)}
+		</ReadableResultList>
+	),
 	posts_searched: ({ items }, context) => renderContentItems(items, context),
 	profiles_searched: ({ profiles }) => <JsonSyntaxBlock value={profiles} />,
 	profiles_listed: ({ page }) => <JsonSyntaxBlock value={page} />,
@@ -91,6 +101,19 @@ export const readableToolResultRenderers = {
 	logged_off: () => <span>Finished.</span>,
 	opaque: ({ value }) => <JsonSyntaxBlock value={value} />,
 } satisfies ResultRendererTable;
+
+function ReadableCommentSection({ context, read }: { context: ReadableDisplayContext; read: import('@bickr/shared/tool-results').ToolResultRead }) {
+	const items: ToolResultContentItem[] = [];
+	const pending = read.content.slice().reverse();
+	while (pending.length) {
+		const post = pending.pop()!;
+		items.push({ kind: 'comment', id: post.id, threadId: post.threadId, ...(post.title ? { title: localizedTextFromStored(post.title) } : {}),
+			body: localizedTextFromStored(post.body), authorHandle: post.authorHandle,
+			forumHandle: post.forumHandle, worldHandle: post.worldHandle });
+		if (Array.isArray(post.replies)) for (let index = post.replies.length - 1; index >= 0; index -= 1) pending.push(post.replies[index]!);
+	}
+	return renderContentItems(items, context);
+}
 
 function renderContentItems(items: ToolResultContentItem[], context: ReadableDisplayContext): ReactNode {
 	return readableToolResultRenderers.content_read({ kind: 'content_read', items }, context);

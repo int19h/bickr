@@ -15,10 +15,10 @@ import { legacyHistoryRateLimit, legacyHistoryRetryDelay, LegacyHistoryRateLimit
 import type { LegacyHistoryCompactionResult, LegacyHistoryCost } from './legacy-history-maintenance';
 import { buildResultRenderContext, contextWithProducedReferences, resultViewsFromRows } from './result-render-context';
 import { type ResultRenderContext } from './tool-result-views';
-import { legacyResultFacets } from './legacy-result-facets';
+import { legacyResultFacets, legacyResultProjection, legacyResultTools } from './legacy-result-facets';
 import { resultMessage, resultDescriptor, renderResultText, unknownOutcomeText, type ResultText } from './result-text';
 import { renderStoredLoopMessage, toolResultViewFromRow, toolResultViewForMessage, attachToolResultView } from './result-messages';
-import { buildToolResultView, renderToolResultView, failureResultView, settlementResultView, batchResultView, notificationContentIds, notificationPost, notificationReplyParent, shownReadPosts, retainKnownProfiles, resultViewFacetSlots } from './tool-result-views';
+import { buildToolResultView, renderToolResultView, failureResultView, settlementResultView, batchResultView, notificationContentIds, notificationPost, notificationReplyParent, shownReadPosts, retainKnownProfiles, resultViewFacetSlots, limitStoredReadView, storedReadViewByteLimit } from './tool-result-views';
 import { ResultContextScope, hydrateResultSlots, resultFacetSlotValue, facetFingerprint } from './result-context-scope';
 import { resultContentIdentities, resultForumIds } from './result-handles';
 import { formatParticipantTime } from "@bickr/shared/participant-time";
@@ -40,7 +40,7 @@ import { toolFailureGuidance, toolFailureGuidanceText, unknownToolOutcomeMessage
 import { botText, botTextFor, type BotText } from '../localization';
 import { automaticInstructionLocale, isInstructionLocale, instructionContentLanguage, type InstructionLocale } from '@bickr/shared/instruction-language';
 import { contextBudgetDraft } from './context-budget-draft';
-import { RuntimeInjectionStore, type PendingInjection } from './injections';
+import { injectionChunkCharacters, RuntimeInjectionStore, type PendingInjection } from './injections';
 import { RuntimeInputHistory } from './input-history';
 import { inferenceAttributionForRequest, inferenceAttributionHeader } from '@bickr/shared/inference-attribution';
 import type { InferenceAttribution } from '@bickr/shared/model';
@@ -271,11 +271,6 @@ import {
 	providerToolArgs,
 } from './tool-args';
 import {
-	collectProviderContextContentFromValue,
-	commentReferencesWithoutTextFromValue,
-	commentTextRecordsFromChatMessages,
-	emptyProviderContextContentScope,
-	hydrateNewestCommentReferences,
 	providerReadCommentTreeTokenBudget,
 	providerLegacyToolResultPayload,
 	providerLegacyInputPayload,
@@ -1742,6 +1737,13 @@ CREATE TABLE IF NOT EXISTS injections (
 	created_at TEXT NOT NULL,
 	consumed_at TEXT
 );
+-- Retention: the injection sweep and history erase remove these chunks with the parent.
+CREATE TABLE IF NOT EXISTS injection_text_chunks (
+	injection_id TEXT NOT NULL REFERENCES injections(id) ON DELETE CASCADE,
+	chunk_index INTEGER NOT NULL,
+	text TEXT NOT NULL,
+	PRIMARY KEY (injection_id, chunk_index)
+);
 -- Retention: local provider_usage rows are kept for at least ${botInferenceUsageRetentionDays} days and until id <= ${centralProviderUsageExportCursorStateKey}.
 CREATE TABLE IF NOT EXISTS provider_usage (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2900,7 +2902,7 @@ export class BotRuntime {
 				if (mode === 'spotlight') {
 					runContext.spotlightActionScope = spotlightActionScopeFromContexts(input.spotlightContexts);
 				}
-				const inputEvent = this.appendEvent(runId, 'input', input);
+				const inputEvent = this.appendEvent(runId, 'input', loopInputAudit(input));
 				const builtMessages = await this.buildMessages(bot, input, runId, inputEvent, { setupMode, pendingInjections, preparedDelivery });
 				if (setupMode === 'new_iteration') {
 					const deliveredNotificationIds = builtMessages.deliveredNotificationIds;
@@ -5104,16 +5106,18 @@ export class BotRuntime {
 		return this.runtimeMessageStore().nextLoopMessagePosition();
 	}
 
-	private renderLoopMessageRow(context: ResultRenderContext, row: LoopMessageRow): ChatMessage {
-		return renderStoredLoopMessage(row, context);
+	private renderLoopMessageRow(context: ResultRenderContext, row: LoopMessageRow, legacyTool?: string): ChatMessage {
+		return renderStoredLoopMessage(row, context, legacyTool);
 	}
 
 	private async resultContextScope(): Promise<ResultContextScope> {
 		const scope = new ResultContextScope();
-		for (const row of this.activeLoopMessageRows()) {
+		const rows = this.activeLoopMessageRows();
+		const origins = legacyResultTools(rows);
+		for (const row of rows) {
 			const view = toolResultViewFromRow(row);
 			if (view) scope.include(resultViewFacetSlots(view).map(resultFacetSlotValue));
-			else if (row.role === 'tool') scope.include(await legacyResultFacets(JSON.parse(row.message_json).content));
+			else if (row.role === 'tool') scope.include(await legacyResultFacets(JSON.parse(row.message_json).content, origins.get(row.seq)));
 		}
 		return scope;
 	}
@@ -5124,7 +5128,9 @@ export class BotRuntime {
 	}
 
 	private activeLoopMessagesForProvider(context: ResultRenderContext): ChatMessage[] {
-		return this.activeProviderHistoryLoopMessageRows().map(row => this.renderLoopMessageRow(context, row));
+		const rows = this.activeProviderHistoryLoopMessageRows();
+		const origins = legacyResultTools(rows);
+		return rows.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq)));
 	}
 
 	private activeProviderHistoryLoopMessageRows(): LoopMessageRow[] {
@@ -6472,11 +6478,13 @@ export class BotRuntime {
 		const includedEventIds = notificationView.events.flatMap(event => event.ids);
 		results.push(attachToolResultView({ role: 'tool', tool_call_id: notificationCall.id, content: '' }, notificationView));
 		const reasoning = new Map<string, string>();
-		const parents = new Map<string, string>();
+		const parents = new Map<string, { threadId: string; modern: boolean }>();
 		const profileHandles: string[] = [];
 		for (const event of notificationView.events) {
 			const parent = notificationReplyParent(event);
-			if (parent && !parents.has(parent.id)) parents.set(parent.id, parent.threadId);
+			if (parent && (!parents.has(parent.id) || event.kind === 'reply' && !parents.get(parent.id)!.modern)) {
+				parents.set(parent.id, { threadId: parent.threadId, modern: event.kind === 'reply' });
+			}
 			if ('actor' in event && event.actor?.entityId !== bot.id && event.actor?.handle) profileHandles.push(event.actor.handle);
 			const post = notificationPost(event)?.post;
 			const author = post?.body === undefined ? undefined : post.author;
@@ -6485,21 +6493,26 @@ export class BotRuntime {
 		const snapshots = await readCommentSnapshots(this.env, bot.homeWorldId, [...parents.keys()]);
 		const hasOwnedParent = [...snapshots.values()].some(snapshot => snapshot.comment.authorBotId === bot.id);
 		const writes = hasOwnedParent ? retainedPostWrites(this.activeProviderHistoryLoopMessageRows()) : new Map<string, Set<string>>();
-		const candidates: { id: string; threadId: string; root: boolean; fingerprint: string }[] = [];
-		for (const [id, expectedThread] of parents) {
+		const candidates: { id: string; threadId?: string; root?: boolean; fingerprint?: string }[] = [];
+		for (const [id, { threadId: expectedThread, modern }] of parents) {
 			const snapshot = snapshots.get(id);
-			if (!snapshot || snapshot.comment.authorBotId !== bot.id || expectedThread && snapshot.thread.id !== expectedThread) continue;
+			if (!snapshot || expectedThread && snapshot.thread.id !== expectedThread) {
+				snapshots.delete(id);
+				if (modern) candidates.push({ id });
+				continue;
+			}
+			if (!modern && snapshot.comment.authorBotId !== bot.id) continue;
 			const value = localizedTextString(snapshot.comment.body).trim();
-			if (!value || writes.get(id)?.has(value)) continue;
-			candidates.push({ id, threadId: snapshot.thread.id, root: id === snapshot.thread.rootCommentId, fingerprint: await facetFingerprint(value) });
+			if (writes.get(id)?.has(value)) continue;
+			candidates.push({ id, threadId: snapshot.thread.id, root: id === snapshot.thread.rootCommentId, fingerprint: value ? await facetFingerprint(value) : undefined });
 		}
 		const readSeen: SeenContentItem[] = [];
 		for (let index = 0; index < candidates.length;) {
 			const ids: string[] = [];
 			while (ids.length < maxCommentReadTargets && index < candidates.length) {
 				const candidate = candidates[index++]!;
-				if (viewContext.scope.knowsFullBody({ entityId: candidate.id, facet: 'comment_body' }, candidate.fingerprint)) continue;
-				if (candidate.root && viewContext.scope.knowsFullBody({ entityId: candidate.threadId, facet: 'thread_body' }, candidate.fingerprint)) continue;
+				if (candidate.fingerprint && viewContext.scope.knowsFullBody({ entityId: candidate.id, facet: 'comment_body' }, candidate.fingerprint)) continue;
+				if (candidate.fingerprint && candidate.root && candidate.threadId && viewContext.scope.knowsFullBody({ entityId: candidate.threadId, facet: 'thread_body' }, candidate.fingerprint)) continue;
 				ids.push(candidate.id);
 			}
 			if (!ids.length) break;
@@ -7164,18 +7177,11 @@ export class BotRuntime {
 		}
 		const now = new Date().toISOString();
 		const id = crypto.randomUUID();
-		this.state.storage.sql.exec(
-			`INSERT INTO injections (id, text, kind, source_id, spotlight_id, created_at, consumed_at)
-			 VALUES (?, ?, ?, ?, ?, ?, NULL)`,
-			id,
-			text,
-			metadata.kind ?? 'manual',
-			metadata.sourceId ?? null,
-			metadata.spotlightId ?? null,
-			now,
-		);
+		const write = () => new RuntimeInjectionStore(this.state.storage).write(id, text, metadata, now);
+		if (metadata.kind === 'spotlight' && text.length > injectionChunkCharacters) this.runStorageTransactionSync(write);
+		else write();
 		const event = this.appendEvent('injection', 'thought_injected', {
-			text,
+			...(metadata.kind !== 'spotlight' ? { text: truncateForContext(text, 1_200) } : {}),
 			injectionId: id,
 			kind: metadata.kind ?? 'manual',
 			...(metadata.sourceId ? { sourceId: metadata.sourceId } : {}),
@@ -7731,7 +7737,6 @@ export class BotRuntime {
 		let ledgerRows: LoopMessageRow[] = [];
 		let recentActivity = '';
 		let compactedMessages: ChatMessage[] = [];
-		let compactedCommentBodies: ReadonlyMap<string, string> = new Map();
 		let compactedFacets: import('./result-context-scope').ResultFacetValue[] = [];
 		let outputLimitShrinkAttempts = 0;
 
@@ -7744,13 +7749,14 @@ export class BotRuntime {
 			const compactionMode = providerCompactionMode(settings);
 			const compactionReasoning = this.compactionReasoningForSettings(settings);
 			ledgerRows = this.compactionLedgerRows(providerRows);
-			recentActivity = providerRows.map((message) => truncateForContext(loopMessageContextLine(bot.text, this.renderLoopMessageRow(context, message)), 1_200)).join('\n');
-			compactedMessages = providerRows.map((row) => this.renderLoopMessageRow(context, row));
-			compactedCommentBodies = commentTextRecordsFromChatMessages(providerRows.filter(row => !row.tool_result_view_json).map(row => this.renderLoopMessageRow(context, row)));
+			const origins = legacyResultTools(this.activeLoopMessageRows());
+			compactedMessages = providerRows.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq)));
+			recentActivity = compactedMessages.map(message => truncateForContext(loopMessageContextLine(bot.text, message), 1_200)).join('\n');
 			compactedFacets = [];
 			for (const row of providerRows) {
 				const view = toolResultViewFromRow(row);
-				compactedFacets.push(...(view ? resultViewFacetSlots(view).map(resultFacetSlotValue) : await legacyResultFacets(this.renderLoopMessageRow(context, row).content)));
+				if (view) compactedFacets.push(...resultViewFacetSlots(view).map(resultFacetSlotValue));
+				else if (row.role === 'tool') compactedFacets.push(...await legacyResultFacets(JSON.parse(row.message_json).content, origins.get(row.seq)));
 			}
 			const baseLimits = providerCompactionSummaryLimitsForChat(
 				bot,
@@ -7862,6 +7868,7 @@ export class BotRuntime {
 		const summary = response.content ? storedCompactionSummary(response.content) : deterministicCompactionSummary('', recentActivity);
 		const summaryPosition = providerRows[providerRows.length - 1]?.position ?? this.nextLoopMessagePosition();
 		await this.renewProgressLease(bot.id, runId, signal);
+		const legacy = await this.prepareLegacyResultRepairs(context, new Set(ledgerRows.map(row => row.seq)));
 		let summaryMessage!: BotLoopMessage;
 		const commit = () => {
 			if (ledgerRows[0]) this.agentLogStore().anchorUnattachedNotices(ledgerRows[0].seq, summaryPosition, summaryEvent.createdAt);
@@ -7899,13 +7906,7 @@ export class BotRuntime {
 				summary,
 				summaryMessageSeq: summaryMessage.seq,
 			});
-			this.hydrateResultViewsAfterCompaction(context, compactedFacets);
-			this.repairDanglingCommentReferencesAfterCompaction(
-				summaryMessage.seq,
-				summaryPosition,
-				summaryMessage.message,
-				compactedCommentBodies,
-			);
+			this.hydrateResultViewsAfterCompaction(context, compactedFacets, legacy);
 		};
 		this.runStorageTransactionSync(commit);
 		this.broadcastControl({ type: 'loop_messages_reset' });
@@ -7934,123 +7935,48 @@ export class BotRuntime {
 		return [...rowsBySeq.values()].sort((left, right) => left.position - right.position || left.seq - right.seq);
 	}
 
-	private hydrateResultViewsAfterCompaction(context: ResultRenderContext, removed: readonly import('./result-context-scope').ResultFacetValue[]): void {
-		const rows = this.activeLoopMessageRows().flatMap(row => { const view = toolResultViewFromRow(row); return view ? [{ row, view, before: row.tool_result_view_json }] : []; });
-		if (hydrateResultSlots(removed, rows.flatMap(item => resultViewFacetSlots(item.view))) === 0) return;
-		for (const item of rows) {
-			const json = JSON.stringify(item.view);
-			if (json === item.before) continue;
-			const content = renderToolResultView(item.view, context);
-			this.state.storage.sql.exec('UPDATE loop_messages SET tool_result_view_json = ?, token_estimate = ? WHERE seq = ?', json, estimateTextTokens(content), item.row.seq);
+	private async prepareLegacyResultRepairs(context: ResultRenderContext, removed: ReadonlySet<number>) {
+		const rows = this.activeLoopMessageRows();
+		const origins = legacyResultTools(rows);
+		const pending = new Map<number, { before: string; message: ChatMessage; projection: Awaited<ReturnType<typeof legacyResultProjection>> }>();
+		for (const row of rows) {
+			if (removed.has(row.seq) || row.role !== 'tool' || row.tool_result_view_json) continue;
+			const message = loopMessageStructureFromRow(row);
+			const projection = await legacyResultProjection(message.content, origins.get(row.seq), context.text.format('result.comment.upthread.incomplete'));
+			pending.set(row.seq, { before: row.message_json, message, projection });
 		}
+		return pending;
 	}
 
-	// Remove this legacy hydration after the active-row census, WI-F forced
-	// compaction, and the next view schema version.
-	private repairDanglingCommentReferencesAfterCompaction(
-		summarySeq: number,
-		summaryPosition: number,
-		summaryMessage: ChatMessage,
-		compactedCommentBodies: ReadonlyMap<string, string>,
+	private hydrateResultViewsAfterCompaction(
+		context: ResultRenderContext,
+		removed: readonly import('./result-context-scope').ResultFacetValue[],
+		legacy: Awaited<ReturnType<BotRuntime['prepareLegacyResultRepairs']>> = new Map(),
 	): void {
-		if (compactedCommentBodies.size === 0) {
-			return;
-		}
-		const rows = this.state.storage.sql
-			.exec<LoopMessageRow>(
-				`SELECT m.seq, m.position, m.run_id, m.role, m.message_json, m.tool_result_view_json, m.tool_result_view_version, m.origin, m.status,
-				        m.token_estimate, m.stream_seq, m.compacted_by, m.deleted_at, m.created_at,
-				        CASE WHEN EXISTS (SELECT 1 FROM loop_message_logs l WHERE l.message_seq = m.seq) THEN 1 ELSE 0 END AS has_logs
-				 FROM loop_messages m
-				 WHERE m.compacted_by IS NULL
-				   AND m.deleted_at IS NULL
-				   AND m.role = 'tool'
-				   AND m.tool_result_view_json IS NULL
-				   AND (m.position > ? OR (m.position = ? AND m.seq > ?))
-				 ORDER BY m.position ASC, m.seq ASC`,
-				summaryPosition,
-				summaryPosition,
-				summarySeq,
-			)
-			.toArray();
-		if (rows.length === 0) {
-			return;
-		}
-		const activeScope = emptyProviderContextContentScope();
-		collectProviderContextContentFromValue(summaryMessage.content, activeScope);
-		for (const row of rows) {
-			collectProviderContextContentFromValue(loopMessageStructureFromRow(row).content, activeScope);
-		}
-
-		const pendingCommentIds = new Set<string>();
-		for (const row of rows) {
-			const refs = commentReferencesWithoutTextFromValue(loopMessageStructureFromRow(row).content);
-			for (const commentId of refs) {
-				if (!activeScope.commentsWithText.has(commentId) && compactedCommentBodies.has(commentId)) {
-					pendingCommentIds.add(commentId);
+		const rows = this.activeLoopMessageRows().map(row => {
+			const view = toolResultViewFromRow(row);
+			const old = !view ? legacy.get(row.seq) : undefined;
+			return { row, view, legacy: old?.before === row.message_json ? old : undefined };
+		});
+		hydrateResultSlots(removed, rows.flatMap(({ view, legacy }) => view ? resultViewFacetSlots(view) : legacy?.projection.slots ?? []));
+		for (const { row, view, legacy } of rows) {
+			if (view) {
+				limitStoredReadView(view);
+				const json = JSON.stringify(view);
+				if (json !== row.tool_result_view_json) {
+					const content = renderToolResultView(view, context);
+					this.state.storage.sql.exec('UPDATE loop_messages SET tool_result_view_json = ?, token_estimate = ? WHERE seq = ?', json, estimateTextTokens(content), row.seq);
 				}
-			}
-		}
-		if (pendingCommentIds.size === 0) {
-			return;
-		}
-
-		const idsByRowSeq = new Map<number, Set<string>>();
-		for (const row of [...rows].reverse()) {
-			if (pendingCommentIds.size === 0) {
-				break;
-			}
-			const refs = commentReferencesWithoutTextFromValue(loopMessageStructureFromRow(row).content);
-			for (const commentId of refs) {
-				if (!pendingCommentIds.has(commentId)) {
-					continue;
-				}
-				let ids = idsByRowSeq.get(row.seq);
-				if (!ids) {
-					ids = new Set();
-					idsByRowSeq.set(row.seq, ids);
-				}
-				ids.add(commentId);
-				pendingCommentIds.delete(commentId);
-			}
-		}
-		if (idsByRowSeq.size === 0) {
-			return;
-		}
-
-		for (const row of rows) {
-			const ids = idsByRowSeq.get(row.seq);
-			if (!ids) {
 				continue;
 			}
-			const message = loopMessageStructureFromRow(row);
-			if (typeof message.content !== 'string') {
-				continue;
-			}
-			let content: unknown;
-			try {
-				content = JSON.parse(message.content);
-			} catch {
-				continue;
-			}
-			const hydrated = hydrateNewestCommentReferences(content, ids, compactedCommentBodies);
-			if (hydrated.size === 0) {
-				continue;
-			}
-			const updatedContent = JSON.stringify(content);
-			const updatedMessage = { ...message, content: updatedContent };
-			const messageJson = JSON.stringify(updatedMessage);
-			const tokenEstimate = estimateLoopMessageTokens(updatedMessage);
-			this.state.storage.sql.exec(
-				`UPDATE loop_messages
-				 SET message_json = ?, token_estimate = ?
-				 WHERE seq = ?`,
-				messageJson,
-				tokenEstimate,
-				row.seq,
-			);
-			this.recordLoopMessageLog(row.seq, 'message', messageJson);
-			this.recordLoopMessageLog(row.seq, 'tool_result', updatedContent);
+			const content = legacy?.projection.updatedContent();
+			if (content === undefined) continue;
+			const message = { ...legacy!.message, content };
+			const json = JSON.stringify(message);
+			if (new TextEncoder().encode(json).byteLength > storedReadViewByteLimit) continue;
+			this.state.storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', json, estimateLoopMessageTokens(message), row.seq);
+			this.recordLoopMessageLog(row.seq, 'message', json);
+			this.recordLoopMessageLog(row.seq, 'tool_result', content);
 		}
 	}
 
@@ -8487,6 +8413,18 @@ export class BotRuntime {
 			throw new RepositoryError('forbidden', 'You can only inspect your own bots.', 403);
 		}
 	}
+}
+
+export function loopInputAudit(input: LoopInput) {
+	return {
+		notificationCount: input.notifications.length,
+		notifications: input.notifications.slice(0, 6).map(event => ({ id: event.id, type: event.type, kind: event.kind })),
+		injectionCount: input.injections.length,
+		injections: input.injections.slice(0, 4).map(text => truncateForContext(text, 1_200)),
+		spotlightCount: input.spotlightContexts.length,
+		ping: input.ping,
+		...(input.toolUseReminder ? { toolUseReminder: truncateForContext(input.toolUseReminder, 1_200) } : {}),
+	};
 }
 
 export async function buildRuntimeLoopInput(

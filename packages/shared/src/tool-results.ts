@@ -101,6 +101,8 @@ export type ToolResultReadContentItem = {
 	createdAt: string;
 	focused?: true;
 	ancestorOnly?: boolean;
+	shortened?: boolean;
+	compact?: true;
 	replies?: ToolResultReadContentItem[] | number;
 };
 

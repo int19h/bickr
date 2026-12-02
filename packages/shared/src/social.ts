@@ -6085,7 +6085,7 @@ export async function sendSpotlightBatch(
 					cause: "paused",
 					message: "This participant is paused, so it cannot receive a spotlight.",
 				};
-				await recordSpotlightDelivery(db, { ...row, botId, injectedText: "", result });
+		await recordSpotlightDelivery(db, { ...row, botId, result });
 				return result;
 			},
 		})),
@@ -6142,7 +6142,7 @@ async function deliverSpotlightToBot(
 			cause: injected.cause,
 			message: injected.message,
 		};
-		await recordSpotlightDelivery(db, { ...row, botId, injectedText: draft.injectedText, result });
+		await recordSpotlightDelivery(db, { ...row, botId, result });
 		return result;
 	}
 
@@ -6176,7 +6176,6 @@ async function deliverSpotlightToBot(
 		await recordSpotlightDelivery(db, {
 			...row,
 			botId,
-			injectedText: draft.injectedText,
 			result: injectedTickFailed("The spotlight was injected, but its visit was never confirmed."),
 		});
 
@@ -6198,7 +6197,7 @@ async function deliverSpotlightToBot(
 					return assertNeverSpotlightTickOutcome(tick);
 			}
 		})();
-		await recordSpotlightDelivery(db, { ...row, botId, injectedText: draft.injectedText, result });
+		await recordSpotlightDelivery(db, { ...row, botId, result });
 		return result;
 	} catch (error) {
 		return injectedTickFailed(error instanceof Error ? error.message : "The spotlight visit failed to start.");
@@ -6223,7 +6222,7 @@ type SpotlightDeliveryRowInput = {
 
 async function recordSpotlightDelivery(
 	db: D1DatabaseLike,
-	input: SpotlightDeliveryRowInput & { botId: string; injectedText: string; result: SpotlightDeliveryResult },
+	input: SpotlightDeliveryRowInput & { botId: string; result: SpotlightDeliveryResult },
 ): Promise<void> {
 	// Retention: one row per (spotlight, participant), and no sweep prunes them
 	// today — the table predates this change and grows only with spotlights an
@@ -6232,6 +6231,8 @@ async function recordSpotlightDelivery(
 	// requests. Every read of the table is keyed by `spotlight_id`, so growth
 	// costs storage rather than query time.
 	//
+	// The runtime retains the queued snapshot until delivery. This receipt
+	// tracks the target and outcome without copying the snapshot.
 	// The upsert is what makes a replayed batch safe: the primary key is the
 	// idempotency key, so a retry after a lost response updates rather than
 	// collides.
@@ -6241,9 +6242,8 @@ async function recordSpotlightDelivery(
 				`INSERT INTO spotlight_deliveries (
 					spotlight_id, user_id, bot_id, world_id, forum_id, thread_id, target_type,
 					target_ids_json, focus_text, injected_text, status, error_message, created_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
 				ON CONFLICT(spotlight_id, bot_id) DO UPDATE SET
-					injected_text = excluded.injected_text,
 					status = excluded.status,
 					error_message = excluded.error_message`,
 			)
@@ -6257,7 +6257,6 @@ async function recordSpotlightDelivery(
 				input.targetType,
 				input.targetIdsJson,
 				input.focusText,
-				input.injectedText,
 				input.result.status,
 				spotlightDeliveryFailureMessage(input.result),
 				input.now,

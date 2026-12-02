@@ -1162,7 +1162,7 @@ export function loopMessageFromRow(row: LoopMessageRow, context: ResultRenderCon
 		position: row.position,
 		runId: row.run_id,
 		role: row.role,
-		message: loopApiMessage(renderStoredLoopMessage(row, context)),
+		message: loopApiMessage(renderStoredLoopMessage(row, context, display?.name)),
 		contentFormat: loopMessageContentFormat(row),
 		...(display ? { display } : {}),
 		origin: row.origin,

@@ -457,9 +457,13 @@ function appendRawStreamEvent(activity: RuntimeActivity, event: BotRuntimeEvent)
 function describeLoopInput(payload: Record<string, unknown>): string {
 	const notifications = Array.isArray(payload.notifications) ? payload.notifications : [];
 	const injections = Array.isArray(payload.injections) ? payload.injections : [];
+	const notificationCount = typeof payload.notificationCount === 'number' ? payload.notificationCount : notifications.length;
+	const injectionCount = typeof payload.injectionCount === 'number' ? payload.injectionCount : injections.length;
+	const spotlightCount = typeof payload.spotlightCount === 'number' ? payload.spotlightCount : 0;
 	const lines = [
-		`${notifications.length} notification${notifications.length === 1 ? "" : "s"}`,
-		`${injections.length} injection${injections.length === 1 ? "" : "s"}`,
+		`${notificationCount} notification${notificationCount === 1 ? "" : "s"}`,
+		`${injectionCount} injection${injectionCount === 1 ? "" : "s"}`,
+		spotlightCount > 0 ? `${spotlightCount} Spotlight` : "",
 		payload.ping === true ? "ping" : "",
 	].filter(Boolean);
 	const displayNotifications = dedupeNotificationAuthorBios(

@@ -2,10 +2,11 @@ import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { notificationBodyPart } from './notification-body';
 import { renderMarkdownToolResult } from './tool-result-markdown';
 import { pruneCommentListView, pruneReadView } from './read-view-budget';
+import { copyReadPost, projectReadTree, walkReadTree } from './read-tree';
 import { facetFingerprint } from './result-context-scope';
 import { providerToolArgs } from './tool-args';
 import { readContextText, resultMessage, resultDescriptor, unknownOutcomeText, type ResultText } from './result-text';
-import { cloneReadContentTree, orderedProviderDeliveryReasons, providerNotificationGroups } from './tool-results';
+import { orderedProviderDeliveryReasons, providerNotificationGroups } from './tool-results';
 import type { BotText } from '../localization';
 import type { ToolResultEnvelope, ToolResultRead, ToolResultReadContentItem, UpthreadNote } from '@bickr/shared/tool-results';
 import type { BotProfileRelationshipSummary, LocalizedText } from '@bickr/shared/model';
@@ -14,6 +15,9 @@ import { ResultContextScope, resultFacetSlotValue, type ResultFacetSlot, type Re
 import { resolveResultHandle, resultHandleKey, type CurrentResultHandle, type ResultEntityReference, type ResultHandleMap, type ResultContentIdentities } from './result-handles';
 
 export const toolResultViewSchemaVersion = 1;
+// Leave room in the 2 MB SQL row for the message and other columns.
+export const storedReadViewByteLimit = 384 * 1024;
+const readViewEncoding = new TextEncoder();
 export type ResultRenderContext = Readonly<{ text: BotText; time: ResultTimeContext; handles: ResultHandleMap }>;
 export type ResultTimeContext = Readonly<{ settings: Readonly<import('@bickr/shared/model').ParticipantTimeSettings>; createdAt: string }>;
 export type ResultInstant = { instant: string; writtenAt: string };
@@ -147,11 +151,12 @@ async function thread(source: import('@bickr/shared/tool-results').ToolResultRea
 async function comment(source: ToolResultReadContentItem, context: ViewBuildContext, facets: ResultFacetValue[]): Promise<CommentView> {
 	const body = value(source.body);
 	const bodyFacet = body ? await facet(source.id, 'comment_body', body, context, facets) : undefined;
+	if (bodyFacet !== undefined && body && source.shortened) facets[bodyFacet] = { ...facets[bodyFacet]!, state: 'shown', value: body, shortened: true };
 	return { id: source.id, threadId: source.threadId, ...(source.parentCommentId ? { parentCommentId: source.parentCommentId } : {}),
 		author: await author(source.authorBotId, source.authorHandle, source.authorDisplayName, context, facets),
 		...(value(source.title) ? { title: value(source.title) } : {}), ...(bodyFacet !== undefined ? { body: bodyFacet } : {}),
 		focused: source.focused === true, ancestorOnly: source.ancestorOnly === true, createdAt: source.createdAt,
-		replies: typeof source.replies === 'number' ? source.replies : await sequential(source.replies ?? [], item => comment(item, context, facets)) };
+		replies: typeof source.replies === 'number' ? source.replies : [] };
 }
 async function sequential<T, U>(items: readonly T[], build: (item: T) => Promise<U>): Promise<U[]> {
 	const result: U[] = [];
@@ -340,6 +345,7 @@ export async function buildToolResultView(envelope: ToolResultEnvelope, context:
 	if (view) {
 		pruneToolResultView(view, resultViewBuildRenderContext(view, context), tokenBudget, context.itemCursors);
 		if (view.kind === 'read_thread' || view.kind === 'read_comment_by_id' || view.kind === 'comments_read') {
+			limitStoredReadView(view);
 			const scope = context.scope.clone();
 			for (let index = 0; index < view.facets.length; index += 1) {
 				const item = view.facets[index]!;
@@ -355,20 +361,60 @@ export async function buildToolResultView(envelope: ToolResultEnvelope, context:
 	return view;
 }
 
+async function readCommentsView(roots: ToolResultReadContentItem[], context: ViewBuildContext, facets: ResultFacetValue[]): Promise<CommentView[]> {
+	const content: CommentView[] = [];
+	const pending = roots.map(source => ({ source, destination: content })).reverse();
+	while (pending.length) {
+		const { source, destination } = pending.pop()!;
+		const item = await comment(source, context, facets);
+		destination.push(item);
+		const children = item.replies;
+		if (Array.isArray(source.replies) && Array.isArray(children)) {
+			for (let index = source.replies.length - 1; index >= 0; index -= 1) pending.push({ source: source.replies[index]!, destination: children });
+		}
+	}
+	return content;
+}
+
 async function readSection(source: ToolResultRead, context: ViewBuildContext, facets: ResultFacetValue[]): Promise<ReadSectionView> {
 	const decision = source.contextDecision;
-	const note = source.upthread;
+	const projection = projectReadTree(source.content, item => ({ ...item, source: item }), copyReadPost, source.targetCommentId, source.thread.rootCommentId);
+	const note = projection.incompleteAncestry ? { kind: 'incomplete' as const } : source.upthread;
 	return {
 		operation: source.operation,
 		pruning: decision ? { tokenBudget: decision.tokenBudget, omittedReplyCount: decision.omittedReplyCount, trimmedBodyCount: decision.trimmedBodyCount } : null,
 		context: decision ? readContextText(decision) : { kind: 'literal', value: source.context },
 		thread: await thread(source.thread, context, facets, false),
 		targetCommentId: source.targetCommentId,
-		content: await sequential(cloneReadContentTree(source.content), item => comment(item, context, facets)),
+		content: await readCommentsView(projection.content, context, facets),
 		...(note ? { upthread: note.kind === 'incomplete' ? { kind: 'incomplete' as const } : {
 			kind: 'complete' as const, count: note.count, mine: note.mine, topCommentId: note.topCommentId, next: note.next,
 		} } : {}),
 	};
+}
+
+/** Version-one rows predate bounded reads. Normalize the saved tree before any consumer walks it. */
+export function boundStoredReadView(view: ToolResultView): ToolResultView {
+	const truncate = (read: ReadSectionView): boolean => {
+		const projected = projectReadTree(read.content, item => ({ ...item, source: item }), copyReadPost, read.targetCommentId, read.thread.rootCommentId);
+		if (projected.clipped) read.content = projected.content;
+		if (projected.incompleteAncestry) read.upthread = { kind: 'incomplete' };
+		return projected.clipped;
+	};
+	const pending = [view];
+	while (pending.length) {
+		const item = pending.pop()!;
+		if (item.kind === 'read_thread' || item.kind === 'read_comment_by_id') {
+			if (truncate(item)) retainReferencedFacets(item);
+		} else if (item.kind === 'comments_read') {
+			let clipped = false;
+			for (const section of item.sections) if (section.kind === 'read') clipped = truncate(section.read) || clipped;
+			if (clipped) retainReferencedFacets(item);
+		} else if (item.kind === 'batch_outcome') {
+			for (const entry of item.items) if (entry.kind === 'recorded') pending.push(entry.view);
+		}
+	}
+	return view;
 }
 
 async function buildUnprunedToolResultView(envelope: ToolResultEnvelope, context: ViewBuildContext): Promise<ToolResultView | null> {
@@ -447,14 +493,14 @@ function mapViewFacets(view: ToolResultView, map: (index: number, excerpt?: bool
 	for (const item of view.contextProfiles ?? []) { if (item.displayName !== undefined) item.displayName = map(item.displayName); item.bio = map(item.bio); }
 	const author = (item: Author | undefined): void => { if (item?.displayName !== undefined) item.displayName = map(item.displayName); };
 	const thread = (item: ThreadView): void => { if (item.title !== undefined) item.title = map(item.title); author(item.author); };
-	const comment = (item: CommentView): void => { author(item.author); if (!item.compact && item.body !== undefined) item.body = map(item.body); if (Array.isArray(item.replies)) item.replies.forEach(comment); };
+	const comment = (item: CommentView): void => { author(item.author); if (!item.compact && item.body !== undefined) item.body = map(item.body); };
 	const notificationThread = (item: NotificationThreadView): void => { if (item.title !== undefined) item.title = map(item.title); };
 	switch (view.kind) {
 		case 'list_accessible_forums': view.forums.forEach(item => { item.description = map(item.description); }); break;
 		case 'list_threads': view.threads.forEach(thread); break;
 		case 'read_thread':
-		case 'read_comment_by_id': thread(view.thread); view.content.forEach(comment); break;
-		case 'comments_read': view.sections.forEach(section => { if (section.kind === 'read') { thread(section.read.thread); section.read.content.forEach(comment); } }); break;
+		case 'read_comment_by_id': thread(view.thread); walkReadTree(view.content, comment); break;
+		case 'comments_read': view.sections.forEach(section => { if (section.kind === 'read') { thread(section.read.thread); walkReadTree(section.read.content, comment); } }); break;
 		case 'reply_to_comment': if (view.threadTitle !== undefined) view.threadTitle = map(view.threadTitle); break;
 		case 'vote': view.votes.forEach(vote => { if (vote.threadTitle !== undefined) vote.threadTitle = map(vote.threadTitle); }); break;
 		case 'create_thread': if (view.thread.title !== undefined) view.thread.title = map(view.thread.title); break;
@@ -521,6 +567,44 @@ function retainReferencedFacets(view: ToolResultView): void {
 	view.facets = next;
 }
 
+function retainedViewBytes(view: ToolResultView): number {
+	const facets = resultViewFacetSlots(view).map(resultFacetSlotValue);
+	return readViewEncoding.encode(JSON.stringify({ ...view, facets })).byteLength;
+}
+
+export function limitStoredReadView(view: ToolResultView): void {
+	if (view.kind === 'batch_outcome') {
+		for (const item of view.items) if (item.kind === 'recorded') limitStoredReadView(item.view);
+		return;
+	}
+	if (view.kind !== 'comments_read' && view.kind !== 'read_thread' && view.kind !== 'read_comment_by_id') return;
+	const estimate = () => retainedViewBytes(view);
+	if (estimate() <= storedReadViewByteLimit) return;
+	if (view.kind === 'comments_read') {
+		pruneCommentListView(view, storedReadViewByteLimit, estimate);
+	} else {
+		const bodies: { post: CommentView; index: number; priority: number }[] = [];
+		// Preserve the single-read tree. Allocate its byte allowance to focus and
+		// opening bodies first, then fill in its ancestors and remaining replies.
+		const top = new Set(view.content);
+		walkReadTree(view.content, post => {
+			if (post.body === undefined || view.facets[post.body]?.state !== 'shown') return;
+			bodies.push({ post, index: post.body, priority: post.focused ? 0 : top.has(post) ? 1 : post.ancestorOnly ? 2 : 3 });
+			post.compact = true;
+			delete post.body;
+		});
+		let bytes = estimate();
+		for (const { post, index } of bodies.sort((a, b) => a.priority - b.priority)) {
+			const cost = readViewEncoding.encode(JSON.stringify(view.facets[index])).byteLength + 16;
+			if (bytes + cost > storedReadViewByteLimit) continue;
+			post.body = index;
+			delete post.compact;
+			bytes += cost;
+		}
+	}
+	retainReferencedFacets(view);
+}
+
 /** Budget decisions happen once. Rendering never re-prunes stored history. */
 export function pruneToolResultView(
 	view: ToolResultView,
@@ -529,32 +613,32 @@ export function pruneToolResultView(
 	itemCursors?: readonly string[],
 ): void {
 	if (view.kind === 'comments_read') {
-		pruneCommentListView(view, tokenBudget ?? view.sections.find(section => section.kind === 'read')?.read.pruning?.tokenBudget ?? Number.POSITIVE_INFINITY,
-			() => approximateTextTokens(renderToolResultView(view, context)));
+		pruneCommentListView(view, tokenBudget ?? view.sections.find(section => section.kind === 'read')?.read.pruning?.tokenBudget ?? Number.MAX_SAFE_INTEGER,
+			() => retainedViewBytes(view) > storedReadViewByteLimit ? Number.POSITIVE_INFINITY : approximateTextTokens(renderToolResultView(view, context)));
 		retainReferencedFacets(view);
 		return;
 	}
 	if ((view.kind === 'read_thread' || view.kind === 'read_comment_by_id') && view.pruning) {
 		const estimate = (): number => {
 			const allBodies = view.facets.map(item => item.facet === 'comment_body' || item.facet === 'thread_body' ? { ...item, state: 'shown' as const, value: item.value ?? '' } : item);
-			const hiddenReplies = (items: CommentView[]): number => items.reduce((total, item) => total + (typeof item.replies === 'number' ? item.replies : hiddenReplies(item.replies)), 0);
+			let hiddenReplies = 0;
+			walkReadTree(view.content, item => { if (typeof item.replies === 'number') hiddenReplies += item.replies; });
 			// Each candidate needs its own notices before the budget comparison.
-			const pruning = view.pruning ? { tokenBudget: view.pruning.tokenBudget, omittedReplyCount: hiddenReplies(view.content), trimmedBodyCount: allBodies.filter(item => item.shortened).length } : null;
+			const pruning = view.pruning ? { tokenBudget: view.pruning.tokenBudget, omittedReplyCount: hiddenReplies, trimmedBodyCount: allBodies.filter(item => item.shortened).length } : null;
 			return approximateTextTokens(renderToolResultView({ ...view, facets: allBodies, pruning }, context));
 		};
 		const outcome = pruneReadView(view, view.pruning.tokenBudget, estimate);
 		view.pruning = { tokenBudget: view.pruning.tokenBudget, ...outcome };
 		view.context = readContextText({ operation: view.operation, ...view.pruning });
-		if (outcome.trimmedBodyCount === 0 && view.facets.some(item => item.facet === 'comment_body' && item.state === 'shown' && item.value.endsWith('…'))) {
-			view.context = { kind: 'sequence', parts: [view.context, resultMessage('formatting.sentenceSeparator'), resultMessage('read.guidance.trimmed', { ellipsis: '…' })] };
-		}
 		view.omittedCount = outcome.omittedReplyCount;
 		retainReferencedFacets(view);
 		return;
 	}
-	if (tokenBudget === undefined) { retainReferencedFacets(view); return; }
-	const budget = Math.max(1, Math.floor(tokenBudget));
+	const limitBytes = view.kind === 'check_notifications' || view.kind === 'profiles' && view.source === 'view';
+	if (tokenBudget === undefined && !limitBytes) { retainReferencedFacets(view); return; }
+	const budget = Math.max(1, Math.floor(tokenBudget ?? Number.MAX_SAFE_INTEGER));
 	const estimate = (): number => {
+		if (limitBytes && retainedViewBytes(view) > storedReadViewByteLimit) return Number.POSITIVE_INFINITY;
 		const budgetView = view.kind === 'profiles' && view.source === 'list' ? { ...view, source: 'view' as const, omittedCount: 0 } : view;
 		return approximateTextTokens(renderToolResultView(budgetView, context));
 	};
@@ -671,14 +755,14 @@ export function resultViewReferences(view: ToolResultView): ResultEntityReferenc
 	const refs: ResultEntityReference[] = (view.contextProfiles ?? []).map(item => item.ref);
 	const author = (item?: Author): void => { if (item) refs.push(item.ref); };
 	const thread = (item: ThreadView): void => { refs.push(item.forum); author(item.author); };
-	const comment = (item: CommentView): void => { author(item.author); if (Array.isArray(item.replies)) item.replies.forEach(comment); };
+	const comment = (item: CommentView): void => { author(item.author); };
 	const notificationThread = (item: NotificationThreadView): void => { if (item.forum) refs.push(item.forum); author(item.author); };
 	const notificationComment = (item: NotificationCommentView): void => { author(item.author); };
 	switch (view.kind) {
 		case 'list_accessible_forums': refs.push(...view.forums.map(item => item.ref)); break;
 		case 'list_threads': view.threads.forEach(thread); break;
-		case 'read_thread': case 'read_comment_by_id': thread(view.thread); view.content.forEach(comment); break;
-		case 'comments_read': view.sections.forEach(section => { if (section.kind === 'read') { thread(section.read.thread); section.read.content.forEach(comment); } }); break;
+		case 'read_thread': case 'read_comment_by_id': thread(view.thread); walkReadTree(view.content, comment); break;
+		case 'comments_read': view.sections.forEach(section => { if (section.kind === 'read') { thread(section.read.thread); walkReadTree(section.read.content, comment); } }); break;
 		case 'search_threads': view.posts.forEach(item => { refs.push(item.forum); author(item.author); }); break;
 		case 'profiles': refs.push(...view.profiles.map(item => item.ref)); break;
 		case 'failure': if (view.existingForum) refs.push(view.existingForum); break;

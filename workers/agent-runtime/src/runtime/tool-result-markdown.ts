@@ -137,8 +137,12 @@ class MarkdownResultRenderer {
 	private read(view: ToolResultView, read: ReadSectionView): T.ResultReadTemplate {
 		const thread = this.thread(view, read.thread);
 		const posts: T.ResultPostTemplate[] = [];
-		const walk = (items: CommentView[], parent?: string): void => { for (const item of items) { posts.push(this.post(view, item, parent)); if (Array.isArray(item.replies)) walk(item.replies, item.id); } };
-		walk(read.content);
+		const pending = read.content.map(item => ({ item, parent: undefined as string | undefined })).reverse();
+		while (pending.length) {
+			const { item, parent } = pending.pop()!;
+			posts.push(this.post(view, item, parent));
+			if (Array.isArray(item.replies)) for (let i = item.replies.length - 1; i >= 0; i -= 1) pending.push({ item: item.replies[i]!, parent: item.id });
+		}
 		return { thread, posts, tokenBudget: read.pruning && (read.pruning.omittedReplyCount || read.pruning.trimmedBodyCount) ? count(read.pruning.tokenBudget) : undefined,
 			upthread: read.upthread ? renderUpthreadNote(read.upthread, this.text) : undefined };
 	}

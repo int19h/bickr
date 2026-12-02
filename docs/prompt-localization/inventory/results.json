@@ -106,6 +106,11 @@
           "file": "workers/agent-runtime/src/localization/templates/partials/body.md",
           "line": 18,
           "kind": "direct"
+        },
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-results.ts",
+          "line": 1212,
+          "kind": "direct"
         }
       ],
       "sourceTemplateHash": "5a881e58ff35a38606c87f8837e24e8165be321f4b8c4a76e87a012c3a68e341"
@@ -2007,12 +2012,12 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/tool-result-markdown.ts",
-          "line": 265,
+          "line": 269,
           "kind": "direct"
         },
         {
           "file": "workers/agent-runtime/src/runtime/tool-results.ts",
-          "line": 142,
+          "line": 1234,
           "kind": "direct"
         }
       ],
@@ -2029,6 +2034,21 @@
         {
           "file": "workers/agent-runtime/src/runtime/result-text.ts",
           "line": 14,
+          "kind": "direct"
+        },
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-results.ts",
+          "line": 1288,
+          "kind": "direct"
+        },
+        {
+          "file": "workers/agent-runtime/src/runtime/result-messages.ts",
+          "line": 30,
+          "kind": "direct"
+        },
+        {
+          "file": "workers/agent-runtime/src/runtime/bot-runtime.ts",
+          "line": 7945,
           "kind": "direct"
         }
       ],

@@ -217,6 +217,28 @@ describe("readableToolResultRenderers", () => {
 		expect(Object.keys(readableToolResultRenderers).sort()).toEqual([...cases.map(({ envelope }) => envelope.kind), 'forums_listed', 'threads_listed', 'posts_read', 'comments_read', 'posts_searched', 'profiles_searched', 'profiles_listed', 'notifications_checked', 'activity_viewed', 'followers_queried', 'batch_settled', 'logged_off'].sort());
 	});
 
+	it("shows unavailable refs in request order in the JSON log", () => {
+		const read = (post: CommentDocument) => ({
+			operation: 'read_comment_by_id', context: '', contextGuidance: { collapsedReplies: false, trimmedBodies: false },
+			thread, targetCommentId: post.id, content: [{ ...post, type: 'comment' as const,
+				worldId: thread.worldId, worldHandle: thread.worldHandle, forumId: thread.forumId, forumHandle: thread.forumHandle }],
+		});
+		const envelope: ToolResultEnvelope = { kind: 'comments_read', items: [], sections: [
+			{ kind: 'read', commentId: rootComment.id, read: read(rootComment) },
+			{ kind: 'unavailable', commentId: 'cmt_missing' },
+			{ kind: 'read', commentId: reply.id, read: read(reply) },
+		] };
+		const show = (result: typeof envelope) => renderToStaticMarkup(<LoopMessageReadableView
+			display={{ kind: 'tool_result', eventSeq: 1, name: 'read_comment_by_id', args: {}, result: {}, envelope: result }}
+			message={{ role: 'tool', tool_call_id: 'comments', content: '{}' }} origin="tool_result" toolCallsById={new Map()}
+		/>);
+		const html = show(envelope);
+		expect(html).toContain('c/cmt_missing is not available');
+		expect(html.indexOf('Root post')).toBeLessThan(html.indexOf('c/cmt_missing'));
+		expect(html.indexOf('c/cmt_missing')).toBeLessThan(html.indexOf('A reply'));
+		expect(show({ ...envelope, sections: [envelope.sections[1]!] })).toContain('c/cmt_missing is not available');
+	});
+
 	it("renders an unknown stored envelope through the JSON fallback", () => {
 		const envelope = toolResultEnvelope({ kind: "future_kind", message: "future payload" }, "unknown_tool", {}, {});
 		const html = renderToStaticMarkup(
