@@ -14,13 +14,13 @@ Each language has the same keys and parameters.
 | `result.comment.opening` | `results.yaml` | `localization/templates/partials/comment.md` |
 | `result.comment.focus_marker` | `results.yaml` | `localization/templates/partials/comment.md` |
 | `result.comment.unavailable` | `results.yaml` | `runtime/tool-result-markdown.ts`, `runtime/tool-results.ts` |
-| `result.comment.upthread.incomplete` | `results.yaml` | `runtime/result-text.ts` |
+| `result.comment.upthread.incomplete` | `results.yaml` | `runtime/result-text.ts`, `runtime/tool-results.ts`, `runtime/result-messages.ts`, `runtime/bot-runtime.ts` |
 | `result.comment.upthread.opening` | `results.yaml` | `runtime/result-text.ts` |
 | `result.comment.upthread.my_opening` | `results.yaml` | `runtime/result-text.ts` |
 | `result.comment.upthread.none` | `results.yaml` | `runtime/result-text.ts` |
 | `result.comment.upthread.all` | `results.yaml` | `runtime/result-text.ts` |
 | `result.comment.upthread.some` | `results.yaml` | `runtime/result-text.ts` |
-| `result.comment.trimmed` | `results.yaml` | `localization/templates/partials/body.md` |
+| `result.comment.trimmed` | `results.yaml` | `localization/templates/partials/body.md`, `runtime/tool-results.ts` |
 | `result.comment.seen_earlier` | `results.yaml` | `localization/templates/partials/body.md` |
 | `result.comment.hidden_replies` | `results.yaml` | `localization/templates/partials/comment.md` |
 | `result.comment.ancestor_only` | `results.yaml` | `localization/templates/partials/comment.md` |

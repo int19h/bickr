@@ -547,7 +547,7 @@ describe("Provider requests", () => {
 		expect(runtime.events.find((event) => event.seq === readThreadResult.displayEventSeq)?.payload).toMatchObject({
 			displayContext: { worldHandle: bot.homeWorldHandle },
 			name: "read_thread_by_id",
-			result: readThreadResult.result,
+			result: { kind: "posts_read", threadRef: `t/${thread.id}` },
 		});
 		const readThreadContent = String(readThreadResult.providerResult);
 		expect(readThreadContent).toContain(`### ${formatCommentRef(thread.rootCommentId)}`);

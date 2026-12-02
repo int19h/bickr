@@ -39,8 +39,12 @@ export function legacyResultTools(rows: readonly LoopMessageRow[]): Map<number, 
 
 function isRead(record: LegacyRecord, name?: string): boolean {
 	if (name) return legacyReadTool(name);
-	return legacyReadTool(record.operation) ||
-		(Array.isArray(record.content) && Boolean(record.thread || record.targetCommentRef || record.targetCommentId));
+	if (legacyReadTool(record.operation)) return true;
+	return Array.isArray(record.content) && Boolean(record.thread || record.targetCommentRef || record.targetCommentId ||
+		record.content.some(value => {
+			const item = legacyRecord(value);
+			return item.type === 'thread' && item.id || item.type === 'comment' && legacyCommentId(item);
+		}));
 }
 
 export function legacyResultContent(value: unknown, origin?: string, incomplete?: string): unknown {
@@ -126,7 +130,8 @@ export async function legacyResultProjection(content: unknown, origin?: string, 
 	const slots: ResultFacetSlot[] = [];
 	for (const { record, excerpt, threadId } of bodyRecords(bounded, origin)) {
 		const commentId = legacyCommentId(record);
-		const entityId = commentId ?? threadId ?? parseThreadRef(legacyText(record.threadRef));
+		const entityId = commentId ?? threadId ?? parseThreadRef(legacyText(record.threadRef)) ??
+			(record.type === 'thread' ? legacyText(record.id) : undefined);
 		if (!entityId) continue;
 		const field = 'body' in record || record.type === 'comment' ? 'body' : 'text' in record ? 'text'
 			: 'snippet' in record || excerpt ? 'snippet' : 'text';
