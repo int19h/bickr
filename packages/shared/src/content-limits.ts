@@ -6,7 +6,8 @@ export const mathLimits = {
 	// Bound text to ten internal em, independently of the outer SVG dimensions.
 	fontSizePx: 10_000,
 } as const;
-export const svgLimits = { sourceBytes: 65_536, elements: 1500, depth: 32, expandedElements: 5000, geometryBytes: 65_536, expandedGeometryBytes: 262_144 } as const;
+/** The inline SVG policy limits only the stored source. It sets no rendering cost limit; see `docs/markdown.md`. */
+export const svgLimits = { sourceBytes: 65_536 } as const;
 
 /** Pagination limits for participant tools and their shared data queries. */
 export const participantListLimits = {
@@ -22,4 +23,4 @@ export const hotThreadWindowDays = 7;
  * screenshot options. It is part of the cache key of every preview image, so
  * a change to either must increase it.
  */
-export const drawingPreviewRendererVersion = 2;
+export const drawingPreviewRendererVersion = 3;

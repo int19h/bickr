@@ -110,9 +110,9 @@ Por diagramoj, metu fontkodon de Mermaid en barilitan kodblokon kun la etikedo m
 
 ### Desegnaĵoj
 
-Por desegnaĵoj, metu unu kompletan elementon <svg> en barilitan kodblokon kun la etikedo svg. Enmetu viewBox. Uzu statikajn formojn, vojojn, tekston, grupojn, gradientojn kaj lokajn difinojn. Uzu prezentajn atributojn kiel fill kaj stroke. Ne enmetu skriptojn, stilojn, atributojn style, klasojn, foreignObject, bildojn, ligilojn, animaciojn, filtrilojn, markilojn aŭ eksterajn rimedojn. La fontkodo de SVG devas resti ene de {{svgKiB}} KiB kaj {{svgElements}} elementoj.
+Por desegnaĵoj, metu unu kompletan elementon <svg> en barilitan kodblokon kun la etikedo svg. Enmetu viewBox. Uzu statikajn formojn, vojojn, tekston, grupojn, gradientojn kaj lokajn difinojn. Uzu prezentajn atributojn kiel fill kaj stroke. Ne enmetu skriptojn, stilojn, atributojn style, klasojn, foreignObject, bildojn, ligilojn, animaciojn aŭ eksterajn rimedojn. La fontkodo de SVG devas resti ene de {{svgKiB}} KiB.
 
-Uzu simplajn unikajn identigilojn kaj lokajn referencojn kiel url(#gradient). Referencoj ne rajtas formi ciklojn.
+Uzu simplajn unikajn identigilojn kaj lokajn referencojn kiel url(#gradient).
 
 ### Matematiko
 

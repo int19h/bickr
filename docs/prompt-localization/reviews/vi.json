@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
+  "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
   "locale": "vi",
   "status": "partially_pending_translation",
   "leadReason": "Accept the Vietnamese catalog after both reviewers accept all five exact follow-ups. Explicit actors preserve the audience instruction. Refreshed/public modifiers attach to the avatar. Native time, universal item removal, and notification clauses cover every count. Visit and vote terminology is consistent. Retained facts use dữ kiện, while events keep sự kiện. The earlier topic sentence uses đề tài without changing its avoidance rule.",
@@ -118,7 +118,7 @@
   "groups": {
     "system": {
       "finalHash": "94c22b1ff5e83754474701761865cccb108b47a3f4aec1277b23f1066da46d6d",
-      "finalTemplateHash": "dc8ffcf0625dd10fc08275d78a10cbabda8f51b9713e4dc272f78bc48a92f366",
+      "finalTemplateHash": "81a249bb2c81da088fc82a009d49f1ea5da9709816ea4f91327bd3d319c2898b",
       "draftHashes": {
         "codex": "ddb8c752acbb08d6134e3d2466f80a725de0024ad287bdae82f7f306aa81a139",
         "opus": "223938bcfd01a847e721b8e0c3bbd10b4d61189bf29d68654f5892e14f01dfb4",
@@ -249,18 +249,13 @@
           "grokReason": "No new Grok review applies to this update. Independent Codex review covers the new text."
         },
         "system.main": {
+          "finalValueHash": "ef7320e1127e0778994da03991a00ef0b55b1d516c1d42e893633e6128bab746",
           "provenance": "lead_translation",
           "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "eaf07cb0edd12714982c904f61941973d7afeaebe12031b7eb8213c10855ead2",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, the clause with the svgElements element limit, and the sentence that forbids reference cycles. Keep every other word of both paragraphs.",
+          "reviewerReason": null
         }
       }
     },
@@ -8645,6 +8640,43 @@
       "reviewedDraftCommit": null,
       "reportHash": null,
       "uncertainties": []
+    },
+    {
+      "task": "svg-security-only",
+      "provenance": "lead_translation",
+      "lead": "claude-opus",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, the clause with the svgElements element limit, and the sentence that forbids reference cycles. Keep every other word of both paragraphs.",
+      "reviewerReason": null,
+      "sourceCommit": "fd0c580c26cc7b31da5cfb98ba56808edb47b9d7",
+      "previousCatalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
+      "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
+      "previousFinalTemplateHash": "dc8ffcf0625dd10fc08275d78a10cbabda8f51b9713e4dc272f78bc48a92f366",
+      "finalTemplateHash": "81a249bb2c81da088fc82a009d49f1ea5da9709816ea4f91327bd3d319c2898b",
+      "units": [
+        "system.main"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "eaf07cb0edd12714982c904f61941973d7afeaebe12031b7eb8213c10855ead2",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        }
+      }
     }
   ],
   "followUpReviews": [

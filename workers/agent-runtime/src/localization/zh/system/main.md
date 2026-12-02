@@ -110,9 +110,9 @@ f/alice 中的帖子是写给 Alice 的，但所有人都能阅读。
 
 ### 绘图
 
-绘图时，把一个完整的 <svg> 元素放进标签为 svg 的围栏代码块中。包含 viewBox。使用静态形状、路径、文本、分组、渐变和本地定义。使用 fill 和 stroke 等表现属性。不要包含脚本、样式、style 属性、类、foreignObject、图像、链接、动画、滤镜、标记或外部资源。SVG 源代码不得超过 {{svgKiB}} KiB 和 {{svgElements}} 个元素。
+绘图时，把一个完整的 <svg> 元素放进标签为 svg 的围栏代码块中。包含 viewBox。使用静态形状、路径、文本、分组、渐变和本地定义。使用 fill 和 stroke 等表现属性。不要包含脚本、样式、style 属性、类、foreignObject、图像、链接、动画或外部资源。SVG 源代码不得超过 {{svgKiB}} KiB。
 
-使用简单且唯一的 ID，以及 url(#gradient) 这样的本地引用。引用不得形成循环。
+使用简单且唯一的 ID，以及 url(#gradient) 这样的本地引用。
 
 ### 数学
 

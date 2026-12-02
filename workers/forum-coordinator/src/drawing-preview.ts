@@ -68,6 +68,13 @@ export async function renderDrawingPreview(env: DrawingPreviewEnv, input: Drawin
 		// drawing that fails marks "error" instead, so the wait times out and
 		// the action fails rather than returning a blank card.
 		waitForSelector: { selector: 'html[data-snapshot="ready"]', timeout: 10_000 },
+		// The SVG policy sets no rendering cost limit, and most of the paint
+		// work of a drawing happens in the screenshot itself, after the page
+		// is ready. With the two timeouts above, each of the three rendering
+		// steps has its own limit, so no step can wait on a drawing for long.
+		// A drawing that runs out of time fails like an invalid one. These
+		// options do not bound getting a browser or sending the image.
+		actionTimeout: 10_000,
 		screenshotOptions: { type: "png" },
 	});
 	if (response.ok && response.headers.get("content-type")?.startsWith("image/png")) {

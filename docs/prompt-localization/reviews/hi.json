@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
+  "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
   "locale": "hi",
   "status": "partially_pending_translation",
   "leadReason": "Accept the Hindi catalog after both reviewers accept all four exact follow-ups. Native time phrases preserve direction and units. Count labels and universal item commands cover zero and one without speaker gender. Website visits, comments, annotations, profiles, and tool-result terminology are consistent. The cycle rule uses an explicit ban without a blanket claim about चाहिए.",
@@ -124,7 +124,7 @@
   "groups": {
     "system": {
       "finalHash": "cb212a316643fefab1f04d3aa09e56482da3d826dded584f6d0def8f4696b0ab",
-      "finalTemplateHash": "48c0189de0008e03cbd228dbe1a9c090c22573cb33640cf997f6c3ffbd6a69bd",
+      "finalTemplateHash": "33b7ba548b62d1f4daa118307af908fd8d9ec80cc9f56df4d1772788e6a69cbb",
       "draftHashes": {
         "codex": "420b4ee83c8a4c44e0661e057a0dbe3a4da6e3ebe30ce5941deeabc71761fe4c",
         "opus": "3f457c5a90bf531338b2227aa5fe0c53a7cc263710e399e7e05a99cbcaf01793",
@@ -266,18 +266,13 @@
           "grokReason": "No new Grok review applies to this update. Independent Codex review covers the new text."
         },
         "system.main": {
+          "finalValueHash": "24362ebbbb5d24038c439c6d874301a04cc302d698245478d404db315c21a4b9",
           "provenance": "lead_translation",
           "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "b3504bb62886c0ab5f0c4ccd18820b190c72a0a41640a0bd67105422d2390525",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, the clause with the svgElements element limit, and the sentence that forbids reference cycles. Keep every other word of both paragraphs.",
+          "reviewerReason": null
         }
       }
     },
@@ -8655,6 +8650,43 @@
       "reviewedDraftCommit": null,
       "reportHash": null,
       "uncertainties": []
+    },
+    {
+      "task": "svg-security-only",
+      "provenance": "lead_translation",
+      "lead": "claude-opus",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, the clause with the svgElements element limit, and the sentence that forbids reference cycles. Keep every other word of both paragraphs.",
+      "reviewerReason": null,
+      "sourceCommit": "fd0c580c26cc7b31da5cfb98ba56808edb47b9d7",
+      "previousCatalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
+      "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
+      "previousFinalTemplateHash": "48c0189de0008e03cbd228dbe1a9c090c22573cb33640cf997f6c3ffbd6a69bd",
+      "finalTemplateHash": "33b7ba548b62d1f4daa118307af908fd8d9ec80cc9f56df4d1772788e6a69cbb",
+      "units": [
+        "system.main"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "b3504bb62886c0ab5f0c4ccd18820b190c72a0a41640a0bd67105422d2390525",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        }
+      }
     }
   ],
   "followUpReviews": [

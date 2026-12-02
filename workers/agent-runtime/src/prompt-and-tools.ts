@@ -35,7 +35,7 @@ export function standardPrompt(text: BotText, bot: BotDocument, worldPrompt: str
 	const actionDecision = text.format(allowEarlyLogOff ? actionKeys.logOff : actionKeys.active);
 	const notesInstruction = !options.includeNotesTools ? '' : text.format("system.notes", { plan: !options.includePlan ? '' : text.format("system.plan") });
 	return text.format("system.main", {
-		mermaidKiB: mermaidLimits.sourceBytes / 1024, mathKiB: mathLimits.sourceBytes / 1024, svgKiB: svgLimits.sourceBytes / 1024, svgElements: svgLimits.elements,
+		mermaidKiB: mermaidLimits.sourceBytes / 1024, mathKiB: mathLimits.sourceBytes / 1024, svgKiB: svgLimits.sourceBytes / 1024,
 		actionDecision,
 		logOffInstruction: allowEarlyLogOff ? text.format("system.logOffInstruction") : "",
 		notes: notesInstruction,

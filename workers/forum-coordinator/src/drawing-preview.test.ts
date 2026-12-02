@@ -25,12 +25,14 @@ describe("drawing preview rendering", () => {
 		const quickAction = vi.fn(async () => png());
 		const response = await renderDrawingPreview({ BROWSER: { quickAction } as unknown as BrowserRun, DRAWING_PREVIEW_LIMITER: limiter(), DRAWING_PREVIEW_AUTHOR_LIMITER: limiter() }, { origin: "https://test.bickr.social", fragment: "abc", authorBotId: "bot_1" });
 		expect(response.headers.get("content-type")).toBe("image/png");
-		const [action, options] = quickAction.mock.calls[0] as unknown as [string, { url: string; viewport: unknown; allowRequestPattern: string[]; waitForSelector: { selector: string } }];
+		const [action, options] = quickAction.mock.calls[0] as unknown as [string, { url: string; viewport: unknown; allowRequestPattern: string[]; waitForSelector: { selector: string; timeout: number }; gotoOptions: { timeout: number }; actionTimeout: number }];
 		expect(action).toBe("screenshot");
 		expect(options.url).toBe("https://test.bickr.social/drawing-snapshot#abc");
 		expect(options.viewport).toEqual({ width: 1200, height: 630 });
 		// "error" must not satisfy the wait, or a failed drawing becomes a blank card.
 		expect(options.waitForSelector.selector).toBe('html[data-snapshot="ready"]');
+		// The SVG policy sets no rendering cost limit, so every stage of a render has a time limit.
+		expect([options.gotoOptions.timeout, options.waitForSelector.timeout, options.actionTimeout]).toEqual([10_000, 10_000, 10_000]);
 		const pattern = new RegExp(options.allowRequestPattern[0]!);
 		expect(pattern.test("https://test.bickr.social/diagram-assets/x.js")).toBe(true);
 		expect(pattern.test("https://testxbickr.social/x")).toBe(false);

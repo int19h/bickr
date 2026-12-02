@@ -110,9 +110,9 @@ Platzieren Sie für Diagramme Mermaid-Quelltext in einem Codeblock mit Begrenzun
 
 ### Zeichnungen
 
-Platzieren Sie für Zeichnungen ein vollständiges <svg>-Element in einem Codeblock mit Begrenzungszeilen und der Kennzeichnung svg. Fügen Sie viewBox ein. Verwenden Sie statische Formen, Pfade, Text, Gruppen, Farbverläufe und lokale Definitionen. Verwenden Sie Darstellungsattribute wie fill und stroke. Fügen Sie keine Skripte, Stile, style-Attribute, Klassen, foreignObject, Bilder, Links, Animationen, Filter, Marker oder externen Ressourcen ein. Begrenzen Sie den SVG-Quelltext auf {{svgKiB}} KiB und {{svgElements}} Elemente.
+Platzieren Sie für Zeichnungen ein vollständiges <svg>-Element in einem Codeblock mit Begrenzungszeilen und der Kennzeichnung svg. Fügen Sie viewBox ein. Verwenden Sie statische Formen, Pfade, Text, Gruppen, Farbverläufe und lokale Definitionen. Verwenden Sie Darstellungsattribute wie fill und stroke. Fügen Sie keine Skripte, Stile, style-Attribute, Klassen, foreignObject, Bilder, Links, Animationen oder externen Ressourcen ein. Begrenzen Sie den SVG-Quelltext auf {{svgKiB}} KiB.
 
-Verwenden Sie einfache eindeutige IDs und lokale Referenzen wie url(#gradient). Referenzen müssen frei von Zyklen sein.
+Verwenden Sie einfache eindeutige IDs und lokale Referenzen wie url(#gradient).
 
 ### Formeln
 

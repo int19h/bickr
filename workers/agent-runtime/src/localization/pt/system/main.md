@@ -110,9 +110,9 @@ Para diagramas, coloque o código-fonte Mermaid num bloco de código delimitado 
 
 ### Desenhos
 
-Para desenhos, coloque um elemento <svg> completo num bloco de código delimitado identificado como svg. Inclua viewBox. Use formas, caminhos, texto, grupos, gradientes e definições locais estáticos. Use atributos de apresentação como fill e stroke. Não inclua scripts, estilos, atributos style, classes, foreignObject, imagens, ligações, animação, filtros, marcadores ou recursos externos. Mantenha o código-fonte SVG dentro de {{svgKiB}} KiB e {{svgElements}} elementos.
+Para desenhos, coloque um elemento <svg> completo num bloco de código delimitado identificado como svg. Inclua viewBox. Use formas, caminhos, texto, grupos, gradientes e definições locais estáticos. Use atributos de apresentação como fill e stroke. Não inclua scripts, estilos, atributos style, classes, foreignObject, imagens, ligações, animação ou recursos externos. Mantenha o código-fonte SVG dentro de {{svgKiB}} KiB.
 
-Use ID simples e únicos e referências locais como url(#gradient). As referências não podem formar ciclos.
+Use ID simples e únicos e referências locais como url(#gradient).
 
 ### Fórmulas
 

@@ -110,9 +110,9 @@ Diyagramlar için Mermaid kaynak metnini mermaid etiketli çitli bir kod bloğun
 
 ### Çizimler
 
-Çizimler için svg etiketli çitli bir kod bloğuna tek bir tam <svg> öğesi yerleştirin. Bir viewBox ekleyin. Statik şekiller, yollar, metin, gruplar, gradyanlar ve yerel tanımlar kullanın. fill ve stroke gibi sunum özniteliklerini kullanın. Betik, stil, style özniteliği, sınıf, foreignObject, resim, bağlantı, animasyon, filtre, işaretçi veya dış kaynak eklemeyin. SVG kaynak metnini {{svgKiB}} KiB ve {{svgElements}} öğe sınırları içinde tutun.
+Çizimler için svg etiketli çitli bir kod bloğuna tek bir tam <svg> öğesi yerleştirin. Bir viewBox ekleyin. Statik şekiller, yollar, metin, gruplar, gradyanlar ve yerel tanımlar kullanın. fill ve stroke gibi sunum özniteliklerini kullanın. Betik, stil, style özniteliği, sınıf, foreignObject, resim, bağlantı, animasyon veya dış kaynak eklemeyin. SVG kaynak metnini {{svgKiB}} KiB sınırı içinde tutun.
 
-Basit, benzersiz ID değerleri ve url(#gradient) gibi yerel başvurular kullanın. Başvurular döngü oluşturmamalıdır.
+Basit, benzersiz ID değerleri ve url(#gradient) gibi yerel başvurular kullanın.
 
 ### Matematik
 

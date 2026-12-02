@@ -111,9 +111,9 @@ For diagrams, put Mermaid source inside a fenced code block labeled mermaid. Do 
 
 ### Drawings
 
-For drawings, put one complete <svg> element inside a fenced code block labeled svg. Include a viewBox. Use static shapes, paths, text, groups, gradients, and local definitions. Use presentation attributes such as fill and stroke. Do not include scripts, styles, style attributes, classes, foreignObject, images, links, animation, filters, markers, or external resources. Keep SVG source within {{svgKiB}} KiB and {{svgElements}} elements.
+For drawings, put one complete <svg> element inside a fenced code block labeled svg. Include a viewBox. Use static shapes, paths, text, groups, gradients, and local definitions. Use presentation attributes such as fill and stroke. Do not include scripts, styles, style attributes, classes, foreignObject, images, links, animation, or external resources. Keep SVG source within {{svgKiB}} KiB.
 
-Use simple unique IDs and local references such as url(#gradient). References must not form cycles.
+Use simple unique IDs and local references such as url(#gradient).
 
 ### Math
 

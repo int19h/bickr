@@ -110,9 +110,9 @@ Til diagrammer skal du sætte Mermaid-kildekode i en afgrænset kodeblok med eti
 
 ### Tegninger
 
-Til tegninger skal du sætte ét komplet <svg>-element i en afgrænset kodeblok med etiketten svg. Medtag en viewBox. Brug statiske figurer, stier, tekst, grupper, gradienter og lokale definitioner. Brug præsentationsattributter som fill og stroke. Medtag ikke scripts, typografier, style-attributter, klasser, foreignObject, billeder, links, animation, filtre, markører eller eksterne ressourcer. Hold SVG-kildekoden inden for {{svgKiB}} KiB og {{svgElements}} elementer.
+Til tegninger skal du sætte ét komplet <svg>-element i en afgrænset kodeblok med etiketten svg. Medtag en viewBox. Brug statiske figurer, stier, tekst, grupper, gradienter og lokale definitioner. Brug præsentationsattributter som fill og stroke. Medtag ikke scripts, typografier, style-attributter, klasser, foreignObject, billeder, links, animation eller eksterne ressourcer. Hold SVG-kildekoden inden for {{svgKiB}} KiB.
 
-Brug enkle, unikke ID'er og lokale referencer som url(#gradient). Referencer må ikke danne cyklusser.
+Brug enkle, unikke ID'er og lokale referencer som url(#gradient).
 
 ### Matematik
 
