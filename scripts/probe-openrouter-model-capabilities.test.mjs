@@ -669,10 +669,16 @@ describe('reasoning-off registry refresh', () => {
 			expect(rows.get('vendor/mandatory')).not.toHaveProperty('modelReasoningOff');
 			expect(rows.get('vendor/zero-endpoints').modelReasoningOff)
 				.toEqual({ requiredToolCalls: 'supported', prefill: 'supported' });
+			const batchRows = [{
+				provider,
+				providerDefault: { status: 'unknown', source: 'probe' },
+				reasoningOff: inapplicable,
+				reasoningOn: { status: 'unknown', source: 'probe', effort: 'low' },
+			}];
 			expect(rows.get('vendor/bulk:batch')).toMatchObject({
 				disabledReasoning: false,
-				prefill: { providers: providerRows(inapplicable) },
-				requiredToolCalls: { providers: providerRows(inapplicable) },
+				prefill: { providers: batchRows },
+				requiredToolCalls: { providers: batchRows },
 			});
 			expect(rows.get('vendor/bulk:batch')).not.toHaveProperty('modelReasoningOff');
 			expect(rows.get('vendor/bulk:batch')).not.toHaveProperty('disabledReasoningProbe');
@@ -990,7 +996,12 @@ describe('reasoning-off registry refresh', () => {
 		expect(high.catalogFingerprint).not.toBe(low.catalogFingerprint);
 	});
 
-	it('uses the provider shapes for newly listed endpoints without repeating saved provider observations', async () => {
+	it.each([
+		['new then backfill', ['--mode', 'new'], ['--backfill-reasoning-off']],
+		['backfill then new', ['--backfill-reasoning-off'], ['--mode', 'new']],
+		['only-affected metadata then backfill', ['--only-affected', '--capability', 'context-length'], ['--backfill-reasoning-off']],
+		['targeted full metadata then backfill', ['--mode', 'full', '--model', 'vendor/router', '--capability', 'context-length'], ['--backfill-reasoning-off']],
+	])('measures new providers in %s order without replacing saved cells', async (_, first, second) => {
 		const model = { id: 'vendor/router', providers: [provider, 'vendor/new'] };
 		const initial = [[model.id, {
 			...baseCapabilities,
@@ -998,12 +1009,87 @@ describe('reasoning-off registry refresh', () => {
 			requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: providerRows(supported) },
 		}]];
 		await fixture([model, { id: 'openrouter/free', empty: true }], initial, acceptedShape, async ({ run, requests }) => {
-			const { rows } = await run('new-provider', ['--backfill-reasoning-off']);
-			expect(requests).toHaveLength(12);
-			expect(requests.every((request) => request.provider?.only[0] === 'vendor/new')).toBe(true);
+			const measuredPass = await run('first', first);
+			const measurements = requests.splice(0);
+			expect(measurements).toHaveLength(12);
+			expect(measurements.every((request) => request.provider?.only[0] === 'vendor/new')).toBe(true);
 			const measured = { ...providerRows(supported)[0], provider: 'vendor/new' };
-			expect(rows.get(model.id).prefill.providers).toEqual([...providerRows(supported), measured]);
-			expect(rows.get(model.id).requiredToolCalls.providers).toEqual([...providerRows(supported), measured]);
+			expect(measuredPass.rows.get(model.id).prefill.providers).toEqual([...providerRows(supported), measured]);
+			expect(measuredPass.rows.get(model.id).requiredToolCalls.providers).toEqual([...providerRows(supported), measured]);
+			const followup = await run('second', second, measuredPass.output);
+			expect(requests).toEqual([]);
+			expect(await fs.readFile(followup.output)).toEqual(await fs.readFile(measuredPass.output));
+		});
+	});
+
+	it.each([
+		['required-tool-calls', 'full', false, true],
+		['required-tool-calls', 'full', false, false],
+		['required-tool-calls', 'new', true, true],
+		['required-tool-calls', 'full', true, false],
+		['prefill', 'full', false, true],
+		['prefill', 'full', false, false],
+		['prefill', 'new', true, true],
+		['prefill', 'full', true, false],
+	])('refreshes mandatory acceptance before %s (%s, affected-only %s, now accepted %s)',
+		async (capability, mode, onlyAffected, accepted) => {
+			const id = 'vendor/mandatory';
+			const savedOff = accepted ? inapplicable : supported;
+			const seed = {
+				...baseCapabilities,
+				disabledReasoning: !accepted,
+				disabledReasoningProbe: 'required_tool_call',
+				prefill: { ...baseCapabilities.prefill, providers: providerRows(savedOff) },
+				requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: providerRows(savedOff) },
+			};
+			const retriesUnknownCell = onlyAffected && !accepted;
+			if (retriesUnknownCell) {
+				const selected = capability === 'prefill' ? seed.prefill : seed.requiredToolCalls;
+				selected.providers[0].reasoningOff = { status: 'unknown', source: 'probe' };
+			}
+			await fixture([{ id, mandatory: true }], [[id, seed]], (request) =>
+				!accepted && request.reasoning?.effort === 'none'
+					? new Response('{}', { status: 400 })
+					: acceptedShape(request),
+			async ({ run, requests }) => {
+				const args = ['--mode', mode, '--capability', capability];
+				if (onlyAffected) args.push('--only-affected');
+				const { rows } = await run('refresh', args);
+				expect(requests[0]).toMatchObject({ reasoning: { effort: 'none' }, tool_choice: 'required' });
+				expect(requests[0]).not.toHaveProperty('provider');
+				expect(requests.filter((request) => !request.provider)).toHaveLength(1);
+				expect(requests.filter((request) => request.provider && request.reasoning?.effort === 'none'))
+					.toHaveLength(accepted ? 4 : 0);
+				expect(requests).toHaveLength(1 + (!onlyAffected || retriesUnknownCell ? 4 : 0) + (accepted ? 4 : 0));
+				expect(rows.get(id)).toMatchObject({
+					disabledReasoning: accepted,
+					disabledReasoningProbe: 'required_tool_call',
+					prefill: { providers: providerRows(accepted ? supported : inapplicable) },
+					requiredToolCalls: { providers: providerRows(accepted ? supported : inapplicable) },
+				});
+			});
+		});
+
+	it('ignores an older completed tool pass that did not refresh acceptance', async () => {
+		const id = 'vendor/mandatory';
+		const stale = { ...staleOffRow, disabledReasoning: false, modelReasoningOff: undefined };
+		const oldKey = createHash('sha256').update(JSON.stringify({
+			capabilities: ['requiredToolCalls'], evidenceVersion: 3, mode: 'full', models: [], onlyAffected: false,
+		})).digest('hex');
+		await fixture([{ id, mandatory: true }], [[id, stale]], acceptedShape, async ({ run, requests, directory }) => {
+			await fs.writeFile(path.join(directory, 'resume.json'), JSON.stringify({
+				schemaVersion: 6,
+				...capabilityProbeCatalogFingerprint([modelMetadata({ id, mandatory: true })]),
+				entries: [],
+				completedPasses: [[oldKey, [id]]],
+				processedModels: [id],
+				prefillProgress: [],
+				requiredToolProgress: [],
+			}));
+			const { rows } = await run('resume', ['--mode', 'full', '--capability', 'required-tool-calls']);
+			expect(requests[0]).toMatchObject({ reasoning: { effort: 'none' }, tool_choice: 'required' });
+			expect(requests[0]).not.toHaveProperty('provider');
+			expect(rows.get(id).disabledReasoning).toBe(true);
 		});
 	});
 
