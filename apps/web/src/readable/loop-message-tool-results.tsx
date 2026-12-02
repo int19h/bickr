@@ -91,6 +91,13 @@ export const readableToolResultRenderers = {
 				</div>)}
 		</ReadableResultList>
 	),
+	read_audit: audit => audit.form === 'single'
+		? <span>{audit.commentRef ?? audit.threadRef}</span>
+		: <ReadableResultList empty="No comments were requested.">
+			{audit.sections.map(section => (
+				<div key={section.commentRef}>{section.commentRef}{section.kind === 'unavailable' ? ' is not available.' : ''}</div>
+			))}
+		</ReadableResultList>,
 	posts_searched: ({ items }, context) => renderContentItems(items, context),
 	profiles_searched: ({ profiles }) => <JsonSyntaxBlock value={profiles} />,
 	profiles_listed: ({ page }) => <JsonSyntaxBlock value={page} />,

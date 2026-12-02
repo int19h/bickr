@@ -19,7 +19,7 @@ export function toolResultViewFromRow(row: StoredResultViewColumns): ToolResultV
 	if (row.tool_result_view_version !== toolResultViewSchemaVersion) throw new Error('The tool result view schema version is not supported.');
 	return boundStoredReadView(JSON.parse(row.tool_result_view_json) as ToolResultView);
 }
-export function renderStoredLoopMessage(row: { message_json: string } & StoredResultViewColumns, context: ResultRenderContext, legacyTool?: string): ChatMessage {
+export function renderStoredLoopMessage(row: { message_json: string; display_tool_name?: string | null } & StoredResultViewColumns, context: ResultRenderContext, legacyTool?: string): ChatMessage {
 	const message = JSON.parse(row.message_json) as ChatMessage;
 	const view = toolResultViewFromRow(row);
 	if (view) return { role: 'tool', tool_call_id: message.tool_call_id, content: renderToolResultView(view, context) };
@@ -27,7 +27,7 @@ export function renderStoredLoopMessage(row: { message_json: string } & StoredRe
 		let original: unknown;
 		try { original = JSON.parse(message.content); } catch { /* Old tool results can also be plain text. */ }
 		if (original && typeof original === 'object') {
-			const bounded = legacyResultContent(original, legacyTool, context.text.format('result.comment.upthread.incomplete'));
+			const bounded = legacyResultContent(original, legacyTool ?? row.display_tool_name ?? undefined, context.text.format('result.comment.upthread.incomplete'));
 			if (bounded !== original) return { ...message, content: JSON.stringify(bounded) };
 		}
 	}

@@ -16,10 +16,11 @@ import type { LegacyHistoryCompactionResult, LegacyHistoryCost } from './legacy-
 import { buildResultRenderContext, contextWithProducedReferences, resultViewsFromRows } from './result-render-context';
 import { type ResultRenderContext } from './tool-result-views';
 import { legacyResultFacets, legacyResultProjection, legacyResultTools } from './legacy-result-facets';
+import { embeddedJsonFits, jsonSize } from './json-size';
 import { resultMessage, resultDescriptor, renderResultText, unknownOutcomeText, type ResultText } from './result-text';
 import { renderStoredLoopMessage, toolResultViewFromRow, toolResultViewForMessage, attachToolResultView } from './result-messages';
-import { buildToolResultView, renderToolResultView, failureResultView, settlementResultView, batchResultView, notificationContentIds, notificationPost, notificationReplyParent, shownReadPosts, retainKnownProfiles, resultViewFacetSlots, limitStoredReadView, storedReadViewByteLimit } from './tool-result-views';
-import { ResultContextScope, hydrateResultSlots, resultFacetSlotValue, facetFingerprint } from './result-context-scope';
+import { buildToolResultView, renderToolResultView, failureResultView, settlementResultView, batchResultView, notificationContentIds, notificationPost, notificationReplyParent, shownReadPosts, retainKnownProfiles, resultViewFacetSlots, reserveTypedResultSlots, storedReadViewByteLimit } from './tool-result-views';
+import { ResultContextScope, hydrateResultSlots, resultFacetSlotValue, facetFingerprint, type ResultFacetValue } from './result-context-scope';
 import { resultContentIdentities, resultForumIds } from './result-handles';
 import { formatParticipantTime } from "@bickr/shared/participant-time";
 import { participantTimeSettingsOf } from "@bickr/shared/participant-time-migration";
@@ -31,6 +32,7 @@ import { interruptedToolSettlement, type MutationIdentity, type ToolDispatchStag
 import { factoryPlanMigrationKey } from './notes';
 import { applyNoteNewlineMigration, inspectNoteNewlineMigration, reviewedNoteReplacements } from './note-newline-migration';
 import { ToolBatchOutcomeError } from '../errors';
+import type { VisitAudit } from '@bickr/shared/tool-results';
 import { seenItemsFromToolResultEnvelope } from '@bickr/shared/social';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { botServiceIssue, isCommittedBotServiceIssue, projectPublicBotServiceIssue } from '@bickr/shared/bot-service-issues';
@@ -5114,12 +5116,15 @@ export class BotRuntime {
 		const scope = new ResultContextScope();
 		const rows = this.activeLoopMessageRows();
 		const origins = legacyResultTools(rows);
-		for (const row of rows) {
-			const view = toolResultViewFromRow(row);
-			if (view) scope.include(resultViewFacetSlots(view).map(resultFacetSlotValue));
-			else if (row.role === 'tool') scope.include(await legacyResultFacets(JSON.parse(row.message_json).content, origins.get(row.seq)));
-		}
+		for (const row of rows) scope.include(await this.resultFacetsFromRow(row, origins.get(row.seq)));
 		return scope;
+	}
+
+	private async resultFacetsFromRow(row: LoopMessageRow, origin?: string): Promise<ResultFacetValue[]> {
+		if (row.role !== 'tool') return [];
+		const view = toolResultViewFromRow(row);
+		return view ? resultViewFacetSlots(view).map(resultFacetSlotValue)
+			: legacyResultFacets(loopMessageStructureFromRow(row).content, origin);
 	}
 
 	private async resultRenderContextForRows(botId: string, rows: readonly LoopMessageRow[]): Promise<ResultRenderContext> {
@@ -7737,7 +7742,7 @@ export class BotRuntime {
 		let ledgerRows: LoopMessageRow[] = [];
 		let recentActivity = '';
 		let compactedMessages: ChatMessage[] = [];
-		let compactedFacets: import('./result-context-scope').ResultFacetValue[] = [];
+		let compactedFacets: ResultFacetValue[] = [];
 		let outputLimitShrinkAttempts = 0;
 
 		for (;;) {
@@ -7753,11 +7758,7 @@ export class BotRuntime {
 			compactedMessages = providerRows.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq)));
 			recentActivity = compactedMessages.map(message => truncateForContext(loopMessageContextLine(bot.text, message), 1_200)).join('\n');
 			compactedFacets = [];
-			for (const row of providerRows) {
-				const view = toolResultViewFromRow(row);
-				if (view) compactedFacets.push(...resultViewFacetSlots(view).map(resultFacetSlotValue));
-				else if (row.role === 'tool') compactedFacets.push(...await legacyResultFacets(JSON.parse(row.message_json).content, origins.get(row.seq)));
-			}
+			for (const row of providerRows) compactedFacets.push(...await this.resultFacetsFromRow(row, origins.get(row.seq)));
 			const baseLimits = providerCompactionSummaryLimitsForChat(
 				bot,
 				compactedMessages,
@@ -7942,9 +7943,8 @@ export class BotRuntime {
 		for (const row of rows) {
 			if (removed.has(row.seq) || row.role !== 'tool' || row.tool_result_view_json) continue;
 			const message = loopMessageStructureFromRow(row);
-			const size = new TextEncoder();
 			const projection = await legacyResultProjection(message.content, origins.get(row.seq), context.text.format('result.comment.upthread.incomplete'),
-				content => size.encode(JSON.stringify({ ...message, content })).byteLength <= storedReadViewByteLimit);
+				content => embeddedJsonFits(message, content, storedReadViewByteLimit));
 			pending.set(row.seq, { before: row.message_json, message, projection });
 		}
 		return pending;
@@ -7952,7 +7952,7 @@ export class BotRuntime {
 
 	private hydrateResultViewsAfterCompaction(
 		context: ResultRenderContext,
-		removed: readonly import('./result-context-scope').ResultFacetValue[],
+		removed: readonly ResultFacetValue[],
 		legacy: Awaited<ReturnType<BotRuntime['prepareLegacyResultRepairs']>> = new Map(),
 	): void {
 		const rows = this.activeLoopMessageRows().map(row => {
@@ -7960,10 +7960,10 @@ export class BotRuntime {
 			const old = !view ? legacy.get(row.seq) : undefined;
 			return { row, view, legacy: old?.before === row.message_json ? old : undefined };
 		});
-		hydrateResultSlots(removed, rows.flatMap(({ view, legacy }) => view ? resultViewFacetSlots(view) : legacy?.projection.slots ?? []));
+		hydrateResultSlots(removed, rows.flatMap(({ view, legacy }) => view ? reserveTypedResultSlots(view) : legacy?.projection.slots ?? []));
 		for (const { row, view, legacy } of rows) {
 			if (view) {
-				limitStoredReadView(view);
+				if (jsonSize(view, storedReadViewByteLimit) === Infinity) continue;
 				const json = JSON.stringify(view);
 				if (json !== row.tool_result_view_json) {
 					const content = renderToolResultView(view, context);
@@ -7975,7 +7975,6 @@ export class BotRuntime {
 			if (content === undefined) continue;
 			const message = { ...legacy!.message, content };
 			const json = JSON.stringify(message);
-			if (new TextEncoder().encode(json).byteLength > storedReadViewByteLimit) continue;
 			this.state.storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', json, estimateLoopMessageTokens(message), row.seq);
 			this.recordLoopMessageLog(row.seq, 'message', json);
 			this.recordLoopMessageLog(row.seq, 'tool_result', content);
@@ -8417,8 +8416,9 @@ export class BotRuntime {
 	}
 }
 
-export function loopInputAudit(input: LoopInput) {
+export function loopInputAudit(input: LoopInput): VisitAudit {
 	return {
+		kind: 'visit_audit',
 		notificationCount: input.notifications.length,
 		notifications: input.notifications.slice(0, 6).map(event => ({ id: event.id, type: event.type, kind: event.kind })),
 		injectionCount: input.injections.length,
@@ -9668,7 +9668,7 @@ export function formatRuntimeEventForContext(
    const toolName = canonicalToolName(stringValue(payload.name) ?? 'unknown_tool');
    return text.format('compaction.history.action', { toolName, arguments: safeContextText(JSON.stringify(providerToolArgs(toolName, runtimeRecord(payload.args))), 700) });
   }
-  case 'tool_result': return text.format('compaction.legacy.result', { toolName: canonicalToolName(stringValue(payload.name) ?? 'unknown_tool'), result: data(providerLegacyToolResultPayload(canonicalToolName(stringValue(payload.name) ?? 'unknown_tool'), payload.result, runtimeRecord(payload.args), context)) });
+  case 'tool_result': return text.format('compaction.legacy.result', { toolName: canonicalToolName(stringValue(payload.name) ?? 'unknown_tool'), result: data(providerLegacyToolResultPayload(canonicalToolName(stringValue(payload.name) ?? 'unknown_tool'), payload.result, runtimeRecord(payload.args), context, payload.envelope)) });
   case 'reasoning_message': return text.format('compaction.history.thought', { content: quoted(stringValue(payload.content) ?? '') });
   case 'assistant_message': return text.format('compaction.history.written', { content: quoted(stringValue(payload.content) ?? '') });
   case 'thought_injected': return text.format('compaction.legacy.thought', { thought: quoted(stringValue(payload.text) ?? '') });

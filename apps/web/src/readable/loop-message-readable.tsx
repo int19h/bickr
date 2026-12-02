@@ -3,7 +3,7 @@ import { LoopMarkdown } from "./loop-markdown";
 import { formatThreadRef } from "@bickr/shared/ids";
 import type { BotInferenceSubmissionMessage, BotLoopMessage } from "@bickr/shared/model";
 import type { ReactNode } from "react";
-import { isToolResultEnvelope, legacyToolResultEnvelope } from "@bickr/shared/legacy-tool-result-adapter";
+import { isToolResultEnvelope, legacyToolResultEnvelope, storedReadAudit } from "@bickr/shared/legacy-tool-result-adapter";
 import type { RandomRangeTarget, ToolResultEnvelope } from "@bickr/shared/tool-results";
 import { normalizeReadableText, textValueForDisplay } from "../reasoning-formatting";
 import {
@@ -264,6 +264,8 @@ export function toolResultEnvelope(
 	result: unknown,
 	args: JsonRecord,
 ): ToolResultEnvelope {
+	const audit = storedReadAudit(storedEnvelope) ?? storedReadAudit(result);
+	if (audit) return audit;
 	if (isToolResultEnvelope(storedEnvelope)) {
 		return storedEnvelope;
 	}

@@ -1,3 +1,4 @@
+import { parseCommentRef, parseThreadRef } from "./ids";
 import {
 	localizedTextFromStored,
 	type BotPublicProfile,
@@ -6,6 +7,8 @@ import {
 	type ThreadDocument,
 } from "./model";
 import type {
+	ReadAudit,
+	VisitAudit,
 	ToolResultContentItem,
 	ToolResultEnvelope,
 	ToolResultProfileAction,
@@ -25,6 +28,8 @@ export function legacyToolResultEnvelope(
 	result: unknown,
 	args: Record<string, unknown> = {},
 ): ToolResultEnvelope {
+	const audit = storedReadAudit(result);
+	if (audit) return audit;
 	if (isToolResultEnvelope(result)) {
 		return result;
 	}
@@ -55,6 +60,8 @@ export function legacyToolResultEnvelope(
 export function legacyStoredToolResultEnvelope(payload: unknown): ToolResultEnvelope {
 	const record = legacyRecord(payload);
 	const envelope = record.envelope;
+	const audit = storedReadAudit(envelope);
+	if (audit) return audit;
 	if (isToolResultEnvelope(envelope)) {
 		return envelope;
 	}
@@ -65,8 +72,12 @@ export function isToolResultEnvelope(value: unknown): value is ToolResultEnvelop
 	if (!value || typeof value !== "object" || Array.isArray(value)) {
 		return false;
 	}
-	const kind = (value as { kind?: unknown }).kind;
-	return kind === "forums_listed" || kind === "threads_listed" || kind === "posts_read" || kind === "comments_read" || kind === "posts_searched" || kind === "profiles_searched" || kind === "profiles_listed" || kind === "notifications_checked" || kind === "activity_viewed" || kind === "followers_queried" || kind === "logged_off" || kind === "batch_settled" ||
+	const record = legacyRecord(value);
+	const kind = record.kind;
+	if (kind === "read_audit") return storedReadAudit(value) !== null;
+	if (kind === "posts_read") return Array.isArray(record.items) && Array.isArray(legacyRecord(record.read).content);
+	if (kind === "comments_read") return Array.isArray(record.items) && Array.isArray(record.sections);
+	return kind === "forums_listed" || kind === "threads_listed" || kind === "posts_searched" || kind === "profiles_searched" || kind === "profiles_listed" || kind === "notifications_checked" || kind === "activity_viewed" || kind === "followers_queried" || kind === "logged_off" || kind === "batch_settled" ||
 		kind === "profile_viewed" || kind === "note_listed" || kind === "note_read" || kind === "note_written" || kind === "note_deleted" || kind === "note_reset" ||
 		kind === "thread_created" ||
 		kind === "comment_created" ||
@@ -76,6 +87,45 @@ export function isToolResultEnvelope(value: unknown): value is ToolResultEnvelop
 		kind === "content_read" ||
 		kind === "random_integers_drawn" ||
 		kind === "opaque";
+}
+
+/** Normalize body-free display records, including receipts written before their own kinds. */
+export function storedReadAudit(value: unknown): ReadAudit | null {
+	const record = legacyRecord(value);
+	if ((record.kind === 'read_audit' && record.form === 'single') || (record.kind === 'posts_read' && !record.read)) {
+		const threadRef = legacyString(record.threadRef);
+		if (!threadRef?.startsWith('t/') || !parseThreadRef(threadRef)) return null;
+		const commentRef = legacyString(record.commentRef);
+		return { kind: 'read_audit', form: 'single', threadRef,
+			...(commentRef?.startsWith('c/') && parseCommentRef(commentRef) ? { commentRef } : {}) };
+	}
+	if (((record.kind === 'read_audit' && record.form === 'list') || (record.kind === 'comments_read' && !record.items)) && Array.isArray(record.sections)) {
+		const sections: Extract<ReadAudit, { form: 'list' }>['sections'] = [];
+		for (const value of record.sections) {
+			const section = legacyRecord(value);
+			const commentRef = legacyString(section.commentRef);
+			if ((section.kind !== 'read' && section.kind !== 'unavailable') || !commentRef?.startsWith('c/') || !parseCommentRef(commentRef)) return null;
+			sections.push({ kind: section.kind, commentRef });
+		}
+		return { kind: 'read_audit', form: 'list', sections };
+	}
+	return null;
+}
+
+/** Old summaries carry all three counts. Full legacy inputs carry the events themselves. */
+export function storedVisitAudit(value: unknown): VisitAudit | null {
+	const record = legacyRecord(value);
+	const { notificationCount, injectionCount, spotlightCount } = record;
+	if ((record.kind !== undefined && record.kind !== 'visit_audit') ||
+		typeof notificationCount !== 'number' || typeof injectionCount !== 'number' || typeof spotlightCount !== 'number') return null;
+	const notifications = Array.isArray(record.notifications) ? record.notifications.slice(0, 6).map(value => {
+		const event = legacyRecord(value);
+		return { id: legacyString(event.id), type: legacyString(event.type), kind: legacyString(event.kind) };
+	}) : [];
+	const injections = Array.isArray(record.injections) ? record.injections.slice(0, 4).filter((value): value is string => typeof value === 'string') : [];
+	const toolUseReminder = legacyString(record.toolUseReminder);
+	return { kind: 'visit_audit', notificationCount, notifications, injectionCount, injections, spotlightCount, ping: record.ping === true,
+		...(toolUseReminder ? { toolUseReminder } : {}) };
 }
 
 function canonicalLegacyToolName(name: string): string {

@@ -103,7 +103,8 @@ export function hydrateResultSlots(removed: readonly ResultFacetValue[], kept: r
 		excerpts.delete(key(facet));
 		if (!facet.excerpt && !facet.shortened) {
 			values.delete(key(facet));
-			latest.delete(facetKey(facet));
+			const identity = facetKey(facet);
+			if (latest.get(identity) === key(facet)) latest.delete(identity);
 		}
 	}
 	let restored = 0;

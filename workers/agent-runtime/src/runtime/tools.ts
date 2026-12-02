@@ -46,6 +46,7 @@ import type {
 	ToolActivityFeed,
 	ToolResultContentItem,
 	ToolResultCommentSection,
+	ReadAudit,
 	ToolResultEnvelope,
 	ToolResultRead,
 	ToolResultProfileAction,
@@ -614,10 +615,10 @@ export class RuntimeTools {
 			// A read's final typed view lives in its loop message. The event keeps
 			// its requested sections and never copies a source or rendered tree.
 			...(envelope.kind === 'comments_read'
-				? { result: { kind: 'comments_read', sections: envelope.sections.map(section => ({ kind: section.kind, commentRef: formatCommentRef(section.commentId) })) } }
+				? { result: { kind: 'read_audit', form: 'list', sections: envelope.sections.map(section => ({ kind: section.kind, commentRef: formatCommentRef(section.commentId) })) } satisfies ReadAudit }
 				: envelope.kind === 'posts_read'
-					? { result: { kind: 'posts_read', threadRef: formatThreadRef(envelope.read.thread.id),
-						...(envelope.read.targetCommentId ? { commentRef: formatCommentRef(envelope.read.targetCommentId) } : {}) } }
+					? { result: { kind: 'read_audit', form: 'single', threadRef: formatThreadRef(envelope.read.thread.id),
+						...(envelope.read.targetCommentId ? { commentRef: formatCommentRef(envelope.read.targetCommentId) } : {}) } satisfies ReadAudit }
 					: { result, envelope }),
 			displayContext: { worldHandle: bot.homeWorldHandle },
 		};

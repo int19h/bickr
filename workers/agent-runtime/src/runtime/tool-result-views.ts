@@ -2,6 +2,7 @@ import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { notificationBodyPart } from './notification-body';
 import { renderMarkdownToolResult } from './tool-result-markdown';
 import { pruneCommentListView, pruneReadView } from './read-view-budget';
+import { jsonSize } from './json-size';
 import { copyReadPost, projectReadTree, walkReadTree } from './read-tree';
 import { facetFingerprint } from './result-context-scope';
 import { providerToolArgs } from './tool-args';
@@ -17,7 +18,6 @@ import { resolveResultHandle, resultHandleKey, type CurrentResultHandle, type Re
 export const toolResultViewSchemaVersion = 1;
 // Leave room in the 2 MB SQL row for the message and other columns.
 export const storedReadViewByteLimit = 384 * 1024;
-const readViewEncoding = new TextEncoder();
 export type ResultRenderContext = Readonly<{ text: BotText; time: ResultTimeContext; handles: ResultHandleMap }>;
 export type ResultTimeContext = Readonly<{ settings: Readonly<import('@bickr/shared/model').ParticipantTimeSettings>; createdAt: string }>;
 export type ResultInstant = { instant: string; writtenAt: string };
@@ -99,7 +99,6 @@ export type ViewBuildContext = {
 	/** The legacy adapter can use this map to resolve an ID from a handle. */
 	references: ReadonlyMap<string, string>;
 	contentIdentities?: ResultContentIdentities;
-	retainKnownBodyValues?: boolean;
 	/** Internal per-item encoded cursors used only while pruning a cursor-paged view. Never stored on the view. */
 	itemCursors?: readonly string[];
 	time: ResultTimeContext;
@@ -130,9 +129,7 @@ async function facet(entityId: string, kind: ResultFacet, text: string, context:
 		? await context.scope.fullBody(identity, text)
 		: await context.scope.observe(identity, text, excerpt);
 	const index = facets.length;
-	// Read pruning keeps body values until it selects the visible content.
-	// Known facets acquire their value by hydration after compaction.
-	facets.push(entry.state === 'known' && context.retainKnownBodyValues && (kind === 'comment_body' || kind === 'thread_body') ? { ...entry, value: text } : entry);
+	facets.push(entry);
 	return index;
 }
 async function author(id: string, handle: string, displayName: LocalizedText | string | undefined, context: ViewBuildContext, facets: ResultFacetValue[]): Promise<Author> {
@@ -341,19 +338,17 @@ async function activityFeed(feed: import('@bickr/shared/tool-results').ToolActiv
 
 /** Every source field is selected here. Internal entity records never become views. */
 export async function buildToolResultView(envelope: ToolResultEnvelope, context: ViewBuildContext, tokenBudget?: number): Promise<ToolResultView | null> {
-	const view = await buildUnprunedToolResultView(envelope, { ...context, scope: context.scope.clone(), retainKnownBodyValues: envelope.kind === 'posts_read' || envelope.kind === 'comments_read' });
+	const view = await buildUnprunedToolResultView(envelope, { ...context, scope: context.scope.clone() });
 	if (view) {
 		pruneToolResultView(view, resultViewBuildRenderContext(view, context), tokenBudget, context.itemCursors);
-		if (view.kind === 'read_thread' || view.kind === 'read_comment_by_id' || view.kind === 'comments_read') {
+		if (isReadView(view)) {
 			limitStoredReadView(view);
-			const scope = context.scope.clone();
-			for (let index = 0; index < view.facets.length; index += 1) {
-				const item = view.facets[index]!;
-				if ((item.facet === 'comment_body' || item.facet === 'thread_body') && item.value !== undefined) {
-					const fingerprint = await facetFingerprint(item.value);
-					view.facets[index] = !item.shortened && scope.knowsFullBody(item, fingerprint) ? { entityId: item.entityId, facet: item.facet, state: 'known', fingerprint } : { entityId: item.entityId, facet: item.facet, state: 'shown', fingerprint, value: item.value, ...(item.shortened ? { shortened: true } : {}) };
-					scope.include([view.facets[index]!]);
-				}
+			const first = new Set<string>();
+			for (const slot of resultViewFacetSlots(view)) {
+				const item = selectReadFacet(resultFacetSlotValue(slot), first);
+				slot.facets[slot.index] = item.state === 'shown' && item.shortened
+					? { ...item, fingerprint: await facetFingerprint(item.value) }
+					: item;
 			}
 		}
 		context.scope.include(resultViewFacetSlots(view).map(resultFacetSlotValue));
@@ -435,6 +430,7 @@ async function buildUnprunedToolResultView(envelope: ToolResultEnvelope, context
 				? { nextCursor: envelope.nextCursor ?? null, searchedBackTo: envelope.searchedBackTo ?? null }
 				: {}),
 		};
+		case 'read_audit': return null;
 		case 'posts_read': return { ...common, kind: envelope.read.operation === 'read_comment_by_id' ? 'read_comment_by_id' : 'read_thread', ...await readSection(envelope.read, context, facets) };
 		case 'comments_read': return { ...common, kind: 'comments_read', sections: await sequential(envelope.sections, async section =>
 			section.kind === 'read'
@@ -529,8 +525,14 @@ function mapViewFacets(view: ToolResultView, map: (index: number, excerpt?: bool
 /** Skipped profiles stay on the triggering view for later hydration. */
 export async function retainKnownProfiles(view: ToolResultView, profiles: import('@bickr/shared/tool-results').ViewedProfileResult[], context: ViewBuildContext): Promise<void> {
 	for (const source of profiles) {
+		const start = view.facets.length;
 		const item = await profile(source, { ...context, scope: context.scope.clone() }, view.facets);
 		(view.contextProfiles ??= []).push(item);
+		if (jsonSize(view, storedReadViewByteLimit) === Infinity) {
+			view.contextProfiles.pop();
+			view.facets.length = start;
+			if (!view.contextProfiles.length) delete view.contextProfiles;
+		}
 	}
 }
 
@@ -561,6 +563,18 @@ export function resultViewFacetSlots(view: ToolResultView): ResultFacetSlot[] {
 	return slots;
 }
 
+export function reserveTypedResultSlots(view: ToolResultView): ResultFacetSlot[] {
+	return resultViewFacetSlots(view).map(slot => ({
+		...slot,
+		tryRestore(value) {
+			const previous = slot.facets[slot.index]!;
+			slot.facets[slot.index] = value;
+			try { return jsonSize(view, storedReadViewByteLimit) !== Infinity; }
+			finally { slot.facets[slot.index] = previous; }
+		},
+	}));
+}
+
 function retainReferencedFacets(view: ToolResultView): void {
 	const old = view.facets, next: ResultFacetValue[] = [], indexes = new Map<number, number>();
 	mapViewFacets(view, index => {
@@ -574,11 +588,35 @@ function retainReferencedFacets(view: ToolResultView): void {
 	view.facets = next;
 }
 
-function retainedViewBytes(view: ToolResultView): number {
-	const facets = resultViewFacetSlots(view).map(resultFacetSlotValue);
-	return readViewEncoding.encode(JSON.stringify({ ...view, facets })).byteLength;
+function isReadView(view: ToolResultView): view is ReadThreadView | ReadCommentView | CommentListView {
+	return view.kind === 'read_thread' || view.kind === 'read_comment_by_id' || view.kind === 'comments_read';
 }
 
+function selectReadFacet(item: ResultFacetValue, first: Set<string>): ResultFacetValue {
+	if (item.state !== 'shown' || item.shortened || item.facet !== 'comment_body' && item.facet !== 'thread_body') return item;
+	const { entityId, facet, fingerprint } = item;
+	const key = JSON.stringify([entityId, facet, fingerprint]);
+	if (first.has(key)) return { entityId, facet, fingerprint, state: 'known' };
+	first.add(key);
+	return item;
+}
+
+/** Measure the same survivor order used to commit shared body references. */
+function retainedViewBytes(view: ToolResultView): number {
+	let bytes = jsonSize({ ...view, facets: [] }, storedReadViewByteLimit);
+	if (bytes === Infinity) return bytes;
+	const read = isReadView(view);
+	const first = new Set<string>();
+	let comma = 0;
+	for (const slot of resultViewFacetSlots(view)) {
+		const original = resultFacetSlotValue(slot);
+		const facet = read ? selectReadFacet(original, first) : original;
+		bytes += comma + jsonSize(facet, storedReadViewByteLimit - bytes - comma);
+		if (bytes > storedReadViewByteLimit) return Infinity;
+		comma = 1;
+	}
+	return bytes;
+}
 export function limitStoredReadView(view: ToolResultView): void {
 	if (view.kind === 'batch_outcome') {
 		for (const item of view.items) if (item.kind === 'recorded') limitStoredReadView(item.view);
@@ -600,13 +638,12 @@ export function limitStoredReadView(view: ToolResultView): void {
 			post.compact = true;
 			delete post.body;
 		});
-		let bytes = estimate();
 		for (const { post, index } of bodies.sort((a, b) => a.priority - b.priority)) {
-			const cost = readViewEncoding.encode(JSON.stringify(view.facets[index])).byteLength + 16;
-			if (bytes + cost > storedReadViewByteLimit) continue;
 			post.body = index;
 			delete post.compact;
-			bytes += cost;
+			if (estimate() <= storedReadViewByteLimit) continue;
+			delete post.body;
+			post.compact = true;
 		}
 	}
 	retainReferencedFacets(view);
@@ -627,12 +664,12 @@ export function pruneToolResultView(
 	}
 	if ((view.kind === 'read_thread' || view.kind === 'read_comment_by_id') && view.pruning) {
 		const estimate = (): number => {
-			const allBodies = view.facets.map(item => item.facet === 'comment_body' || item.facet === 'thread_body' ? { ...item, state: 'shown' as const, value: item.value ?? '' } : item);
+			if (retainedViewBytes(view) > storedReadViewByteLimit) return Number.POSITIVE_INFINITY;
 			let hiddenReplies = 0;
 			walkReadTree(view.content, item => { if (typeof item.replies === 'number') hiddenReplies += item.replies; });
 			// Each candidate needs its own notices before the budget comparison.
-			const pruning = view.pruning ? { tokenBudget: view.pruning.tokenBudget, omittedReplyCount: hiddenReplies, trimmedBodyCount: allBodies.filter(item => item.shortened).length } : null;
-			return approximateTextTokens(renderToolResultView({ ...view, facets: allBodies, pruning }, context));
+			const pruning = view.pruning ? { tokenBudget: view.pruning.tokenBudget, omittedReplyCount: hiddenReplies, trimmedBodyCount: view.facets.filter(item => item.shortened).length } : null;
+			return approximateTextTokens(renderToolResultView({ ...view, pruning }, context));
 		};
 		const outcome = pruneReadView(view, view.pruning.tokenBudget, estimate);
 		view.pruning = { tokenBudget: view.pruning.tokenBudget, ...outcome };
@@ -641,7 +678,7 @@ export function pruneToolResultView(
 		retainReferencedFacets(view);
 		return;
 	}
-	const limitBytes = view.kind === 'check_notifications' || view.kind === 'profiles' && view.source === 'view';
+	const limitBytes = view.kind === 'check_notifications' || view.kind === 'profiles';
 	if (tokenBudget === undefined && !limitBytes) { retainReferencedFacets(view); return; }
 	const budget = Math.max(1, Math.floor(tokenBudget ?? Number.MAX_SAFE_INTEGER));
 	const estimate = (): number => {

@@ -30,7 +30,7 @@ export function legacyResultTools(rows: readonly LoopMessageRow[]): Map<number, 
 			}
 			continue;
 		}
-		const name = toolName(legacyRecord(json(row.display_event_payload_json)).name) ??
+		const name = toolName(row.display_tool_name) ?? toolName(legacyRecord(json(row.display_event_payload_json)).name) ??
 			(message?.tool_call_id ? calls.get(key(row.run_id, message.tool_call_id)) : undefined);
 		if (name) origins.set(row.seq, name);
 	}
@@ -122,7 +122,7 @@ function bodyRecords(value: unknown, origin?: string): BodyRecord[] {
  * Adapt the old saved JSON without treating header refs or search hits as full
  * reads. Remove after the active-row census, WI-F compaction, and version change.
  */
-export async function legacyResultProjection(content: unknown, origin?: string, incomplete?: string, fits?: (content: string) => boolean) {
+export async function legacyResultProjection(content: unknown, origin?: string, incomplete?: string, fits?: (content: unknown) => boolean) {
 	const parsed = json(content);
 	const bounded = legacyResultContent(parsed, origin, incomplete);
 	const facets: ResultFacetValue[] = [];
@@ -154,7 +154,7 @@ export async function legacyResultProjection(content: unknown, origin?: string, 
 				record[field] = value.value;
 				// Reserve space in the retained row before consuming the source.
 				// An earlier slot can still take the body if this one does not fit.
-				if (fits(JSON.stringify(bounded))) return true;
+				if (fits(bounded)) return true;
 				if (previous === undefined) delete record[field];
 				else record[field] = previous;
 				return false;
@@ -171,7 +171,7 @@ export async function legacyResultProjection(content: unknown, origin?: string, 
 				location.record[location.field] = value.value;
 				changed = true;
 			}
-			return changed ? JSON.stringify(bounded) : undefined;
+			return changed && (!fits || fits(bounded)) ? JSON.stringify(bounded) : undefined;
 		},
 	};
 }

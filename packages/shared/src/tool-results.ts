@@ -125,7 +125,23 @@ export type ToolResultCommentSection =
 	| { kind: 'read'; commentId: string; read: ToolResultRead }
 	| { kind: 'unavailable'; commentId: string };
 
+export type ReadAudit =
+	| { kind: 'read_audit'; form: 'single'; threadRef: string; commentRef?: string }
+	| { kind: 'read_audit'; form: 'list'; sections: { kind: 'read' | 'unavailable'; commentRef: string }[] };
+
+export type VisitAudit = {
+	kind: 'visit_audit';
+	notificationCount: number;
+	notifications: { id?: string; type?: string; kind?: string }[];
+	injectionCount: number;
+	injections: string[];
+	spotlightCount: number;
+	ping: boolean;
+	toolUseReminder?: string;
+};
+
 export type ToolResultEnvelope =
+	| ReadAudit
 	| { kind: "forums_listed"; forums: ForumSummary[] }
 	| { kind: "threads_listed"; order: "recent" | "hot"; threads: ThreadSummary[]; items: ToolResultContentItem[]; nextCursor?: string | null; searchedBackTo?: string | null }
 	| { kind: "posts_read"; read: ToolResultRead; items: ToolResultContentItem[] }

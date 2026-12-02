@@ -23,8 +23,7 @@ export function pruneCommentListView(view: CommentListView, budget: number, esti
 			const index = item.body!;
 			const original = view.facets[index]!;
 			// The view builder hashes the final words after pruning.
-			view.facets[index] = { ...original, value: body.text, shortened: body.shortened,
-				fingerprint: body.shortened ? `preview:${body.text}` : original.fingerprint };
+			view.facets[index] = { ...original, value: body.text, shortened: body.shortened };
 		},
 		compact: item => { delete item.body; },
 	});
@@ -150,7 +149,7 @@ export function pruneReadView(view: ReadThreadView | ReadCommentView, budget: nu
 			if (depth === deepest && !parents.has(item.id) && Array.isArray(item.replies) && item.replies.length) item.replies = item.replies.length;
 		});
 		const next = estimate();
-		if (next >= tokens) { tokens = next; break; }
+		if (Number.isFinite(tokens) && next >= tokens) { tokens = next; break; }
 		tokens = next;
 	}
 	let trimmedBodyCount = 0;

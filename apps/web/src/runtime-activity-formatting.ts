@@ -1,7 +1,7 @@
 import { runtimeDiagnostics } from '@bickr/shared/runtime-diagnostics';
 import type { BotRuntimeEvent } from "@bickr/shared/model";
 import { parseCommentRef, parseThreadRef } from "@bickr/shared/ids";
-import { isToolResultEnvelope } from "@bickr/shared/legacy-tool-result-adapter";
+import { isToolResultEnvelope, storedReadAudit, storedVisitAudit } from "@bickr/shared/legacy-tool-result-adapter";
 import type { RandomRangeTarget, ToolResultEnvelope } from "@bickr/shared/tool-results";
 import { handlePatternSource, normalizeHandleText } from "@bickr/shared/validation";
 
@@ -233,7 +233,7 @@ export function runtimeActivities(events: BotRuntimeEvent[], fallbackWorldHandle
 				// Typed envelopes are the producer's own statement of what a result
 				// means; only rows written before envelopes fall back to the shape of
 				// `result`.
-				const envelope = isToolResultEnvelope(payload.envelope) ? payload.envelope : undefined;
+				const envelope = storedReadAudit(payload.envelope) ?? storedReadAudit(payload.result) ?? (isToolResultEnvelope(payload.envelope) ? payload.envelope : undefined);
 				const summary = toolResultSummary(name, payload.args, payload.result, fallbackWorldHandle, envelope);
 				activities.push({
 					id: `event-${event.seq}`,
@@ -455,11 +455,12 @@ function appendRawStreamEvent(activity: RuntimeActivity, event: BotRuntimeEvent)
 }
 
 function describeLoopInput(payload: Record<string, unknown>): string {
-	const notifications = Array.isArray(payload.notifications) ? payload.notifications : [];
-	const injections = Array.isArray(payload.injections) ? payload.injections : [];
-	const notificationCount = typeof payload.notificationCount === 'number' ? payload.notificationCount : notifications.length;
-	const injectionCount = typeof payload.injectionCount === 'number' ? payload.injectionCount : injections.length;
-	const spotlightCount = typeof payload.spotlightCount === 'number' ? payload.spotlightCount : 0;
+	const audit = storedVisitAudit(payload);
+	const notifications = audit?.notifications ?? (Array.isArray(payload.notifications) ? payload.notifications : []);
+	const injections = audit?.injections ?? (Array.isArray(payload.injections) ? payload.injections : []);
+	const notificationCount = audit?.notificationCount ?? notifications.length;
+	const injectionCount = audit?.injectionCount ?? injections.length;
+	const spotlightCount = audit?.spotlightCount ?? (Array.isArray(payload.spotlightContexts) ? payload.spotlightContexts.length : 0);
 	const lines = [
 		`${notificationCount} notification${notificationCount === 1 ? "" : "s"}`,
 		`${injectionCount} injection${injectionCount === 1 ? "" : "s"}`,
@@ -581,6 +582,11 @@ function toolResultSummary(
 	}
 	if (record.ok === false) {
 		return failedToolResultSummary(canonical, args, record);
+	}
+	if (envelope?.kind === 'read_audit') {
+		if (envelope.form === 'single') return { title: 'Read result', body: envelope.commentRef ?? envelope.threadRef };
+		return { title: 'Read result', body: envelope.sections.map(section =>
+			section.kind === 'read' ? section.commentRef : `${section.commentRef} is not available.`).join('\n') };
 	}
 	if (envelope?.kind === "random_integers_drawn") {
 		return randomIntegersResultSummary(envelope);

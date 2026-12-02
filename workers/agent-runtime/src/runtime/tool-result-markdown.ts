@@ -40,7 +40,7 @@ const voteValue = (value: number): 'up' | 'down' | 'cleared' => value > 0 ? 'up'
 /** One instance owns the first mentions of one result, including nested batch results. */
 class MarkdownResultRenderer {
 	private readonly mentions = new Map<string, string>();
-	private readonly shownBodies = new Set<string>();
+	private readonly shownBodies = new Map<string, Set<string>>();
 	private readonly shownFacets = new WeakMap<ToolResultView, Map<string, ResultFacetValue>>();
 	private readonly context: RenderContext<typeof messageParameters>;
 	private readonly renderContext: ResultRenderContext;
@@ -69,7 +69,7 @@ class MarkdownResultRenderer {
 			shown = new Map();
 			for (const { facets, index } of resultViewFacetSlots(view)) {
 				const item = facets[index]!;
-				if (item.state === 'shown') shown.set(this.facetKey(item), item);
+				if (item.state === 'shown' && !item.shortened) shown.set(this.facetKey(item), item);
 			}
 			this.shownFacets.set(view, shown);
 		}
@@ -83,8 +83,10 @@ class MarkdownResultRenderer {
 		if (facet?.state !== 'shown') return undefined;
 		if (facet.facet === 'comment_body' || facet.facet === 'thread_body') {
 			const key = this.facetKey(facet);
-			if (this.shownBodies.has(key)) return undefined;
-			this.shownBodies.add(key);
+			const words = this.shownBodies.get(key);
+			if (words?.has(facet.value)) return undefined;
+			if (words) words.add(facet.value);
+			else this.shownBodies.set(key, new Set([facet.value]));
 		} else {
 			const key = JSON.stringify([facet.entityId, facet.facet]);
 			if (this.mentions.get(key) === facet.fingerprint) return undefined;

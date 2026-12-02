@@ -287,6 +287,10 @@ export class RuntimeMessageStore {
 			.exec<LoopMessageRow>(
 				`SELECT m.seq, m.position, m.run_id, m.role, m.message_json, m.tool_result_view_json, m.tool_result_view_version, m.origin, m.status,
 				        m.token_estimate, m.stream_seq, m.compacted_by, m.deleted_at, m.created_at,
+				        CASE WHEN m.role = 'tool' AND m.tool_result_view_json IS NULL THEN (
+				            SELECT json_extract(e.payload_json, '$.name') FROM events e
+				            WHERE e.seq = m.display_event_seq AND e.type = 'tool_result' AND json_valid(e.payload_json)
+				        ) END AS display_tool_name,
 				        CASE WHEN EXISTS (SELECT 1 FROM loop_message_logs l WHERE l.message_seq = m.seq) THEN 1 ELSE 0 END AS has_logs
 				 FROM loop_messages m
 				 WHERE m.compacted_by IS NULL

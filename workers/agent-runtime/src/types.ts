@@ -102,6 +102,7 @@ export type LoopMessageRow = import("./runtime/result-messages").StoredResultVie
 	stream_seq: number | null;
 	display_event_seq?: number | null;
 	display_event_type?: BotRuntimeEventType | null;
+	display_tool_name?: string | null;
 	display_event_payload_json?: string | null;
 	compacted_by: number | null;
 	deleted_at: string | null;

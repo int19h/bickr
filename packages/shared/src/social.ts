@@ -5939,6 +5939,7 @@ export function seenItemsFromToolResultEnvelope(envelope: ToolResultEnvelope): S
 		case "followers_queried":
 		case "batch_settled":
 		case "logged_off":
+		case "read_audit":
 		case "opaque":
 			return [];
 		default:
@@ -9482,6 +9483,7 @@ function spotlightStandardHumanNotifications(
 		case "followers_queried":
 		case "batch_settled":
 		case "logged_off":
+		case "read_audit":
 		case "opaque":
 			return [];
 		default:
