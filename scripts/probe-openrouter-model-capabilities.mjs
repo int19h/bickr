@@ -135,6 +135,7 @@ export async function main(argv = process.argv.slice(2)) {
 		.map((model) => model.id)
 		.filter((id) => requestedIds.has(id))
 		.filter((id) => !pinnedCapabilityEntries.has(id))
+		.filter((id) => !onlyAffected || existing.has(id))
 		// A selective refresh has no observations for the other required
 		// dimensions. Defer new rows until a complete probe rather than
 		// manufacturing false capability values for them.
@@ -147,32 +148,33 @@ export async function main(argv = process.argv.slice(2)) {
 		spendUsd: checkpoint.spendUsd,
 	};
 	const providerCatalogs = new Map();
-	const loadProviderCatalogs = (ids) => runWithConcurrency(ids, Math.min(4, concurrency), async (id) => {
+	// A targeted pass still writes the whole table. Read endpoint metadata for
+	// retained rows as well so the final guard can check what it publishes.
+	const catalogIds = new Set([
+		...candidateIds,
+		...models.filter(({ id }) => existing.has(id) && !pinnedCapabilityEntries.has(id)).map(({ id }) => id),
+	]);
+	await runWithConcurrency([...catalogIds], Math.min(4, concurrency), async (id) => {
 		providerCatalogs.set(id, await fetchEligibleOpenRouterProviderCatalog(id, key, timeoutMs, totals));
 	});
-	if (backfill) await loadProviderCatalogs(candidateIds);
 
 	const reasoningOffPlanFor = (id) => reasoningOffProbePlan(
 		modelsById.get(id), providerCatalogs.get(id), existing.get(id), capabilityFilter, mode, onlyAffected, backfill,
 	);
 	const eligibleIds = candidateIds.filter((id) => {
 		const previous = existing.get(id);
+		if (previous && catalogEvidenceProblems(modelsById.get(id), providerCatalogs.get(id), previous).length > 0) {
+			completedForPass.delete(id);
+			return true;
+		}
 		if (hasReasoningOffWork(reasoningOffPlanFor(id))) return true;
 		if (backfill) return false;
-		if (onlyAffected) return previous !== undefined && capabilitiesNeedProbe(previous, otherCapabilities, true);
+		if (onlyAffected) return capabilitiesNeedProbe(previous, otherCapabilities, true);
 		return mode === "full" || previous === undefined || capabilitiesNeedProbe(previous, otherCapabilities, false);
 	});
 	const idsToProbe = remainingProbeBatch(eligibleIds, completedForPass, batchSize);
 	const capabilityProjection = emptyCapabilityProbeProjection();
 	const projectedOrProbedIds = dryRun ? eligibleIds : idsToProbe;
-	const idsNeedingProviderCatalog = projectedOrProbedIds.filter((id) => {
-		if (providerCatalogs.has(id)) return false;
-		if (hasReasoningOffWork(reasoningOffPlanFor(id))) return true;
-		return ["prefill", "structuredOutputs", "requiredToolCalls", "cacheControl"].some((capability) =>
-			shouldProbeCapability(capability, existing.get(id), capabilityFilter, mode, onlyAffected),
-		);
-	});
-	await loadProviderCatalogs(idsNeedingProviderCatalog);
 	for (const id of projectedOrProbedIds) {
 		const selectedCapabilities = new Set(capabilityNames.filter((capability) => shouldProbeCapability(
 			capability,
@@ -294,9 +296,7 @@ export async function main(argv = process.argv.slice(2)) {
 		checkpoint.processedProbeCount += 1;
 		checkpoint.prefillProgress.delete(`${passKey}\n${id}`);
 		checkpoint.requiredToolProgress.delete(`${passKey}\n${id}`);
-		if (hasReasoningOffWork(reasoningPlan)) {
-			invalidateCheckpointReasoningOff(checkpoint, id, reasoningOffProviderShape(model, capabilities.disabledReasoning));
-		}
+		invalidateCheckpointReasoningOff(checkpoint, id, reasoningOffProviderShape(model, capabilities.disabledReasoning));
 		completedForPass.add(id);
 		Object.assign(checkpoint, totals);
 		// Checkpoint writes are serialized even when probes run concurrently, so
@@ -319,9 +319,7 @@ export async function main(argv = process.argv.slice(2)) {
 		next.set(id, { ...capabilities, contextLength });
 	}
 	const written = entriesForCurrentModels(next, currentIds);
-	if (backfill && remainingProbeBatch(eligibleIds, completedForPass, 1).length === 0) {
-		assertReasoningOffCoverage(models, providerCatalogs, new Map(written));
-	}
+	assertCatalogEvidence(written, modelsById, providerCatalogs);
 	await writeGeneratedTable(outputPath, written);
 	const finalCatalogCoverage = capabilityProbeCatalogCoverage(models, written.map(([id]) => id));
 	console.log(`Wrote ${written.length} capability entr${written.length === 1 ? "y" : "ies"} to ${path.relative(repoRoot, outputPath)}.`);
@@ -494,54 +492,76 @@ function shouldProbeCapability(capability, previous, capabilityFilter, mode, onl
 	return onlyAffected && previous[capability] !== true;
 }
 
-function reasoningOffModelShapes(model, providerCatalog, previous) {
-	const mandatory = model.reasoning?.mandatory === true;
-	// Before the endpoint fetch, use the saved matrices to find candidates.
-	// Execution and backfill coverage always use the live endpoint list.
-	const prefill = providerCatalog
-		? providerCatalog.length === 0
-		: previous?.modelReasoningOff?.prefill !== undefined ||
-			!previous?.prefill.providers.length || !previous?.requiredToolCalls.providers.length;
-	return { mandatory, requiredToolCalls: mandatory || prefill, prefill };
-}
-
 function hasReasoningOffWork(plan) {
 	return plan.plain || plan.requiredToolCalls || plan.prefill;
 }
 
 function reasoningOffProbePlan(model, providerCatalog, previous, capabilityFilter, mode, onlyAffected, backfill) {
-	const { mandatory, requiredToolCalls, prefill } = reasoningOffModelShapes(model, providerCatalog, previous);
+	const mandatory = model.reasoning?.mandatory === true;
+	const noProviders = providerCatalog.length === 0;
 	const disabled = capabilityFilter.has("disabledReasoning");
 	const evidence = previous?.modelReasoningOff;
 	const batch = model.id?.endsWith(":batch") === true;
 	const refresh = !backfill && !onlyAffected && mode === "full";
-	const requiredMismatch = mandatory && Boolean(previous?.disabledReasoning) !== (evidence?.requiredToolCalls === "supported");
-	const needsObservation = (status) => status === undefined || (batch && status !== "unknown") ||
-		(!backfill && onlyAffected && !batch && status === "unknown");
-	const probePrefill = prefill && (disabled || capabilityFilter.has("prefill")) &&
-		(refresh || needsObservation(evidence?.prefill));
+	const requiredMismatch = mandatory && evidence !== undefined &&
+		previous.disabledReasoning !== (evidence.requiredToolCalls === "supported");
+	const needsObservation = (status) => status === undefined || (batch && status !== "unknown");
+	const shouldRetry = (status) => onlyAffected && !batch && status === "unknown";
+	const toolSelected = disabled || capabilityFilter.has("requiredToolCalls");
+	const prefillSelected = disabled || capabilityFilter.has("prefill");
+	const measureProviderReasoningOff = toolSelected || prefillSelected;
+	const retryUnconfirmedAcceptance = onlyAffected && !batch && !previous?.disabledReasoning &&
+		(evidence?.requiredToolCalls === undefined || evidence.requiredToolCalls === "unknown");
 	return {
 		plain: !backfill && !mandatory && shouldProbeCapability("disabledReasoning", previous, capabilityFilter, mode, onlyAffected),
-		requiredToolCalls: requiredToolCalls && (
-			((disabled || capabilityFilter.has("requiredToolCalls")) &&
-				(refresh || needsObservation(evidence?.requiredToolCalls) || requiredMismatch)) ||
-			(probePrefill && evidence?.requiredToolCalls === undefined)
-		),
-		prefill: probePrefill,
+		requiredToolCalls: measureProviderReasoningOff && (noProviders
+			? needsObservation(evidence?.requiredToolCalls) || requiredMismatch ||
+				(toolSelected && (refresh || shouldRetry(evidence?.requiredToolCalls)))
+			: mandatory && (requiredMismatch || !previous ||
+				(toolSelected && (refresh || retryUnconfirmedAcceptance)))),
+		prefill: measureProviderReasoningOff && noProviders && (needsObservation(evidence?.prefill) ||
+			(prefillSelected && (refresh || shouldRetry(evidence?.prefill)))),
+		measureProviderReasoningOff,
 		batch,
 	};
 }
 
-export function assertReasoningOffCoverage(models, providerCatalogs, entries) {
-	const missing = models.filter((model) => {
-		if (pinnedCapabilityEntries.has(model.id)) return false;
-		const previous = entries.get(model.id);
-		return !previous || !providerCatalogs.has(model.id) || hasReasoningOffWork(reasoningOffProbePlan(
-			model, providerCatalogs.get(model.id), previous, new Set(["disabledReasoning"]), "new", false, true,
-		));
+function catalogEvidenceProblems(model, providerCatalog, row) {
+	const problems = [];
+	const providerNames = providerCatalog.map(({ provider }) => provider);
+	const offShape = reasoningOffProviderShape(model, row.disabledReasoning);
+	for (const capability of ["prefill", "requiredToolCalls"]) {
+		const matrix = row[capability].providers;
+		if (matrix.length !== providerNames.length || matrix.some(({ provider }, index) => provider !== providerNames[index])) {
+			problems.push(`${capability} provider rows differ from the endpoint list`);
+		}
+		if (matrix.some(({ reasoningOff }) => !observationMatchesShape(reasoningOff, offShape))) {
+			problems.push(`${capability} reasoning-off applicability differs from the model decision`);
+		}
+	}
+	const evidence = row.modelReasoningOff;
+	if (providerNames.length > 0) {
+		if (evidence !== undefined) problems.push("model observations require an empty endpoint list");
+	} else if (evidence?.requiredToolCalls === undefined || evidence.prefill === undefined) {
+		problems.push("an empty endpoint list requires both model observations");
+	} else if (model.reasoning?.mandatory === true && row.disabledReasoning !== (evidence.requiredToolCalls === "supported")) {
+		problems.push("disabledReasoning disagrees with the required-tool observation");
+	} else if (model.id.endsWith(":batch") && (evidence.prefill !== "unknown" || evidence.requiredToolCalls !== "unknown")) {
+		problems.push("batch model observations must be unknown");
+	}
+	return problems;
+}
+
+export function assertCatalogEvidence(entries, modelsById, providerCatalogs) {
+	const invalid = entries.flatMap(([id, row]) => {
+		if (pinnedCapabilityEntries.has(id)) return [];
+		const catalog = providerCatalogs.get(id);
+		const model = modelsById.get(id);
+		const problems = model && catalog ? catalogEvidenceProblems(model, catalog, row) : ["missing endpoint metadata"];
+		return problems.length === 0 ? [] : [`${id}: ${problems.join("; ")}`];
 	});
-	if (missing.length > 0) {
-		throw new Error(`Incomplete reasoning-off coverage: ${missing.map(({ id }) => id).join(", ")}.`);
+	if (invalid.length > 0) {
+		throw new Error(`Generated evidence contradicts the catalog. Finish the refresh before publishing.\n${invalid.join("\n")}`);
 	}
 }
 
@@ -972,6 +992,7 @@ function requiredToolCheckpointProgressIsValid(entries, source) {
 
 export function capabilityProbePassKey(mode, onlyAffected, capabilityFilter, modelFilter = [], backfill = false) {
 	return sha256(canonicalGeneratedJson({
+		evidenceVersion: 2,
 		mode,
 		onlyAffected,
 		capabilities: [...capabilityFilter].sort(codeUnitCompare),
@@ -1188,7 +1209,7 @@ export function projectCapabilityProbe(
 	for (const [capability, maximumRequests] of [["prefill", 6], ["requiredToolCalls", 9]]) {
 		if (selectedCapabilities.has(capability)) {
 			projectProviderShapeCapability(projection.byCapability[capability], matrix, providerCatalog, 2, maximumRequests);
-		} else if (hasReasoningOffWork(reasoningPlan)) {
+		} else if (reasoningPlan.measureProviderReasoningOff) {
 			const stale = matrix.filter(({ provider, key }) => key === "reasoningOff" &&
 				previous?.[capability].providers.some((row) => row.provider === provider &&
 					(previousOffWasInapplicable || row.reasoningOff.status === "not_applicable")));
@@ -1336,9 +1357,9 @@ async function probeModel(
 	const { disabledReasoning, modelReasoningOff } = await probeReasoningOff(
 		model, providerCatalog, apiKey, limiter, timeoutMs, totals, reasoningPlan, previous,
 	);
-	const offShape = reasoningOffProviderShape(model, disabledReasoning);
-	const refreshOffShape = hasReasoningOffWork(reasoningPlan);
-	const offApplicabilityChanged = reasoningOffProviderShape(model, previous?.disabledReasoning).notApplicable !== offShape.notApplicable;
+	const shapes = requiredToolProbeShapes(model, disabledReasoning);
+	const offApplicabilityChanged =
+		reasoningOffProviderShape(model, previous?.disabledReasoning).notApplicable !== shapes[1].notApplicable;
 	const probePrefill = (provider, reasoning) => probePrefillShape(modelId, provider, reasoning, apiKey, limiter, timeoutMs, totals);
 	const probeRequiredTool = (provider, reasoning) => probeRequiredToolShape(modelId, provider, reasoning, apiKey, limiter, timeoutMs, totals);
 	return {
@@ -1352,8 +1373,8 @@ async function probeModel(
 				prefillProgress,
 				onPrefillProgress,
 			)
-			: await refreshReasoningOffShape(previous?.prefill ?? legacyPrefillCapabilities(false, "conservative_policy"),
-				offShape, refreshOffShape, offApplicabilityChanged, providerCatalog, probePrefill),
+			: await reconcileProviderCapabilities(previous?.prefill ?? legacyPrefillCapabilities(false, "conservative_policy"),
+				shapes, offApplicabilityChanged, providerCatalog, reasoningPlan.measureProviderReasoningOff ? probePrefill : undefined),
 		structuredOutputs:
 			shouldProbeCapability("structuredOutputs", previous, capabilityFilter, mode, onlyAffected)
 				? await probeCapability(apiKey, limiter, timeoutMs, providerStructuredOutputRequest(modelId), structuredOutputSupported, totals)
@@ -1369,8 +1390,8 @@ async function probeModel(
 					requiredToolProgress,
 					onRequiredToolProgress,
 				)
-				: await refreshReasoningOffShape(previous?.requiredToolCalls ?? legacyRequiredToolCapabilities(false, "conservative_policy"),
-					offShape, refreshOffShape, offApplicabilityChanged, providerCatalog, probeRequiredTool),
+				: await reconcileProviderCapabilities(previous?.requiredToolCalls ?? legacyRequiredToolCapabilities(false, "conservative_policy"),
+					shapes, offApplicabilityChanged, providerCatalog, reasoningPlan.measureProviderReasoningOff ? probeRequiredTool : undefined),
 		disabledReasoning,
 		...(modelReasoningOff && { modelReasoningOff }),
 		cacheControl:
@@ -1409,7 +1430,9 @@ export async function probeReasoningOff(
 		);
 		modelReasoningOff = { ...modelReasoningOff, prefill };
 	}
-	return { disabledReasoning, modelReasoningOff };
+	// With listed endpoints, the unpinned tool request establishes only the
+	// model-wide acceptance flag. The table stores shape evidence by provider.
+	return { disabledReasoning, modelReasoningOff: providerCatalog.length === 0 ? modelReasoningOff : undefined };
 }
 
 async function probeModelReasoningOffShape(body, classify, apiKey, limiter, timeoutMs, totals) {
@@ -1547,23 +1570,36 @@ export function resumableProviderProgress(providerNames, resume, shapes) {
 	return { providers: [...providerNames], observations };
 }
 
-async function refreshReasoningOffShape(capabilities, shape, refresh, applicabilityChanged, providerCatalog, probeShape) {
-	if (!refresh || capabilities.providers.length === 0) return capabilities;
-	const eligibleProviders = new Set(providerCatalog.map(({ provider }) => provider));
+async function reconcileProviderCapabilities(capabilities, [providerDefault, reasoningOffShape, reasoningOn], applicabilityChanged, providerCatalog, probeShape) {
+	const saved = new Map(capabilities.providers.map((row) => [row.provider, row]));
 	const providers = [];
-	for (const row of capabilities.providers) {
-		if (!applicabilityChanged && observationMatchesShape(row.reasoningOff, shape)) {
+	for (const { provider } of providerCatalog) {
+		const row = saved.get(provider);
+		if (!row) {
+			// This matrix was outside the selected probes. Record the new route
+			// without claiming it was measured.
+			providers.push({
+				provider,
+				providerDefault: unmeasuredProviderShape(providerDefault),
+				reasoningOff: unmeasuredProviderShape(reasoningOffShape),
+				reasoningOn: { ...unmeasuredProviderShape(reasoningOn), effort: reasoningOn.effort },
+			});
+			continue;
+		}
+		if (!applicabilityChanged && observationMatchesShape(row.reasoningOff, reasoningOffShape)) {
 			providers.push(row);
 			continue;
 		}
-		const observation = shape.notApplicable
-			? { status: "not_applicable", source: "probe" }
-			: !eligibleProviders.has(row.provider)
-				? { status: "unknown", source: "probe" }
-				: await probeShape(row.provider, shape.reasoning);
+		const observation = reasoningOffShape.notApplicable || !probeShape
+			? unmeasuredProviderShape(reasoningOffShape)
+			: await probeShape(provider, reasoningOffShape.reasoning);
 		providers.push({ ...row, reasoningOff: observation });
 	}
 	return { ...capabilities, providers };
+}
+
+function unmeasuredProviderShape({ notApplicable }) {
+	return { status: notApplicable ? "not_applicable" : "unknown", source: "probe" };
 }
 
 function reasoningOffProviderShape(model, disabledReasoning) {

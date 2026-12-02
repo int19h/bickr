@@ -3,6 +3,7 @@ import { testResultContext } from '../workers/agent-runtime/src/runtime/result-r
 import { ResultContextScope } from "../workers/agent-runtime/src/runtime/result-context-scope";
 import { botText as testBotText } from "../workers/agent-runtime/src/localization";
 const englishInstructions = testBotText("en");
+import type { JsonObject } from "@bickr/shared/model";
 import { runHumanNotificationFanout } from "@bickr/shared/human-notification-fanout";
 import { completeToolBookkeeping } from '../workers/agent-runtime/src/runtime/tools';
 import type { ToolResult } from '../workers/agent-runtime/src/types';
@@ -1677,51 +1678,64 @@ describe("Provider requests", () => {
 		});
 	});
 
-	it.each([
-		["~anthropic/claude-haiku-latest", false],
-		["~google/gemini-flash-latest", false],
-		["~google/gemini-pro-latest", false],
-		["~deepseek/deepseek-flash-latest", true],
-	] as const)("applies the reasoning-off prefill evidence for %s", (model, supportsPrefill) => {
-		const settings = effectiveProviderSettingsForBot({
-			inferenceSettings: {
-				baseUrl: "https://openrouter.ai/api/v1",
-				model,
-				reasoningEffort: "none",
-				supportsPrefill: true,
-				toolCalls: "at_will",
-			},
-		}, { inferenceSettings: {} }, {});
+	const reasoningOffPrefillRejections = [
+		"~anthropic/claude-haiku-latest",
+		"~google/gemini-flash-latest",
+		"~google/gemini-pro-latest",
+	];
+	const freeRoutePrices = { max_price: { prompt: 0, completion: 0, request: 0 } };
+
+	it.each(reasoningOffPrefillRejections)("drops reasoning-off prefill for %s across routing filters", (model) => {
 		const reasoning = { effort: "none", exclude: false } as const;
 		const messages = [{ role: "user" as const, content: "Continue." }, { role: "assistant" as const, content: "I" }];
-		const localized = { ...settings, text: englishInstructions };
-		const chat = providerChatCompletionRequest(localized, messages, toolDefinitions);
-		const compaction = providerCompactionRequest(localized, messages, undefined, undefined, "tool_call", reasoning);
+		const routes: (JsonObject | undefined)[] = [undefined, { only: ["google"] }, freeRoutePrices];
+		for (const providerRouting of routes) {
+			const settings = effectiveProviderSettingsForBot({
+				inferenceSettings: {
+					baseUrl: "https://openrouter.ai/api/v1",
+					model,
+					reasoningEffort: "none",
+					supportsPrefill: true,
+					toolCalls: "at_will",
+					providerRouting,
+				},
+			}, { inferenceSettings: {} }, {});
+			const localized = { ...settings, text: englishInstructions };
+			const chat = providerChatCompletionRequest(localized, messages, toolDefinitions);
+			const compaction = providerCompactionRequest(localized, messages, undefined, undefined, "tool_call", reasoning);
 
-		expect(settings.supportsPrefill).toBe(supportsPrefill);
-		for (const request of [chat, compaction]) {
-			expect(request.reasoning).toEqual(reasoning);
-			expect(request.tool_choice).toBeUndefined();
-			expect(request.messages.at(-1)?.role).toBe(supportsPrefill ? "assistant" : "user");
+			expect(settings.supportsPrefill).toBe(false);
+			for (const request of [chat, compaction]) {
+				expect(request.reasoning).toEqual(reasoning);
+				expect(request.tool_choice).toBeUndefined();
+				expect(request.messages.at(-1)?.role).toBe("user");
+			}
+			expect(chat.provider).toEqual(providerRouting);
 		}
 	});
 
-	it("allows an explicit required tool call for an alias with positive reasoning-off evidence", () => {
+	it("keeps the legacy prefill and tool decisions for Auto Code under a zero-price filter", () => {
 		const settings = effectiveProviderSettingsForBot({
 			inferenceSettings: {
 				baseUrl: "https://openrouter.ai/api/v1",
-				model: "~google/gemini-pro-latest",
+				model: "openrouter/auto-code",
 				reasoningEffort: "none",
+				supportsPrefill: true,
 				toolCalls: "require",
+				providerRouting: freeRoutePrices,
 			},
 		}, { inferenceSettings: {} }, {});
 		const request = providerChatCompletionRequest(
-			{ ...settings, text: englishInstructions }, [{ role: "user", content: "Continue." }], toolDefinitions,
+			{ ...settings, text: englishInstructions },
+			[{ role: "user", content: "Continue." }, { role: "assistant", content: "I" }],
+			toolDefinitions,
 		);
+		expect(request.provider).toEqual(freeRoutePrices);
 		expect(request.reasoning).toEqual({ effort: "none", exclude: false });
-		expect(request.tool_choice).toBe("required");
+		expect(request.messages.at(-1)?.role).toBe("user");
+		expect(request.tool_choice).toBeUndefined();
+		expect(settings.ordinaryLoopToolCalls?.appliedStrategy).toBe("railroad");
 	});
-
 		it("appends tool requirement prompt text only for require and railroad modes", () => {
 			const tools = [
 				toolDefinitions.find((definition) => definition.function.name === "read_thread")!,
@@ -2633,11 +2647,11 @@ describe("Provider requests", () => {
 		}
 	});
 
-	it("retries upstream-provider 429s with request-local provider ignore routing", async () => {
+	it.each(["test/model", ...reasoningOffPrefillRejections, "~deepseek/deepseek-flash-latest"])("preserves the reasoning-off policy for %s on a provider 429 retry", async (model) => {
 		const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
 		const fetchProviderResponse = vi
 			.fn<(_settings: unknown, _endpoint: string, _body: string, _signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>>()
-			.mockResolvedValueOnce(sseStream([streamedProviderRateLimit("gen-limit", "DeepInfra")]))
+			.mockResolvedValueOnce(sseStream([streamedProviderRateLimit("gen-limit", "Cloudflare")]))
 			.mockResolvedValueOnce(sseStream([
 				{
 					id: "response-recovered",
@@ -2678,14 +2692,19 @@ describe("Provider requests", () => {
 			) => Promise<{ content: string; toolCalls: unknown[] }>;
 		}).callProvider.bind(runtime);
 
-		const response = await callProvider(
-			{
+		const settings = effectiveProviderSettingsForBot({
+			inferenceSettings: {
 				baseUrl: "https://openrouter.ai/api/v1",
-				model: "test/model",
-				temperature: 0.7,
+				model,
+				reasoningEffort: "none",
+				supportsPrefill: true,
+				toolCalls: "require",
 			},
-			[{ role: "user", content: "Act." }],
-			[],
+		}, { inferenceSettings: {} }, {});
+		const response = await callProvider(
+			{ ...settings, text: englishInstructions },
+			[{ role: "user", content: "Act." }, { role: "assistant", content: "I" }],
+			toolDefinitions,
 			"run-stream-provider-rate-limit",
 			77,
 			new AbortController().signal,
@@ -2694,17 +2713,28 @@ describe("Provider requests", () => {
 
 		expect(response).toMatchObject({ content: "Recovered.", toolCalls: [] });
 		expect(fetchProviderResponse).toHaveBeenCalledTimes(2);
-		const firstBody = JSON.parse(String(fetchProviderResponse.mock.calls[0]?.[2])) as { provider?: Record<string, unknown> };
-		const secondBody = JSON.parse(String(fetchProviderResponse.mock.calls[1]?.[2])) as { provider?: Record<string, unknown> };
+		const firstBody = JSON.parse(fetchProviderResponse.mock.calls[0]![2]);
+		const secondBody = JSON.parse(fetchProviderResponse.mock.calls[1]![2]);
 		expect(firstBody.provider).toBeUndefined();
-		expect(secondBody.provider).toEqual({ ignore: ["DeepInfra"] });
+		expect(secondBody.provider).toEqual({ ignore: ["Cloudflare"] });
+		for (const body of [firstBody, secondBody]) {
+			expect(body.messages.at(-1)?.role).toBe("user");
+			if (model !== "test/model") {
+				expect(body.reasoning).toEqual({ effort: "none", exclude: false });
+			}
+			expect(body.tool_choice).toBe(
+				model === "~anthropic/claude-haiku-latest" || model === "~google/gemini-flash-latest"
+					? "required"
+					: undefined,
+			);
+		}
 		expect(events).toContainEqual({
 			type: "provider_retry",
 			payload: expect.objectContaining({
 				attempt: 2,
 				maxAttempts: 5,
 				delayMs: 0,
-				reason: expect.stringContaining("ignoring upstream provider DeepInfra"),
+				reason: expect.stringContaining("ignoring upstream provider Cloudflare"),
 			}),
 		});
 	});

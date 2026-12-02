@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { openRouterFreeModel, openRouterModelCapabilities } from '../packages/shared/src/openrouter-model-capabilities.ts';
 import {
 	assertCatalogRemovalIsSafe,
-	assertReasoningOffCoverage,
+	assertCatalogEvidence,
 	capabilitiesNeedProbe,
 	capabilityProbeCatalogCoverage,
 	capabilityProbePassKey,
@@ -242,7 +243,7 @@ describe('OpenRouter compaction reasoning metadata refresh', () => {
 			);
 			expect(result.disabledReasoning).toBe(expected);
 			const toolStatus = { called: 'supported', ignored: 'unknown', rejected: 'unsupported' }[tool];
-			expect(result.modelReasoningOff).toEqual(tool ? {
+			expect(result.modelReasoningOff).toEqual(!provider && tool ? {
 				requiredToolCalls: toolStatus, ...(prefill && { prefill: 'supported' }),
 			} : undefined);
 			const requests = fetchMock.mock.calls.map(([, { body }]) => JSON.parse(body));
@@ -633,6 +634,8 @@ describe('reasoning-off registry refresh', () => {
 			...baseCapabilities,
 			prefill: { ...baseCapabilities.prefill, providers: providerRows(supported) },
 			requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: providerRows(supported) },
+			...(id === 'vendor/mandatory' && { modelReasoningOff: { requiredToolCalls: 'unsupported' } }),
+			...(id.endsWith(':batch') && { modelReasoningOff: { requiredToolCalls: 'unknown' } }),
 		}]);
 		// The saved matrices are populated even for zero-endpoints. Backfill must
 		// use the catalog rather than infer endpoint coverage from those matrices.
@@ -644,16 +647,18 @@ describe('reasoning-off registry refresh', () => {
 			expect(requests.map(({ model, tool_choice }) => [model, tool_choice])).toEqual([
 				['vendor/mandatory', 'required'], ['vendor/zero-endpoints', 'required'], ['vendor/zero-endpoints', 'auto'],
 			]);
-			expect(rows.get('vendor/mandatory')).toMatchObject({
-				disabledReasoning: true, modelReasoningOff: { requiredToolCalls: 'supported' },
-			});
+			expect(rows.get('vendor/mandatory').disabledReasoning).toBe(true);
+			expect(rows.get('vendor/mandatory')).not.toHaveProperty('modelReasoningOff');
 			expect(rows.get('vendor/zero-endpoints').modelReasoningOff)
 				.toEqual({ requiredToolCalls: 'supported', prefill: 'supported' });
 			expect(rows.get('vendor/bulk:batch')).toMatchObject({
-				disabledReasoning: false, modelReasoningOff: { requiredToolCalls: 'unknown' },
+				disabledReasoning: false,
 				prefill: { providers: providerRows(inapplicable) },
 				requiredToolCalls: { providers: providerRows(inapplicable) },
 			});
+			expect(rows.get('vendor/bulk:batch')).not.toHaveProperty('modelReasoningOff');
+			expect(rows.get('vendor/zero-endpoints').prefill.providers).toEqual([]);
+			expect(rows.get('vendor/zero-endpoints').requiredToolCalls.providers).toEqual([]);
 			expect(rows.get('vendor/optional')).toEqual(new Map(initial).get('vendor/optional'));
 			expect(rows.get('openrouter/free')).toMatchObject({
 				disabledReasoning: false, prefill: { providers: [], fallback: { supported: false, source: 'conservative_policy' } },
@@ -661,13 +666,13 @@ describe('reasoning-off registry refresh', () => {
 			expect(rows.get('vendor/mandatory').compactionReasoning).toEqual(baseCapabilities.compactionReasoning);
 
 			const catalogs = new Map(models.map(({ id, empty }) => [id, empty ? [] : [{ provider }]]));
-			expect(() => assertReasoningOffCoverage(
-				models.map(({ id, mandatory }) => ({ id, reasoning: { mandatory } })),
-				catalogs,
-				new Map([...rows, ['vendor/mandatory', {
+			expect(() => assertCatalogEvidence(
+				[['vendor/mandatory', {
 					...rows.get('vendor/mandatory'), modelReasoningOff: { requiredToolCalls: 'unknown' },
-				}]]),
-			)).toThrow('vendor/mandatory');
+				}]],
+				new Map(models.map(({ id, mandatory }) => [id, { id, reasoning: { mandatory } }])),
+				catalogs,
+			)).toThrow('model observations require an empty endpoint list');
 		});
 	});
 
@@ -719,7 +724,6 @@ describe('reasoning-off registry refresh', () => {
 				observations: Object.entries(rows[0]).filter(([key]) => key !== 'provider')
 					.map(([key, value]) => [`${provider}\n${key}`, value]),
 			}]];
-			const { createHash } = await import('node:crypto');
 			const incompleteCheckpoint = JSON.stringify({
 				schemaVersion: 5,
 				catalogFingerprint: createHash('sha256').update(id).digest('hex'),
@@ -749,5 +753,147 @@ describe('reasoning-off registry refresh', () => {
 			expect(resumed.rows.get(id).prefill.providers[0].reasoningOff).toEqual(accepted ? supported : inapplicable);
 			expect(resumed.rows.get(id).requiredToolCalls.providers[0].reasoningOff).toEqual(accepted ? supported : inapplicable);
 		});
+	});
+
+	it.each(['backfill', 'full'])('clears retired provider rows when %s sees an empty endpoint list', async (pass) => {
+		const id = 'vendor/router';
+		const models = [{ id, empty: true }, { id: 'openrouter/free', empty: true }];
+		const initial = [
+			[id, {
+				...baseCapabilities,
+				prefill: { ...baseCapabilities.prefill, providers: providerRows(supported) },
+				requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: providerRows(supported) },
+			}],
+		];
+		await fixture(models, initial, (request) =>
+			request.tool_choice === undefined ? completion(usable) : new Response('{}', { status: 400 }),
+		async ({ run, requests }) => {
+			const args = pass === 'backfill' ? ['--backfill-reasoning-off']
+				: ['--mode', 'full', '--capability', 'disabled-reasoning'];
+			const { rows } = await run(pass, args);
+			expect(rows.get(id)).toMatchObject({
+				disabledReasoning: true,
+				prefill: { providers: [] },
+				requiredToolCalls: { providers: [] },
+				modelReasoningOff: { requiredToolCalls: 'unsupported', prefill: 'unsupported' },
+			});
+			expect(requests.filter(({ tool_choice }) => tool_choice !== undefined)).toHaveLength(2);
+			expect(requests.every((request) => !request.provider)).toBe(true);
+		});
+	});
+
+	it('fully refreshes newly available providers independently of saved model observations', async () => {
+		const id = 'vendor/router';
+		await fixture([{ id }], [[id, baseCapabilities]], (request) =>
+			request.provider ? new Response('{}', { status: 400 }) : completion(usable),
+		async ({ run, requests, directory }) => {
+			const saved = path.join(directory, 'model-observations.ts');
+			await fs.writeFile(saved, generatedTableText([[id, {
+				...baseCapabilities,
+				modelReasoningOff: { prefill: 'supported', requiredToolCalls: 'supported' },
+			}]]));
+			const full = [
+				'--mode', 'full', '--capability', 'disabled-reasoning', '--capability', 'prefill',
+				'--capability', 'required-tool-calls',
+			];
+			const withoutOld = await run('without-old', full);
+			const expectedRequests = requests.splice(0);
+			const withOld = await run('with-old', full, saved);
+			expect(requests).toEqual(expectedRequests);
+			expect(withOld.rows).toEqual(withoutOld.rows);
+			const row = withOld.rows.get(id);
+			expect(row).not.toHaveProperty('modelReasoningOff');
+			for (const matrix of [row.prefill, row.requiredToolCalls]) {
+				expect(matrix.providers).toMatchObject([{ provider, reasoningOff: { status: 'unknown' } }]);
+			}
+		});
+	});
+
+	const staleOffRow = {
+		...baseCapabilities,
+		prefill: { ...baseCapabilities.prefill, providers: providerRows(inapplicable) },
+		requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: providerRows(inapplicable) },
+		modelReasoningOff: { requiredToolCalls: 'supported' },
+	};
+	const acceptedShape = (request) => completion(request.tool_choice === 'required' ? toolCall : usable);
+
+	it('repairs stale applicability in a saved table even when the old model observation was successful', async () => {
+		const id = 'vendor/mandatory';
+		await fixture([{ id, mandatory: true }, { id: 'openrouter/free', empty: true }], [[id, staleOffRow]], acceptedShape,
+			async ({ run, requests }) => {
+				const { rows } = await run('backfill', ['--backfill-reasoning-off']);
+				expect(requests).toHaveLength(4);
+				expect(requests.every((request) => request.provider?.only[0] === provider)).toBe(true);
+				expect(rows.get(id)).toMatchObject({
+					disabledReasoning: true,
+					prefill: { providers: providerRows(supported) },
+					requiredToolCalls: { providers: providerRows(supported) },
+				});
+				expect(rows.get(id)).not.toHaveProperty('modelReasoningOff');
+			});
+	});
+
+	it.each(['full', 'new'])('ignores completion records from the old %s pass', async (mode) => {
+		const id = 'vendor/mandatory';
+		const onlyAffected = mode === 'new';
+		const oldKey = createHash('sha256').update(JSON.stringify({
+			capabilities: ['disabledReasoning'], mode, models: [], onlyAffected,
+		})).digest('hex');
+		const currentKey = capabilityProbePassKey(mode, onlyAffected, new Set(['disabledReasoning']));
+		expect(currentKey).not.toBe(oldKey);
+		await fixture([{ id, mandatory: true }], [[id, baseCapabilities]], acceptedShape,
+			async ({ run, requests, directory }) => {
+				const checkpoint = path.join(directory, 'resume.json');
+				await fs.writeFile(checkpoint, JSON.stringify({
+					schemaVersion: 5,
+					catalogFingerprint: createHash('sha256').update(id).digest('hex'),
+					entries: [[id, staleOffRow]],
+					completedPasses: [[oldKey, [id]]],
+					processedModels: [id],
+					prefillProgress: [],
+					requiredToolProgress: [],
+				}));
+				const args = ['--mode', mode, '--capability', 'disabled-reasoning'];
+				if (onlyAffected) args.push('--only-affected');
+				const { rows } = await run('resume', args);
+				expect(requests.filter((request) => request.provider)).toHaveLength(4);
+				expect(rows.get(id).prefill.providers).toEqual(providerRows(supported));
+				expect(rows.get(id).requiredToolCalls.providers).toEqual(providerRows(supported));
+				expect(JSON.parse(await fs.readFile(checkpoint, 'utf8')).completedPasses).toContainEqual([currentKey, [id]]);
+			});
+	});
+
+	it('rejects a refresh whose output still contains evidence that contradicts the catalog', async () => {
+		const models = [
+			{ id: 'vendor/selected' },
+			{ id: 'vendor/retired-provider', empty: true },
+			{ id: 'vendor/mandatory', mandatory: true },
+		];
+		const initial = models.map(({ id }) => [id, {
+			...staleOffRow,
+			...(id === 'vendor/retired-provider' && { modelReasoningOff: undefined }),
+		}]);
+		await fixture(models, initial, acceptedShape, async ({ run, directory }) => {
+			await expect(run('selective', [
+				'--mode', 'full', '--model', 'vendor/selected', '--capability', 'context-length',
+			])).rejects.toThrow(/vendor\/mandatory: .*applicability.*\n.*vendor\/retired-provider: .*endpoint list.*requires both model observations/);
+			await expect(fs.stat(path.join(directory, 'selective.ts'))).rejects.toMatchObject({ code: 'ENOENT' });
+		});
+	});
+
+	it.each([false, true])('keeps newly listed models outside an only-affected pass (dry run %s)', async (dryRun) => {
+		const models = [{ id: 'openrouter/free', empty: true }, { id: 'vendor/new-model' }];
+		await fixture(models, [['openrouter/free', baseCapabilities]], acceptedShape,
+			async ({ run, requests, endpointRequests, directory }) => {
+				const artifactPath = path.join(directory, 'artifact.json');
+				const args = ['--mode', 'new', '--only-affected', '--artifact', artifactPath];
+				if (dryRun) args.push('--dry-run');
+				const { rows } = await run('only-affected', args);
+				const artifact = JSON.parse(await fs.readFile(artifactPath, 'utf8'));
+				expect(requests).toEqual([]);
+				expect(endpointRequests).toEqual([]);
+				expect(artifact.capabilityProbeProjection.models).toBe(0);
+				expect([...rows.keys()]).toEqual(dryRun ? [] : ['openrouter/free']);
+			});
 	});
 });
