@@ -66,7 +66,13 @@ export function facetKey(identity: FacetIdentity): string {
  * Restore the newest matching reference only. A fingerprint binds a known
  * reference to the value it omitted, even when an entity changed later.
  */
-export type ResultFacetSlot = { facets: ResultFacetValue[]; index: number; excerpt?: boolean; unversioned?: true };
+export type ResultFacetSlot = {
+	facets: ResultFacetValue[];
+	index: number;
+	excerpt?: boolean;
+	unversioned?: true;
+	tryRestore?: (value: Extract<ResultFacetValue, { state: 'shown' }>) => boolean;
+};
 export function resultFacetSlotValue(slot: ResultFacetSlot): ResultFacetValue {
 	const facet = slot.facets[slot.index]!;
 	return slot.excerpt ? { ...facet, excerpt: true } : facet;
@@ -108,7 +114,7 @@ export function hydrateResultSlots(removed: readonly ResultFacetValue[], kept: r
 		const fingerprintKey = slot.unversioned ? latest.get(facetKey(facet)) : key(facet);
 		if (!fingerprintKey) continue;
 		const shown = values.get(fingerprintKey);
-		if (!shown) continue;
+		if (!shown || slot.tryRestore && !slot.tryRestore(shown)) continue;
 		slot.facets[slot.index] = { ...shown };
 		values.delete(fingerprintKey);
 		excerpts.delete(fingerprintKey);
@@ -120,7 +126,9 @@ export function hydrateResultSlots(removed: readonly ResultFacetValue[], kept: r
 		const fingerprintKey = key(facet);
 		const shown = values.get(fingerprintKey) ?? excerpts.get(fingerprintKey);
 		if (!shown) continue;
-		slot.facets[slot.index] = { entityId: facet.entityId, facet: facet.facet, state: 'shown', fingerprint: facet.fingerprint, value: facet.value ?? shown.value, excerpt: true };
+		const restoredExcerpt = { entityId: facet.entityId, facet: facet.facet, state: 'shown' as const, fingerprint: facet.fingerprint, value: facet.value ?? shown.value, excerpt: true };
+		if (slot.tryRestore && !slot.tryRestore(restoredExcerpt)) continue;
+		slot.facets[slot.index] = restoredExcerpt;
 		values.delete(fingerprintKey);
 		excerpts.delete(fingerprintKey);
 		restored += 1;

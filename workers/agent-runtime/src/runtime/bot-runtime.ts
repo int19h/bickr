@@ -7942,7 +7942,9 @@ export class BotRuntime {
 		for (const row of rows) {
 			if (removed.has(row.seq) || row.role !== 'tool' || row.tool_result_view_json) continue;
 			const message = loopMessageStructureFromRow(row);
-			const projection = await legacyResultProjection(message.content, origins.get(row.seq), context.text.format('result.comment.upthread.incomplete'));
+			const size = new TextEncoder();
+			const projection = await legacyResultProjection(message.content, origins.get(row.seq), context.text.format('result.comment.upthread.incomplete'),
+				content => size.encode(JSON.stringify({ ...message, content })).byteLength <= storedReadViewByteLimit);
 			pending.set(row.seq, { before: row.message_json, message, projection });
 		}
 		return pending;

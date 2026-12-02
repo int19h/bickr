@@ -540,16 +540,23 @@ export function resultViewFacetArrays(view: ToolResultView): ResultFacetValue[][
 
 export function resultViewFacetSlots(view: ToolResultView): ResultFacetSlot[] {
 	const slots: ResultFacetSlot[] = [];
-	const seen = new Set<number>();
-	mapViewFacets(view, (index, excerpt) => {
-		if (!seen.has(index) && view.facets[index]) {
-			slots.push({ facets: view.facets, index, excerpt });
-			seen.add(index);
+	const pending = [view];
+	while (pending.length) {
+		const current = pending.pop()!;
+		const seen = new Set<number>();
+		mapViewFacets(current, (index, excerpt) => {
+			if (!seen.has(index) && current.facets[index]) {
+				slots.push({ facets: current.facets, index, excerpt });
+				seen.add(index);
+			}
+			return index;
+		});
+		if (current.kind === 'batch_outcome') {
+			for (let index = current.items.length - 1; index >= 0; index -= 1) {
+				const item = current.items[index]!;
+				if (item.kind === 'recorded') pending.push(item.view);
+			}
 		}
-		return index;
-	});
-	if (view.kind === 'batch_outcome') {
-		for (const item of view.items) if (item.kind === 'recorded') slots.push(...resultViewFacetSlots(item.view));
 	}
 	return slots;
 }

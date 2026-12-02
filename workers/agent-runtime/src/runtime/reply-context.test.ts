@@ -425,12 +425,19 @@ describe('reply notifications', () => {
 			])[1]!;
 			const keptRead = legacyCall('run-read', 'read', 'read_comment_by_id', { content: [{ commentRef: 'c/cmt_1', replies: [] }] });
 			const keptSearch = legacyCall('run-search', 'search', 'search_threads', [{ commentRef: 'c/cmt_1', forum: 'f/forum' }]);
+			const largeRead = legacyCall('run-large', 'dense', 'read_thread', { content: [
+				{ commentRef: 'c/cmt_1' },
+				...Array.from({ length: 8 }, (_, index) => ({ commentRef: `c/cmt_dense_${index}`, body: '\u0001'.repeat(maxCommentBodyHardLength) })),
+			] });
+			const largeBefore = store.loopMessageRow(largeRead.seq)!.message_json;
+			expect(largeBefore.length).toBeGreaterThan(storedReadViewByteLimit);
 			const repair = async (facets: typeof removed) => runtime.hydrateResultViewsAfterCompaction(context, facets,
 				await runtime.prepareLegacyResultRepairs(context, new Set()));
 			await repair(removed);
 			const message = (seq: number) => JSON.parse(store.loopMessageRow(seq)!.message_json);
 			expect(message(keptRead.seq).content).toContain('Body 1.');
 			expect(message(keptSearch.seq).content).not.toContain('Body 1.');
+			expect(store.loopMessageRow(largeRead.seq)!.message_json).toBe(largeBefore);
 			expect(render(toolResultViewFromRow(store.loopMessageRow(keptTyped.seq)!)!)).not.toContain('Body 1.');
 
 			const legacyRemoved = await legacyResultFacets(message(keptRead.seq).content, 'read_comment_by_id');

@@ -2048,7 +2048,7 @@
         },
         {
           "file": "workers/agent-runtime/src/runtime/bot-runtime.ts",
-          "line": 7945,
+          "line": 7946,
           "kind": "direct"
         }
       ],

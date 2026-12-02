@@ -122,7 +122,7 @@ function bodyRecords(value: unknown, origin?: string): BodyRecord[] {
  * Adapt the old saved JSON without treating header refs or search hits as full
  * reads. Remove after the active-row census, WI-F compaction, and version change.
  */
-export async function legacyResultProjection(content: unknown, origin?: string, incomplete?: string) {
+export async function legacyResultProjection(content: unknown, origin?: string, incomplete?: string, fits?: (content: string) => boolean) {
 	const parsed = json(content);
 	const bounded = legacyResultContent(parsed, origin, incomplete);
 	const facets: ResultFacetValue[] = [];
@@ -148,7 +148,17 @@ export async function legacyResultProjection(content: unknown, origin?: string, 
 				...(storedExcerpt ? { value: storedExcerpt } : {}), ...rules };
 		const index = facets.push(before) - 1;
 		locations.push({ record, field, before });
-		slots.push({ facets, index, ...(before.fingerprint ? {} : { unversioned: true }) });
+		slots.push({ facets, index, ...(before.fingerprint ? {} : { unversioned: true }),
+			...(before.state === 'known' && fits ? { tryRestore(value) {
+				const previous = record[field];
+				record[field] = value.value;
+				// Reserve space in the retained row before consuming the source.
+				// An earlier slot can still take the body if this one does not fit.
+				if (fits(JSON.stringify(bounded))) return true;
+				if (previous === undefined) delete record[field];
+				else record[field] = previous;
+				return false;
+			} } : {}) });
 	}
 	return {
 		facets, slots,
