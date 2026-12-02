@@ -88,7 +88,6 @@ export const messageParameters = { ...resultMessageDefinitions, "result.referenc
 			"setting",
 			"mathKiB",
 			"svgKiB",
-			"svgElements",
 			"mermaidKiB"
 		]
 	},

@@ -1,80 +1,135 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
 import { prepareSvg } from "./svg-policy";
-const drawing = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`;
+const drawing = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">${body}</svg>`;
+const ready = (body: string) => prepareSvg(drawing(body), "x");
+const rejects = (bodies: string[]) => { for (const body of bodies) expect(ready(body).kind, body).toBe("rejected"); };
+/** Asserts that sanitizing kept every element and every attribute value, apart from prefixed IDs and references. */
+const retains = (bodies: string[]) => {
+	for (const body of bodies) {
+		const result = ready(body); expect(result.kind, body).toBe("ready");
+		if (result.kind !== "ready") continue;
+		const input = new DOMParser().parseFromString(drawing(body), "image/svg+xml").querySelectorAll("svg *");
+		const output = result.fragment.querySelectorAll("svg *");
+		expect(output.length, body).toBe(input.length);
+		input.forEach((element, index) => {
+			expect(output[index]!.localName, body).toBe(element.localName);
+			for (const attr of Array.from(element.attributes)) if (attr.name !== "id" && !/url\(|^#/.test(attr.value)) expect(output[index]!.getAttributeNS(attr.namespaceURI, attr.localName), `${body} ${attr.name}`).toBe(attr.value);
+		});
+	}
+};
+/** Asserts the value of one attribute after preparation. */
+const yields = (body: string, selector: string, name: string, expected: string) => {
+	const result = ready(body); expect(result.kind, body).toBe("ready");
+	if (result.kind === "ready") expect(result.fragment.querySelector(selector)?.getAttribute(name), body).toBe(expected);
+};
+
 describe("inline SVG policy", () => {
 	it("preserves paths, text and local gradients with isolated IDs", () => {
-		const source = drawing('<title id="label">Chart</title><defs><linearGradient id="paint"><stop offset="0%" stop-color="red"/></linearGradient></defs><path d="M0 0L100 100" stroke="url(#paint)"/><text x="10" y="20">hello</text>');
-		const result = prepareSvg(source, "first"); expect(result.kind).toBe("ready");
+		const result = prepareSvg(drawing('<title id="label">Chart</title><defs><linearGradient id="paint"><stop offset="0%" stop-color="red"/></linearGradient></defs><path d="M0 0L100 100" stroke="url(#paint)"/><text x="10" y="20">hello</text>'), "first");
+		expect(result.kind).toBe("ready");
 		if (result.kind !== "ready") return;
 		expect(result.fragment.querySelector("linearGradient")?.id).toBe("first-paint");
 		expect(result.fragment.querySelector("path")?.getAttribute("stroke")).toBe("url(#first-paint)");
 		expect(result.fragment.querySelector("svg")?.getAttribute("width")).toBe("100%");
 	});
-	it("accepts an SVG root without xmlns", () => { expect(prepareSvg('<svg viewBox="0 0 10 10"><circle r="5"/></svg>', "x").kind).toBe("ready"); });
-	it("rejects active markup, CSS, foreign resources and malformed roots", () => {
-		for (const body of ['<script>alert(1)</script>', '<rect onload="alert(1)"/>', '<foreignObject><div>html</div></foreignObject>', '<style>body{display:none}</style>', '<path style="fill:red"/>', '<image href="https://example.com/x"/>', '<use href="https://example.com/x#y"/>', '<a href="https://example.com">x</a>', '<animate attributeName="x"/>', '<path fill="url(https://example.com/x)"/>', '<path fill="var(--secret)"/>']) expect(prepareSvg(drawing(body), "x").kind, body).toBe("rejected");
-		for (const source of ['<svg>', '<html/>', '<!DOCTYPE svg><svg/>', '<svg/><svg/>']) expect(prepareSvg(source, "x").kind).toBe("rejected");
+
+	it("copies an SVG root without xmlns into the SVG namespace in document order", () => {
+		const result = prepareSvg('<svg viewBox="0 0 10 10"><text>a<tspan>b</tspan>c</text><circle r="5"/></svg>', "x");
+		expect(result.kind).toBe("ready");
+		if (result.kind !== "ready") return;
+		expect(result.fragment.querySelector("text")?.textContent).toBe("abc");
+		expect(result.fragment.querySelector("circle")?.namespaceURI).toBe("http://www.w3.org/2000/svg");
+		expect(Array.from(result.fragment.querySelectorAll("svg *"), (element) => element.localName)).toEqual(["text", "tspan", "circle"]);
 	});
-	it("rejects duplicate IDs, missing targets, incorrect targets and reference cycles", () => {
-		for (const body of ['<g id="a"/><g id="a"/>', '<use href="#missing"/>', '<path id="a"/><path fill="url(#a)"/>', '<g id="a"><use href="#a"/></g>', '<defs><linearGradient id="a" href="#b"/><linearGradient id="b" href="#a"/></defs>']) expect(prepareSvg(drawing(body), "x").kind, body).toBe("rejected");
+
+	it("rejects active markup, CSS and malformed roots", () => {
+		rejects(['<script>alert(1)</script>', '<rect onload="alert(1)"/>', '<foreignObject><div>html</div></foreignObject>', '<style>body{display:none}</style>', '<path style="fill:red"/>', '<path class="x"/>', '<a href="#x"><path id="x"/></a>', '<animate attributeName="x"/>', '<set attributeName="href" to="javascript:alert(1)"/>', '<animateMotion path="M0 0"/>']);
+		for (const source of ['<svg>', '<html/>', '<!DOCTYPE svg><svg/>', '<svg/><svg/>', '<svg viewBox="0 0 10 10"><img xmlns="http://www.w3.org/1999/xhtml" src="https://example.com/pixel"/></svg>']) expect(prepareSvg(source, "x").kind, source).toBe("rejected");
 	});
-	it("bounds repeated path geometry even below the expanded element limit", () => {
-		const path = 'M0 0' + 'L1 1'.repeat(3000);
-		const body = `<defs><path id="p" d="${path}"/></defs>` + '<use href="#p"/>'.repeat(30);
-		expect(prepareSvg(drawing(body), "x")).toMatchObject({ kind: "rejected", reason: expect.stringContaining("expansion") });
+
+	it("rejects every element and value that requests a resource", () => {
+		rejects([
+			'<image href="https://example.com/x"/>', '<filter id="f"><feImage href="https://example.com/x"/></filter>',
+			'<use href="https://example.com/x#y"/>', '<use xlink:href="data:image/svg+xml,x#y"/>', '<use href="#"/>',
+			'<path fill="url(https://example.com/x)"/>', '<path fill="URL(&quot;https://example.com/x&quot;)"/>', '<path fill="url(x.svg#a)"/>',
+			'<path id="a"/><path fill="url(#a"/>', '<path mask="image-set(\'x.png\' 1x)"/>', '<path mask="image(\'x.png\')"/>',
+			'<path filter="src(\'x.svg#f\')"/>', '<path mask="cross-fade(url(#a), red)"/>', '<path fill="element(#a)"/>',
+			'<path fill="var(--secret)"/>', '<path fill="env(safe-area-inset-top)"/>', '<path fill="attr(data-x)"/>',
+			// A backslash can spell url( with escapes, so it is rejected anywhere.
+			'<path fill="u\\72l(https://example.com/x)"/>', '<text font-family="a\\62">a</text>',
+			// Only an ASCII name matches a CSS function; any other name is unknown.
+			'<path fill="ｕrl(https://example.com/x)"/>',
+		]);
+		expect(ready('<path fill="var(--secret)"/>')).toEqual({ kind: "rejected", reason: "SVG fill must not use the function var()." });
+		expect(ready('<path fill="url(https://example.com/x)"/>')).toEqual({ kind: "rejected", reason: "SVG fill must use a local fragment reference." });
 	});
-	it("rejects foreign elements before namespace repair and disallows markers", () => {
-		for (const source of ['<svg viewBox="0 0 10 10"><img xmlns="http://www.w3.org/1999/xhtml" src="https://example.com/pixel"/></svg>', drawing('<marker id="m"><circle r="2"/></marker>'), drawing('<path d="M0 0L1 1" marker-mid="url(#m)"/>')]) expect(prepareSvg(source, "x").kind).toBe("rejected");
+
+	it("rejects duplicate IDs and missing reference targets", () => {
+		rejects(['<g id="a"/><g id="a"/>', '<use href="#missing"/>', '<path fill="url(#missing)"/>', '<path id="a"/><path filter="url(#a) url(#missing)"/>', '<text aria-labelledby="missing">a</text>', '<g id="a b"/>']);
 	});
-	it("bounds expansion of polygon and text data", () => {
-		for (const geometry of ['<polyline points="' + '0,0 '.repeat(3000) + '"/>', '<text>' + 'x'.repeat(12000) + '</text>']) {
-			const source = drawing('<defs><g id="g">' + geometry + '</g></defs>' + '<use href="#g"/>'.repeat(30));
-			expect(prepareSvg(source, "x")).toMatchObject({ kind: "rejected", reason: expect.stringContaining("expansion") });
+
+	it("leaves reference types and cycles to the browser", () => {
+		retains(['<path id="a"/><path fill="url(#a)"/>', '<g id="a"><use href="#a"/></g>', '<defs><linearGradient id="a" href="#b"/><linearGradient id="b" href="#a"/></defs>']);
+	});
+
+	it("accepts patterns, markers, symbols, text paths and filters", () => {
+		retains([
+			'<defs><pattern id="p" width="4" height="4" patternUnits="userSpaceOnUse" patternContentUnits="userSpaceOnUse" patternTransform="rotate(45)"><circle cx="2" cy="2" r="1"/></pattern></defs><rect width="10" height="10" fill="url(#p)"/>',
+			'<defs><marker id="m" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" markerUnits="strokeWidth" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z"/></marker></defs><path d="M0 0L50 50" marker-start="url(#m)" marker-mid="url(#m)" marker-end="url(#m)"/>',
+			'<defs><symbol id="s" viewBox="0 0 10 10" preserveAspectRatio="xMidYMid meet"><circle cx="5" cy="5" r="5"/></symbol></defs><use href="#s" x="10" y="10" width="20" height="20"/>',
+			'<defs><path id="curve" d="M0 50C30 0 70 0 100 50"/></defs><text><textPath href="#curve" startOffset="10%" method="align" spacing="auto" side="left">along</textPath></text>',
+			'<defs><filter id="f" x="-10%" y="-10%" width="120%" height="120%" filterUnits="objectBoundingBox" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="2" edgeMode="duplicate" result="blur"/><feOffset in="blur" dx="2" dy="2" result="moved"/><feFlood flood-color="black" flood-opacity=".5"/><feComposite in2="moved" operator="in" k1="0" k2="1" k3="0" k4="0"/><feMerge><feMergeNode in="moved"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><rect width="10" height="10" filter="url(#f)"/>',
+			'<defs><filter id="f"><feTurbulence type="fractalNoise" baseFrequency=".05" numOctaves="3" seed="2" stitchTiles="stitch"/><feDisplacementMap in="SourceGraphic" scale="5" xChannelSelector="R" yChannelSelector="G"/><feColorMatrix type="saturate" values=".5"/><feComponentTransfer><feFuncR type="table" tableValues="0 1"/><feFuncG type="linear" slope="1" intercept="0"/><feFuncB type="gamma" amplitude="1" exponent="2" offset="0"/><feFuncA type="identity"/></feComponentTransfer><feMorphology operator="dilate" radius="1"/><feConvolveMatrix order="3" kernelMatrix="0 1 0 1 1 1 0 1 0" divisor="5" bias="0" targetX="1" targetY="1" preserveAlpha="true"/><feBlend mode="multiply" in2="SourceGraphic"/><feTile/><feDropShadow dx="1" dy="1" stdDeviation="1"/></filter></defs><rect width="10" height="10" filter="url(#f)"/>',
+			'<defs><filter id="f"><feDiffuseLighting surfaceScale="2" diffuseConstant="1" kernelUnitLength="1" lighting-color="white"><feDistantLight azimuth="45" elevation="30"/></feDiffuseLighting><feSpecularLighting specularConstant="1" specularExponent="20"><fePointLight x="1" y="2" z="3"/></feSpecularLighting><feSpecularLighting><feSpotLight x="1" y="2" z="3" pointsAtX="4" pointsAtY="5" pointsAtZ="0" specularExponent="2" limitingConeAngle="30"/></feSpecularLighting></filter></defs><rect width="10" height="10" filter="url(#f)"/>',
+		]);
+	});
+
+	it("sets no limit on structure, depth or reference expansion", () => {
+		const path = "M0 0" + "L1 1".repeat(3000);
+		retains([`<defs><path id="p" d="${path}"/></defs>` + '<use href="#p"/>'.repeat(300), '<rect width="1" height="1"/>'.repeat(2000)]);
+		// jsdom parses deep nesting in quadratic time, so the test stays at a depth of 500.
+		const nested = '<g>'.repeat(500) + '<rect width="1" height="1"/>' + '</g>'.repeat(500);
+		for (const source of [drawing(nested), `<svg viewBox="0 0 10 10">${nested}</svg>`]) {
+			const result = prepareSvg(source, "x"); expect(result.kind).toBe("ready");
+			if (result.kind === "ready") expect(result.fragment.querySelectorAll("g")).toHaveLength(500);
 		}
-	});
-	it("counts UTF-8 text bytes in reference expansion", () => {
-		const source = drawing('<defs><text id="t">' + '字'.repeat(4000) + '</text></defs>' + '<use href="#t"/>'.repeat(30));
-		expect(prepareSvg(source, "x")).toMatchObject({ kind: "rejected", reason: expect.stringContaining("expansion") });
+		expect(prepareSvg(drawing("x".repeat(65_536)), "x")).toEqual({ kind: "rejected", reason: "SVG source exceeds 64 KiB." });
 	});
 });
 
 describe("inline SVG attribute values", () => {
-	const ready = (body: string) => prepareSvg(drawing(body), "x");
-	const accepts = (bodies: string[]) => { for (const body of bodies) expect(ready(body).kind, body).toBe("ready"); };
-	const rejects = (bodies: string[]) => { for (const body of bodies) expect(ready(body).kind, body).toBe("rejected"); };
-	/** Asserts that sanitizing kept every attribute of every element, not only that the drawing passed. */
-	const retains = (bodies: string[]) => {
-		for (const body of bodies) {
-			const result = ready(body); expect(result.kind, body).toBe("ready");
-			if (result.kind !== "ready") continue;
-			const input = new DOMParser().parseFromString(drawing(body), "image/svg+xml").querySelectorAll("svg *");
-			const output = result.fragment.querySelectorAll("svg *");
-			expect(output.length, body).toBe(input.length);
-			input.forEach((element, index) => {
-				for (const attr of Array.from(element.attributes)) if (attr.name !== "id" && !/url\(#|^#/.test(attr.value)) expect(output[index]!.getAttributeNS(attr.namespaceURI, attr.localName), `${body} ${attr.name}`).toBe(attr.value);
-			});
-		}
-	};
-
-	it("keeps letter and word spacing on text, spans and groups", () => {
+	it("passes values through unchanged and leaves their meaning to the browser", () => {
 		// The shape of a published drawing that failed only on letter-spacing.
-		const result = ready('<text x="600" y="55" font-family="monospace" font-size="23" font-weight="bold" text-anchor="middle" letter-spacing="2">LABEL</text>');
-		expect(result.kind).toBe("ready");
-		if (result.kind === "ready") expect(result.fragment.querySelector("text")?.getAttribute("letter-spacing")).toBe("2");
-		retains(['<g letter-spacing="-1.5"><text>a<tspan letter-spacing="normal">b</tspan></text></g>', '<text letter-spacing="2px" word-spacing=".1em">a b</text>', '<text word-spacing="normal">a</text>']);
-		rejects(['<text letter-spacing="2%">a</text>', '<text letter-spacing="2pt">a</text>', '<text letter-spacing="2 3">a</text>', '<text letter-spacing="calc(1px)">a</text>', '<text word-spacing="inherit">a</text>']);
+		retains(['<text x="600" y="55" font-family="monospace" font-size="23" font-weight="bold" text-anchor="middle" letter-spacing="2">LABEL</text>']);
+		retains([
+			'<text letter-spacing="calc(1px + .1em)" word-spacing="2pt" font-size="clamp(8px, 2em, 20px)" font-variant="small-caps" font-stretch="condensed" text-rendering="optimizeLegibility" unicode-bidi="isolate" lang="en" xml:lang="en" xml:space="preserve">a  b</text>',
+			'<path d="M1. 2L3 4" fill="oklch(70% .1 200)" stroke="color-mix(in srgb, red 50%, blue)" opacity="1." stroke-dasharray="1,,2" fill-rule="bogus"/>',
+			'<path fill="CanvasText" stroke="light-dark(black, white)" color="hwb(120 10% 10%)" vector-effect="fixed-position"/>',
+			'<g transform="perspective(10) rotate(1)" visibility="hidden" display="none"/>',
+			'<text font-family="\'Orchard, Initial, Grove\', serif" font-weight="400.">a</text>',
+			'<polyline points="10-5-20-10"/>', '<rect width="2em" height="1e7" rx="auto"/>',
+		]);
+		// DOMPurify trims attribute values.
+		yields('<path fill=" #ABC "/>', "path", "fill", "#ABC");
 	});
 
-	it("accepts and keeps the static text, paint and gradient keywords", () => {
+	it("prefixes every local reference in a value", () => {
+		yields('<path id="a"/><path fill="url(#a) red"/>', "path[fill]", "fill", "url(#x-a) red");
+		yields('<filter id="f"/><filter id="g"/><path filter="url(#f) blur(2px) URL( \'#g\' )"/>', "path", "filter", "url(#x-f) blur(2px) url(#x-g)");
+		yields('<clipPath id="c"/><path clip-path=" url(&quot;#c&quot;)"/>', "path", "clip-path", "url(#x-c)");
+		yields('<title id="t">T</title><desc id="d">D</desc><g aria-labelledby="t  d"/>', "g", "aria-labelledby", "x-t x-d");
+		const linked = ready('<path id="p"/><use xlink:href=" #p "/>'); expect(linked.kind).toBe("ready");
+		if (linked.kind === "ready") expect(linked.fragment.querySelector("use")?.getAttributeNS("http://www.w3.org/1999/xlink", "href")).toBe("#x-p");
+	});
+
+	it("accepts the functions that compute a value from their arguments", () => {
 		retains([
-			'<text text-decoration="underline" direction="rtl" writing-mode="vertical-rl" dominant-baseline="ideographic">a</text>',
-			'<text alignment-baseline="middle">a<tspan baseline-shift="super">2</tspan><tspan baseline-shift="-3">3</tspan></text>',
-			'<text rotate="0 15 -30">abc</text>', '<text xml:space="preserve">a  b</text>',
-			'<path d="M0 0L1 1" paint-order="stroke fill" shape-rendering="crispEdges" vector-effect="non-scaling-stroke" stroke-linejoin="bevel"/>',
-			'<defs><radialGradient id="g" fx="30%" fy="-5" fr="0" color-interpolation="linearRGB"><stop offset="1"/></radialGradient></defs><rect width="5" height="5" fill="url(#g)"/>',
+			'<path fill="rgb(1 2 3 / 50%)" stroke="hsla(120, 50%, 50%, .3)"/>', '<path fill="lab(50% 40 59.5)" stroke="lch(50% 30 120)"/>',
+			'<path stroke-width="max(1px, min(2px, calc((1px + 2px) * 3)))"/>', '<path filter="drop-shadow(1px 1px 2px black) hue-rotate(30deg)"/>',
+			'<path clip-path="circle(40%)"/>', '<path clip-path="polygon(0 0, 10px 0, 0 10px)"/>', '<path mask="linear-gradient(red, transparent)"/>',
+			'<g transform="matrix(1 0 0 1 0 0) translate(1) skewX(5)"/>',
 		]);
-		rejects(['<text text-decoration="underline red">a</text>', '<text writing-mode="sideways">a</text>', '<path paint-order="stroke stroke"/>', '<path paint-order="normal fill"/>', '<path vector-effect="fixed-position"/>', '<text xml:space="keep">a</text>', '<text xml:lang="en">a</text>', '<text lang="en">a</text>', '<g visibility="hidden"/>', '<g display="none"/>']);
 	});
 
 	it("keeps the XML namespace of xml:space through sanitizing", () => {
@@ -84,137 +139,26 @@ describe("inline SVG attribute values", () => {
 		}
 	});
 
-	it("parses colors instead of accepting any word or function", () => {
-		accepts(['<path fill="currentColor" stroke="inherit" color="RebeccaPurple"/>', '<path fill="#abc" stroke="#abcd"/>', '<path fill="#a1b2c3" stroke="#a1b2c3d4"/>', '<path fill="rgb(1, 2, 3)" stroke="rgba(10%, 20%, 30%, .5)"/>', '<path fill="rgb(1 2 3 / 50%)" stroke="hsl(120deg 50% 50%)"/>', '<path fill="hsla(120, 50%, 50%, 0.3)" stroke="transparent"/>', '<stop stop-color="red" offset="0"/>']);
-		rejects(['<path fill="#12345"/>', '<path fill="bogus"/>', '<path fill="unset"/>', '<path fill="rgb(1, 2)"/>', '<path fill="rgb(1 2 3 4)"/>', '<path fill="rgb(1, 2 3)"/>', '<path fill="rgb(var(--x))"/>', '<path fill="url(#g) red"/>', '<stop stop-color="none"/>']);
+	it("rejects unknown attributes, IDs that are not simple names, and roles other than img", () => {
+		rejects(['<path cursor="pointer"/>', '<path data-x="1"/>', '<g requiredExtensions="x"/>', '<g systemLanguage="en"/>', '<g id="1a"/>', '<g role="button"/>', '<svg:g xmlns:svg="http://www.w3.org/2000/svg" xml:base="https://example.com/"/>']);
+		retains(['<g role="img"/>']);
 	});
 
-	it("applies each length grammar with its own units", () => {
-		accepts(['<path opacity="50%" fill-opacity=".5" stroke-dasharray="2px 3px"/>', '<path stroke-dasharray="none"/>', '<path stroke-dasharray="1, 2 ,3"/>', '<text font-size="1.2em">a<tspan font-size="120%">b</tspan></text>', '<text x="10 20 30" y="5" dy="1.2em">abc</text>', '<rect rx="auto" width="1" height="1"/>']);
-		rejects(['<path opacity="1px"/>', '<stop offset="3px"/>', '<path stroke-dasharray="2,,3"/>', '<path stroke-dasharray="' + '1 '.repeat(65) + '"/>', '<text font-size="1e7em">a</text>', '<path stroke-linejoin="arcs"/>', '<rect x="10 20" width="1" height="1"/>', '<rect width="2em" height="1"/>', '<path stroke-width="1e7"/>']);
-	});
-
-	it("parses viewBox, points and transform lists", () => {
-		for (const viewBox of ["e 0 10 10", "0,,0 10 10", "0 0 -1 10", "0 0 10", "0-1 10 10", "0 0 1e-50 5", "0 0 5 1e-50"]) expect(prepareSvg(`<svg viewBox="${viewBox}"><rect width="1" height="1"/></svg>`, "x").kind, viewBox).toBe("rejected");
-		expect(prepareSvg('<svg viewBox=" 0,0 10 10 "><rect width="1" height="1"/></svg>', "x").kind).toBe("ready");
-		accepts(['<polygon points="0,0 1,1 2,0"/>', '<g transform="translate(1,2),scale(2)"/>', '<g transform="rotate(10 5 5) translate(1)matrix(1 0 0 1 0 0)"/>', '<g transform="skewX(5) skewY(-5)"/>']);
-		rejects(['<polygon points="0,0 1"/>', '<g transform="rotate(1 2)"/>', '<g transform="matrix(1 0 0 1 0)"/>', '<g transform="rotate(1),"/>', '<g transform="rotate(1),,scale(2)"/>', '<g transform="perspective(1)"/>']);
-		expect(prepareSvg(drawing('<rect width="1" height="1" preserveAspectRatio="xMidYMid  slice"/>'), "x").kind).toBe("ready");
-	});
-
-	it("counts text position lists in the expansion budget", () => {
-		const positions = Array.from({ length: 1000 }, (_, index) => index).join(" ");
-		const source = drawing(`<defs><g id="g">${`<text x="${positions}">a</text>`.repeat(4)}</g></defs>` + '<use href="#g"/>'.repeat(30));
-		expect(prepareSvg(source, "x")).toMatchObject({ kind: "rejected", reason: expect.stringContaining("expansion") });
-		expect(ready(`<text x="${positions} 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25"/>`).kind).toBe("rejected");
-	});
-	it("matches CSS keywords without regard to case and SVG keywords exactly", () => {
-		retains(['<path fill="NONE" stroke="InHerit" stroke-linecap="ROUND" paint-order="Stroke"/>', '<stop stop-color="INHERIT" offset="0"/>', '<text font-weight="BOLD" letter-spacing="Normal" dominant-baseline="Central">a</text>']);
-		// U+212A KELVIN SIGN folds to k only under Unicode rules, which CSS does not use.
-		rejects(['<path fill="blac\u212A"/>', '<path paint-order="stro\u212Ae"/>', '<linearGradient gradientUnits="userspaceonuse"/>', '<text xml:space="PRESERVE">a</text>', '<rect width="1" height="1" preserveAspectRatio="xmidymid"/>']);
-	});
-
-	it("uses the CSS number form for presentation values and channel rules for colors", () => {
-		rejects(['<text letter-spacing="1.px">a</text>', '<path fill="rgb(1. 2 3)"/>', '<path fill="rgb(10%, 20, 30)"/>', '<path fill="hsl(120, 50, 50)"/>', '<path opacity="1."/>', '<text font-weight="400.">a</text>', '<path fill="CanvasText"/>']);
-		retains(['<path fill="rgb(10% 20 30)" stroke="hsl(120 50 50 / .5)"/>']);
-		// Browsers ignore a trailing decimal point. Only the coarse path rule still accepts it.
-		rejects(['<rect x="1." width="2" height="3"/>', '<rect width="2." height="3"/>', '<circle r="1.px"/>', '<text x="1 2.">ab</text>', '<g transform="translate(1.)"/>', '<polyline points="1. 2 3 4"/>']);
-		accepts(['<path d="M1. 2L3 4"/>']);
-	});
-
-	it("keeps separate keyword sets for the two baseline properties", () => {
-		retains(['<text alignment-baseline="baseline">a</text>', '<text alignment-baseline="before-edge">a<tspan alignment-baseline="after-edge">b</tspan></text>', '<text alignment-baseline="auto" dominant-baseline="text-before-edge">a</text>']);
-		rejects(['<text dominant-baseline="baseline">a</text>', '<text dominant-baseline="before-edge">a</text>', '<text dominant-baseline="use-script">a</text>']);
-	});
-
-	/** Asserts the value that a numeric rule wrote again. */
-	const spells = (body: string, selector: string, name: string, expected: string) => {
-		const result = ready(body); expect(result.kind, body).toBe("ready");
-		if (result.kind === "ready") expect(result.fragment.querySelector(selector)?.getAttribute(name), body).toBe(expected);
-	};
-
-	it("reads compact coordinate pairs and transform arguments", () => {
-		spells('<polyline points="10-5 20-10"/>', "polyline", "points", "10,-5 20,-10");
-		spells('<polygon points="1,-5,2e1 -3"/>', "polygon", "points", "1,-5 20,-3");
-		spells('<g transform="translate(10-5)rotate(1.5.5.5)"/>', "g", "transform", "translate(10 -5) rotate(1.5 .5 .5)");
-		// Firefox reads no other compact point spelling.
-		rejects(['<polyline points="10-5 20"/>', '<polyline points="1,,2 3 4"/>', '<polyline points="1 2,"/>', '<polygon points="1.5.5 2e1-3"/>', '<polyline points="10+5 20+10"/>', '<polyline points="10-5-20-10"/>']);
-	});
-
-	it("keeps the path rule of the earlier policy", () => {
-		rejects(['<path d="M"/>', '<path d="  "/>', '<path d="M1e7 0"/>']);
-		accepts(['<path d=""/>', '<path d="M0 0L1 1z"/>']);
-	});
-
-	it("parses root dimensions with the length grammar", () => {
+	it("synthesizes a viewBox from root dimensions", () => {
 		for (const [width, height] of [["10PX", "20"], ["10px ", " 20px"], ["10", "20"]]) {
 			const result = prepareSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="1" height="1"/></svg>`, "x");
 			expect(result.kind, width).toBe("ready");
 			if (result.kind === "ready") expect(result.fragment.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 10 20");
 		}
-		for (const width of ["100%", "10em", "0", "20000", "1.", "1e-50"]) expect(prepareSvg(`<svg width="${width}" height="10"><rect width="1" height="1"/></svg>`, "x").kind, width).toBe("rejected");
+		for (const width of ["100%", "10em", "0", "-5", "1."]) expect(prepareSvg(`<svg width="${width}" height="10"><rect width="1" height="1"/></svg>`, "x").kind, width).toBe("rejected");
 	});
 
-	it("rejects standalone CSS-wide keywords as font families", () => {
-		rejects(['<text font-family="revert">a</text>', '<text font-family="Unset">a</text>', '<text font-family="revert-rule">a</text>', '<text font-family="revert, serif">a</text>', '<text font-family="inherit, serif">a</text>', '<text font-family="serif,">a</text>', '<text font-family="\u00a0Arial\u00a0">a</text>']);
-		retains(['<text font-family="\'Revert Sans\', serif">a</text>', '<text font-family="inherit">a</text>', '<text font-family="\'revert\'">a</text>', '<text font-family="\'Orchard, Initial, Grove\', serif">a</text>', '<text font-family="&quot;Orchard,,Grove&quot;, serif">a</text>']);
-		rejects(['<text font-family="Orchard, initial, serif">a</text>', '<text font-family="\'Orchard, serif">a</text>', '<text font-family="Orchard,, serif">a</text>']);
-	});
-
-	it("spells numbers again so that Chromium reads the checked values", () => {
-		// Chromium parses SVG numbers in 32-bit floats and reads these spellings as zero.
-		const longOne = `1${"0".repeat(40)}e-40`;
-		const leadingZeros = `${"0".repeat(39)}1`;
-		const fraction = `0.${"0".repeat(45)}1e30`;
-		for (const [width, spelled] of [[longOne, "1"], [leadingZeros, "1"], [fraction, "1e-16"], ["12345678901234567890e-19", "1.2345678901234567"], ["0.5", ".5"]]) {
-			spells(`<rect width="${width}" height="1"/>`, "rect", "width", spelled!);
-			const result = prepareSvg(`<svg viewBox="0 0 ${width} 5"/>`, "x"); expect(result.kind, width).toBe("ready");
-			if (result.kind === "ready") expect(result.fragment.querySelector("svg")?.getAttribute("viewBox")).toBe(`0 0 ${spelled} 5`);
-		}
-		spells(`<polyline points="${leadingZeros} 2 3 4"/>`, "polyline", "points", "1,2 3,4");
-		spells(`<g transform="rotate(${leadingZeros})"/>`, "g", "transform", "rotate(1)");
-		spells(`<text rotate="${leadingZeros} 2">ab</text>`, "text", "rotate", "1 2");
-		spells(`<stop offset="${leadingZeros}%"/>`, "stop", "offset", "1%");
-		spells('<text dy="1.20EM">a</text>', "text", "dy", "1.2em");
-		const fallback = prepareSvg(`<svg width="${leadingZeros}" height="5"/>`, "x");
-		expect(fallback.kind).toBe("ready");
-		if (fallback.kind === "ready") expect(fallback.fragment.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 1 5");
-		// The policy's smallest nonzero magnitude is 1e-30. JavaScript rounds 1e-325 itself to zero.
-		for (const source of ['<svg viewBox="0 0 7.02e-46 5"/>', '<svg viewBox="0 0 5 7.02e-46"/>', '<svg width="7.02e-46" height="5"/>']) expect(prepareSvg(source, "x").kind, source).toBe("rejected");
-		rejects(['<path opacity="1e-31"/>', `<path opacity="0.${"0".repeat(324)}1"/>`, `<polyline points="0.${"0".repeat(324)}1 0"/>`, '<rect width="1e+31" height="1"/>']);
-		spells('<path opacity="0.000" fill-opacity="1e-30"/>', "path", "opacity", "0");
-	});
-
-	it("spells color functions and font weights again", () => {
-		spells('<path fill="hsl(0.5TURN,50%,  50%)"/>', "path", "fill", "hsl(.5turn, 50%, 50%)");
-		spells('<path stroke="rgb(1, 2, 3, 50%)"/>', "path", "stroke", "rgb(1, 2, 3, 50%)");
-		const long200 = `2${"0".repeat(310)}e-308`;
-		spells(`<text font-weight="${long200}">a</text>`, "text", "font-weight", "200");
-		spells(`<path fill="rgb(${long200}, 0, 0)"/>`, "path", "fill", "rgb(200, 0, 0)");
-		spells(`<path stroke="RGBA(10%,20%,30%,2${"0".repeat(310)}e-311)"/>`, "path", "stroke", "rgba(10%, 20%, 30%, .2)");
-		spells(`<path fill="hsl(${long200}DEG 0.50% 50 / 50%)"/>`, "path", "fill", "hsl(200deg .5% 50 / 50%)");
-		spells('<stop stop-color="rgb(1 2 3)" offset="0"/>', "stop", "stop-color", "rgb(1 2 3)");
-		spells('<path fill=" #ABC "/>', "path", "fill", "#ABC");
-		spells('<path fill="RebeccaPurple"/>', "path", "fill", "RebeccaPurple");
-		for (const separator of ["&#10;", "&#13;", "\u2028", "\u2029"]) expect(prepareSvg(drawing(`<path fill="hsl(1${separator}2,50%,50%)"/>`), "x")).toEqual({ kind: "rejected", reason: "SVG fill must be a color or a local gradient." });
-	});
-
-	it("keeps compact arc flags in path data", () => {
-		retains(['<path d="M0 0A2 2 0 111.2345678901234567890 1"/>', '<path d="M0 0A5 5 0 0110 10"/>']);
-	});
-
-	it("parses long whitespace runs in linear time", () => {
-		// Each fixture stays under the source limit, so its own value parser runs.
-		const gap = " ".repeat(30_000);
+	it("checks long values in linear time", () => {
 		const started = performance.now();
-		for (const [body, reason] of [
-			[`<path fill="rgb(1,${gap}2,${gap}x)"/>`, "SVG fill must be a color or a local gradient."],
-			[`<path stroke-dasharray="1${gap}x"/>`, "SVG stroke-dasharray must contain bounded numbers."],
-			[`<path opacity="${gap}1${gap}x"/>`, "SVG opacity must be a bounded number."],
-			[`<polyline points="1${gap}2${gap}x"/>`, "SVG points must contain coordinate pairs."],
-			[`<g transform="rotate(1${gap}x)"/>`, "SVG transform must be a list of transform functions."],
-		]) expect(prepareSvg(drawing(body!), "x")).toEqual({ kind: "rejected", reason });
-		for (const body of [`<path fill="rgb(1,${gap}2,${gap}3)"/>`, `<path opacity="${gap}1${gap}"/>`]) expect(prepareSvg(drawing(body), "x").kind).toBe("ready");
+		const names = "a".repeat(30_000);
+		expect(ready(`<path fill="${"(".repeat(60_000)}"/>`).kind).toBe("ready");
+		expect(ready(`<path fill="${names}(${names}(x"/>`)).toEqual({ kind: "rejected", reason: `SVG fill must not use the function ${names}().` });
+		expect(ready(`<path id="a"/><path fill="${"url(#a) ".repeat(7000)}"/>`).kind).toBe("ready");
 		expect(performance.now() - started).toBeLessThan(1000);
 	});
 });
