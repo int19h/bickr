@@ -350,18 +350,19 @@ describe("compaction reasoning policy", () => {
 	});
 
 	it("folds serviced reasoning-on probe observations into unknown compaction support", () => {
-		// xiaomi/mimo-v2.5 publishes no effort metadata, but every provider route
+		// Xiaomi MiMo V2.6 Flash publishes no effort metadata, but every provider route
 		// serviced the reasoning-on probes at minimal; monotonic effort support
 		// then serves any explicit compaction effort instead of refusing.
-		expect(compactionReasoningCapabilitiesForModel("xiaomi/mimo-v2.5", true)).toEqual({
+		const model = "xiaomi/mimo-v2.6-flash";
+		expect(compactionReasoningCapabilitiesForModel(model, true)).toEqual({
 			support: { kind: "partially_known", efforts: ["minimal"] },
 			modelDefault: { kind: "provider_default", relativeOrder: "unknown" },
 		});
-		expect(openRouterModelCapabilities("xiaomi/mimo-v2.5").compactionReasoning.support).toEqual({ kind: "unknown" });
+		expect(openRouterModelCapabilities(model).compactionReasoning.support).toEqual({ kind: "unknown" });
 		expect(resolveCompactionReasoningSelection({
-			policy: compactionReasoningPolicyForModel("xiaomi/mimo-v2.5", true, { only: ["xiaomi/fp8"] }),
+			policy: compactionReasoningPolicyForModel(model, true, { only: ["xiaomi/fp8"] }),
 			request: { kind: "explicit_effort", effort: "high" },
-			capabilities: compactionReasoningCapabilitiesForModel("xiaomi/mimo-v2.5", true, { only: ["xiaomi/fp8"] }),
+			capabilities: compactionReasoningCapabilitiesForModel(model, true, { only: ["xiaomi/fp8"] }),
 		})).toMatchObject({
 			kind: "selected",
 			decision: { kind: "configuration", request: { kind: "explicit_effort", effort: "high" } },
@@ -371,12 +372,13 @@ describe("compaction reasoning policy", () => {
 	});
 
 	it("keeps the Xiaomi minimum route-sensitive and metadata-driven", () => {
-		expect(compactionReasoningPolicyForModel("xiaomi/mimo-v2.5", true, { only: ["xiaomi/fp8"] })).toMatchObject({
+		const model = "xiaomi/mimo-v2.6-flash";
+		expect(compactionReasoningPolicyForModel(model, true, { only: ["xiaomi/fp8"] })).toMatchObject({
 			floor: { kind: "model_default" },
 			knownFailure: "server_tool_crash",
 			selection: { kind: "model_default" },
 		});
-		expect(compactionReasoningPolicyForModel("xiaomi/mimo-v2.5", true)).toMatchObject({
+		expect(compactionReasoningPolicyForModel(model, true)).toMatchObject({
 			floor: { kind: "reasoning_disabled" },
 			selection: { kind: "reasoning_disabled" },
 		});
@@ -503,7 +505,7 @@ describe("canonical compaction reasoning resolution", () => {
 
 	it("selects explicit efforts for registered and manual unknown-support policies", () => {
 		for (const [model, policySource] of [
-			["google/gemini-2.5-flash:batch", "openrouter_generated"],
+			["cohere/command-a-plus", "openrouter_generated"],
 			[openRouterFreeModel, "openrouter_manual"],
 		] as const) {
 			const capabilities = compactionReasoningCapabilitiesForModel(model, true);
@@ -662,7 +664,7 @@ describe("canonical compaction reasoning resolution", () => {
 	});
 
 	it("preserves a shipped unsupported/absent model-default baseline without a request", () => {
-		const model = "moonshotai/kimi-k2";
+		const model = "mancer/weaver";
 		const policy = compactionReasoningPolicyForModel(model, true);
 		expect(resolveCompactionReasoningSelection({
 			policy,

@@ -1993,32 +1993,38 @@ describe("Provider requests", () => {
 		expect(modelSupportsPromptCacheControl("openai/gpt-5-mini", true)).toBe(false);
 
 		const xiaomiFp8Routing = { only: ["xiaomi/fp8"] };
-		const xiaomiFp8 = openRouterModelPolicy("xiaomi/mimo-v2.5", xiaomiFp8Routing);
+		const xiaomiModel = "xiaomi/mimo-v2.6-flash";
+		const xiaomiFp8 = openRouterModelPolicy(xiaomiModel, xiaomiFp8Routing);
 		expect(xiaomiFp8).toMatchObject({
 			structuredOutputs: true,
 			structuredOutputCompaction: false,
 			compactionReasoningFloor: { kind: "model_default" },
-			requiredToolCalls: { fallback: { supported: true } },
+			requiredToolCalls: {
+				providers: expect.arrayContaining([expect.objectContaining({
+					provider: "xiaomi/fp8",
+					reasoningOn: expect.objectContaining({ status: "supported" }),
+				})]),
+			},
 			defaultCompactionMode: "tool_call_cache_friendly",
 			defaultToolCalls: "require",
 		});
-		expect(compactionReasoningPolicyForModel("xiaomi/mimo-v2.5", true, xiaomiFp8Routing)).toMatchObject({
+		expect(compactionReasoningPolicyForModel(xiaomiModel, true, xiaomiFp8Routing)).toMatchObject({
 			floor: { kind: "model_default" },
 			knownFailure: "server_tool_crash",
 			runtimeFallback: { kind: "none" },
 			selection: { kind: "model_default" },
 			source: "openrouter_generated",
 		});
-		expect(modelSupportsStructuredOutputs("xiaomi/mimo-v2.5", true, xiaomiFp8Routing)).toBe(true);
-		expect(modelSupportsStructuredCompaction("xiaomi/mimo-v2.5", true, xiaomiFp8Routing)).toBe(false);
-		expect(compactionReasoningPolicyForModel("xiaomi/mimo-v2.5", true)).toMatchObject({
+		expect(modelSupportsStructuredOutputs(xiaomiModel, true, xiaomiFp8Routing)).toBe(true);
+		expect(modelSupportsStructuredCompaction(xiaomiModel, true, xiaomiFp8Routing)).toBe(false);
+		expect(compactionReasoningPolicyForModel(xiaomiModel, true)).toMatchObject({
 			floor: { kind: "reasoning_disabled" },
 			selection: { kind: "reasoning_disabled" },
 		});
-		expect(effectiveCompactionModeForModel("xiaomi/mimo-v2.5", true, "structured_output", xiaomiFp8Routing)).toBe(
+		expect(effectiveCompactionModeForModel(xiaomiModel, true, "structured_output", xiaomiFp8Routing)).toBe(
 			"tool_call_cache_friendly",
 		);
-		expect(effectiveStructuredToolCallsForModel("xiaomi/mimo-v2.5", true, "require", xiaomiFp8Routing)).toBe("require");
+		expect(effectiveStructuredToolCallsForModel(xiaomiModel, true, "require", xiaomiFp8Routing)).toBe("require");
 
 		expect(effectiveCompactionModeForModel("local/model", false, undefined)).toBe("structured_output");
 		expect(effectiveReasoningEffortForModel("local/model", false, undefined)).toBe("minimal");
@@ -2186,7 +2192,7 @@ describe("Provider requests", () => {
 				{
 					inferenceSettings: {
 						baseUrl: "https://openrouter.ai/api/v1",
-						model: "xiaomi/mimo-v2.5",
+						model: "xiaomi/mimo-v2.6-flash",
 						compactionMode: "structured_output",
 						providerRouting: { only: ["xiaomi/fp8"] },
 					},
