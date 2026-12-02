@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +20,7 @@ import {
 	legacyRequiredToolCapabilities,
 	openRouterEndpointAvailability,
 	parseArgs,
+	probeReasoningOff,
 	providerPrefillControlRequest,
 	providerPrefillRequest,
 	providerRequiredToolCallRequest,
@@ -210,6 +211,64 @@ describe('OpenRouter compaction reasoning metadata refresh', () => {
 		expect(classifyRequiredToolProbeAttempts(weak, { ok: false, status: 429, payload: {} })).toBe('unknown');
 	});
 
+	it.each([
+		{ mandatory: true, provider: false, tool: 'called', prefill: true, expected: true },
+		{ mandatory: true, provider: true, tool: 'called', prefill: false, expected: true },
+		{ mandatory: true, provider: true, tool: 'ignored', prefill: false, expected: false },
+		{ mandatory: true, provider: false, tool: 'rejected', prefill: true, expected: false },
+		{ mandatory: false, provider: false, tool: 'rejected', prefill: true, expected: true },
+		{ mandatory: undefined, provider: true, tool: null, prefill: false, expected: false },
+	])('requires a tool result for mandatory reasoning and records unpinned shapes: %j', async ({ mandatory, provider, tool, prefill, expected }) => {
+		const toolMessage = { tool_calls: [{ function: { name: 'capability_probe' } }] };
+		const success = (message) => Response.json({ choices: [{ message }] });
+		const fetchMock = vi.fn(async (_url, { body }) => {
+			const request = JSON.parse(body);
+			expect(request).not.toHaveProperty('provider');
+			expect(request.reasoning).toEqual({ effort: 'none', exclude: false });
+			if (request.tool_choice === 'required') {
+				if (tool === 'rejected') return new Response('{}', { status: 400 });
+				return success(tool === 'called' ? toolMessage : { content: 'ignored' });
+			}
+			if (request.messages.at(-1)?.role === 'assistant') return success({ content: 'continue' });
+			return mandatory === false ? success({ content: 'ok' }) : new Response('{}', { status: 400 });
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		try {
+			const id = provider ? 'vendor/model' : '~vendor/model-latest';
+			const result = await probeReasoningOff(
+				{ id, reasoning: { mandatory } }, provider ? [{ provider: 'vendor' }] : [],
+				'fixture-key', { wait: async () => {} }, 1000,
+			);
+			expect(result.disabledReasoning).toBe(expected);
+			const toolStatus = { called: 'supported', ignored: 'unknown', rejected: 'unsupported' }[tool];
+			expect(result.modelReasoningOff).toEqual(tool ? {
+				requiredToolCalls: toolStatus, ...(prefill && { prefill: 'supported' }),
+			} : undefined);
+			const requests = fetchMock.mock.calls.map(([, { body }]) => JSON.parse(body));
+			const withoutProvider = ({ provider: _provider, ...body }) => body;
+			const reasoning = { effort: 'none', exclude: false };
+			if (tool) expect(requests.find(({ tool_choice }) => tool_choice === 'required'))
+				.toEqual(withoutProvider(providerRequiredToolCallRequest(id, reasoning, 'vendor')));
+			if (prefill) expect(requests.find(({ messages }) => messages.at(-1)?.role === 'assistant'))
+				.toEqual(withoutProvider(providerPrefillRequest(id, reasoning, 'vendor')));
+			expect(requests.map(({ tool_choice }) => tool_choice)).toEqual([
+				...(mandatory === true ? [] : [undefined]), ...(tool ? ['required'] : []), ...(prefill ? ['auto'] : []),
+			]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('projects both model-level reasoning-off shapes without pricing or provider evidence', () => {
+		const selected = new Set(['disabledReasoning']);
+		for (const mandatory of [false, true]) {
+			const requests = mandatory ? 2 : 3;
+			expect(projectCapabilityProbe({ id: '~vendor/model-latest', reasoning: { mandatory } }, [], selected))
+				.toMatchObject({ providerCatalogEntries: 0, logicalProbes: requests, minimumActualHttpRequests: requests,
+					maximumActualHttpRequests: requests * 3, unknownPricedModelProbes: requests });
+		}
+	});
+
 	it('probes prefill with representative tools, provider pinning, and the active reasoning shape', () => {
 		const offControl = providerPrefillControlRequest(
 			'deepseek/deepseek-v4-flash-0731',
@@ -285,6 +344,9 @@ describe('OpenRouter compaction reasoning metadata refresh', () => {
 		const schemaThreeCheckpoint = path.join(directory, 'checkpoint-v3.json');
 		await fs.writeFile(schemaThreeCheckpoint, JSON.stringify({ schemaVersion: 3, catalogFingerprint: 'catalog' }));
 		await expect(readCheckpoint(schemaThreeCheckpoint, 'catalog')).rejects.toThrow('current schema/catalog');
+		const schemaFourCheckpoint = path.join(directory, 'checkpoint-v4.json');
+		await fs.writeFile(schemaFourCheckpoint, JSON.stringify({ schemaVersion: 4, catalogFingerprint: 'catalog' }));
+		await expect(readCheckpoint(schemaFourCheckpoint, 'catalog')).rejects.toThrow('current schema/catalog');
 		const legacyBoolean = path.join(directory, 'legacy-boolean.ts');
 		await fs.writeFile(legacyBoolean, `export const generatedOpenRouterModelCapabilityEntries = [\n${JSON.stringify([
 			'model', { ...baseCapabilities, prefill: true, requiredToolCalls: true },
@@ -316,6 +378,17 @@ describe('OpenRouter compaction reasoning metadata refresh', () => {
 		expect(() => assertCatalogRemovalIsSafe(existing, [], false)).toThrow('suspicious catalog shrinkage');
 		expect(() => assertCatalogRemovalIsSafe(existing, [], true)).not.toThrow();
 		await fs.rm(directory, { recursive: true, force: true });
+	});
+
+	it('validates and emits model-level evidence apart from the provider fallbacks', () => {
+		const modelReasoningOff = { requiredToolCalls: 'supported', prefill: 'unknown' };
+		const rows = [['~vendor/model-latest', { ...baseCapabilities, modelReasoningOff }]];
+		expect(generatedTableText(rows)).toContain('"modelReasoningOff":{"prefill":"unknown","requiredToolCalls":"supported"}');
+		for (const invalid of [{ prefill: 'supported' }, { requiredToolCalls: 'not_applicable' },
+			{ requiredToolCalls: 'supported', prefill: true }, { requiredToolCalls: 'unsupported', provider: 'vendor' }]) {
+			expect(() => validateCapabilityEntries([['model', { ...baseCapabilities, modelReasoningOff: invalid }]]))
+				.toThrow('modelReasoningOff');
+		}
 	});
 
 	it('resumes bounded model and provider-shape passes without spending twice', () => {

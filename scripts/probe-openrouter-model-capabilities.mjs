@@ -15,7 +15,7 @@ const openRouterChatCompletionsUrl = "https://openrouter.ai/api/v1/chat/completi
 const probeMaxCompletionTokens = 256;
 const prefillCapabilityVersion = 2;
 const requiredToolCapabilityVersion = 2;
-const checkpointSchemaVersion = 4;
+const checkpointSchemaVersion = 5;
 const contextLengthCapabilityName = "contextLength";
 const compactionReasoningCapabilityName = "compactionReasoning";
 const capabilityNames = [
@@ -80,6 +80,7 @@ const pinnedCapabilityEntries = new Map([
 
 const compactionReasoningEffortOrder = ["minimal", "low", "medium", "high", "xhigh"];
 const compactionReasoningEfforts = new Set(compactionReasoningEffortOrder);
+const reasoningOff = { effort: "none", exclude: false };
 
 async function main() {
 	const args = parseArgs(process.argv.slice(2));
@@ -552,7 +553,7 @@ export function validateCapabilityEntries(entries, source = "capability entries"
 function validateModelCapabilities(value, source) {
 	assertExactRecord(value, [
 		"cacheControl", "compactionReasoning", "contextLength", "disabledReasoning",
-		"prefill", "requiredToolCalls", "structuredOutputs",
+		"modelReasoningOff", "prefill", "requiredToolCalls", "structuredOutputs",
 	], ["cacheControl", "compactionReasoning", "disabledReasoning", "prefill", "requiredToolCalls", "structuredOutputs"], source);
 	for (const key of ["cacheControl", "disabledReasoning", "structuredOutputs"]) {
 		if (typeof value[key] !== "boolean") throw new Error(`Generated capability ${source}.${key} must be boolean.`);
@@ -563,6 +564,16 @@ function validateModelCapabilities(value, source) {
 	validateCompactionReasoningCapabilities(value.compactionReasoning, source);
 	validatePrefillCapabilities(value.prefill, source);
 	validateRequiredToolCapabilities(value.requiredToolCalls, source);
+	if (value.modelReasoningOff !== undefined) {
+		const evidence = value.modelReasoningOff;
+		const evidenceSource = `${source}.modelReasoningOff`;
+		assertExactRecord(evidence, ["prefill", "requiredToolCalls"], ["requiredToolCalls"], evidenceSource);
+		for (const status of Object.values(evidence)) {
+			if (!requiredToolStatuses.has(status) || status === "not_applicable") {
+				throw new Error(`Generated capability ${evidenceSource} has an invalid observation status.`);
+			}
+		}
+	}
 }
 
 /**
@@ -1096,10 +1107,15 @@ export function projectCapabilityProbe(model, providerCatalog, selectedCapabilit
 		projectModelCapability(projection.byCapability.structuredOutputs, providerCatalog, probeMaxCompletionTokens, true);
 	}
 	if (selectedCapabilities.has("disabledReasoning")) {
-		projectModelCapability(projection.byCapability.disabledReasoning, providerCatalog, 32, true);
+		const mandatory = model.reasoning?.mandatory === true;
+		const noProviders = providerCatalog.length === 0;
+		const breakdown = projection.byCapability.disabledReasoning;
+		if (!mandatory) projectModelCapability(breakdown, providerCatalog, 32, true);
+		if (mandatory || noProviders) projectModelCapability(breakdown, providerCatalog, probeMaxCompletionTokens, true);
+		if (noProviders) projectModelCapability(breakdown, providerCatalog, probeMaxCompletionTokens, true);
 	}
 	if (selectedCapabilities.has("cacheControl")) {
-		projectModelCapability(projection.byCapability.cacheControl, providerCatalog, 16, topLevelCacheControlCandidate(model.id), true);
+		projectModelCapability(projection.byCapability.cacheControl, providerCatalog, 16, topLevelCacheControlCandidate(model.id));
 	}
 	if (selectedCapabilities.has(compactionReasoningCapabilityName)) {
 		projection.byCapability.compactionReasoning.logicalProbes = 1;
@@ -1129,18 +1145,19 @@ function projectProviderShapeCapability(breakdown, matrix, providerCatalog, mini
 }
 
 function projectModelCapability(breakdown, providerCatalog, maxCompletionTokens, sendsRequest) {
-	breakdown.logicalProbes = 1;
+	breakdown.logicalProbes += 1;
 	if (!sendsRequest) return;
-	breakdown.minimumActualHttpRequests = 1;
-	breakdown.maximumActualHttpRequests = 3;
+	breakdown.minimumActualHttpRequests += 1;
+	breakdown.maximumActualHttpRequests += 3;
 	const prices = providerCatalog.map((provider) => maximumProbeRequestPrice(provider, maxCompletionTokens));
 	const knownPrices = prices.filter((price) => price !== null);
-	breakdown.unknownPricedPairs = prices.filter((price) => price === null).length;
-	if (providerCatalog.length === 0 || breakdown.unknownPricedPairs > 0) {
-		breakdown.unknownPricedModelProbes = 1;
+	const unknownPrices = prices.length - knownPrices.length;
+	breakdown.unknownPricedPairs += unknownPrices;
+	if (providerCatalog.length === 0 || unknownPrices > 0) {
+		breakdown.unknownPricedModelProbes += 1;
 	}
 	if (knownPrices.length > 0) {
-		breakdown.knownPricedUpperSubtotalUsd = Math.max(...knownPrices) * 3;
+		breakdown.knownPricedUpperSubtotalUsd += Math.max(...knownPrices) * 3;
 	}
 }
 
@@ -1225,9 +1242,9 @@ async function probeModel(
 	if (!modelId) {
 		throw new Error("Missing model id.");
 	}
-	const disabledReasoning = shouldProbeCapability("disabledReasoning", previous, capabilityFilter, mode, onlyAffected)
-		? await probeCapability(apiKey, limiter, timeoutMs, providerDisabledReasoningRequest(modelId), responseOk, totals)
-		: Boolean(previous?.disabledReasoning);
+	const { disabledReasoning, modelReasoningOff } = shouldProbeCapability("disabledReasoning", previous, capabilityFilter, mode, onlyAffected)
+		? await probeReasoningOff(model, providerCatalog, apiKey, limiter, timeoutMs, totals)
+		: { disabledReasoning: Boolean(previous?.disabledReasoning), modelReasoningOff: previous?.modelReasoningOff };
 	return {
 		prefill: shouldProbeCapability("prefill", previous, capabilityFilter, mode, onlyAffected)
 			? await probePrefillCapabilities(
@@ -1263,6 +1280,7 @@ async function probeModel(
 				)
 				: previous?.requiredToolCalls ?? legacyRequiredToolCapabilities(false, "conservative_policy"),
 		disabledReasoning,
+		...(modelReasoningOff && { modelReasoningOff }),
 		cacheControl:
 			shouldProbeCapability("cacheControl", previous, capabilityFilter, mode, onlyAffected)
 				? await probeCacheControlCapability(modelId, apiKey, limiter, timeoutMs, totals)
@@ -1272,6 +1290,28 @@ async function probeModel(
 				? compactionReasoningCapabilitiesFromModelMetadata(model)
 				: previous?.compactionReasoning ?? compactionReasoningCapabilitiesFromModelMetadata(model),
 	};
+}
+
+export async function probeReasoningOff(model, providerCatalog, apiKey, limiter, timeoutMs, totals) {
+	const mandatory = model.reasoning?.mandatory === true;
+	const noProviders = providerCatalog.length === 0;
+	const plainRequestSucceeded = !mandatory && await probeCapability(
+		apiKey, limiter, timeoutMs, providerDisabledReasoningRequest(model.id), responseOk, totals,
+	);
+	if (!mandatory && !noProviders) return { disabledReasoning: plainRequestSucceeded };
+
+	// The model-wide flag needs evidence from the unpinned route. Test the
+	// combined request even when the catalog marks reasoning as mandatory.
+	const required = await postOpenRouter(
+		apiKey, limiter, timeoutMs, providerRequiredToolCallRequest(model.id, reasoningOff), totals,
+	);
+	const toolResult = classifyRequiredToolProbeResponse(required);
+	const modelReasoningOff = { requiredToolCalls: toolResult === "weak_success" ? "unknown" : toolResult };
+	if (noProviders) {
+		const prefill = await postOpenRouter(apiKey, limiter, timeoutMs, providerPrefillRequest(model.id, reasoningOff), totals);
+		modelReasoningOff.prefill = classifyPrefillProbeResponse(prefill);
+	}
+	return { disabledReasoning: mandatory ? toolResult === "supported" : plainRequestSucceeded, modelReasoningOff };
 }
 
 export function compactionReasoningCapabilitiesFromModelMetadata(model) {
@@ -1452,7 +1492,7 @@ export function requiredToolProbeShapes(model, disabledReasoning) {
 		{ key: "providerDefault", reasoning: undefined, notApplicable: false, effort: null },
 		{
 			key: "reasoningOff",
-			reasoning: { effort: "none", exclude: false },
+			reasoning: { ...reasoningOff },
 			notApplicable: reasoning.mandatory === true && !disabledReasoning,
 			effort: null,
 		},
@@ -1502,9 +1542,9 @@ export function classifyRequiredToolProbeAttempts(first, second) {
 
 export function classifyRequiredToolProbeResponse(response) {
 	if (response.ok) return requiredToolCallSupported(response.payload) ? "supported" : "weak_success";
-	// Only request-shape validation failures after a successful paired control
-	// are evidence of unsupported. Authentication, quota, contention, timeout,
-	// routing, and exhausted server failures remain unknown.
+	// A validation failure rejects this request shape. Per-provider probes
+	// require a successful paired control before attributing it to tool choice.
+	// Authentication, quota, transport, and routing failures remain unknown.
 	return response.status === 400 || response.status === 422 ? "unsupported" : "unknown";
 }
 
@@ -1626,7 +1666,7 @@ export function providerPrefillControlRequest(model, reasoning, provider) {
 		tools: [capabilityProbeTool()],
 		tool_choice: "auto",
 		parallel_tool_calls: true,
-		provider: { only: [provider], allow_fallbacks: false },
+		...(provider ? { provider: { only: [provider], allow_fallbacks: false } } : {}),
 		...(reasoning ? { reasoning } : {}),
 	};
 }
@@ -1671,7 +1711,7 @@ export function providerRequiredToolControlRequest(model, reasoning, provider) {
 		temperature: 0,
 		tools: [capabilityProbeTool()],
 		parallel_tool_calls: false,
-		provider: { only: [provider], allow_fallbacks: false },
+		...(provider ? { provider: { only: [provider], allow_fallbacks: false } } : {}),
 		...(reasoning ? { reasoning } : {}),
 	};
 }
@@ -1690,7 +1730,7 @@ function providerDisabledReasoningRequest(model) {
 		stream: false,
 		max_completion_tokens: 32,
 		temperature: 0,
-		reasoning: { effort: "none", exclude: false },
+		reasoning: reasoningOff,
 	};
 }
 
@@ -1811,10 +1851,17 @@ export function generatedTableText(entries) {
 		"\tstructuredOutputs: boolean;",
 		"\trequiredToolCalls: GeneratedRequiredToolCallCapabilities;",
 		"\tdisabledReasoning: boolean;",
+		"\t// Unpinned request evidence, separate from provider fallback policy.",
+		"\tmodelReasoningOff?: {",
+		"\t\trequiredToolCalls: GeneratedReasoningOffStatus;",
+		"\t\tprefill?: GeneratedReasoningOffStatus;",
+		"\t};",
 		"\tcacheControl: boolean;",
 		"\tcompactionReasoning: GeneratedCompactionReasoningCapabilities;",
 		"\tcontextLength?: number;",
 		"};",
+		"",
+		"type GeneratedReasoningOffStatus = Exclude<GeneratedRequiredToolCallObservation[\"status\"], \"not_applicable\">;",
 		"",
 		"export type GeneratedPrefillCapabilities = {",
 		"\tkind: \"provider_matrix\";",
