@@ -2,7 +2,7 @@ import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { notificationBodyPart } from './notification-body';
 import { renderMarkdownToolResult } from './tool-result-markdown';
 import { pruneCommentListView, pruneReadView } from './read-view-budget';
-import { jsonSize } from './json-size';
+import { jsonSize, runtimeStoredValueByteLimit } from './json-size';
 import { copyReadPost, projectReadTree, walkReadTree } from './read-tree';
 import { providerToolArgs } from './tool-args';
 import { readContextText, resultMessage, resultDescriptor, unknownOutcomeText, type ResultText } from './result-text';
@@ -16,7 +16,7 @@ import { resolveResultHandle, resultHandleKey, type CurrentResultHandle, type Re
 
 export const toolResultViewSchemaVersion = 1;
 // Leave room in the 2 MB SQL row for the message and other columns.
-export const storedReadViewByteLimit = 384 * 1024;
+export const storedReadViewByteLimit = runtimeStoredValueByteLimit;
 export type ResultRenderContext = Readonly<{ text: BotText; time: ResultTimeContext; handles: ResultHandleMap }>;
 export type ResultTimeContext = Readonly<{ settings: Readonly<import('@bickr/shared/model').ParticipantTimeSettings>; createdAt: string }>;
 export type ResultInstant = { instant: string; writtenAt: string };

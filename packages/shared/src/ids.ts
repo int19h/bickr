@@ -79,8 +79,18 @@ export function formatCommentRef(value: string): string {
 	return `c/${parseCommentRef(value) ?? value}`;
 }
 
-export function parseThreadRef(value: string | null | undefined): string | undefined {
+// Legacy makeId used a four-character prefix and a 36-character UUID for
+// threads, posts and comments. The root-comment migration swapped thr_ for
+// cmt_. Both prefixed and short IDs can add a two-character display prefix.
+export const maxContentRefLength = 2 + 4 + 36;
+
+function contentRefText(value: string | null | undefined): string | undefined {
 	const text = value?.trim();
+	return text && text.length <= maxContentRefLength ? text : undefined;
+}
+
+export function parseThreadRef(value: string | null | undefined): string | undefined {
+	const text = contentRefText(value);
 	if (!text) {
 		return undefined;
 	}
@@ -93,14 +103,14 @@ export function parseThreadRef(value: string | null | undefined): string | undef
 		return undefined;
 	}
 	// Legacy stored IDs keep their exact lowercase prefix shape.
-	if (text.startsWith("thr_")) {
+	if (text.startsWith("thr_") && text.length <= maxContentRefLength - 2) {
 		return text;
 	}
 	return parseShortContentIdBody(text);
 }
 
 export function parseCommentRef(value: string | null | undefined): string | undefined {
-	const text = value?.trim();
+	const text = contentRefText(value);
 	if (!text) {
 		return undefined;
 	}
@@ -113,14 +123,14 @@ export function parseCommentRef(value: string | null | undefined): string | unde
 		return undefined;
 	}
 	// Legacy stored IDs keep their exact lowercase prefix shape.
-	if (text.startsWith("cmt_")) {
+	if (text.startsWith("cmt_") && text.length <= maxContentRefLength - 2) {
 		return text;
 	}
 	return parseShortContentIdBody(text);
 }
 
 export function parseObjectRef(value: string | null | undefined): ContentRef | undefined {
-	const text = value?.trim();
+	const text = contentRefText(value);
 	if (!text) {
 		return undefined;
 	}
@@ -133,10 +143,10 @@ export function parseObjectRef(value: string | null | undefined): ContentRef | u
 		const id = parseCommentRefBody(text.slice(2));
 		return id ? { type: "comment", id } : undefined;
 	}
-	if (text.startsWith("thr_")) {
+	if (text.startsWith("thr_") && text.length <= maxContentRefLength - 2) {
 		return { type: "thread", id: text };
 	}
-	if (text.startsWith("cmt_")) {
+	if (text.startsWith("cmt_") && text.length <= maxContentRefLength - 2) {
 		return { type: "comment", id: text };
 	}
 	return undefined;

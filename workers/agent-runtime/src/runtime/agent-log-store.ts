@@ -1,3 +1,4 @@
+import { runtimeStoredJson } from './json-size';
 import { attemptAttribution, attemptMessages, attemptUsage, type AttemptUsageRow } from './agent-log-attempt-details';
 import { agentLogReasoningDetailKey, type AgentLogPartialResponse, type AgentLogStreamDelta, type AgentLogReasoningPart, type InferenceAttribution } from '@bickr/shared/model';
 import { logAttemptOutcome, readLogAttemptOutcome, readLogAttemptKind, readLogCompactionOutcome, logAuthor, logCompactionOutcome, logToolDelta, logTrigger, logPartial, logStreamDelta, storedLogValue } from './agent-log-codecs';
@@ -9,7 +10,7 @@ import { RepositoryError } from '@bickr/shared/repository';
 import { InputError } from '@bickr/shared/validation';
 import { ProviderTransportError } from '@bickr/shared/provider-transport';
 import {
-	CompactionReasoningRefusalError, CompactionSummaryMissingError, PersistentCompactionReductionFailureError,
+	CompactionReasoningRefusalError, CompactionHistoryChangedError, CompactionSummaryMissingError, PersistentCompactionReductionFailureError,
 	PromptContextBudgetExceededError, PromptContextCompactionLimitError,
 	ProviderCompactionOutputLimitError, ProviderCompactionRequestError, ProviderEmptyResponseError, ProviderOutputLimitError,
 	ProviderLoopRequestError, ProviderRequestError, ProviderRequestTimeoutError,
@@ -81,7 +82,7 @@ export function agentLogFailure(error: unknown): AgentLogFailure {
 			? { kind: 'provider_error', status: null, errorType: error.kind, message: error.message }
 			: { kind: 'validation', issue: error.kind, message: error.message };
 	}
-	if (error instanceof CompactionSummaryMissingError) return { kind: 'validation', issue: error.kind, message: error.message };
+	if (error instanceof CompactionSummaryMissingError || error instanceof CompactionHistoryChangedError) return { kind: 'validation', issue: error.kind, message: error.message };
 	if (error instanceof PersistentCompactionReductionFailureError) return { kind: 'validation', issue: 'non_reducing_compaction', message: error.message };
 	if (error instanceof ProviderStructuredOutputValidationError) return { kind: 'validation', issue: error.validationIssue ?? null, message: error.message };
 	if (error instanceof CompactionReasoningRefusalError) return { kind: 'validation', issue: error.refusal.kind, message: error.message };
@@ -236,7 +237,7 @@ export class AgentLogStore {
 		this.assertCanWrite();
 		const current = this.storage.sql.exec<{ value_json: string }>('SELECT value_json FROM runtime_state WHERE key = ? LIMIT 1', responsePublicationKey).toArray()[0];
 		if (current && (JSON.parse(current.value_json) as ResponsePublication).requestId !== publication.requestId) throw new RepositoryError('conflict', 'The previous response still needs a history row.', 409);
-		this.storage.sql.exec('INSERT INTO runtime_state(key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json', responsePublicationKey, JSON.stringify(publication));
+		this.storage.sql.exec('INSERT INTO runtime_state(key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json', responsePublicationKey, runtimeStoredJson(publication));
 	}
 
 	responsePublication(runId: string): ResponsePublication | null {

@@ -1083,7 +1083,7 @@ describe("Compaction", () => {
 				broadcastControl: vi.fn(() => publicationOrder.push("reset")),
 			});
 			const compactLoopMessageRows = (BotRuntime.prototype as unknown as {
-				compactLoopMessageRows: (
+				compactLoopMessageRowsForSession: (
 					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 					settings: LocalizedProviderSettings,
 					runId: string,
@@ -1092,7 +1092,7 @@ describe("Compaction", () => {
 					mode: "auto" | "manual",
 					metrics: { estimatedContextTokens?: number; threshold?: number },
 				) => Promise<void>;
-			}).compactLoopMessageRows.bind(runtime, testResultContext);
+			}).compactLoopMessageRowsForSession.bind(runtime, testResultContext);
 
 			await compactLoopMessageRows(
 				fakeBotDocument({
@@ -1350,7 +1350,7 @@ describe("Compaction", () => {
 				broadcastControl: vi.fn(),
 			});
 			const compactLoopMessageRows = (BotRuntime.prototype as unknown as {
-				compactLoopMessageRows: (
+				compactLoopMessageRowsForSession: (
 					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 					settings: LocalizedProviderSettings,
 					runId: string,
@@ -1359,7 +1359,7 @@ describe("Compaction", () => {
 					mode: "auto" | "manual",
 					metrics: { estimatedContextTokens?: number; threshold?: number },
 				) => Promise<void>;
-			}).compactLoopMessageRows.bind(runtime, testResultContext);
+			}).compactLoopMessageRowsForSession.bind(runtime, testResultContext);
 
 			await compactLoopMessageRows(
 				fakeBotDocument(),
@@ -1460,7 +1460,7 @@ describe("Compaction", () => {
 					updateInferenceSubmissionDisplayMessages: vi.fn(),
 				});
 				const compactLoopMessageRows = (BotRuntime.prototype as unknown as {
-					compactLoopMessageRows: (
+					compactLoopMessageRowsForSession: (
 						_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 						settings: LocalizedProviderSettings,
 						runId: string,
@@ -1470,7 +1470,7 @@ describe("Compaction", () => {
 						metrics: Record<string, unknown>,
 						legacyCost?: LegacyHistoryCost,
 					) => Promise<void>;
-				}).compactLoopMessageRows.bind(runtime, testResultContext);
+				}).compactLoopMessageRowsForSession.bind(runtime, testResultContext);
 
 				await compactLoopMessageRows(
 					fakeBotDocument(),
@@ -1593,7 +1593,7 @@ describe("Compaction", () => {
 					updateInferenceSubmissionDisplayMessages: vi.fn(),
 				});
 				const compactLoopMessageRows = (BotRuntime.prototype as unknown as {
-					compactLoopMessageRows: (
+					compactLoopMessageRowsForSession: (
 						_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 						settings: LocalizedProviderSettings,
 						runId: string,
@@ -1602,7 +1602,7 @@ describe("Compaction", () => {
 						mode: "auto" | "manual",
 						metrics: Record<string, unknown>,
 					) => Promise<void>;
-				}).compactLoopMessageRows.bind(runtime, testResultContext);
+				}).compactLoopMessageRowsForSession.bind(runtime, testResultContext);
 
 				await compactLoopMessageRows(
 					fakeBotDocument(),
@@ -2234,16 +2234,17 @@ describe("Compaction", () => {
 		});
 	});
 
-	it("tries the next group when a source group cannot be compacted", async () => {
+	it("reconsiders a protected source after retiring its dependent group during admission", async () => {
 		const bot = fakeBotDocument({ contextWindowTokens: 16_000 });
-		const rows = [
+		let rows = [
 			loopMessageRowForTest(1, "run-source", "Protected source."),
-			loopMessageRowForTest(2, "run-other", "Other history."),
+			loopMessageRowForTest(2, "run-dependent", "Read that depends on the source."),
 		];
 		let reduced = false;
 		const compact = vi.fn(async (_context: unknown, _bot: unknown, _settings: unknown, _runId: string, _signal: AbortSignal, selected: typeof rows) => {
-			if (selected[0]?.seq === 1) return [];
-			reduced = true;
+			if (selected[0]?.seq === 1 && rows.some(row => row.seq === 2)) return [];
+			rows = rows.filter(row => !selected.includes(row));
+			reduced = rows.length === 0;
 			return selected;
 		});
 		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
@@ -2255,10 +2256,11 @@ describe("Compaction", () => {
 			textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 			compactionCandidateEstimates: () => rows.map(row => ({ row, tokens: 2_000 })),
 		});
-		await runtime.ensureProviderPromptWithinBudget(bot,
+		const admitted = await runtime.ensureProviderPromptWithinBudget(bot,
 			{ text: englishInstructions, baseUrl: "https://openrouter.ai/api/v1", model: "test-model", temperature: 0.2 },
 			"run-skip", new AbortController().signal, []);
-		expect(compact.mock.calls.map(call => call[5].map(row => row.seq))).toEqual([[1], [2]]);
+		expect(admitted.requestMessages).toContainEqual({ role: "assistant", content: "Reduced." });
+		expect(compact.mock.calls.map(call => call[5].map(row => row.seq))).toEqual([[1], [2], [1]]);
 	});
 
 	it("stops prompt-budget compaction after three unsuccessful attempts", async () => {

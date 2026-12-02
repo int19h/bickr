@@ -643,6 +643,13 @@ it('shows the full response while a live entry waits for its first tool', async 
 	expect(container.textContent).toContain('The full response before the tool result');
 });
 
+it('shows a skipped compaction without a failure label', async () => {
+	const entry: AgentLogEntry = { kind: 'notice', position: 2, notice: { kind: 'compaction_started', sessionId: 'skipped-session', outcome: { kind: 'skipped' } } };
+	await act(async () => pendingMessages[0]?.resolve({ messages: [], entries: [entry], page: page(1, {}, [{ page: 1, messageCount: 0 }]) }));
+	expect(container.textContent).toContain('Compaction skipped');
+	expect(container.textContent).not.toContain('Compaction failed');
+});
+
 it('names the failed batch count for a partly successful compaction', async () => {
 	const entry: AgentLogEntry = { kind: 'notice', position: 2, notice: { kind: 'compaction_started', sessionId: 'partial-session', outcome: { kind: 'partial', summarySeqs: [3], failedBatchCount: 1, error: { kind: 'timeout' } } } };
 	await act(async () => pendingMessages[0]?.resolve({ messages: [], entries: [entry], page: page(1, {}, [{ page: 1, messageCount: 0 }]) }));

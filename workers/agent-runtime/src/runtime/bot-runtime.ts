@@ -16,7 +16,7 @@ import type { LegacyHistoryCompactionResult, LegacyHistoryCost } from './legacy-
 import { buildResultRenderContext, contextWithProducedReferences, resultViewsFromRows } from './result-render-context';
 import { type ResultRenderContext } from './tool-result-views';
 import { legacyResultFacets, legacyResultTools } from './legacy-result-facets';
-import { jsonSize } from './json-size';
+import { jsonSize, runtimeStoredJson, runtimeStoredValueByteLimit } from './json-size';
 import { planCompactionRestoration, prepareCompactionResults, type CompactionResultRow } from './compaction-restoration';
 import { resultMessage, resultDescriptor, renderResultText, unknownOutcomeText, type ResultText } from './result-text';
 import { renderStoredLoopMessage, toolResultViewFromRow, toolResultViewForMessage, attachToolResultView } from './result-messages';
@@ -78,7 +78,7 @@ import {
 import { inferenceGraphReadVersion } from '@bickr/shared/inference-configuration-repository';
 import { ExclusiveOperationQueue } from '@bickr/shared/exclusive-operation-queue';
 import { json } from '@bickr/shared/http';
-import { formatCommentRef, formatThreadRef, parseThreadRef, parseObjectRef } from '@bickr/shared/ids';
+import { formatCommentRef, formatThreadRef, parseThreadRef, parseCommentRef, parseObjectRef } from '@bickr/shared/ids';
 import {
 	isOpenRouterProviderBaseUrl,
 	isMetaChatProviderBaseUrl,
@@ -268,6 +268,7 @@ import {
 	localizedArgumentText,
 	localizedToolTextArg,
 	malformedToolCallFailureArgs,
+	toolCallForHistory,
 	normalizeToolArgs,
 	parseToolArgs,
 	parseToolArgsWithDiagnostics,
@@ -383,6 +384,7 @@ import {
 	ProviderOutputLimitError,
 	PromptContextBudgetExceededError,
 	PromptContextCompactionLimitError,
+	CompactionHistoryChangedError,
 	CompactionSummaryMissingError,
 	PersistentCompactionReductionFailureError,
 	TickStoppedError,
@@ -1897,7 +1899,35 @@ function pendingToolFromStoredRow(row: { key: string; value_json: string }): Pen
 	return { ...value, ...(row.key === 'pending_tool_v1' ? { kind: 'legacy_single_call' as const } : {}), instructionLocale: 'en', stage: 'dispatched' };
 }
 
-type CompactionSessionContext = { id: string; retainedSources: Set<number> };
+function sameCompactionInput(previous: unknown, next: unknown): boolean {
+	const pending: [unknown, unknown][] = [[previous, next]];
+	while (pending.length) {
+		const [left, right] = pending.pop()!;
+		if (left === right) continue;
+		if (!left || !right || typeof left !== 'object' || typeof right !== 'object' ||
+			Array.isArray(left) !== Array.isArray(right)) return false;
+		const a = Object.entries(left), b = Object.entries(right);
+		if (a.length !== b.length) return false;
+		for (let index = 0; index < a.length; index++) {
+			if (a[index]![0] !== b[index]![0]) return false;
+			pending.push([a[index]![1], b[index]![1]]);
+		}
+	}
+	return true;
+}
+
+function sameCompactionHistory(previous: readonly LoopMessageRow[], current: readonly LoopMessageRow[]): boolean {
+	return current.length === previous.length && current.every((row, index) => {
+		const prior = previous[index]!;
+		return row.seq === prior.seq && row.position === prior.position && row.origin === prior.origin &&
+			row.message_json === prior.message_json && row.tool_result_view_json === prior.tool_result_view_json &&
+			row.tool_result_view_version === prior.tool_result_view_version && row.display_tool_name === prior.display_tool_name;
+	});
+}
+
+const maxCompactionHistoryRetries = 2;
+const maxStaleCompactionPlans = 8;
+type CompactionSessionContext = { id: string };
 type RuntimeCompactionSelectionOptions = CompactionSelectionOptions<LoopMessageRow> & { excludedSeqs?: ReadonlySet<number> };
 // Each async session keeps its own identity when an older call outlives Stop.
 const compactionSessionScope = new AsyncLocalStorage<CompactionSessionContext>();
@@ -2115,7 +2145,12 @@ export class BotRuntime {
 		);
 		if (summary) {
 			const message = { role: 'assistant' as const, content: summary };
-			const messageJson = JSON.stringify(message);
+			if (jsonSize(message, runtimeStoredValueByteLimit) === Infinity) {
+				// An escaped UTF-16 code unit costs at most six JSON bytes.
+				const overhead = jsonSize({ role: message.role, content: '' });
+				message.content = truncateForContext(summary, Math.floor((runtimeStoredValueByteLimit - overhead) / 6));
+			}
+			const messageJson = runtimeStoredJson(message);
 			this.state.storage.sql.exec(
 				`INSERT INTO loop_messages (position, run_id, role, message_json, origin, status, token_estimate, created_at)
 					VALUES (1, 'legacy-migration', 'assistant', ?, 'legacy_migration', 'complete', ?, ?)`,
@@ -2245,7 +2280,7 @@ export class BotRuntime {
 			 VALUES (?, ?)
 			 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
 			key,
-			JSON.stringify(value),
+			key === 'pending_tool_v3' ? runtimeStoredJson(value) : JSON.stringify(value),
 		);
 	}
 
@@ -3047,20 +3082,30 @@ export class BotRuntime {
 	// on success, failure or recovery. It never contains a queue of old calls.
 	private setPendingTool(text: BotText, runId: string, toolCall: ToolCall, args: Record<string, unknown>, assistant: ChatMessage, assistantSeq: number | null, request: { id: string; eventSeq: number }): void {
 		assertExecutionPublication();
-		this.setRuntimeState('pending_tool_v3', { kind: 'provider_group', instructionLocale: text.locale, stage: 'prepared', runId, toolCall, args, assistant, assistantSeq, requestId: request.id, requestEventSeq: request.eventSeq } satisfies PendingProviderTool);
+		const persisted = { kind: 'provider_group', instructionLocale: text.locale, stage: 'prepared', runId,
+			toolCall: toolCallForHistory(toolCall), args: providerToolArgs(toolCall.function.name, args),
+			assistant: { ...assistant, tool_calls: undefined }, assistantSeq, requestId: request.id, requestEventSeq: request.eventSeq,
+		} satisfies PendingProviderTool;
+		this.setRuntimeState('pending_tool_v3', persisted);
+	}
+
+	private pendingToolForCall(runId: string, toolCallId: string): PendingProviderTool | undefined {
+		const row = this.state.storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'pending_tool_v3' AND json_extract(value_json, '$.runId') = ? AND json_extract(value_json, '$.toolCall.id') = ? LIMIT 1", runId, toolCallId).toArray()[0];
+		return row ? JSON.parse(row.value_json) as PendingProviderTool : undefined;
 	}
 
 	private markPendingToolDispatched(runId: string, toolCallId: string): void {
-		this.state.storage.sql.exec("UPDATE runtime_state SET value_json = json_set(value_json, '$.stage', 'dispatched') WHERE key = 'pending_tool_v3' AND json_extract(value_json, '$.runId') = ? AND json_extract(value_json, '$.toolCall.id') = ?", runId, toolCallId);
+		const pending = this.pendingToolForCall(runId, toolCallId);
+		if (pending) this.setRuntimeState('pending_tool_v3', { ...pending, stage: 'dispatched' } satisfies PendingProviderTool);
 	}
 
 	private markPendingToolReading(runId: string, toolCallId: string): void {
-		this.state.storage.sql.exec("UPDATE runtime_state SET value_json = json_set(value_json, '$.stage', 'reading') WHERE key = 'pending_tool_v3' AND json_extract(value_json, '$.runId') = ? AND json_extract(value_json, '$.stage') = 'prepared' AND json_extract(value_json, '$.toolCall.id') = ?", runId, toolCallId);
+		const pending = this.pendingToolForCall(runId, toolCallId);
+		if (pending?.stage === 'prepared') this.setRuntimeState('pending_tool_v3', { ...pending, stage: 'reading' } satisfies PendingProviderTool);
 	}
 
 	private pendingMutationIdentity(runId: string, toolCallId: string): MutationIdentity | undefined {
-		const row = this.state.storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'pending_tool_v3' AND json_extract(value_json, '$.runId') = ? AND json_extract(value_json, '$.toolCall.id') = ? LIMIT 1", runId, toolCallId).toArray()[0];
-		return row ? (JSON.parse(row.value_json) as PendingProviderTool).mutationIdentity : undefined;
+		return this.pendingToolForCall(runId, toolCallId)?.mutationIdentity;
 	}
 
 	private clearPendingTool(runId: string): void {
@@ -3098,10 +3143,10 @@ export class BotRuntime {
 		let event: BotRuntimeEvent | undefined;
 		this.runtimeMessageStore().appendProviderToolResult(
 			context,
-			{ runId, message: { ...assistant, tool_calls: [pending.toolCall] }, origin: 'provider_response', status: 'interrupted', ...(pending.kind === 'provider_group' ? { options: { streamSeq: pending.requestEventSeq, requestId: pending.requestId } } : {}) },
+			{ runId, message: { ...assistant, tool_calls: [toolCallForHistory(pending.toolCall)] }, origin: 'provider_response', status: 'interrupted', ...(pending.kind === 'provider_group' ? { options: { streamSeq: pending.requestEventSeq, requestId: pending.requestId } } : {}) },
 			{ runId, message: attachToolResultView({ role: 'tool', tool_call_id: pending.toolCall.id, content: JSON.stringify(outcome) }, settlementResultView(settlement.outcome === 'unknown' ? 'outcome_unknown' : settlement.outcome, settlement.outcome === 'not_dispatched' ? resultMessage('recovery.notDispatched') : settlement.outcome === 'interrupted' ? resultMessage('recovery.interrupted') : unknownOutcomeText(pending.toolCall.function.name), text)), origin: 'tool_failure', status: 'interrupted' },
 			assistantSeq,
-			() => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: pending.toolCall.function.name, args: pending.args, mutationIdentity: pending.mutationIdentity, arguments: pending.toolCall.function.arguments, result: outcome, outcome: settlement.outcome }); },
+			() => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: pending.toolCall.function.name, args: pending.args, mutationIdentity: pending.mutationIdentity, arguments: toolCallForHistory(pending.toolCall).function.arguments, result: outcome, outcome: settlement.outcome }); },
 		);
 		if (event) this.broadcast(event);
 	}
@@ -3114,7 +3159,7 @@ export class BotRuntime {
 		const raw = log.completedResponse(publication.attemptId);
 		const payload = JSON.parse(raw) as { message: ChatMessage };
 		const message = providerResponseMessageForHistory({ content: payload.message.content ?? '', reasoning: payload.message.reasoning ?? '', reasoningFormat: payload.message.reasoning_format, reasoningDetails: (payload.message.reasoning_details ?? []).map(runtimeRecord), toolCalls: payload.message.tool_calls ?? [] });
-		const calls = (message?.tool_calls ?? []).filter(call => publication.pendingCallIds.includes(call.id));
+		const calls = (message?.tool_calls ?? []).filter(call => publication.pendingCallIds.includes(call.id)).map(toolCallForHistory);
 		if (calls.length !== publication.pendingCallIds.length) throw new RepositoryError('conflict', 'The pending response calls are not retained.', 409);
 		if (calls.length === 0) {
 			const textOnly = message ? providerResponseMessageForHistory({ content: message.content ?? '', reasoning: message.reasoning ?? '', reasoningFormat: message.reasoning_format, reasoningDetails: (message.reasoning_details ?? []).map(runtimeRecord), toolCalls: [] }) : null;
@@ -3922,7 +3967,7 @@ export class BotRuntime {
 						context,
 						{
 							runId,
-							message: { ...assistantMessage, tool_calls: [recordedToolCall] },
+							message: { ...assistantMessage, tool_calls: [toolCallForHistory(recordedToolCall)] },
 							origin: 'provider_response',
 							status: responseStatus,
 							options: { streamSeq: requestEvent.seq },
@@ -4021,7 +4066,7 @@ export class BotRuntime {
 				consecutiveToolFailures += 1;
 				this.appendEvent(runId, 'tool_result', {
 					name: toolCall.function.name || 'unknown_tool',
-					args,
+					args: failure.args,
 					result: failure,
 					displayContext: { worldHandle: bot.homeWorldHandle },
 					error: true,
@@ -4058,7 +4103,7 @@ export class BotRuntime {
 					if (!pendingToolCallIds.has(remaining.id)) continue;
 					pendingToolCallIds.delete(remaining.id);
 					const outcome = { kind: 'not_attempted', message: bot.text.format('recovery.unknown.siblingNotAttempted') };
-					const event = this.appendEvent(runId, 'tool_result', { name: remaining.function.name, arguments: remaining.function.arguments, result: outcome, outcome: 'not_started', unknownOutcomeCount });
+					const event = this.appendEvent(runId, 'tool_result', { name: remaining.function.name, arguments: toolCallForHistory(remaining).function.arguments, result: outcome, outcome: 'not_started', unknownOutcomeCount });
 					appendAssistantToolResultPair(remaining, attachToolResultView({ role: 'tool', tool_call_id: remaining.id, content: JSON.stringify(outcome) }, settlementResultView('not_attempted', { kind: 'message', key: 'recovery.unknown.siblingNotAttempted', parameters: {} }, bot.text)), 'tool_failure', 'complete', { displayEventSeq: event.seq });
 					await this.dropGeneratedProviderToolCall(runId, requestEvent.seq, remaining, 'earlier_outcome_unknown');
 				}
@@ -4143,7 +4188,7 @@ export class BotRuntime {
 						const related = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.related);
 						const unrelated = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.unrelated);
 						pendingToolCallIds.delete(toolCall.id);
-						const event = this.appendEvent(runId, 'tool_result', { name: canonicalName, args, result: outcome, outcome: 'partial', ownerDiagnostic: { cause: runtimeErrorCause(error.cause) } });
+						const event = this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), result: outcome, outcome: 'partial', ownerDiagnostic: { cause: runtimeErrorCause(error.cause) } });
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_result', unknown ? 'interrupted' : 'complete', { displayEventSeq: event.seq });
 						const seenItems = error.items.flatMap((item) => item.kind === 'recorded' ? seenItemsFromToolResultEnvelope(item.envelope) : []);
 						await this.finishToolBookkeeping(bot, runId, { name: canonicalName, result: outcome, providerResult: outcome, envelope: { kind: 'batch_settled' }, displayEventSeq: event.seq,
@@ -4192,7 +4237,7 @@ export class BotRuntime {
 						successfulToolCallsThisIteration += 1;
 						mutatingToolUsedThisIteration ||= mutableToolNames.has(canonicalName);
 						if (error.scope.related) spotlightMutationCount += 1;
-						this.appendEvent(runId, 'tool_result', { name: canonicalName, args, mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'committed', ownerDiagnostic: { message: error.message } });
+						this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'committed', ownerDiagnostic: { message: error.message } });
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_result', 'complete');
 						if (runContext.spotlightId) {
 							await this.dropPendingGeneratedProviderToolCalls(runId, requestEvent.seq, response.toolCalls, pendingToolCallIds, 'committed_result_unavailable');
@@ -4211,7 +4256,7 @@ export class BotRuntime {
 						const outcome = { kind: 'outcome_unknown', message: unknownToolOutcomeMessage(bot.text, canonicalName) };
 						const outcomeView = settlementResultView('outcome_unknown', unknownOutcomeText(canonicalName), bot.text);
 						pendingToolCallIds.delete(toolCall.id);
-						this.appendEvent(runId, 'tool_result', { name: canonicalName, args, mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'unknown' });
+						this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'unknown' });
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_failure', 'interrupted');
 						if (await recoverUnknownOutcome(error) === 'pause') {
 							await this.appendSyntheticLimitLogOff(bot, runId, runContext, 'repeated_outcome_unknown');
@@ -4359,7 +4404,7 @@ export class BotRuntime {
 			const settlement = interruptedToolSettlement(settlementText, toolCall.function.name, active?.stage ?? 'prepared');
 			const content = JSON.stringify(settlement.result);
 			let event: BotRuntimeEvent | undefined;
-			const commit = () => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: toolCall.function.name, ...(active ? { args: active.args, mutationIdentity: active.mutationIdentity } : {}), arguments: toolCall.function.arguments, result: settlement.result, outcome: settlement.outcome }); };
+			const commit = () => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: toolCall.function.name, ...(active ? { args: active.args, mutationIdentity: active.mutationIdentity } : {}), arguments: toolCallForHistory(toolCall).function.arguments, result: settlement.result, outcome: settlement.outcome }); };
 			const toolMessage: ChatMessage = {
 				role: 'tool',
 				tool_call_id: toolCall.id,
@@ -5179,7 +5224,13 @@ export class BotRuntime {
 		});
 		// The snapshot changes only while retrying this request. Artifact writes
 		// receive the successful response's copy, never mutable ambient state.
-		if (this.hasRuntimeStorage()) this.state.storage.sql.exec("UPDATE events SET payload_json = json_set(payload_json, '$.inferenceAttribution', json(?)) WHERE seq = ? AND run_id = ?", JSON.stringify(attribution), requestSeq, runId);
+		if (this.hasRuntimeStorage()) {
+			const json = runtimeStoredJson(attribution);
+			this.state.storage.sql.exec(
+				"UPDATE events SET payload_json = json_set(payload_json, '$.inferenceAttribution', json(?)) WHERE seq = ? AND run_id = ? AND length(CAST(json_set(payload_json, '$.inferenceAttribution', json(?)) AS BLOB)) <= ?",
+				json, requestSeq, runId, json, runtimeStoredValueByteLimit,
+			);
+		}
 		return attribution;
 	}
 
@@ -6286,7 +6337,9 @@ export class BotRuntime {
 			markToolDispatched: beforeMutation,
 			markToolReading: () => { if (toolCallId) this.markPendingToolReading(runId, toolCallId); },
 			recordMutationIdentity: (identity) => {
-				if (identity) this.state.storage.sql.exec("UPDATE runtime_state SET value_json = json_set(value_json, '$.mutationIdentity', json(?)) WHERE key = 'pending_tool_v3' AND json_extract(value_json, '$.runId') = ? AND json_extract(value_json, '$.toolCall.id') = ?", JSON.stringify(identity), runId, toolCallId ?? null);
+				if (!identity || !toolCallId) return;
+				const pending = this.pendingToolForCall(runId, toolCallId);
+				if (pending) this.setRuntimeState('pending_tool_v3', { ...pending, mutationIdentity: identity });
 			},
 			recentToolResultRows: () =>
 				this.state.storage.sql
@@ -6489,7 +6542,7 @@ export class BotRuntime {
 		const profileHandles: string[] = [];
 		for (const event of notificationView.events) {
 			const parent = notificationReplyParent(event);
-			if (parent && (!parents.has(parent.id) || event.kind === 'reply' && !parents.get(parent.id)!.modern)) {
+			if (parent && parseCommentRef(parent.id) && (!parents.has(parent.id) || event.kind === 'reply' && !parents.get(parent.id)!.modern)) {
 				parents.set(parent.id, { threadId: parent.threadId, modern: event.kind === 'reply' });
 			}
 			if ('actor' in event && event.actor?.entityId !== bot.id && event.actor?.handle) profileHandles.push(event.actor.handle);
@@ -7343,6 +7396,8 @@ export class BotRuntime {
 				for (const row of rowsToCompact) deferredSeqs.add(row.seq);
 				continue;
 			}
+			// The retired rows can release a dependency that blocked an earlier group.
+			deferredSeqs.clear();
 			compactionAttempts += 1;
 			if (options.reason === 'threshold') {
 				return null;
@@ -7557,8 +7612,9 @@ export class BotRuntime {
 			// Only groups after the last legacy result remain outside compaction.
 			const rows = groups.slice(0, lastLegacyGroup + 1).flatMap(group => group.rows);
 			const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
-			await this.compactLoopMessageRowsInBatches(context, bot, settings, crypto.randomUUID(), new AbortController().signal, rows, 'auto', {}, cost);
+			const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, crypto.randomUUID(), new AbortController().signal, rows, 'auto', {}, cost);
 			const remaining = this.legacyToolRowCount();
+			if (!retired.length && remaining >= before) return { kind: 'unchanged', before, remaining, ...cost };
 			return remaining === 0
 				? { kind: 'compacted', before, remaining, ...cost }
 				: { kind: 'failed', errorKind: 'legacy_rows_remain', before, remaining, ...cost };
@@ -7611,15 +7667,15 @@ export class BotRuntime {
 		legacyCost?: LegacyHistoryCost,
 	): Promise<LoopMessageRow[]> {
 		const sessionId = this.agentLogStore().startSession(runId, { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : 'visit' });
-		return compactionSessionScope.run({ id: sessionId, retainedSources: new Set() }, async () => {
+		return compactionSessionScope.run({ id: sessionId }, async () => {
 			try {
 				const retired = await this.compactLoopMessageBatchesForSession(context, bot, settings, runId, signal, rows, mode, metrics, legacyCost);
 				const summary = this.state.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY seq DESC LIMIT 1", sessionId).toArray()[0];
-				if (!summary && mode === 'manual' && retired.length) {
+				if (!summary && retired.length) {
 					throw new CompactionSummaryMissingError();
 				}
 				if (summary) this.agentLogStore().settleSession(sessionId, { kind: 'succeeded', summarySeq: summary.seq });
-				else this.agentLogStore().settleSession(sessionId, { kind: 'failed', error: { kind: 'runtime_error', message: 'Compaction produced no summary.' } });
+				else this.agentLogStore().settleSession(sessionId, { kind: 'skipped' });
 				return retired;
 			} catch (error) {
 				this.agentLogStore().settleSession(sessionId, { kind: 'failed', error: agentLogFailure(error) });
@@ -7631,7 +7687,7 @@ export class BotRuntime {
 	private async compactLoopMessageBatchesForSession(
 		context: ResultRenderContext, bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal, rows: LoopMessageRow[], mode: 'auto' | 'manual', metrics: CompactionMetrics, legacyCost?: LegacyHistoryCost,
 	): Promise<LoopMessageRow[]> {
-		const retainedSources = compactionSessionScope.getStore()?.retainedSources;
+		const deferred = new Set<number>();
 		const retired: LoopMessageRow[] = [];
 		let remaining = rows;
 		let batchIndex = 0;
@@ -7642,7 +7698,9 @@ export class BotRuntime {
 				settings,
 				effectiveTickSettings(bot.tickSettings).contextWindowTokens,
 			);
-			const estimates = remaining.map((row) => ({
+			const available = remaining.filter(row => !deferred.has(row.seq));
+			if (!available.length) break;
+			const estimates = available.map((row) => ({
 				row,
 				tokens: estimateChatMessageTokens(this.renderLoopMessageRow(context, row), calibration),
 			}));
@@ -7651,7 +7709,7 @@ export class BotRuntime {
 				this.compactionPromptTokenLimit(
 					context,
 					bot,
-					remaining,
+					available,
 					calibration,
 					providerTools,
 					providerCompactionMode(settings),
@@ -7684,13 +7742,21 @@ export class BotRuntime {
 				...(rows.length !== selected.length ? { batchIndex } : {}),
 				...(selection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
 			}, legacyCost);
+			if (!compactedRows.length) {
+				for (const row of selected) deferred.add(row.seq);
+				continue;
+			}
 			retired.push(...compactedRows);
-			const selectedSeqs = new Set((compactedRows.length > 0 ? compactedRows : selected).map((row) => row.seq));
-			// A committed batch can hydrate tool results in the remaining rows.
-			remaining = remaining.filter((row) => !selectedSeqs.has(row.seq) && !retainedSources?.has(row.seq)).map(row => this.runtimeMessageStore().loopMessageRow(row.seq) ?? row);
+			const retiredSeqs = new Set(compactedRows.map(row => row.seq));
+			// A committed batch changes both body dependencies and stored repairs.
+			deferred.clear();
+			remaining = remaining.filter(row => !retiredSeqs.has(row.seq)).flatMap(row => {
+				const current = this.runtimeMessageStore().loopMessageRow(row.seq);
+				return current && !current.deleted_at && current.compacted_by == null ? [current] : [];
+			});
 			batchIndex += 1;
 		}
-		return retired;
+		return retired.sort((left, right) => left.position - right.position || left.seq - right.seq);
 	}
 
 	private compactionRowsLeaveOutputBudget(
@@ -7721,12 +7787,13 @@ export class BotRuntime {
 		const store = this.agentLogStore();
 		const trigger: AgentLogCompactionTrigger = { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : metrics.allowedPromptTokens !== undefined ? 'admission' : 'visit' };
 		const sessionId = store.startSession(runId, trigger);
-		return compactionSessionScope.run({ id: sessionId, retainedSources: new Set() }, async () => {
+		return compactionSessionScope.run({ id: sessionId }, async () => {
 			try {
 				const result = await this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost);
 				const summary = this.state.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY seq DESC LIMIT 1", sessionId).toArray()[0];
 				if (summary) store.settleSession(sessionId, { kind: 'succeeded', summarySeq: summary.seq });
-				else store.settleSession(sessionId, { kind: 'failed', error: { kind: 'runtime_error', message: 'Compaction produced no summary.' } });
+				else if (result.length) throw new CompactionSummaryMissingError();
+				else store.settleSession(sessionId, { kind: 'skipped' });
 				return result;
 			} catch (error) {
 				store.settleSession(sessionId, { kind: 'failed', error: agentLogFailure(error) });
@@ -7760,8 +7827,25 @@ export class BotRuntime {
 		let compactedMessages: ChatMessage[] = [];
 		let providerRows: LoopMessageRow[];
 		let repairs: CompactionResultRow[];
-		let retainedSourceSeqs: number[];
 		let outputLimitShrinkAttempts = 0;
+		let historyRetries = 0;
+		let stalePlans = 0;
+		let successfulInput: unknown;
+		const calibration = this.textTokenCalibration(settings.model);
+		const requestContextWindowTokens = effectiveContextWindowTokensForModel(
+			settings,
+			effectiveTickSettings(bot.tickSettings).contextWindowTokens,
+		);
+		const compactionMode = providerCompactionMode(settings);
+		let compactionReasoning: CompactionAttemptReasoningState | undefined;
+		const historyChanged = () => {
+			const error = new CompactionHistoryChangedError();
+			if (summaryEvent) this.replaceEventPayload(summaryEvent, {
+				...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
+				status: 'failed', error: error.message, errorKind: error.kind,
+			});
+			return error;
+		};
 
 		for (;;) {
 			const active = this.activeLoopMessageRows();
@@ -7770,22 +7854,21 @@ export class BotRuntime {
 			const groups = loopMessageCompactionGroups(providerCandidates.map(row => ({ row, tokens: 0 })))
 				.map(group => group.rows).filter(rows => rows.every(row => candidateSeqs.has(row.seq)));
 			const decoded = groups.length ? await prepareCompactionResults(active, context.text.format('result.comment.upthread.incomplete')) : [];
+			if (signal.aborted) throw new TickStoppedError();
+			if (!sameCompactionHistory(active, this.activeLoopMessageRows())) {
+				if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
+				continue;
+			}
 			const plan = planCompactionRestoration(groups, decoded);
 			providerRows = plan.rows;
 			repairs = plan.repairs;
-			retainedSourceSeqs = plan.retainedSourceSeqs;
 			if (!providerRows.length) {
-				for (const seq of retainedSourceSeqs) session?.retainedSources.add(seq);
-				if (summaryEvent) this.replaceEventPayload(summaryEvent, { ...compactionEventPayload, status: 'failed' });
+				if (summaryEvent) this.replaceEventPayload(summaryEvent, {
+					...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq), status: 'skipped',
+				});
 				return [];
 			}
-			const calibration = this.textTokenCalibration(settings.model);
-			const requestContextWindowTokens = effectiveContextWindowTokensForModel(
-				settings,
-				effectiveTickSettings(bot.tickSettings).contextWindowTokens,
-			);
-			const compactionMode = providerCompactionMode(settings);
-			const compactionReasoning = this.compactionReasoningForSettings(settings);
+			compactionReasoning ??= this.compactionReasoningForSettings(settings);
 			ledgerRows = this.compactionLedgerRows(providerRows, active);
 			const origins = legacyResultTools(active);
 			compactedMessages = providerRows.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq)));
@@ -7839,69 +7922,72 @@ export class BotRuntime {
 				...(outputLimitShrinkAttempts > 0 ? { outputLimitShrinkAttempts } : {}),
 				...(overBudgetFallback ? { overBudgetFallback: true } : {}),
 			};
-			if (!summaryEvent) {
-				summaryEvent = this.appendEvent(runId, 'compaction', {
-					...compactionEventPayload,
-					status: 'pending',
-				});
-			} else {
-				this.replaceEventPayload(summaryEvent, {
-					...compactionEventPayload,
-					inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
-					status: 'pending',
-				});
-			}
-
-			try {
-				response = providerActive
-					? await this.callProviderForCompaction(
-							settings,
-							compactionMessages,
-							runId,
-							signal,
-							compactionLimits,
-							compactionTools,
-							compactionMode,
-							summaryEvent.seq,
-							summaryEvent.createdAt,
-							bot,
-							compactionReasoning,
-							requestContextWindowTokens,
-							legacyCost,
-						)
-					: {
-							compactionReasoning,
-							content: deterministicCompactionSummary('', recentActivity),
-						};
-			} catch (error) {
-				const reducedRows = isProviderCompactionOutputLimitFailure(error)
-					? reducedCompactionRowsAfterOutputLimit(providerRows, calibration, context)
-					: providerRows;
-				if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
-					outputLimitShrinkAttempts += 1;
-					candidates = reducedRows;
-					continue;
+			const input = {
+				messages: compactionMessages, tools: compactionTools, responseFormat: compactionResponseFormat,
+				maxCompletionTokens: compactionLimits.maxCompletionTokens,
+			};
+			if (!response || !sameCompactionInput(successfulInput, input)) {
+				if (response && ++historyRetries > maxCompactionHistoryRetries) throw historyChanged();
+				if (!summaryEvent) {
+					summaryEvent = this.appendEvent(runId, 'compaction', {
+						...compactionEventPayload,
+						status: 'pending',
+					});
+				} else {
+					this.replaceEventPayload(summaryEvent, {
+						...compactionEventPayload,
+						inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
+						status: 'pending',
+					});
 				}
-				const failedReasoning = failedCompactionReasoningDiagnostic(error);
-				this.replaceEventPayload(summaryEvent, {
-					...compactionEventPayload,
-					inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
-					...(failedReasoning ? { compactionReasoning: failedReasoning } : {}),
-					status: 'failed',
-					error: runtimeErrorText(error),
-				});
-				throw error;
+
+				try {
+					response = providerActive
+						? await this.callProviderForCompaction(
+								settings,
+								compactionMessages,
+								runId,
+								signal,
+								compactionLimits,
+								compactionTools,
+								compactionMode,
+								summaryEvent.seq,
+								summaryEvent.createdAt,
+								bot,
+								compactionReasoning,
+								requestContextWindowTokens,
+								legacyCost,
+							)
+						: {
+								compactionReasoning,
+								content: deterministicCompactionSummary('', recentActivity),
+							};
+				} catch (error) {
+					const reducedRows = isProviderCompactionOutputLimitFailure(error)
+						? reducedCompactionRowsAfterOutputLimit(providerRows, calibration, context)
+						: providerRows;
+					if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
+						outputLimitShrinkAttempts += 1;
+						candidates = reducedRows;
+						continue;
+					}
+					const failedReasoning = failedCompactionReasoningDiagnostic(error);
+					this.replaceEventPayload(summaryEvent, {
+						...compactionEventPayload,
+						inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
+						...(failedReasoning ? { compactionReasoning: failedReasoning } : {}),
+						status: 'failed',
+						error: runtimeErrorText(error),
+					});
+					throw error;
+				}
+				await this.renewProgressLease(bot.id, runId, signal);
+				successfulInput = input;
 			}
-			await this.renewProgressLease(bot.id, runId, signal);
 			// The provider call can overlap an owner deleting or restoring old history.
 			// Replan from the current rows before publishing any summary or repairs.
-			const current = this.activeLoopMessageRows();
-			if (current.length === active.length && current.every((row, index) => {
-				const previous = active[index]!;
-				return row.seq === previous.seq && row.position === previous.position &&
-					row.message_json === previous.message_json && row.tool_result_view_json === previous.tool_result_view_json &&
-					row.tool_result_view_version === previous.tool_result_view_version && row.display_tool_name === previous.display_tool_name;
-			})) break;
+			if (sameCompactionHistory(active, this.activeLoopMessageRows())) break;
+			if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
 		}
 		if (!summaryEvent || !compactionEventPayload || !compactionLimits || !response) {
 			throw new Error('Context compaction did not produce a summary event.');
@@ -7948,7 +8034,6 @@ export class BotRuntime {
 			});
 		};
 		this.runStorageTransactionSync(commit);
-		for (const seq of retainedSourceSeqs) session?.retainedSources.add(seq);
 		this.broadcastControl({ type: 'loop_messages_reset' });
 		return providerRows;
 	}
@@ -7981,7 +8066,7 @@ export class BotRuntime {
 			if (repair.kind === 'typed') {
 				const { view } = repair;
 				if (jsonSize(view, storedReadViewByteLimit) === Infinity) continue;
-				const json = JSON.stringify(view);
+				const json = runtimeStoredJson(view);
 				if (json !== row.tool_result_view_json) {
 					const content = renderToolResultView(view, context);
 					this.state.storage.sql.exec('UPDATE loop_messages SET tool_result_view_json = ?, token_estimate = ? WHERE seq = ?', json, estimateTextTokens(content), row.seq);
@@ -7991,7 +8076,7 @@ export class BotRuntime {
 			const content = repair.projection.updatedContent();
 			if (content === undefined) continue;
 			const message = { ...repair.message, content };
-			const json = JSON.stringify(message);
+			const json = runtimeStoredJson(message);
 			this.state.storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', json, estimateLoopMessageTokens(message), row.seq);
 			this.recordLoopMessageLog(row.seq, 'message', json);
 			this.recordLoopMessageLog(row.seq, 'tool_result', content);
@@ -8827,12 +8912,12 @@ function profileHandleFromUsername(value: unknown): string | null {
 }
 
 export function spotlightSyntheticToolChains(context: SpotlightSyntheticContext): SyntheticReadToolChain[] {
-	const byThread = Map.groupBy(context.content, item => item.threadId);
-	const rootByThread = new Map((context.threads ?? []).map(thread => [thread.threadId, thread.rootCommentId]));
+	const byThread = Map.groupBy(context.content.filter(item => parseThreadRef(item.threadId) && parseCommentRef(item.id)), item => item.threadId);
+	const rootByThread = new Map((context.threads ?? []).filter(thread => parseThreadRef(thread.threadId)).map(thread => [thread.threadId, thread.rootCommentId]));
 	if (context.targetType === 'comments') {
 		const linksByThread = new Map([...byThread].map(([threadId, items]) => [threadId, indexCommentLinks(items)]));
 		const saved = new Map((context.commentTargets ?? []).map(target => [target.commentId, target]));
-		return context.content.filter(item => item.focused || item.target).map(item => {
+		return context.content.filter(item => (item.focused || item.target) && parseCommentRef(item.id) && parseThreadRef(item.threadId)).map(item => {
 			const target = saved.get(item.id);
 			const links = linksByThread.get(item.threadId)!;
 			// Delivery of an old snapshot leaves its historical seen rows intact (issue #373).

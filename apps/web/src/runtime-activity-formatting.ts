@@ -836,6 +836,7 @@ function logOffToolResultSummary(
 }
 
 function compactionTitle(payload: Record<string, unknown>): string {
+	if (payload.status === "skipped") return "Compaction skipped";
 	const status = stringValue(payload.status);
 	if (status === "failed") {
 		return "Context compaction failed";

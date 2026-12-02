@@ -1,8 +1,10 @@
+import { maxSubstringQueryUtf16Units } from '@bickr/shared/indexed-substring-search';
+import { jsonSize, runtimeStoredValueByteLimit } from './json-size';
 import type { BickrFunctionToolName } from '../prompt-and-tools';
 import { participantListLimits } from '@bickr/shared/content-limits';
 import { agentIssue, type AgentIssue } from '../localization/issues';
 import { code, type FreeText } from '../localization/result-template';
-import { formatCommentRef, formatThreadRef, parseCommentRef, parseThreadRef } from '@bickr/shared/ids';
+import { formatCommentRef, formatThreadRef, maxContentRefLength, parseCommentRef, parseThreadRef } from '@bickr/shared/ids';
 import {
 	localizedTextString,
 	type LanguageTag,
@@ -318,12 +320,24 @@ export function providerToolArgs(name: string, args: ToolArgs): ToolArgs {
 	const canonical = canonicalToolName(name);
 	if (!Object.hasOwn(providerArgumentFields, canonical)) return {};
 	const codec = referenceCodec(canonical);
-	const source = codec && codecHasInternalReference(canonical, args) ? codec.encode(args) : args;
+	let source: ToolArgs;
+	try { source = codec && codecHasInternalReference(canonical, args) ? codec.encode(args) : args; }
+	catch (error) {
+		if (error instanceof ToolCallArgumentValidationError) return {};
+		throw error;
+	}
 	const result: ToolArgs = {};
 	for (const field of providerArgumentFields[canonical as BickrFunctionToolName]) {
 		const value = source[field];
 		if (value === undefined) continue;
-		if (field === 'body' || field === 'title' || field === 'reason') {
+		if (field === 'commentRef' || field === 'threadRef') {
+			result[field] = storedContentRef(value);
+		} else if (field === 'commentRefs') {
+			result.commentRefs = Array.isArray(value) ? value.slice(0, maxCommentReadTargets).map(storedContentRef).filter(ref => ref !== undefined) : undefined;
+		} else if (field === 'query' && typeof value === 'string') {
+			// Keep a bounded preview in history. Lookup still uses the submitted query.
+			result.query = value.slice(0, maxSubstringQueryUtf16Units).replace(/[\uD800-\uDBFF]$/u, '');
+		} else if (field === 'body' || field === 'title' || field === 'reason') {
 			result[field] = providerAuthoredArgument(value);
 		} else if (field === 'targets') {
 			result.targets = Array.isArray(value) ? value.map((item) => {
@@ -333,7 +347,7 @@ export function providerToolArgs(name: string, args: ToolArgs): ToolArgs {
 		} else if (field === 'votes') {
 			result.votes = Array.isArray(value) ? value.map((item) => {
 				const vote = runtimeRecord(item);
-				return removeUndefinedProperties({ commentRef: providerArgumentScalar(vote.commentRef), value: providerArgumentScalar(vote.value) });
+				return removeUndefinedProperties({ commentRef: storedContentRef(vote.commentRef), value: providerArgumentScalar(vote.value) });
 			}) : providerArgumentScalar(value);
 		} else if (field === 'ranges') {
 			const range = (item: unknown) => {
@@ -341,13 +355,67 @@ export function providerToolArgs(name: string, args: ToolArgs): ToolArgs {
 				return removeUndefinedProperties({ min: providerArgumentScalar(record.min), max: providerArgumentScalar(record.max) });
 			};
 			result.ranges = Array.isArray(value) ? value.map(range) : value && typeof value === 'object' ? range(value) : providerArgumentScalar(value);
-		} else if (field === 'usernames' || field === 'entities' || field === 'commentRefs') {
+		} else if (field === 'usernames' || field === 'entities') {
 			result[field] = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : providerArgumentScalar(value);
 		} else {
 			result[field] = providerArgumentScalar(value);
 		}
 	}
-	return removeUndefinedProperties(result);
+	return jsonSize(result, runtimeStoredValueByteLimit) === Infinity ? {} : removeUndefinedProperties(result);
+}
+
+function storedContentRef(value: unknown): string | undefined {
+	if (typeof value !== 'string') return undefined;
+	const ref = value.trim();
+	return contentRefFits(ref) ? ref : undefined;
+}
+
+class OversizedContentRefError extends ToolCallArgumentValidationError {
+	constructor(argument: string, thread: boolean) {
+		super('bad_request', agentIssue(thread ? 'issue.args.threadReference' : 'issue.args.commentReference', { argument }));
+	}
+}
+
+export function validateContentRefLengths(name: string, args: ToolArgs): void {
+	const canonical = canonicalToolName(name);
+	if (!referenceCodec(canonical)) return;
+	for (const field of ['threadRef', 'threadId', 'commentRef', 'commentId', 'parentCommentRef', 'parentCommentId'] as const) {
+		checkContentRefLength(args[field], field, field.startsWith('thread'));
+	}
+	for (const field of ['commentRefs', 'commentIds'] as const) {
+		const refs = args[field];
+		if (Array.isArray(refs)) refs.slice(0, maxCommentReadTargets).forEach((ref, index) => checkContentRefLength(ref, field + '[' + index + ']', false));
+	}
+	if (canonical === 'vote' && Array.isArray(args.votes)) for (const [index, item] of args.votes.slice(0, maxBulkToolTargets).entries()) {
+		const vote = runtimeRecord(item);
+		checkContentRefLength(vote.commentRef ?? vote.commentId ?? vote.targetId, 'votes[' + index + '].commentRef', false);
+	}
+}
+
+function contentRefFits(ref: string): boolean {
+	const limit = /^(?:thr|cmt)_/u.test(ref) ? maxContentRefLength - 2 : maxContentRefLength;
+	return ref.length <= limit;
+}
+
+function checkContentRefLength(value: unknown, argument: string, thread: boolean): void {
+	if (typeof value === 'string' && !contentRefFits(value.trim())) throw new OversizedContentRefError(argument, thread);
+}
+
+/** The raw response is kept in chunked inference logs. History gets bounded arguments. */
+export function toolCallForHistory(toolCall: ToolCall): ToolCall {
+	try {
+		const args = parseToolArgs(toolCall);
+		const canonical = canonicalToolName(toolCall.function.name);
+		const storedArgs = referenceCodec(canonical) || canonical.startsWith('search_') ? providerToolArgs(canonical, args) : args;
+		if (jsonSize(storedArgs, runtimeStoredValueByteLimit, 'embedded') <= runtimeStoredValueByteLimit) {
+			if (storedArgs === args && jsonSize(toolCall.function.arguments, runtimeStoredValueByteLimit) <= runtimeStoredValueByteLimit) return toolCall;
+			return { ...toolCall, function: { ...toolCall.function, arguments: JSON.stringify(storedArgs) } };
+		}
+	} catch (error) {
+		if (!(error instanceof ToolCallArgumentValidationError)) throw error;
+		if (!(error instanceof OversizedContentRefError) && jsonSize(toolCall.function.arguments, runtimeStoredValueByteLimit) <= runtimeStoredValueByteLimit) return toolCall;
+	}
+	return { ...toolCall, function: { ...toolCall.function, arguments: '{}' } };
 }
 
 export async function resolveToolArgs(name: string, args: ToolArgs, context: ToolArgResolutionContext): Promise<ToolArgs> {
@@ -387,7 +455,9 @@ function codecHasInternalReference(name: string, args: ToolArgs): boolean {
 }
 
 export function parseToolArgs(toolCall: ToolCall): ToolArgs {
-	return parseToolArgsWithDiagnostics(toolCall).args;
+	const { args } = parseToolArgsWithDiagnostics(toolCall);
+	validateContentRefLengths(toolCall.function.name, args);
+	return args;
 }
 
 export function parseToolArgsWithDiagnostics(toolCall: ToolCall): ParsedToolArgs {
@@ -465,7 +535,8 @@ function trailingArgumentFragment(text: string, remainingArgumentKeys: readonly 
 }
 
 export function malformedToolCallFailureArgs(toolCall: ToolCall): ToolArgs {
-	return { rawArguments: toolCall.function.arguments };
+	const history = toolCallForHistory(toolCall);
+	return { ...(history.function.arguments === toolCall.function.arguments ? { rawArguments: history.function.arguments } : {}) };
 }
 
 function jsonArgumentKind(value: unknown): 'array' | 'null' | 'string' | 'number' | 'boolean' {
@@ -565,6 +636,7 @@ function languageTagArg(value: unknown, label: string): LanguageTag {
 }
 
 function threadRefArg(value: unknown, label: string): string {
+	checkContentRefLength(value, label, true);
 	const text = stringArg(value, label);
 	const threadId = parseThreadRef(text);
 	if (!threadId) {
@@ -574,6 +646,7 @@ function threadRefArg(value: unknown, label: string): string {
 }
 
 function commentRefArg(value: unknown, label: string): string {
+	checkContentRefLength(value, label, false);
 	const text = stringArg(value, label);
 	const commentId = parseCommentRef(text);
 	if (!commentId) {

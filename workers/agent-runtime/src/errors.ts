@@ -435,6 +435,15 @@ export class PromptContextCompactionLimitError extends Error {
 	}
 }
 
+export class CompactionHistoryChangedError extends Error {
+	readonly kind = 'compaction_history_changed';
+
+	constructor() {
+		super('The selected history kept changing during compaction.');
+		this.name = 'CompactionHistoryChangedError';
+	}
+}
+
 export class CompactionSummaryMissingError extends Error {
 	readonly kind = 'missing_compaction_summary';
 	constructor() {
@@ -493,6 +502,7 @@ export class ProviderResponseInterruptedError extends Error {
 }
 
 export function runtimeErrorCause(error: unknown): RuntimeErrorCause | string {
+	if (error instanceof CompactionHistoryChangedError) return { kind: error.kind };
 	if (error instanceof ToolOutcomeUnknownError) {
 		const original = error.originalError;
 		return { kind: error.kind, cause: original instanceof RepositoryError

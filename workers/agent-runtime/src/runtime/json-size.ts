@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+
 type Mode = 'bytes' | 'units' | 'embedded';
 
 /**
@@ -60,4 +62,28 @@ export function jsonSize(value: unknown, allowance = Infinity, mode: Mode = 'byt
 export function embeddedJsonFits(message: object, content: unknown, byteLimit: number): boolean {
 	const fixed = jsonSize({ ...message, content: '' }, byteLimit);
 	return fixed <= byteLimit && jsonSize(content, byteLimit - fixed, 'embedded') !== Infinity;
+}
+
+/** A runtime record can fit in one SQLite value with room below the binding limit. */
+export const runtimeStoredValueByteLimit = 384 * 1024;
+
+export class RuntimeStoredValueTooLargeError extends Error {
+	readonly kind = 'runtime_stored_value_too_large';
+	constructor() {
+		super('The runtime record exceeds the storage allowance.');
+		this.name = 'RuntimeStoredValueTooLargeError';
+	}
+}
+
+export function assertRuntimeStoredValue(value: unknown): void {
+	if (jsonSize(value, runtimeStoredValueByteLimit) === Infinity) throw new RuntimeStoredValueTooLargeError();
+}
+
+export function runtimeStoredJson(value: unknown): string {
+	assertRuntimeStoredValue(value);
+	const json = JSON.stringify(value);
+	// The estimator accepts plain records. A future value with a custom JSON
+	// representation still has to pass the final SQL binding limit.
+	if (Buffer.byteLength(json) > runtimeStoredValueByteLimit) throw new RuntimeStoredValueTooLargeError();
+	return json;
 }

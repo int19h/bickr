@@ -51,7 +51,7 @@ export function logAttemptKind(value: unknown): AgentLogAttemptOutcome['kind'] {
 export function logCompactionOutcome(value: unknown): AgentLogCompactionOutcome {
 	const item = record(value);
 	switch (item.kind) {
-		case 'pending': return { kind: 'pending' };
+		case 'pending': case 'skipped': return { kind: item.kind };
 		case 'succeeded': return { kind: 'succeeded', summarySeq: number(item.summarySeq) };
 		case 'failed': return { kind: 'failed', error: logFailure(item.error) };
 		case 'partial': return { kind: 'partial', summarySeqs: array(item.summarySeqs).map(number), failedBatchCount: number(item.failedBatchCount), error: logFailure(item.error) };

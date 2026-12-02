@@ -1,3 +1,4 @@
+import { assertRuntimeStoredValue } from './json-size';
 import { buildToolResultView, renderToolResultView, resultViewBuildRenderContext, shownReadPosts } from './tool-result-views';
 import { commentParentPath } from '@bickr/shared/comment-path';
 import { formatCommentRef, formatThreadRef } from '@bickr/shared/ids';
@@ -103,6 +104,7 @@ import {
 	normalizeToolArgs,
 	numberArg,
 	providerToolArgs,
+	validateContentRefLengths,
 	queryFollowersToolArgs,
 	randomRangesArg,
 	randomRangesArgIsCanonical,
@@ -156,6 +158,7 @@ export class RuntimeTools {
 	): Promise<ToolResult> {
 		this.runtime.throwIfStopped(runId, runContext.signal);
 		const canonicalName = canonicalToolName(name);
+		validateContentRefLengths(canonicalName, args);
 		const commentReadArgs = canonicalName === 'read_comment_by_id' ? decodeCommentReadProviderArgs(args) : undefined;
 		const normalizedArgs: Record<string, unknown> = commentReadArgs ?? await resolveToolArgs(canonicalName, normalizeToolArgs(canonicalName, args, bot.language), {
 			rootCommentIdForThread: async (threadId) => rootCommentForThread(await readThread(this.runtime.env.BICKR_KV, threadId)).id,
@@ -552,6 +555,7 @@ export class RuntimeTools {
 			providerResultTokenBudget,
 		);
 		if (!view) throw new Error('The tool result has no typed view.');
+		assertRuntimeStoredValue(view);
 		// Both output views and seen-content bookkeeping must use the exact visible
 		// hits after output-budget pruning, never pruned items (8.2).
 		if (envelope.kind === 'posts_searched' && view.kind === 'search_threads') {
