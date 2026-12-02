@@ -3,7 +3,7 @@ import { contextWindowTokensMin } from '@bickr/shared/model';
 import { defaultTickSettings } from '@bickr/shared/repository';
 import { agentLogStoreStub, protocolStorageTransaction } from "../workers/agent-runtime/src/runtime/agent-log-store.test-support";
 import type { LegacyHistoryCost } from '../workers/agent-runtime/src/runtime/legacy-history-maintenance';
-import { testResultContext } from '../workers/agent-runtime/src/runtime/result-render-context.test-support';
+import { repairStoredResultsForTest, testResultContext } from '../workers/agent-runtime/src/runtime/result-render-context.test-support';
 import type { RuntimeBotDocument } from "../workers/agent-runtime/src/types";
 import type { LocalizedProviderSettings } from "../workers/agent-runtime/src/provider-requests";
 import { botText as testBotText } from "../workers/agent-runtime/src/localization";
@@ -634,7 +634,7 @@ describe("Compaction", () => {
 					"{}",
 					learnedMinimalCompactionReasoning,
 				);
-				const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+				const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => candidates,
 					env: {},
 					state: {
 						storage: {
@@ -713,7 +713,7 @@ describe("Compaction", () => {
 				tokenEstimate: 1,
 				createdAt: "2026-05-01T00:00:01.000Z",
 			}));
-			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => candidates,
 				env: {},
 				state: {
 					storage: {
@@ -1053,7 +1053,7 @@ describe("Compaction", () => {
 				});
 			});
 			const replaceEventPayloadWithoutBroadcast = vi.fn();
-			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => candidates,
 				env: {},
 				state: {
 					storage: {
@@ -1163,7 +1163,7 @@ describe("Compaction", () => {
 			let activeSeqs = [1, 2];
 			let summaryVisible = false;
 			const broadcastControl = vi.fn();
-			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => candidates,
 				env: {},
 				state: {
 					storage: {
@@ -1415,7 +1415,7 @@ describe("Compaction", () => {
 				try {
 					const replaceEventPayloadWithoutBroadcast = vi.fn();
 					const recordProviderTokenCalibrationSample = vi.fn();
-					const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+					const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => rows,
 						env: { BICKR_SIMULATION_MODE: "provider" },
 					state: {
 						storage: {
@@ -1548,7 +1548,7 @@ describe("Compaction", () => {
 			vi.stubGlobal("fetch", fetchMock);
 			try {
 				const replaceEventPayloadWithoutBroadcast = vi.fn();
-				const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+				const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => rows,
 					env: { BICKR_SIMULATION_MODE: "provider" },
 					state: {
 					storage: {
@@ -1751,8 +1751,7 @@ describe("Compaction", () => {
 			] };
 			const { legacyResultFacets } = await import("../workers/agent-runtime/src/runtime/legacy-result-facets");
 			const removed = await legacyResultFacets(removedRead, "read_thread");
-			const kept = await runtime.prepareLegacyResultRepairs(testResultContext, new Set());
-			runtime.hydrateResultViewsAfterCompaction(testResultContext, removed, kept);
+			await repairStoredResultsForTest(runtime, testResultContext, removed);
 
 			const contentForRow = (seq: number) =>
 				JSON.parse(JSON.parse(rows.find((row) => row.seq === seq)?.message_json ?? "{}").content) as { content: Array<Record<string, unknown>> };
@@ -2233,6 +2232,33 @@ describe("Compaction", () => {
 			maxCompletionTokens: providerContextCompletionReserveTokens,
 			promptTokens: limits.nextCompactionTokens,
 		});
+	});
+
+	it("tries the next group when a source group cannot be compacted", async () => {
+		const bot = fakeBotDocument({ contextWindowTokens: 16_000 });
+		const rows = [
+			loopMessageRowForTest(1, "run-source", "Protected source."),
+			loopMessageRowForTest(2, "run-other", "Other history."),
+		];
+		let reduced = false;
+		const compact = vi.fn(async (_context: unknown, _bot: unknown, _settings: unknown, _runId: string, _signal: AbortSignal, selected: typeof rows) => {
+			if (selected[0]?.seq === 1) return [];
+			reduced = true;
+			return selected;
+		});
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+			env: testEnv, activeLoopMessageRows: () => rows, renewProgressLease: vi.fn(),
+			activeLoopMessagesForProvider: () => [{ role: "assistant", content: reduced ? "Reduced." : "Over budget." }],
+			appendEvent: vi.fn(), botWithCurrentRuntimeBudget: async () => bot,
+			compactLoopMessageRows: compact, compactionPromptTokenLimit: () => 2_000, compactionRowsLeaveOutputBudget: () => true,
+			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(reduced ? 100 : 20_000),
+			textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
+			compactionCandidateEstimates: () => rows.map(row => ({ row, tokens: 2_000 })),
+		});
+		await runtime.ensureProviderPromptWithinBudget(bot,
+			{ text: englishInstructions, baseUrl: "https://openrouter.ai/api/v1", model: "test-model", temperature: 0.2 },
+			"run-skip", new AbortController().signal, []);
+		expect(compact.mock.calls.map(call => call[5].map(row => row.seq))).toEqual([[1], [2]]);
 	});
 
 	it("stops prompt-budget compaction after three unsuccessful attempts", async () => {

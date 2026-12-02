@@ -1214,8 +1214,8 @@ function providerTypedReadContentTree(content: ReadContentItem[], context: Provi
 	return mapProviderReadTree(content, (item): TypedProviderReadComment => {
 		const body = stringValue(item.body);
 		const versions = shown.get(item.id);
-		const includeBody = !item.compact && body !== undefined && !versions?.has(body);
-		if (includeBody) {
+		const includeBody = !item.compact && body !== undefined && (item.shortened || !versions?.has(body));
+		if (includeBody && !item.shortened) {
 			if (versions) versions.add(body);
 			else shown.set(item.id, new Set([body]));
 		}

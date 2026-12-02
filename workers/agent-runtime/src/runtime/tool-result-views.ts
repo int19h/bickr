@@ -4,7 +4,6 @@ import { renderMarkdownToolResult } from './tool-result-markdown';
 import { pruneCommentListView, pruneReadView } from './read-view-budget';
 import { jsonSize } from './json-size';
 import { copyReadPost, projectReadTree, walkReadTree } from './read-tree';
-import { facetFingerprint } from './result-context-scope';
 import { providerToolArgs } from './tool-args';
 import { readContextText, resultMessage, resultDescriptor, unknownOutcomeText, type ResultText } from './result-text';
 import { orderedProviderDeliveryReasons, providerNotificationGroups } from './tool-results';
@@ -12,7 +11,7 @@ import type { BotText } from '../localization';
 import type { ToolResultEnvelope, ToolResultRead, ToolResultReadContentItem, UpthreadNote } from '@bickr/shared/tool-results';
 import type { BotProfileRelationshipSummary, LocalizedText } from '@bickr/shared/model';
 import { parseCommentRef, parseThreadRef } from '@bickr/shared/ids';
-import { ResultContextScope, resultFacetSlotValue, type ResultFacetSlot, type ResultFacetValue, type ResultFacet } from './result-context-scope';
+import { ResultContextScope, facetFingerprint, isFullBodyFacet, resultFacetSlotValue, type ResultFacetSlot, type ResultFacetValue, type ResultFacet } from './result-context-scope';
 import { resolveResultHandle, resultHandleKey, type CurrentResultHandle, type ResultEntityReference, type ResultHandleMap, type ResultContentIdentities } from './result-handles';
 
 export const toolResultViewSchemaVersion = 1;
@@ -593,7 +592,7 @@ function isReadView(view: ToolResultView): view is ReadThreadView | ReadCommentV
 }
 
 function selectReadFacet(item: ResultFacetValue, first: Set<string>): ResultFacetValue {
-	if (item.state !== 'shown' || item.shortened || item.facet !== 'comment_body' && item.facet !== 'thread_body') return item;
+	if (!isFullBodyFacet(item)) return item;
 	const { entityId, facet, fingerprint } = item;
 	const key = JSON.stringify([entityId, facet, fingerprint]);
 	if (first.has(key)) return { entityId, facet, fingerprint, state: 'known' };
@@ -663,8 +662,10 @@ export function pruneToolResultView(
 		return;
 	}
 	if ((view.kind === 'read_thread' || view.kind === 'read_comment_by_id') && view.pruning) {
+		// Fit bodies while the whole tree is available. Branch pruning measures
+		// the Markdown of that bounded view and can still see every comment ref.
+		limitStoredReadView(view);
 		const estimate = (): number => {
-			if (retainedViewBytes(view) > storedReadViewByteLimit) return Number.POSITIVE_INFINITY;
 			let hiddenReplies = 0;
 			walkReadTree(view.content, item => { if (typeof item.replies === 'number') hiddenReplies += item.replies; });
 			// Each candidate needs its own notices before the budget comparison.

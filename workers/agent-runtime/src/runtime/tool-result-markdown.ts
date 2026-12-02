@@ -69,11 +69,14 @@ class MarkdownResultRenderer {
 			shown = new Map();
 			for (const { facets, index } of resultViewFacetSlots(view)) {
 				const item = facets[index]!;
-				if (item.state === 'shown' && !item.shortened) shown.set(this.facetKey(item), item);
+				if (item.state !== 'shown' || item.shortened) continue;
+				const key = this.facetKey(item);
+				if (!item.excerpt || !shown.has(key)) shown.set(key, item);
 			}
 			this.shownFacets.set(view, shown);
 		}
-		return shown.get(this.facetKey(reference));
+		const source = shown.get(this.facetKey(reference));
+		return source?.excerpt && !reference.excerpt ? undefined : source;
 	}
 	private facetKey(facet: ResultFacetValue): string {
 		return JSON.stringify([facet.entityId, facet.facet, facet.fingerprint]);
@@ -82,11 +85,14 @@ class MarkdownResultRenderer {
 		const facet = this.facetSource(view, index);
 		if (facet?.state !== 'shown') return undefined;
 		if (facet.facet === 'comment_body' || facet.facet === 'thread_body') {
+			if (facet.shortened) return free(facet.value);
 			const key = this.facetKey(facet);
 			const words = this.shownBodies.get(key);
 			if (words?.has(facet.value)) return undefined;
-			if (words) words.add(facet.value);
-			else this.shownBodies.set(key, new Set([facet.value]));
+			if (!facet.excerpt) {
+				if (words) words.add(facet.value);
+				else this.shownBodies.set(key, new Set([facet.value]));
+			}
 		} else {
 			const key = JSON.stringify([facet.entityId, facet.facet]);
 			if (this.mentions.get(key) === facet.fingerprint) return undefined;

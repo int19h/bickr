@@ -66,7 +66,7 @@ export function legacyResultContent(value: unknown, origin?: string, incomplete?
 	return isRead(record, origin) ? boundLegacyRead(record, incomplete) : parsed;
 }
 
-type BodyRecord = { record: LegacyRecord; excerpt: boolean; threadId?: string };
+type BodyRecord = { record: LegacyRecord; excerpt: boolean; fallbackField?: 'text'; threadId?: string };
 
 /** The originating tool declares the only legacy slots that can hold post bodies. */
 function bodyRecords(value: unknown, origin?: string): BodyRecord[] {
@@ -89,7 +89,7 @@ function bodyRecords(value: unknown, origin?: string): BodyRecord[] {
 				: event.comment && (comment.author || comment.body || comment.text || reasons.includes('direct_reply') || reasons.includes('mention')) ? 'comment'
 				: event.thread && (thread.author || thread.body || thread.text || reasons.includes('personal_forum_post')) ? 'thread'
 				: undefined;
-			if (part) slots.push({ record: part === 'comment' ? comment : thread, excerpt: false });
+			if (part) slots.push({ record: part === 'comment' ? comment : thread, excerpt: false, fallbackField: 'text' });
 		}
 		return slots;
 	}
@@ -128,14 +128,16 @@ export async function legacyResultProjection(content: unknown, origin?: string, 
 	const facets: ResultFacetValue[] = [];
 	const locations: { record: LegacyRecord; field: 'body' | 'text' | 'snippet'; before: ResultFacetValue }[] = [];
 	const slots: ResultFacetSlot[] = [];
-	for (const { record, excerpt, threadId } of bodyRecords(bounded, origin)) {
+	for (const { record, excerpt, threadId, fallbackField } of bodyRecords(bounded, origin)) {
 		const commentId = legacyCommentId(record);
 		const entityId = commentId ?? threadId ?? parseThreadRef(legacyText(record.threadRef)) ??
 			(record.type === 'thread' ? legacyText(record.id) : undefined);
 		if (!entityId) continue;
 		const field = 'body' in record || record.type === 'comment' ? 'body' : 'text' in record ? 'text'
-			: 'snippet' in record || excerpt ? 'snippet' : 'text';
+			: 'snippet' in record || excerpt ? 'snippet' : fallbackField ?? 'body';
 		const text = legacyText(record[field])?.trim();
+		// A compact post points back to the forum. It does not claim a body in context.
+		if (record.compact === true || !text && typeof record.bodyNotice === 'string') continue;
 		const storedExcerpt = excerpt ? legacyText(record.originalSnippet)?.trim() : undefined;
 		// A legacy search ref without its original words cannot acquire a body.
 		if (excerpt && !text && !storedExcerpt) continue;
@@ -154,9 +156,12 @@ export async function legacyResultProjection(content: unknown, origin?: string, 
 				record[field] = value.value;
 				// Reserve space in the retained row before consuming the source.
 				// An earlier slot can still take the body if this one does not fit.
-				if (fits(bounded)) return true;
-				if (previous === undefined) delete record[field];
-				else record[field] = previous;
+				const rollback = () => {
+					if (previous === undefined) delete record[field];
+					else record[field] = previous;
+				};
+				if (fits(bounded)) return rollback;
+				rollback();
 				return false;
 			} } : {}) });
 	}

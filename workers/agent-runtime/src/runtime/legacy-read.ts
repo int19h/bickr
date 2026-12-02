@@ -41,7 +41,7 @@ export function boundLegacyRead(record: LegacyRecord, incomplete?: string): Lega
 	const projection = projectLegacyRead(record);
 	if (!projection.clipped) return record;
 	const postFields = ['commentRef', 'commentId', 'id', 'type', 'parentCommentId', 'threadRef', 'threadId', 'title',
-		'author', 'body', 'text', 'focused', 'focusDescription', 'ancestorOnly', 'shortened', 'trimmed', 'bodyNotice', 'when'] as const;
+		'author', 'body', 'text', 'focused', 'focusDescription', 'ancestorOnly', 'compact', 'shortened', 'trimmed', 'bodyNotice', 'when'] as const;
 	const content: LegacyRecord[] = [];
 	const pending = projection.content.map(source => ({ source, destination: content })).reverse();
 	while (pending.length) {

@@ -4,7 +4,7 @@ import type { EffectiveBotDocument } from '@bickr/shared/model';
 import { resultMessage } from './result-text';
 import { contextWithProducedReferences } from './result-render-context';
 import { failureResultView, settlementResultView, type ResultRenderContext } from './tool-result-views';
-import { testViewRenderContext, testResultContext, testResultTime } from './result-render-context.test-support';
+import { repairStoredResultsForTest, testViewRenderContext, testResultContext, testResultTime } from './result-render-context.test-support';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { botText } from '../localization';
@@ -114,8 +114,7 @@ describe('stored tool result views', () => {
 			expect(scope.knowsFullBody({ entityId: 'cmt_5798', facet: 'comment_body' }, await facetFingerprint('Note 5798.'))).toBe(false);
 		};
 		await check();
-		const legacy = await runtime.prepareLegacyResultRepairs(testResultContext, new Set());
-		runtime.hydrateResultViewsAfterCompaction(testResultContext, [], legacy);
+		await repairStoredResultsForTest(runtime, testResultContext, []);
 		const rewritten = store.activeLoopMessageRows();
 		expect(rewritten[0]?.tool_result_view_json?.length).toBeLessThan(100_000);
 		expect(rewritten[1]?.message_json.length).toBeLessThan(100_000);
@@ -314,7 +313,7 @@ describe('stored tool result views', () => {
 		const messages = [first!, second!, third!].map((view, index) => store.appendLoopMessage(testViewRenderContext(view!, text), 'run', attachToolResultView({ role: 'tool', tool_call_id: String(index), content: renderToolResultView(view, testViewRenderContext(view, text)) }, view), 'tool_result'));
 		storage.sql.exec('UPDATE loop_messages SET compacted_by = 99 WHERE seq = ?', messages[0]!.seq);
 		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage }, activeLoopMessageRows: () => store.activeLoopMessageRows() });
-		runtime.hydrateResultViewsAfterCompaction(testViewRenderContext(first!, text), first!.facets);
+		await repairStoredResultsForTest(runtime, testViewRenderContext(first!, text), first!.facets);
 		const rows = store.activeLoopMessageRows();
 		expect(renderStoredLoopMessage(rows[0]!, testViewRenderContext(first!, text)).content).not.toContain('A body');
 		expect(renderStoredLoopMessage(rows[1]!, testViewRenderContext(first!, text)).content).toContain('A body');

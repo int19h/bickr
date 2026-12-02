@@ -15,12 +15,13 @@ import { legacyHistoryRateLimit, legacyHistoryRetryDelay, LegacyHistoryRateLimit
 import type { LegacyHistoryCompactionResult, LegacyHistoryCost } from './legacy-history-maintenance';
 import { buildResultRenderContext, contextWithProducedReferences, resultViewsFromRows } from './result-render-context';
 import { type ResultRenderContext } from './tool-result-views';
-import { legacyResultFacets, legacyResultProjection, legacyResultTools } from './legacy-result-facets';
-import { embeddedJsonFits, jsonSize } from './json-size';
+import { legacyResultFacets, legacyResultTools } from './legacy-result-facets';
+import { jsonSize } from './json-size';
+import { planCompactionRestoration, prepareCompactionResults, type CompactionResultRow } from './compaction-restoration';
 import { resultMessage, resultDescriptor, renderResultText, unknownOutcomeText, type ResultText } from './result-text';
 import { renderStoredLoopMessage, toolResultViewFromRow, toolResultViewForMessage, attachToolResultView } from './result-messages';
-import { buildToolResultView, renderToolResultView, failureResultView, settlementResultView, batchResultView, notificationContentIds, notificationPost, notificationReplyParent, shownReadPosts, retainKnownProfiles, resultViewFacetSlots, reserveTypedResultSlots, storedReadViewByteLimit } from './tool-result-views';
-import { ResultContextScope, hydrateResultSlots, resultFacetSlotValue, facetFingerprint, type ResultFacetValue } from './result-context-scope';
+import { buildToolResultView, renderToolResultView, failureResultView, settlementResultView, batchResultView, notificationContentIds, notificationPost, notificationReplyParent, shownReadPosts, retainKnownProfiles, resultViewFacetSlots, storedReadViewByteLimit } from './tool-result-views';
+import { ResultContextScope, resultFacetSlotValue, facetFingerprint, type ResultFacetValue } from './result-context-scope';
 import { resultContentIdentities, resultForumIds } from './result-handles';
 import { formatParticipantTime } from "@bickr/shared/participant-time";
 import { participantTimeSettingsOf } from "@bickr/shared/participant-time-migration";
@@ -1896,7 +1897,8 @@ function pendingToolFromStoredRow(row: { key: string; value_json: string }): Pen
 	return { ...value, ...(row.key === 'pending_tool_v1' ? { kind: 'legacy_single_call' as const } : {}), instructionLocale: 'en', stage: 'dispatched' };
 }
 
-type CompactionSessionContext = { id: string };
+type CompactionSessionContext = { id: string; retainedSources: Set<number> };
+type RuntimeCompactionSelectionOptions = CompactionSelectionOptions<LoopMessageRow> & { excludedSeqs?: ReadonlySet<number> };
 // Each async session keeps its own identity when an older call outlives Stop.
 const compactionSessionScope = new AsyncLocalStorage<CompactionSessionContext>();
 
@@ -7222,6 +7224,7 @@ export class BotRuntime {
 	): Promise<ProviderPromptBudgetCheck | null> {
 		let providerTools = options.reason === 'prompt_budget' ? options.providerTools : undefined;
 		let compactionAttempts = 0;
+		const deferredSeqs = new Set<number>();
 		for (;;) {
 			// Both threshold and prompt-budget compaction mutate the authoritative
 			// transcript, so cancellation fences them identically.
@@ -7305,6 +7308,7 @@ export class BotRuntime {
 								compactionMode,
 								requestContextWindowTokens,
 								settings.model,
+								{ excludedSeqs: deferredSeqs },
 							),
 							overBudgetFallback: false,
 						}
@@ -7315,7 +7319,7 @@ export class BotRuntime {
 							compactionMode,
 							requestContextWindowTokens,
 							settings.model,
-							{ requireMinimumSelectedTokens: false },
+							{ requireMinimumSelectedTokens: false, excludedSeqs: deferredSeqs },
 						);
 			const rowsToCompact = compactionSelection.rows;
 			if (rowsToCompact.length === 0) {
@@ -7324,8 +7328,7 @@ export class BotRuntime {
 				}
 				throw new PromptContextBudgetExceededError(estimate.promptTokens, allowedPromptTokens);
 			}
-			compactionAttempts += 1;
-			await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', {
+			const retired = await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', {
 				compactionMaxCharacters: limits.maxLength,
 				compactionMaxCompletionTokens: limits.maxCompletionTokens,
 				estimatedPromptTokens: estimate.promptTokens,
@@ -7334,6 +7337,13 @@ export class BotRuntime {
 				...(options.reason === 'prompt_budget' ? { allowedPromptTokens, overBudgetTokens } : {}),
 				...(options.reason === 'prompt_budget' && compactionSelection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
 			});
+			if (retired?.length === 0) {
+				// A protected source group can occupy the whole budgeted prefix.
+				// Try the next groups without spending another provider call on it.
+				for (const row of rowsToCompact) deferredSeqs.add(row.seq);
+				continue;
+			}
+			compactionAttempts += 1;
 			if (options.reason === 'threshold') {
 				return null;
 			}
@@ -7435,7 +7445,7 @@ export class BotRuntime {
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
 		requestedModel?: string,
-		options: CompactionSelectionOptions<LoopMessageRow> = {},
+		options: RuntimeCompactionSelectionOptions = {},
 	): LoopMessageRow[] {
 		const input = this.compactionSelectionInputForEstimatedBudget(
 			context,
@@ -7456,7 +7466,7 @@ export class BotRuntime {
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
 		requestedModel?: string,
-		options: CompactionSelectionOptions<LoopMessageRow> = {},
+		options: RuntimeCompactionSelectionOptions = {},
 	): CompactionRowSelection<LoopMessageRow> {
 		const input = this.compactionSelectionInputForEstimatedBudget(
 			context,
@@ -7477,10 +7487,10 @@ export class BotRuntime {
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
 		requestedModel?: string,
-		options: CompactionSelectionOptions<LoopMessageRow> = {},
+		options: RuntimeCompactionSelectionOptions = {},
 	) {
 		const calibration = this.textTokenCalibration(requestedModel);
-		const rows = this.compactionCandidateEstimates(context, calibration);
+		const rows = this.compactionCandidateEstimates(context, calibration).filter(item => !options.excludedSeqs?.has(item.row.seq));
 		return {
 			rows,
 			limitTokens: this.compactionPromptTokenLimit(
@@ -7575,13 +7585,13 @@ export class BotRuntime {
 			if (rows.length === 0 || (rows.length === 1 && rows[0]!.origin === 'compaction')) return { messageCount: 0 };
 			const runId = crypto.randomUUID();
 			const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
-			await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
+			const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
 			try {
 				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, new Date(), signal));
 			} catch (error) {
 				this.recordCleanupFailure(runId, 'provider_usage_export', error);
 			}
-			return { fromSeq: rows[0]?.seq, toSeq: rows[rows.length - 1]?.seq, messageCount: rows.length };
+			return { fromSeq: retired[0]?.seq, toSeq: retired.at(-1)?.seq, messageCount: retired.length };
 		} catch (error) {
 			throw manualCompactionError(error) ?? error;
 		} finally {
@@ -7599,16 +7609,18 @@ export class BotRuntime {
 		mode: 'auto' | 'manual',
 		metrics: CompactionMetrics,
 		legacyCost?: LegacyHistoryCost,
-	): Promise<void> {
+	): Promise<LoopMessageRow[]> {
 		const sessionId = this.agentLogStore().startSession(runId, { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : 'visit' });
-		return compactionSessionScope.run({ id: sessionId }, async () => {
+		return compactionSessionScope.run({ id: sessionId, retainedSources: new Set() }, async () => {
 			try {
-				await this.compactLoopMessageBatchesForSession(context, bot, settings, runId, signal, rows, mode, metrics, legacyCost);
+				const retired = await this.compactLoopMessageBatchesForSession(context, bot, settings, runId, signal, rows, mode, metrics, legacyCost);
 				const summary = this.state.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY seq DESC LIMIT 1", sessionId).toArray()[0];
-				if (!summary && mode === 'manual') {
+				if (!summary && mode === 'manual' && retired.length) {
 					throw new CompactionSummaryMissingError();
 				}
 				if (summary) this.agentLogStore().settleSession(sessionId, { kind: 'succeeded', summarySeq: summary.seq });
+				else this.agentLogStore().settleSession(sessionId, { kind: 'failed', error: { kind: 'runtime_error', message: 'Compaction produced no summary.' } });
+				return retired;
 			} catch (error) {
 				this.agentLogStore().settleSession(sessionId, { kind: 'failed', error: agentLogFailure(error) });
 				throw error;
@@ -7618,7 +7630,9 @@ export class BotRuntime {
 
 	private async compactLoopMessageBatchesForSession(
 		context: ResultRenderContext, bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal, rows: LoopMessageRow[], mode: 'auto' | 'manual', metrics: CompactionMetrics, legacyCost?: LegacyHistoryCost,
-	): Promise<void> {
+	): Promise<LoopMessageRow[]> {
+		const retainedSources = compactionSessionScope.getStore()?.retainedSources;
+		const retired: LoopMessageRow[] = [];
 		let remaining = rows;
 		let batchIndex = 0;
 		const providerTools = providerToolsForBotRound(bot, settings).tools;
@@ -7670,11 +7684,13 @@ export class BotRuntime {
 				...(rows.length !== selected.length ? { batchIndex } : {}),
 				...(selection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
 			}, legacyCost);
+			retired.push(...compactedRows);
 			const selectedSeqs = new Set((compactedRows.length > 0 ? compactedRows : selected).map((row) => row.seq));
 			// A committed batch can hydrate tool results in the remaining rows.
-			remaining = remaining.filter((row) => !selectedSeqs.has(row.seq)).map(row => this.runtimeMessageStore().loopMessageRow(row.seq) ?? row);
+			remaining = remaining.filter((row) => !selectedSeqs.has(row.seq) && !retainedSources?.has(row.seq)).map(row => this.runtimeMessageStore().loopMessageRow(row.seq) ?? row);
 			batchIndex += 1;
 		}
+		return retired;
 	}
 
 	private compactionRowsLeaveOutputBudget(
@@ -7705,7 +7721,7 @@ export class BotRuntime {
 		const store = this.agentLogStore();
 		const trigger: AgentLogCompactionTrigger = { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : metrics.allowedPromptTokens !== undefined ? 'admission' : 'visit' };
 		const sessionId = store.startSession(runId, trigger);
-		return compactionSessionScope.run({ id: sessionId }, async () => {
+		return compactionSessionScope.run({ id: sessionId, retainedSources: new Set() }, async () => {
 			try {
 				const result = await this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost);
 				const summary = this.state.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY seq DESC LIMIT 1", sessionId).toArray()[0];
@@ -7724,8 +7740,8 @@ export class BotRuntime {
 	): Promise<LoopMessageRow[]> {
 		await this.renewProgressLease(bot.id, runId, signal);
 		const session = compactionSessionScope.getStore();
-		let providerRows = compacted.filter((row) => loopMessageContributesToCompactionProviderInput(row));
-		if (providerRows.length === 0) {
+		let candidates = compacted.filter((row) => loopMessageContributesToCompactionProviderInput(row));
+		if (candidates.length === 0) {
 			return [];
 		}
 		const providerTools = providerToolsForBotRound(bot, settings).tools;
@@ -7742,10 +7758,27 @@ export class BotRuntime {
 		let ledgerRows: LoopMessageRow[] = [];
 		let recentActivity = '';
 		let compactedMessages: ChatMessage[] = [];
-		let compactedFacets: ResultFacetValue[] = [];
+		let providerRows: LoopMessageRow[];
+		let repairs: CompactionResultRow[];
+		let retainedSourceSeqs: number[];
 		let outputLimitShrinkAttempts = 0;
 
 		for (;;) {
+			const active = this.activeLoopMessageRows();
+			const candidateSeqs = new Set(candidates.map(row => row.seq));
+			const providerCandidates = active.filter(loopMessageContributesToCompactionProviderInput);
+			const groups = loopMessageCompactionGroups(providerCandidates.map(row => ({ row, tokens: 0 })))
+				.map(group => group.rows).filter(rows => rows.every(row => candidateSeqs.has(row.seq)));
+			const decoded = groups.length ? await prepareCompactionResults(active, context.text.format('result.comment.upthread.incomplete')) : [];
+			const plan = planCompactionRestoration(groups, decoded);
+			providerRows = plan.rows;
+			repairs = plan.repairs;
+			retainedSourceSeqs = plan.retainedSourceSeqs;
+			if (!providerRows.length) {
+				for (const seq of retainedSourceSeqs) session?.retainedSources.add(seq);
+				if (summaryEvent) this.replaceEventPayload(summaryEvent, { ...compactionEventPayload, status: 'failed' });
+				return [];
+			}
 			const calibration = this.textTokenCalibration(settings.model);
 			const requestContextWindowTokens = effectiveContextWindowTokensForModel(
 				settings,
@@ -7753,12 +7786,10 @@ export class BotRuntime {
 			);
 			const compactionMode = providerCompactionMode(settings);
 			const compactionReasoning = this.compactionReasoningForSettings(settings);
-			ledgerRows = this.compactionLedgerRows(providerRows);
-			const origins = legacyResultTools(this.activeLoopMessageRows());
+			ledgerRows = this.compactionLedgerRows(providerRows, active);
+			const origins = legacyResultTools(active);
 			compactedMessages = providerRows.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq)));
 			recentActivity = compactedMessages.map(message => truncateForContext(loopMessageContextLine(bot.text, message), 1_200)).join('\n');
-			compactedFacets = [];
-			for (const row of providerRows) compactedFacets.push(...await this.resultFacetsFromRow(row, origins.get(row.seq)));
 			const baseLimits = providerCompactionSummaryLimitsForChat(
 				bot,
 				compactedMessages,
@@ -7842,14 +7873,13 @@ export class BotRuntime {
 							compactionReasoning,
 							content: deterministicCompactionSummary('', recentActivity),
 						};
-				break;
 			} catch (error) {
 				const reducedRows = isProviderCompactionOutputLimitFailure(error)
 					? reducedCompactionRowsAfterOutputLimit(providerRows, calibration, context)
 					: providerRows;
 				if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
 					outputLimitShrinkAttempts += 1;
-					providerRows = reducedRows;
+					candidates = reducedRows;
 					continue;
 				}
 				const failedReasoning = failedCompactionReasoningDiagnostic(error);
@@ -7862,14 +7892,22 @@ export class BotRuntime {
 				});
 				throw error;
 			}
+			await this.renewProgressLease(bot.id, runId, signal);
+			// The provider call can overlap an owner deleting or restoring old history.
+			// Replan from the current rows before publishing any summary or repairs.
+			const current = this.activeLoopMessageRows();
+			if (current.length === active.length && current.every((row, index) => {
+				const previous = active[index]!;
+				return row.seq === previous.seq && row.position === previous.position &&
+					row.message_json === previous.message_json && row.tool_result_view_json === previous.tool_result_view_json &&
+					row.tool_result_view_version === previous.tool_result_view_version && row.display_tool_name === previous.display_tool_name;
+			})) break;
 		}
 		if (!summaryEvent || !compactionEventPayload || !compactionLimits || !response) {
 			throw new Error('Context compaction did not produce a summary event.');
 		}
 		const summary = response.content ? storedCompactionSummary(response.content) : deterministicCompactionSummary('', recentActivity);
 		const summaryPosition = providerRows[providerRows.length - 1]?.position ?? this.nextLoopMessagePosition();
-		await this.renewProgressLease(bot.id, runId, signal);
-		const legacy = await this.prepareLegacyResultRepairs(context, new Set(ledgerRows.map(row => row.seq)));
 		let summaryMessage!: BotLoopMessage;
 		const commit = () => {
 			if (ledgerRows[0]) this.agentLogStore().anchorUnattachedNotices(ledgerRows[0].seq, summaryPosition, summaryEvent.createdAt);
@@ -7884,6 +7922,7 @@ export class BotRuntime {
 				broadcast: false,
 			});
 			if (session) this.state.storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', session.id, summaryMessage.seq);
+			this.writeCompactionResultRepairs(context, repairs);
 			for (const row of ledgerRows) {
 				this.state.storage.sql.exec(
 					`UPDATE loop_messages
@@ -7907,21 +7946,21 @@ export class BotRuntime {
 				summary,
 				summaryMessageSeq: summaryMessage.seq,
 			});
-			this.hydrateResultViewsAfterCompaction(context, compactedFacets, legacy);
 		};
 		this.runStorageTransactionSync(commit);
+		for (const seq of retainedSourceSeqs) session?.retainedSources.add(seq);
 		this.broadcastControl({ type: 'loop_messages_reset' });
 		return providerRows;
 	}
 
-	private compactionLedgerRows(providerRows: readonly LoopMessageRow[]): LoopMessageRow[] {
+	private compactionLedgerRows(providerRows: readonly LoopMessageRow[], activeRows: readonly LoopMessageRow[]): LoopMessageRow[] {
 		if (providerRows.length === 0) {
 			return [];
 		}
 		const providerSeqs = new Set(providerRows.map((row) => row.seq));
 		const lastProviderPosition = Math.max(...providerRows.map((row) => row.position));
 		const rowsBySeq = new Map<number, LoopMessageRow>();
-		for (const row of this.activeLoopMessageRows()) {
+		for (const row of activeRows) {
 			const message = loopMessageStructureFromRow(row);
 			if (
 				providerSeqs.has(row.seq) ||
@@ -7936,33 +7975,11 @@ export class BotRuntime {
 		return [...rowsBySeq.values()].sort((left, right) => left.position - right.position || left.seq - right.seq);
 	}
 
-	private async prepareLegacyResultRepairs(context: ResultRenderContext, removed: ReadonlySet<number>) {
-		const rows = this.activeLoopMessageRows();
-		const origins = legacyResultTools(rows);
-		const pending = new Map<number, { before: string; message: ChatMessage; projection: Awaited<ReturnType<typeof legacyResultProjection>> }>();
-		for (const row of rows) {
-			if (removed.has(row.seq) || row.role !== 'tool' || row.tool_result_view_json) continue;
-			const message = loopMessageStructureFromRow(row);
-			const projection = await legacyResultProjection(message.content, origins.get(row.seq), context.text.format('result.comment.upthread.incomplete'),
-				content => embeddedJsonFits(message, content, storedReadViewByteLimit));
-			pending.set(row.seq, { before: row.message_json, message, projection });
-		}
-		return pending;
-	}
-
-	private hydrateResultViewsAfterCompaction(
-		context: ResultRenderContext,
-		removed: readonly ResultFacetValue[],
-		legacy: Awaited<ReturnType<BotRuntime['prepareLegacyResultRepairs']>> = new Map(),
-	): void {
-		const rows = this.activeLoopMessageRows().map(row => {
-			const view = toolResultViewFromRow(row);
-			const old = !view ? legacy.get(row.seq) : undefined;
-			return { row, view, legacy: old?.before === row.message_json ? old : undefined };
-		});
-		hydrateResultSlots(removed, rows.flatMap(({ view, legacy }) => view ? reserveTypedResultSlots(view) : legacy?.projection.slots ?? []));
-		for (const { row, view, legacy } of rows) {
-			if (view) {
+	private writeCompactionResultRepairs(context: ResultRenderContext, repairs: readonly CompactionResultRow[]): void {
+		for (const repair of repairs) {
+			const { row } = repair;
+			if (repair.kind === 'typed') {
+				const { view } = repair;
 				if (jsonSize(view, storedReadViewByteLimit) === Infinity) continue;
 				const json = JSON.stringify(view);
 				if (json !== row.tool_result_view_json) {
@@ -7971,9 +7988,9 @@ export class BotRuntime {
 				}
 				continue;
 			}
-			const content = legacy?.projection.updatedContent();
+			const content = repair.projection.updatedContent();
 			if (content === undefined) continue;
-			const message = { ...legacy!.message, content };
+			const message = { ...repair.message, content };
 			const json = JSON.stringify(message);
 			this.state.storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', json, estimateLoopMessageTokens(message), row.seq);
 			this.recordLoopMessageLog(row.seq, 'message', json);

@@ -10,7 +10,7 @@ import { BotRuntime, formatRuntimeEventForContext, loopInputAudit, parseSpotligh
 import { readComments, RuntimeTools, type RuntimeToolsRuntime } from './tools';
 import { buildToolResultView, notificationReplyParent, renderToolResultView, resultViewFacetSlots, shownReadPosts, storedReadViewByteLimit } from './tool-result-views';
 import { decodeCommentReadProviderArgs, providerToolArgs } from './tool-args';
-import { testResultContext, testResultTime, testViewRenderContext } from './result-render-context.test-support';
+import { repairStoredResultsForTest, testResultContext, testResultTime, testViewRenderContext } from './result-render-context.test-support';
 import { emptyProviderContextContentScope, providerLegacyInputPayload, providerLegacyToolResultPayload, providerSerializationContext, providerToolResultPayload } from './tool-results';
 import { facetFingerprint, hydrateResultSlots, ResultContextScope, resultFacetSlotValue } from './result-context-scope';
 import { attachToolResultView, toolResultViewForMessage, toolResultViewFromRow } from './result-messages';
@@ -316,6 +316,68 @@ describe('comment reads with reply context', () => {
 		expect(bounded.facets[post.body!]).toMatchObject({ state: 'shown', value: thread.comments[2]!.body.text });
 	});
 
+	it.each([
+		{ count: 30, padding: '\u0001', fullBodies: 7 },
+		{ count: 48, padding: 'x', fullBodies: 45 },
+	])('keeps all $count scalar refs when the byte cap compacts bodies', async ({ count, padding, fullBodies }) => {
+		const thread = chain(count);
+		const idAt = (index: number) => 'cmt_' + String(index).padStart(3, '0');
+		thread.title = authored('Shape control');
+		thread.rootCommentId = idAt(0);
+		for (const [index, post] of thread.comments.entries()) {
+			post.id = idAt(index);
+			post.parentCommentId = index ? idAt(index - 1) : undefined;
+			post.authorBotId = 'bot_' + index;
+			post.authorHandle = 'author' + index;
+			post.authorDisplayName = authored('Author ' + index);
+			post.body = authored('p' + String(index).padStart(3, '0') + padding.repeat(maxCommentBodyHardLength - 4));
+		}
+		const envelope = await readComments(fixture([thread]).env, bot,
+			decodeCommentReadProviderArgs({ commentRef: formatCommentRef(thread.rootCommentId), includeParentComments: 0 }), 250_000);
+		const view = await buildToolResultView(envelope, viewContext());
+		if (view?.kind !== 'read_comment_by_id') throw new Error('Expected a scalar read.');
+		const posts = [];
+		for (let node: (typeof view.content)[number] | undefined = view.content[0]; node; node = Array.isArray(node.replies) ? node.replies[0] : undefined) posts.push(node);
+		const expected = Array.from({ length: count }, (_, index) => idAt(index));
+		expect(posts.map(post => post.id)).toEqual(expected);
+		expect(shownReadPosts(view).map(post => post.id)).toEqual(expected.slice(0, fullBodies));
+		expect(posts.slice(fullBodies).every(post => post.compact && post.body === undefined)).toBe(true);
+		expect(new TextEncoder().encode(JSON.stringify(view)).byteLength).toBeLessThanOrEqual(storedReadViewByteLimit);
+		const markdown = render(view);
+		expect([...markdown.matchAll(/^### c\/(\w+)/gm)].map(match => match[1])).toEqual(expected);
+	});
+
+	it('keeps both recovery commands for a repeated shortened parent', async () => {
+		const thread = chain(3);
+		thread.comments[0]!.body = authored('X' + ' '.repeat(3000) + 'Z');
+		thread.comments[2]!.parentCommentId = ids(0);
+		const budget = 400;
+		const envelope = await readComments(fixture([thread]).env, bot,
+			decodeCommentReadProviderArgs({ commentRefs: ['c/cmt_1', 'c/cmt_2'], includeParentComments: 1 }), budget);
+		const view = (await buildToolResultView(envelope, viewContext(), budget))!;
+		const markdown = render(view);
+		const notice = 'This text is shortened. To read all of it, call read_comment_by_id with c/cmt_0.';
+		expect(markdown.split(notice)).toHaveLength(3);
+		expect(markdown.split('> X…')).toHaveLength(3);
+		expect(markdown).not.toContain('I read this text earlier.');
+		expect(textTokenEstimate.approximateTextTokens(markdown)).toBeLessThanOrEqual(budget);
+
+		const json = providerToolResultPayload('read_comment_by_id', {}, {}, providerSerializationContext(bot.text, { botId: self }),
+			{ tokenBudget: budget }, envelope) as { sections: { read: { content: unknown[] } }[] };
+		expect(json.sections.map(section => section.read.content[0])).toEqual([
+			expect.objectContaining({ commentRef: 'c/cmt_0', body: 'X…', shortened: true, bodyNotice: notice }),
+			expect.objectContaining({ commentRef: 'c/cmt_0', body: 'X…', shortened: true, bodyNotice: notice }),
+		]);
+		expect(Math.ceil(JSON.stringify(json).length / 4)).toBeLessThanOrEqual(budget);
+
+		thread.comments[0]!.body = authored('A full parent body.');
+		const control = await readComments(fixture([thread]).env, bot,
+			decodeCommentReadProviderArgs({ commentRefs: ['c/cmt_1', 'c/cmt_2'], includeParentComments: 1 }), 1000);
+		const full = render((await buildToolResultView(control, viewContext(), 1000))!);
+		expect(full.split('> A full parent body.')).toHaveLength(2);
+		expect(full.split('I read this text earlier.')).toHaveLength(2);
+	});
+
 	it('keeps real event and loop SQL bindings small for maximum size distinct and overlapping reads', async () => {
 		// Control characters have the widest JSON escape. Pass the posting parsers
 		// first so the byte measurement uses bodies a writer can actually accept.
@@ -550,8 +612,7 @@ describe('reply notifications', () => {
 			] });
 			const largeBefore = store.loopMessageRow(largeRead.seq)!.message_json;
 			expect(largeBefore.length).toBeGreaterThan(storedReadViewByteLimit);
-			const repair = async (facets: typeof removed) => runtime.hydrateResultViewsAfterCompaction(context, facets,
-				await runtime.prepareLegacyResultRepairs(context, new Set()));
+			const repair = (facets: typeof removed) => repairStoredResultsForTest(runtime, context, facets);
 			await repair(removed);
 			const message = (seq: number) => JSON.parse(store.loopMessageRow(seq)!.message_json);
 			expect(message(keptRead.seq).content).toContain('Body 1.');
@@ -571,6 +632,102 @@ describe('reply notifications', () => {
 			const result = await notify([event(ids(2), ids(1))], [thread], await runtime.resultContextScope());
 			expect(result.calls[1]?.args).toEqual({ commentRefs: ['c/cmt_1'] });
 			expect(result.results[1]).toContain('Body 1.');
+		} finally { storage.database.close(); }
+	});
+
+	it.each([
+		{ sourceFormat: 'typed', targetFormat: 'typed' },
+		{ sourceFormat: 'typed', targetFormat: 'legacy' },
+		{ sourceFormat: 'legacy', targetFormat: 'typed' },
+		{ sourceFormat: 'legacy', targetFormat: 'legacy' },
+	])('keeps the $sourceFormat source when the $targetFormat destination cannot grow', async ({ sourceFormat, targetFormat }) => {
+		const storage = createRuntimeTestStorage();
+		try {
+			const store = new RuntimeMessageStore(storage);
+			const events = new RuntimeEventsStore(storage);
+			const thread = chain(11);
+			for (const [index, post] of thread.comments.entries()) {
+				if (index) post.parentCommentId = ids(0);
+				const prefix = 'P' + String(index).padStart(2, '0');
+				post.body = parseCreateCommentInput({ body: authored(prefix + '\u0001'.repeat(maxCommentBodyHardLength - prefix.length)) }).body;
+			}
+			const { env } = fixture([thread]);
+			const callProviderForCompaction = vi.fn(async () => ({
+				content: 'I retained the unrelated summary.',
+				compactionReasoning: { selection: { kind: 'none' } },
+			}));
+			const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+				env, state: { storage }, renewProgressLease: async () => {}, broadcastControl: vi.fn(),
+				textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
+				appendEvent: events.appendEvent.bind(events), callProviderForCompaction,
+			});
+			const scope = new ResultContextScope();
+			const primary = thread.comments[1]!;
+			const name = 'read_comment_by_id';
+			const budget = 250_000;
+			const singleArgs = { commentRef: formatCommentRef(primary.id), includeParentComments: 0 };
+			const listArgs = { commentRefs: thread.comments.slice(1).map(post => formatCommentRef(post.id)), includeParentComments: 0 };
+			const read = async (args: typeof singleArgs | typeof listArgs) => (await buildToolResultView(
+				await readComments(env, bot, decodeCommentReadProviderArgs(args), budget), viewContext(scope), budget))!;
+			const first = await read(singleArgs);
+			const list = await read(listArgs);
+			const context = testViewRenderContext(list, bot.text);
+			const append = (id: string, args: typeof singleArgs | typeof listArgs, result: typeof first | string) => store.appendLoopMessageGroup(context, [
+				{ runId: id, origin: 'provider_response', message: { role: 'assistant', tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] } },
+				{ runId: id, origin: 'tool_result', message: typeof result === 'string'
+					? { role: 'tool', tool_call_id: id, content: result }
+					: attachToolResultView({ role: 'tool', tool_call_id: id }, result) },
+			]);
+			const unrelated = store.appendLoopMessage(context, 'unrelated', { role: 'assistant', content: 'Unrelated old history.' }, 'provider_response');
+			const source = append('first', singleArgs, sourceFormat === 'typed' ? first : JSON.stringify({
+				content: [{ commentRef: singleArgs.commentRef, body: primary.body.text }],
+			}));
+			const target = append('list', listArgs, targetFormat === 'typed' ? list : JSON.stringify({
+				sections: thread.comments.slice(1).map((post, index) => ({ kind: 'read', commentRef: formatCommentRef(post.id), read: { content: [{
+					commentRef: formatCommentRef(post.id),
+					...(index > 0 && index <= 7 ? { body: index === 7 ? post.body.text.slice(0, 2000) : post.body.text } : {}),
+					...(index > 7 ? { bodyNotice: 'Compact body. Read the comment for its text.' } : {}),
+				}] } })),
+			}));
+			const targetRow = store.loopMessageRow(target[1]!.seq)!;
+			const rowBytes = new TextEncoder().encode(targetRow.tool_result_view_json ?? targetRow.message_json).byteLength;
+			expect(rowBytes).toBeLessThanOrEqual(storedReadViewByteLimit);
+			expect(rowBytes).toBeGreaterThan(storedReadViewByteLimit - 47_900);
+			expect(render(first)).toContain(primary.body.text);
+			expect(render(list)).toContain('I read this text earlier.');
+			const candidates = store.activeLoopMessageRows().filter(row => row.seq <= source[1]!.seq);
+			const retired = await runtime.compactLoopMessageRowsForSession(context, bot, { text: bot.text, apiKey: 'local-fixture', model: 'fixture' },
+				'compact', new AbortController().signal, candidates, 'auto', {});
+			expect(retired.map((row: { seq: number }) => row.seq)).toEqual([unrelated.seq]);
+			expect(callProviderForCompaction).toHaveBeenCalledTimes(1);
+			const submitted = callProviderForCompaction.mock.calls[0] as unknown as [unknown, { content: string }[]];
+			expect(JSON.stringify(submitted[1])).not.toContain(primary.id);
+			const reopened = store.activeLoopMessageRows();
+			expect(reopened.filter(row => row.origin !== 'compaction').map(row => row.seq)).toEqual([...source, ...target].map(row => row.seq));
+			expect(store.loopMessageRow(target[1]!.seq)).toMatchObject({
+				message_json: targetRow.message_json, tool_result_view_json: targetRow.tool_result_view_json,
+			});
+			const provider = runtime.activeLoopMessagesForProvider(context).filter((message: { role: string }) => message.role === 'tool');
+			expect(provider.map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual(['first', 'list']);
+			if (sourceFormat === 'typed') expect(provider[0].content).toContain(primary.body.text);
+			else expect(JSON.parse(provider[0].content).content[0].body).toBe(primary.body.text);
+			if (targetFormat === 'typed') expect(provider[1].content).toContain('I read this text earlier.');
+			else expect(JSON.parse(provider[1].content).sections[0].read.content[0]).not.toHaveProperty('body');
+			const retained = reopened.filter(row => source.some(message => message.seq === row.seq));
+			expect(await runtime.compactLoopMessageRowsForSession(context, bot, { text: bot.text, apiKey: 'local-fixture', model: 'fixture' },
+				'no-fit', new AbortController().signal, retained, 'auto', {})).toEqual([]);
+			expect(callProviderForCompaction).toHaveBeenCalledTimes(1);
+
+			const fallback = append('fallback', singleArgs, await read(singleArgs));
+			const withRoom = await runtime.compactLoopMessageRowsForSession(context, bot, { text: bot.text, apiKey: 'local-fixture', model: 'fixture' },
+				'with-room', new AbortController().signal, retained, 'auto', {});
+			expect(withRoom.map((row: { seq: number }) => row.seq)).toEqual(source.map(row => row.seq));
+			expect(store.loopMessageRow(source[1]!.seq)?.compacted_by).not.toBeNull();
+			const repaired = toolResultViewFromRow(store.loopMessageRow(fallback[1]!.seq)!)!;
+			expect(render(repaired)).toContain(primary.body.text);
+			const reopenedProvider = runtime.activeLoopMessagesForProvider(context).filter((message: { role: string }) => message.role === 'tool');
+			expect(reopenedProvider.map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual(['list', 'fallback']);
+			expect(reopenedProvider[1].content).toContain(primary.body.text);
 		} finally { storage.database.close(); }
 	});
 
@@ -607,7 +764,7 @@ describe('reply notifications', () => {
 			const latest = store.appendLoopMessage(context, 'reads', message(newer, 'newer'), 'tool_result');
 			const saved = store.loopMessageRow(latest.seq)!.tool_result_view_json!;
 			expect(new TextEncoder().encode(saved).byteLength).toBeGreaterThan(storedReadViewByteLimit);
-			runtime.hydrateResultViewsAfterCompaction(context, [source.at(-1)!]);
+			await repairStoredResultsForTest(runtime, context, [source.at(-1)!]);
 			for (const row of store.activeLoopMessageRows()) {
 				const reopened = toolResultViewFromRow(row)!;
 				const value = resultViewFacetSlots(reopened).map(resultFacetSlotValue).find(facet => facet.entityId === parent.id);
@@ -652,7 +809,7 @@ describe('reply notifications', () => {
 			const latest = store.appendLoopMessage(context, 'overflow',
 				attachToolResultView({ role: 'tool', tool_call_id: 'typed-notifications', content: '' }, newest), 'tool_result');
 			expect(resultViewFacetSlots(newest).map(resultFacetSlotValue).filter(facet => facet.facet === 'thread_body')).toHaveLength(20);
-			runtime.hydrateResultViewsAfterCompaction(context, removed, await runtime.prepareLegacyResultRepairs(context, new Set()));
+			await repairStoredResultsForTest(runtime, context, removed);
 			const reopened = store.activeLoopMessageRows();
 			expect(reopened).toHaveLength(22);
 			const byRow = new Map<number, string[]>();
@@ -701,9 +858,8 @@ describe('reply notifications', () => {
 			expect(rows.map(row => [row.seq, row.display_tool_name])).toEqual([[source, name], [target, name]]);
 			const facets = await runtime.resultFacetsFromRow(rows[0], legacyResultTools(rows).get(source));
 			expect(facets).toMatchObject([{ entityId: ids(1), facet: 'comment_body', state: 'shown', value: 'Body 1.' }]);
-			const repairs = await runtime.prepareLegacyResultRepairs(context, new Set([source]));
 			storage.sql.exec('UPDATE loop_messages SET compacted_by = 99 WHERE seq = ?', source);
-			runtime.hydrateResultViewsAfterCompaction(context, facets, repairs);
+			await repairStoredResultsForTest(runtime, context, facets);
 			expect(JSON.parse(store.activeLoopMessageRows()[0]!.message_json).content).toContain('Body 1.');
 			expect((await decide()).calls.map(call => call.name)).toEqual(['check_notifications']);
 		} finally { storage.database.close(); }

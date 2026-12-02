@@ -25,7 +25,7 @@ export class ResultContextScope {
 		for (const facet of facets) {
 			if (facet.state === 'shown') {
 				this.fingerprints.set(facetKey(facet), facet.fingerprint);
-				if (!facet.shortened && !facet.excerpt && (facet.facet === 'comment_body' || facet.facet === 'thread_body')) {
+				if (isFullBodyFacet(facet)) {
 					this.fullBodyFingerprints.add(JSON.stringify([facetKey(facet), facet.fingerprint]));
 				}
 			}
@@ -71,7 +71,9 @@ export type ResultFacetSlot = {
 	index: number;
 	excerpt?: boolean;
 	unversioned?: true;
-	tryRestore?: (value: Extract<ResultFacetValue, { state: 'shown' }>) => boolean;
+	referenceFingerprint?: string;
+	// Legacy JSON also changes its projected record on acceptance.
+	tryRestore?: (value: ShownFacet) => boolean | (() => void);
 };
 export function resultFacetSlotValue(slot: ResultFacetSlot): ResultFacetValue {
 	const facet = slot.facets[slot.index]!;
@@ -82,14 +84,27 @@ export function hydrateResultFacets(removed: readonly ResultFacetValue[], kept: 
 	return hydrateResultSlots(removed, kept.flatMap(facets => facets.map((_, index) => ({ facets, index }))));
 }
 
+type ShownFacet = Extract<ResultFacetValue, { state: 'shown' }>;
+type FullBodyFacet = ShownFacet & { facet: 'comment_body' | 'thread_body'; excerpt?: false; shortened?: false };
+
+export function isFullBodyFacet(facet: ResultFacetValue): facet is FullBodyFacet {
+	return facet.state === 'shown' && !facet.excerpt && !facet.shortened &&
+		(facet.facet === 'comment_body' || facet.facet === 'thread_body');
+}
+
 export function hydrateResultSlots(removed: readonly ResultFacetValue[], kept: readonly ResultFacetSlot[]): number {
-	const values = new Map<string, Extract<ResultFacetValue, { state: 'shown' }>>();
-	const excerpts = new Map<string, Extract<ResultFacetValue, { state: 'shown' }>>();
-	const key = (facet: ResultFacetValue) => JSON.stringify([facetKey(facet), facet.fingerprint]);
+	return restoreResultSlots(removed, kept).restored;
+}
+
+/** Apply a tentative restoration to decoded rows. Compaction can retry with more rows retained. */
+export function restoreResultSlots(removed: readonly ResultFacetValue[], kept: readonly ResultFacetSlot[]) {
+	const values = new Map<string, ShownFacet>();
+	const excerpts = new Map<string, ShownFacet>();
+	const key = (facet: FacetIdentity, fingerprint: string) => JSON.stringify([facetKey(facet), fingerprint]);
 	const latest = new Map<string, string>();
 	for (const facet of removed) {
 		if (facet.state !== 'shown') continue;
-		const fingerprintKey = key(facet);
+		const fingerprintKey = key(facet, facet.fingerprint);
 		if (facet.excerpt || facet.shortened) excerpts.set(fingerprintKey, facet);
 		else {
 			values.set(fingerprintKey, facet);
@@ -100,41 +115,61 @@ export function hydrateResultSlots(removed: readonly ResultFacetValue[], kept: r
 	for (const slot of kept) {
 		const facet = resultFacetSlotValue(slot);
 		if (facet.state !== 'shown') continue;
-		excerpts.delete(key(facet));
+		const fingerprintKey = key(facet, facet.fingerprint);
+		excerpts.delete(fingerprintKey);
 		if (!facet.excerpt && !facet.shortened) {
-			values.delete(key(facet));
+			values.delete(fingerprintKey);
 			const identity = facetKey(facet);
-			if (latest.get(identity) === key(facet)) latest.delete(identity);
+			if (latest.get(identity) === fingerprintKey) latest.delete(identity);
 		}
 	}
-	let restored = 0;
+	const undo: (() => void)[] = [];
+	const put = (slot: ResultFacetSlot, value: ShownFacet): boolean => {
+		const reservation = slot.tryRestore?.(value);
+		if (reservation === false) return false;
+		const original = slot.facets[slot.index]!;
+		slot.facets[slot.index] = { ...value };
+		undo.push(() => {
+			slot.facets[slot.index] = original;
+			if (typeof reservation === 'function') reservation();
+		});
+		return true;
+	};
+	const refused = new Map<string, ShownFacet>();
 	const newest = [...kept].reverse();
 	for (const slot of newest) {
 		const facet = resultFacetSlotValue(slot);
 		if (facet.state !== 'known' || facet.excerpt || facet.shortened) continue;
-		const fingerprintKey = slot.unversioned ? latest.get(facetKey(facet)) : key(facet);
+		const fingerprintKey = slot.unversioned && slot.referenceFingerprint === undefined
+			? latest.get(facetKey(facet)) : key(facet, slot.referenceFingerprint ?? facet.fingerprint);
 		if (!fingerprintKey) continue;
 		const shown = values.get(fingerprintKey);
-		if (!shown || slot.tryRestore && !slot.tryRestore(shown)) continue;
-		slot.facets[slot.index] = { ...shown };
+		if (!shown) continue;
+		if (!put(slot, shown)) {
+			if (isFullBodyFacet(shown)) refused.set(fingerprintKey, shown);
+			continue;
+		}
+		refused.delete(fingerprintKey);
 		values.delete(fingerprintKey);
 		excerpts.delete(fingerprintKey);
-		restored += 1;
 	}
 	for (const slot of newest) {
 		const facet = resultFacetSlotValue(slot);
 		if (facet.state !== 'known' || !facet.excerpt) continue;
-		const fingerprintKey = key(facet);
+		const fingerprintKey = key(facet, facet.fingerprint);
+		if (refused.has(fingerprintKey)) continue;
 		const shown = values.get(fingerprintKey) ?? excerpts.get(fingerprintKey);
 		if (!shown) continue;
-		const restoredExcerpt = { entityId: facet.entityId, facet: facet.facet, state: 'shown' as const, fingerprint: facet.fingerprint, value: facet.value ?? shown.value, excerpt: true };
-		if (slot.tryRestore && !slot.tryRestore(restoredExcerpt)) continue;
-		slot.facets[slot.index] = restoredExcerpt;
+		const restoredExcerpt: ShownFacet = { entityId: facet.entityId, facet: facet.facet, state: 'shown', fingerprint: facet.fingerprint, value: facet.value ?? shown.value, excerpt: true };
+		if (!put(slot, restoredExcerpt)) continue;
 		values.delete(fingerprintKey);
 		excerpts.delete(fingerprintKey);
-		restored += 1;
 	}
-	return restored;
+	return {
+		restored: undo.length,
+		blockedBodies: [...refused.values()],
+		rollback() { for (const restore of undo.reverse()) restore(); },
+	};
 }
 
 export async function facetFingerprint(value: string): Promise<string> {
