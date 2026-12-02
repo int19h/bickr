@@ -9,6 +9,7 @@ import {
 	assertCatalogEvidence,
 	capabilitiesNeedProbe,
 	capabilityProbeCatalogCoverage,
+	capabilityProbeCatalogFingerprint,
 	capabilityProbePassKey,
 	compactionReasoningCapabilitiesFromModelMetadata,
 	classifyPrefillProbePair,
@@ -44,6 +45,7 @@ const baseCapabilities = {
 	structuredOutputs: true,
 	requiredToolCalls: legacyRequiredToolCapabilities(true, 'legacy_boolean'),
 	disabledReasoning: true,
+	disabledReasoningProbe: 'plain',
 	cacheControl: false,
 	compactionReasoning: {
 		support: { kind: 'known', efforts: ['minimal', 'medium'] },
@@ -53,6 +55,16 @@ const baseCapabilities = {
 };
 
 describe('OpenRouter compaction reasoning metadata refresh', () => {
+	it('ships a table that passes the catalog guard against the recorded snapshot', async () => {
+		const snapshot = JSON.parse(await fs.readFile(new URL('./fixtures/openrouter-text-catalog.json', import.meta.url), 'utf8'));
+		const entries = await readExistingEntries(new URL('../packages/shared/src/openrouter-model-capabilities.generated.ts', import.meta.url));
+		const models = new Map(snapshot.models.map(({ id, mandatory }) => [id, { id, reasoning: { mandatory } }]));
+		const endpoints = new Map(snapshot.models.map(({ id, providers }) => [id, providers.map((provider) => ({ provider }))]));
+
+		expect([...entries.keys()]).toEqual([...models.keys()]);
+		assertCatalogEvidence([...entries], models, endpoints);
+	});
+
 	it('keeps legacy required-tool evidence explicitly sourced during upgrade', () => {
 		expect(legacyRequiredToolCapabilities(true, 'legacy_boolean')).toEqual({
 			kind: 'provider_matrix',
@@ -340,15 +352,16 @@ describe('OpenRouter compaction reasoning metadata refresh', () => {
 		const malformedShape = path.join(directory, 'malformed-shape.ts');
 		await fs.writeFile(malformedShape, 'export const generatedOpenRouterModelCapabilityEntries = [["model",{"requiredToolCalls":{"version":1}}]];\n');
 		await expect(readExistingEntries(malformedShape)).rejects.toThrow('malformed');
+		const fingerprints = { catalogFingerprint: 'catalog', modelIdsFingerprint: 'ids' };
 		const schemaTwoCheckpoint = path.join(directory, 'checkpoint-v2.json');
 		await fs.writeFile(schemaTwoCheckpoint, JSON.stringify({ schemaVersion: 2, catalogFingerprint: 'catalog' }));
-		await expect(readCheckpoint(schemaTwoCheckpoint, 'catalog')).rejects.toThrow('current schema/catalog');
+		await expect(readCheckpoint(schemaTwoCheckpoint, fingerprints)).rejects.toThrow('current schema/catalog');
 		const schemaThreeCheckpoint = path.join(directory, 'checkpoint-v3.json');
 		await fs.writeFile(schemaThreeCheckpoint, JSON.stringify({ schemaVersion: 3, catalogFingerprint: 'catalog' }));
-		await expect(readCheckpoint(schemaThreeCheckpoint, 'catalog')).rejects.toThrow('current schema/catalog');
+		await expect(readCheckpoint(schemaThreeCheckpoint, fingerprints)).rejects.toThrow('current schema/catalog');
 		const schemaFourCheckpoint = path.join(directory, 'checkpoint-v4.json');
 		await fs.writeFile(schemaFourCheckpoint, JSON.stringify({ schemaVersion: 4, catalogFingerprint: 'catalog' }));
-		await expect(readCheckpoint(schemaFourCheckpoint, 'catalog')).rejects.toThrow('current schema/catalog');
+		await expect(readCheckpoint(schemaFourCheckpoint, fingerprints)).rejects.toThrow('current schema/catalog');
 		const legacyBoolean = path.join(directory, 'legacy-boolean.ts');
 		await fs.writeFile(legacyBoolean, `export const generatedOpenRouterModelCapabilityEntries = [\n${JSON.stringify([
 			'model', { ...baseCapabilities, prefill: true, requiredToolCalls: true },
@@ -575,19 +588,19 @@ describe('reasoning-off registry refresh', () => {
 	const toolCall = { tool_calls: [{ function: { name: 'capability_probe' } }] };
 	const usable = { content: 'Continue.' };
 	const completion = (message) => Response.json({ choices: [{ message }] });
+	const modelMetadata = ({ id, mandatory }) => ({
+		id,
+		architecture: { output_modalities: ['text'] },
+		context_length: 128_000,
+		reasoning: { mandatory, supported_efforts: ['low'] },
+		supportedParameters: ['reasoning'],
+	});
 
 	async function fixture(models, initial, respond, test) {
 		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'bickr-reasoning-off-'));
 		const input = path.join(directory, 'initial.ts');
 		const requests = [];
 		const endpointRequests = [];
-		const metadata = models.map(({ id, mandatory }) => ({
-			id,
-			architecture: { output_modalities: ['text'] },
-			context_length: 128_000,
-			reasoning: { mandatory, supported_efforts: ['low'] },
-			supported_parameters: ['reasoning'],
-		}));
 		vi.stubEnv('OPENROUTER_API_KEY', 'fixture-key');
 		vi.spyOn(console, 'log').mockImplementation(() => {});
 		vi.stubGlobal('fetch', async (url, options) => {
@@ -596,12 +609,16 @@ describe('reasoning-off registry refresh', () => {
 				requests.push(request);
 				return respond(request);
 			}
-			if (url.endsWith('/models')) return Response.json({ data: metadata });
+			if (url.endsWith('/models')) return Response.json({ data: models.map((model) => ({
+				...modelMetadata(model), supported_parameters: ['reasoning'],
+			})) });
 			const id = new URL(url).pathname.split('/').slice(4, -1).map(decodeURIComponent).join('/');
 			const model = models.find((model) => model.id === id);
 			if (!model) throw new Error(`Unexpected catalog request for ${id}`);
 			endpointRequests.push(id);
-			return Response.json({ data: { endpoints: model.empty ? [] : [{ tag: provider, status: 0 }] } });
+			if (model.endpointStatus) return new Response('{}', { status: model.endpointStatus });
+			const tags = model.empty ? [] : model.providers ?? [provider];
+			return Response.json({ data: { endpoints: tags.map((tag) => ({ tag, status: 0 })) } });
 		});
 		try {
 			await fs.writeFile(input, generatedTableText(initial));
@@ -648,6 +665,7 @@ describe('reasoning-off registry refresh', () => {
 				['vendor/mandatory', 'required'], ['vendor/zero-endpoints', 'required'], ['vendor/zero-endpoints', 'auto'],
 			]);
 			expect(rows.get('vendor/mandatory').disabledReasoning).toBe(true);
+			expect(rows.get('vendor/mandatory').disabledReasoningProbe).toBe('required_tool_call');
 			expect(rows.get('vendor/mandatory')).not.toHaveProperty('modelReasoningOff');
 			expect(rows.get('vendor/zero-endpoints').modelReasoningOff)
 				.toEqual({ requiredToolCalls: 'supported', prefill: 'supported' });
@@ -657,6 +675,7 @@ describe('reasoning-off registry refresh', () => {
 				requiredToolCalls: { providers: providerRows(inapplicable) },
 			});
 			expect(rows.get('vendor/bulk:batch')).not.toHaveProperty('modelReasoningOff');
+			expect(rows.get('vendor/bulk:batch')).not.toHaveProperty('disabledReasoningProbe');
 			expect(rows.get('vendor/zero-endpoints').prefill.providers).toEqual([]);
 			expect(rows.get('vendor/zero-endpoints').requiredToolCalls.providers).toEqual([]);
 			expect(rows.get('vendor/optional')).toEqual(new Map(initial).get('vendor/optional'));
@@ -725,8 +744,8 @@ describe('reasoning-off registry refresh', () => {
 					.map(([key, value]) => [`${provider}\n${key}`, value]),
 			}]];
 			const incompleteCheckpoint = JSON.stringify({
-				schemaVersion: 5,
-				catalogFingerprint: createHash('sha256').update(id).digest('hex'),
+				schemaVersion: 6,
+				...capabilityProbeCatalogFingerprint([modelMetadata({ id, mandatory: true })]),
 				entries: [],
 				completedPasses: [],
 				processedModels: [],
@@ -811,6 +830,7 @@ describe('reasoning-off registry refresh', () => {
 
 	const staleOffRow = {
 		...baseCapabilities,
+		disabledReasoningProbe: 'required_tool_call',
 		prefill: { ...baseCapabilities.prefill, providers: providerRows(inapplicable) },
 		requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: providerRows(inapplicable) },
 		modelReasoningOff: { requiredToolCalls: 'supported' },
@@ -871,6 +891,7 @@ describe('reasoning-off registry refresh', () => {
 		];
 		const initial = models.map(({ id }) => [id, {
 			...staleOffRow,
+			...(id !== 'vendor/mandatory' && { disabledReasoningProbe: 'plain' }),
 			...(id === 'vendor/retired-provider' && { modelReasoningOff: undefined }),
 		}]);
 		await fixture(models, initial, acceptedShape, async ({ run, directory }) => {
@@ -894,6 +915,113 @@ describe('reasoning-off registry refresh', () => {
 				expect(endpointRequests).toEqual([]);
 				expect(artifact.capabilityProbeProjection.models).toBe(0);
 				expect([...rows.keys()]).toEqual(dryRun ? [] : ['openrouter/free']);
+			});
+	});
+
+	it.each(['backfill', 'only-affected'])('rechecks legacy acceptance without a recorded method in %s mode', async (pass) => {
+		const id = 'openai/gpt-5.1-codex-mini';
+		const azure = providerRows(supported).map((row) => ({ ...row, provider: 'azure' }));
+		const initial = [[id, {
+			...baseCapabilities,
+			disabledReasoningProbe: undefined,
+			prefill: { ...baseCapabilities.prefill, providers: azure },
+			requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: azure },
+		}]];
+		const catalog = [{ id, mandatory: true, providers: ['azure'] }, { id: 'openrouter/free', empty: true }];
+		await fixture(catalog, initial, () => new Response('{}', { status: 400 }), async ({ run, requests }) => {
+			const args = pass === 'backfill' ? ['--backfill-reasoning-off']
+				: ['--only-affected', '--capability', 'disabled-reasoning'];
+			const { rows } = await run(pass, args);
+			expect(requests).toEqual([expect.objectContaining({ model: id, tool_choice: 'required' })]);
+			expect(requests[0]).not.toHaveProperty('provider');
+			expect(rows.get(id)).toMatchObject({
+				disabledReasoning: false,
+				disabledReasoningProbe: 'required_tool_call',
+				prefill: { providers: [{ reasoningOff: inapplicable }] },
+				requiredToolCalls: { providers: [{ reasoningOff: inapplicable }] },
+			});
+		});
+	});
+
+	it.each(['backfill', 'resume'])('invalidates plain acceptance after reasoning becomes mandatory during %s', async (pass) => {
+		const model = { id: 'vendor/transition', mandatory: false };
+		const initial = [[model.id, {
+			...baseCapabilities,
+			prefill: { ...baseCapabilities.prefill, providers: providerRows(supported) },
+			requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: providerRows(supported) },
+		}]];
+		await fixture([model, { id: 'openrouter/free', empty: true }], initial, (request) =>
+			request.tool_choice === 'required' ? new Response('{}', { status: 400 }) : completion(usable),
+		async ({ run, requests, directory }) => {
+			const full = ['--mode', 'full', '--capability', 'disabled-reasoning'];
+			const first = await run('original', full);
+			expect(requests.splice(0)).toEqual([expect.objectContaining({ model: model.id })]);
+			expect(first.rows.get(model.id)).toMatchObject({ disabledReasoning: true, disabledReasoningProbe: 'plain' });
+			const checkpoint = path.join(directory, 'original.json');
+			const before = JSON.parse(await fs.readFile(checkpoint, 'utf8'));
+			model.mandatory = true;
+			const next = pass === 'backfill'
+				? await run('backfill', ['--backfill-reasoning-off'], first.output)
+				: await run('original', full);
+			expect(requests).toEqual([expect.objectContaining({ model: model.id, tool_choice: 'required' })]);
+			expect(requests[0]).not.toHaveProperty('provider');
+			expect(next.rows.get(model.id)).toMatchObject({
+				disabledReasoning: false,
+				disabledReasoningProbe: 'required_tool_call',
+				prefill: { providers: providerRows(inapplicable) },
+				requiredToolCalls: { providers: providerRows(inapplicable) },
+			});
+			if (pass === 'resume') {
+				const after = JSON.parse(await fs.readFile(checkpoint, 'utf8'));
+				expect(after.modelIdsFingerprint).toBe(before.modelIdsFingerprint);
+				expect(after.catalogFingerprint).not.toBe(before.catalogFingerprint);
+				expect(after.processedProbeCount).toBe(2);
+			}
+		});
+	});
+
+	it('includes the effort metadata that selects provider shapes in the checkpoint fingerprint', () => {
+		const model = modelMetadata({ id: 'vendor/effort', mandatory: false });
+		const low = capabilityProbeCatalogFingerprint([model]);
+		const high = capabilityProbeCatalogFingerprint([{
+			...model, reasoning: { ...model.reasoning, supported_efforts: ['high'] },
+		}]);
+		expect(high.modelIdsFingerprint).toBe(low.modelIdsFingerprint);
+		expect(high.catalogFingerprint).not.toBe(low.catalogFingerprint);
+	});
+
+	it('uses the provider shapes for newly listed endpoints without repeating saved provider observations', async () => {
+		const model = { id: 'vendor/router', providers: [provider, 'vendor/new'] };
+		const initial = [[model.id, {
+			...baseCapabilities,
+			prefill: { ...baseCapabilities.prefill, providers: providerRows(supported) },
+			requiredToolCalls: { ...baseCapabilities.requiredToolCalls, providers: providerRows(supported) },
+		}]];
+		await fixture([model, { id: 'openrouter/free', empty: true }], initial, acceptedShape, async ({ run, requests }) => {
+			const { rows } = await run('new-provider', ['--backfill-reasoning-off']);
+			expect(requests).toHaveLength(12);
+			expect(requests.every((request) => request.provider?.only[0] === 'vendor/new')).toBe(true);
+			const measured = { ...providerRows(supported)[0], provider: 'vendor/new' };
+			expect(rows.get(model.id).prefill.providers).toEqual([...providerRows(supported), measured]);
+			expect(rows.get(model.id).requiredToolCalls.providers).toEqual([...providerRows(supported), measured]);
+		});
+	});
+
+	it.each([false, true])('defers later new models until their own batch (dry run %s)', async (dryRun) => {
+		const catalog = [{ id: 'openrouter/free', empty: true }, { id: 'vendor/a' }, { id: 'vendor/b', endpointStatus: 404 }];
+		await fixture(catalog, [['openrouter/free', baseCapabilities]], acceptedShape,
+			async ({ run, requests, endpointRequests }) => {
+				const args = ['--mode', 'new', '--batch-size', '1'];
+				if (dryRun) args.push('--dry-run');
+				const { rows } = await run('batch', args);
+				expect(endpointRequests).toEqual(['vendor/a']);
+				expect(requests).toHaveLength(dryRun ? 0 : 14);
+				expect(requests.every((request) => request.model === 'vendor/a')).toBe(true);
+				expect([...rows.keys()]).toEqual(dryRun ? [] : ['openrouter/free', 'vendor/a']);
+				if (!dryRun) {
+					await expect(run('batch', args)).rejects.toThrow('endpoints for vendor/b returned HTTP 404');
+					expect(endpointRequests).toEqual(['vendor/a', 'vendor/a', 'vendor/b']);
+				}
 			});
 	});
 });

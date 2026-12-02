@@ -31,6 +31,11 @@ vi.mock("./openrouter-model-capabilities.generated", async (importOriginal) => {
 			...registry.generatedOpenRouterModelCapabilityEntries,
 			["~test/unknown-latest", { ...alias, modelReasoningOff: { prefill: "unknown", requiredToolCalls: "unknown" } }],
 			["~test/unprobed-prefill-latest", { ...alias, modelReasoningOff: { requiredToolCalls: "unsupported" } }],
+			["~test/unsupported-reasoning", {
+				...alias,
+				disabledReasoning: false,
+				compactionReasoning: { support: { kind: "unsupported" }, modelDefault: { kind: "absent" } },
+			}],
 		],
 	} satisfies typeof registry;
 });
@@ -569,7 +574,7 @@ describe("canonical compaction reasoning resolution", () => {
 
 	it("selects explicit efforts for registered and manual unknown-support policies", () => {
 		for (const [model, policySource] of [
-			["cohere/command-a-plus", "openrouter_generated"],
+			["~test/unknown-latest", "openrouter_generated"],
 			[openRouterFreeModel, "openrouter_manual"],
 		] as const) {
 			const capabilities = compactionReasoningCapabilitiesForModel(model, true);
@@ -727,8 +732,8 @@ describe("canonical compaction reasoning resolution", () => {
 		}
 	});
 
-	it("preserves a shipped unsupported/absent model-default baseline without a request", () => {
-		const model = "mancer/weaver";
+	it("uses the model default when reasoning is unsupported and no default is declared", () => {
+		const model = "~test/unsupported-reasoning";
 		const policy = compactionReasoningPolicyForModel(model, true);
 		expect(resolveCompactionReasoningSelection({
 			policy,

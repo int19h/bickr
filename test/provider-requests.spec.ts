@@ -124,6 +124,10 @@ async function runtimeParticipant(id: string) {
 }
 
 describe("Provider requests", () => {
+	const reasoningSensitiveRoute = {
+		model: "deepseek/deepseek-v4.1-flash",
+		providerRouting: { only: ["siliconflow/fp8"], allow_fallbacks: false },
+	};
 
 	it("declares provider tool schemas with typed required properties", () => {
 		for (const definition of toolDefinitions) {
@@ -1575,8 +1579,7 @@ describe("Provider requests", () => {
 		const ordinaryReasoningOn = effectiveProviderSettingsForBot({
 			inferenceSettings: {
 				baseUrl: "https://openrouter.ai/api/v1",
-				model: "deepseek/deepseek-v3.2",
-				providerRouting: { only: ["atlas-cloud/fp8"], allow_fallbacks: false },
+				...reasoningSensitiveRoute,
 				reasoningEffort: "minimal",
 			},
 		}, { inferenceSettings: {} }, {});
@@ -1612,8 +1615,7 @@ describe("Provider requests", () => {
 		const shapeDivergentPrefill = effectiveProviderSettingsForBot({
 			inferenceSettings: {
 				baseUrl: "https://openrouter.ai/api/v1",
-				model: "deepseek/deepseek-v3.2",
-				providerRouting: { only: ["digitalocean"], allow_fallbacks: false },
+				...reasoningSensitiveRoute,
 				reasoningEffort: "minimal",
 				supportsPrefill: true,
 			},
@@ -1948,8 +1950,7 @@ describe("Provider requests", () => {
 		const capabilityDowngraded = effectiveProviderSettingsForBot({
 			inferenceSettings: {
 				baseUrl: "https://openrouter.ai/api/v1",
-				model: "deepseek/deepseek-v3.2",
-				providerRouting: { only: ["atlas-cloud/fp8"], allow_fallbacks: false },
+				...reasoningSensitiveRoute,
 				reasoningEffort: "minimal",
 			},
 		}, { inferenceSettings: {} }, {});
@@ -2200,9 +2201,10 @@ describe("Provider requests", () => {
 				{ OPENROUTER_BASE_URL: customProviderBaseUrl },
 			),
 		).toMatchObject({ supportsPrefill: true });
-		const deepSeekEnv = { OPENROUTER_MODEL: "deepseek/deepseek-v4-flash-0731" };
+		const deepSeekEnv = { OPENROUTER_MODEL: "deepseek/deepseek-v4-pro-0813" };
+		const prefillRequest = { supportsPrefill: true, providerRouting: { only: ["deepseek"] } };
 		expect(effectiveProviderSettingsForBot(
-			{ inferenceSettings: { reasoningEffort: "none", supportsPrefill: true } },
+			{ inferenceSettings: { reasoningEffort: "none", ...prefillRequest } },
 			{ inferenceSettings: {} },
 			deepSeekEnv,
 		).prefillPolicy).toMatchObject({
@@ -2211,7 +2213,7 @@ describe("Provider requests", () => {
 			applied: false,
 		});
 		expect(effectiveProviderSettingsForBot(
-			{ inferenceSettings: { reasoningEffort: "low", supportsPrefill: true } },
+			{ inferenceSettings: { reasoningEffort: "low", ...prefillRequest } },
 			{ inferenceSettings: {} },
 			deepSeekEnv,
 		).prefillPolicy).toMatchObject({

@@ -1378,8 +1378,8 @@ function validatedGeneratedCapabilities(
 		prefillProviderNames.some((provider, index) => index > 0 && codeUnitCompare(prefillProviderNames[index - 1]!, provider) >= 0)) {
 		throw new Error(`Generated OpenRouter capability ${model} has malformed or unordered prefill provider evidence.`);
 	}
-	if (capabilities.modelReasoningOff === undefined) return capabilities;
-	const { modelReasoningOff, ...modelCapabilities } = capabilities;
+	const { disabledReasoningProbe: _probe, modelReasoningOff, ...modelCapabilities } = capabilities;
+	if (modelReasoningOff === undefined) return modelCapabilities;
 	return {
 		...modelCapabilities,
 		prefill: { ...prefill, modelReasoningOff: modelReasoningOff.prefill ?? "unknown" },
