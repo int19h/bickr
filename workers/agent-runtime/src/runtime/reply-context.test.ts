@@ -169,7 +169,8 @@ describe('comment reads with reply context', () => {
 		const budget = approximateTextTokens(render(minimum)) + 190;
 		const expanded = (await buildToolResultView(envelope, viewContext(), budget))!;
 		expect(render(expanded)).toContain('alpha alpha');
-		expect(render(expanded)).not.toContain('omega omega');
+		expect(render(expanded)).not.toContain(thread.comments[3]!.body.text.trim());
+		expect(render(expanded)).toContain('This text is shortened.');
 		expect(approximateTextTokens(render(expanded))).toBeLessThanOrEqual(budget);
 	});
 

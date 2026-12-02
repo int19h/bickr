@@ -1399,7 +1399,7 @@ type TypedProviderReadComment = {
 	replies: TypedProviderReadComment[] | number;
 };
 
-function providerTypedReadContentTree(content: ReadContentItem[], context: ProviderSerializationContext, shown: Set<string>): TypedProviderReadComment[] {
+function providerTypedReadContentTree(content: ReadContentItem[], context: ProviderSerializationContext, shown = new Set<string>()): TypedProviderReadComment[] {
 	const renderComment = (item: ReadContentItem): TypedProviderReadComment => {
 		const body = stringValue(item.body);
 		const key = body ? JSON.stringify([item.id, body]) : undefined;
