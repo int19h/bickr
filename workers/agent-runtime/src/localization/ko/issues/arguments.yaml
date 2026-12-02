@@ -127,3 +127,9 @@ issue.args.rangesLimit:
 
 issue.args.rangeOrder: |-
   {{maximumPath}} 값은 {{minimumPath}} 값보다 크거나 같아야 합니다.
+
+issue.args.commentReadRefChoice: |-
+  commentRef와 commentRefs 중 정확히 하나를 지정하세요.
+
+issue.args.commentReadRefList: |-
+  commentRefs에는 댓글 참조 1개에서 {{max}}개까지 담은 배열을 지정하세요.

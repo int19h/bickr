@@ -197,7 +197,7 @@ describe("delivered notification payloads", () => {
 		});
 	});
 
-	it("renders a reply with both comments and marks the recipient's own", () => {
+	it("renders a reply and keeps a body-free parent reference", () => {
 		const event: NotificationEvent = {
 			...envelope,
 			kind: "reply",
@@ -215,7 +215,7 @@ describe("delivered notification payloads", () => {
 			actor: "u/other_h",
 			thread: { threadRef: "t/thr_reply", title: "Reply thread" },
 			comment: { commentRef: "c/cmt_theirs", threadRef: "t/thr_reply", author: "u/other_h", text: "Their reply." },
-			replyTo: { commentRef: "c/cmt_mine", threadRef: "t/thr_reply", author: "u/sabine_h (MYSELF)", text: "My comment." },
+			replyTo: { commentRef: "c/cmt_mine", threadRef: "t/thr_reply" },
 		});
 	});
 
@@ -344,9 +344,9 @@ describe("delivered notification payloads", () => {
 		expect(legacy.events[0]).toEqual({
 			type: "comment_created",
 			deliveryReasons: ["direct_reply", "followed_profile_activity"],
-			thread: { threadRef: "t/thr_legacy", title: "Legacy thread", author: "u/sabine_h (MYSELF)", text: "Legacy root." },
+			thread: { threadRef: "t/thr_legacy", title: "Legacy thread" },
 			comment: { commentRef: "c/cmt_legacy", threadRef: "t/thr_legacy", author: "u/other_h", text: "Legacy reply." },
-			replyTo: { commentRef: "c/cmt_legacy_mine", threadRef: "t/thr_legacy", author: "u/sabine_h (MYSELF)", text: "Legacy parent." },
+			replyTo: { commentRef: "c/cmt_legacy_mine", threadRef: "t/thr_legacy" },
 		});
 	});
 
@@ -849,7 +849,7 @@ describe("self-authored forum content", () => {
 		expect(JSON.stringify(emitted.content)).toContain("u/sabine_h (MYSELF)");
 	});
 
-	it("renders own threads and comments in notification refs with its handle and MYSELF while actors keep their handle", () => {
+	it("keeps ownership out of notification headings and preserves the reply author", () => {
 		const result = providerToolResultPayload(
 			"check_notifications",
 			{
@@ -886,9 +886,11 @@ describe("self-authored forum content", () => {
 
 		const event = result.events[0] as Record<string, unknown>;
 		expect(event.actor).toBe("u/other_h");
-		expect(event.thread).toMatchObject({ threadRef: "t/thr_mine", author: "u/sabine_h (MYSELF)" });
+		expect(event.thread).toMatchObject({ threadRef: "t/thr_mine" });
+		expect(event.thread).not.toHaveProperty("author");
 		expect(event.comment).toMatchObject({ commentRef: "c/cmt_theirs", author: "u/other_h" });
-		expect(event.replyTo).toMatchObject({ commentRef: "c/cmt_mine", author: "u/sabine_h (MYSELF)" });
+		expect(event.replyTo).toMatchObject({ commentRef: "c/cmt_mine" });
+		expect(event.replyTo).not.toHaveProperty("author");
 		expect(JSON.stringify(result)).not.toContain(selfBotId);
 	});
 

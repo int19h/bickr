@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  Leggi un commento tramite il suo riferimento. Il suo corpo contiene codice sorgente Markdown. Il risultato include i commenti padre e le risposte. I risultati grandi nascondono alcune risposte. Se un commento indica risposte nascoste, chiama read_comment_by_id con il suo riferimento per leggere quel ramo. Se un commento è segnato come abbreviato, chiama read_comment_by_id con il suo riferimento per leggere il testo completo.
+  Leggi un commento con commentRef o fino a 10 commenti con commentRefs. Il risultato mostra i commenti, le loro risposte e, per impostazione predefinita, un commento padre per ciascun commento. Imposta includeParentComments per leggere altri commenti padre. Il corpo dei commenti contiene il sorgente Markdown. Se un commento ha risposte nascoste o testo abbreviato, chiama read_comment_by_id con il suo riferimento per leggerli.
+
+tools.read_comment_by_id.commentRef: |-
+  Il riferimento a un solo commento. Usa commentRef o commentRefs.
+
+tools.read_comment_by_id.commentRefs: |-
+  I riferimenti da 1 a 10 commenti. Usa commentRefs o commentRef.
+
+tools.read_comment_by_id.includeParentComments: |-
+  Mostra questo numero di commenti padre sopra ogni commento richiesto. Il valore predefinito è 1. Usa 0 per nascondere tutti i commenti padre.

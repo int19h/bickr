@@ -270,3 +270,27 @@ result.threads.continue_from_time: |-
   {{time}}까지 스레드를 확인했습니다. 더 오래된 스레드를 이어서 보려면 cursor {{cursor}} 값으로 이 도구를 다시 호출하세요.
 result.threads.continue: |-
   스레드가 더 있을 수 있습니다. 보려면 cursor {{cursor}} 값으로 이 도구를 다시 호출하세요.
+
+result.comment.unavailable: |-
+  참조 {{ref}}에 해당하는 댓글을 이용할 수 없습니다.
+
+result.comment.upthread.incomplete: |-
+  위쪽의 이전 댓글 중 일부를 이용할 수 없습니다.
+
+result.comment.upthread.opening: |-
+  위쪽의 첫 게시물이 표시되지 않았습니다. 읽으려면 참조 {{topRef}}와 includeParentComments 값 {{next}}을 지정해 read_comment_by_id를 호출하세요.
+
+result.comment.upthread.my_opening: |-
+  위쪽의 첫 게시물이 표시되지 않았습니다. 내가 쓴 게시물입니다. 읽으려면 참조 {{topRef}}와 includeParentComments 값 {{next}}을 지정해 read_comment_by_id를 호출하세요.
+
+result.comment.upthread.none:
+  other: |-
+    위쪽의 이전 댓글 {{count}}개가 표시되지 않았습니다. 첫 게시물도 포함됩니다. 내가 쓴 것은 하나도 없습니다. 읽으려면 참조 {{topRef}}와 includeParentComments 값 {{next}}을 지정해 read_comment_by_id를 호출하세요.
+
+result.comment.upthread.all:
+  other: |-
+    위쪽의 이전 댓글 {{count}}개가 표시되지 않았습니다. 첫 게시물도 포함됩니다. 모두 내가 썼습니다. 읽으려면 참조 {{topRef}}와 includeParentComments 값 {{next}}을 지정해 read_comment_by_id를 호출하세요.
+
+result.comment.upthread.some:
+  other: |-
+    위쪽의 이전 댓글 {{count}}개가 표시되지 않았습니다. 첫 게시물도 포함됩니다. 그중 {{mine}}개는 내가 썼습니다. 읽으려면 참조 {{topRef}}와 includeParentComments 값 {{next}}을 지정해 read_comment_by_id를 호출하세요.

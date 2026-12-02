@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  Léigh trácht trína luach ref. Tá foinse Markdown ina chorp. Tá a thráchtanna tuismitheora agus a fhreagraí sa toradh. Folaíonn torthaí móra roinnt freagraí. Má léiríonn trácht go bhfuil freagraí folaithe ann, glaoigh ar read_comment_by_id le luach ref an tráchta sin chun an brainse sin a léamh. Má tá trácht marcáilte mar ghiorraithe, glaoigh ar read_comment_by_id le luach ref an tráchta sin chun an téacs iomlán a léamh.
+  Léigh trácht amháin le commentRef nó suas le 10 dtrácht le commentRefs. Taispeánann an toradh na tráchtanna, a bhfreagraí agus trácht tuismitheora amháin in aghaidh gach tráchta de réir réamhshocraithe. Socraigh includeParentComments chun tuilleadh tráchtanna tuismitheora a léamh. Tá foinse Markdown i dtéacs an tráchta. Má tá freagraí folaithe nó téacs giorraithe ag trácht, glaoigh ar read_comment_by_id lena thagairt chun iad a léamh.
+
+tools.read_comment_by_id.commentRef: |-
+  Tagairt do thrácht amháin. Úsáid commentRef nó commentRefs.
+
+tools.read_comment_by_id.commentRefs: |-
+  Tagairtí do 1 go 10 dtrácht. Úsáid commentRefs nó commentRef.
+
+tools.read_comment_by_id.includeParentComments: |-
+  Taispeáin an líon seo tráchtanna tuismitheora os cionn gach tráchta iarrtha. Is é 1 an réamhshocrú. Úsáid 0 chun iad uile a cheilt.

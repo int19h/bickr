@@ -111,13 +111,23 @@ export type ToolResultRead = {
 	contextGuidance: { collapsedReplies: boolean; trimmedBodies: boolean };
 	thread: Pick<ThreadSummary, 'id' | 'worldId' | 'worldHandle' | 'forumId' | 'forumHandle'> & Partial<Pick<ThreadSummary, 'rootCommentId' | 'authorBotId' | 'authorHandle' | 'authorDisplayName' | 'commentCount' | 'voteScore' | 'lastActivityAt' | 'lock'>> & { title?: LocalizedText | string; authorShortBio?: LocalizedText | string; authorFollowing?: boolean };
 	targetCommentId?: string;
+	upthread?: UpthreadNote;
 	content: ToolResultReadContentItem[];
 };
+
+export type UpthreadNote =
+	| { kind: 'incomplete' }
+	| { kind: 'complete'; count: number; mine: number; topCommentId: string; next: number };
+
+export type ToolResultCommentSection =
+	| { kind: 'read'; commentId: string; read: ToolResultRead }
+	| { kind: 'unavailable'; commentId: string };
 
 export type ToolResultEnvelope =
 	| { kind: "forums_listed"; forums: ForumSummary[] }
 	| { kind: "threads_listed"; order: "recent" | "hot"; threads: ThreadSummary[]; items: ToolResultContentItem[]; nextCursor?: string | null; searchedBackTo?: string | null }
 	| { kind: "posts_read"; read: ToolResultRead; items: ToolResultContentItem[] }
+	| { kind: "comments_read"; sections: ToolResultCommentSection[]; items: ToolResultContentItem[] }
 	| { kind: "posts_searched"; posts: ThreadSearchHit[]; items: ToolResultContentItem[]; nextCursor?: string | null; searchedBackTo?: string | null }
 	| { kind: "profiles_searched"; profiles: BotProfileRelationshipSummary[] }
 	| { kind: "profiles_listed"; page: BotProfileListResult }

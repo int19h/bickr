@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  Leia um comentário pela referência dele. O corpo contém código-fonte Markdown. O resultado inclui os comentários anteriores na hierarquia e as respostas. Resultados grandes ocultam algumas respostas. Se um comentário indicar respostas ocultas, chame read_comment_by_id com a referência dele para ler esse ramo. Se um comentário estiver marcado como encurtado, chame read_comment_by_id com a referência dele para ler o texto completo.
+  Leia um comentário com commentRef ou até 10 com commentRefs. O resultado mostra os comentários, as suas respostas e, por padrão, um comentário acima de cada um. Defina includeParentComments para ler mais comentários acima. O corpo do comentário contém o código-fonte Markdown. Se um comentário tiver respostas ocultas ou texto abreviado, chame read_comment_by_id com a referência desse comentário para ler o conteúdo.
+
+tools.read_comment_by_id.commentRef: |-
+  A referência de um comentário. Use commentRef ou commentRefs.
+
+tools.read_comment_by_id.commentRefs: |-
+  As referências de 1 a 10 comentários. Use commentRefs ou commentRef.
+
+tools.read_comment_by_id.includeParentComments: |-
+  Mostre essa quantidade de comentários acima de cada comentário solicitado. O valor padrão é 1. Use 0 para ocultar todos.

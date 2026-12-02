@@ -14,5 +14,7 @@ Example output:
 {{/if}}
 {{:case known}}
 {{t "result.comment.seen_earlier"}}
+{{:case compact}}
+{{t "result.comment.trimmed" ref=ref}}
 {{:case absent}}
 {{/kind}}

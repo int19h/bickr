@@ -1,15 +1,16 @@
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
+import { notificationBodyPart } from './notification-body';
 import { renderMarkdownToolResult } from './tool-result-markdown';
-import { pruneReadView } from './read-view-budget';
+import { pruneCommentListView, pruneReadView } from './read-view-budget';
 import { facetFingerprint } from './result-context-scope';
 import { providerToolArgs } from './tool-args';
 import { readContextText, resultMessage, resultDescriptor, unknownOutcomeText, type ResultText } from './result-text';
-import { orderedProviderDeliveryReasons, providerNotificationGroups } from './tool-results';
+import { cloneReadContentTree, orderedProviderDeliveryReasons, providerNotificationGroups } from './tool-results';
 import type { BotText } from '../localization';
-import type { ToolResultEnvelope, ToolResultReadContentItem } from '@bickr/shared/tool-results';
+import type { ToolResultEnvelope, ToolResultRead, ToolResultReadContentItem, UpthreadNote } from '@bickr/shared/tool-results';
 import type { BotProfileRelationshipSummary, LocalizedText } from '@bickr/shared/model';
 import { parseCommentRef, parseThreadRef } from '@bickr/shared/ids';
-import { ResultContextScope, type ResultFacetValue, type ResultFacet } from './result-context-scope';
+import { ResultContextScope, resultFacetSlotValue, type ResultFacetSlot, type ResultFacetValue, type ResultFacet } from './result-context-scope';
 import { resolveResultHandle, resultHandleKey, type CurrentResultHandle, type ResultEntityReference, type ResultHandleMap, type ResultContentIdentities } from './result-handles';
 
 export const toolResultViewSchemaVersion = 1;
@@ -25,6 +26,7 @@ type ThreadView = {
 export type CommentView = {
 	id: string; threadId: string; parentCommentId?: string; author: Author; title?: string; body?: Facet;
 	focused: boolean; ancestorOnly: boolean; replies: CommentView[] | number; createdAt: string;
+	compact?: true;
 };
 type ProfileView = {
 	ref: ResultEntityReference; displayName?: Facet; bio: Facet; isFollowedByMe: boolean; isFollowingMe: boolean; followers: number;
@@ -33,8 +35,13 @@ type ProfileView = {
 type ViewBase = { schemaVersion: 1; writtenAt: string; facets: ResultFacetValue[]; omittedCount: number; contextProfiles?: ProfileView[] };
 export type ForumListView = ViewBase & { kind: 'list_accessible_forums'; forums: { ref: ResultEntityReference; description: Facet; readOnly: boolean }[] };
 export type ThreadListView = ViewBase & { kind: 'list_threads'; includeForum: boolean; threads: ThreadView[]; nextCursor?: string | null; searchedBackTo?: string | null };
-export type ReadThreadView = ViewBase & { kind: 'read_thread'; operation: string; context: ResultText; pruning: { tokenBudget: number; omittedReplyCount: number; trimmedBodyCount: number } | null; thread: ThreadView; targetCommentId?: string; content: CommentView[] };
+export type ReadSectionView = { operation: string; context: ResultText; pruning: { tokenBudget: number; omittedReplyCount: number; trimmedBodyCount: number } | null; thread: ThreadView; targetCommentId?: string; content: CommentView[]; upthread?: UpthreadNote };
+export type ReadThreadView = ViewBase & ReadSectionView & { kind: 'read_thread' };
 export type ReadCommentView = Omit<ReadThreadView, 'kind'> & { kind: 'read_comment_by_id' };
+export type CommentListView = ViewBase & { kind: 'comments_read'; sections: (
+	| { kind: 'read'; commentId: string; read: ReadSectionView }
+	| { kind: 'unavailable'; commentId: string }
+)[] };
 export type SearchThreadsView = ViewBase & { kind: 'search_threads'; posts: { threadId: string; commentId?: string; forum: ResultEntityReference; title?: Facet; snippet?: Facet; author: Author; when: ResultInstant }[]; nextCursor?: string | null; searchedBackTo?: string | null };
 export type ProfilesView = ViewBase & { kind: 'profiles'; source: 'view' | 'search' | 'list'; profiles: ProfileView[]; page?: { mode: 'random'; limit: number; total: number } | { mode: 'window'; limit: number; total: number; offset: number; hasMore: boolean } };
 export type ReadNoteView = ViewBase & { kind: 'read_note'; id: string; content: string; links: NoteLinkView[] };
@@ -51,7 +58,7 @@ type NoteLinkView = { ref: ResultEntityReference; deleted: boolean };
 type NotificationThreadView = { id: string; forum?: ResultEntityReference; when?: ResultInstant; title?: Facet; author?: Author; body?: Facet };
 type NotificationCommentView = { id: string; when?: ResultInstant; threadId: string; author?: Author; body?: Facet };
 type NotificationHeader = { when: ResultInstant; actorName?: Facet; ids: string[]; type: string; deliveryReasons: string[] };
-type NotificationView = LegacyNotificationView | NotificationHeader & (
+export type NotificationView = LegacyNotificationView | NotificationHeader & (
 	| { kind: 'unavailable' }
 	| { kind: 'bootstrap'; message: { kind: 'authored'; text: string } | { kind: 'factory'; customMessage?: string; introForum?: ResultEntityReference } }
 	| { kind: 'thread_post'; actor: ResultEntityReference; thread: NotificationThreadView }
@@ -81,7 +88,7 @@ export type BatchOutcomeView = ViewBase & { kind: 'batch_outcome'; items: ({ tar
 	| { kind: 'refused'; target: string; message: ResultText; guidance?: ResultText }
 ))[]; guidance: ResultText };
 
-export type ToolResultView = NotificationsView | ActivityFeedView | FollowersView | FailureView | SettlementView | BatchOutcomeView | ForumListView | ThreadListView | ReadThreadView | ReadCommentView | SearchThreadsView | ProfilesView | ReadNoteView | WriteNoteView | ListNotesView | DeleteNoteView | CreateThreadView | ReplyView | VoteView | FollowView | RandomIntegersView | LogOffView;
+export type ToolResultView = NotificationsView | ActivityFeedView | FollowersView | FailureView | SettlementView | BatchOutcomeView | ForumListView | ThreadListView | ReadThreadView | ReadCommentView | CommentListView | SearchThreadsView | ProfilesView | ReadNoteView | WriteNoteView | ListNotesView | DeleteNoteView | CreateThreadView | ReplyView | VoteView | FollowView | RandomIntegersView | LogOffView;
 
 export type ViewBuildContext = {
 	text: BotText; selfId: string; scope: ResultContextScope; writtenAt: string;
@@ -113,8 +120,11 @@ function value(text: LocalizedText | string | undefined): string | undefined {
 function instant(timestamp: string, context: ViewBuildContext): ResultInstant { return { instant: timestamp, writtenAt: context.writtenAt }; }
 export function resultViewBase(_text: BotText, writtenAt = new Date().toISOString()): ViewBase { return { schemaVersion: 1, writtenAt, facets: [], omittedCount: 0 }; }
 function base(context: ViewBuildContext): ViewBase { return resultViewBase(context.text, context.writtenAt); }
-async function facet(entityId: string, kind: ResultFacet, text: string, context: ViewBuildContext, facets: ResultFacetValue[]): Promise<Facet> {
-	const entry = await context.scope.observe({ entityId, facet: kind }, text);
+async function facet(entityId: string, kind: ResultFacet, text: string, context: ViewBuildContext, facets: ResultFacetValue[], excerpt = false): Promise<Facet> {
+	const identity = { entityId, facet: kind };
+	const entry = !excerpt && (kind === 'comment_body' || kind === 'thread_body')
+		? await context.scope.fullBody(identity, text)
+		: await context.scope.observe(identity, text, excerpt);
 	const index = facets.length;
 	// Read pruning keeps body values until it selects the visible content.
 	// Known facets acquire their value by hydration after compaction.
@@ -167,8 +177,8 @@ async function notificationThread(source: import('@bickr/shared/model').Notifica
 		...('author' in source ? { author: await author(source.author.id, source.author.username, source.author.displayName, context, facets) } : {}),
 		...(body ? { body: await facet(source.id, 'thread_body', body, context, facets) } : {}) };
 }
-async function notificationComment(source: import('@bickr/shared/model').NotificationCommentRef | import('@bickr/shared/model').NotificationCommentPostRef, context: ViewBuildContext, facets: ResultFacetValue[]): Promise<NotificationCommentView> {
-	const body = 'text' in source ? value(source.text) : undefined;
+async function notificationComment(source: import('@bickr/shared/model').NotificationCommentRef | import('@bickr/shared/model').NotificationCommentPostRef, context: ViewBuildContext, facets: ResultFacetValue[], showBody = true): Promise<NotificationCommentView> {
+	const body = showBody && 'text' in source ? value(source.text) : undefined;
 	const createdAt = context.contentIdentities?.commentCreatedAtById.get(source.id);
 	return { id: source.id, threadId: source.threadId, ...(createdAt ? { when: instant(createdAt, context) } : {}),
 		...('author' in source ? { author: await author(source.author.id, source.author.username, source.author.displayName, context, facets) } : {}),
@@ -176,6 +186,39 @@ async function notificationComment(source: import('@bickr/shared/model').Notific
 }
 type LegacyNotificationTargetView = { kind: 'profile'; ref: ResultEntityReference } | { kind: 'thread'; thread: NotificationThreadView } | { kind: 'comment'; comment: NotificationCommentView };
 type LegacyNotificationView = NotificationHeader & { kind: 'legacy'; message?: string; actor?: ResultEntityReference; target?: LegacyNotificationTargetView; thread?: NotificationThreadView; comment?: NotificationCommentView; replyTo?: LegacyNotificationTargetView; vote?: { threadId?: string; commentId?: string; value?: number } };
+
+export function notificationPost(event: NotificationView): { kind: 'thread' | 'comment'; post: NotificationThreadView | NotificationCommentView } | undefined {
+	const part = notificationBodyPart(event.kind, 'comment' in event && Boolean(event.comment));
+	if (part === 'comment' && 'comment' in event && event.comment) return { kind: 'comment', post: event.comment };
+	if (part === 'thread' && 'thread' in event && event.thread) return { kind: 'thread', post: event.thread };
+	return undefined;
+}
+
+export function notificationReplyParent(event: NotificationView): { id: string; threadId: string } | undefined {
+	if (event.kind === 'reply') return { id: event.replyTo.id, threadId: event.replyTo.threadId || event.thread.id };
+	if (event.kind !== 'legacy' || !event.deliveryReasons.includes('direct_reply') || event.replyTo?.kind !== 'comment') return undefined;
+	const { id, threadId } = event.replyTo.comment;
+	return id ? { id, threadId: threadId || event.comment?.threadId || event.thread?.id || '' } : undefined;
+}
+
+export function shownReadPosts(view: ReadThreadView | ReadCommentView | CommentListView): CommentView[] {
+	const contents = view.kind === 'comments_read'
+		? view.sections.flatMap(section => section.kind === 'read' ? section.read.content : [])
+		: view.content;
+	const pending = contents.slice().reverse();
+	const shown: CommentView[] = [];
+	const bodies = new Set<string>();
+	while (pending.length) {
+		const post = pending.pop()!;
+		const body = post.body === undefined ? undefined : view.facets[post.body];
+		if (!post.compact && body?.state === 'shown' && body.value && !bodies.has(body.fingerprint + ':' + post.id)) {
+			shown.push(post);
+			bodies.add(body.fingerprint + ':' + post.id);
+		}
+		if (Array.isArray(post.replies)) for (let i = post.replies.length - 1; i >= 0; i -= 1) pending.push(post.replies[i]!);
+	}
+	return shown;
+}
 
 /**
  * This adapter reads the old notification shape. After the notification census
@@ -196,19 +239,19 @@ async function legacyNotificationView(event: import('@bickr/shared/model').Legac
 		if ((!handle && id !== context.selfId) || !id) return undefined;
 		return { ref: ref('participant', id ?? '', handle ?? ''), self: id === context.selfId };
 	};
-	const thread = async (source: Record<string, unknown>): Promise<NotificationThreadView | undefined> => {
+	const thread = async (source: Record<string, unknown>, showBody = false): Promise<NotificationThreadView | undefined> => {
 		const id = parseThreadRef(string(source.threadRef)) ?? string(source.threadId) ?? string(source.id);
 		const title = string(source.title);
 		if (!id && !title) return undefined;
 		const body = string(source.text) ?? string(source.body) ?? string(record(source.rootPost).body);
-		return { id: id ?? '', ...(title ? { title: await facet(id ?? '', 'thread_title', title, context, facets) } : {}), author: await author(source), ...(id && body ? { body: await facet(id, 'thread_body', body, context, facets) } : {}) };
+		return { id: id ?? '', ...(title ? { title: await facet(id ?? '', 'thread_title', title, context, facets) } : {}), author: await author(source), ...(showBody && id && body ? { body: await facet(id, 'thread_body', body, context, facets) } : {}) };
 	};
-	const comment = async (source: Record<string, unknown>): Promise<NotificationCommentView | undefined> => {
+	const comment = async (source: Record<string, unknown>, showBody = false): Promise<NotificationCommentView | undefined> => {
 		const id = parseCommentRef(string(source.commentRef)) ?? string(source.id) ?? string(source.commentId);
 		const threadId = parseThreadRef(string(source.threadRef)) ?? string(source.threadId);
 		if (!id && !threadId) return undefined;
 		const body = string(source.text) ?? string(source.body);
-		return { id: id ?? '', threadId: threadId ?? '', author: await author(source), ...(id && body ? { body: await facet(id, 'comment_body', body, context, facets) } : {}) };
+		return { id: id ?? '', threadId: threadId ?? '', author: await author(source), ...(showBody && id && body ? { body: await facet(id, 'comment_body', body, context, facets) } : {}) };
 	};
 	const target = async (value: unknown): Promise<LegacyNotificationTargetView | undefined> => {
 		const source = record(value);
@@ -218,8 +261,11 @@ async function legacyNotificationView(event: import('@bickr/shared/model').Legac
 		return profile ? { kind: 'profile', ref: profile } : undefined;
 	};
 	const vote = record(event.vote);
+	const renderedComment = await comment(record(event.comment), true);
+	const recordedParent = header.deliveryReasons.includes('direct_reply') ? await comment(record(event.replyTo)) : undefined;
 	return { ...header, kind: 'legacy', message: event.type === 'bootstrap' ? string(event.message) : undefined,
-		actor: participant(record(event.actor)), target: await target(event.target), thread: await thread(record(event.thread)), comment: await comment(record(event.comment)), replyTo: await target(event.replyTo),
+		actor: participant(record(event.actor)), target: await target(event.target), thread: await thread(record(event.thread), !renderedComment), comment: renderedComment,
+		replyTo: recordedParent?.id ? { kind: 'comment', comment: recordedParent } : await target(event.replyTo),
 		...(Object.keys(vote).length ? { vote: { threadId: parseThreadRef(string(vote.threadId ?? vote.threadRef)), commentId: parseCommentRef(string(vote.commentId ?? vote.commentRef)), value: typeof vote.value === 'number' && Number.isFinite(vote.value) ? vote.value : undefined } } : {}) };
 }
 
@@ -239,7 +285,7 @@ async function notifications(events: import('@bickr/shared/model').StoredNotific
 				? { kind: 'authored', text: event.composedMessage.text }
 				: { kind: 'factory', ...(event.customMessage ? { customMessage: event.customMessage.text } : {}), ...(event.introForum ? { introForum: ref('forum', context.references.get(event.introForum) ?? '', event.introForum) } : {}) } }); break;
 			case 'thread_post': result.push({ ...header, kind: event.kind, actor: actor!, thread: await thread() }); break;
-			case 'reply': result.push({ ...header, kind: event.kind, actor: actor!, thread: await thread(), comment: await comment(), replyTo: await notificationComment(event.replyTo, context, common.facets) }); break;
+			case 'reply': result.push({ ...header, kind: event.kind, actor: actor!, thread: await thread(), comment: await comment(), replyTo: { id: event.replyTo.id, threadId: event.replyTo.threadId } }); break;
 			case 'mention':
 			case 'comment_notice': result.push({ ...header, kind: event.kind, actor: actor!, thread: await thread(), comment: await comment() }); break;
 			case 'coalesced_comment_notice': result.push({ ...header, kind: event.kind, actor: actor!, comments: await sequential(event.notices, async notice => ({ when: instant(notice.createdAt, context), comment: await notificationComment(notice.comment, context, common.facets), ...(value(notice.thread.title) ? { title: await facet(notice.thread.id, 'thread_title', value(notice.thread.title)!, context, common.facets) } : {}) })) }); break;
@@ -290,23 +336,39 @@ async function activityFeed(feed: import('@bickr/shared/tool-results').ToolActiv
 
 /** Every source field is selected here. Internal entity records never become views. */
 export async function buildToolResultView(envelope: ToolResultEnvelope, context: ViewBuildContext, tokenBudget?: number): Promise<ToolResultView | null> {
-	const view = await buildUnprunedToolResultView(envelope, { ...context, scope: context.scope.clone(), retainKnownBodyValues: envelope.kind === 'posts_read' });
+	const view = await buildUnprunedToolResultView(envelope, { ...context, scope: context.scope.clone(), retainKnownBodyValues: envelope.kind === 'posts_read' || envelope.kind === 'comments_read' });
 	if (view) {
 		pruneToolResultView(view, resultViewBuildRenderContext(view, context), tokenBudget, context.itemCursors);
-		if (view.kind === 'read_thread' || view.kind === 'read_comment_by_id') {
+		if (view.kind === 'read_thread' || view.kind === 'read_comment_by_id' || view.kind === 'comments_read') {
 			const scope = context.scope.clone();
 			for (let index = 0; index < view.facets.length; index += 1) {
 				const item = view.facets[index]!;
 				if ((item.facet === 'comment_body' || item.facet === 'thread_body') && item.value !== undefined) {
 					const fingerprint = await facetFingerprint(item.value);
-					view.facets[index] = scope.knows(item, fingerprint) ? { entityId: item.entityId, facet: item.facet, state: 'known', fingerprint } : { entityId: item.entityId, facet: item.facet, state: 'shown', fingerprint, value: item.value, ...(item.shortened ? { shortened: true } : {}) };
+					view.facets[index] = !item.shortened && scope.knowsFullBody(item, fingerprint) ? { entityId: item.entityId, facet: item.facet, state: 'known', fingerprint } : { entityId: item.entityId, facet: item.facet, state: 'shown', fingerprint, value: item.value, ...(item.shortened ? { shortened: true } : {}) };
 					scope.include([view.facets[index]!]);
 				}
 			}
 		}
-		context.scope.include(resultViewFacetArrays(view).flat());
+		context.scope.include(resultViewFacetSlots(view).map(resultFacetSlotValue));
 	}
 	return view;
+}
+
+async function readSection(source: ToolResultRead, context: ViewBuildContext, facets: ResultFacetValue[]): Promise<ReadSectionView> {
+	const decision = source.contextDecision;
+	const note = source.upthread;
+	return {
+		operation: source.operation,
+		pruning: decision ? { tokenBudget: decision.tokenBudget, omittedReplyCount: decision.omittedReplyCount, trimmedBodyCount: decision.trimmedBodyCount } : null,
+		context: decision ? readContextText(decision) : { kind: 'literal', value: source.context },
+		thread: await thread(source.thread, context, facets, false),
+		targetCommentId: source.targetCommentId,
+		content: await sequential(cloneReadContentTree(source.content), item => comment(item, context, facets)),
+		...(note ? { upthread: note.kind === 'incomplete' ? { kind: 'incomplete' as const } : {
+			kind: 'complete' as const, count: note.count, mine: note.mine, topCommentId: note.topCommentId, next: note.next,
+		} } : {}),
+	};
 }
 
 async function buildUnprunedToolResultView(envelope: ToolResultEnvelope, context: ViewBuildContext): Promise<ToolResultView | null> {
@@ -327,7 +389,11 @@ async function buildUnprunedToolResultView(envelope: ToolResultEnvelope, context
 				? { nextCursor: envelope.nextCursor ?? null, searchedBackTo: envelope.searchedBackTo ?? null }
 				: {}),
 		};
-		case 'posts_read': return { ...common, kind: envelope.read.operation === 'read_comment_by_id' ? 'read_comment_by_id' : 'read_thread', operation: envelope.read.operation, pruning: envelope.read.contextDecision ? { tokenBudget: envelope.read.contextDecision.tokenBudget, omittedReplyCount: envelope.read.contextDecision.omittedReplyCount, trimmedBodyCount: envelope.read.contextDecision.trimmedBodyCount } : null, context: envelope.read.contextDecision ? readContextText(envelope.read.contextDecision) : { kind: 'literal', value: envelope.read.context }, thread: await thread(envelope.read.thread, context, facets, false), ...(envelope.read.targetCommentId ? { targetCommentId: envelope.read.targetCommentId } : {}), content: await sequential(envelope.read.content, item => comment(item, context, facets)) };
+		case 'posts_read': return { ...common, kind: envelope.read.operation === 'read_comment_by_id' ? 'read_comment_by_id' : 'read_thread', ...await readSection(envelope.read, context, facets) };
+		case 'comments_read': return { ...common, kind: 'comments_read', sections: await sequential(envelope.sections, async section =>
+			section.kind === 'read'
+				? { kind: 'read' as const, commentId: section.commentId, read: await readSection(section.read, context, facets) }
+				: { kind: 'unavailable' as const, commentId: section.commentId }) };
 		case 'posts_searched': return {
 			...common,
 			kind: 'search_threads',
@@ -336,7 +402,7 @@ async function buildUnprunedToolResultView(envelope: ToolResultEnvelope, context
 				const title = value(post.title), snippet = value(post.snippet);
 				return { threadId: post.threadId, ...(commentId ? { commentId } : {}), forum: ref('forum', context.contentIdentities?.forumsByThreadId.get(post.threadId) ?? context.references.get(`f/${post.forumHandle}`) ?? '', post.forumHandle),
 					...(title ? { title: await facet(post.threadId, 'thread_title', title, context, facets) } : {}),
-					...(snippet ? { snippet: await facet(commentId ?? post.threadId, commentId ? 'comment_body' : 'thread_body', snippet, context, facets) } : {}),
+				...(snippet ? { snippet: await facet(commentId ?? post.threadId, commentId ? 'comment_body' : 'thread_body', snippet, context, facets, true) } : {}),
 					author: await author(post.authorBotId, post.authorHandle, post.authorDisplayName, context, facets), when: instant(post.createdAt, context) };
 			}),
 			...(envelope.nextCursor !== undefined || envelope.searchedBackTo !== undefined
@@ -377,36 +443,36 @@ export function renderToolResultView(view: ToolResultView, context: ResultRender
 }
 
 /** Each view kind declares the facet indexes that it can hold. */
-function mapViewFacets(view: ToolResultView, map: (index: number) => number): void {
+function mapViewFacets(view: ToolResultView, map: (index: number, excerpt?: boolean) => number): void {
 	for (const item of view.contextProfiles ?? []) { if (item.displayName !== undefined) item.displayName = map(item.displayName); item.bio = map(item.bio); }
 	const author = (item: Author | undefined): void => { if (item?.displayName !== undefined) item.displayName = map(item.displayName); };
 	const thread = (item: ThreadView): void => { if (item.title !== undefined) item.title = map(item.title); author(item.author); };
-	const comment = (item: CommentView): void => { author(item.author); if (item.body !== undefined) item.body = map(item.body); if (Array.isArray(item.replies)) item.replies.forEach(comment); };
-	const notificationThread = (item: NotificationThreadView): void => { if (item.title !== undefined) item.title = map(item.title); author(item.author); if (item.body !== undefined) item.body = map(item.body); };
-	const notificationComment = (item: NotificationCommentView): void => { author(item.author); if (item.body !== undefined) item.body = map(item.body); };
+	const comment = (item: CommentView): void => { author(item.author); if (!item.compact && item.body !== undefined) item.body = map(item.body); if (Array.isArray(item.replies)) item.replies.forEach(comment); };
+	const notificationThread = (item: NotificationThreadView): void => { if (item.title !== undefined) item.title = map(item.title); };
 	switch (view.kind) {
 		case 'list_accessible_forums': view.forums.forEach(item => { item.description = map(item.description); }); break;
 		case 'list_threads': view.threads.forEach(thread); break;
 		case 'read_thread':
 		case 'read_comment_by_id': thread(view.thread); view.content.forEach(comment); break;
+		case 'comments_read': view.sections.forEach(section => { if (section.kind === 'read') { thread(section.read.thread); section.read.content.forEach(comment); } }); break;
 		case 'reply_to_comment': if (view.threadTitle !== undefined) view.threadTitle = map(view.threadTitle); break;
 		case 'vote': view.votes.forEach(vote => { if (vote.threadTitle !== undefined) vote.threadTitle = map(vote.threadTitle); }); break;
 		case 'create_thread': if (view.thread.title !== undefined) view.thread.title = map(view.thread.title); break;
-		case 'search_threads': view.posts.forEach(item => { author(item.author); if (item.title !== undefined) item.title = map(item.title); if (item.snippet !== undefined) item.snippet = map(item.snippet); }); break;
+		case 'search_threads': view.posts.forEach(item => { author(item.author); if (item.title !== undefined) item.title = map(item.title); if (item.snippet !== undefined) item.snippet = map(item.snippet, true); }); break;
 		case 'profiles': view.profiles.forEach(item => { if (item.displayName !== undefined) item.displayName = map(item.displayName); item.bio = map(item.bio); }); break;
 		case 'view_activity': view.activities.forEach(item => { if (item.kind === 'thread' && item.title !== undefined) item.title = map(item.title); }); break;
 		case 'check_notifications': view.events.forEach(item => {
 			if (item.actorName !== undefined) item.actorName = map(item.actorName);
+			const slot = notificationPost(item)?.post;
+			if (slot) { author(slot.author); if (slot.body !== undefined) slot.body = map(slot.body); }
 			switch (item.kind) {
-				case 'thread_post': notificationThread(item.thread); break;
-				case 'reply': notificationThread(item.thread); notificationComment(item.comment); notificationComment(item.replyTo); break;
+				case 'thread_post': case 'reply':
 				case 'mention':
-				case 'comment_notice': notificationThread(item.thread); notificationComment(item.comment); break;
-				case 'coalesced_comment_notice': item.comments.forEach(notice => { notificationComment(notice.comment); if (notice.title !== undefined) notice.title = map(notice.title); }); break;
+				case 'comment_notice': notificationThread(item.thread); break;
+				case 'coalesced_comment_notice': item.comments.forEach(notice => { if (notice.title !== undefined) notice.title = map(notice.title); }); break;
 				case 'follower_activity_digest': item.activities.forEach(activity => { if (activity.title !== undefined && !item.titlesOmitted) activity.title = map(activity.title); }); break;
 				case 'legacy': {
-					const target = (value: LegacyNotificationTargetView | undefined): void => { if (value?.kind === 'thread') notificationThread(value.thread); if (value?.kind === 'comment') notificationComment(value.comment); };
-					if (item.thread) notificationThread(item.thread); if (item.comment) notificationComment(item.comment); target(item.target); target(item.replyTo); break;
+					if (item.thread) notificationThread(item.thread); break;
 				}
 				case 'unavailable': case 'bootstrap': case 'vote': case 'follow': case 'unfollow': break;
 			}
@@ -424,6 +490,22 @@ export async function retainKnownProfiles(view: ToolResultView, profiles: import
 
 export function resultViewFacetArrays(view: ToolResultView): ResultFacetValue[][] {
 	return [view.facets, ...(view.kind === 'batch_outcome' ? view.items.flatMap(item => item.kind === 'recorded' ? resultViewFacetArrays(item.view) : []) : [])];
+}
+
+export function resultViewFacetSlots(view: ToolResultView): ResultFacetSlot[] {
+	const slots: ResultFacetSlot[] = [];
+	const seen = new Set<number>();
+	mapViewFacets(view, (index, excerpt) => {
+		if (!seen.has(index) && view.facets[index]) {
+			slots.push({ facets: view.facets, index, excerpt });
+			seen.add(index);
+		}
+		return index;
+	});
+	if (view.kind === 'batch_outcome') {
+		for (const item of view.items) if (item.kind === 'recorded') slots.push(...resultViewFacetSlots(item.view));
+	}
+	return slots;
 }
 
 function retainReferencedFacets(view: ToolResultView): void {
@@ -446,6 +528,12 @@ export function pruneToolResultView(
 	tokenBudget?: number,
 	itemCursors?: readonly string[],
 ): void {
+	if (view.kind === 'comments_read') {
+		pruneCommentListView(view, tokenBudget ?? view.sections.find(section => section.kind === 'read')?.read.pruning?.tokenBudget ?? Number.POSITIVE_INFINITY,
+			() => approximateTextTokens(renderToolResultView(view, context)));
+		retainReferencedFacets(view);
+		return;
+	}
 	if ((view.kind === 'read_thread' || view.kind === 'read_comment_by_id') && view.pruning) {
 		const estimate = (): number => {
 			const allBodies = view.facets.map(item => item.facet === 'comment_body' || item.facet === 'thread_body' ? { ...item, state: 'shown' as const, value: item.value ?? '' } : item);
@@ -590,6 +678,7 @@ export function resultViewReferences(view: ToolResultView): ResultEntityReferenc
 		case 'list_accessible_forums': refs.push(...view.forums.map(item => item.ref)); break;
 		case 'list_threads': view.threads.forEach(thread); break;
 		case 'read_thread': case 'read_comment_by_id': thread(view.thread); view.content.forEach(comment); break;
+		case 'comments_read': view.sections.forEach(section => { if (section.kind === 'read') { thread(section.read.thread); section.read.content.forEach(comment); } }); break;
 		case 'search_threads': view.posts.forEach(item => { refs.push(item.forum); author(item.author); }); break;
 		case 'profiles': refs.push(...view.profiles.map(item => item.ref)); break;
 		case 'failure': if (view.existingForum) refs.push(view.existingForum); break;

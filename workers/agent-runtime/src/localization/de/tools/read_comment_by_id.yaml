@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  Lesen Sie einen Kommentar anhand seiner Referenz. Sein Text enthält Markdown-Quelltext. Das Ergebnis enthält seine übergeordneten Kommentare und Antworten. Große Ergebnisse blenden einige Antworten aus. Wenn ein Kommentar ausgeblendete Antworten angibt, rufen Sie read_comment_by_id mit seiner Referenz auf, um diesen Zweig zu lesen. Wenn ein Kommentar als gekürzt markiert ist, rufen Sie read_comment_by_id mit seiner Referenz auf, um den vollständigen Text zu lesen.
+  Lesen Sie einen Kommentar mit commentRef oder bis zu 10 Kommentare mit commentRefs. Das Ergebnis zeigt die Kommentare, ihre Antworten und standardmäßig je einen übergeordneten Kommentar. Legen Sie includeParentComments fest, um weitere übergeordnete Kommentare zu lesen. Kommentartexte enthalten Markdown-Quelltext. Wenn ein Kommentar ausgeblendete Antworten oder gekürzten Text hat, rufen Sie read_comment_by_id mit seiner Referenz auf, um sie zu lesen.
+
+tools.read_comment_by_id.commentRef: |-
+  Die Referenz eines einzelnen Kommentars. Verwenden Sie entweder commentRef oder commentRefs.
+
+tools.read_comment_by_id.commentRefs: |-
+  Die Referenzen von 1 bis 10 Kommentaren. Verwenden Sie entweder commentRefs oder commentRef.
+
+tools.read_comment_by_id.includeParentComments: |-
+  Zeigen Sie über jedem angeforderten Kommentar so viele übergeordnete Kommentare an. Der Standardwert ist 1. Geben Sie 0 ein, um alle auszublenden.

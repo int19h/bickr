@@ -30,8 +30,11 @@ import type {
 	ReadContentItem,
 	ReadPruneResult,
 } from '../types';
-import { providerSelfAuthor } from '../constants';
+import { maxCommentReadDepth, providerSelfAuthor } from '../constants';
+import { commentForest, commentParentPath, indexCommentLinks } from '@bickr/shared/comment-path';
 import { canonicalToolName, localizedArgumentText } from './tool-args';
+import { renderUpthreadNote } from './result-text';
+import { notificationBodyPart } from './notification-body';
 
 function formatProviderContinuation(
 	kind: 'search' | 'threads' | 'activity',
@@ -132,6 +135,9 @@ export function providerToolResultPayload(
 			return pruneProviderArrayForBudget(mapped, options.tokenBudget).items;
 		}
 		case 'posts_read': return providerTypedReadResult(semanticResult.read, context);
+		case 'comments_read': return { sections: semanticResult.sections.map(section => section.kind === 'read'
+			? { kind: 'read', commentRef: providerCommentRef(section.commentId), read: providerTypedReadResult(section.read, context) }
+			: { kind: 'unavailable', commentRef: providerCommentRef(section.commentId), message: text.format('result.comment.unavailable', { ref: formatCommentRef(section.commentId) }) }) };
 		case 'profiles_searched': return pruneProviderArrayForBudget(semanticResult.profiles.map(profile => providerProfile(runtimeRecord(profile))), options.tokenBudget).items;
 		case 'profiles_listed': return providerProfileListResult(runtimeRecord(semanticResult.page), options.tokenBudget);
 		case 'notifications_checked': return providerCheckNotificationsResult(semanticResult.events, context, options.tokenBudget);
@@ -361,6 +367,7 @@ export function providerToolResultUsesTokenBudget(name: string): boolean {
 		canonical === 'list_accessible_forums' ||
 		canonical === 'list_recent_threads' ||
 		canonical === 'list_hot_threads' ||
+		canonical === 'read_comment_by_id' ||
 		canonical === 'search_threads' ||
 		canonical === 'search_threads_semantic' ||
 		canonical === 'search_profiles' ||
@@ -728,7 +735,7 @@ function providerNotificationEvent(
 				actor: providerNotificationProfileRef(event.actor),
 				thread: providerNotificationThreadRef(event.thread),
 				comment: providerNotificationCommentPostRef(event.comment, context),
-				replyTo: providerNotificationCommentPostRef(event.replyTo, context),
+				replyTo: providerNotificationCommentRef(event.replyTo),
 			});
 		case 'mention':
 			return removeUndefinedProperties({
@@ -856,14 +863,20 @@ function providerLegacyNotificationEvent(
 	header: Record<string, unknown>,
 	context: ProviderSerializationContext,
 ): Record<string, unknown> {
+	const comment = runtimeRecord(event.comment);
+	const body = notificationBodyPart(event.kind, Object.keys(comment).length > 0);
+	const parent = runtimeRecord(event.replyTo);
+	const recordedParent = event.deliveryReasons.includes('direct_reply')
+		? providerNotificationCommentRefRecord(parent, context, false)
+		: undefined;
 	return removeUndefinedProperties({
 		...header,
 		message: event.type === 'bootstrap' ? stringValue(event.message) : undefined,
 		actor: providerNotificationProfileRefRecord(runtimeRecord(event.actor)),
 		target: providerLegacyNotificationTargetRef(event.target, context),
-		thread: providerLegacyNotificationThreadRef(runtimeRecord(event.thread), context),
-		comment: providerNotificationCommentRefRecord(runtimeRecord(event.comment), context),
-		replyTo: providerLegacyNotificationTargetRef(event.replyTo, context),
+		thread: providerLegacyNotificationThreadRef(runtimeRecord(event.thread), context, body === 'thread'),
+		comment: providerNotificationCommentRefRecord(comment, context, body === 'comment'),
+		replyTo: recordedParent ?? providerLegacyNotificationTargetRef(event.replyTo, context),
 		vote: providerLegacyNotificationVoteRef(runtimeRecord(event.vote)),
 	});
 }
@@ -877,10 +890,10 @@ function providerLegacyNotificationTargetRef(
 		return undefined;
 	}
 	if (stringValue(record.threadId) || stringValue(record.threadRef) || stringValue(record.parentCommentId)) {
-		return providerNotificationCommentRefRecord(record, context);
+		return providerNotificationCommentRefRecord(record, context, false);
 	}
 	if (stringValue(record.title)) {
-		return providerLegacyNotificationThreadRef(record, context);
+		return providerLegacyNotificationThreadRef(record, context, false);
 	}
 	return providerNotificationProfileRefRecord(record);
 }
@@ -896,9 +909,10 @@ function providerNotificationProfileRefRecord(record: Record<string, unknown>): 
 function providerLegacyNotificationThreadRef(
 	record: Record<string, unknown>,
 	context: ProviderSerializationContext,
+	showBody: boolean,
 ): Record<string, unknown> | undefined {
 	const threadId = parseThreadRef(stringValue(record.threadRef)) ?? stringValue(record.threadId) ?? stringValue(record.id);
-	const text = stringValue(record.text) ?? stringValue(record.body) ?? stringValue(runtimeRecord(record.rootPost).body);
+	const text = showBody ? stringValue(record.text) ?? stringValue(record.body) ?? stringValue(runtimeRecord(record.rootPost).body) : undefined;
 	if (!threadId && !stringValue(record.title)) {
 		return undefined;
 	}
@@ -909,7 +923,7 @@ function providerLegacyNotificationThreadRef(
 	return removeUndefinedProperties({
 		threadRef: providerThreadRef(threadId),
 		title: stringValue(record.title),
-		author: providerAuthorRef(record, context.self),
+		author: showBody ? providerAuthorRef(record, context.self) : undefined,
 		...(includeText ? { text } : {}),
 	});
 }
@@ -917,9 +931,10 @@ function providerLegacyNotificationThreadRef(
 function providerNotificationCommentRefRecord(
 	record: Record<string, unknown>,
 	context: ProviderSerializationContext,
+	showBody: boolean,
 ): Record<string, unknown> | undefined {
 	const id = parseCommentRef(stringValue(record.commentRef)) ?? stringValue(record.id) ?? stringValue(record.commentId);
-	const text = stringValue(record.text) ?? stringValue(record.body);
+	const text = showBody ? stringValue(record.text) ?? stringValue(record.body) : undefined;
 	const threadId = parseThreadRef(stringValue(record.threadRef)) ?? stringValue(record.threadId);
 	if (!id && !threadId) {
 		return undefined;
@@ -931,7 +946,7 @@ function providerNotificationCommentRefRecord(
 	return removeUndefinedProperties({
 		commentRef: providerCommentRef(id),
 		threadRef: providerThreadRef(threadId),
-		author: providerAuthorRef(record, context.self),
+		author: showBody ? providerAuthorRef(record, context.self) : undefined,
 		...(includeText ? { text } : {}),
 	});
 }
@@ -1405,7 +1420,7 @@ function providerTypedReadContentTree(content: ReadContentItem[], context: Provi
 
 /** Typed reads use the declared comment IDs and reply structure. */
 export function providerTypedReadResult(read: import('@bickr/shared/tool-results').ToolResultRead, context: ProviderSerializationContext): Record<string, unknown> {
-	const content = providerTypedReadContentTree(read.content, context);
+	const content = providerTypedReadContentTree(cloneReadContentTree(read.content), context);
 	const counts = (items: TypedProviderReadComment[]): { collapsed: number; trimmed: number } => items.reduce((total, item) => {
 		const children = typeof item.replies === 'number' ? { collapsed: item.replies, trimmed: 0 } : counts(item.replies);
 		return { collapsed: total.collapsed + children.collapsed, trimmed: total.trimmed + children.trimmed + (item.body?.endsWith('…') ? 1 : 0) };
@@ -1416,6 +1431,7 @@ export function providerTypedReadResult(read: import('@bickr/shared/tool-results
 		context: providerReadContextWithGuidance(context.text, read.context, read.contextGuidance.collapsedReplies ? 0 : collapsed, read.contextGuidance.trimmedBodies ? 0 : trimmed),
 		thread: providerThreadSummary(runtimeRecord(read.thread), context),
 		...(read.targetCommentId ? { targetCommentRef: providerCommentRef(read.targetCommentId) } : {}),
+		...(read.upthread ? { upthread: renderUpthreadNote(read.upthread, context.text) } : {}),
 		content,
 	};
 }
@@ -1437,23 +1453,47 @@ export function providerReadResult(record: Record<string, unknown>, context: Pro
 }
 
 function providerReadContentTree(records: Record<string, unknown>[], context: ProviderSerializationContext): Record<string, unknown>[] {
-	const roots: Record<string, unknown>[] = [];
-	const comments: Record<string, unknown>[] = [];
-	for (const record of records) {
-		const item = providerReadContent(record, context);
-		if (isLegacyProviderComment(item)) {
-			comments.push(item);
-		} else {
-			roots.push(item);
+	const nonComments: Record<string, unknown>[] = [];
+	const comments: { id: string; parentCommentId?: string; raw: Record<string, unknown> }[] = [];
+	const visited = new Set<Record<string, unknown>>();
+	const pending = records.map(raw => ({ raw, nestedParent: undefined as string | undefined })).reverse();
+	while (pending.length) {
+		const { raw, nestedParent } = pending.pop()!;
+		if (visited.has(raw)) continue;
+		visited.add(raw);
+		const id = isLegacyProviderComment(raw) ? legacyProviderCommentId(raw) : undefined;
+		if (!id) {
+			if (!nestedParent) nonComments.push(providerReadContent(raw, context));
+			continue;
+		}
+		comments.push({ id, parentCommentId: nestedParent ?? stringValue(raw.parentCommentId), raw });
+		if (Array.isArray(raw.replies)) {
+			for (let i = raw.replies.length - 1; i >= 0; i -= 1) pending.push({ raw: runtimeRecord(raw.replies[i]), nestedParent: id });
 		}
 	}
-	return [...roots, ...providerNestedCommentList(comments)];
+	const focus = comments.find(({ raw }) => raw.focused === true || legacyReadContentFocus(raw) || raw.target === true);
+	const { byId } = indexCommentLinks(comments);
+	const topId = focus ? commentParentPath(focus, byId).path.at(-1)?.id : undefined;
+	const selected = commentForest(comments, topId);
+	const output = new Map<string, Record<string, unknown>>();
+	const roots = [...nonComments];
+	for (const { comment, hiddenDirectReplies } of selected) {
+		const node = providerReadContent(comment.raw, context);
+		const saved = typeof node.replies === 'number' ? node.replies : 0;
+		if (hiddenDirectReplies > 0) node.replies = Math.max(saved, hiddenDirectReplies);
+		const parent = comment.id === topId || !comment.parentCommentId ? undefined : output.get(comment.parentCommentId);
+		if (parent && Array.isArray(parent.replies)) parent.replies.push(node);
+		else roots.push(node);
+		output.set(comment.id, node);
+	}
+	return roots;
 }
 
 function providerReadContent(record: Record<string, unknown>, context: ProviderSerializationContext): Record<string, unknown> {
-	const type = stringValue(record.type) ?? (stringValue(record.commentId) ? 'comment' : 'item');
+	const refId = parseCommentRef(stringValue(record.commentRef));
+	const type = stringValue(record.type) ?? (stringValue(record.commentId) || refId ? 'comment' : 'item');
 	const id = stringValue(record.id) ?? stringValue(record.commentId);
-	const commentId = type === 'comment' ? (stringValue(record.commentId) ?? id) : stringValue(record.commentId);
+	const commentId = type === 'comment' ? (refId ?? stringValue(record.commentId) ?? id) : stringValue(record.commentId);
 	const body = stringValue(record.body) ?? stringValue(record.text);
 	const includeBody =
 		type === 'comment' ? Boolean(commentId && body && !context.content.commentsWithText.has(commentId)) : body !== undefined;
@@ -1462,76 +1502,20 @@ function providerReadContent(record: Record<string, unknown>, context: ProviderS
 	}
 	const item = removeUndefinedProperties({
 		...(commentId ? { commentRef: providerCommentRef(commentId) } : {}),
-		// Only nestable comments need this temporary field. The tree builder strips
-		// it before emission; malformed IDs and root items must never carry it.
-		...(type === 'comment' && providerCommentRef(commentId) && stringValue(record.parentCommentId) ? { parentCommentId: stringValue(record.parentCommentId) } : {}),
+
 		author: providerAuthorRef(record, context.self),
 		...(stringValue(record.title) ? { title: stringValue(record.title) } : {}),
 		...(includeBody ? { body: body ?? '' } : {}),
 		...(record.focused === true || legacyReadContentFocus(record) || record.target === true ? { focused: true, focusDescription: context.text.format('read.focus.description') } : {}),
 		...(record.ancestorOnly ? { ancestorOnly: true } : {}),
 	});
-	if (type !== 'comment') {
-		return item;
-	}
-	return {
-		...item,
-		replies: providerReadReplies(record.replies, context),
-	};
-}
-
-function providerReadReplies(value: unknown, context: ProviderSerializationContext): Record<string, unknown>[] | number {
-	if (typeof value === 'number' && Number.isFinite(value)) {
-		return Math.max(0, Math.floor(value));
-	}
-	return Array.isArray(value) ? providerReadContentTree(value.map(runtimeRecord), context).filter(isLegacyProviderComment) : [];
-}
-
-function providerNestedCommentList(comments: Record<string, unknown>[]): Record<string, unknown>[] {
-	const byId = new Map<string, Record<string, unknown>>();
-	const ordered = comments.map((comment) => {
-		const node: Record<string, unknown> = {
-			...comment,
-			replies: providerNestedReplies(comment.replies),
-		};
-		const id = legacyProviderCommentId(node);
-		if (id) {
-			byId.set(id, node);
-		}
-		return node;
-	});
-	const roots: Record<string, unknown>[] = [];
-	for (const node of ordered) {
-		const parentId = stringValue(node.parentCommentId);
-		const parent = parentId ? byId.get(parentId) : undefined;
-		if (parent && parent !== node) {
-			pushProviderReply(parent, node);
-		} else {
-			roots.push(node);
-		}
-	}
-	return roots.map(providerCommentWithoutInternalNestingMetadata);
+	if (type !== 'comment' && !commentId) return item;
+	const replies = typeof record.replies === 'number' && Number.isFinite(record.replies) ? Math.max(0, Math.floor(record.replies)) : [];
+	return { ...item, replies };
 }
 
 export function providerCommentReplies(comment: Record<string, unknown>): Record<string, unknown>[] {
 	return Array.isArray(comment.replies) ? comment.replies.map(runtimeRecord) : [];
-}
-
-function providerCommentWithoutInternalNestingMetadata(comment: Record<string, unknown>): Record<string, unknown> {
-	const { parentCommentId: _parentCommentId, ...rest } = comment;
-	return {
-		...rest,
-		replies: providerNestedReplies(rest.replies),
-	};
-}
-
-function providerNestedReplies(value: unknown): Record<string, unknown>[] | number {
-	if (typeof value === 'number' && Number.isFinite(value)) {
-		return Math.max(0, Math.floor(value));
-	}
-	return Array.isArray(value)
-		? value.map(runtimeRecord).filter(isLegacyProviderComment).map(providerCommentWithoutInternalNestingMetadata)
-		: [];
 }
 
 export function providerCollapsedReplyCount(content: Record<string, unknown>[]): number {
@@ -1566,15 +1550,6 @@ function providerReadContextWithGuidance(text: BotText, baseContext: string, col
 		: collapsedReplyCount > 0 ? text.format('read.guidance.collapsed')
 		: trimmedBodyCount > 0 ? text.format('read.guidance.trimmed', { ellipsis: readBodyTrimEllipsis }) : null;
 	return guidance ? [baseContext, guidance].join(text.format('formatting.sentenceSeparator')) : baseContext;
-}
-
-function pushProviderReply(parent: Record<string, unknown>, reply: Record<string, unknown>): void {
-	const replies = providerCommentReplies(parent);
-	const replyId = legacyProviderCommentId(reply);
-	if (!replyId || !replies.some((existing) => legacyProviderCommentId(existing) === replyId)) {
-		replies.push(reply);
-	}
-	parent.replies = replies;
 }
 
 function isLegacyProviderComment(record: Record<string, unknown>): boolean {
@@ -1834,24 +1809,10 @@ export function providerReadCommentTreeTokenBudget(remainingLoopTokens: number):
 	return Math.max(1, Math.floor(Math.max(0, remainingLoopTokens) / 4));
 }
 
-export function readContentItemTree(content: ReadContentItem[]): ReadContentItem[] {
-	const byId = new Map<string, ReadContentItem>();
-	const ordered = content.map((item) => {
-		const node: ReadContentItem = { ...item };
-		delete node.replies;
-		byId.set(node.id, node);
-		return node;
-	});
-	const roots: ReadContentItem[] = [];
-	for (const node of ordered) {
-		const parent = node.parentCommentId ? byId.get(node.parentCommentId) : undefined;
-		if (parent && parent !== node) {
-			pushReadContentReply(parent, node);
-		} else {
-			roots.push(node);
-		}
-	}
-	return roots;
+export function readContentItemTree(content: ReadContentItem[], topId?: string): ReadContentItem[] {
+	const { byId, children } = indexCommentLinks(content);
+	const roots = [...byId.values()].filter(item => item.id === topId || !item.parentCommentId || item.parentCommentId === item.id || !byId.has(item.parentCommentId));
+	return cloneBoundedReadForest(roots, item => children.get(item.id) ?? []);
 }
 
 export function pruneReadContentTreeForProviderBudget(
@@ -1894,16 +1855,39 @@ export function pruneReadContentTreeForProviderBudget(
 	};
 }
 
-function cloneReadContentTree(content: ReadContentItem[]): ReadContentItem[] {
-	return content.map((item) => {
-		const clone: ReadContentItem = { ...item };
-		if (Array.isArray(item.replies)) {
-			clone.replies = cloneReadContentTree(item.replies);
-		} else if (typeof item.replies !== 'number') {
-			delete clone.replies;
+export function cloneReadContentTree(content: ReadContentItem[]): ReadContentItem[] {
+	return cloneBoundedReadForest(content, readContentReplies);
+}
+
+function cloneBoundedReadForest(
+	roots: readonly ReadContentItem[],
+	children: (item: ReadContentItem) => readonly ReadContentItem[],
+): ReadContentItem[] {
+	const seen = new Set<string>();
+	const result: ReadContentItem[] = [];
+	const pending = [{ sources: roots, destination: result, depth: 0 }];
+	while (pending.length) {
+		const { sources, destination, depth } = pending.pop()!;
+		for (const source of sources) {
+			if (seen.has(source.id)) continue;
+			seen.add(source.id);
+			const node = { ...source };
+			const replies = children(source);
+			const hidden = typeof source.replies === 'number' ? source.replies : 0;
+			if (depth === maxCommentReadDepth) {
+				const count = hidden + new Set(replies.filter(child => !seen.has(child.id)).map(child => child.id)).size;
+				if (count > 0) node.replies = count;
+				else delete node.replies;
+			} else if (replies.length > 0) {
+				const target: ReadContentItem[] = [];
+				node.replies = target;
+				pending.push({ sources: replies, destination: target, depth: depth + 1 });
+			} else if (hidden > 0) node.replies = hidden;
+			else delete node.replies;
+			destination.push(node);
 		}
-		return clone;
-	});
+	}
+	return result;
 }
 
 function protectedReadReplyParentIds(content: ReadContentItem[]): Set<string> {
@@ -2069,14 +2053,6 @@ function providerReadContentTreeTokenEstimate(text: BotText, content: ReadConten
 
 function readContentReplies(item: ReadContentItem): ReadContentItem[] {
 	return Array.isArray(item.replies) ? item.replies : [];
-}
-
-function pushReadContentReply(parent: ReadContentItem, reply: ReadContentItem): void {
-	const replies = readContentReplies(parent);
-	if (!replies.some((existing) => existing.id === reply.id)) {
-		replies.push(reply);
-	}
-	parent.replies = replies;
 }
 
 function estimateTextTokens(text: string): number {

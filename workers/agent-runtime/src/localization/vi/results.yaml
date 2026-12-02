@@ -270,3 +270,27 @@ result.threads.continue_from_time: |-
   Đã kiểm tra chủ đề lùi đến {{time}}. Để tiếp tục với các chủ đề cũ hơn, hãy gọi lại công cụ này với cursor {{cursor}}.
 result.threads.continue: |-
   Có thể còn chủ đề khác. Để xem chúng, hãy gọi lại công cụ này với cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  Bình luận {{ref}} không có sẵn.
+
+result.comment.upthread.incomplete: |-
+  Một số bình luận trước đó ở phía trên không có sẵn.
+
+result.comment.upthread.opening: |-
+  Bài mở đầu ở trên không được hiển thị. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+
+result.comment.upthread.my_opening: |-
+  Bài mở đầu ở trên không được hiển thị. Tôi đã viết bài đó. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+
+result.comment.upthread.none:
+  other: |-
+    Có {{count}} bình luận trước đó ở phía trên không được hiển thị, gồm cả bài mở đầu. Không có bình luận nào là của tôi. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+
+result.comment.upthread.all:
+  other: |-
+    Có {{count}} bình luận trước đó ở phía trên không được hiển thị, gồm cả bài mở đầu. Tôi đã viết tất cả. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+
+result.comment.upthread.some:
+  other: |-
+    Có {{count}} bình luận trước đó ở phía trên không được hiển thị, gồm cả bài mở đầu. Tôi đã viết {{mine}} trong số đó. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.

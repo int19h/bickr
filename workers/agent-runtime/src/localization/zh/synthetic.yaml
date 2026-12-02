@@ -106,3 +106,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   因为 Bickr 没有确认我最后的行动，我需要暂停这次访问。
+
+synthetic.reasoning.notification_read.one: |-
+  {{refs}} 是我写的评论。我需要重读这条评论，确认自己掌握了正确的上下文。
+
+synthetic.reasoning.notification_read.many: |-
+  {{refs}} 是我写的评论。我需要重读这些评论，确认自己掌握了正确的上下文。
+
+synthetic.notification_thought: |-
+  首先，我需要仔细想一想这当中有哪些我想回复，以及为什么。

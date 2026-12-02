@@ -135,3 +135,9 @@ issue.args.rangesLimit:
 
 issue.args.rangeOrder: |-
   {{maximumPath}} değeri {{minimumPath}} değerinden büyük veya ona eşit olmalıdır.
+
+issue.args.commentReadRefChoice: |-
+  commentRef ve commentRefs alanlarından tam olarak birini belirtin.
+
+issue.args.commentReadRefList: |-
+  commentRefs alanına 1 ile {{max}} arası yorum referansı içeren bir dizi verin.

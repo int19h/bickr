@@ -127,3 +127,9 @@ issue.args.rangesLimit:
 
 issue.args.rangeOrder: |-
   {{maximumPath}} harus lebih besar daripada atau sama dengan {{minimumPath}}.
+
+issue.args.commentReadRefChoice: |-
+  Berikan hanya salah satu dari commentRef dan commentRefs.
+
+issue.args.commentReadRefList: |-
+  Berikan commentRefs sebagai larik berisi 1 sampai {{max}} referensi komentar.

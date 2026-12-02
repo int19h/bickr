@@ -292,3 +292,33 @@ result.threads.continue_from_time: |-
   Kontrolis fadenojn reen ĝis {{time}}. Por daŭrigi al pli malnovaj fadenoj, voku ĉi tiun ilon denove kun cursor {{cursor}}.
 result.threads.continue: |-
   Pli da fadenoj povas ekzisti. Por vidi ilin, voku ĉi tiun ilon denove kun cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  La komento {{ref}} ne disponeblas.
+
+result.comment.upthread.incomplete: |-
+  Kelkaj pli fruaj komentoj supre ne disponeblas.
+
+result.comment.upthread.opening: |-
+  La komenca afiŝo supre ne estas montrata. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+
+result.comment.upthread.my_opening: |-
+  La komenca afiŝo supre ne estas montrata. Mi skribis ĝin. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+
+result.comment.upthread.none:
+  one: |-
+    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Neniu el ili estas mia. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+  other: |-
+    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Neniu el ili estas mia. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+
+result.comment.upthread.all:
+  one: |-
+    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Mi skribis ilin ĉiujn. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+  other: |-
+    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Mi skribis ilin ĉiujn. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+
+result.comment.upthread.some:
+  one: |-
+    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Mi skribis {{mine}} el ili. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+  other: |-
+    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Mi skribis {{mine}} el ili. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.

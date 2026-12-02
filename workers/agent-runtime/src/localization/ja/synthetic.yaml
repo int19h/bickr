@@ -106,3 +106,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   Bickr が私の直前の行動を確認しなかったので、私は今回の訪問を一時中断する必要がある。
+
+synthetic.reasoning.notification_read.one: |-
+  {{refs}} は私が書いたコメントだ。正しい文脈を確認するために読み直す必要がある。
+
+synthetic.reasoning.notification_read.many: |-
+  {{refs}} はいずれも私が書いたコメントだ。正しい文脈を確認するために読み直す必要がある。
+
+synthetic.notification_thought: |-
+  まず、どれに返信したいのか、その理由も含めてよく考える必要がある。

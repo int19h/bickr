@@ -6,9 +6,9 @@ import { createInlineRenderers, type FreeText, type InlineValue, type RenderCont
 import type * as T from '../localization/result-template-views';
 import type { messageParameters } from '../localization/messages';
 import type { ResultEntityReference } from './result-handles';
-import { renderResultText } from './result-text';
+import { renderResultText, renderUpthreadNote } from './result-text';
 import type { ResultFacetValue } from './result-context-scope';
-import { renderResultReference, type ToolResultView, type ResultRenderContext, type CommentView } from './tool-result-views';
+import { notificationPost, notificationReplyParent, renderResultReference, resultViewFacetSlots, type ToolResultView, type ResultRenderContext, type CommentView, type ReadSectionView } from './tool-result-views';
 
 type View<K extends ToolResultView['kind']> = Extract<ToolResultView, { kind: K }>;
 type Author = CommentView['author'];
@@ -39,7 +39,7 @@ const voteValue = (value: number): 'up' | 'down' | 'cleared' => value > 0 ? 'up'
 
 /** One instance owns the first mentions of one result, including nested batch results. */
 class MarkdownResultRenderer {
-	private readonly mentions = new Map<string, string>();
+	private readonly mentions = new Set<string>();
 	private readonly shownFacets = new WeakMap<ToolResultView, Map<string, ResultFacetValue>>();
 	private readonly context: RenderContext<typeof messageParameters>;
 	private readonly renderContext: ResultRenderContext;
@@ -66,7 +66,8 @@ class MarkdownResultRenderer {
 		let shown = this.shownFacets.get(view);
 		if (!shown) {
 			shown = new Map();
-			for (const item of view.facets) {
+			for (const { facets, index } of resultViewFacetSlots(view)) {
+				const item = facets[index]!;
 				if (item.state === 'shown') shown.set(this.facetKey(item), item);
 			}
 			this.shownFacets.set(view, shown);
@@ -79,9 +80,9 @@ class MarkdownResultRenderer {
 	private facet(view: ToolResultView, index: number | undefined): FreeText | undefined {
 		const facet = this.facetSource(view, index);
 		if (facet?.state !== 'shown') return undefined;
-		const key = JSON.stringify([facet.entityId, facet.facet]);
-		if (this.mentions.get(key) === facet.fingerprint) return undefined;
-		this.mentions.set(key, facet.fingerprint);
+		const key = this.facetKey(facet);
+		if (this.mentions.has(key)) return undefined;
+		this.mentions.add(key);
 		return free(facet.value);
 	}
 	private author(view: ToolResultView, author?: Author): InlineValue<'author'> {
@@ -98,7 +99,7 @@ class MarkdownResultRenderer {
 	}
 	private post(view: ToolResultView, item: CommentView, parent?: string): T.ResultPostTemplate {
 		return { ref: commentRef(requiredId(item.id)), author: this.author(view, item.author), when: this.timestamp(item.createdAt), parent: optionalCommentRef(item.parentCommentId ?? parent),
-			body: this.body(view, item.body), focused: item.focused, ancestorOnly: item.ancestorOnly, hiddenReplies: count(typeof item.replies === 'number' ? item.replies : 0) };
+			body: item.compact ? { kind: 'compact' } : this.body(view, item.body), focused: item.focused, ancestorOnly: item.ancestorOnly, hiddenReplies: count(typeof item.replies === 'number' ? item.replies : 0) };
 	}
 	private thread(view: ToolResultView, item: Thread, list = false, includeForum = false): T.ResultThreadTemplate {
 		const title = this.facet(view, item.title);
@@ -126,12 +127,13 @@ class MarkdownResultRenderer {
 			...(view.nextCursor && view.searchedBackTo ? { searchedBackTo: this.timestamp(view.searchedBackTo) } : {}),
 		};
 	}
-	private read(view: View<'read_thread' | 'read_comment_by_id'>): T.ResultReadTemplate {
-		const thread = this.thread(view, view.thread);
+	private read(view: ToolResultView, read: ReadSectionView): T.ResultReadTemplate {
+		const thread = this.thread(view, read.thread);
 		const posts: T.ResultPostTemplate[] = [];
 		const walk = (items: CommentView[], parent?: string): void => { for (const item of items) { posts.push(this.post(view, item, parent)); if (Array.isArray(item.replies)) walk(item.replies, item.id); } };
-		walk(view.content);
-		return { thread, posts, tokenBudget: view.pruning && (view.pruning.omittedReplyCount || view.pruning.trimmedBodyCount) ? count(view.pruning.tokenBudget) : undefined };
+		walk(read.content);
+		return { thread, posts, tokenBudget: read.pruning && (read.pruning.omittedReplyCount || read.pruning.trimmedBodyCount) ? count(read.pruning.tokenBudget) : undefined,
+			upthread: read.upthread ? renderUpthreadNote(read.upthread, this.text) : undefined };
 	}
 	private search(view: View<'search_threads'>): T.ResultSearchTemplate {
 		return {
@@ -210,10 +212,13 @@ class MarkdownResultRenderer {
 		const events: T.ResultNotificationEntryTemplate[] = [];
 		for (const item of view.events) {
 			const when = this.timestamp(item.when.instant);
-			const actor = item.kind !== 'legacy' && item.kind !== 'coalesced_comment_notice' && 'actor' in item && item.actor ? this.context.inline.author(this.author(view, { ref: item.actor, displayName: item.actorName, self: false }).value) : '';
+			const actor = item.kind !== 'coalesced_comment_notice' && 'actor' in item && item.actor ? this.context.inline.author(this.author(view, { ref: item.actor, displayName: item.actorName, self: false }).value) : '';
 			const thread = 'thread' in item && item.thread ? this.threadRef(view, item.thread.id, item.thread.title) : undefined;
 			const threadText = thread ? this.context.inline.threadRef(thread.value) : '';
 			const makePost = (post: { id: string; body?: number; author?: Author; when?: { instant: string } }, parent?: string): T.ResultPostTemplate => ({ ref: commentRef(requiredId(post.id)), author: this.author(view, post.author), when: this.timestamp(post.when?.instant ?? item.when.instant), parent: optionalCommentRef(parent), body: this.body(view, post.body), focused: false, ancestorOnly: false, hiddenReplies: count(0) });
+			const slot = notificationPost(item);
+			const parent = notificationReplyParent(item);
+			const replyMessage = () => this.text.format('result.notifications.reply', { actor, parent: commentRef(requiredId(parent?.id)).value, thread: threadText });
 			switch (item.kind) {
 				case 'bootstrap': events.push({ kind: 'bootstrap', when, message: free(item.message.kind === 'authored' ? item.message.text : [item.message.customMessage ?? this.text.format('factory.bootstrap'), ...(item.message.introForum ? [this.text.format('factory.introAdvice', { forum: this.reference(item.message.introForum) })] : [])].join('\n\n')) }); break;
 				case 'thread_post': {
@@ -221,16 +226,21 @@ class MarkdownResultRenderer {
 					const message = item.thread.forum
 						? this.text.format(personal ? 'result.notifications.thread_post.personal_forum' : 'result.notifications.thread_post.followed', { actor, forum: this.reference(item.thread.forum) })
 						: this.text.format(personal ? 'result.notifications.thread_post.personal_forum.without_forum' : 'result.notifications.thread_post.followed.without_forum', { actor });
-					events.push({ kind: 'thread_post', when: this.timestamp(item.thread.when?.instant ?? item.when.instant), thread: thread!, message, post: { ref: thread!, body: this.body(view, item.thread.body) } }); break;
+					events.push({ kind: 'thread_post', when: this.timestamp(item.thread.when?.instant ?? item.when.instant), thread: thread!, message, post: { ref: thread!, body: this.body(view, slot?.post.body) } }); break;
 				}
-				case 'reply': { const posts: T.ResultPostTemplate[] = []; if (item.replyTo.body !== undefined) posts.push(makePost(item.replyTo)); posts.push(makePost(item.comment, item.replyTo.id)); events.push({ kind: 'post', message: this.text.format('result.notifications.reply', { actor, parent: commentRef(requiredId(item.replyTo.id)).value, thread: threadText }), posts }); break; }
-				case 'mention': events.push({ kind: 'post', message: this.text.format('result.notifications.mention', { actor, thread: threadText }), posts: [makePost(item.comment)] }); break;
+				case 'reply': events.push({ kind: 'post', message: replyMessage(), posts: [makePost(slot!.post, parent?.id)] }); break;
+				case 'mention': events.push({ kind: 'post', message: this.text.format('result.notifications.mention', { actor, thread: threadText }), posts: [makePost(slot!.post)] }); break;
 				case 'comment_notice': events.push({ kind: 'notice', when, message: this.text.format('result.notifications.notice.comment', { actor, comment: commentRef(requiredId(item.comment.id)).value, thread: threadText }) }); break;
 				case 'coalesced_comment_notice': for (const notice of item.comments) events.push({ kind: 'notice', when: this.timestamp(notice.when.instant), message: this.text.format('result.notifications.notice.comment', { actor: this.context.inline.author(this.author(view, { ref: item.actor, displayName: item.actorName, self: false }).value), comment: commentRef(requiredId(notice.comment.id)).value, thread: this.context.inline.threadRef(this.threadRef(view, notice.comment.threadId, notice.title).value) }) }); break;
 				case 'vote': events.push({ kind: 'notice', when, message: this.text.format('result.notifications.notice.vote', { actor, value: voteValue(item.value), comment: commentRef(requiredId(item.commentId)).value }) }); break;
 				case 'follow': case 'unfollow': events.push({ kind: 'notice', when, message: this.text.format(`result.notifications.notice.${item.kind}`, { actor }) }); break;
 				case 'follower_activity_digest': events.push({ kind: 'digest', message: this.text.format('result.notifications.digest.heading', { actor }), olderOmitted: item.olderActivityOmitted, titlesOmitted: item.titlesOmitted, activities: item.activities.map(activity => ({ ref: activity.commentId ? commentRef(requiredId(activity.commentId)) : this.threadRef(view, activity.threadId), thread: activity.commentId ? this.threadRef(view, activity.threadId, item.titlesOmitted ? undefined : activity.title) : undefined, title: activity.commentId ? free('') : free(this.facet(view, item.titlesOmitted ? undefined : activity.title)), when: this.timestamp(activity.when.instant) })) }); break;
-				case 'legacy': { const posts: T.ResultPostTemplate[] = []; if (item.replyTo?.kind === 'comment' && item.replyTo.comment.body !== undefined) posts.push(makePost(item.replyTo.comment)); if (item.comment) posts.push(makePost(item.comment, item.replyTo?.kind === 'comment' ? item.replyTo.comment.id : undefined)); else if (item.thread?.body !== undefined) posts.push({ ...makePost(item.thread), ref: thread! }); if (posts.length) events.push({ kind: 'post', heading: thread, posts }); else events.push({ kind: 'notice', when, message: this.text.format('result.notifications.unavailable') }); break; }
+				case 'legacy': {
+					if (slot?.kind === 'comment') events.push({ kind: 'post', ...(parent ? { message: replyMessage() } : { heading: thread }), posts: [makePost(slot.post, parent?.id)] });
+					else if (slot?.post.body !== undefined && thread) events.push({ kind: 'post', heading: thread, posts: [{ ...makePost(slot.post), ref: thread }] });
+					else events.push({ kind: 'notice', when, message: this.text.format('result.notifications.unavailable') });
+					break;
+				}
 				case 'unavailable': events.push({ kind: 'notice', when, message: this.text.format('result.notifications.unavailable') }); break;
 			}
 		}
@@ -241,8 +251,11 @@ class MarkdownResultRenderer {
 		switch (view.kind) {
 			case 'list_accessible_forums': result = templates.list_accessible_forums(this.forums(view), this.context); break;
 			case 'list_threads': result = templates.list_threads(this.threads(view), this.context); break;
-			case 'read_thread': result = templates.read_thread(this.read(view), this.context); break;
-			case 'read_comment_by_id': result = templates.read_comment_by_id(this.read(view), this.context); break;
+			case 'read_thread': result = templates.read_thread(this.read(view, view), this.context); break;
+			case 'read_comment_by_id': result = templates.read_comment_by_id(this.read(view, view), this.context); break;
+			case 'comments_read': result = view.sections.map(section => section.kind === 'read'
+				? templates.read_comment_by_id(this.read(view, section.read), this.context).trimEnd()
+				: this.text.format('result.comment.unavailable', { ref: commentRef(requiredId(section.commentId)).value })).join('\n\n---\n\n'); break;
 			case 'search_threads': result = templates.search_threads(this.search(view), this.context); break;
 			case 'profiles': result = templates.profiles(this.profiles(view), this.context); break;
 			case 'read_note': return templates.read_note(this.readNote(view), this.context).trimEnd();

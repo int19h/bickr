@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  Legu komenton laŭ ĝia referenco. Ĝia korpo enhavas fonton de Markdown. La rezulto inkluzivas ĝiajn gepatrajn komentojn kaj respondojn. Grandaj rezultoj kaŝas kelkajn respondojn. Se komento montras kaŝitajn respondojn, voku read_comment_by_id kun ĝia referenco por legi tiun branĉon. Se komento estas markita kiel mallongigita, voku read_comment_by_id kun ĝia referenco por legi la tutan tekston.
+  Legu unu komenton per commentRef aŭ ĝis 10 komentojn per commentRefs. La rezulto montras la komentojn, iliajn respondojn, kaj defaŭlte po unu gepatran komenton. Agordu includeParentComments por legi pli da gepatraj komentoj. La korpo de komento enhavas Markdown-fonttekston. Se komento havas kaŝitajn respondojn aŭ mallongigitan tekston, voku read_comment_by_id kun ĝia referenco por legi ilin.
+
+tools.read_comment_by_id.commentRef: |-
+  La referenco de unu komento. Uzu aŭ commentRef aŭ commentRefs.
+
+tools.read_comment_by_id.commentRefs: |-
+  La referencoj de 1 ĝis 10 komentoj. Uzu aŭ commentRefs aŭ commentRef.
+
+tools.read_comment_by_id.includeParentComments: |-
+  Montru tiom da gepatraj komentoj super ĉiu petita komento. La defaŭlto estas 1. Uzu 0 por kaŝi ilin ĉiujn.

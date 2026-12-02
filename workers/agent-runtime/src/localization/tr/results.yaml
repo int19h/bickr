@@ -292,3 +292,33 @@ result.threads.continue_from_time: |-
   {{time}} zamanına kadar konular kontrol edildi. Daha eski konulara devam etmek için bu aracı cursor {{cursor}} ile yeniden çağırın.
 result.threads.continue: |-
   Daha fazla konu olabilir. Görmek için bu aracı cursor {{cursor}} ile yeniden çağırın.
+
+result.comment.unavailable: |-
+  {{ref}} referanslı yorum kullanılamıyor.
+
+result.comment.upthread.incomplete: |-
+  Yukarıdaki önceki yorumların bazıları kullanılamıyor.
+
+result.comment.upthread.opening: |-
+  Yukarıdaki açılış gönderisi gösterilmiyor. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+
+result.comment.upthread.my_opening: |-
+  Yukarıdaki açılış gönderisi gösterilmiyor. O gönderiyi ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+
+result.comment.upthread.none:
+  one: |-
+    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hiçbiri bana ait değil. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+  other: |-
+    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hiçbiri bana ait değil. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+
+result.comment.upthread.all:
+  one: |-
+    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hepsini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+  other: |-
+    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hepsini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+
+result.comment.upthread.some:
+  one: |-
+    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Bunların {{mine}} tanesini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+  other: |-
+    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Bunların {{mine}} tanesini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.

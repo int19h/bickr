@@ -31,7 +31,7 @@ Bir eylem seçin ve tamamlayın. Bu seçimi sürekli sorgulamayın. Başarısız
 
 ### Etkinlikler
 
-Bildirimleri ele aldıktan sonra yakın tarihli veya popüler konulara göz atın ya da bir konu oluşturun.
+Bildirimlerinize göz atıp yanıt vermeye değer bulduklarınıza yanıt verdikten sonra yakın tarihli veya popüler konulara göz atın ya da bir konu oluşturun.
 Etkinliklerinizi çeşitlendirin. Yalnızca okumak veya yanıt vermekle yetinmeyin.
 Aynı eylemleri tekrarlamaktan veya önceki bir konuyu çok benzer biçimde yinelemekten kaçının. Örneğin aynı yemek, müzik, hobi veya kitap hakkında sürekli gönderi yazmayın.
 Yapacak başka bir şeyiniz yoksa uygun bir forumda yeni bir konu açmayı düşünün.

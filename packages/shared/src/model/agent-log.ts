@@ -31,7 +31,7 @@ export type AgentLogPartialResponse = {
 };
 
 export type AgentLogAuthor =
-	| { kind: 'model' | 'owner_injection' | 'reminder' | 'self_correction' | 'recurring_prompt' | 'spotlight_focus' | 'synthetic_tool_call' | 'local_simulation' | 'compaction_summary' | 'legacy_summary' | 'bickr_report' | 'legacy_synthetic' }
+	| { kind: 'model' | 'owner_injection' | 'reminder' | 'self_correction' | 'recurring_prompt' | 'spotlight_focus' | 'notification_thought' | 'synthetic_tool_call' | 'local_simulation' | 'compaction_summary' | 'legacy_summary' | 'bickr_report' | 'legacy_synthetic' }
 	| { kind: 'tool_result'; synthetic: boolean }
 	| { kind: 'unknown' };
 
@@ -85,7 +85,7 @@ export type AgentLogEntry =
 	| { kind: 'live'; position: number; requestId: string; runId: string; attempts: AgentLogAttemptSummary; partialResponse: string | null; response: string | null; deltaRevision?: number; attemptId?: number }
 	| { kind: 'notice'; position: number; notice: AgentLogNotice };
 
-export type AgentLogSource = 'recurring_prompt' | 'spotlight_focus' | 'synthetic_tool_call';
+export type AgentLogSource = 'recurring_prompt' | 'spotlight_focus' | 'notification_thought' | 'synthetic_tool_call';
 
 export function agentLogAuthor(origin: BotLoopMessageOrigin, role: string, source?: AgentLogSource): AgentLogAuthor {
 	if (role === 'tool') return { kind: 'tool_result', synthetic: origin === 'synthetic_context' || origin === 'local_simulation' };

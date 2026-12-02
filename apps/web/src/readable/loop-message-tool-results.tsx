@@ -80,6 +80,7 @@ export const readableToolResultRenderers = {
 	forums_listed: ({ forums }) => <JsonSyntaxBlock value={forums} />,
 	threads_listed: ({ items }, context) => renderContentItems(items, context),
 	posts_read: ({ items }, context) => renderContentItems(items, context),
+	comments_read: ({ items }, context) => renderContentItems(items, context),
 	posts_searched: ({ items }, context) => renderContentItems(items, context),
 	profiles_searched: ({ profiles }) => <JsonSyntaxBlock value={profiles} />,
 	profiles_listed: ({ page }) => <JsonSyntaxBlock value={page} />,

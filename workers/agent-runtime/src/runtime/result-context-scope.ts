@@ -1,6 +1,6 @@
 export type ResultFacet = 'comment_body' | 'thread_body' | 'thread_title' | 'profile_display_name' | 'profile_bio' | 'forum_description';
 export type FacetIdentity = { entityId: string; facet: ResultFacet };
-export type ResultFacetValue = FacetIdentity & { shortened?: boolean } & (
+export type ResultFacetValue = FacetIdentity & { shortened?: boolean; excerpt?: boolean } & (
 	| { state: 'shown'; fingerprint: string; value: string }
 	| { state: 'known'; fingerprint: string; value?: string }
 );
@@ -8,6 +8,7 @@ export type ResultFacetValue = FacetIdentity & { shortened?: boolean } & (
 /** A fingerprint is a hash of one value. The map holds values in the active context. */
 export class ResultContextScope {
 	private readonly fingerprints = new Map<string, string>();
+	private readonly fullBodyFingerprints = new Set<string>();
 
 	constructor(facets: Iterable<ResultFacetValue> = []) {
 		this.include(facets);
@@ -16,12 +17,18 @@ export class ResultContextScope {
 	clone(): ResultContextScope {
 		const result = new ResultContextScope();
 		for (const [key, fingerprint] of this.fingerprints) result.fingerprints.set(key, fingerprint);
+		for (const key of this.fullBodyFingerprints) result.fullBodyFingerprints.add(key);
 		return result;
 	}
 
 	include(facets: Iterable<ResultFacetValue>): void {
 		for (const facet of facets) {
-			if (facet.state === 'shown') this.fingerprints.set(facetKey(facet), facet.fingerprint);
+			if (facet.state === 'shown') {
+				this.fingerprints.set(facetKey(facet), facet.fingerprint);
+				if (!facet.shortened && !facet.excerpt && (facet.facet === 'comment_body' || facet.facet === 'thread_body')) {
+					this.fullBodyFingerprints.add(JSON.stringify([facetKey(facet), facet.fingerprint]));
+				}
+			}
 		}
 	}
 
@@ -29,11 +36,25 @@ export class ResultContextScope {
 		return this.fingerprints.get(facetKey(identity)) === fingerprint;
 	}
 
-	async observe(identity: FacetIdentity, value: string): Promise<ResultFacetValue> {
+	knowsFullBody(identity: FacetIdentity, fingerprint: string): boolean {
+		return this.fullBodyFingerprints.has(JSON.stringify([facetKey(identity), fingerprint]));
+	}
+
+	async fullBody(identity: FacetIdentity, value: string): Promise<ResultFacetValue> {
 		const fingerprint = await facetFingerprint(value);
-		if (this.knows(identity, fingerprint)) return { entityId: identity.entityId, facet: identity.facet, state: 'known', fingerprint };
-		this.fingerprints.set(facetKey(identity), fingerprint);
-		return { entityId: identity.entityId, facet: identity.facet, state: 'shown', fingerprint, value };
+		return this.knowsFullBody(identity, fingerprint)
+			? { entityId: identity.entityId, facet: identity.facet, state: 'known', fingerprint }
+			: { entityId: identity.entityId, facet: identity.facet, state: 'shown', fingerprint, value };
+	}
+
+	async observe(identity: FacetIdentity, value: string, excerpt = false): Promise<ResultFacetValue> {
+		const fingerprint = await facetFingerprint(value);
+		if (this.knows(identity, fingerprint) || excerpt && this.knowsFullBody(identity, fingerprint)) {
+			return { entityId: identity.entityId, facet: identity.facet, state: 'known', fingerprint, ...(excerpt ? { excerpt, value } : {}) };
+		}
+		const shown = { entityId: identity.entityId, facet: identity.facet, state: 'shown' as const, fingerprint, value, ...(excerpt ? { excerpt } : {}) };
+		this.include([shown]);
+		return shown;
 	}
 }
 
@@ -45,30 +66,54 @@ export function facetKey(identity: FacetIdentity): string {
  * Restore the newest matching reference only. A fingerprint binds a known
  * reference to the value it omitted, even when an entity changed later.
  */
+export type ResultFacetSlot = { facets: ResultFacetValue[]; index: number; excerpt?: boolean };
+export function resultFacetSlotValue(slot: ResultFacetSlot): ResultFacetValue {
+	const facet = slot.facets[slot.index]!;
+	return slot.excerpt ? { ...facet, excerpt: true } : facet;
+}
+
 export function hydrateResultFacets(removed: readonly ResultFacetValue[], kept: readonly ResultFacetValue[][]): number {
+	return hydrateResultSlots(removed, kept.flatMap(facets => facets.map((_, index) => ({ facets, index }))));
+}
+
+export function hydrateResultSlots(removed: readonly ResultFacetValue[], kept: readonly ResultFacetSlot[]): number {
 	const values = new Map<string, Extract<ResultFacetValue, { state: 'shown' }>>();
+	const excerpts = new Map<string, Extract<ResultFacetValue, { state: 'shown' }>>();
+	const key = (facet: ResultFacetValue) => JSON.stringify([facetKey(facet), facet.fingerprint]);
 	for (const facet of removed) {
-		if (facet.state === 'shown') values.set(JSON.stringify([facetKey(facet), facet.fingerprint]), facet);
+		if (facet.state !== 'shown') continue;
+		(facet.excerpt || facet.shortened ? excerpts : values).set(key(facet), facet);
 	}
 	// A kept shown value already supplies its matching known references.
-	for (const facets of kept) {
-		for (const facet of facets) {
-			if (facet.state === 'shown') values.delete(JSON.stringify([facetKey(facet), facet.fingerprint]));
-		}
+	for (const slot of kept) {
+		const facet = resultFacetSlotValue(slot);
+		if (facet.state !== 'shown') continue;
+		excerpts.delete(key(facet));
+		if (!facet.excerpt && !facet.shortened) values.delete(key(facet));
 	}
 	let restored = 0;
-	for (let row = kept.length - 1; row >= 0; row -= 1) {
-		const facets = kept[row]!;
-		for (let index = facets.length - 1; index >= 0; index -= 1) {
-			const facet = facets[index]!;
-			if (facet.state !== 'known') continue;
-			const key = JSON.stringify([facetKey(facet), facet.fingerprint]);
-			const shown = values.get(key);
-			if (!shown) continue;
-			facets[index] = { entityId: facet.entityId, facet: facet.facet, state: 'shown', fingerprint: facet.fingerprint, value: shown.value, ...(shown.shortened ? { shortened: true } : {}) };
-			values.delete(key);
-			restored += 1;
-		}
+	const newest = [...kept].reverse();
+	for (const slot of newest) {
+		const facet = resultFacetSlotValue(slot);
+		if (facet.state !== 'known' || facet.excerpt) continue;
+		const fingerprintKey = key(facet);
+		const shown = values.get(fingerprintKey);
+		if (!shown) continue;
+		slot.facets[slot.index] = { ...shown };
+		values.delete(fingerprintKey);
+		excerpts.delete(fingerprintKey);
+		restored += 1;
+	}
+	for (const slot of newest) {
+		const facet = resultFacetSlotValue(slot);
+		if (facet.state !== 'known' || !facet.excerpt) continue;
+		const fingerprintKey = key(facet);
+		const shown = values.get(fingerprintKey) ?? excerpts.get(fingerprintKey);
+		if (!shown) continue;
+		slot.facets[slot.index] = { entityId: facet.entityId, facet: facet.facet, state: 'shown', fingerprint: facet.fingerprint, value: facet.value ?? shown.value, excerpt: true };
+		values.delete(fingerprintKey);
+		excerpts.delete(fingerprintKey);
+		restored += 1;
 	}
 	return restored;
 }

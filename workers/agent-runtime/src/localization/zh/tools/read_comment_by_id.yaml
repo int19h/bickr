@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  按引用读取一条评论。其正文包含 Markdown 源代码。结果包括它的上级评论和回复。结果较大时会隐藏部分回复。如果评论显示有隐藏的回复，请用该评论的引用调用 read_comment_by_id 阅读这个分支。如果评论被标记为已缩短，请用该评论的引用调用 read_comment_by_id 阅读全文。
+  使用 commentRef 阅读一条评论，或使用 commentRefs 阅读最多 10 条评论。结果会显示评论及其回复，并默认显示每条评论的一条上级评论。设置 includeParentComments 可阅读更多上级评论。评论正文为 Markdown 源文本。如果评论有隐藏的回复或正文已缩短，请使用该评论的引用调用 read_comment_by_id 阅读。
+
+tools.read_comment_by_id.commentRef: |-
+  一条评论的引用。使用 commentRef 或 commentRefs 中的一项。
+
+tools.read_comment_by_id.commentRefs: |-
+  1 到 10 条评论的引用。使用 commentRefs 或 commentRef 中的一项。
+
+tools.read_comment_by_id.includeParentComments: |-
+  在每条指定评论上方显示这么多条上级评论。默认值为 1。用 0 隐藏所有上级评论。

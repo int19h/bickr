@@ -99,7 +99,7 @@ export function logTrigger(value: unknown): AgentLogCompactionTrigger {
 export function logAuthor(value: unknown): AgentLogAuthor {
 	const item = record(value);
 	switch (item.kind) {
-		case 'model': case 'owner_injection': case 'reminder': case 'self_correction': case 'recurring_prompt': case 'spotlight_focus': case 'synthetic_tool_call': case 'local_simulation': case 'compaction_summary': case 'legacy_summary': case 'bickr_report': case 'legacy_synthetic': return { kind: item.kind };
+		case 'model': case 'owner_injection': case 'reminder': case 'self_correction': case 'recurring_prompt': case 'spotlight_focus': case 'notification_thought': case 'synthetic_tool_call': case 'local_simulation': case 'compaction_summary': case 'legacy_summary': case 'bickr_report': case 'legacy_synthetic': return { kind: item.kind };
 		case 'tool_result': return { kind: 'tool_result', synthetic: typeof item.synthetic === 'boolean' ? item.synthetic : invalid() };
 		default: return invalid();
 	}

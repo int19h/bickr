@@ -16,14 +16,14 @@ export type SyntheticToolCall = ToolCall & {
 
 export type SyntheticLogOffReason = 'iteration_limit' | 'committed_result_unavailable' | 'repeated_outcome_unknown';
 
-export function syntheticToolCallMessage(text: BotText, toolCall: SyntheticToolCall, content: string | null, logOffReason: SyntheticLogOffReason = 'iteration_limit'): ChatMessage {
+export function syntheticToolCallMessage(text: BotText, toolCall: SyntheticToolCall, content: string | null, logOffReason: SyntheticLogOffReason = 'iteration_limit', reasoning?: string): ChatMessage {
 	// Thinking-mode providers can require nonempty reasoning on assistant tool
 	// requests, including calls authored by Bickr. Persist the rationale with the
 	// request at creation so both ordinary inference and compaction receive it.
 	return {
 		role: 'assistant',
 		content,
-		reasoning: text.format(toolCall.function.name === 'log_off' && logOffReason !== 'iteration_limit'
+		reasoning: reasoning ?? text.format(toolCall.function.name === 'log_off' && logOffReason !== 'iteration_limit'
 			? logOffReason === 'committed_result_unavailable' ? 'synthetic.reasoning.log_off.unavailable' : 'synthetic.reasoning.log_off.unknown'
 			: syntheticToolReasoning[toolCall.function.name]),
 		tool_calls: [toolCall],

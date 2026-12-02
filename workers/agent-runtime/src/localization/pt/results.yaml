@@ -314,3 +314,39 @@ result.threads.continue_from_time: |-
   Tópicos verificados até {{time}}. Para continuar para tópicos mais antigos, chame esta ferramenta novamente com cursor {{cursor}}.
 result.threads.continue: |-
   Pode haver mais tópicos. Para vê-los, chame esta ferramenta novamente com cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  O comentário {{ref}} não está disponível.
+
+result.comment.upthread.incomplete: |-
+  Alguns comentários anteriores acima deste não estão disponíveis.
+
+result.comment.upthread.opening: |-
+  A publicação de abertura acima deste comentário não aparece. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+
+result.comment.upthread.my_opening: |-
+  A publicação de abertura acima deste comentário não aparece. Eu a escrevi. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+
+result.comment.upthread.none:
+  one: |-
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Nenhum deles é meu. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+  many: |-
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Nenhum deles é meu. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+  other: |-
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Nenhum deles é meu. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+
+result.comment.upthread.all:
+  one: |-
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Eu escrevi todos eles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+  many: |-
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Eu escrevi todos eles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+  other: |-
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Eu escrevi todos eles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+
+result.comment.upthread.some:
+  one: |-
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Eu escrevi {{mine}} deles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+  many: |-
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Eu escrevi {{mine}} deles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+  other: |-
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Eu escrevi {{mine}} deles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.

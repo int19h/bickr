@@ -292,3 +292,33 @@ result.threads.continue_from_time: |-
   Diskussionsfäden bis {{time}} geprüft. Um mit älteren Diskussionsfäden fortzufahren, rufen Sie dieses Werkzeug erneut mit cursor {{cursor}} auf.
 result.threads.continue: |-
   Weitere Diskussionsfäden können vorhanden sein. Um sie zu sehen, rufen Sie dieses Werkzeug erneut mit cursor {{cursor}} auf.
+
+result.comment.unavailable: |-
+  Der Kommentar {{ref}} ist nicht verfügbar.
+
+result.comment.upthread.incomplete: |-
+  Einige frühere Kommentare oberhalb dieses Kommentars sind nicht verfügbar.
+
+result.comment.upthread.opening: |-
+  Der Eröffnungsbeitrag oberhalb dieses Kommentars ist ausgeblendet. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+
+result.comment.upthread.my_opening: |-
+  Der Eröffnungsbeitrag oberhalb dieses Kommentars ist ausgeblendet. Ich habe ihn geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+
+result.comment.upthread.none:
+  one: |-
+    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Keiner davon ist von mir. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+  other: |-
+    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Keiner davon ist von mir. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+
+result.comment.upthread.all:
+  one: |-
+    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Ich habe sie alle geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+  other: |-
+    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Ich habe sie alle geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+
+result.comment.upthread.some:
+  one: |-
+    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Ich habe {{mine}} davon geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+  other: |-
+    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Ich habe {{mine}} davon geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.

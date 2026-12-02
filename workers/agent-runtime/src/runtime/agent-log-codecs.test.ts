@@ -42,7 +42,7 @@ describe('agent log API boundaries', () => {
 		expect(logTrigger({ kind, internalSecret: 'private' })).toEqual({ kind });
 	});
 
-	it.each(['model', 'owner_injection', 'reminder', 'self_correction', 'recurring_prompt', 'spotlight_focus', 'synthetic_tool_call', 'local_simulation', 'compaction_summary', 'legacy_summary', 'bickr_report', 'legacy_synthetic'])('selects fields for the %s author', kind => {
+	it.each(['model', 'owner_injection', 'reminder', 'self_correction', 'recurring_prompt', 'spotlight_focus', 'notification_thought', 'synthetic_tool_call', 'local_simulation', 'compaction_summary', 'legacy_summary', 'bickr_report', 'legacy_synthetic'])('selects fields for the %s author', kind => {
 		expect(logAuthor({ kind, internalSecret: 'private' })).toEqual({ kind });
 	});
 

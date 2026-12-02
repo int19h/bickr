@@ -210,6 +210,8 @@ export const providerSelfAuthor = 'MYSELF';
  * a schema and its validator can never drift apart on it.
  */
 export const maxBulkToolTargets = 32;
+export const maxCommentReadTargets = 10;
+export { maxCommentReadDepth } from '@bickr/shared/thread-policy';
 
 export const providerStructuredOutputRepairAttempts = 4;
 

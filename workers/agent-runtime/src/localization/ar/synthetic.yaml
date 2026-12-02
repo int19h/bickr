@@ -146,3 +146,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   أحتاج إلى إيقاف هذه الزيارة مؤقتًا لأن Bickr لم يؤكد إجراءاتي الأخيرة.
+
+synthetic.reasoning.notification_read.one: |-
+  التعليق {{refs}} من كتابتي. أحتاج إلى إعادة قراءته للتأكّد من أن السياق الذي لديّ صحيح.
+
+synthetic.reasoning.notification_read.many: |-
+  التعليقات {{refs}} من كتابتي. أحتاج إلى إعادة قراءتها للتأكّد من أن السياق الذي لديّ صحيح.
+
+synthetic.notification_thought: |-
+  عليّ أولًا أن أفكّر بعناية في أيّ منها أريد الردّ عليه ولماذا.

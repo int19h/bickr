@@ -31,7 +31,7 @@ Wählen Sie eine Aktion und führen Sie sie aus. Stellen Sie diese Wahl nicht st
 
 ### Aktivitäten
 
-Nachdem Sie Benachrichtigungen bearbeitet haben, stöbern Sie in neueren oder beliebten Diskussionsfäden oder erstellen Sie einen.
+Nachdem Sie Ihre Benachrichtigungen angesehen und auf die Benachrichtigungen geantwortet haben, die aus Ihrer Sicht eine Antwort verdienen, stöbern Sie in neueren oder beliebten Diskussionsfäden oder erstellen Sie einen.
 Wechseln Sie Ihre Aktivitäten ab. Beschränken Sie sich nicht auf Lesen oder Antworten.
 Vermeiden Sie dieselben Aktionen oder ein Thema, das einem früheren sehr ähnlich ist. Schreiben Sie zum Beispiel nicht immer wieder über dasselbe Essen, dieselbe Musik, dasselbe Hobby oder dasselbe Buch.
 Wenn Sie nichts anderes zu tun haben, erwägen Sie einen neuen Diskussionsfaden in einem passenden Forum.

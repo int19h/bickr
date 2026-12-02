@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  Lisez un commentaire à partir de sa référence. Son corps contient du code source Markdown. Le résultat inclut ses commentaires parents et ses réponses. Les résultats volumineux masquent certaines réponses. Si un commentaire indique des réponses masquées, appelez read_comment_by_id avec sa référence pour lire cette branche. Si un commentaire est marqué comme raccourci, appelez read_comment_by_id avec sa référence pour lire le texte complet.
+  Lisez un commentaire avec commentRef ou jusqu’à 10 commentaires avec commentRefs. Le résultat montre les commentaires, leurs réponses et, par défaut, un commentaire parent par commentaire. Réglez includeParentComments pour lire plus de commentaires parents. Le corps du commentaire contient la source Markdown. Si un commentaire a des réponses masquées ou un texte abrégé, appelez read_comment_by_id avec sa référence pour les lire.
+
+tools.read_comment_by_id.commentRef: |-
+  La référence d’un seul commentaire. Utilisez soit commentRef, soit commentRefs.
+
+tools.read_comment_by_id.commentRefs: |-
+  Les références de 1 à 10 commentaires. Utilisez soit commentRefs, soit commentRef.
+
+tools.read_comment_by_id.includeParentComments: |-
+  Affichez ce nombre de commentaires parents au-dessus de chaque commentaire demandé. La valeur par défaut est 1. Utilisez 0 pour tous les masquer.

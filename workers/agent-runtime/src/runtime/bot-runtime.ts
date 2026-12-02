@@ -1,3 +1,7 @@
+import { readCommentSnapshots } from './read-comment-snapshots';
+import { retainedPostWrites } from './retained-post-writes';
+import { maxCommentReadDepth, maxCommentReadTargets, maxBulkToolTargets } from '../constants';
+import { commentForest, commentParentPath, indexCommentLinks } from '@bickr/shared/comment-path';
 import { estimateLoopMessageTokens } from './loop-message-tokens';
 import { readableReasoningFormat } from '@bickr/shared/model';
 import { reasoningTextFromDetails } from '../provider/reasoning-stream';
@@ -14,8 +18,8 @@ import { type ResultRenderContext } from './tool-result-views';
 import { legacyResultFacets } from './legacy-result-facets';
 import { resultMessage, resultDescriptor, renderResultText, unknownOutcomeText, type ResultText } from './result-text';
 import { renderStoredLoopMessage, toolResultViewFromRow, toolResultViewForMessage, attachToolResultView } from './result-messages';
-import { buildToolResultView, renderToolResultView, failureResultView, settlementResultView, batchResultView, notificationContentIds, retainKnownProfiles, resultViewFacetArrays } from './tool-result-views';
-import { ResultContextScope, hydrateResultFacets, facetFingerprint } from './result-context-scope';
+import { buildToolResultView, renderToolResultView, failureResultView, settlementResultView, batchResultView, notificationContentIds, notificationPost, notificationReplyParent, shownReadPosts, retainKnownProfiles, resultViewFacetSlots } from './tool-result-views';
+import { ResultContextScope, hydrateResultSlots, resultFacetSlotValue, facetFingerprint } from './result-context-scope';
 import { resultContentIdentities, resultForumIds } from './result-handles';
 import { formatParticipantTime } from "@bickr/shared/participant-time";
 import { participantTimeSettingsOf } from "@bickr/shared/participant-time-migration";
@@ -114,7 +118,6 @@ import {
 	recordSpotlightFailureHumanNotification,
 	recordSpotlightNoReactionHumanNotification,
 	ensureBootstrapNotification,
-	type ForumContextProfileState,
 	type ForumContextResult,
 	type SeenContentItem,
 } from '@bickr/shared/social';
@@ -266,7 +269,6 @@ import {
 	parseToolArgs,
 	parseToolArgsWithDiagnostics,
 	providerToolArgs,
-	usernameArg,
 } from './tool-args';
 import {
 	collectProviderContextContentFromValue,
@@ -281,13 +283,14 @@ import {
 	providerToolResultPayload,
 	readContentItemTree,
 } from './tool-results';
-import type { ViewedProfileResult } from '@bickr/shared/tool-results';
+import type { UpthreadNote, ViewedProfileResult } from '@bickr/shared/tool-results';
 import {
 	DuplicateReplyError,
 	followToolSelfCorrectionMessage,
 	planFollowToolTargets,
 	PriorTargetReplyError,
 	RuntimeTools,
+	readComments,
 	successfulToolResultPayload,
 } from './tools';
 import {
@@ -5109,7 +5112,7 @@ export class BotRuntime {
 		const scope = new ResultContextScope();
 		for (const row of this.activeLoopMessageRows()) {
 			const view = toolResultViewFromRow(row);
-			if (view) scope.include(resultViewFacetArrays(view).flat());
+			if (view) scope.include(resultViewFacetSlots(view).map(resultFacetSlotValue));
 			else if (row.role === 'tool') scope.include(await legacyResultFacets(JSON.parse(row.message_json).content));
 		}
 		return scope;
@@ -6467,20 +6470,58 @@ export class BotRuntime {
 		const notificationView = await buildToolResultView({ kind: 'notifications_checked', events: notifications }, viewContext, notificationTokenBudget);
 		if (!notificationView || notificationView.kind !== 'check_notifications') throw new Error('The notification result has no typed view.');
 		const includedEventIds = notificationView.events.flatMap(event => event.ids);
-		const includedNotificationIds = new Set(includedEventIds);
-		const includedNotifications = notifications.filter(notification => includedNotificationIds.has(notification.id));
 		results.push(attachToolResultView({ role: 'tool', tool_call_id: notificationCall.id, content: '' }, notificationView));
-		const usernames = referencedProfileUsernamesFromNotifications(includedNotifications, bot.handle, existingProfileUsernames);
-		if (usernames.length > 0) {
-			const profiles = await this.syntheticProfilesForUsernames(bot, usernames, runId);
-			const profileResult = await this.syntheticProfileView(profiles, viewContext, notificationTokenBudget, notificationView);
-			if (profileResult && profileResult.profiles.length > 0) {
-				await this.markSyntheticProfilesSeen(bot, profiles.filter(profile => profileResult.profiles.some(item => item.ref.entityId === profile.id)), runId, 'notification');
-				const toolCall = syntheticToolCall(runId, 'view_profiles', toolCalls.length, { usernames });
-				toolCalls.push(toolCall);
-				results.push(attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: '' }, profileResult));
+		const reasoning = new Map<string, string>();
+		const parents = new Map<string, string>();
+		const profileHandles: string[] = [];
+		for (const event of notificationView.events) {
+			const parent = notificationReplyParent(event);
+			if (parent && !parents.has(parent.id)) parents.set(parent.id, parent.threadId);
+			if ('actor' in event && event.actor?.entityId !== bot.id && event.actor?.handle) profileHandles.push(event.actor.handle);
+			const post = notificationPost(event)?.post;
+			const author = post?.body === undefined ? undefined : post.author;
+			if (author && !author.self) profileHandles.push(author.ref.handle);
+		}
+		const snapshots = await readCommentSnapshots(this.env, bot.homeWorldId, [...parents.keys()]);
+		const writes = parents.size ? retainedPostWrites(this.activeProviderHistoryLoopMessageRows()) : new Map<string, Set<string>>();
+		const candidates: { id: string; threadId: string; root: boolean; fingerprint: string }[] = [];
+		for (const [id, expectedThread] of parents) {
+			const snapshot = snapshots.get(id);
+			if (!snapshot || snapshot.comment.authorBotId !== bot.id || expectedThread && snapshot.thread.id !== expectedThread) continue;
+			const value = localizedTextString(snapshot.comment.body).trim();
+			if (!value || writes.get(id)?.has(value)) continue;
+			candidates.push({ id, threadId: snapshot.thread.id, root: id === snapshot.thread.rootCommentId, fingerprint: await facetFingerprint(value) });
+		}
+		const readSeen: SeenContentItem[] = [];
+		for (let index = 0; index < candidates.length;) {
+			const ids: string[] = [];
+			while (ids.length < maxCommentReadTargets && index < candidates.length) {
+				const candidate = candidates[index++]!;
+				if (viewContext.scope.knowsFullBody({ entityId: candidate.id, facet: 'comment_body' }, candidate.fingerprint)) continue;
+				if (candidate.root && viewContext.scope.knowsFullBody({ entityId: candidate.threadId, facet: 'thread_body' }, candidate.fingerprint)) continue;
+				ids.push(candidate.id);
+			}
+			if (!ids.length) break;
+			const args = { form: 'list' as const, commentIds: [ids[0]!, ...ids.slice(1)] as [string, ...string[]] };
+			const envelope = await readComments(this.env, bot, args, notificationTokenBudget ?? 1, snapshots);
+			const view = await buildToolResultView(envelope, viewContext, notificationTokenBudget);
+			if (!view || view.kind !== 'comments_read') throw new Error('The notification comment read has no typed view.');
+			const call = syntheticToolCall(runId, 'read_comment_by_id', toolCalls.length, providerToolArgs('read_comment_by_id', args));
+			toolCalls.push(call);
+			reasoning.set(call.id, bot.text.format(ids.length === 1 ? 'synthetic.reasoning.notification_read.one' : 'synthetic.reasoning.notification_read.many', { refs: bot.text.andList(ids.map(formatCommentRef)) }));
+			results.push(attachToolResultView({ role: 'tool', tool_call_id: call.id, content: '' }, view));
+			for (const post of shownReadPosts(view)) {
+				readSeen.push({ type: 'comment', id: post.id });
+				if (!post.author.self) profileHandles.push(post.author.ref.handle);
 			}
 		}
+		const profiles = await this.boundedSyntheticProfiles(bot, profileHandles, existingProfileUsernames, runId, viewContext, notificationTokenBudget, notificationView, 'notification');
+		if (profiles) {
+			const call = syntheticToolCall(runId, 'view_profiles', toolCalls.length, { usernames: profiles.usernames });
+			toolCalls.push(call);
+			results.push(attachToolResultView({ role: 'tool', tool_call_id: call.id, content: '' }, profiles.view));
+		}
+		if (readSeen.length) await markBotSeenContent(this.env.BICKR_D1, bot.id, readSeen, 'synthetic:read_comment_by_id', runId);
 		const entries = this.toolCallChainLoopMessages(
 			bot.text,
 			runId,
@@ -6491,7 +6532,15 @@ export class BotRuntime {
 			toolCalls,
 			results,
 			'complete',
+			reasoning,
 		);
+		if (notificationView.events.some(event => {
+			const slot = notificationPost(event);
+			return slot && (slot.kind === 'comment' || slot.post.body !== undefined);
+		})) {
+			entries.push({ runId, message: { role: 'assistant', content: bot.text.format('synthetic.notification_thought') },
+				origin: 'synthetic_context', options: { source: 'notification_thought' } });
+		}
 		if (collect) collect(entries);
 		else {
 			const context = contextWithProducedReferences(await buildResultRenderContext(this.env.BICKR_D1, bot, []), results.flatMap(message => { const view = toolResultViewForMessage(message); return view ? [view] : []; }));
@@ -6509,26 +6558,22 @@ export class BotRuntime {
 		collect?: (entries: LoopMessageGroupEntry[]) => void,
 	): Promise<void> {
 		const chains = contexts.flatMap(spotlightSyntheticToolChains);
-		const toolCalls: SyntheticToolCall[] = chains.map((chain, index) => syntheticToolCall(runId, chain.toolName, index, chain.args));
+		const toolCalls: SyntheticToolCall[] = chains.map((chain, index) => syntheticToolCall(runId, chain.toolName, index, providerToolArgs(chain.toolName, chain.args)));
 		const viewContext = { time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt }, text: bot.text, selfId: bot.id, scope: existingProviderContent.clone(), writtenAt: new Date().toISOString(), references: new Map<string, string>() };
 		const tokenBudget = await this.readCommentTreeTokenBudget(bot);
 		const results: ChatMessage[] = [];
 		for (const [index, chain] of chains.entries()) {
-			const read = spotlightReadInput(chain.context, chain.toolName, tokenBudget, chain.targetCommentId, chain.targetThreadId);
+			const read = spotlightReadInput(chain, tokenBudget);
 			const view = await buildToolResultView({ kind: 'posts_read', read, items: [] }, viewContext);
 			if (!view) throw new Error('The spotlight result has no typed view.');
 			results.push(attachToolResultView({ role: 'tool', tool_call_id: toolCalls[index]?.id ?? syntheticToolCallId(runId, index), content: '' }, view));
 		}
-		const usernames = referencedProfileUsernamesFromSpotlight(contexts, bot.handle, existingProfileUsernames);
-		if (usernames.length > 0) {
-			const profiles = await this.syntheticProfilesForUsernames(bot, usernames, runId);
-			const profileResult = await this.syntheticProfileView(profiles, viewContext, tokenBudget, results.length ? toolResultViewForMessage(results.at(-1)!) : undefined);
-			if (profileResult && profileResult.profiles.length > 0) {
-				await this.markSyntheticProfilesSeen(bot, profiles.filter(profile => profileResult.profiles.some(item => item.ref.entityId === profile.id)), runId, 'spotlight');
-				const toolCall = syntheticToolCall(runId, 'view_profiles', toolCalls.length, { usernames });
-				toolCalls.push(toolCall);
-				results.push(attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: '' }, profileResult));
-			}
+		const profiles = await this.boundedSyntheticProfiles(bot, chains.flatMap(chain => chain.content.map(post => post.authorHandle)),
+			existingProfileUsernames, runId, viewContext, tokenBudget, results.length ? toolResultViewForMessage(results.at(-1)!) : undefined, 'spotlight');
+		if (profiles) {
+			const call = syntheticToolCall(runId, 'view_profiles', toolCalls.length, { usernames: profiles.usernames });
+			toolCalls.push(call);
+			results.push(attachToolResultView({ role: 'tool', tool_call_id: call.id, content: '' }, profiles.view));
 		}
 		if (toolCalls.length === 0) {
 			return;
@@ -6566,6 +6611,7 @@ export class BotRuntime {
 		toolCalls: readonly SyntheticToolCall[],
 		results: readonly ChatMessage[],
 		status: BotLoopMessageStatus = 'complete',
+		reasoning?: ReadonlyMap<string, string>,
 	): LoopMessageGroupEntry[] {
 		if (toolCalls.length !== results.length) {
 			throw new Error('Synthetic tool-call chain must have one result per request.');
@@ -6575,7 +6621,7 @@ export class BotRuntime {
 			const toolCall = toolCalls[index]!;
 			entries.push({
 				runId,
-				message: syntheticToolCallMessage(text, toolCall, index === 0 ? firstAssistantContent : null),
+				message: syntheticToolCallMessage(text, toolCall, index === 0 ? firstAssistantContent : null, undefined, reasoning?.get(toolCall.id)),
 				origin,
 				status,
 				options: origin === 'synthetic_context' ? { source: 'synthetic_tool_call' } : {},
@@ -6594,26 +6640,37 @@ export class BotRuntime {
 		return entries;
 	}
 
-	private async syntheticProfileView(profiles: ViewedProfileResult[], context: import('./tool-result-views').ViewBuildContext, tokenBudget?: number, anchor?: import('./tool-result-views').ToolResultView): Promise<import('./tool-result-views').ProfilesView | null> {
+	private async boundedSyntheticProfiles(
+		bot: BotDocument, handles: string[], legacyKnown: ReadonlySet<string>, runId: string,
+		context: import('./tool-result-views').ViewBuildContext, tokenBudget: number | undefined,
+		anchor: import('./tool-result-views').ToolResultView | undefined, seenVia: string,
+	) {
+		const self = normalizeHandleText(bot.handle);
+		const candidates = [...new Set(handles.map(profileHandleFromUsername).filter((handle): handle is string => Boolean(handle && handle !== self)))]
+			.slice(0, 2 * maxBulkToolTargets);
 		const unknown: ViewedProfileResult[] = [];
-		for (const profile of profiles) {
-			const name = localizedTextString(profile.displayName).trim();
-			const bio = localizedTextString(profile.shortBio).trim();
-			const nameKnown = !name || context.scope.knows({ entityId: profile.id, facet: 'profile_display_name' }, await facetFingerprint(name));
-			const bioKnown = context.scope.knows({ entityId: profile.id, facet: 'profile_bio' }, await facetFingerprint(bio));
-			if (!nameKnown || !bioKnown) unknown.push(profile);
-			else if (anchor) await retainKnownProfiles(anchor, [profile], context);
+		for (let offset = 0; offset < candidates.length && unknown.length < maxBulkToolTargets; offset += maxBulkToolTargets) {
+			const batch = candidates.slice(offset, offset + maxBulkToolTargets);
+			const returned = await this.viewProfilesForUsernames(bot, batch, runId, 'synthetic:view_profiles', false, false);
+			const byHandle = new Map(returned.map(profile => [profile.handle, profile]));
+			for (const handle of batch) {
+				const profile = byHandle.get(handle);
+				if (!profile || legacyKnown.has(handle)) continue;
+				const name = localizedTextString(profile.displayName).trim();
+				const bio = localizedTextString(profile.shortBio).trim();
+				const nameKnown = !name || context.scope.knows({ entityId: profile.id, facet: 'profile_display_name' }, await facetFingerprint(name));
+				const bioKnown = context.scope.knows({ entityId: profile.id, facet: 'profile_bio' }, await facetFingerprint(bio));
+				if (!nameKnown || !bioKnown) unknown.push(profile);
+				else if (anchor) await retainKnownProfiles(anchor, [profile], context);
+				if (unknown.length === maxBulkToolTargets) break;
+			}
 		}
+		if (!unknown.length) return;
 		const view = await buildToolResultView({ kind: 'profile_viewed', profiles: unknown }, context, tokenBudget);
-		return view?.kind === 'profiles' ? view : null;
-	}
-
-	private async syntheticProfilesForUsernames(
-		bot: BotDocument,
-		usernames: string[],
-		runId: string,
-	): Promise<ViewedProfileResult[]> {
-		return this.viewProfilesForUsernames(bot, usernames.map(usernameArg), runId, 'synthetic:view_profiles', false, false);
+		if (view?.kind !== 'profiles') throw new Error('Synthetic profile result has no typed view.');
+		const shown = new Set(view.profiles.map(item => item.ref.entityId));
+		await this.markSyntheticProfilesSeen(bot, unknown.filter(profile => shown.has(profile.id)), runId, seenVia);
+		return { view, usernames: unknown.map(profile => `u/${profile.handle}`) };
 	}
 
 	private async markSyntheticProfilesSeen(bot: BotDocument, profiles: ViewedProfileResult[], runId: string, seenVia: string): Promise<void> {
@@ -7692,7 +7749,7 @@ export class BotRuntime {
 			compactedFacets = [];
 			for (const row of providerRows) {
 				const view = toolResultViewFromRow(row);
-				compactedFacets.push(...(view ? resultViewFacetArrays(view).flat() : await legacyResultFacets(this.renderLoopMessageRow(context, row).content)));
+				compactedFacets.push(...(view ? resultViewFacetSlots(view).map(resultFacetSlotValue) : await legacyResultFacets(this.renderLoopMessageRow(context, row).content)));
 			}
 			const baseLimits = providerCompactionSummaryLimitsForChat(
 				bot,
@@ -7878,7 +7935,7 @@ export class BotRuntime {
 
 	private hydrateResultViewsAfterCompaction(context: ResultRenderContext, removed: readonly import('./result-context-scope').ResultFacetValue[]): void {
 		const rows = this.activeLoopMessageRows().flatMap(row => { const view = toolResultViewFromRow(row); return view ? [{ row, view, before: row.tool_result_view_json }] : []; });
-		if (hydrateResultFacets(removed, rows.flatMap(item => resultViewFacetArrays(item.view))) === 0) return;
+		if (hydrateResultSlots(removed, rows.flatMap(item => resultViewFacetSlots(item.view))) === 0) return;
 		for (const item of rows) {
 			const json = JSON.stringify(item.view);
 			if (json === item.before) continue;
@@ -8439,24 +8496,16 @@ export async function buildRuntimeLoopInput(
 	injections: string[],
 	toolUseReminder?: string,
 ): Promise<RuntimeLoopInputBuild> {
-	const profileContextState: ForumContextProfileState = { includedProfileIds: new Set<string>() };
-	const autoProfileSeenItems = new Map<string, SeenContentItem>();
 	const notificationSeenItemsById: Record<string, SeenContentItem[]> = {};
 	const messages: LoopNotification[] = [];
 	for (const notification of notifications) {
 		const forumContext = notification.event
 			? null
-			: await buildNotificationForumContext(kv, db, botId, notification, {
-					profileContextState,
-				});
+			: await buildNotificationForumContext(kv, db, notification);
 		const notificationSeenItems = new Map<string, SeenContentItem>();
 		const sourceSeenItem = seenItemFromSource(notification.sourceObjectId);
 		if (sourceSeenItem) {
 			notificationSeenItems.set(`${sourceSeenItem.type}:${sourceSeenItem.id}`, sourceSeenItem);
-		}
-		for (const item of forumContext?.autoProfileSeenItems ?? []) {
-			autoProfileSeenItems.set(item.id, item);
-			notificationSeenItems.set(`${item.type}:${item.id}`, item);
 		}
 		const event = storedNotificationEvent(notification.event) ?? legacyNotificationEvent(notification, forumContext);
 		if (providerNotificationEventVisibleForBot(event, botId)) {
@@ -8482,7 +8531,6 @@ export async function buildRuntimeLoopInput(
 			ping: notifications.length === 0 && injections.length === 0,
 			...(toolUseReminder ? { toolUseReminder } : {}),
 		},
-		autoProfileSeenItems: [...autoProfileSeenItems.values()],
 		notificationSeenItemsById,
 	};
 }
@@ -8492,7 +8540,7 @@ function spotlightActionScopeFromContexts(contexts: SpotlightSyntheticContext[])
 	const authorBotIds = new Set<string>();
 	const authorHandles = new Set<string>();
 	for (const context of contexts) {
-		for (const item of context.content) {
+		for (const item of spotlightSyntheticToolChains(context).flatMap(chain => chain.content)) {
 			commentIds.add(item.id);
 			if (item.commentId) {
 				commentIds.add(item.commentId);
@@ -8692,6 +8740,20 @@ export function parseSpotlightSyntheticContext(text: string): SpotlightSynthetic
 					}))
 					.filter((thread) => thread.id && thread.threadId && thread.rootCommentId)
 			: undefined,
+		commentTargets: Array.isArray(record.commentTargets) ? record.commentTargets.flatMap<NonNullable<SpotlightSyntheticContext['commentTargets']>[number]>(value => {
+			const target = runtimeRecord(value);
+			const commentId = stringValue(target.commentId);
+			const topCommentId = stringValue(target.topCommentId);
+			if (!commentId || !topCommentId) return [];
+			const ancestry = runtimeRecord(target.ancestry);
+			const count = ancestry.count;
+			const mine = ancestry.mine;
+			if (ancestry.kind === 'complete' && typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
+				&& count <= maxCommentReadDepth && typeof mine === 'number' && Number.isSafeInteger(mine) && mine >= 0 && mine <= count) {
+				return [{ commentId, topCommentId, ancestry: { kind: 'complete' as const, count, mine } }];
+			}
+			return [{ commentId, topCommentId, ancestry: { kind: 'incomplete' as const } }];
+		}) : undefined,
 		content: record.content
 			.map(runtimeRecord)
 			.map(spotlightIncludedContentFromRecord)
@@ -8727,6 +8789,7 @@ function spotlightIncludedContentFromRecord(record: Record<string, unknown>): Sp
 		createdAt,
 		...(record.focused === true || legacyReadContentFocus(record) || record.target === true ? { focused: true as const } : {}),
 		...(record.ancestorOnly === true ? { ancestorOnly: true } : {}),
+		...(typeof record.hiddenDirectReplies === 'number' && Number.isSafeInteger(record.hiddenDirectReplies) && record.hiddenDirectReplies > 0 ? { hiddenDirectReplies: record.hiddenDirectReplies } : {}),
 		...(record.alreadySeen === true ? { alreadySeen: true } : {}),
 	};
 }
@@ -8736,7 +8799,9 @@ type SyntheticReadToolChain = {
 	args: Record<string, unknown>;
 	context: SpotlightSyntheticContext;
 	targetCommentId?: string;
-	targetThreadId?: string;
+	targetThreadId: string;
+	content: SpotlightIncludedContent[];
+	upthread?: UpthreadNote;
 };
 
 function syntheticToolCall(runId: string, name: SyntheticToolCall['function']['name'], index: number, args: Record<string, unknown>): SyntheticToolCall {
@@ -8752,64 +8817,6 @@ function syntheticToolCall(runId: string, name: SyntheticToolCall['function']['n
 
 function syntheticToolCallId(runId: string, index: number): string {
 	return `synthetic_${runId}_${index}`;
-}
-
-function referencedProfileUsernamesFromNotifications(
-	notifications: LoopNotification[],
-	selfHandle: string,
-	existingProfileUsernames: ReadonlySet<string>,
-): string[] {
-	const handles = new Set<string>();
-	for (const notification of notifications) {
-		collectProfileHandlesFromUsernames(notification, handles);
-	}
-	return profileUsernamesForSyntheticCall(handles, selfHandle, existingProfileUsernames);
-}
-
-function referencedProfileUsernamesFromSpotlight(
-	contexts: SpotlightSyntheticContext[],
-	selfHandle: string,
-	existingProfileUsernames: ReadonlySet<string>,
-): string[] {
-	const handles = new Set<string>();
-	for (const context of contexts) {
-		for (const item of context.content) {
-			handles.add(normalizeHandleText(item.authorHandle));
-		}
-	}
-	return profileUsernamesForSyntheticCall(handles, selfHandle, existingProfileUsernames);
-}
-
-function profileUsernamesForSyntheticCall(
-	handles: ReadonlySet<string>,
-	selfHandle: string,
-	existingProfileUsernames: ReadonlySet<string>,
-): string[] {
-	const self = normalizeHandleText(selfHandle);
-	return [...handles]
-		.filter((handle) => handle !== self && !existingProfileUsernames.has(handle))
-		.sort((left, right) => left.localeCompare(right))
-		.map((handle) => `u/${handle}`);
-}
-
-function collectProfileHandlesFromUsernames(value: unknown, handles: Set<string>): void {
-	if (Array.isArray(value)) {
-		for (const item of value) {
-			collectProfileHandlesFromUsernames(item, handles);
-		}
-		return;
-	}
-	if (!value || typeof value !== 'object') {
-		return;
-	}
-	const record = value as Record<string, unknown>;
-	const username = profileHandleFromUsername(record.username);
-	if (username) {
-		handles.add(username);
-	}
-	for (const item of Object.values(record)) {
-		collectProfileHandlesFromUsernames(item, handles);
-	}
 }
 
 function profileUsernamesFromToolResultContent(content: string | null | undefined): string[] {
@@ -8861,27 +8868,50 @@ function profileHandleFromUsername(value: unknown): string | null {
 	}
 }
 
-function spotlightSyntheticToolChains(context: SpotlightSyntheticContext): SyntheticReadToolChain[] {
+export function spotlightSyntheticToolChains(context: SpotlightSyntheticContext): SyntheticReadToolChain[] {
+	const byThread = Map.groupBy(context.content, item => item.threadId);
+	const rootByThread = new Map((context.threads ?? []).map(thread => [thread.threadId, thread.rootCommentId]));
 	if (context.targetType === 'comments') {
-		return context.content
-			.filter((item) => item.type === 'comment' && (item.focused || item.target))
-			.map((item) => ({
-				toolName: 'read_comment_by_id',
-				args: { commentId: item.id },
-				context,
-				targetCommentId: item.id,
+		const linksByThread = new Map([...byThread].map(([threadId, items]) => [threadId, indexCommentLinks(items)]));
+		const saved = new Map((context.commentTargets ?? []).map(target => [target.commentId, target]));
+		return context.content.filter(item => item.focused || item.target).map(item => {
+			const target = saved.get(item.id);
+			const links = linksByThread.get(item.threadId)!;
+			// Delivery of an old snapshot leaves its historical seen rows intact (issue #373).
+			const { path, end } = commentParentPath(item, links.byId, target?.topCommentId ?? rootByThread.get(item.threadId));
+			const content = path.reverse().map((comment, index): SpotlightIncludedContent => ({
+				...comment, focused: comment.id === item.id ? true : undefined, target: undefined,
+				ancestorOnly: comment.id !== item.id,
+				...(index === 0 ? { parentCommentId: undefined } : {}),
 			}));
+			const focused = content.at(-1)!;
+			if (path.length - 1 === maxCommentReadDepth) {
+				const pathIds = new Set(path.map(comment => comment.id));
+				const count = (links.children.get(focused.id) ?? []).filter(child => !pathIds.has(child.id)).length;
+				if (count) focused.hiddenDirectReplies = Math.max(focused.hiddenDirectReplies ?? 0, count);
+			}
+			const ancestry = target?.ancestry;
+			const upthread: UpthreadNote | undefined = end === 'depth' || ancestry?.kind === 'incomplete'
+				? { kind: 'incomplete' }
+				: ancestry?.kind === 'complete' && ancestry.count > 0
+					? { kind: 'complete', count: ancestry.count, mine: ancestry.mine, topCommentId: content[0]!.id, next: ancestry.count }
+					: undefined;
+			return {
+				toolName: 'read_comment_by_id', args: { form: 'single', commentIds: [item.id], includeParentComments: content.length - 1 },
+				context, targetCommentId: item.id, targetThreadId: item.threadId, content, upthread,
+			};
+		});
 	}
-	const threadIds = new Set((context.threads ?? []).map((thread) => thread.threadId));
-	for (const item of context.content) {
-		threadIds.add(item.threadId);
-	}
-	return [...threadIds].map((threadId) => ({
-		toolName: 'read_thread_by_id',
-		args: { threadId },
-		context,
-		targetThreadId: threadId,
-	}));
+	const threadIds = new Set([...rootByThread.keys(), ...byThread.keys()]);
+	return [...threadIds].map(threadId => {
+		const rootId = rootByThread.get(threadId);
+		const content = commentForest(byThread.get(threadId) ?? [], rootId).map(({ comment, hiddenDirectReplies }) => ({
+			...comment,
+			...(comment.id === rootId ? { parentCommentId: undefined } : {}),
+			hiddenDirectReplies: Math.max(comment.hiddenDirectReplies ?? 0, hiddenDirectReplies),
+		}));
+		return { toolName: 'read_thread_by_id', args: { threadId }, context, targetThreadId: threadId, content };
+	});
 }
 
 function spotlightFocusAssistantContent(text: BotText, contexts: readonly SpotlightSyntheticContext[]): string | null {
@@ -8901,47 +8931,18 @@ function spotlightFocusAssistantContent(text: BotText, contexts: readonly Spotli
 	return text.format('synthetic.spotlight.focus_many', { focusList: focuses.map((focus) => `- ${focus}`).join('\n') });
 }
 
-function spotlightReadInput(
-	spotlight: SpotlightSyntheticContext,
-	operation: 'read_thread_by_id' | 'read_comment_by_id',
-	tokenBudget: number,
-	targetCommentId?: string,
-	targetThreadId?: string,
-): import('@bickr/shared/tool-results').ToolResultRead {
-	const threadId =
-		targetThreadId ??
-		spotlight.content.find((item) => item.id === targetCommentId)?.threadId ??
-		spotlight.content[0]?.threadId ??
-		'unknown';
-	const content = targetCommentId
-		? spotlightCommentChainContent(spotlight.content, threadId, targetCommentId)
-		: spotlight.content.filter((item) => item.threadId === threadId);
-	const commentTree = readContentItemTree(content.map((item) => spotlightReadContentItem(spotlight, item)));
-
+export function spotlightReadInput(chain: SyntheticReadToolChain, tokenBudget: number): import('@bickr/shared/tool-results').ToolResultRead {
+	const { context, toolName: operation, targetCommentId, targetThreadId, content } = chain;
 	return {
-			operation,
-			context: '',
-			contextDecision: { operation, tokenBudget, omittedReplyCount: 0, trimmedBodyCount: 0 },
-			contextGuidance: { collapsedReplies: false, trimmedBodies: false },
-			thread: spotlightThreadSummaryRecord(spotlight, threadId, content),
-			...(targetCommentId ? { targetCommentId } : {}),
-			content: commentTree,
+		operation,
+		context: '',
+		contextDecision: { operation, tokenBudget, omittedReplyCount: 0, trimmedBodyCount: 0 },
+		contextGuidance: { collapsedReplies: false, trimmedBodies: false },
+		thread: spotlightThreadSummaryRecord(context, targetThreadId, content),
+		...(targetCommentId ? { targetCommentId } : {}),
+		...(chain.upthread ? { upthread: chain.upthread } : {}),
+		content: readContentItemTree(content.map(item => spotlightReadContentItem(context, item))),
 	};
-}
-
-function spotlightCommentChainContent(
-	content: SpotlightIncludedContent[],
-	threadId: string,
-	targetCommentId: string,
-): SpotlightIncludedContent[] {
-	const byId = new Map(content.filter((item) => item.threadId === threadId).map((item) => [item.id, item]));
-	const comments: SpotlightIncludedContent[] = [];
-	let current = byId.get(targetCommentId);
-	while (current && current.type === 'comment') {
-		comments.unshift(current);
-		current = current.parentCommentId ? byId.get(current.parentCommentId) : undefined;
-	}
-	return comments;
 }
 
 function spotlightReadContentItem(context: SpotlightSyntheticContext, item: SpotlightIncludedContent): ReadContentItem {
@@ -8965,6 +8966,7 @@ function spotlightReadContentItem(context: SpotlightSyntheticContext, item: Spot
 		createdAt: item.createdAt,
 		...(item.focused === true || item.target === true ? { focused: true as const } : {}),
 		...(item.ancestorOnly ? { ancestorOnly: true } : {}),
+		...(item.hiddenDirectReplies ? { replies: item.hiddenDirectReplies } : {}),
 	};
 }
 

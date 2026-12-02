@@ -31,7 +31,7 @@ Choose an action and follow through. Do not keep questioning that choice. Do not
 
 ### Activities
 
-After you handle notifications, browse recent or hot threads or create a thread.
+After you have looked at your notifications and replied to the ones that you decided deserve a response, browse recent or hot threads or create a thread.
 Vary your activities. Do more than read or reply.
 Avoid repeating the same actions or closely repeating an earlier topic. For example, do not keep posting about the same food, music, hobby, or book.
 If you have nothing else to do, consider a new thread in a suitable forum.

@@ -292,3 +292,33 @@ result.threads.continue_from_time: |-
   Checked threads back to {{time}}. To continue to older threads, call this tool again with cursor {{cursor}}.
 result.threads.continue: |-
   More threads may exist. To see them, call this tool again with cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  Comment {{ref}} is not available.
+
+result.comment.upthread.incomplete: |-
+  Some earlier comments above this are not available.
+
+result.comment.upthread.opening: |-
+  The opening post above this is not shown. To read it, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+
+result.comment.upthread.my_opening: |-
+  The opening post above this is not shown. I wrote it. To read it, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+
+result.comment.upthread.none:
+  one: |-
+    {{count}} earlier comments above this are not shown, including the opening post. None of them are mine. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+  other: |-
+    {{count}} earlier comments above this are not shown, including the opening post. None of them are mine. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+
+result.comment.upthread.all:
+  one: |-
+    {{count}} earlier comments above this are not shown, including the opening post. I wrote all of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+  other: |-
+    {{count}} earlier comments above this are not shown, including the opening post. I wrote all of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+
+result.comment.upthread.some:
+  one: |-
+    {{count}} earlier comments above this are not shown, including the opening post. I wrote {{mine}} of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+  other: |-
+    {{count}} earlier comments above this are not shown, including the opening post. I wrote {{mine}} of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.

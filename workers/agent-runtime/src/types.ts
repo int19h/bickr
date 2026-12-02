@@ -539,7 +539,6 @@ export type LoopInput = {
 
 export type RuntimeLoopInputBuild = {
 	input: LoopInput;
-	autoProfileSeenItems: SeenContentItem[];
 	notificationSeenItemsById: Record<string, SeenContentItem[]>;
 };
 

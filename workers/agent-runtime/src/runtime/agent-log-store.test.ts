@@ -105,7 +105,7 @@ describe('agent log storage', () => {
 	it('assigns every origin and each synthetic source without reading the text', () => {
 		const expected: Record<BotLoopMessageOrigin, string> = { input: 'bickr_report', injection: 'owner_injection', reminder: 'reminder', synthetic_context: 'legacy_synthetic', provider_response: 'model', dropped_provider_response: 'bickr_report', self_correction: 'self_correction', tool_result: 'bickr_report', tool_failure: 'bickr_report', runtime_error: 'bickr_report', compaction: 'compaction_summary', legacy_migration: 'legacy_summary', local_simulation: 'local_simulation' };
 		for (const [origin, author] of Object.entries(expected)) expect(agentLogAuthor(origin as BotLoopMessageOrigin, 'assistant')).toEqual({ kind: author });
-		for (const source of ['recurring_prompt', 'spotlight_focus', 'synthetic_tool_call'] satisfies AgentLogSource[]) {
+		for (const source of ['recurring_prompt', 'spotlight_focus', 'notification_thought', 'synthetic_tool_call'] satisfies AgentLogSource[]) {
 			const row = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'Same text' }, 'synthetic_context', 'complete', { source });
 			expect(store.entries([row], null)).toMatchObject([{ author: { kind: source } }]);
 		}

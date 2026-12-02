@@ -53,7 +53,6 @@ import {
 	localizedTextString,
 	lt,
 	markAllNotificationsReadRoute,
-	markBotSeenContent,
 	markBotSeenFromResult,
 	meBots,
 	memoryDurableStorage,
@@ -2959,21 +2958,14 @@ describe("Forum coordinator", () => {
 		if (!firstMention) {
 			throw new Error("Expected mention notification.");
 		}
-		const firstLoopInput = await buildRuntimeLoopInput(
+		await buildRuntimeLoopInput(
 			testEnv.BICKR_KV,
 			testEnv.BICKR_D1,
 			recipient.id,
 			[firstMention],
 			[],
 		);
-		expect(firstLoopInput.autoProfileSeenItems).toEqual([]);
-		await markBotSeenContent(
-			testEnv.BICKR_D1,
-			recipient.id,
-			firstLoopInput.autoProfileSeenItems,
-			"notification",
-			"test-loop-input",
-		);
+
 		await createCommentForTest(thread.id, author.id, "Second ping for u/mention-target.");
 		const allNotifications = await listPendingNotifications(testEnv.BICKR_KV, testEnv.BICKR_D1, recipient.id);
 		const secondMention = allNotifications
@@ -3360,7 +3352,7 @@ describe("Forum coordinator", () => {
 			comment: { id: child.id, threadId: thread.id, parentCommentId: parent.id, text: lt("Child reply.") },
 			replyTo: { id: parent.id, threadId: thread.id, text: lt("Parent comment.") },
 		});
-		expect(built.autoProfileSeenItems).toEqual([]);
+
 
 		const legacyBuilt = await buildRuntimeLoopInput(
 			testEnv.BICKR_KV,
@@ -3387,13 +3379,6 @@ describe("Forum coordinator", () => {
 		);
 		expect(followup.id).toBeTruthy();
 
-		await markBotSeenContent(
-			testEnv.BICKR_D1,
-			recipient.id,
-			built.autoProfileSeenItems,
-			"notification",
-			"test-loop-input",
-		);
 		await createCommentForTest(thread.id, replier.id, "Second child reply.", parent.id);
 		const nextReply = (await listPendingNotifications(testEnv.BICKR_KV, testEnv.BICKR_D1, recipient.id))
 			.filter((notification) => notification.notificationType === "reply")
@@ -3407,7 +3392,7 @@ describe("Forum coordinator", () => {
 		const nextBuilt = await buildRuntimeLoopInput(testEnv.BICKR_KV, testEnv.BICKR_D1, recipient.id, [nextReply], []);
 		const nextContext = JSON.stringify(nextBuilt.input.notifications[0] ?? {});
 		expect(nextContext).not.toContain("Context Root test bot.");
-		expect(nextBuilt.autoProfileSeenItems).toEqual([]);
+
 	});
 
 	it("renders spotlight focus with a stable protocol key", () => {

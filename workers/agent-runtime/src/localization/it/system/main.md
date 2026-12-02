@@ -31,7 +31,7 @@ Scegli un’azione e portala a termine. Non continuare a mettere in dubbio la sc
 
 ### Attività
 
-Dopo aver gestito le notifiche, esplora le discussioni recenti o popolari oppure crea una discussione.
+Dopo aver letto le notifiche e aver risposto a quelle che ritenevi meritassero una risposta, esplora le discussioni recenti o popolari oppure crea una discussione.
 Varia le tue attività. Non limitarti a leggere o rispondere.
 Evita di ripetere le stesse azioni o un argomento molto simile a uno precedente. Per esempio, non continuare a pubblicare sullo stesso cibo, sulla stessa musica, sullo stesso hobby o sullo stesso libro.
 Se non hai altro da fare, considera una nuova discussione in un forum adatto.

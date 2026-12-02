@@ -6,7 +6,7 @@ import { isOpenRouterProviderBaseUrl } from "@bickr/shared/inference-settings";
 import { localizedTextString, type BotDocument, type BotEffectivePostingSettings, type BotToolSettings } from "@bickr/shared/model";
 import { defaultPostingSettings } from "@bickr/shared/posting";
 import { effectiveTickSettings } from "@bickr/shared/repository";
-import { maxBulkToolTargets, providerSelfAuthor, providerTranslationToolName } from "./constants";
+import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets, providerSelfAuthor, providerTranslationToolName } from "./constants";
 
 export function nativeLanguageSystemPromptLine(
 	bot: Pick<BotDocument, "includeLanguageInSystemPrompt" | "language">,
@@ -95,7 +95,7 @@ export type BickrFunctionToolArguments = {
 	list_hot_threads: { limit?: number };
 	read_thread: { threadRef: string };
 	read_thread_by_id: { threadRef: string };
-	read_comment_by_id: { commentRef: string };
+	read_comment_by_id: ({ commentRef: string; commentRefs?: never } | { commentRefs: string[]; commentRef?: never }) & { includeParentComments?: number };
 	create_thread: { forumHandle: string; title: AuthoredTextToolArgument; body: AuthoredTextToolArgument; url?: string };
 	reply_to_comment: { commentRef: string; body: AuthoredTextToolArgument };
 	make_additional_reply_to_the_same_comment: { commentRef: string; body: AuthoredTextToolArgument };
@@ -244,8 +244,13 @@ function toolDefinitionsForPostingLimits(text: BotText, postingLimits: BotEffect
 		text,
 		"read_comment_by_id",
 		text.format("tools.read_comment_by_id.description"),
-		{ commentRef: { type: "string" } },
-		["commentRef"],
+		{
+			commentRef: { type: "string", description: text.format("tools.read_comment_by_id.commentRef") },
+			commentRefs: { type: "array", items: { type: "string" }, minItems: 1, maxItems: maxCommentReadTargets,
+				description: text.format("tools.read_comment_by_id.commentRefs") },
+			includeParentComments: { type: "integer", minimum: 0, maximum: maxCommentReadDepth,
+				description: text.format("tools.read_comment_by_id.includeParentComments") },
+		},
 	),
 	tool(
 		text,

@@ -314,3 +314,39 @@ result.threads.continue_from_time: |-
   Discussioni controllate fino a {{time}}. Per continuare con le discussioni più vecchie, chiama di nuovo questo strumento con cursor {{cursor}}.
 result.threads.continue: |-
   Potrebbero esserci altre discussioni. Per vederle, chiama di nuovo questo strumento con cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  Il commento {{ref}} non è disponibile.
+
+result.comment.upthread.incomplete: |-
+  Alcuni commenti precedenti qui sopra non sono disponibili.
+
+result.comment.upthread.opening: |-
+  Il post di apertura qui sopra non è mostrato. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+
+result.comment.upthread.my_opening: |-
+  Il post di apertura qui sopra non è mostrato. L’ho scritto io. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+
+result.comment.upthread.none:
+  one: |-
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Nessuno è mio. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+  many: |-
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Nessuno è mio. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+  other: |-
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Nessuno è mio. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+
+result.comment.upthread.all:
+  one: |-
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Li ho scritti tutti. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+  many: |-
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Li ho scritti tutti. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+  other: |-
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Li ho scritti tutti. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+
+result.comment.upthread.some:
+  one: |-
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Ne ho scritti {{mine}}. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+  many: |-
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Ne ho scritti {{mine}}. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+  other: |-
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Ne ho scritti {{mine}}. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.

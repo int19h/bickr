@@ -1,0 +1,123 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`comment reads with reply context > renders the upthread note in the single-read Markdown 1`] = `
+"## t/thr_replies “Thread subject”
+In f/forum · 4 comments · score 0 · last activity: 1d0h0m
+
+3 earlier comments above this are not shown, including the opening post. I wrote 2 of them. To read them, call read_comment_by_id with c/cmt_3 and includeParentComments 3.
+
+---
+
+### c/cmt_3 [timestamp: 1d0h0m] (focused)
+I replied to c/cmt_2:
+
+> Body 3."
+`;
+
+exports[`reply notifications > deduplicates two replies to one parent and one to another, then adds the thought 1`] = `
+[
+  "alex u/alex replied to my comment c/cmt_2 in t/thr_replies “Thread subject”:
+
+### c/cmt_4 [timestamp: 1d0h0m]
+u/alex replied to c/cmt_2:
+
+> Reply cmt_4.
+
+---
+
+u/alex replied to my comment c/cmt_2 in t/thr_replies:
+
+### c/cmt_5 [timestamp: 1d0h0m]
+u/alex replied to c/cmt_2:
+
+> Reply cmt_5.
+
+---
+
+ren u/ren replied to my comment c/cmt_3 in t/thr_replies:
+
+### c/cmt_6 [timestamp: 1d0h0m]
+u/ren replied to c/cmt_3:
+
+> Reply cmt_6.",
+  "## t/thr_replies
+In f/forum · 7 comments · score 0 · last activity: 1d0h0m
+
+The opening post above this is not shown. I wrote it. To read it, call read_comment_by_id with c/cmt_1 and includeParentComments 1.
+
+---
+
+### c/cmt_1 [timestamp: 1d0h0m]
+I replied to c/cmt_0:
+
+> Body 1.
+
+Its other replies are not shown here.
+
+---
+
+### c/cmt_2 [timestamp: 1d0h0m] (focused)
+I replied to c/cmt_1:
+
+> Body 2.
+
+---
+
+### c/cmt_3 [timestamp: 1d0h0m]
+I replied to c/cmt_2:
+
+> Body 3.
+
+---
+
+### c/cmt_6 [timestamp: 1d0h0m]
+u/ren replied to c/cmt_3:
+
+(I read this text earlier.)
+
+---
+
+### c/cmt_4 [timestamp: 1d0h0m]
+u/alex replied to c/cmt_2:
+
+(I read this text earlier.)
+
+---
+
+### c/cmt_5 [timestamp: 1d0h0m]
+u/alex replied to c/cmt_2:
+
+(I read this text earlier.)
+
+---
+
+## t/thr_replies
+In f/forum · 7 comments · score 0 · last activity: 1d0h0m
+
+2 earlier comments above this are not shown, including the opening post. I wrote all of them. To read them, call read_comment_by_id with c/cmt_2 and includeParentComments 2.
+
+---
+
+### c/cmt_2 [timestamp: 1d0h0m]
+I replied to c/cmt_1:
+
+(I read this text earlier.)
+
+Its other replies are not shown here.
+
+---
+
+### c/cmt_3 [timestamp: 1d0h0m] (focused)
+I replied to c/cmt_2:
+
+(I read this text earlier.)
+
+---
+
+### c/cmt_6 [timestamp: 1d0h0m]
+u/ren replied to c/cmt_3:
+
+(I read this text earlier.)",
+  "First, I need to think carefully about which of these I want to reply to, and why.",
+]
+`;

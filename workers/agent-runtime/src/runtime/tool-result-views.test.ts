@@ -149,7 +149,7 @@ describe('Markdown result views', () => {
 			const output = renderToolResultView(view, testViewRenderContext(view, text));
 			expect(output).not.toContain('at timestamp');
 			const lines = output.split('\n').filter(line => line.includes('22d10h0m'));
-			const expected = event.kind === 'reply' || event.kind === 'follower_activity_digest' ? 2 : 1;
+			const expected = event.kind === 'follower_activity_digest' ? 2 : 1;
 			expect(lines).toHaveLength(expected);
 			for (const line of lines) expect(line).toMatch(/^(?:#{2,3} [tc]\/.* \[timestamp: 22d10h0m\]$|- Timestamp: 22d10h0m\. |\| .+ \| 22d10h0m \|$)/u);
 		}

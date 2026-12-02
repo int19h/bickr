@@ -380,3 +380,57 @@ result.threads.continue_from_time: |-
   تم فحص المواضيع حتى {{time}}. لمواصلة عرض المواضيع الأقدم، استدعِ هذه الأداة مرة أخرى مع قيمة cursor {{cursor}}.
 result.threads.continue: |-
   قد توجد مواضيع أخرى. لعرضها، استدعِ هذه الأداة مرة أخرى مع قيمة cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  التعليق {{ref}} غير متاح.
+
+result.comment.upthread.incomplete: |-
+  بعض التعليقات السابقة في هذا الفرع غير متاحة.
+
+result.comment.upthread.opening: |-
+  المنشور الافتتاحي أعلاه غير معروض. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+
+result.comment.upthread.my_opening: |-
+  المنشور الافتتاحي أعلاه غير معروض. أنا من كتب المنشور الافتتاحي. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+
+result.comment.upthread.none:
+  zero: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  one: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  two: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  few: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  many: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  other: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+
+result.comment.upthread.all:
+  zero: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  one: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  two: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  few: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  many: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  other: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+
+result.comment.upthread.some:
+  zero: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  one: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  two: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  few: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  many: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  other: |-
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.

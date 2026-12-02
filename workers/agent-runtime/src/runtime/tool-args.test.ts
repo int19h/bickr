@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BotInferenceSubmissionToolCall, LanguageTag } from '@bickr/shared/model';
 import { ToolCallArgumentValidationError } from '../errors';
 import { botText } from '../localization';
-import { bickrFunctionToolArgumentExamples } from '../prompt-and-tools';
+import { bickrFunctionToolArgumentExamples, toolDefinitions } from '../prompt-and-tools';
 import {
 	localizedToolTextArg,
 	normalizeToolArgs,
@@ -80,7 +80,7 @@ describe('tool argument reference codecs', () => {
 	}> = [
 		{ name: 'read_thread', internal: { threadId: 'thr_read' }, provider: { threadRef: 't/thr_read' } },
 		{ name: 'read_thread_by_id', internal: { threadId: 'thr_read_by_id' }, provider: { threadRef: 't/thr_read_by_id' } },
-		{ name: 'read_comment_by_id', internal: { commentId: 'cmt_read' }, provider: { commentRef: 'c/cmt_read' } },
+		{ name: 'read_comment_by_id', internal: { form: 'single', commentIds: ['cmt_read'] }, provider: { commentRef: 'c/cmt_read' } },
 		{
 			name: 'reply_to_comment',
 			internal: { commentId: 'cmt_reply', body: { lang: 'en', text: 'Reply.' } },
@@ -109,6 +109,52 @@ describe('tool argument reference codecs', () => {
 		await expect(resolveToolArgs('reply_to_comment', { threadId: 'thr_legacy', body: 'Legacy reply.' }, {
 			rootCommentIdForThread: async (threadId) => `root_${threadId}`,
 		})).resolves.toEqual({ commentId: 'root_thr_legacy', body: 'Legacy reply.' });
+	});
+});
+
+describe('comment read arguments', () => {
+	const name = 'read_comment_by_id';
+	const ref = 'c/cmt_read';
+
+	it.each([
+		{ input: { commentRef: ref }, form: 'single', output: { commentRef: ref } },
+		{ input: { commentRefs: [ref] }, form: 'list', output: { commentRefs: [ref] } },
+		{ input: { commentRefs: [ref, ref], includeParentComments: 0 }, form: 'list', output: { commentRefs: [ref], includeParentComments: 0 } },
+		{ input: { commentId: 'cmt_read', includeParentComments: 200 }, form: 'single', output: { commentRef: ref, includeParentComments: 200 } },
+	])('preserves the submitted form and explicit parent count for $input', ({ input, form, output }) => {
+		const args = normalizeToolArgs(name, input);
+		expect(args).toEqual({
+			form, commentIds: ['cmt_read'],
+			...(input.includeParentComments === undefined ? {} : { includeParentComments: input.includeParentComments }),
+		});
+		expect(providerToolArgs(name, { ...args, futureInternalField: 'private' })).toEqual(output);
+		expect(normalizeToolArgs(name, args)).toEqual(args);
+	});
+
+	it('keeps the first occurrence of each id', () => {
+		expect(normalizeToolArgs(name, { commentRefs: [ref, 'c/cmt_second', ref, 'c/cmt_third', 'c/cmt_second'] }))
+			.toEqual({ form: 'list', commentIds: ['cmt_read', 'cmt_second', 'cmt_third'] });
+	});
+
+	it.each([
+		{}, { commentRef: ref, commentRefs: [ref] }, { commentRef: null }, { commentRef: 1 },
+		{ commentRefs: [] }, { commentRefs: null }, { commentRefs: ref }, { commentRefs: [null] },
+		{ commentRefs: [ref, 1] }, { commentRefs: Array(11).fill(ref) },
+		...[-1, 201, 0.5, '1', null].map(includeParentComments => ({ commentRef: ref, includeParentComments })),
+	])('rejects invalid arguments %#', (input) => {
+		expect(() => normalizeToolArgs(name, input)).toThrow(ToolCallArgumentValidationError);
+	});
+
+	it('allows either ref field in the schema and bounds the array and depth', () => {
+		const schema = toolDefinitions(botText('en')).find(tool => tool.function.name === name)?.function.parameters;
+		expect(schema).toMatchObject({
+			required: [],
+			properties: {
+				commentRef: { type: 'string' },
+				commentRefs: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 10 },
+				includeParentComments: { type: 'integer', minimum: 0, maximum: 200 },
+			},
+		});
 	});
 });
 

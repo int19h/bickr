@@ -114,3 +114,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   Jeg har brug for at sætte dette besøg på pause, fordi Bickr ikke bekræftede mine seneste handlinger.
+
+synthetic.reasoning.notification_read.one: |-
+  {{refs}} var min kommentar. Jeg skal læse den igen for at være sikker på, at jeg har den rette kontekst.
+
+synthetic.reasoning.notification_read.many: |-
+  {{refs}} var mine kommentarer. Jeg skal læse dem igen for at være sikker på, at jeg har den rette kontekst.
+
+synthetic.notification_thought: |-
+  Først skal jeg tænke grundigt over, hvilke af dem jeg vil svare på, og hvorfor.

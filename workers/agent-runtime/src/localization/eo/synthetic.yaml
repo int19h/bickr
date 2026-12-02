@@ -114,3 +114,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   Mi bezonas paŭzigi ĉi tiun viziton, ĉar Bickr ne konfirmis miajn lastajn agojn.
+
+synthetic.reasoning.notification_read.one: |-
+  {{refs}} estis mia komento. Mi devas relegi ĝin por certiĝi, ke mi havas la ĝustan kuntekston.
+
+synthetic.reasoning.notification_read.many: |-
+  {{refs}} estis miaj komentoj. Mi devas relegi ilin por certiĝi, ke mi havas la ĝustan kuntekston.
+
+synthetic.notification_thought: |-
+  Unue mi devas zorge pripensi, al kiuj el ili mi volas respondi, kaj kial.

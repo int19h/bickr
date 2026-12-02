@@ -1,4 +1,88 @@
-import type { CommentView, ReadThreadView, ReadCommentView } from './tool-result-views';
+import type { CommentListView, CommentView, ReadThreadView, ReadCommentView } from './tool-result-views';
+
+/** Reserve all focus sections before trying any optional material. */
+export function pruneCommentListView(view: CommentListView, budget: number, estimate: () => number): void {
+	if (estimate() <= budget) return;
+	const focusSections = view.sections.flatMap(section => {
+		if (section.kind !== 'read') return [];
+		const read = section.read;
+		const ancestors: CommentView[] = [];
+		let original = read.content[0];
+		while (original?.ancestorOnly && Array.isArray(original.replies)) {
+			ancestors.push(original);
+			original = original.replies[0];
+		}
+		if (!original?.focused) throw new Error('A comment read section must contain its focus.');
+		const focus: CommentView = { ...original, replies: typeof original.replies === 'number' ? original.replies : original.replies.length };
+		const note = read.upthread;
+		const ancestorCount = ancestors.length + (note?.kind === 'complete' ? note.count : 0);
+		const mine = ancestors.filter(item => item.author.self).length + (note?.kind === 'complete' ? note.mine : 0);
+		if (note?.kind !== 'incomplete' && ancestorCount > 0) {
+			read.upthread = { kind: 'complete', count: ancestorCount, mine, next: ancestorCount, topCommentId: focus.id };
+		}
+		read.content = [focus];
+		return [{ focus, original, ancestors, read }];
+	});
+
+	const compact = (item: CommentView): void => {
+		if (item.body !== undefined && view.facets[item.body]?.state === 'shown') item.compact = true;
+	};
+	const tryBody = (item: CommentView): void => {
+		if (!item.compact) return;
+		delete item.compact;
+		if (estimate() > budget) item.compact = true;
+	};
+	for (const { focus } of focusSections) compact(focus);
+	if (estimate() <= budget) {
+		for (const { focus } of focusSections) tryBody(focus);
+		for (const { ancestors, read } of focusSections) {
+			for (const source of ancestors.reverse()) {
+				const ancestor: CommentView = { ...source, replies: read.content };
+				compact(ancestor);
+				const previous = read.content;
+				const upthread = read.upthread;
+				read.content = [ancestor];
+				if (upthread?.kind === 'complete') {
+					read.upthread = upthread.count === 1 ? undefined : {
+						kind: 'complete', count: upthread.count - 1, mine: upthread.mine - Number(ancestor.author.self),
+						next: upthread.next - 1, topCommentId: ancestor.id,
+					};
+				}
+				if (estimate() > budget) {
+					read.content = previous;
+					read.upthread = upthread;
+					break;
+				}
+				tryBody(ancestor);
+			}
+		}
+		// Descendants are admitted by depth. A parent keeps its direct-reply count
+		// when the result cannot show the next group of replies.
+		const pending = focusSections.map(({ focus, original }) => ({ item: focus, source: original }));
+		for (let index = 0; index < pending.length; index += 1) {
+			const { item, source } = pending[index]!;
+			if (!Array.isArray(source.replies) || !source.replies.length) continue;
+			const children: CommentView[] = source.replies.map(child => ({ ...child, replies: typeof child.replies === 'number' ? child.replies : child.replies.length }));
+			for (const child of children) compact(child);
+			const previous = item.replies;
+			item.replies = children;
+			if (estimate() > budget) {
+				item.replies = previous;
+				continue;
+			}
+			for (const [childIndex, child] of children.entries()) {
+				tryBody(child);
+				pending.push({ item: child, source: source.replies[childIndex]! });
+			}
+		}
+	}
+	const pending = focusSections.flatMap(({ read }) => read.content);
+	while (pending.length) {
+		const item = pending.pop()!;
+		if (item.compact) delete item.body;
+		if (Array.isArray(item.replies)) for (const child of item.replies) pending.push(child);
+	}
+}
 
 /** Preserve the old depth order and body cutoff on the typed view. */
 export function pruneReadView(view: ReadThreadView | ReadCommentView, budget: number, estimate: () => number): { omittedReplyCount: number; trimmedBodyCount: number } {

@@ -135,3 +135,9 @@ issue.args.rangesLimit:
 
 issue.args.rangeOrder: |-
   {{maximumPath}} का मान {{minimumPath}} से बड़ा या उसके बराबर होना आवश्यक है।
+
+issue.args.commentReadRefChoice: |-
+  commentRef और commentRefs में से ठीक एक दें।
+
+issue.args.commentReadRefList: |-
+  commentRefs को 1 से {{max}} टिप्पणी रेफ़रेंस वाली ऐरे के रूप में दें।

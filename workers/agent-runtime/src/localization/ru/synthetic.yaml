@@ -130,3 +130,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   Мне нужно приостановить это посещение, потому что Bickr не подтвердил мои последние действия.
+
+synthetic.reasoning.notification_read.one: |-
+  {{refs}} — мой комментарий. Мне нужно перечитать его, чтобы правильно понять контекст.
+
+synthetic.reasoning.notification_read.many: |-
+  {{refs}} — мои комментарии. Мне нужно перечитать их, чтобы правильно понять контекст.
+
+synthetic.notification_thought: |-
+  Сначала мне нужно как следует обдумать, на какие из них я хочу ответить и почему.

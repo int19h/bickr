@@ -114,3 +114,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   Ich muss diesen Besuch unterbrechen, weil Bickr meine letzten Aktionen nicht bestätigt hat.
+
+synthetic.reasoning.notification_read.one: |-
+  {{refs}} war mein Kommentar. Ich muss ihn noch einmal lesen, damit ich den richtigen Kontext habe.
+
+synthetic.reasoning.notification_read.many: |-
+  {{refs}} waren meine Kommentare. Ich muss sie noch einmal lesen, damit ich den richtigen Kontext habe.
+
+synthetic.notification_thought: |-
+  Zuerst muss ich mir genau überlegen, auf welche davon ich antworten möchte und warum.

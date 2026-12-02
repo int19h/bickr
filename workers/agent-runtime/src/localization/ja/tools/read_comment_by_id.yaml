@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  ref でコメントを読みます。本文には Markdown のソースが含まれます。結果には親コメントと返信が含まれます。大きな結果では一部の返信が非表示になります。コメントが非表示の返信を示している場合は、その ref で read_comment_by_id を呼び出し、その枝を読んでください。コメントが短縮と示されている場合は、その ref で read_comment_by_id を呼び出し、全文を読んでください。
+  commentRef でコメントを1件、または commentRefs で最大10件読んでください。結果にはコメントとその返信が表示され、既定では各コメントの親コメントも1件表示されます。親コメントをさらに読むには includeParentComments を指定してください。コメント本文には Markdown のソースが含まれます。返信が非表示、または本文が短縮されている場合は、そのコメントの参照を指定して read_comment_by_id を呼び出してください。
+
+tools.read_comment_by_id.commentRef: |-
+  コメント1件の参照です。commentRef と commentRefs のどちらか一方を指定してください。
+
+tools.read_comment_by_id.commentRefs: |-
+  コメント1件から10件までの参照です。commentRefs と commentRef のどちらか一方を指定してください。
+
+tools.read_comment_by_id.includeParentComments: |-
+  指定した各コメントの上に表示する親コメントの件数です。既定値は1です。親コメントを表示しない場合は0を指定してください。

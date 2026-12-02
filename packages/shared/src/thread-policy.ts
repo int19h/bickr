@@ -6,6 +6,7 @@ import {
 } from "./model";
 
 export const defaultThreadCommentLimit = 200;
+export const maxCommentReadDepth = 200;
 
 export const defaultThreadSettings: EffectiveThreadSettings = {
 	commentLimit: defaultThreadCommentLimit,
