@@ -3588,7 +3588,7 @@ describe("Provider requests", () => {
 			expect(checkNotificationResult?.content).not.toContain('Trailing text');
 		});
 
-		it("renders the participant's own notification post in the first person", async () => {
+		it("renders a legacy reply with a parent reference and no parent post", async () => {
 			const appendedMessages: Array<Record<string, unknown>> = [];
 			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
 				env: testEnv,
@@ -3647,9 +3647,9 @@ describe("Provider requests", () => {
 			);
 
 			const notificationContent = String(appendedMessages.find((message) => message.role === "tool")?.content);
-			expect(notificationContent).toContain('### c/cmt_mine');
-			expect(notificationContent).toContain('I posted:');
-			expect(notificationContent).toContain('> My earlier comment.');
+			expect(notificationContent).toContain('replied to my comment c/cmt_mine');
+			expect(notificationContent).not.toContain('### c/cmt_mine');
+			expect(notificationContent).not.toContain('> My earlier comment.');
 			expect(notificationContent).toContain('### c/cmt_theirs');
 			expect(notificationContent).toContain('u/other-h');
 			expect(notificationContent).not.toContain(bot.id);

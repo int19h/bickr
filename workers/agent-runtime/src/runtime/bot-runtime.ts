@@ -6483,7 +6483,8 @@ export class BotRuntime {
 			if (author && !author.self) profileHandles.push(author.ref.handle);
 		}
 		const snapshots = await readCommentSnapshots(this.env, bot.homeWorldId, [...parents.keys()]);
-		const writes = parents.size ? retainedPostWrites(this.activeProviderHistoryLoopMessageRows()) : new Map<string, Set<string>>();
+		const hasOwnedParent = [...snapshots.values()].some(snapshot => snapshot.comment.authorBotId === bot.id);
+		const writes = hasOwnedParent ? retainedPostWrites(this.activeProviderHistoryLoopMessageRows()) : new Map<string, Set<string>>();
 		const candidates: { id: string; threadId: string; root: boolean; fingerprint: string }[] = [];
 		for (const [id, expectedThread] of parents) {
 			const snapshot = snapshots.get(id);

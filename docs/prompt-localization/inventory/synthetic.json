@@ -620,7 +620,7 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/bot-runtime.ts",
-          "line": 6511,
+          "line": 6512,
           "kind": "typed_dynamic"
         }
       ],
@@ -636,7 +636,7 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/bot-runtime.ts",
-          "line": 6511,
+          "line": 6512,
           "kind": "typed_dynamic"
         }
       ],
@@ -652,7 +652,7 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/bot-runtime.ts",
-          "line": 6541,
+          "line": 6542,
           "kind": "direct"
         }
       ],
