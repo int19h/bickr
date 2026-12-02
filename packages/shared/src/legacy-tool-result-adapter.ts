@@ -178,12 +178,16 @@ function legacyProfileReason(args: Record<string, unknown>, handle: string): Loc
 
 function legacyContentItems(result: unknown): ToolResultContentItem[] {
 	const items: ToolResultContentItem[] = [];
-	const visit = (value: unknown): void => {
+	const fields = ["thread", "threads", "comments", "content", "replies"] as const;
+	const visited = new Set<object>();
+	const pending: unknown[] = [result];
+	while (pending.length > 0) {
+		const value = pending.pop();
+		if (!value || typeof value !== "object" || visited.has(value)) continue;
+		visited.add(value);
 		if (Array.isArray(value)) {
-			for (const item of value) {
-				visit(item);
-			}
-			return;
+			for (let index = value.length - 1; index >= 0; index -= 1) pending.push(value[index]);
+			continue;
 		}
 		const record = legacyRecord(value);
 		const threadId = legacyString(record.threadId);
@@ -217,13 +221,12 @@ function legacyContentItems(result: unknown): ToolResultContentItem[] {
 				}
 			}
 		}
-		for (const key of ["thread", "threads", "comments", "content", "replies"] as const) {
-			if (record[key] !== undefined) {
-				visit(record[key]);
-			}
+		// Keep the legacy field order without recursing into unbounded saved replies.
+		for (let index = fields.length - 1; index >= 0; index -= 1) {
+			const child = record[fields[index]!];
+			if (child !== undefined) pending.push(child);
 		}
-	};
-	visit(result);
+	}
 	return uniqueContentItems(items);
 }
 

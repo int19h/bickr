@@ -71,7 +71,7 @@ function event(id: string, parentId: string, author = 'alex'): Extract<Notificat
 
 async function notify(events: StoredNotificationEvent[], threads: ThreadDocument[], scope = new ResultContextScope(), budget = 12_000, rows: import('../types').LoopMessageRow[] = []) {
 	const entries: LoopMessageGroupEntry[] = [];
-	const profiles = vi.fn(async () => []);
+	const profiles = vi.fn(async (_bot: unknown, _handles: string[]) => []);
 	const { env } = fixture(threads);
 	const runtime = Object.assign(Object.create(BotRuntime.prototype), {
 		env, readCommentTreeTokenBudget: async () => budget,
@@ -192,6 +192,37 @@ describe('comment reads with reply context', () => {
 		if (single.kind !== 'posts_read') throw new Error('Expected one read');
 		expect(single.read.upthread).toEqual({ kind: 'incomplete' });
 		expect(single.read.content[0]?.replies).toMatchObject([{ id: ids(2), focused: true }]);
+	});
+
+	it('bounds a deeply nested legacy read before projecting its provider result', () => {
+		type LegacyPost = { type: 'comment'; id: string; body: string; replies: LegacyPost[] };
+		const comments: LegacyPost[] = Array.from({ length: 10_003 }, (_, index) => ({
+			type: 'comment', id: ids(index), body: `Body ${index}.`, replies: [],
+		}));
+		for (let index = 1; index < comments.length; index += 1) comments[index - 1]!.replies.push(comments[index]!);
+		const context = providerSerializationContext(bot.text, { botId: self }, emptyProviderContextContentScope(), testResultTime);
+		type ProviderPost = { commentRef: string; replies: ProviderPost[] | number };
+		const result = providerToolResultPayload('read_comment_by_id', { thread: { id: threadId }, content: [comments[0]] }, {}, context) as { content: ProviderPost[] };
+		let post = result.content[0]!;
+		for (let index = 0; index < 200; index += 1) {
+			expect(post.commentRef).toBe(formatCommentRef(ids(index)));
+			if (!Array.isArray(post.replies)) throw new Error('Expected a reply within the bound');
+			post = post.replies[0]!;
+		}
+		expect(post).toMatchObject({ commentRef: 'c/cmt_200', replies: 1 });
+		expect(JSON.stringify(result)).not.toContain('c/cmt_201');
+	});
+
+	it('keeps a focus whose recorded parent is missing and offers no numeric next call', async () => {
+		const thread = chain(4);
+		thread.comments[2]!.parentCommentId = 'cmt_missing_parent';
+		const envelope = await readComments(fixture([thread]).env, bot, decodeCommentReadProviderArgs({ commentRef: 'c/cmt_3' }), 1000);
+		if (envelope.kind !== 'posts_read') throw new Error('Expected one read');
+		expect(envelope.read.upthread).toEqual({ kind: 'incomplete' });
+		expect(envelope.read.content[0]?.replies).toMatchObject([{ id: ids(3), focused: true }]);
+		const view = (await buildToolResultView(envelope, viewContext()))!;
+		expect(render(view)).toContain('Some earlier comments above this are not available.');
+		expect(render(view)).not.toContain('includeParentComments');
 	});
 
 	it('keeps all minimum sections and spends optional tokens on focus bodies in order', async () => {
@@ -364,6 +395,36 @@ describe('reply notifications', () => {
 		const notice = { ...first, kind: 'comment_notice' as const };
 		const noticeOnly = await notify([notice], [thread]);
 		expect(noticeOnly.entries.some(entry => entry.options?.source === 'notification_thought')).toBe(false);
+	});
+
+	it('skips a deleted recorded parent without dropping the reply notification', async () => {
+		const thread = chain(4);
+		const reply = event(ids(3), ids(2));
+		thread.comments.splice(2, 1);
+		thread.comments[2]!.parentCommentId = ids(1);
+		const output = await notify([reply], [thread]);
+		expect(output.calls.map(call => call.name)).toEqual(['check_notifications']);
+		expect(output.delivered).toEqual([reply.id]);
+		expect(output.results[0]).toContain('replied to my comment c/cmt_2');
+		expect(output.results[0]).toContain('Reply cmt_3.');
+	});
+
+	it('orders notification actors and body authors before authors shown by injected reads', async () => {
+		const thread = chain(4);
+		thread.comments[1]!.authorBotId = 'bot_ancestor';
+		thread.comments[1]!.authorHandle = 'ancestor';
+		const reply = event(ids(3), ids(2), 'actor');
+		reply.comment.author = { id: 'bot_writer', username: 'u/writer', displayName: authored('Writer') };
+		const eventless = { ...event('cmt_eventless', ids(2), 'eventless-author'), kind: 'legacy' as const, actor: undefined, replyTo: undefined };
+		const repeated = { ...reply, id: 'ntf_repeat', comment: { ...reply.comment, id: 'cmt_repeat' } };
+		const pruned = event('cmt_pruned', ids(2), 'pruned');
+		pruned.comment.text = authored('Too long. '.repeat(1000));
+		const notices = [reply, eventless, repeated];
+		const initial = await notify(notices, [thread]);
+		const budget = approximateTextTokens(initial.results[0]!) + 600;
+		const output = await notify([...notices, pruned], [thread], undefined, budget);
+		expect(output.delivered).toEqual(notices.map(notice => notice.id));
+		expect(output.profiles.mock.calls.map(call => call[1])).toEqual([['actor', 'writer', 'eventless-author', 'ancestor']]);
 	});
 
 	it.each([32, 33, 100])('bounds Spotlight profile lookups for %i authors while preserving order', async count => {
