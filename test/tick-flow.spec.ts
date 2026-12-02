@@ -1183,6 +1183,7 @@ describe("Tick flow", () => {
 				BICKR_D1: testEnv.BICKR_D1,
 				BICKR_KV: testEnv.BICKR_KV,
 			},
+			notes: { idsForEntity: () => ({ ids: [], total: 0 }) },
 			previousTerminalTickEvent: () => null,
 			appendLoopMessage: (_context: typeof testResultContext, _runId: string, message: Record<string, unknown>) => {
 				messages.push(message);
@@ -1844,6 +1845,7 @@ describe("Tick flow", () => {
 		expect(setupToolCallMessages.flatMap((message) => message.tool_calls?.map((toolCall) => toolCall.function.name) ?? [])).toEqual([
 			"read_comment_by_id",
 			"read_thread_by_id",
+			"view_profiles",
 		]);
 		expect(setupToolCallMessages.slice(1).every((message) => message.content === null)).toBe(true);
 		const commentResult = resultTextForTool(built, 'read_comment_by_id');
@@ -1857,7 +1859,7 @@ describe("Tick flow", () => {
 		expect(threadResult).toContain('> Thread target.');
 		expect(threadResult).toContain('This text is shortened.');
 		expect(threadResult).not.toContain(spotlightThreadReplyBody);
-		expect(built.filter(message => message.role === 'tool')).toHaveLength(2);
+		expect(built.filter(message => message.role === 'tool')).toHaveLength(3);
 		const finalReadResultIndex = built.findLastIndex((message) => message.role === "tool");
 		const focusMessageIndex = built.findIndex(
 			(message) => message.role === "assistant" && message.content === `My focus: ${focus}`,
