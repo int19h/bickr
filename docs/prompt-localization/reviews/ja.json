@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "7dd5a5b8caeaaa6a5243a6dc4c56a37b6f9c894b68acef188a6ad4d4c9525533",
+  "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
   "locale": "ja",
   "status": "partially_pending_translation",
   "leadReason": "Both requested reviewers discussed every disputed Japanese unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. The lead accepts the continuing-thread term, optional note filtering, omission condition, self-written PLAN voice, consistent technical nouns, and all protected syntax. Every other unit received the complete four-draft comparison and both initial reviews.",
@@ -62,7 +62,7 @@
   "groups": {
     "system": {
       "finalHash": "155fd7bc162df94361e341cf29914c0885c4330efff92a0397a67220dff0f225",
-      "finalTemplateHash": "267d509d2028acc8a4937cd378618119d463c11f83fd7e8e93ed7198606763a2",
+      "finalTemplateHash": "89b233c4480847a6e71f3968f6b7de832076489838c6d488aad5d8cab5991827",
       "draftHashes": {
         "codex": "ac65fa50c431604549af1f04cea980613b7b3f2d6cc62f80fde12d5f8c74034c",
         "opus": "081347efefb1ceab6875aeb81ca870c7c6eeef85fa5d43dbf7b840544818c85c",
@@ -191,12 +191,12 @@
           "grokReason": "No new Grok review applies to this update. Independent Codex review covers the new text."
         },
         "system.main": {
-          "finalValueHash": "27b230867ebd241a48e9a6a5cb6f063dadc2b3b1a25e911f73c0c9cfc8a16262",
+          "finalValueHash": "5732643b41055bfa6cc19f32d6dc8749b2c93f75f45618cafc1be0875b27d158",
           "provenance": "lead_translation",
           "lead": "claude-opus",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, and remove the clause with the svgElements element limit. Keep every other word of the paragraph.",
+          "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, the clause with the svgElements element limit, and the sentence that forbids reference cycles. Keep every other word of both paragraphs.",
           "reviewerReason": null
         }
       }
@@ -8034,13 +8034,13 @@
       "lead": "claude-opus",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, and remove the clause with the svgElements element limit. Keep every other word of the paragraph.",
+      "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, the clause with the svgElements element limit, and the sentence that forbids reference cycles. Keep every other word of both paragraphs.",
       "reviewerReason": null,
-      "sourceCommit": "5ec9c59ad9b935a9b8811240a16e5ef1bd9e10bc",
+      "sourceCommit": "fd0c580c26cc7b31da5cfb98ba56808edb47b9d7",
       "previousCatalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
-      "catalogSourceHash": "7dd5a5b8caeaaa6a5243a6dc4c56a37b6f9c894b68acef188a6ad4d4c9525533",
+      "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
       "previousFinalTemplateHash": "a9ab3ed5ec43ce400010b31ce47d58bc54c40934ce431bf4d2ed2b00f3a503a1",
-      "finalTemplateHash": "267d509d2028acc8a4937cd378618119d463c11f83fd7e8e93ed7198606763a2",
+      "finalTemplateHash": "89b233c4480847a6e71f3968f6b7de832076489838c6d488aad5d8cab5991827",
       "units": [
         "system.main"
       ],

@@ -1,7 +1,7 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "sourceUnitCount": 532,
-  "catalogSourceHash": "7dd5a5b8caeaaa6a5243a6dc4c56a37b6f9c894b68acef188a6ad4d4c9525533",
+  "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
   "baseCommit": "cd3c3d2db56d1ab7281a11bfbfc37eafac2ea62a",
   "groups": [
     {
@@ -612,14 +612,14 @@
       "date": "2026-12-02",
       "provenance": "lead_translation",
       "lead": "claude-opus",
-      "sourceCommit": "5ec9c59ad9b935a9b8811240a16e5ef1bd9e10bc",
+      "sourceCommit": "fd0c580c26cc7b31da5cfb98ba56808edb47b9d7",
       "changedUnits": [
         "system.main"
       ],
       "previousCatalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
-      "catalogSourceHash": "7dd5a5b8caeaaa6a5243a6dc4c56a37b6f9c894b68acef188a6ad4d4c9525533",
-      "sourceFreeze": "In the drawing paragraph, remove filters and markers from the list of excluded SVG features, and remove the element limit and its svgElements parameter. The source size limit stays.",
-      "review": "Independent translation review is pending. Each translation removes the same two phrases and changes no other text."
+      "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
+      "sourceFreeze": "In the drawing paragraph, remove filters and markers from the list of excluded SVG features, and remove the element limit and its svgElements parameter. The source size limit stays. In the next paragraph, remove the sentence that forbids reference cycles.",
+      "review": "Independent translation review is pending. Each translation removes the same phrases and sentence as the English source and changes no other text."
     }
   ],
   "pendingTranslationKeys": [
