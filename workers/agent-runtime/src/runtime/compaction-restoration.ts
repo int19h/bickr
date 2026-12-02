@@ -40,7 +40,6 @@ export function planCompactionRestoration(groups: readonly LoopMessageRow[][], r
 	const groupBySeq = new Map<number, LoopMessageRow[]>();
 	for (const group of groups) for (const row of group) groupBySeq.set(row.seq, group);
 	const retiring = new Set(groups);
-	const retainedSourceSeqs: number[] = [];
 	while (retiring.size) {
 		const sources = new Map<ResultFacetValue, LoopMessageRow[]>();
 		const removed: ResultFacetValue[] = [];
@@ -58,15 +57,15 @@ export function planCompactionRestoration(groups: readonly LoopMessageRow[][], r
 			}
 		}
 		const plan = restoreResultSlots(removed, kept.flatMap(result => result.slots));
-		if (!plan.blockedBodies.length) return { rows: [...retiring].flat(), repairs: kept, retainedSourceSeqs };
+		if (!plan.blockedBodies.length) return { rows: [...retiring].flat(), repairs: kept };
 		plan.rollback();
 		// Keeping a source can introduce more retained references. Repeat until
 		// those are covered too. Each failed attempt removes at least one group.
 		for (const body of plan.blockedBodies) {
 			const group = sources.get(body);
 			if (!group) throw new Error('A blocked body must come from a group selected for compaction.');
-			if (retiring.delete(group)) retainedSourceSeqs.push(...group.map(row => row.seq));
+			retiring.delete(group);
 		}
 	}
-	return { rows: [], repairs: [], retainedSourceSeqs };
+	return { rows: [], repairs: [] };
 }

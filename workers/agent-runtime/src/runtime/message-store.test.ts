@@ -5,6 +5,7 @@ import {
 	runtimeDiagnosticLoopMessageRetentionCount,
 	runtimeMonitorInitialBackfillLimit,
 	loopMessageLogChunkLength,
+	runtimeStoredValueByteLimit,
 } from '../constants';
 import { loopMessageContributesToProviderHistory } from '../provider/sanitize';
 import type { ProviderToolCallDropReason } from '../types';
@@ -288,6 +289,25 @@ describe('RuntimeMessageStore', () => {
 				expect.objectContaining({ encoding: 'full', base_log_id: null }),
 			]);
 			expect(store.reconstructLoopMessageLogText(dependentLogs[0]!.id)).toBe(dependentText);
+		});
+
+		it('bounds UTF-8 chunks for raw tool logs and materialized deltas', () => {
+			insertMessage(storage, 1, 1, { compactedBy: 99, createdAt: daysAgo(20) });
+			insertMessage(storage, 2, 2);
+			const base = '界'.repeat(loopMessageLogChunkLength + 40_000) + '😀 original';
+			const dependent = base + ' with more text';
+			store.recordLoopMessageLog(1, 'tool_call', base);
+			store.recordLoopMessageLog(2, 'tool_call', dependent);
+			const log = logRows(storage, 2)[0]!;
+			expect(log.encoding).toBe('append');
+			const maxChunk = () => storage.sql.exec<{ bytes: number }>(
+				'SELECT MAX(length(CAST(text AS BLOB))) AS bytes FROM loop_message_log_chunks',
+			).one().bytes;
+			expect(maxChunk()).toBe(runtimeStoredValueByteLimit);
+			expect(store.pruneExpiredLoopMessages({ now })).toMatchObject({ deletedMessages: 1 });
+			expect(logRows(storage, 2)[0]?.encoding).toBe('full');
+			expect(maxChunk()).toBe(runtimeStoredValueByteLimit);
+			expect(store.reconstructLoopMessageLogText(log.id)).toBe(dependent);
 		});
 
 		it('stamps the summaries of diagnostic rows the append-time cap deletes', () => {

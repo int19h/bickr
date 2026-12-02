@@ -23,7 +23,6 @@ describe('compaction restoration planning', () => {
 		const prepared = await prepareCompactionResults([first, second, third, smallSource, smallRef], 'Incomplete');
 		const plan = planCompactionRestoration([[first], [second], [smallSource]], prepared);
 		expect(plan.rows.map(row => row.seq)).toEqual([smallSource.seq]);
-		expect(plan.retainedSourceSeqs).toEqual([second.seq, first.seq]);
 		expect(plan.repairs.map(repair => repair.row.seq)).toEqual([1, 2, 3, 5]);
 		const changed = plan.repairs.flatMap(repair => {
 			if (repair.kind !== 'legacy') throw new Error('Expected legacy JSON.');

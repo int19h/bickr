@@ -1,4 +1,7 @@
 import { Buffer } from 'node:buffer';
+import { runtimeStoredValueByteLimit } from '../constants';
+
+export { runtimeStoredValueByteLimit } from '../constants';
 
 type Mode = 'bytes' | 'units' | 'embedded';
 
@@ -63,9 +66,6 @@ export function embeddedJsonFits(message: object, content: unknown, byteLimit: n
 	const fixed = jsonSize({ ...message, content: '' }, byteLimit);
 	return fixed <= byteLimit && jsonSize(content, byteLimit - fixed, 'embedded') !== Infinity;
 }
-
-/** A runtime record can fit in one SQLite value with room below the binding limit. */
-export const runtimeStoredValueByteLimit = 384 * 1024;
 
 export class RuntimeStoredValueTooLargeError extends Error {
 	readonly kind = 'runtime_stored_value_too_large';
