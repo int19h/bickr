@@ -203,17 +203,17 @@ describe("inference configuration runtime routes", () => {
 		await inferenceConfigurationMutations.update(testEnv.BICKR_D1, ownerId, {
 			configurationId: rootId,
 			expectedRevision: 1,
-			overrides: { model: { kind: "value", value: "xiaomi/mimo-v2.5" } },
+			overrides: { model: { kind: "value", value: "xiaomi/mimo-v2.6-flash" } },
 			credential: { mode: "value", secret: "canonical-d1-secret" },
 		}, now);
 		const storedRoot = await testEnv.BICKR_D1.prepare(
 			`SELECT overrides_json AS overridesJson FROM inference_configurations WHERE configuration_id = ?`,
 		).bind(rootId).first<{ overridesJson: string }>();
-		expect(storedRoot?.overridesJson).toContain("xiaomi/mimo-v2.5");
+		expect(storedRoot?.overridesJson).toContain("xiaomi/mimo-v2.6-flash");
 		const paths = await loadInternalInferenceConsumerPaths(testEnv.BICKR_D1, ownerId, [rootId], {
 			cutoverVersion: 1, graphRevision: 2,
 		});
-		expect(paths.get(rootId)?.[0].overrides.model).toEqual({ kind: "value", value: "xiaomi/mimo-v2.5" });
+		expect(paths.get(rootId)?.[0].overrides.model).toEqual({ kind: "value", value: "xiaomi/mimo-v2.6-flash" });
 		await testEnv.BICKR_D1.prepare(
 			`UPDATE inference_graph_users SET cutover_version = 0, verified_cutover_at = NULL WHERE owner_user_id = ?`,
 		).bind(ownerId).run();
@@ -235,7 +235,7 @@ describe("inference configuration runtime routes", () => {
 		expect(canonical.body.data?.annotations).toEqual([
 			expect.objectContaining({
 				kind: "canonical",
-				configuration: expect.objectContaining({ effectiveModel: "xiaomi/mimo-v2.5" }),
+				configuration: expect.objectContaining({ effectiveModel: "xiaomi/mimo-v2.6-flash" }),
 			}),
 		]);
 		expect(JSON.stringify(canonical.body)).not.toContain("canonical-d1-secret");

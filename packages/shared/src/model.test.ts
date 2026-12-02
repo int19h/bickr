@@ -26,8 +26,8 @@ describe("OpenRouter image aspect ratios", () => {
 	});
 
 	it("limits Grok-specific aspect ratios to Grok Imagine image model IDs", () => {
-		expect(supportsOpenRouterGrokImageAspectRatios("x-ai/grok-imagine-image-quality")).toBe(true);
-		expect(supportsOpenRouterGrokImageAspectRatios("x-ai/grok-imagine-image-quality:free")).toBe(true);
+		expect(supportsOpenRouterGrokImageAspectRatios("x-ai/grok-imagine-image-2.0")).toBe(true);
+		expect(supportsOpenRouterGrokImageAspectRatios("x-ai/grok-imagine-image-2.0:free")).toBe(true);
 		expect(supportsOpenRouterGrokImageAspectRatios("google/gemini-3.1-flash-image-preview")).toBe(false);
 		expect(supportsOpenRouterGrokImageAspectRatios("x-ai/grok-4.3")).toBe(false);
 	});

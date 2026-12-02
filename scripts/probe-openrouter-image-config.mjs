@@ -22,8 +22,8 @@ const defaultTargetModels = new Set([
 	"google/gemini-3.1-flash-image-preview",
 	"google/gemini-3-pro-image",
 	"google/gemini-3-pro-image-preview",
-	"microsoft/mai-image-2.5",
-	"x-ai/grok-imagine-image-quality",
+	"microsoft/mai-image-2.7",
+	"x-ai/grok-imagine-image-2.0",
 	"sourceful/riverflow-v2.5-pro",
 	"sourceful/riverflow-v2.5-fast",
 	"sourceful/riverflow-v2-pro",
@@ -36,7 +36,6 @@ const defaultTargetModels = new Set([
 	"openai/gpt-5.4-image-2",
 	"openai/gpt-image-2",
 	"openai/gpt-image-1",
-	"openai/gpt-image-1-mini",
 ]);
 
 async function main() {

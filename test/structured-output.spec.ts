@@ -923,7 +923,7 @@ describe("Structured output", () => {
 				const response = await callProviderForCompaction(
 					{ text: englishInstructions,
 						baseUrl: customProviderBaseUrl,
-						model: "google/gemini-2.5-pro",
+						model: "google/gemini-3.1-pro-preview",
 						temperature: 0.2,
 					},
 					[{ role: "user", content: "Compact the retained activity." }],
@@ -944,7 +944,7 @@ describe("Structured output", () => {
 				expect(secondBody.reasoning).toEqual({ effort: "minimal", exclude: false });
 				expect(firstBody.tools?.some((tool) => tool.type === "openrouter:web_search")).toBe(true);
 				expect([...runtimeState.values()][0]).toMatchObject({
-					model: "google/gemini-2.5-pro",
+					model: "google/gemini-3.1-pro-preview",
 					mode: "minimal",
 				});
 				expect(events).toContainEqual({

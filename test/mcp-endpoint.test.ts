@@ -809,7 +809,7 @@ describe("MCP endpoint", () => {
 	it("returns canonical Account default and Translation annotations from one runtime read", async () => {
 		const kv = new MapKV();
 		const accessToken = await issueAccessToken(kv, ["bickr.read"]);
-		const annotations = [canonicalAnnotation("account_default", "cfg_account", "xiaomi/mimo-v2.5"), canonicalAnnotation("translation", "cfg_translation", "xiaomi/mimo-v2.5")];
+		const annotations = [canonicalAnnotation("account_default", "cfg_account", "xiaomi/mimo-v2.6-flash"), canonicalAnnotation("translation", "cfg_translation", "xiaomi/mimo-v2.6-flash")];
 		const response = await callMcp(kv, accessToken, {
 			jsonrpc: "2.0",
 			id: 1,
@@ -832,7 +832,7 @@ describe("MCP endpoint", () => {
 	it("uses the canonical profile shape for profile mutation receipts", async () => {
 		const kv = new MapKV();
 		const accessToken = await issueAccessToken(kv, ["bickr.write"]);
-		const translation = canonicalAnnotation("translation", "cfg_translation", "xiaomi/mimo-v2.5");
+		const translation = canonicalAnnotation("translation", "cfg_translation", "xiaomi/mimo-v2.6-flash");
 		const profile = {
 			...testUser({ displayName: lt("Updated profile") }),
 			translationInference: { enabled: true, model: "legacy/private-translation" },
@@ -862,10 +862,10 @@ describe("MCP endpoint", () => {
 		const accessToken = await issueAccessToken(kv, ["bickr.read"]);
 		let annotationCalls = 0;
 		const ownedAnnotation = {
-			...canonicalAnnotation("account_default", "cfg_owned_bot", "xiaomi/mimo-v2.5"),
+			...canonicalAnnotation("account_default", "cfg_owned_bot", "xiaomi/mimo-v2.6-flash"),
 			reference: { kind: "bot", botId: "bot_owned" },
 			configuration: {
-				...(canonicalAnnotation("account_default", "cfg_owned_bot", "xiaomi/mimo-v2.5").configuration as Record<string, unknown>),
+				...(canonicalAnnotation("account_default", "cfg_owned_bot", "xiaomi/mimo-v2.6-flash").configuration as Record<string, unknown>),
 				kind: "bot",
 				identity: { kind: "bot", botId: "bot_owned", handle: "owned", homeWorldId: "wld_search", homeWorldHandle: "search" },
 			},
@@ -2253,7 +2253,7 @@ describe("MCP endpoint", () => {
 			"get_inference_configuration_parent_impact", "delete_inference_configuration",
 		];
 		for (const name of inferenceTools) expect(byName.get(name)?.outputSchema, `${name} outputSchema`).toBeDefined();
-		const annotation = canonicalAnnotation("account_default", "cfg_account", "xiaomi/mimo-v2.5");
+		const annotation = canonicalAnnotation("account_default", "cfg_account", "xiaomi/mimo-v2.6-flash");
 		const configurationFields: Record<string, unknown> = Object.fromEntries(inferenceConfigurationFields.map((field) => [field, {
 			override: { kind: "inherit" }, request: { unset: null }, effective: null, provenance: { unset: null }, adjustment: null,
 			inherited: { request: { unset: null }, effective: null, provenance: { unset: null }, adjustment: null },
@@ -2379,13 +2379,13 @@ describe("MCP endpoint", () => {
 	it("looks up fixed canonical configurations without a library scan", async () => {
 		const kv = new MapKV();
 		const accessToken = await issueAccessToken(kv, ["bickr.read"]);
-		const annotation = canonicalAnnotation("account_default", "cfg_account", "xiaomi/mimo-v2.5");
+		const annotation = canonicalAnnotation("account_default", "cfg_account", "xiaomi/mimo-v2.6-flash");
 		const response = await callMcp(kv, accessToken, {
 			jsonrpc: "2.0", id: 1, method: "tools/call",
 			params: { name: "get_fixed_inference_configuration", arguments: { kind: "account_default" } },
 		}, { AGENT_RUNTIME: canonicalAnnotationService([annotation]), INTERNAL_SERVICE_SECRET: "test-internal-service-secret" });
 		expect((await jsonResponse(response)).result).toMatchObject({
-			structuredContent: { annotation: { kind: "canonical", configuration: { effectiveModel: "xiaomi/mimo-v2.5" } } },
+			structuredContent: { annotation: { kind: "canonical", configuration: { effectiveModel: "xiaomi/mimo-v2.6-flash" } } },
 		});
 	});
 
@@ -2414,7 +2414,7 @@ describe("MCP endpoint", () => {
 		const mutation = async (name: string, args: Record<string, unknown>) => callMcp(kv, accessToken, {
 			jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { operations: [{ operationId: name, ...args }] } },
 		}, environment);
-		await mutation("create_inference_configuration", { name: "Portable", parentId: "cfg_account", overrides: { model: { kind: "value", value: "xiaomi/mimo-v2.5" } }, credential: { mode: "none" } });
+		await mutation("create_inference_configuration", { name: "Portable", parentId: "cfg_account", overrides: { model: { kind: "value", value: "xiaomi/mimo-v2.6-flash" } }, credential: { mode: "none" } });
 		await mutation("update_inference_configuration", { configurationId: "cfg_custom", expectedRevision: 1, overrides: { model: { kind: "inherit" } } });
 		await mutation("rename_inference_configuration", { configurationId: "cfg_custom", name: "Renamed", expectedRevision: 2 });
 		await mutation("reparent_inference_configuration", { configurationId: "cfg_custom", parentId: "cfg_account", expectedRevision: 3 });
@@ -2423,7 +2423,7 @@ describe("MCP endpoint", () => {
 		expect(observed).toMatchObject([
 			{ method: "POST", path: "/users/usr_mcp/inference-configurations", body: {
 				name: "Portable", parentId: "cfg_account",
-				overrides: { model: { kind: "value", value: "xiaomi/mimo-v2.5" } },
+				overrides: { model: { kind: "value", value: "xiaomi/mimo-v2.6-flash" } },
 				credential: { mode: "none" },
 			} },
 			{ method: "PATCH", path: "/users/usr_mcp/inference-configurations/cfg_custom", body: {
@@ -2628,11 +2628,11 @@ describe("MCP endpoint", () => {
 
 		// 1. Semantic search with extra internal fields at every level (including coordinator) + unknown result kind
 		const annotationWithExtra = {
-			...canonicalAnnotation("account_default", "cfg_owned_bot", "xiaomi/mimo-v2.5"),
+			...canonicalAnnotation("account_default", "cfg_owned_bot", "xiaomi/mimo-v2.6-flash"),
 			reference: { kind: "bot", botId: "bot_owned", secretRefField: "LEAK_REF" },
 			secretAnnotationField: "LEAK_ANNOTATION",
 			configuration: {
-				...(canonicalAnnotation("account_default", "cfg_owned_bot", "xiaomi/mimo-v2.5").configuration as Record<string, unknown>),
+				...(canonicalAnnotation("account_default", "cfg_owned_bot", "xiaomi/mimo-v2.6-flash").configuration as Record<string, unknown>),
 				kind: "bot",
 				identity: {
 					kind: "bot",

@@ -4,7 +4,7 @@ import { providerChatAffinity, providerImageAffinityHeaders, providerRequestSess
 describe('provider request affinity', () => {
 	const openRouter = { baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-5-mini' };
 	it('identifies every OpenRouter model independently of explicit caching', () => {
-		for (const model of ['openai/gpt-5-mini', 'anthropic/claude-sonnet-4', 'vendor/unknown']) {
+		for (const model of ['openai/gpt-5-mini', 'anthropic/claude-sonnet-5.5', 'vendor/unknown']) {
 			expect(providerChatAffinity({ ...openRouter, model }, 'bot:one')).toEqual({ session_id: 'bot:one' });
 		}
 	});
