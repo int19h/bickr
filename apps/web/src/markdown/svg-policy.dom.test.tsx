@@ -6,30 +6,37 @@ const ready = (body: string) => prepareSvg(drawing(body), "x");
 const rejects = (bodies: string[]) => { for (const body of bodies) expect(ready(body).kind, body).toBe("rejected"); };
 /**
  * The value that preparation must produce for one source attribute. IDs and
- * local references gain the prefix `x-`; every other value keeps its text.
- * Fixtures write references only in the plain forms `#id` and `url(#id)`.
+ * local references gain the prefix `x-`; every other value keeps its text
+ * without XML spaces at its ends. Fixtures for this helper write references
+ * only as `#id` and `url(#id)` outside strings and comments; other spellings
+ * use `yields` with an explicit value.
  */
 function expectedValue(attr: Attr): string {
 	const value = attr.value.trim();
+	if (/url\(/i.test(value) && /["'/]/.test(value)) throw new Error(`Use yields for ${attr.name}="${value}".`);
 	if (attr.localName === "id") return `x-${value}`;
 	if (attr.localName === "href") return value.replace(/^#/, "#x-");
 	if (attr.localName === "aria-labelledby" || attr.localName === "aria-describedby") return value.split(/\s+/).map((id) => `x-${id}`).join(" ");
 	return value.replace(/url\(#([\w.-]+)\)/g, "url(#x-$1)");
 }
-/** Asserts that preparation kept every element and every attribute, in its namespace, with its expected value. */
+/** Asserts that preparation kept every element, attribute and text node, in order and in its namespace, with its expected value. */
 const retains = (bodies: string[]) => {
 	for (const body of bodies) {
 		const result = ready(body); expect(result.kind, body).toBe("ready");
 		if (result.kind !== "ready") continue;
-		const input = new DOMParser().parseFromString(drawing(body), "image/svg+xml").querySelectorAll("svg *");
-		const output = result.fragment.querySelectorAll("svg *");
-		expect(output.length, body).toBe(input.length);
-		input.forEach((element, index) => {
-			const kept = output[index]!;
-			expect(kept.localName, body).toBe(element.localName);
-			expect(kept.attributes.length, `${body} ${element.localName}`).toBe(element.attributes.length);
-			for (const attr of Array.from(element.attributes)) expect(kept.getAttributeNS(attr.namespaceURI, attr.localName), `${body} ${attr.name}`).toBe(expectedValue(attr));
-		});
+		const stack: [Node, Node][] = [[new DOMParser().parseFromString(drawing(body), "image/svg+xml").documentElement, result.fragment.firstElementChild!]];
+		while (stack.length) {
+			const [input, output] = stack.pop()!;
+			expect(output.nodeType, body).toBe(input.nodeType);
+			if (input.nodeType === Node.TEXT_NODE) { expect(output.nodeValue, body).toBe(input.nodeValue); continue; }
+			const [source, kept] = [input as Element, output as Element];
+			expect([kept.namespaceURI, kept.localName], body).toEqual(["http://www.w3.org/2000/svg", source.localName]);
+			// The root gains its layout and accessibility attributes, so only the descendants keep an exact attribute count.
+			if (source !== source.ownerDocument.documentElement) expect(kept.attributes.length, `${body} ${source.localName}`).toBe(source.attributes.length);
+			for (const attr of Array.from(source.attributes)) if (source !== source.ownerDocument.documentElement || attr.name === "viewBox") expect(kept.getAttributeNS(attr.namespaceURI, attr.localName), `${body} ${attr.name}`).toBe(expectedValue(attr));
+			expect(kept.childNodes.length, `${body} ${source.localName}`).toBe(source.childNodes.length);
+			source.childNodes.forEach((child, index) => stack.push([child, kept.childNodes[index]!]));
+		}
 	}
 };
 /** Asserts the value of one attribute after preparation. */
@@ -142,7 +149,8 @@ describe("inline SVG attribute values", () => {
 		for (const defs of ["", '<defs><linearGradient id="ink"/></defs>']) {
 			yields(`${defs}<text font-family="'Family url(#ink)'">a</text>`, "text", "font-family", "'Family url(#ink)'");
 		}
-		retains(['<text font-family="\'Foundry(Edition)\', &quot;var(x)&quot;">a</text>', '<path fill="red /* palette(warm) url(https://example.com/x) */"/>', '<path fill="red /* unclosed comment"/>']);
+		retains(['<text font-family="\'Foundry(Edition)\', &quot;var(x)&quot;">a</text>', '<path fill="red /* unclosed comment"/>']);
+		yields('<path fill="red /* palette(warm) url(https://example.com/x) */"/>', "path", "fill", "red /* palette(warm) url(https://example.com/x) */");
 		yields('<path id="a"/><path font-family="\'url(#a)\'" fill="/* url(#a) */ url(#a)"/>', "path[fill]", "fill", "/* url(#a) */ url(#x-a)");
 		// A newline ends a CSS string without closing it, and CSS reads on after it.
 		for (const body of ['<text font-family="\'a&#10;url(https://example.com/x)\'">a</text>', '<text font-family="\'a&#13;b\'">a</text>', '<text font-family="\'unclosed">a</text>']) {
@@ -155,8 +163,49 @@ describe("inline SVG attribute values", () => {
 		for (const [body, name] of [['<g fill="blue"><rect width="8" height="8" fill="&#xA0;red"/></g>', "fill"], ['<text font-family="&#xA0;Foundry">A</text>', "font-family"], ['<path stroke="red&#x2028;"/>', "stroke"], ['<text aria-label="&#xFEFF;x">a</text>', "aria-label"]] as const) {
 			expect(ready(body), body).toEqual({ kind: "rejected", reason: `SVG ${name} must not start or end with a space other than an XML space.` });
 		}
-		// DOMPurify drops a value that looks like a URL with an unknown scheme.
-		expect(ready('<filter id="f"><feOffset result="a:b"/></filter>')).toEqual({ kind: "rejected", reason: "SVG attribute result could not be kept safely." });
+	});
+
+	it("rejects spaces at the ends of keywords and names, and trims them elsewhere", () => {
+		// The browser compares these values exactly, so trimming would change the drawing.
+		for (const [body, name] of [
+			['<text xml:space=" preserve ">a     b</text>', "xml:space"], ['<linearGradient spreadMethod=" repeat "/>', "spreadMethod"],
+			['<filter id="f"><feColorMatrix type=" saturate "/></filter>', "type"], ['<filter id="f"><feFlood result=" red "/><feOffset in="red"/></filter>', "result"],
+			['<text lang=" en ">a</text>', "lang"], ['<text xml:lang=" en ">a</text>', "xml:lang"],
+		] as const) expect(ready(body), body).toEqual({ kind: "rejected", reason: `SVG ${name} must not start or end with a space.` });
+		// CSS and SVG number and path parsers ignore these spaces, which a multi-line value often has.
+		yields('<path fill=" red " d="&#10;  M0 0 L1 1&#10;"/>', "path", "d", "M0 0 L1 1");
+		yields('<path fill=" red "/>', "path", "fill", "red");
+	});
+
+	it("keeps CDATA text and drops comments", () => {
+		for (const [body, text] of [['<text y="20"><![CDATA[hello world]]></text>', "hello world"], ['<text>before<![CDATA[ middle ]]>after</text>', "before middle after"], ['<text>a<tspan><![CDATA[b]]></tspan><!-- c -->d</text>', "abd"]] as const) {
+			const result = ready(body); expect(result.kind, body).toBe("ready");
+			if (result.kind === "ready") expect(result.fragment.querySelector("text")?.textContent, body).toBe(text);
+		}
+		const titled = prepareSvg('<svg viewBox="0 0 10 10"><title><![CDATA[Chart]]></title></svg>', "x");
+		expect(titled.kind).toBe("ready");
+		if (titled.kind === "ready") expect([titled.fragment.querySelector("title")?.textContent, titled.fragment.querySelector("svg")?.getAttribute("aria-label")]).toEqual(["Chart", "Chart"]);
+	});
+
+	it("keeps labels and values with a colon", () => {
+		for (const source of ['<svg viewBox="0 0 10 10"><title>Sales: Q1</title><rect width="5" height="5"/></svg>', '<svg viewBox="0 0 10 10" aria-label="Sales: Q1"><rect width="5" height="5"/></svg>', '<svg viewBox="0 0 10 10"><title>\u00a0Sales: Q1 </title></svg>']) {
+			const result = prepareSvg(source, "x"); expect(result.kind, source).toBe("ready");
+			if (result.kind === "ready") expect(result.fragment.querySelector("svg")?.getAttribute("aria-label"), source).toBe("Sales: Q1");
+		}
+		retains(['<filter id="f"><feOffset result="a:b"/><feOffset in="a:b"/></filter>', '<text font-family="Foundry:Bold">a</text>']);
+	});
+
+	it("reads CSS tokens as browsers do", () => {
+		yields('<linearGradient id="ink"/><path fill="url( \'#ink\' /* sample */ )"/>', "path", "fill", "url(#x-ink)");
+		yields('<linearGradient id="ink"/><path fill="url(  #ink  )"/>', "path", "fill", "url(#x-ink)");
+		// A hash token, a number or a group before a parenthesis is not a function.
+		retains(['<g fill="blue"><path fill="#swatch(2)"/></g>', '<path stroke-width="1px(2)" fill="1.5.5"/>', '<path stroke-width="calc(1px - (2px))"/>', '<path fill="@media(x)"/>']);
+		// An SVG transform list accepts whitespace before the parenthesis, so the rule checks that name too.
+		retains(['<g transform="translate (3 4)"/>']);
+		expect(ready('<path fill="var (--x)"/>')).toEqual({ kind: "rejected", reason: "SVG fill must not use the function var()." });
+		// CSS reads a number, a point and then a function name here.
+		expect(ready('<path fill="1.5.url(https://example.com/x)"/>')).toEqual({ kind: "rejected", reason: "SVG fill must use a local fragment reference." });
+		rejects(['<linearGradient id="ink"/><path fill="url(/**/\'#ink\')"/>', '<linearGradient id="ink"/><path fill="url (#ink)"/>', '<linearGradient id="ink"/><path fill="url(#ink /**/)"/>', '<linearGradient id="ink"/><path fill="-url(#ink)"/>', '<path fill="--x(1)"/>']);
 	});
 
 	it("accepts the functions that compute a value from their arguments", () => {

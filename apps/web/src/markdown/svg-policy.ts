@@ -34,9 +34,35 @@ function descendants(root: Element): Element[] {
 	return elements;
 }
 
-/** The attributes of an element by namespace and local name. */
-function attributeValues(element: Element): Map<string, { name: string; value: string }> {
-	return new Map(Array.from(element.attributes, (attr) => [`${attr.namespaceURI ?? ""} ${attr.localName}`, { name: attr.name, value: attr.value }]));
+/**
+ * The policy approved the tree that it checked, so the sanitizer must return
+ * that tree. An element, attribute or text that DOMPurify removed, added,
+ * moved or changed would render something that the policy never checked, so
+ * any difference rejects the drawing. The walk is iterative, because nesting
+ * depth is not limited.
+ */
+function sameTree(checked: Element, sanitized: Element): void {
+	const stack: [Element, Element][] = [[checked, sanitized]];
+	while (stack.length) {
+		const [expected, actual] = stack.pop()!;
+		if (expected.localName !== actual.localName || expected.namespaceURI !== actual.namespaceURI) reject(`SVG element ${expected.localName} could not be kept safely.`);
+		if (expected.attributes.length !== actual.attributes.length) {
+			const missing = Array.from(expected.attributes).find((attr) => !actual.hasAttributeNS(attr.namespaceURI, attr.localName));
+			reject(`SVG attribute ${missing?.name ?? actual.attributes[0]?.name} could not be kept safely.`);
+		}
+		for (const attr of Array.from(expected.attributes)) {
+			if (actual.getAttributeNS(attr.namespaceURI, attr.localName) !== attr.value) reject(`SVG attribute ${attr.name} could not be kept safely.`);
+		}
+		const expectedChildren = Array.from(expected.childNodes);
+		const actualChildren = Array.from(actual.childNodes);
+		if (expectedChildren.length !== actualChildren.length) reject(`SVG content of ${expected.localName} could not be kept safely.`);
+		expectedChildren.forEach((child, index) => {
+			const other = actualChildren[index]!;
+			if (child.nodeType !== other.nodeType) reject(`SVG content of ${expected.localName} could not be kept safely.`);
+			if (child.nodeType === Node.ELEMENT_NODE) stack.push([child as Element, other as Element]);
+			else if (child.nodeType !== Node.TEXT_NODE || child.nodeValue !== other.nodeValue) reject(`SVG content of ${expected.localName} could not be kept safely.`);
+		});
+	}
 }
 
 /**
@@ -86,7 +112,14 @@ export function prepareSvg(source: string, prefix: string): SvgResult {
 		for (const element of elements) {
 			if ((element.namespaceURI !== svgNamespace && !(omittedNamespace && !element.namespaceURI)) || !tags.has(element.localName)) reject(`SVG element ${element.localName} is not supported.`);
 			if (element !== root && element.localName === "svg") reject("Nested SVG roots are not supported.");
+			// Comments draw nothing. CDATA is literal text, which DOMPurify
+			// would drop, so it becomes an ordinary text node in its place.
+			for (const child of Array.from(element.childNodes)) {
+				if (child.nodeType === Node.COMMENT_NODE) child.remove();
+				else if (child.nodeType === Node.CDATA_SECTION_NODE) element.replaceChild(parsed.createTextNode(child.nodeValue ?? ""), child);
+			}
 		}
+		root.normalize();
 		const ids = new Set<string>();
 		for (const element of elements) {
 			const id = element.getAttribute("id");
@@ -96,13 +129,18 @@ export function prepareSvg(source: string, prefix: string): SvgResult {
 			}
 		}
 		for (const element of elements) for (const attr of Array.from(element.attributes)) {
-			const { name, value } = attr;
+			const { name } = attr;
 			const found = attributeSpec(attr);
 			if (!found) reject(`SVG attribute ${name} is not supported.`);
 			// DOMPurify trims every value with JavaScript trim, which also
-			// removes Unicode spaces such as U+00A0. CSS treats those as part
-			// of the value, so trimming them could change what the value means.
-			if (value.trim() !== trimXml(value)) reject(`SVG ${name} must not start or end with a space other than an XML space.`);
+			// removes Unicode spaces such as U+00A0. CSS keeps those as part of
+			// the value, so trimming them could change what the value means.
+			const value = trimXml(attr.value);
+			if (attr.value.trim() !== value) reject(`SVG ${name} must not start or end with a space other than an XML space.`);
+			if (value !== attr.value) {
+				if (found.exact) reject(`SVG ${name} must not start or end with a space.`);
+				element.setAttributeNS(attr.namespaceURI, name, value);
+			}
 			const result = checkAttribute(found, value);
 			if (result.kind === "invalid") reject(`SVG ${name} ${result.reason}.`);
 			if (name === "id") element.setAttribute(name, `${prefix}-${value}`);
@@ -121,24 +159,22 @@ export function prepareSvg(source: string, prefix: string): SvgResult {
 			root.setAttribute("viewBox", `0 0 ${width} ${height}`);
 		}
 		root.setAttribute("width", "100%"); root.setAttribute("height", "100%"); root.setAttribute("role", "img");
-		if (!root.hasAttribute("aria-label") && !root.hasAttribute("aria-labelledby")) root.setAttribute("aria-label", root.querySelector("title")?.textContent ?? "SVG drawing");
+		if (!root.hasAttribute("aria-label") && !root.hasAttribute("aria-labelledby")) {
+			// An accessible name ignores spaces at its ends, and DOMPurify trims them anyway.
+			const title = root.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim();
+			root.setAttribute("aria-label", title || "SVG drawing");
+		}
 		// Create page-document nodes only after the complete tree passes policy.
 		if (!root.namespaceURI) root = namespaceCopy(root);
-		const checked = descendants(root).map((element) => ({ element, attributes: attributeValues(element) }));
-		const fragment = DOMPurify.sanitize(root, { ALLOWED_TAGS: [...tags], ALLOWED_ATTR: [...svgAttributeNames], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, RETURN_DOM_FRAGMENT: true });
+		// DOMPurify's URL check suits only href. Every other value has passed
+		// this policy's own rules, and the URL check would drop ordinary
+		// values with a colon, such as the label "Sales: Q1".
+		const uriSafe = svgAttributeNames.filter((name) => name !== "href" && name !== "xlink:href");
+		const fragment = DOMPurify.sanitize(root, { ALLOWED_TAGS: [...tags], ALLOWED_ATTR: [...svgAttributeNames], ADD_URI_SAFE_ATTR: uriSafe, ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, RETURN_DOM_FRAGMENT: true });
 		if (fragment.childElementCount !== 1 || fragment.firstElementChild?.localName !== "svg") reject("SVG could not be rendered safely.");
-		// The policy approved the tree that it checked, so the sanitizer must
-		// return that tree. Any element or attribute that DOMPurify removed or
-		// changed would render something that the policy never checked.
-		const sanitized = descendants(fragment.firstElementChild!);
-		if (sanitized.length !== checked.length) reject("SVG could not be rendered safely.");
-		sanitized.forEach((element, index) => {
-			const expected = checked[index]!;
-			if (element.localName !== expected.element.localName || element.namespaceURI !== expected.element.namespaceURI) reject("SVG could not be rendered safely.");
-			const actual = attributeValues(element);
-			for (const [key, { name, value }] of expected.attributes) if (actual.get(key)?.value !== trimXml(value)) reject(`SVG attribute ${name} could not be kept safely.`);
-			for (const [key, { name }] of actual) if (!expected.attributes.has(key)) reject(`SVG attribute ${name} could not be kept safely.`);
-		});
+		fragment.normalize();
+		// DOMPurify copies its input, so the checked tree is still intact.
+		sameTree(root, fragment.firstElementChild!);
 		// Read the viewBox as the browser parsed it, which the app needs to lay the drawing out.
 		const box = (fragment.firstElementChild as SVGSVGElement).viewBox?.baseVal;
 		if (!box || !(box.width > 0 && box.height > 0)) reject("SVG viewBox must contain four numbers with positive dimensions.");
