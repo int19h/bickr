@@ -171,7 +171,7 @@ describe("inline SVG attribute values", () => {
 			['<text xml:space=" preserve ">a     b</text>', "xml:space"], ['<linearGradient spreadMethod=" repeat "/>', "spreadMethod"],
 			['<filter id="f"><feColorMatrix type=" saturate "/></filter>', "type"], ['<filter id="f"><feFlood result=" red "/><feOffset in="red"/></filter>', "result"],
 			['<filter id="f"><feOffset in=" SourceGraphic "/></filter>', "in"], ['<text lang=" en ">a</text>', "lang"], ['<text xml:lang=" en ">a</text>', "xml:lang"],
-			['<marker id="m" orient=" auto "/>', "orient"], ['<marker id="m" orient="&#10;auto-start-reverse"/>', "orient"], ['<linearGradient preserveAspectRatio=" xMinYMax slice "/>', "preserveAspectRatio"],
+			['<marker id="m" orient=" auto "/>', "orient"], ['<marker id="m" orient="&#10;auto-start-reverse"/>', "orient"], ['<marker id="m" viewBox="0 0 10 10" preserveAspectRatio=" xMinYMax slice "/>', "preserveAspectRatio"],
 		] as const) expect(ready(body), body).toEqual({ kind: "rejected", reason: `SVG ${name} must not start or end with a space.` });
 		// CSS and SVG number and path parsers ignore these spaces, which a multi-line value often has.
 		yields('<path fill=" red " d="&#10;  M0 0 L1 1&#10;"/>', "path", "d", "M0 0 L1 1");
@@ -207,8 +207,10 @@ describe("inline SVG attribute values", () => {
 		expect(label('<svg viewBox="0 0 10 10"><title>Sales: Q1</title><rect width="5" height="5"/></svg>')).toBeNull();
 		expect(label('<svg viewBox="0 0 10 10"><g><title>First point</title></g><title>Whole drawing</title></svg>')).toBeNull();
 		expect(label('<svg viewBox="0 0 10 10"><title><![CDATA[Bic\uFEFFkr 10\u00a0kg]]></title></svg>')).toBeNull();
-		// A title of a descendant does not name the drawing.
-		expect(label('<svg viewBox="0 0 10 10"><g><title>First point</title></g></svg>')).toBe("SVG drawing");
+		// A title of a descendant does not name the drawing, and neither does a first title without text.
+		for (const children of ['<g><title>First point</title></g>', '<title/><rect width="5" height="5"/>', '<title>  &#10; </title>', '<title/><title>Second</title>']) {
+			expect(label(`<svg viewBox="0 0 10 10">${children}</svg>`), children).toBe("SVG drawing");
+		}
 		expect(label('<svg viewBox="0 0 10 10" aria-label="Sales: Q1"><rect width="5" height="5"/></svg>')).toBe("Sales: Q1");
 	});
 

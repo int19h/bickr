@@ -183,9 +183,12 @@ export function prepareSvg(source: string, prefix: string): SvgResult {
 			root.setAttribute("viewBox", `0 0 ${width} ${height}`);
 		}
 		root.setAttribute("width", "100%"); root.setAttribute("height", "100%"); root.setAttribute("role", "img");
-		// The browser names the drawing from an ARIA label or from the root's
-		// own title. Only a drawing with neither gets a generic name.
-		const titled = Array.from(root.children).some((child) => child.localName === "title");
+		// The browser names the drawing from an ARIA label or from the first
+		// title among the root's own children. A drawing with neither, or
+		// whose first title holds only XML spaces, gets a generic name,
+		// because an image needs one.
+		const title = Array.from(root.children).find((child) => child.localName === "title");
+		const titled = title !== undefined && trimXml(title.textContent ?? "") !== "";
 		if (!titled && !root.hasAttribute("aria-label") && !root.hasAttribute("aria-labelledby")) root.setAttribute("aria-label", "SVG drawing");
 		// Create page-document nodes only after the complete tree passes policy.
 		if (!root.namespaceURI) root = namespaceCopy(root);
