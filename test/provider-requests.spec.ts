@@ -1677,6 +1677,51 @@ describe("Provider requests", () => {
 		});
 	});
 
+	it.each([
+		["~anthropic/claude-haiku-latest", false],
+		["~google/gemini-flash-latest", false],
+		["~google/gemini-pro-latest", false],
+		["~deepseek/deepseek-flash-latest", true],
+	] as const)("applies the reasoning-off prefill evidence for %s", (model, supportsPrefill) => {
+		const settings = effectiveProviderSettingsForBot({
+			inferenceSettings: {
+				baseUrl: "https://openrouter.ai/api/v1",
+				model,
+				reasoningEffort: "none",
+				supportsPrefill: true,
+				toolCalls: "at_will",
+			},
+		}, { inferenceSettings: {} }, {});
+		const reasoning = { effort: "none", exclude: false } as const;
+		const messages = [{ role: "user" as const, content: "Continue." }, { role: "assistant" as const, content: "I" }];
+		const localized = { ...settings, text: englishInstructions };
+		const chat = providerChatCompletionRequest(localized, messages, toolDefinitions);
+		const compaction = providerCompactionRequest(localized, messages, undefined, undefined, "tool_call", reasoning);
+
+		expect(settings.supportsPrefill).toBe(supportsPrefill);
+		for (const request of [chat, compaction]) {
+			expect(request.reasoning).toEqual(reasoning);
+			expect(request.tool_choice).toBeUndefined();
+			expect(request.messages.at(-1)?.role).toBe(supportsPrefill ? "assistant" : "user");
+		}
+	});
+
+	it("allows an explicit required tool call for an alias with positive reasoning-off evidence", () => {
+		const settings = effectiveProviderSettingsForBot({
+			inferenceSettings: {
+				baseUrl: "https://openrouter.ai/api/v1",
+				model: "~google/gemini-pro-latest",
+				reasoningEffort: "none",
+				toolCalls: "require",
+			},
+		}, { inferenceSettings: {} }, {});
+		const request = providerChatCompletionRequest(
+			{ ...settings, text: englishInstructions }, [{ role: "user", content: "Continue." }], toolDefinitions,
+		);
+		expect(request.reasoning).toEqual({ effort: "none", exclude: false });
+		expect(request.tool_choice).toBe("required");
+	});
+
 		it("appends tool requirement prompt text only for require and railroad modes", () => {
 			const tools = [
 				toolDefinitions.find((definition) => definition.function.name === "read_thread")!,

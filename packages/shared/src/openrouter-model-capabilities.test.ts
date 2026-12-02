@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "./model";
 import {
 	compactionReasoningCapabilitiesForModel,
@@ -20,6 +20,62 @@ import {
 } from "./openrouter-model-capabilities";
 
 const allEfforts = ["minimal", "low", "medium", "high", "xhigh"] as const;
+
+vi.mock("./openrouter-model-capabilities.generated", async (importOriginal) => {
+	const registry = await importOriginal<typeof import("./openrouter-model-capabilities.generated")>();
+	const alias = registry.generatedOpenRouterModelCapabilityEntries.find(([model]) => model === "~anthropic/claude-haiku-latest")?.[1];
+	if (!alias) throw new Error("Missing a routing alias with positive legacy fallbacks.");
+	return {
+		...registry,
+		generatedOpenRouterModelCapabilityEntries: [
+			...registry.generatedOpenRouterModelCapabilityEntries,
+			["~test/unknown-latest", { ...alias, modelReasoningOff: { prefill: "unknown", requiredToolCalls: "unknown" } }],
+			["~test/unprobed-prefill-latest", { ...alias, modelReasoningOff: { requiredToolCalls: "unsupported" } }],
+		],
+	} satisfies typeof registry;
+});
+
+describe("model-level reasoning-off evidence", () => {
+	it("keeps the legacy fallbacks for reasoning on and provider default", () => {
+		const model = "~anthropic/claude-haiku-latest";
+		for (const shape of ["reasoning_on", "provider_default"] as const) {
+			expect(resolvePrefillPolicyForModel(model, true, true, undefined, shape)).toMatchObject({
+				applied: true,
+				capability: { kind: "fallback", status: "supported" },
+			});
+			expect(resolveToolCallPolicyForModel(model, true, { kind: "strategy", strategy: "require" }, undefined, shape)).toMatchObject({
+				appliedStrategy: "require",
+				capability: { observation: { kind: "fallback", status: "supported" } },
+			});
+		}
+	});
+
+	it.each([
+		["~test/unknown-latest", "unknown", "provider_compatibility_incomplete"],
+		["~test/unprobed-prefill-latest", "unsupported", "required_tool_calls_unsupported"],
+	] as const)("uses conservative reasoning-off decisions for %s despite positive legacy fallbacks", (model, status, adjustment) => {
+		const routing = { only: ["provider"] };
+		const prefill = resolvePrefillPolicyForModel(model, true, true, routing, "reasoning_off");
+		const toolCalls = resolveToolCallPolicyForModel(model, true, { kind: "strategy", strategy: "require" }, routing, "reasoning_off");
+		const prefillObservation = { kind: "model_observation", status: "unknown", source: "probe" };
+		const toolObservation = { kind: "model_observation", status, source: "probe" };
+		expect(prefill).toMatchObject({
+			applied: false,
+			adjustment: "provider_compatibility_incomplete",
+			capability: prefillObservation,
+		});
+		expect(toolCalls).toMatchObject({
+			appliedStrategy: "railroad",
+			capability: { adjustment, observation: toolObservation },
+		});
+		expect(resolveToolCallPolicyForModel(model, true, { kind: "bickr_automatic" }, routing, "reasoning_off")).toMatchObject({
+			requestedStrategy: "require",
+			appliedStrategy: "railroad",
+		});
+		expect(compactAppliedPrefillPolicy(prefill).capability).toEqual(prefillObservation);
+		expect(compactAppliedToolCallPolicy(toolCalls).capability?.observation).toEqual(toolObservation);
+	});
+});
 
 describe("required tool-call request-shape evidence", () => {
 	const capabilities = {
@@ -103,6 +159,16 @@ describe("required tool-call request-shape evidence", () => {
 				adjustment: null,
 				observation: { kind: "fallback_observation", status: "supported", observedStatus: "unknown" },
 			});
+	});
+
+	it("keeps provider evidence and its fallback for a populated matrix", () => {
+		const withModelEvidence = { ...capabilities, modelReasoningOff: "unsupported" } as const;
+		for (const routing of [undefined, { ignore: ["decart", "deepseek"] }]) {
+			expect(requiredToolCallResolution(withModelEvidence, "require", "reasoning_off", routing))
+				.toEqual(requiredToolCallResolution(capabilities, "require", "reasoning_off", routing));
+			expect(resolvePrefillPolicy(withModelEvidence, true, routing, "reasoning_off"))
+				.toEqual(resolvePrefillPolicy(capabilities, true, routing, "reasoning_off"));
+		}
 	});
 });
 
