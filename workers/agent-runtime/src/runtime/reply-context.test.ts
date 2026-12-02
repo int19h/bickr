@@ -421,7 +421,7 @@ describe('comment reads with reply context', () => {
 			messages.appendProviderToolResult(testResultContext,
 				{ runId: 'size', message: { role: 'assistant', tool_calls: [storedCall] }, origin: 'provider_response', status: 'complete' },
 				{ runId: 'size', message: attachToolResultView({ role: 'tool', tool_call_id: call.id }, view),
-					origin: 'tool_failure', status: 'complete', displayEventSeq: event.seq }, null);
+					origin: 'tool_failure', status: 'complete', options: { displayEventSeq: event.seq } }, null);
 			expect(Math.max(...writes)).toBeLessThan(4096);
 			expect(JSON.stringify(events.eventsAfter(0))).not.toContain(suffix);
 			expect(messages.activeLoopMessageRows()).toHaveLength(2);
