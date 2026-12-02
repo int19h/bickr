@@ -10,6 +10,7 @@ import { readComments, type RuntimeToolsRuntime } from './tools';
 import { buildToolResultView, notificationReplyParent, renderToolResultView, resultViewFacetSlots, shownReadPosts } from './tool-result-views';
 import { decodeCommentReadProviderArgs, providerToolArgs } from './tool-args';
 import { testResultTime, testViewRenderContext } from './result-render-context.test-support';
+import { emptyProviderContextContentScope, providerSerializationContext, providerToolResultPayload } from './tool-results';
 import { facetFingerprint, hydrateResultSlots, ResultContextScope, resultFacetSlotValue } from './result-context-scope';
 import { toolResultViewForMessage, toolResultViewFromRow } from './result-messages';
 import { renderUpthreadNote } from './result-text';
@@ -102,6 +103,45 @@ describe('comment reads with reply context', () => {
 		expect(queryBindings).toEqual([[ids(3), 'cmt_other', 'cmt_missing', ids(1), worldId]]);
 		await expect(readComments(env, bot, decodeCommentReadProviderArgs({ commentRef: 'c/cmt_missing' }), 10000))
 			.rejects.toMatchObject({ code: 'not_found' });
+	});
+
+	it.each([false, true])('uses one set query for ten targets across distinct threads=%s', async distinctThreads => {
+		const threads = distinctThreads ? Array.from({ length: 10 }, (_, index) => ({
+			...chain(1),
+			id: `thr_${index}`,
+			rootCommentId: ids(index),
+			comments: [{ ...chain(1).comments[0]!, id: ids(index), threadId: `thr_${index}` }],
+		})) : [chain(10)];
+		const { env, get, queryBindings } = fixture(threads);
+		const refs = Array.from({ length: 10 }, (_, index) => formatCommentRef(ids(index)));
+		const envelope = await readComments(env, bot, decodeCommentReadProviderArgs({ commentRefs: refs }), 10_000);
+		expect(envelope.kind).toBe('comments_read');
+		expect(queryBindings).toHaveLength(1);
+		expect(queryBindings[0]).toHaveLength(11);
+		expect(get).toHaveBeenCalledTimes(distinctThreads ? 10 : 1);
+	});
+
+	it('projects list JSON explicitly at the section, thread, note, and comment levels', async () => {
+		const { env } = fixture([chain(5)]);
+		const envelope = await readComments(env, bot, decodeCommentReadProviderArgs({
+			commentRefs: ['c/cmt_3', 'c/cmt_missing'], includeParentComments: 0,
+		}), 10_000);
+		if (envelope.kind !== 'comments_read') throw new Error('Expected a list');
+		const first = envelope.sections[0]!;
+		if (first.kind !== 'read') throw new Error('Expected an available section');
+		const privateFields = { futureInternalField: 'private-field-marker', runtimeToken: 'private-field-marker' };
+		Object.assign(envelope, privateFields);
+		for (const section of envelope.sections) Object.assign(section, privateFields);
+		for (const part of [first.read, first.read.thread, first.read.upthread!, first.read.content[0]!, (first.read.content[0]!.replies as object[])[0]!]) {
+			Object.assign(part, privateFields);
+		}
+		const context = providerSerializationContext(bot.text, { botId: self }, emptyProviderContextContentScope(), testResultTime);
+		const serialized = providerToolResultPayload('read_comment_by_id', {}, {}, context, {}, envelope);
+		expect(serialized).toMatchObject({ sections: [
+			{ kind: 'read', commentRef: 'c/cmt_3', read: { content: [{ commentRef: 'c/cmt_3', replies: [{ commentRef: 'c/cmt_4' }] }] } },
+			{ kind: 'unavailable', commentRef: 'c/cmt_missing' },
+		] });
+		expect(JSON.stringify(serialized)).not.toContain('private-field-marker');
 	});
 
 	it.each([199, 200, 201])('counts %i links and follows legal advice to the root', async depth => {
@@ -252,6 +292,42 @@ describe('reply notifications', () => {
 			{ name: 'read_comment_by_id', args: { commentRefs: [formatCommentRef(ids(12))] } },
 		]);
 		expect(output.results[1]).toContain('Body 11.');
+	});
+
+	it('keeps a parent in the second chunk if its earlier descendant body was shortened', async () => {
+		const thread = chain(12);
+		for (const comment of thread.comments.slice(1)) comment.parentCommentId = ids(0);
+		thread.comments[11]!.parentCommentId = ids(1);
+		const input = thread.comments.slice(1).map((comment, index) => event(`cmt_notice_${index}`, comment.id));
+		const initial = await notify(input, [thread]);
+		const refs = thread.comments.slice(1, 11).map(comment => formatCommentRef(comment.id));
+		const envelope = await readComments(fixture([thread]).env, bot, decodeCommentReadProviderArgs({ commentRefs: refs }), 1);
+		const compact = (await buildToolResultView(envelope, viewContext(), 1))!;
+		const budget = Math.max(approximateTextTokens(initial.results[0]!) + 40, approximateTextTokens(render(compact)) + 300);
+		thread.comments[11]!.body = authored('Long child text '.repeat(500));
+		const output = await notify(input, [thread], undefined, budget);
+		expect(output.results[1]).toContain('Long child text');
+		expect(output.results[1]).toContain('This text is shortened.');
+		expect(output.calls[2]?.args).toEqual({ commentRefs: ['c/cmt_11'] });
+	});
+
+	it('ignores an old stored typed reply parent and renders the later full body once', async () => {
+		const thread = chain(4);
+		const notification = event(ids(3), ids(2));
+		const old = await buildToolResultView({ kind: 'notifications_checked', events: [notification] }, viewContext());
+		if (old?.kind !== 'check_notifications' || old.events[0]?.kind !== 'reply') throw new Error('Expected one reply');
+		const body = thread.comments[2]!.body.text;
+		const legacyIndex = old.facets.length;
+		old.facets.push({ entityId: ids(2), facet: 'comment_body', state: 'shown', value: body, fingerprint: await facetFingerprint(body) });
+		old.events[0].replyTo.body = legacyIndex;
+		const saved = toolResultViewFromRow({ tool_result_view_version: 1, tool_result_view_json: JSON.stringify(old) })!;
+		const scope = new ResultContextScope(resultViewFacetSlots(saved).map(resultFacetSlotValue));
+		expect(render(saved)).not.toContain(body);
+		const output = await notify([notification], [thread], scope);
+		expect((render(saved) + output.results.join('')).split(body)).toHaveLength(2);
+		const read = toolResultViewForMessage(output.entries.find(entry => toolResultViewForMessage(entry.message)?.kind === 'comments_read')!.message)!;
+		scope.include(resultViewFacetSlots(read).map(resultFacetSlotValue));
+		expect((await notify([notification], [thread], scope)).calls).toHaveLength(1);
 	});
 
 	it('uses an opening post under its thread identity and a paired additional-reply write only for injection', async () => {

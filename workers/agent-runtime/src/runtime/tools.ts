@@ -238,6 +238,7 @@ export class RuntimeTools {
 			}
 			case 'read_comment_by_id': {
 				if (!commentReadArgs) throw new Error('Comment read arguments were not decoded.');
+				effectiveArgs = commentReadArgs;
 				envelope = await readComments(this.runtime.env, bot, commentReadArgs, providerResultTokenBudget ?? 1);
 				result = envelope.kind === 'posts_read' ? envelope.read : { sections: envelope.sections };
 				break;
