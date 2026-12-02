@@ -4,7 +4,19 @@ import { prepareSvg } from "./svg-policy";
 const drawing = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100">${body}</svg>`;
 const ready = (body: string) => prepareSvg(drawing(body), "x");
 const rejects = (bodies: string[]) => { for (const body of bodies) expect(ready(body).kind, body).toBe("rejected"); };
-/** Asserts that sanitizing kept every element and every attribute value, apart from prefixed IDs and references. */
+/**
+ * The value that preparation must produce for one source attribute. IDs and
+ * local references gain the prefix `x-`; every other value keeps its text.
+ * Fixtures write references only in the plain forms `#id` and `url(#id)`.
+ */
+function expectedValue(attr: Attr): string {
+	const value = attr.value.trim();
+	if (attr.localName === "id") return `x-${value}`;
+	if (attr.localName === "href") return value.replace(/^#/, "#x-");
+	if (attr.localName === "aria-labelledby" || attr.localName === "aria-describedby") return value.split(/\s+/).map((id) => `x-${id}`).join(" ");
+	return value.replace(/url\(#([\w.-]+)\)/g, "url(#x-$1)");
+}
+/** Asserts that preparation kept every element and every attribute, in its namespace, with its expected value. */
 const retains = (bodies: string[]) => {
 	for (const body of bodies) {
 		const result = ready(body); expect(result.kind, body).toBe("ready");
@@ -13,8 +25,10 @@ const retains = (bodies: string[]) => {
 		const output = result.fragment.querySelectorAll("svg *");
 		expect(output.length, body).toBe(input.length);
 		input.forEach((element, index) => {
-			expect(output[index]!.localName, body).toBe(element.localName);
-			for (const attr of Array.from(element.attributes)) if (attr.name !== "id" && !/url\(|^#/.test(attr.value)) expect(output[index]!.getAttributeNS(attr.namespaceURI, attr.localName), `${body} ${attr.name}`).toBe(attr.value);
+			const kept = output[index]!;
+			expect(kept.localName, body).toBe(element.localName);
+			expect(kept.attributes.length, `${body} ${element.localName}`).toBe(element.attributes.length);
+			for (const attr of Array.from(element.attributes)) expect(kept.getAttributeNS(attr.namespaceURI, attr.localName), `${body} ${attr.name}`).toBe(expectedValue(attr));
 		});
 	}
 };
@@ -123,6 +137,28 @@ describe("inline SVG attribute values", () => {
 		if (linked.kind === "ready") expect(linked.fragment.querySelector("use")?.getAttributeNS("http://www.w3.org/1999/xlink", "href")).toBe("#x-p");
 	});
 
+	it("reads quoted strings and comments as literal text", () => {
+		// CSS tokens, not raw characters, decide what is a function or a reference.
+		for (const defs of ["", '<defs><linearGradient id="ink"/></defs>']) {
+			yields(`${defs}<text font-family="'Family url(#ink)'">a</text>`, "text", "font-family", "'Family url(#ink)'");
+		}
+		retains(['<text font-family="\'Foundry(Edition)\', &quot;var(x)&quot;">a</text>', '<path fill="red /* palette(warm) url(https://example.com/x) */"/>', '<path fill="red /* unclosed comment"/>']);
+		yields('<path id="a"/><path font-family="\'url(#a)\'" fill="/* url(#a) */ url(#a)"/>', "path[fill]", "fill", "/* url(#a) */ url(#x-a)");
+		// A newline ends a CSS string without closing it, and CSS reads on after it.
+		for (const body of ['<text font-family="\'a&#10;url(https://example.com/x)\'">a</text>', '<text font-family="\'a&#13;b\'">a</text>', '<text font-family="\'unclosed">a</text>']) {
+			expect(ready(body), body).toEqual({ kind: "rejected", reason: "SVG font-family must close each quoted string on the same line." });
+		}
+	});
+
+	it("rejects values that the sanitizer would change", () => {
+		// DOMPurify trims Unicode spaces that CSS keeps, which would turn an ignored value into an active one.
+		for (const [body, name] of [['<g fill="blue"><rect width="8" height="8" fill="&#xA0;red"/></g>', "fill"], ['<text font-family="&#xA0;Foundry">A</text>', "font-family"], ['<path stroke="red&#x2028;"/>', "stroke"], ['<text aria-label="&#xFEFF;x">a</text>', "aria-label"]] as const) {
+			expect(ready(body), body).toEqual({ kind: "rejected", reason: `SVG ${name} must not start or end with a space other than an XML space.` });
+		}
+		// DOMPurify drops a value that looks like a URL with an unknown scheme.
+		expect(ready('<filter id="f"><feOffset result="a:b"/></filter>')).toEqual({ kind: "rejected", reason: "SVG attribute result could not be kept safely." });
+	});
+
 	it("accepts the functions that compute a value from their arguments", () => {
 		retains([
 			'<path fill="rgb(1 2 3 / 50%)" stroke="hsla(120, 50%, 50%, .3)"/>', '<path fill="lab(50% 40 59.5)" stroke="lch(50% 30 120)"/>',
@@ -140,8 +176,9 @@ describe("inline SVG attribute values", () => {
 	});
 
 	it("rejects unknown attributes, IDs that are not simple names, and roles other than img", () => {
-		rejects(['<path cursor="pointer"/>', '<path data-x="1"/>', '<g requiredExtensions="x"/>', '<g systemLanguage="en"/>', '<g id="1a"/>', '<g role="button"/>', '<svg:g xmlns:svg="http://www.w3.org/2000/svg" xml:base="https://example.com/"/>']);
-		retains(['<g role="img"/>']);
+		rejects(['<path cursor="pointer"/>', '<path data-x="1"/>', '<g requiredExtensions="x"/>', '<g systemLanguage="en"/>', '<g id="1a"/>', '<g role="button"/>']);
+		expect(ready('<g xml:base=""/>')).toEqual({ kind: "rejected", reason: "SVG attribute xml:base is not supported." });
+		retains(['<g/>', '<g role="img"/>']);
 	});
 
 	it("synthesizes a viewBox from root dimensions", () => {

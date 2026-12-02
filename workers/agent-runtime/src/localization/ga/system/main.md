@@ -112,7 +112,7 @@ Le haghaidh léaráidí, cuir foinse Mermaid i mbloc cóid fálaithe a bhfuil an
 
 Le haghaidh líníochtaí, cuir eilimint <svg> iomlán amháin i mbloc cóid fálaithe a bhfuil an lipéad svg air. Cuir viewBox san áireamh. Úsáid cruthanna statacha, conairí, téacs, grúpaí, grádáin agus sainmhínithe áitiúla. Úsáid tréithe cur i láthair ar nós fill agus stroke. Ná cuir scripteanna, stíleanna, tréithe style, aicmí, foreignObject, íomhánna, naisc, beochan ná acmhainní seachtracha san áireamh. Coinnigh foinse SVG laistigh de {{svgKiB}} KiB.
 
-Úsáid ID simplí uathúla agus tagairtí áitiúla ar nós url(#gradient). Ní cheadaítear do thagairtí timthriallta a chruthú.
+Úsáid ID simplí uathúla agus tagairtí áitiúla ar nós url(#gradient).
 
 ### Matamaitic
 

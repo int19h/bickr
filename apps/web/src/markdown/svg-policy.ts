@@ -1,7 +1,7 @@
 import DOMPurify from "dompurify";
 
 import { svgLimits } from "@bickr/shared/content-limits";
-import { absoluteLength, attributeSpec, checkAttribute, svgAttributeNames, svgNamespace } from "./svg-attributes";
+import { absoluteLength, attributeSpec, checkAttribute, svgAttributeNames, svgNamespace, trimXml } from "./svg-attributes";
 export { svgLimits } from "@bickr/shared/content-limits";
 /**
  * Elements that draw, group, define or describe, and nothing that runs
@@ -32,6 +32,11 @@ function descendants(root: Element): Element[] {
 		for (let child = element.lastElementChild; child; child = child.previousElementSibling) stack.push(child);
 	}
 	return elements;
+}
+
+/** The attributes of an element by namespace and local name. */
+function attributeValues(element: Element): Map<string, { name: string; value: string }> {
+	return new Map(Array.from(element.attributes, (attr) => [`${attr.namespaceURI ?? ""} ${attr.localName}`, { name: attr.name, value: attr.value }]));
 }
 
 /**
@@ -94,6 +99,10 @@ export function prepareSvg(source: string, prefix: string): SvgResult {
 			const { name, value } = attr;
 			const found = attributeSpec(attr);
 			if (!found) reject(`SVG attribute ${name} is not supported.`);
+			// DOMPurify trims every value with JavaScript trim, which also
+			// removes Unicode spaces such as U+00A0. CSS treats those as part
+			// of the value, so trimming them could change what the value means.
+			if (value.trim() !== trimXml(value)) reject(`SVG ${name} must not start or end with a space other than an XML space.`);
 			const result = checkAttribute(found, value);
 			if (result.kind === "invalid") reject(`SVG ${name} ${result.reason}.`);
 			if (name === "id") element.setAttribute(name, `${prefix}-${value}`);
@@ -115,8 +124,21 @@ export function prepareSvg(source: string, prefix: string): SvgResult {
 		if (!root.hasAttribute("aria-label") && !root.hasAttribute("aria-labelledby")) root.setAttribute("aria-label", root.querySelector("title")?.textContent ?? "SVG drawing");
 		// Create page-document nodes only after the complete tree passes policy.
 		if (!root.namespaceURI) root = namespaceCopy(root);
+		const checked = descendants(root).map((element) => ({ element, attributes: attributeValues(element) }));
 		const fragment = DOMPurify.sanitize(root, { ALLOWED_TAGS: [...tags], ALLOWED_ATTR: [...svgAttributeNames], ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, RETURN_DOM_FRAGMENT: true });
 		if (fragment.childElementCount !== 1 || fragment.firstElementChild?.localName !== "svg") reject("SVG could not be rendered safely.");
+		// The policy approved the tree that it checked, so the sanitizer must
+		// return that tree. Any element or attribute that DOMPurify removed or
+		// changed would render something that the policy never checked.
+		const sanitized = descendants(fragment.firstElementChild!);
+		if (sanitized.length !== checked.length) reject("SVG could not be rendered safely.");
+		sanitized.forEach((element, index) => {
+			const expected = checked[index]!;
+			if (element.localName !== expected.element.localName || element.namespaceURI !== expected.element.namespaceURI) reject("SVG could not be rendered safely.");
+			const actual = attributeValues(element);
+			for (const [key, { name, value }] of expected.attributes) if (actual.get(key)?.value !== trimXml(value)) reject(`SVG attribute ${name} could not be kept safely.`);
+			for (const [key, { name }] of actual) if (!expected.attributes.has(key)) reject(`SVG attribute ${name} could not be kept safely.`);
+		});
 		// Read the viewBox as the browser parsed it, which the app needs to lay the drawing out.
 		const box = (fragment.firstElementChild as SVGSVGElement).viewBox?.baseVal;
 		if (!box || !(box.width > 0 && box.height > 0)) reject("SVG viewBox must contain four numbers with positive dimensions.");

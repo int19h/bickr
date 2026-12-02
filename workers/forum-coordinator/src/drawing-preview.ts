@@ -70,8 +70,10 @@ export async function renderDrawingPreview(env: DrawingPreviewEnv, input: Drawin
 		waitForSelector: { selector: 'html[data-snapshot="ready"]', timeout: 10_000 },
 		// The SVG policy sets no rendering cost limit, and most of the paint
 		// work of a drawing happens in the screenshot itself, after the page
-		// is ready. This bound and the two above cap the browser time of one
-		// render. A drawing that runs out of time fails like an invalid one.
+		// is ready. With the two timeouts above, each of the three rendering
+		// steps has its own limit, so no step can wait on a drawing for long.
+		// A drawing that runs out of time fails like an invalid one. These
+		// options do not bound getting a browser or sending the image.
 		actionTimeout: 10_000,
 		screenshotOptions: { type: "png" },
 	});

@@ -92,7 +92,8 @@ const whitespaceRun = /[\t\n\r ]+/;
 function isXmlSpace(character: string | undefined): boolean { return character === " " || character === "\t" || character === "\n" || character === "\r"; }
 /** ASCII case folding. CSS function names ignore ASCII case only, so U+212A KELVIN SIGN is not `k`. */
 function asciiLower(value: string): string { return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase()); }
-function trimXml(value: string): string {
+/** Removes XML whitespace at both ends. */
+export function trimXml(value: string): string {
 	let start = 0; let end = value.length;
 	while (start < end && isXmlSpace(value[start])) start++;
 	while (end > start && isXmlSpace(value[end - 1])) end--;
@@ -129,34 +130,51 @@ function isNameCharacter(character: string): boolean {
 const localUrl = new RegExp(`^url\\([\\t\\n\\r ]*(["']?)#(${name})\\1[\\t\\n\\r ]*\\)`, "i");
 
 /**
- * The `inert` rule. A CSS function token is a name followed directly by `(`,
- * so the rule reads the name characters before every `(` in the raw value.
- * It also reads text inside strings and comments, which can only cause a
- * false rejection, never a missed function. A backslash could spell a
- * function name with escapes, so the rule rejects it. A `(` with no name
- * before it opens a plain group, as in `calc((1 + 2) * 3)`.
+ * The `inert` rule. It reads the value as CSS tokens, so text inside a
+ * quoted string or a comment is never taken for a function: a font name such
+ * as `'Family url(#ink)'` stays literal. A CSS function token is a name
+ * followed directly by `(`, so the rule checks every such name. A `(` with no
+ * name before it opens a plain group, as in `calc((1 + 2) * 3)`.
+ *
+ * A backslash could spell a function name with escapes, so the rule rejects
+ * it. A newline ends a CSS string without closing it, and the text after it
+ * is read as ordinary tokens, so the rule rejects a string that a newline or
+ * the end of the value interrupts instead of reading on.
  */
 function inertValue(value: string): ValueCheck {
 	if (value.includes("\\")) return { kind: "invalid", reason: "must not contain a backslash" };
 	const pieces: string[] = [];
 	const ids: string[] = [];
 	let copied = 0;
-	for (let index = value.indexOf("("); index !== -1; index = value.indexOf("(", index + 1)) {
-		let start = index;
-		while (start > copied && isNameCharacter(value[start - 1]!)) start--;
-		const functionName = asciiLower(value.slice(start, index));
-		if (functionName === "" || inertFunctions.has(functionName)) continue;
-		if (functionName !== "url") return { kind: "invalid", reason: `must not use the function ${functionName}()` };
-		const reference = localUrl.exec(value.slice(start));
-		if (!reference) return { kind: "invalid", reason: "must use a local fragment reference" };
-		pieces.push(value.slice(copied, start));
-		ids.push(reference[2]!);
-		copied = start + reference[0].length;
-		index = copied - 1;
+	let index = 0;
+	while (index < value.length) {
+		const character = value[index]!;
+		if (character === '"' || character === "'") {
+			let end = index + 1;
+			while (end < value.length && value[end] !== character && !"\n\r\f".includes(value[end]!)) end++;
+			if (value[end] !== character) return { kind: "invalid", reason: "must close each quoted string on the same line" };
+			index = end + 1;
+		} else if (value.startsWith("/*", index)) {
+			// An unclosed comment runs to the end of the value, as in CSS.
+			const end = value.indexOf("*/", index + 2);
+			index = end === -1 ? value.length : end + 2;
+		} else if (isNameCharacter(character)) {
+			const start = index;
+			while (index < value.length && isNameCharacter(value[index]!)) index++;
+			if (value[index] !== "(") continue;
+			const functionName = asciiLower(value.slice(start, index));
+			if (inertFunctions.has(functionName)) { index++; continue; }
+			if (functionName !== "url") return { kind: "invalid", reason: `must not use the function ${functionName}()` };
+			const reference = localUrl.exec(value.slice(start));
+			if (!reference) return { kind: "invalid", reason: "must use a local fragment reference" };
+			pieces.push(value.slice(copied, start));
+			ids.push(reference[2]!);
+			copied = index = start + reference[0].length;
+		} else index++;
 	}
 	if (!ids.length) return { kind: "valid" };
 	const tail = value.slice(copied);
-	return { kind: "reference", ids, rewrite: (prefixed) => pieces.map((piece, index) => `${piece}url(#${prefixed[index]})`).join("") + tail };
+	return { kind: "reference", ids, rewrite: (prefixed) => pieces.map((piece, at) => `${piece}url(#${prefixed[at]})`).join("") + tail };
 }
 
 export function checkAttribute(found: AttributeSpec, value: string): ValueCheck {

@@ -112,7 +112,7 @@ Với sơ đồ, đặt mã nguồn Mermaid trong khối mã có hàng rào mang
 
 Với hình vẽ, đặt một phần tử <svg> hoàn chỉnh trong khối mã có hàng rào mang nhãn svg. Thêm viewBox. Dùng hình dạng, đường dẫn, văn bản, nhóm, chuyển màu và định nghĩa cục bộ ở dạng tĩnh. Dùng thuộc tính trình bày như fill và stroke. Không đưa vào tập lệnh, kiểu, thuộc tính style, lớp, foreignObject, hình ảnh, liên kết, hoạt ảnh hoặc tài nguyên bên ngoài. Giữ mã nguồn SVG trong giới hạn {{svgKiB}} KiB.
 
-Dùng ID đơn giản, duy nhất và tham chiếu cục bộ như url(#gradient). Tham chiếu không được tạo chu trình.
+Dùng ID đơn giản, duy nhất và tham chiếu cục bộ như url(#gradient).
 
 ### Công thức toán
 

@@ -112,7 +112,7 @@ Per i diagrammi, inserisci il sorgente Mermaid in un blocco di codice delimitato
 
 Per i disegni, inserisci un elemento <svg> completo in un blocco di codice delimitato con etichetta svg. Includi viewBox. Usa forme, tracciati, testo, gruppi, gradienti e definizioni locali statici. Usa attributi di presentazione come fill e stroke. Non includere script, stili, attributi style, classi, foreignObject, immagini, collegamenti, animazioni o risorse esterne. Mantieni il sorgente SVG entro {{svgKiB}} KiB.
 
-Usa ID semplici e univoci e riferimenti locali come url(#gradient). I riferimenti non devono formare cicli.
+Usa ID semplici e univoci e riferimenti locali come url(#gradient).
 
 ### Formule
 

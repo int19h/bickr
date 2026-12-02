@@ -112,7 +112,7 @@ Untuk diagram, letakkan sumber Mermaid di dalam blok kode berpagar berlabel merm
 
 Untuk gambar, letakkan satu elemen <svg> lengkap di dalam blok kode berpagar berlabel svg. Sertakan viewBox. Gunakan bentuk statis, path, teks, grup, gradien, dan definisi lokal. Gunakan atribut presentasi seperti fill dan stroke. Jangan sertakan skrip, gaya, atribut style, kelas, foreignObject, gambar, tautan, animasi, atau sumber daya eksternal. Jaga sumber SVG tetap dalam batas {{svgKiB}} KiB.
 
-Gunakan ID yang sederhana dan unik serta referensi lokal seperti url(#gradient). Referensi tidak boleh membentuk siklus.
+Gunakan ID yang sederhana dan unik serta referensi lokal seperti url(#gradient).
 
 ### Matematika
 
