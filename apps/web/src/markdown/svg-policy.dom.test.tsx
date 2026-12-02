@@ -170,29 +170,54 @@ describe("inline SVG attribute values", () => {
 		for (const [body, name] of [
 			['<text xml:space=" preserve ">a     b</text>', "xml:space"], ['<linearGradient spreadMethod=" repeat "/>', "spreadMethod"],
 			['<filter id="f"><feColorMatrix type=" saturate "/></filter>', "type"], ['<filter id="f"><feFlood result=" red "/><feOffset in="red"/></filter>', "result"],
-			['<text lang=" en ">a</text>', "lang"], ['<text xml:lang=" en ">a</text>', "xml:lang"],
+			['<filter id="f"><feOffset in=" SourceGraphic "/></filter>', "in"], ['<text lang=" en ">a</text>', "lang"], ['<text xml:lang=" en ">a</text>', "xml:lang"],
+			['<marker id="m" orient=" auto "/>', "orient"], ['<marker id="m" orient="&#10;auto-start-reverse"/>', "orient"], ['<linearGradient preserveAspectRatio=" xMinYMax slice "/>', "preserveAspectRatio"],
 		] as const) expect(ready(body), body).toEqual({ kind: "rejected", reason: `SVG ${name} must not start or end with a space.` });
 		// CSS and SVG number and path parsers ignore these spaces, which a multi-line value often has.
 		yields('<path fill=" red " d="&#10;  M0 0 L1 1&#10;"/>', "path", "d", "M0 0 L1 1");
 		yields('<path fill=" red "/>', "path", "fill", "red");
+		// A numeric marker angle ignores the spaces; only its keywords are compared whole.
+		yields('<marker id="m" orient=" 45deg "/>', "marker", "orient", "45deg");
+		yields('<marker id="m" orient=" 45 "/>', "marker", "orient", "45");
+		yields('<g role=" img "/>', "g", "role", "img");
 	});
 
-	it("keeps CDATA text and drops comments", () => {
-		for (const [body, text] of [['<text y="20"><![CDATA[hello world]]></text>', "hello world"], ['<text>before<![CDATA[ middle ]]>after</text>', "before middle after"], ['<text>a<tspan><![CDATA[b]]></tspan><!-- c -->d</text>', "abd"]] as const) {
+	it("keeps CDATA text in place and drops comments and processing instructions", () => {
+		for (const [body, text] of [['<text y="20"><![CDATA[hello world]]></text>', "hello world"], ['<text>before<![CDATA[ middle ]]>after</text>', "before middle after"]] as const) {
 			const result = ready(body); expect(result.kind, body).toBe("ready");
 			if (result.kind === "ready") expect(result.fragment.querySelector("text")?.textContent, body).toBe(text);
 		}
-		const titled = prepareSvg('<svg viewBox="0 0 10 10"><title><![CDATA[Chart]]></title></svg>', "x");
-		expect(titled.kind).toBe("ready");
-		if (titled.kind === "ready") expect([titled.fragment.querySelector("title")?.textContent, titled.fragment.querySelector("svg")?.getAttribute("aria-label")]).toEqual(["Chart", "Chart"]);
+		// Each piece of text keeps its place beside the positioned span.
+		const placed = ready('<text>a<tspan x="40"><![CDATA[b]]></tspan><!-- c -->d<?note e?></text>');
+		expect(placed.kind).toBe("ready");
+		if (placed.kind === "ready") {
+			const nodes = Array.from(placed.fragment.querySelector("text")!.childNodes, (node) => node.nodeType === Node.TEXT_NODE ? node.nodeValue : `${(node as Element).localName}@${(node as Element).getAttribute("x")}:${node.textContent}`);
+			expect(nodes).toEqual(["a", "tspan@40:b", "d"]);
+		}
+		// Markup-like text inside CDATA and comments is literal, not a declaration.
+		for (const body of ['<text><![CDATA[<?xml version="1.0"?>]]></text>', '<!-- <!DOCTYPE svg> --><g/>']) expect(ready(body).kind, body).toBe("ready");
+		for (const source of ['<!-- note --><!DOCTYPE svg><svg viewBox="0 0 1 1"/>', '<?xml-stylesheet href="https://example.com/x.css"?><svg viewBox="0 0 1 1"/>', '\uFEFF <?xml version="1.0"?><svg viewBox="0 0 1 1"/>']) {
+			expect(prepareSvg(source, "x"), source).toEqual({ kind: "rejected", reason: "SVG document declarations are not supported." });
+		}
 	});
 
-	it("keeps labels and values with a colon", () => {
-		for (const source of ['<svg viewBox="0 0 10 10"><title>Sales: Q1</title><rect width="5" height="5"/></svg>', '<svg viewBox="0 0 10 10" aria-label="Sales: Q1"><rect width="5" height="5"/></svg>', '<svg viewBox="0 0 10 10"><title>\u00a0Sales: Q1 </title></svg>']) {
-			const result = prepareSvg(source, "x"); expect(result.kind, source).toBe("ready");
-			if (result.kind === "ready") expect(result.fragment.querySelector("svg")?.getAttribute("aria-label"), source).toBe("Sales: Q1");
-		}
+	it("lets the browser name the drawing from its own title", () => {
+		const label = (source: string) => { const result = prepareSvg(source, "x"); expect(result.kind, source).toBe("ready"); return result.kind === "ready" ? result.fragment.querySelector("svg")?.getAttribute("aria-label") : undefined; };
+		// The root's own title names it natively, with its exact characters.
+		expect(label('<svg viewBox="0 0 10 10"><title>Sales: Q1</title><rect width="5" height="5"/></svg>')).toBeNull();
+		expect(label('<svg viewBox="0 0 10 10"><g><title>First point</title></g><title>Whole drawing</title></svg>')).toBeNull();
+		expect(label('<svg viewBox="0 0 10 10"><title><![CDATA[Bic\uFEFFkr 10\u00a0kg]]></title></svg>')).toBeNull();
+		// A title of a descendant does not name the drawing.
+		expect(label('<svg viewBox="0 0 10 10"><g><title>First point</title></g></svg>')).toBe("SVG drawing");
+		expect(label('<svg viewBox="0 0 10 10" aria-label="Sales: Q1"><rect width="5" height="5"/></svg>')).toBe("Sales: Q1");
+	});
+
+	it("keeps values with a colon and literal filter names", () => {
 		retains(['<filter id="f"><feOffset result="a:b"/><feOffset in="a:b"/></filter>', '<text font-family="Foundry:Bold">a</text>']);
+		// The browser matches filter result names as literal strings.
+		retains(['<filter id="f"><feFlood flood-color="red" result="layer (draft)"/><feOffset in="layer (draft)" result="stage(1)"/><feBlend in="stage(1)"/></filter>']);
+		// A filter name never loads anything, so it may even look like a URL.
+		yields('<filter id="f"><feBlend in2="url(https://example.com/x)"/></filter>', "feBlend", "in2", "url(https://example.com/x)");
 	});
 
 	it("reads CSS tokens as browsers do", () => {
@@ -200,12 +225,15 @@ describe("inline SVG attribute values", () => {
 		yields('<linearGradient id="ink"/><path fill="url(  #ink  )"/>', "path", "fill", "url(#x-ink)");
 		// A hash token, a number or a group before a parenthesis is not a function.
 		retains(['<g fill="blue"><path fill="#swatch(2)"/></g>', '<path stroke-width="1px(2)" fill="1.5.5"/>', '<path stroke-width="calc(1px - (2px))"/>', '<path fill="@media(x)"/>']);
-		// An SVG transform list accepts whitespace before the parenthesis, so the rule checks that name too.
+		// An SVG transform list accepts whitespace before the parenthesis, so the rule checks that name there.
 		retains(['<g transform="translate (3 4)"/>']);
-		expect(ready('<path fill="var (--x)"/>')).toEqual({ kind: "rejected", reason: "SVG fill must not use the function var()." });
+		expect(ready('<g transform="skewZ (1)"/>')).toEqual({ kind: "rejected", reason: "SVG transform must not use the function skewz()." });
+		expect(ready('<g transform="url (#a)"/>')).toEqual({ kind: "rejected", reason: "SVG transform must use a local fragment reference." });
+		// In CSS the whitespace ends the name, so these are a name and a group, which the browser ignores.
+		retains(['<g fill="blue"><rect fill="swatch (2)"/><rect fill="var (--x)"/><rect fill="url (#ink)"/></g>']);
 		// CSS reads a number, a point and then a function name here.
 		expect(ready('<path fill="1.5.url(https://example.com/x)"/>')).toEqual({ kind: "rejected", reason: "SVG fill must use a local fragment reference." });
-		rejects(['<linearGradient id="ink"/><path fill="url(/**/\'#ink\')"/>', '<linearGradient id="ink"/><path fill="url (#ink)"/>', '<linearGradient id="ink"/><path fill="url(#ink /**/)"/>', '<linearGradient id="ink"/><path fill="-url(#ink)"/>', '<path fill="--x(1)"/>']);
+		rejects(['<linearGradient id="ink"/><path fill="url(/**/\'#ink\')"/>', '<linearGradient id="ink"/><path fill="url(#ink /**/)"/>', '<linearGradient id="ink"/><path fill="-url(#ink)"/>', '<path fill="--x(1)"/>']);
 	});
 
 	it("accepts the functions that compute a value from their arguments", () => {

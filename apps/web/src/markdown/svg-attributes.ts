@@ -21,7 +21,10 @@ const xmlNamespace = "http://www.w3.org/XML/1998/namespace";
 const xmlnsNamespace = "http://www.w3.org/2000/xmlns/";
 
 type ValueRule =
-	| { kind: "inert" }
+	/** `transform` marks an SVG transform list, which also accepts spaces between a function name and its `(`. */
+	| { kind: "inert"; transform: boolean }
+	/** A filter primitive name. The browser matches it as a literal string, so the policy does not read it as CSS. */
+	| { kind: "literal" }
 	| { kind: "href" }
 	| { kind: "idList" }
 	| { kind: "id" }
@@ -30,14 +33,16 @@ type ValueRule =
 	| { kind: "namespaceDeclaration"; value: string };
 
 /**
- * `exact` marks a value that the browser compares as a whole, such as a
- * keyword or a filter result name, where spaces at either end make the value
- * different or invalid. The policy rejects such spaces. Every other value is
- * read by a CSS or SVG parser that ignores them, so the policy removes them
- * before the check, and DOMPurify, which trims every value, then has nothing
- * left to change.
+ * How the browser treats XML spaces at the ends of a value. `trim`: a CSS or
+ * SVG parser ignores them, so the policy removes them before the check, and
+ * DOMPurify, which trims every value, then has nothing left to change.
+ * `exact`: the browser compares the value as a whole, such as a keyword or a
+ * filter result name, so the spaces make it a different value, and the
+ * policy rejects them. `keyword`: like `exact` when the value is a keyword,
+ * and like `trim` when it is a number, as for marker `orient`.
  */
-type AttributeSpec = { namespace: string | null; rule: ValueRule; exact: boolean };
+export type Edges = "trim" | "exact" | "keyword";
+type AttributeSpec = { namespace: string | null; rule: ValueRule; edges: Edges };
 
 /** Attributes without a namespace whose values pass the `inert` rule. */
 const inertNames = [
@@ -58,7 +63,7 @@ const inertNames = [
 	"gradientUnits", "spreadMethod", "patternUnits", "patternContentUnits", "clipPathUnits", "maskUnits", "maskContentUnits",
 	"markerUnits", "markerWidth", "markerHeight", "refX", "refY", "orient", "filterUnits", "primitiveUnits",
 	// Filter primitives.
-	"in", "in2", "result", "mode", "operator", "k1", "k2", "k3", "k4", "stdDeviation", "edgeMode", "values", "type", "tableValues",
+	"mode", "operator", "k1", "k2", "k3", "k4", "stdDeviation", "edgeMode", "values", "type", "tableValues",
 	"slope", "intercept", "amplitude", "exponent", "radius", "baseFrequency", "numOctaves", "seed", "stitchTiles", "scale",
 	"xChannelSelector", "yChannelSelector", "order", "kernelMatrix", "divisor", "bias", "targetX", "targetY", "preserveAlpha",
 	"surfaceScale", "diffuseConstant", "specularConstant", "specularExponent", "kernelUnitLength", "azimuth", "elevation",
@@ -67,27 +72,32 @@ const inertNames = [
 
 /** Inert attributes whose values are keywords or names that the browser compares exactly. */
 const exactNames: ReadonlySet<string> = new Set([
-	"lang", "lengthAdjust", "method", "spacing", "side", "preserveAspectRatio", "orient",
+	"lang", "lengthAdjust", "method", "spacing", "side", "preserveAspectRatio",
 	"gradientUnits", "spreadMethod", "patternUnits", "patternContentUnits", "clipPathUnits", "maskUnits", "maskContentUnits",
 	"markerUnits", "filterUnits", "primitiveUnits",
-	"in", "in2", "result", "mode", "operator", "edgeMode", "type", "stitchTiles", "xChannelSelector", "yChannelSelector", "preserveAlpha",
+	"mode", "operator", "edgeMode", "type", "stitchTiles", "xChannelSelector", "yChannelSelector", "preserveAlpha",
 ]);
+const transformNames: ReadonlySet<string> = new Set(["transform", "gradientTransform", "patternTransform"]);
 
 const specs: ReadonlyMap<string, AttributeSpec> = new Map<string, AttributeSpec>([
-	["xmlns", { namespace: xmlnsNamespace, rule: { kind: "namespaceDeclaration", value: svgNamespace }, exact: true }],
-	["xmlns:xlink", { namespace: xmlnsNamespace, rule: { kind: "namespaceDeclaration", value: xlinkNamespace }, exact: true }],
-	["xml:space", { namespace: xmlNamespace, rule: { kind: "inert" }, exact: true }],
-	["xml:lang", { namespace: xmlNamespace, rule: { kind: "inert" }, exact: true }],
-	["id", { namespace: null, rule: { kind: "id" }, exact: true }],
+	["xmlns", { namespace: xmlnsNamespace, rule: { kind: "namespaceDeclaration", value: svgNamespace }, edges: "exact" }],
+	["xmlns:xlink", { namespace: xmlnsNamespace, rule: { kind: "namespaceDeclaration", value: xlinkNamespace }, edges: "exact" }],
+	["xml:space", { namespace: xmlNamespace, rule: { kind: "inert", transform: false }, edges: "exact" }],
+	["xml:lang", { namespace: xmlNamespace, rule: { kind: "inert", transform: false }, edges: "exact" }],
+	["id", { namespace: null, rule: { kind: "id" }, edges: "exact" }],
 	// The renderer sets role="img" on the root. Other roles would let a
 	// drawing pose as page controls to assistive technology.
-	["role", { namespace: null, rule: { kind: "keyword", values: ["img"] }, exact: true }],
-	["aria-label", { namespace: null, rule: { kind: "text" }, exact: false }],
-	["aria-labelledby", { namespace: null, rule: { kind: "idList" }, exact: false }],
-	["aria-describedby", { namespace: null, rule: { kind: "idList" }, exact: false }],
-	["href", { namespace: null, rule: { kind: "href" }, exact: false }],
-	["xlink:href", { namespace: xlinkNamespace, rule: { kind: "href" }, exact: false }],
-	...inertNames.map((name): [string, AttributeSpec] => [name, { namespace: null, rule: { kind: "inert" }, exact: exactNames.has(name) }]),
+	["role", { namespace: null, rule: { kind: "keyword", values: ["img"] }, edges: "trim" }],
+	["aria-label", { namespace: null, rule: { kind: "text" }, edges: "trim" }],
+	["aria-labelledby", { namespace: null, rule: { kind: "idList" }, edges: "trim" }],
+	["aria-describedby", { namespace: null, rule: { kind: "idList" }, edges: "trim" }],
+	["href", { namespace: null, rule: { kind: "href" }, edges: "trim" }],
+	["xlink:href", { namespace: xlinkNamespace, rule: { kind: "href" }, edges: "trim" }],
+	...inertNames.map((name): [string, AttributeSpec] => [name, {
+		namespace: null, rule: { kind: "inert", transform: transformNames.has(name) },
+		edges: name === "orient" ? "keyword" : exactNames.has(name) ? "exact" : "trim",
+	}]),
+	...["in", "in2", "result"].map((name): [string, AttributeSpec] => [name, { namespace: null, rule: { kind: "literal" }, edges: "exact" }]),
 ]);
 export const svgAttributeNames: readonly string[] = [...specs.keys()];
 
@@ -235,10 +245,12 @@ function localUrlArgument(value: string, index: number): { id: string; end: numb
  * no name before it opens a plain group, as in `calc((1 + 2) * 3)`.
  *
  * SVG transform lists also accept whitespace between a function name and its
- * `(`, so the rule checks a name followed by whitespace and `(` as well. A
+ * `(`, so in a transform the rule checks a name followed by whitespace and
+ * `(` as well. In CSS, the whitespace ends the name, so elsewhere it does
+ * not. A
  * backslash could spell a name with escapes, so the rule rejects it.
  */
-function inertValue(value: string): ValueCheck {
+function inertValue(value: string, transform: boolean): ValueCheck {
 	if (value.includes("\\")) return { kind: "invalid", reason: "must not contain a backslash" };
 	const pieces: string[] = [];
 	const ids: string[] = [];
@@ -264,7 +276,7 @@ function inertValue(value: string): ValueCheck {
 			while (isNameCharacter(value[index])) index++;
 			const nameEnd = index;
 			let open = index;
-			while (isXmlSpace(value[open])) open++;
+			if (transform) while (isXmlSpace(value[open])) open++;
 			if (value[open] !== "(") continue;
 			const functionName = asciiLower(value.slice(start, nameEnd));
 			if (inertFunctions.has(functionName)) { index = open + 1; continue; }
@@ -285,7 +297,9 @@ export function checkAttribute(found: AttributeSpec, value: string): ValueCheck 
 	const rule = found.rule;
 	switch (rule.kind) {
 		case "inert":
-			return inertValue(value);
+			return inertValue(value, rule.transform);
+		case "literal":
+			return { kind: "valid" };
 		case "href": {
 			const id = hrefReference.exec(trimXml(value))?.[1];
 			return id ? { kind: "reference", ids: [id], rewrite: ([target]) => `#${target}` } : { kind: "invalid", reason: "must use a local fragment reference" };

@@ -35,6 +35,28 @@ function descendants(root: Element): Element[] {
 }
 
 /**
+ * Whether the prolog, the text before the root element, holds a document
+ * type declaration or a processing instruction. A document type declaration
+ * can define entities that expand during parsing, so the check runs before
+ * the parser. Only the prolog matters: inside the root, `<!` and `<?` can
+ * appear in CDATA and comments as literal text, and a processing instruction
+ * there draws nothing and is removed.
+ */
+function prologDeclares(source: string): boolean {
+	let index = source.startsWith("\uFEFF") ? 1 : 0;
+	for (;;) {
+		while (" \t\n\r".includes(source[index] ?? "x")) index++;
+		if (source.startsWith("<!--", index)) {
+			const end = source.indexOf("-->", index + 4);
+			if (end === -1) return false;
+			index = end + 3;
+			continue;
+		}
+		return source.startsWith("<?", index) || source.startsWith("<!", index);
+	}
+}
+
+/**
  * The policy approved the tree that it checked, so the sanitizer must return
  * that tree. An element, attribute or text that DOMPurify removed, added,
  * moved or changed would render something that the policy never checked, so
@@ -101,7 +123,7 @@ function namespaceCopy(root: Element): Element {
 export function prepareSvg(source: string, prefix: string): SvgResult {
 	try {
 		if (new TextEncoder().encode(source).length > svgLimits.sourceBytes) reject("SVG source exceeds 64 KiB.");
-		if (/<!DOCTYPE|<!ENTITY|<\?/i.test(source)) reject("SVG document declarations are not supported.");
+		if (prologDeclares(source)) reject("SVG document declarations are not supported.");
 		const parsed = new DOMParser().parseFromString(source, "image/svg+xml");
 		if (parsed.querySelector("parsererror")) reject("SVG source is not well formed.");
 		let root: Element = parsed.documentElement;
@@ -112,10 +134,11 @@ export function prepareSvg(source: string, prefix: string): SvgResult {
 		for (const element of elements) {
 			if ((element.namespaceURI !== svgNamespace && !(omittedNamespace && !element.namespaceURI)) || !tags.has(element.localName)) reject(`SVG element ${element.localName} is not supported.`);
 			if (element !== root && element.localName === "svg") reject("Nested SVG roots are not supported.");
-			// Comments draw nothing. CDATA is literal text, which DOMPurify
+			// Comments and processing instructions inside the drawing draw
+			// nothing. CDATA is literal text, which DOMPurify
 			// would drop, so it becomes an ordinary text node in its place.
 			for (const child of Array.from(element.childNodes)) {
-				if (child.nodeType === Node.COMMENT_NODE) child.remove();
+				if (child.nodeType === Node.COMMENT_NODE || child.nodeType === Node.PROCESSING_INSTRUCTION_NODE) child.remove();
 				else if (child.nodeType === Node.CDATA_SECTION_NODE) element.replaceChild(parsed.createTextNode(child.nodeValue ?? ""), child);
 			}
 		}
@@ -138,7 +161,8 @@ export function prepareSvg(source: string, prefix: string): SvgResult {
 			const value = trimXml(attr.value);
 			if (attr.value.trim() !== value) reject(`SVG ${name} must not start or end with a space other than an XML space.`);
 			if (value !== attr.value) {
-				if (found.exact) reject(`SVG ${name} must not start or end with a space.`);
+				const exact = found.edges === "exact" || (found.edges === "keyword" && !/\d/.test(value));
+				if (exact) reject(`SVG ${name} must not start or end with a space.`);
 				element.setAttributeNS(attr.namespaceURI, name, value);
 			}
 			const result = checkAttribute(found, value);
@@ -159,11 +183,10 @@ export function prepareSvg(source: string, prefix: string): SvgResult {
 			root.setAttribute("viewBox", `0 0 ${width} ${height}`);
 		}
 		root.setAttribute("width", "100%"); root.setAttribute("height", "100%"); root.setAttribute("role", "img");
-		if (!root.hasAttribute("aria-label") && !root.hasAttribute("aria-labelledby")) {
-			// An accessible name ignores spaces at its ends, and DOMPurify trims them anyway.
-			const title = root.querySelector("title")?.textContent?.replace(/\s+/g, " ").trim();
-			root.setAttribute("aria-label", title || "SVG drawing");
-		}
+		// The browser names the drawing from an ARIA label or from the root's
+		// own title. Only a drawing with neither gets a generic name.
+		const titled = Array.from(root.children).some((child) => child.localName === "title");
+		if (!titled && !root.hasAttribute("aria-label") && !root.hasAttribute("aria-labelledby")) root.setAttribute("aria-label", "SVG drawing");
 		// Create page-document nodes only after the complete tree passes policy.
 		if (!root.namespaceURI) root = namespaceCopy(root);
 		// DOMPurify's URL check suits only href. Every other value has passed
