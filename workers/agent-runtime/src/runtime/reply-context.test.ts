@@ -405,6 +405,40 @@ describe('reply notifications', () => {
 		expect(resultViewFacetSlots(view).map(resultFacetSlotValue).filter(facet => facet.entityId === ids(0))).toEqual([]);
 	});
 
+	it('hydrates a retained mention while leaving an old reply header body-free on reload', async () => {
+		const mentionBase = event('cmt_mention_body', ids(0));
+		const original = mentionBase.comment.text.text;
+		const full = { entityId: mentionBase.comment.id, facet: 'comment_body' as const, state: 'shown' as const,
+			fingerprint: await facetFingerprint(original), value: original };
+		const reply = event('cmt_reply_body', full.entityId);
+		const envelope = { kind: 'notifications_checked' as const,
+			events: [{ ...mentionBase, kind: 'mention' as const }, reply] };
+		const view = await buildToolResultView(envelope, viewContext(new ResultContextScope([full])));
+		if (view?.kind !== 'check_notifications' || view.events[1]?.kind !== 'reply') throw new Error('Expected a mention and reply');
+		expect(render(view)).not.toContain(original);
+		const oldHeader = view.facets.length;
+		view.facets.push({ entityId: full.entityId, facet: 'comment_body', state: 'known', fingerprint: full.fingerprint });
+		view.events[1].replyTo.body = oldHeader;
+		expect(hydrateResultSlots([full], resultViewFacetSlots(view))).toBe(1);
+		const saved = toolResultViewFromRow({ tool_result_view_version: 1, tool_result_view_json: JSON.stringify(view) })!;
+		expect(render(saved).split(original)).toHaveLength(2);
+		expect(view.facets[oldHeader]?.state).toBe('known');
+	});
+
+	it('reads a legacy reply’s recorded parent after the reply is reparented', async () => {
+		const thread = chain(4);
+		thread.comments[3]!.parentCommentId = ids(2);
+		const base = event(ids(3), ids(2));
+		const oldReply = { ...base, kind: 'legacy' as const, replyTo: { id: ids(1), text: authored('Recorded parent') } };
+		const output = await notify([oldReply], [thread]);
+		expect(output.calls[1]?.args).toEqual({ commentRefs: ['c/cmt_1'] });
+		expect(output.results[0]).toContain('replied to my comment c/cmt_1');
+		const eventless = { ...oldReply, replyTo: undefined };
+		const reconstructed = await notify([eventless], [thread]);
+		expect(reconstructed.calls).toHaveLength(1);
+		expect(reconstructed.results[0]).not.toContain('replied to my comment');
+	});
+
 	it('restores the known full slot before a later search excerpt, then can restore the excerpt alone', async () => {
 		const value = 'short text';
 		const shown = { entityId: ids(1), facet: 'comment_body' as const, state: 'shown' as const, value, fingerprint: await facetFingerprint(value) };

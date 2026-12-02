@@ -717,7 +717,7 @@ describe('note tool cursor fallback', () => {
 
 
 describe('public argument names in missing-ref errors', () => {
-	it.each([['read_thread_by_id', 'threadRef'], ['read_comment_by_id', 'commentRef'], ['reply_to_comment', 'commentRef']])('names the advertised field for %s', async (tool, field) => {
+	it.each([['read_thread_by_id', 'threadRef'], ['reply_to_comment', 'commentRef']])('names the advertised field for %s', async (tool, field) => {
 		const recorder = toolExecutionRecorder();
 		const args = { body: { lang: 'en', text: 'Reply.' } };
 		const error = await new RuntimeTools(recorder.runtime).executeTool(randomDrawParticipant(), 'run-ref', tool, args,
@@ -725,6 +725,14 @@ describe('public argument names in missing-ref errors', () => {
 		const failure = toolFailurePayload(text, tool, args, error);
 		expect(failure).toMatchObject({ code: 'bad_request', message: expect.stringContaining(`${field} must be nonempty text`) });
 		expect(failure.message).not.toMatch(/threadId|commentId/);
+	});
+	it('names both advertised fields when a comment read omits its target', async () => {
+		const recorder = toolExecutionRecorder();
+		const error = await new RuntimeTools(recorder.runtime).executeTool(randomDrawParticipant(), 'run-ref', 'read_comment_by_id', {},
+			{ mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal }).catch((error: unknown) => error);
+		const failure = toolFailurePayload(text, 'read_comment_by_id', {}, error);
+		expect(failure).toMatchObject({ code: 'bad_request', message: expect.stringContaining('Give exactly one of commentRef or commentRefs.') });
+		expect(failure.message).not.toContain('commentId');
 	});
 });
 

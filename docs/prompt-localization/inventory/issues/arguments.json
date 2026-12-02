@@ -851,7 +851,7 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/tool-args.ts",
-          "line": 101,
+          "line": 99,
           "kind": "direct"
         }
       ],
@@ -870,7 +870,7 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/tool-args.ts",
-          "line": 118,
+          "line": 116,
           "kind": "direct"
         }
       ],

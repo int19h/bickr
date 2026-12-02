@@ -1337,7 +1337,8 @@ describe("Tick flow", () => {
 		expect(result).toContain('c/cmt_drop_0');
 		expect(result).not.toContain('c/cmt_drop_7');
 		expect(result).toContain(replier.username);
-		expect(result).toContain('I posted:');
+		expect(result).toContain('replied to my comment c/cmt_mine_0');
+		expect(result).not.toContain('My comment 0 stays whole.');
 		expect(result).toContain('> Comment 0 stays whole.');
 		expect(result).not.toContain('…');
 		});

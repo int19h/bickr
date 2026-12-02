@@ -867,7 +867,7 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/tool-result-markdown.ts",
-          "line": 221,
+          "line": 228,
           "kind": "direct"
         }
       ],
@@ -2007,12 +2007,12 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/tool-result-markdown.ts",
-          "line": 258,
+          "line": 265,
           "kind": "direct"
         },
         {
           "file": "workers/agent-runtime/src/runtime/tool-results.ts",
-          "line": 140,
+          "line": 142,
           "kind": "direct"
         }
       ],

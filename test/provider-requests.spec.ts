@@ -560,7 +560,7 @@ describe("Provider requests", () => {
 			bot,
 			"run-read-comment-tree",
 			"read_comment_by_id",
-			{ commentId: childComment.id },
+			{ commentRef: formatCommentRef(childComment.id) },
 			{ mode: "normal", signal },
 		);
 		expect(String(readCommentResult.providerResult).split('\n').find(line => line.startsWith(`### ${formatCommentRef(childComment.id)} `))).toMatch(/\[timestamp: [^\]\n]+\] \(focused\)$/u);
@@ -569,7 +569,7 @@ describe("Provider requests", () => {
 			bot,
 			"run-read-comment-branch",
 			"read_comment_by_id",
-			{ commentId: comment.id },
+			{ commentRef: formatCommentRef(comment.id) },
 			{ mode: "normal", signal },
 		);
 		expect(String(readBranchResult.providerResult).split('\n').find(line => line.startsWith(`### ${formatCommentRef(comment.id)} `))).toMatch(/\[timestamp: [^\]\n]+\] \(focused\)$/u);
@@ -614,7 +614,7 @@ describe("Provider requests", () => {
 			bot,
 			"run-read-pruned-comment-branch",
 			"read_comment_by_id",
-			{ commentId: targetReply.id },
+			{ commentRef: formatCommentRef(targetReply.id) },
 			{ mode: "normal", signal },
 		);
 		const prunedBranchContent = String(prunedBranchResult.providerResult);
