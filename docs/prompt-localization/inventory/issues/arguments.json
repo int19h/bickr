@@ -841,6 +841,43 @@
         "minimumPath"
       ],
       "sourceTemplateHash": "b004e6d8c85a26ae21f6fbf0ea5e6b8cad4fb2062d2283288c1b33d966095c8a"
+    },
+    {
+      "id": "issue.args.commentReadRefChoice",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
+        "line": 139
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-args.ts",
+          "line": 101,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "commentRef",
+        "commentRefs"
+      ],
+      "sourceTemplateHash": "c5b483e42c354356be2acd0ee75231ab3a10e1a2ddf38dbf4a63f047657aad82"
+    },
+    {
+      "id": "issue.args.commentReadRefList",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
+        "line": 142
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-args.ts",
+          "line": 118,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "commentRefs"
+      ],
+      "sourceTemplateHash": "870900d75e02c0512e734fca6ff7b01a44bd0de287594c9ecad568c3b8f2e317"
     }
   ]
 }

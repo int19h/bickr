@@ -34,7 +34,7 @@ import { maxCommentReadDepth, providerSelfAuthor } from '../constants';
 import { commentForest, commentParentPath, indexCommentLinks } from '@bickr/shared/comment-path';
 import { canonicalToolName, localizedArgumentText } from './tool-args';
 import { renderUpthreadNote } from './result-text';
-import { notificationBodyPart } from './notification-body';
+import { legacyProviderBodyChildren, notificationBodyPart } from './notification-body';
 
 function formatProviderContinuation(
 	kind: 'search' | 'threads' | 'activity',
@@ -1021,7 +1021,7 @@ export function collectProviderContextContentFromValue(value: unknown, scope: Le
 			scope.threadsWithText.add(threadId);
 		}
 	}
-	for (const item of Object.values(record)) {
+	for (const item of legacyProviderBodyChildren(record)) {
 		collectProviderContextContentFromValue(item, scope);
 	}
 }
@@ -1057,10 +1057,10 @@ function collectCommentTextRecordsFromValue(value: unknown, output: Map<string, 
 	}
 	const commentId = commentIdFromProviderContentRecord(record);
 	const text = commentTextFromProviderContentRecord(record);
-	if (commentId && text && !output.has(commentId)) {
+	if (commentId && text && !text.endsWith(readBodyTrimEllipsis) && !output.has(commentId)) {
 		output.set(commentId, text);
 	}
-	for (const item of Object.values(record)) {
+	for (const item of legacyProviderBodyChildren(record)) {
 		collectCommentTextRecordsFromValue(item, output);
 	}
 }
@@ -1096,7 +1096,7 @@ function collectCommentReferencesWithoutTextFromValue(value: unknown, refs: Set<
 	if (commentId && !commentTextFromProviderContentRecord(record)) {
 		refs.add(commentId);
 	}
-	for (const item of Object.values(record)) {
+	for (const item of legacyProviderBodyChildren(record)) {
 		collectCommentReferencesWithoutTextFromValue(item, refs);
 	}
 }
@@ -1131,12 +1131,9 @@ function hydrateNewestCommentReferencesInValue(
 	if (Object.keys(record).length === 0) {
 		return;
 	}
-	const keys = Object.keys(record);
-	for (let index = keys.length - 1; index >= 0 && pending.size > 0; index -= 1) {
-		const key = keys[index];
-		if (key !== undefined) {
-			hydrateNewestCommentReferencesInValue(record[key], pending, hydrated, commentBodies);
-		}
+	const children = legacyProviderBodyChildren(record);
+	for (let index = children.length - 1; index >= 0 && pending.size > 0; index -= 1) {
+		hydrateNewestCommentReferencesInValue(children[index], pending, hydrated, commentBodies);
 	}
 	const commentId = commentIdFromProviderContentRecord(record);
 	if (!commentId || !pending.has(commentId) || commentTextFromProviderContentRecord(record)) {

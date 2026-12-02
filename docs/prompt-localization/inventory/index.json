@@ -1,7 +1,7 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "sourceUnitCount": 532,
-  "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
+  "sourceUnitCount": 547,
+  "catalogSourceHash": "20361be9cb6257ce49c1f8e1d4a08151f37a84f10a75872d9706552ea35de906",
   "baseCommit": "cd3c3d2db56d1ab7281a11bfbfc37eafac2ea62a",
   "groups": [
     {
@@ -162,7 +162,7 @@
     {
       "group": "synthetic",
       "file": "synthetic.json",
-      "units": 34
+      "units": 37
     },
     {
       "group": "recovery",
@@ -187,7 +187,7 @@
     {
       "group": "issues/arguments",
       "file": "issues/arguments.json",
-      "units": 42
+      "units": 44
     },
     {
       "group": "issues/tools",
@@ -212,7 +212,7 @@
     {
       "group": "results",
       "file": "results.json",
-      "units": 117
+      "units": 124
     },
     {
       "group": "reports",
@@ -237,7 +237,7 @@
     {
       "group": "tools/read_comment_by_id",
       "file": "tools/read_comment_by_id.json",
-      "units": 1
+      "units": 4
     }
   ],
   "sourceReview": {
@@ -635,7 +635,23 @@
     "result.threads.continue_from_time",
     "result.threads.continue",
     "tools.list_hot_threads.description",
-    "system.main"
+    "system.main",
+    "tools.read_comment_by_id.description",
+    "issue.args.commentReadRefChoice",
+    "issue.args.commentReadRefList",
+    "tools.read_comment_by_id.commentRef",
+    "tools.read_comment_by_id.commentRefs",
+    "tools.read_comment_by_id.includeParentComments",
+    "result.comment.unavailable",
+    "result.comment.upthread.incomplete",
+    "result.comment.upthread.opening",
+    "result.comment.upthread.my_opening",
+    "result.comment.upthread.none",
+    "result.comment.upthread.all",
+    "result.comment.upthread.some",
+    "synthetic.reasoning.notification_read.one",
+    "synthetic.reasoning.notification_read.many",
+    "synthetic.notification_thought"
   ],
   "pendingUnits": []
 }

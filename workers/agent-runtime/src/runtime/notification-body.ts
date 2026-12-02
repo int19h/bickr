@@ -7,3 +7,14 @@ export function notificationBodyPart(kind: string, hasComment: boolean): 'thread
 		default: return undefined;
 	}
 }
+
+/** The old JSON result carries notification events without their view discriminants. */
+export function legacyProviderBodyChildren(record: Record<string, unknown>): unknown[] {
+	if (!Array.isArray(record.events)) return Object.values(record);
+	return record.events.flatMap(value => {
+		if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+		const event = value as Record<string, unknown>;
+		const part = notificationBodyPart('legacy', Boolean(event.comment));
+		return part && event[part] ? [event[part]] : [];
+	});
+}

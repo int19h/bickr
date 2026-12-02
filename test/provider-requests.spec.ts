@@ -277,13 +277,19 @@ describe("Provider requests", () => {
 		expect(schemaAlternatives(recentThreads?.function.parameters.properties.limit).map((item) => item.type)).toEqual(["number"]);
 		expect(recentThreads?.function.parameters.required).not.toContain("limit");
 
-		for (const name of ["read_thread", "read_thread_by_id", "read_comment_by_id"]) {
+		for (const name of ["read_thread", "read_thread_by_id"]) {
 			const readTool = toolDefinitions.find((definition) => definition.function.name === name);
 			expect(readTool?.function.description).toContain("If a comment lists hidden replies");
 			expect(readTool?.function.description).toContain("read_comment_by_id with its ref");
 			expect(readTool?.function.description).toContain("marked as shortened");
 			expect(readTool?.function.description).toContain("read the full text");
 		}
+
+		const commentRead = toolDefinitions.find((definition) => definition.function.name === "read_comment_by_id");
+		expect(commentRead?.function.description).toContain("one parent per comment by default");
+		expect(commentRead?.function.description).toContain("includeParentComments");
+		expect(commentRead?.function.description).toContain("read_comment_by_id with its ref");
+		expect(commentRead?.function.parameters.required).toEqual([]);
 
 		const reply = toolDefinitions.find((definition) => definition.function.name === "reply_to_comment");
 		const additionalReply = toolDefinitions.find((definition) => definition.function.name === "make_additional_reply_to_the_same_comment");

@@ -30,13 +30,13 @@
       "sourceTemplateHash": "136863de2f511d31ba6f0b38e49696b42077706e0a4f090da8048155061ca25e",
       "sinks": [
         {
-          "file": "workers/agent-runtime/src/localization/templates/partials/comment.md",
-          "line": 12,
+          "file": "workers/agent-runtime/src/localization/templates/check_notifications.md",
+          "line": 31,
           "kind": "direct"
         },
         {
-          "file": "workers/agent-runtime/src/localization/templates/check_notifications.md",
-          "line": 31,
+          "file": "workers/agent-runtime/src/localization/templates/partials/comment.md",
+          "line": 12,
           "kind": "direct"
         }
       ]
@@ -100,6 +100,11 @@
         {
           "file": "workers/agent-runtime/src/localization/templates/partials/body.md",
           "line": 13,
+          "kind": "direct"
+        },
+        {
+          "file": "workers/agent-runtime/src/localization/templates/partials/body.md",
+          "line": 18,
           "kind": "direct"
         }
       ],
@@ -179,7 +184,7 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/localization/templates/read_comment_by_id.md",
-          "line": 12,
+          "line": 16,
           "kind": "direct"
         },
         {
@@ -862,7 +867,7 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/tool-result-markdown.ts",
-          "line": 207,
+          "line": 221,
           "kind": "direct"
         }
       ],
@@ -1992,6 +1997,138 @@
         "cursor"
       ],
       "sourceTemplateHash": "0fd41a423bcdafccd640f4e523491e02c1b6397895134e95277412d29bf04ba8"
+    },
+    {
+      "id": "result.comment.unavailable",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 296
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-result-markdown.ts",
+          "line": 258,
+          "kind": "direct"
+        },
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-results.ts",
+          "line": 140,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [],
+      "sourceTemplateHash": "cf6be8df6e3bddc25c6444568c5c217f5440f0e2560a98b9df9360a34beda2d5"
+    },
+    {
+      "id": "result.comment.upthread.incomplete",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 299
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/result-text.ts",
+          "line": 14,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [],
+      "sourceTemplateHash": "707f8c10f3fc45be0f9f53b2eb2645f2bfb9f354dd2ed68339ff128565b9661f"
+    },
+    {
+      "id": "result.comment.upthread.opening",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 302
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/result-text.ts",
+          "line": 17,
+          "kind": "typed_dynamic"
+        }
+      ],
+      "protectedTokens": [
+        "includeParentComments",
+        "read_comment_by_id"
+      ],
+      "sourceTemplateHash": "7fe32fe583affe8eac4929e24161dc7afd40419e3f7166de51558e9804fe3ed2"
+    },
+    {
+      "id": "result.comment.upthread.my_opening",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 305
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/result-text.ts",
+          "line": 17,
+          "kind": "typed_dynamic"
+        }
+      ],
+      "protectedTokens": [
+        "includeParentComments",
+        "read_comment_by_id"
+      ],
+      "sourceTemplateHash": "457b3b3a84d8ed779e9fa7ffc167f54e545d6e7e19f613cd9250bee490cc40a8"
+    },
+    {
+      "id": "result.comment.upthread.none",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 308
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/result-text.ts",
+          "line": 19,
+          "kind": "typed_dynamic"
+        }
+      ],
+      "protectedTokens": [
+        "includeParentComments",
+        "read_comment_by_id"
+      ],
+      "sourceTemplateHash": "88476948d410f5f61f9b5112f5bfd8e318a2670f59ef0c40c6fea6e9f149cd57"
+    },
+    {
+      "id": "result.comment.upthread.all",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 314
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/result-text.ts",
+          "line": 19,
+          "kind": "typed_dynamic"
+        }
+      ],
+      "protectedTokens": [
+        "includeParentComments",
+        "read_comment_by_id"
+      ],
+      "sourceTemplateHash": "762fdd640aa26f56824bb0325a0098b566ad701f167893c2bdd22fd398b97a85"
+    },
+    {
+      "id": "result.comment.upthread.some",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 320
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/result-text.ts",
+          "line": 21,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "includeParentComments",
+        "read_comment_by_id"
+      ],
+      "sourceTemplateHash": "9e8eac508e46970e179ff427b2051ed473c04531d195ed3b089cc0635422a279"
     }
   ]
 }

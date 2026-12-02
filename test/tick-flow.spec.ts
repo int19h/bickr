@@ -1012,7 +1012,7 @@ describe("Tick flow", () => {
 					return { seq, runId: "run-profile-context", role: message.role, message };
 				},
 				readCommentTreeTokenBudget: async () => tokenBudget,
-				...(oversizedProfile ? { syntheticProfilesForUsernames: async () => [{
+				...(oversizedProfile ? { viewProfilesForUsernames: async () => [{
 					...referencedProfile,
 					shortBio: lt('Large profile '.repeat(500)),
 				}] } : {}),
@@ -1059,7 +1059,8 @@ describe("Tick flow", () => {
 		expect(resultTextForTool(disabled, 'view_profiles')).not.toContain('`notice-note`');
 		const exhausted = await buildWithActiveRows([], true, 80, true);
 		expect(resultTextForTool(exhausted, 'check_notifications')).toContain(`u/${referencedProfile.handle}`);
-		expect(toolNames(exhausted)).toEqual(['check_notifications']);
+		expect(toolNames(exhausted)).toEqual(['check_notifications', 'view_profiles']);
+		expect(resultTextForTool(exhausted, 'view_profiles')).not.toContain('Large profile');
 	});
 
 	it("deduplicates inline notification content against active context and same-tick repeats", async () => {
@@ -2017,7 +2018,7 @@ describe("Tick flow", () => {
 				return { seq: messages.length, runId: "run-deep-spotlight", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => 1,
-			syntheticProfilesForUsernames: async () => [],
+			viewProfilesForUsernames: async () => [],
 			activeLoopMessagesForProvider: () => messages,
 			activeLoopMessageRows: () => [],
 		}));

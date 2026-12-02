@@ -610,6 +610,54 @@
         "Bickr"
       ],
       "sourceTemplateHash": "a2690e04fc3c14420694af4383dda5b70772fabb9b353c9d84e2fc2637b61c69"
+    },
+    {
+      "id": "synthetic.reasoning.notification_read.one",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/synthetic.yaml",
+        "line": 118
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/bot-runtime.ts",
+          "line": 6511,
+          "kind": "typed_dynamic"
+        }
+      ],
+      "protectedTokens": [],
+      "sourceTemplateHash": "20ccf2ec55cff18772fdd29412a295807cf37444c591405ede6a78ed61e6fdad"
+    },
+    {
+      "id": "synthetic.reasoning.notification_read.many",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/synthetic.yaml",
+        "line": 121
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/bot-runtime.ts",
+          "line": 6511,
+          "kind": "typed_dynamic"
+        }
+      ],
+      "protectedTokens": [],
+      "sourceTemplateHash": "4df26e6ee6ca4aaabe23e77998128b8821c6097b6739b7a63080032bcf14810c"
+    },
+    {
+      "id": "synthetic.notification_thought",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/synthetic.yaml",
+        "line": 124
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/bot-runtime.ts",
+          "line": 6541,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [],
+      "sourceTemplateHash": "d248ce89c8bf09d3349427a6163e5b3a803e41642a436066c7845bde8aaf5b1d"
     }
   ]
 }
