@@ -20,6 +20,7 @@ import {
 	main,
 	openRouterEndpointAvailability,
 	parseArgs,
+	planModelProbes,
 	providerPrefillControlRequest,
 	providerPrefillRequest,
 	providerRequiredToolCallRequest,
@@ -518,8 +519,8 @@ describe('incremental probe evidence', () => {
 					id: model.id,
 					architecture: { output_modalities: ['text'] },
 					context_length: model.contextLength ?? 128_000,
-					reasoning: { mandatory: model.mandatory, supported_efforts: [model.effort ?? 'low'] },
-					supported_parameters: ['reasoning'],
+					reasoning: model.reasoning ?? { mandatory: model.mandatory, supported_efforts: [model.effort ?? 'low'] },
+					supported_parameters: model.supportedParameters ?? ['reasoning'],
 				})),
 			});
 			const id = new URL(url).pathname.split('/').slice(4, -1).map(decodeURIComponent).join('/');
@@ -527,7 +528,10 @@ describe('incremental probe evidence', () => {
 			if (!model) throw new Error(`Unexpected endpoint request for ${id}`);
 			endpointRequests.push(id);
 			if (model.endpointStatus) return Response.json({}, { status: model.endpointStatus });
-			return Response.json({ data: { endpoints: (model.providers ?? [providerA]).map((tag) => ({ tag, status: 0 })) } });
+			const endpoints = model.endpoints ?? (model.providers ?? [providerA]).map((tag) => ({
+				tag, status: 0, supported_parameters: model.endpointParameters?.[tag],
+			}));
+			return Response.json({ data: { endpoints } });
 		});
 		try {
 			await fs.writeFile(input, generatedTableText(legacyRows));
@@ -667,8 +671,11 @@ describe('incremental probe evidence', () => {
 			expect(acceptance).toMatchObject({
 				status: 'supported',
 				request: {
-					writerVersion: 1, model: modelId, mandatoryReasoning: true,
-					route: { kind: 'unpinned', providers: [providerA, providerB] },
+					writerVersion: 2, model: modelId,
+					catalogModel: { reasoning: { mandatory: true, supported_efforts: ['high'] }, supportedParameters: ['reasoning'] },
+					route: { kind: 'unpinned', providers: [providerA, providerB].map((provider) => ({
+						provider, endpointDeclarations: [{ status: 0 }],
+					})) },
 					reasoning: { mode: 'off', effort: 'none' },
 				},
 			});
@@ -678,11 +685,122 @@ describe('incremental probe evidence', () => {
 				expect(pinned).toContainEqual({
 					status: 'supported',
 					request: {
-						...acceptance.request, shape, route: { kind: 'provider', provider: providerA },
+						...acceptance.request, shape,
+						route: { kind: 'provider', provider: providerA, endpointDeclarations: [{ status: 0 }] },
 						reasoning: { mode: 'on', effort: 'high' },
 					},
 				});
 			}
+		});
+	});
+
+	it('records every catalog field read by request planning', () => {
+		const observeReads = (record, reads) => new Proxy(record, {
+			get(target, key) {
+				reads.add(key);
+				return Reflect.get(target, key);
+			},
+			has(target, key) {
+				reads.add(key);
+				return Reflect.has(target, key);
+			},
+			getOwnPropertyDescriptor(target, key) {
+				reads.add(key);
+				return Reflect.getOwnPropertyDescriptor(target, key);
+			},
+		});
+		const modelReads = new Set();
+		const providerReads = new Set();
+		const model = observeReads({
+			id: 'anthropic/test-model', reasoning: { mandatory: true, supported_efforts: ['max', 'none', 'low'] },
+			supportedParameters: ['reasoning', 'tools', 'tool_choice', 'response_format', 'structured_outputs'], contextLength: 4096,
+		}, modelReads);
+		const provider = observeReads({
+			provider: providerA, endpointDeclarations: [{ status: 0, supportedParameters: ['reasoning', 'tools'] }],
+			promptPrice: 0.001,
+		}, providerReads);
+		const selection = { mode: 'full', onlyAffected: false,
+			capabilities: new Set(['disabledReasoning', 'prefill', 'requiredToolCalls', 'structuredOutputs', 'cacheControl']) };
+		for (const providers of [[provider], []]) {
+			const plan = planModelProbes(model, providers, [], [], selection);
+			const jobs = [...plan.modelJobs, ...plan.ifAccepted.map(({ job }) => job)].filter(Boolean);
+			expect(jobs.length).toBeGreaterThan(0);
+			for (const { request } of jobs) {
+				expect(new Set(['id', ...Object.keys(request.catalogModel)])).toEqual(modelReads);
+				if (providers.length === 0) continue;
+				const route = request.route.kind === 'unpinned' ? request.route.providers[0] : request.route;
+				const { kind: _kind, ...fields } = route;
+				expect(new Set(Object.keys(fields))).toEqual(providerReads);
+			}
+		}
+	});
+
+	it.each([false, true])('remeasures captured Haiku when none becomes available %s', async (available) => {
+		const { model: captured, endpoints } = JSON.parse(await fs.readFile(
+			new URL('./fixtures/openrouter-haiku-probe-catalog.json', import.meta.url), 'utf8',
+		));
+		const efforts = (supportsNone) => captured.reasoning.supported_efforts.filter((effort) => supportsNone || effort !== 'none');
+		const model = {
+			id: captured.id, contextLength: captured.context_length, supportedParameters: captured.supported_parameters,
+			reasoning: { ...captured.reasoning, supported_efforts: efforts(!available) }, endpoints,
+		};
+		await fixture([model, free], (request) =>
+			off(request) && !model.reasoning.supported_efforts.includes('none') ? rejection() : successful(request),
+		async ({ run, requests }) => {
+			const seed = await run('seed', ['--mode', 'full']);
+			expect(seed.rows.get(model.id).disabledReasoning).toBe(!available);
+			model.reasoning.supported_efforts = efforts(available);
+			const modes = [
+				['ordinary', ['--mode', 'new']],
+				['backfill', ['--backfill-reasoning-off']],
+				['affected', ['--only-affected', '--capability', 'required-tool-calls']],
+			];
+			const fresh = await run('fresh', ['--mode', 'full'], seed.output);
+			for (const [name, args] of [...modes, ['seed', ['--mode', 'full']]]) {
+				requests.length = 0;
+				const after = name === 'seed' ? await run(name, args) : await run(name, args, seed.output);
+				expect(requests).toHaveLength(available ? 63 : 53);
+				const row = after.rows.get(model.id);
+				expect(row.disabledReasoning).toBe(available);
+				for (const { reasoningOff } of row.requiredToolCalls.providers) {
+					expect(reasoningOff.status).toBe(available ? 'supported' : 'unknown');
+				}
+				expect(await fs.readFile(after.output)).toEqual(await fs.readFile(fresh.output));
+			}
+		});
+	});
+
+	it.each([false, true])('remeasures after the advertised tool and schema parameters become available %s', async (available) => {
+		const parameters = (supported) => ['reasoning', 'tools', ...(supported
+			? ['tool_choice', 'response_format', 'structured_outputs'] : [])];
+		const model = {
+			id: 'vendor/param-precondition', providers: [providerA], contextLength: 32_768,
+			reasoning: { supported: true, supported_efforts: ['low'] },
+			supportedParameters: parameters(!available), endpointParameters: { [providerA]: parameters(!available) },
+		};
+		await fixture([model, free], (request) => (
+			request.tool_choice === 'required' && !model.endpointParameters[providerA].includes('tool_choice') ||
+			request.response_format && !model.supportedParameters.includes('response_format')
+		) ? rejection() : successful(request), async ({ run, requests }) => {
+			const seed = await run('seed', ['--mode', 'full']);
+			model.supportedParameters = parameters(available);
+			model.endpointParameters[providerA] = parameters(available);
+			requests.length = 0;
+			const incremental = await run('incremental', ['--mode', 'new'], seed.output);
+			expect(requests).toHaveLength(14);
+			const row = incremental.rows.get(model.id);
+			expect(row.structuredOutputs).toBe(available);
+			expect(supportedSlots.map((slot) => row.requiredToolCalls.providers[0][slot].status))
+				.toEqual(Array(3).fill(available ? 'supported' : 'unsupported'));
+			const fresh = await run('fresh', ['--mode', 'full'], seed.output);
+			expect(await fs.readFile(incremental.output)).toEqual(await fs.readFile(fresh.output));
+			model.supportedParameters.reverse();
+			model.endpointParameters[providerA].reverse();
+			model.reasoning.supported_efforts.reverse();
+			requests.length = 0;
+			const reordered = await run('reordered', ['--mode', 'new'], incremental.output);
+			expect(requests).toEqual([]);
+			expect(await fs.readFile(reordered.output)).toEqual(await fs.readFile(incremental.output));
 		});
 	});
 
@@ -707,7 +825,7 @@ describe('incremental probe evidence', () => {
 			const seed = await run('seed', ['--mode', 'full']);
 			const current = await fs.readFile(seed.output, 'utf8');
 			const old = path.join(directory, 'different-writer.ts');
-			await fs.writeFile(old, current.replaceAll('"writerVersion":1', '"writerVersion":0'));
+			await fs.writeFile(old, current.replaceAll('"writerVersion":2', '"writerVersion":1'));
 			requests.length = 0;
 			const after = await run('new', ['--mode', 'new'], old);
 			expect(requests).toHaveLength(14);
@@ -861,8 +979,79 @@ describe('incremental probe evidence', () => {
 		});
 	});
 
+	it.each([{ providers: [providerA] }, { providers: [] }])('resumes three one-row new batches past zero-work endpoints %j', async ({ providers }) => {
+		const batch = { id: 'vendor/a:batch', providers };
+		const z = { id: 'vendor/z' };
+		await fixture([free, batch, z], successful, async ({ run, requests, endpointRequests, directory }) => {
+			const args = ['--mode', 'new', '--batch-size', '1'];
+			const first = await run('resume', args);
+			expect([...first.rows.keys()]).toEqual([free.id, batch.id]);
+			expect(endpointRequests).toEqual([batch.id]);
+			expect(requests).toEqual([]);
+			const progress = JSON.parse(await fs.readFile(path.join(directory, 'resume.json'), 'utf8'));
+			expect(progress.observations).toContainEqual([batch.id, []]);
+			const second = await run('resume', args);
+			expect([...second.rows.keys()]).toEqual([free.id, batch.id, z.id]);
+			expect(requests.length).toBeGreaterThan(0);
+			expect(requests.every((request) => request.model === z.id)).toBe(true);
+			requests.length = 0;
+			const third = await run('resume', args);
+			expect([...third.rows]).toEqual([...second.rows]);
+			expect(requests).toEqual([]);
+		});
+	});
+
+	it.each([false, true])('makes progress past a zero-work row during in-place full refresh (stale retained row %s)', async (stale) => {
+		const batch = { id: 'vendor/a:batch' };
+		const z = { id: 'vendor/z' };
+		const models = [free, z];
+		await fixture(models, successful, async ({ run, requests, directory }) => {
+			const seed = await run('seed', ['--mode', 'full']);
+			const inPlace = path.join(directory, 'in-place.ts');
+			await fs.copyFile(seed.output, inPlace);
+			models.push(batch);
+			if (stale) z.effort = 'high';
+			requests.length = 0;
+			const args = ['--mode', 'full', '--batch-size', '1'];
+			const first = run('in-place', args, inPlace);
+			if (stale) await expect(first).rejects.toThrow('Rows need current request evidence: vendor/z');
+			else expect([...((await first).rows).keys()]).toEqual([free.id, batch.id, z.id]);
+			expect(requests).toEqual([]);
+			const second = await run('in-place', args, inPlace);
+			expect([...second.rows.keys()]).toEqual([free.id, batch.id, z.id]);
+			expect(requests.length).toBeGreaterThan(0);
+			expect(requests.every((request) => request.model === z.id)).toBe(true);
+			requests.length = 0;
+			await run('in-place', args, inPlace);
+			expect(requests).toEqual([]);
+		});
+	});
+
+	it('publishes valid retained rows when a bounded full refresh defers them', async () => {
+		const a = { id: 'vendor/a' };
+		const z = { id: 'vendor/z' };
+		await fixture([free, a, z], successful, async ({ run, requests }) => {
+			const seed = await run('seed', ['--mode', 'full']);
+			requests.length = 0;
+			const args = ['--mode', 'full', '--batch-size', '1'];
+			const first = await run('bounded', args, seed.output);
+			expect(requests.length).toBeGreaterThan(0);
+			expect(requests.every((request) => request.model === a.id)).toBe(true);
+			expect([...first.rows]).toEqual([...seed.rows]);
+			requests.length = 0;
+			const second = await run('bounded', args, seed.output);
+			expect(requests.length).toBeGreaterThan(0);
+			expect(requests.every((request) => request.model === z.id)).toBe(true);
+			expect([...second.rows]).toEqual([...seed.rows]);
+		});
+	});
+
 	it('matches a fresh full pass across seeded catalog transitions and selector orders', async () => {
-		const model = { id: modelId, providers: [providerA], mandatory: false, effort: 'low' };
+		const advertised = ['reasoning', 'tools', 'tool_choice', 'response_format', 'structured_outputs'];
+		const model = {
+			id: modelId, providers: [providerA], reasoning: { mandatory: false, supported_efforts: ['low', 'max', 'none'] },
+			supportedParameters: [...advertised], endpointParameters: { [providerA]: [...advertised], [providerB]: [...advertised] },
+		};
 		const nextInt = (limit) => {
 			random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
 			return (random >>> 16) % limit;
@@ -877,24 +1066,56 @@ describe('incremental probe evidence', () => {
 			['--model', modelId, '--capability', 'context-length'],
 		];
 		await fixture([model, free], (request) => {
-			if (model.mandatory && off(request) && model.providers.includes(providerB)) return rejection();
+			if (off(request) && (!model.reasoning.supported_efforts.includes('none') ||
+				(model.reasoning.mandatory && model.providers.includes(providerB)))) return rejection();
+			const endpointSets = pin(request) ? [model.endpointParameters[pin(request)]]
+				: model.providers.map((provider) => model.endpointParameters[provider]);
+			if ((request.tool_choice === 'required' || request.response_format) &&
+				[model.supportedParameters, ...endpointSets].some((set) => advertised.some((parameter) => !set.includes(parameter)))) {
+				return rejection();
+			}
+			if (request.response_format && !model.reasoning.supported_efforts.includes('max')) return rejection();
 			if (pin(request) === providerA && request.reasoning?.effort === 'high' &&
 				(request.tool_choice === 'required' || request.messages.at(-1).role === 'assistant')) return rejection();
 			return successful(request);
 		}, async ({ run }) => {
 			let incremental = await run('seed', ['--mode', 'full']);
-			for (let transition = 0; transition < 24; transition += 1) {
-				model.providers = rosters[nextInt(rosters.length)];
-				model.effort = nextInt(2) ? 'high' : 'low';
-				model.mandatory = nextInt(2) === 1;
-				model.contextLength = 128_000 + nextInt(4);
+			let transition = 0;
+			const compareTransition = async () => {
 				const seed = incremental.output;
+				const fresh = await run(`fresh-${transition}`, ['--mode', 'full'], seed);
+				const expected = await fs.readFile(fresh.output);
 				for (let step = 0; step < 2; step += 1) {
 					incremental = await run(`incremental-${transition}-${step}`, commands[nextInt(commands.length)], incremental.output);
+					expect(await fs.readFile(incremental.output)).toEqual(expected);
 				}
-				const fresh = await run(`fresh-${transition}`, ['--mode', 'full'], seed);
-				expect(await fs.readFile(incremental.output)).toEqual(await fs.readFile(fresh.output));
+				transition += 1;
+			};
+			// Isolate each declaration change, in both directions, so another
+			// changed field cannot hide an omitted prerequisite.
+			model.reasoning.supported_efforts = ['low'];
+			await compareTransition();
+			model.reasoning.supported_efforts = ['low', 'max', 'none'];
+			await compareTransition();
+			model.reasoning.supported_efforts = ['low', 'none'];
+			await compareTransition();
+			model.reasoning.supported_efforts = ['low', 'max', 'none'];
+			await compareTransition();
+			for (const parameters of [model.supportedParameters, model.endpointParameters[providerA]]) {
+				for (const parameter of advertised) {
+					parameters.splice(parameters.indexOf(parameter), 1);
+					await compareTransition();
+					parameters.push(parameter);
+					await compareTransition();
+				}
+			}
+			for (let sample = 0; sample < 24; sample += 1) {
+				model.providers = rosters[nextInt(rosters.length)];
+				model.reasoning.supported_efforts = [nextInt(2) ? 'high' : 'low', ...(nextInt(2) ? ['max', 'none'] : [])];
+				model.reasoning.mandatory = nextInt(2) === 1;
+				model.contextLength = 128_000 + nextInt(4);
+				await compareTransition();
 			}
 		});
-	});
+	}, 30_000);
 });
