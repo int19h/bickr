@@ -192,7 +192,9 @@ export function AgentLogSessionModal({ session, onClose }: { session: AgentLogCo
 							? 'Compaction failed'
 							: outcome.kind === 'pending'
 								? 'Compaction in progress'
-								: 'Compaction skipped'}
+								: outcome.kind === 'skipped'
+									? 'Compaction skipped'
+									: 'Unknown compaction outcome'}
 			</p>
 			{(outcome.kind === 'failed' || outcome.kind === 'partial') && (
 				<>

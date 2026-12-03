@@ -313,7 +313,9 @@ function AgentLogNoticeView({
 					? `Compaction partly succeeded · ${outcome.failedBatchCount} ${outcome.failedBatchCount === 1 ? 'batch' : 'batches'} failed`
 					: outcome.kind === 'pending' || outcome.kind === 'succeeded'
 						? 'Compaction began here'
-						: 'Compaction skipped';
+						: outcome.kind === 'skipped'
+							? 'Compaction skipped'
+							: 'Unknown compaction outcome';
 			return (
 				<div className="agent-log-notice" id={`loop-session-${notice.sessionId}`}>
 					<button

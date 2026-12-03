@@ -1,4 +1,3 @@
-import { Buffer } from 'node:buffer';
 import { runtimeStoredValueByteLimit } from '../constants';
 
 export { runtimeStoredValueByteLimit } from '../constants';
@@ -79,11 +78,26 @@ export function assertRuntimeStoredValue(value: unknown): void {
 	if (jsonSize(value, runtimeStoredValueByteLimit) === Infinity) throw new RuntimeStoredValueTooLargeError();
 }
 
+function storedStringFits(text: string): boolean {
+	let bytes = 0;
+	for (let index = 0; index < text.length && bytes <= runtimeStoredValueByteLimit; index++) {
+		const unit = text.charCodeAt(index);
+		const next = text.charCodeAt(index + 1);
+		if (unit >= 0xd800 && unit <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+			bytes += 4;
+			index++;
+		} else {
+			bytes += unit < 0x80 ? 1 : unit < 0x800 ? 2 : 3;
+		}
+	}
+	return bytes <= runtimeStoredValueByteLimit;
+}
+
 export function runtimeStoredJson(value: unknown): string {
 	assertRuntimeStoredValue(value);
 	const json = JSON.stringify(value);
 	// The estimator accepts plain records. A future value with a custom JSON
 	// representation still has to pass the final SQL binding limit.
-	if (Buffer.byteLength(json) > runtimeStoredValueByteLimit) throw new RuntimeStoredValueTooLargeError();
+	if (!storedStringFits(json)) throw new RuntimeStoredValueTooLargeError();
 	return json;
 }

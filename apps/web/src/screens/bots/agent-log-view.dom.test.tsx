@@ -223,7 +223,7 @@ describe('Loop cards', () => {
 		act(() => [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('No response'))!.click());
 		expect(actions.onRequest).toHaveBeenCalledWith('failed', true);
 	});
-	it.each(['pending', 'succeeded', 'failed', 'partial', 'future'])('renders the compaction outcome %s', (kind) => {
+	it.each(['pending', 'succeeded', 'failed', 'partial', 'skipped', 'future'])('renders the compaction outcome %s', (kind) => {
 		const outcome = { ...sessionFixture.outcome, kind } as typeof sessionFixture.outcome;
 		const entry: AgentLogEntry = {
 			kind: 'notice',
@@ -238,7 +238,9 @@ describe('Loop cards', () => {
 					? '1 batch failed'
 					: kind === 'future'
 						? 'Unknown compaction outcome'
-						: 'Compaction began here',
+						: kind === 'skipped'
+							? 'Compaction skipped'
+							: 'Compaction began here',
 		);
 		act(() => container.querySelector<HTMLButtonElement>('.agent-log-compaction')!.click());
 		expect(actions.onSession).toHaveBeenCalledWith(sessionFixture.id);
@@ -296,6 +298,15 @@ describe('Loop detail views', () => {
 		expect(container.textContent).toContain('summary_not_shorter');
 		expect(container.textContent).toContain('1 batch failed');
 	});
+	it.each([
+		['skipped', 'Compaction skipped'],
+		['future', 'Unknown compaction outcome'],
+	])('labels the %s compaction session', (kind, label) => {
+		const outcome = { kind } as typeof sessionFixture.outcome;
+		act(() => root.render(<AgentLogSessionModal session={{ ...sessionFixture, outcome }} onClose={() => {}} />));
+		expect(container.textContent).toContain(label);
+	});
+
 	it('traps keyboard focus, closes with Escape, and restores the trigger', () => {
 		const trigger = document.createElement('button');
 		document.body.append(trigger);
