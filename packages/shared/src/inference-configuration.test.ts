@@ -95,13 +95,14 @@ describe("canonical inference configuration resolution", () => {
 		const unsupported = node("unsupported", "account_default", null, {
 			reasoning: value({ kind: "reasoning_disabled" }),
 			supportsPrefill: value(true),
+			providerRouting: value({ only: ["deepseek"] }),
 		});
 		const clamped = resolveInferenceConfiguration([unsupported], {
 			defaults: {
 				...defaultBickrInferenceDefaults,
 				fields: {
 					...defaultBickrInferenceDefaults.fields,
-					model: "deepseek/deepseek-v4-flash-0731",
+					model: "deepseek/deepseek-v4-pro-0813",
 				},
 			},
 		});

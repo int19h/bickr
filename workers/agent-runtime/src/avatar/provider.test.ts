@@ -88,8 +88,8 @@ describe("provider avatar tool policy", () => {
 	it("resolves avatar automatic tool policy from the avatar reasoning shape", () => {
 		const settings = {
 			baseUrl: "https://openrouter.ai/api/v1",
-			model: "deepseek/deepseek-v3.2",
-			providerRouting: { only: ["atlas-cloud/fp8"], allow_fallbacks: false },
+			model: "deepseek/deepseek-v4.1-flash",
+			providerRouting: { only: ["siliconflow/fp8"], allow_fallbacks: false },
 			toolCallRequest: { kind: "bickr_automatic" as const },
 		};
 

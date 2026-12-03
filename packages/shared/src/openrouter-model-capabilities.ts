@@ -8,74 +8,36 @@ import {
 	type BotStructuredToolCalls,
 	type JsonObject,
 } from "./model";
-import { generatedOpenRouterModelCapabilityEntries } from "./openrouter-model-capabilities.generated";
+import {
+	generatedOpenRouterModelCapabilityEntries,
+	type GeneratedOpenRouterModelCapabilities,
+} from "./openrouter-model-capabilities.generated";
 import type { ProviderErrorCause } from "./runtime-errors";
 
 export type OpenRouterModelCapabilities = {
 	prefill: PrefillCapabilities;
 	structuredOutputs: boolean;
 	requiredToolCalls: RequiredToolCallCapabilities;
+	// True means the route accepts effort: "none". Aliases can clamp the effort and still report reasoning tokens.
 	disabledReasoning: boolean;
 	cacheControl: boolean;
 	compactionReasoning: CompactionReasoningCapabilities;
 	contextLength?: number;
 };
 
-export type PrefillObservationSource =
-	| "probe"
-	| "legacy_boolean"
-	| "custom_provider_policy"
-	| "conservative_policy";
+export type PrefillObservationSource = RequiredToolCallObservationSource;
 
-export type PrefillProviderCapabilities = {
-	provider: string;
-	providerDefault: RequiredToolCallObservation;
-	reasoningOff: RequiredToolCallObservation;
-	reasoningOn: RequiredToolCallReasoningOnObservation;
-};
+export type PrefillProviderCapabilities = RequiredToolCallProviderCapabilities;
 
-export type OpenRouterPrefillCapabilities = {
-	kind: "provider_matrix";
-	version: 2;
-	providers: readonly PrefillProviderCapabilities[];
-	fallback: { supported: boolean; source: Exclude<PrefillObservationSource, "probe"> };
-};
+export type OpenRouterPrefillCapabilities = OpenRouterRequiredToolCallCapabilities;
 
-export type FixedPrefillPolicy = {
-	kind: "fixed_policy";
-	supported: boolean;
-	source: "custom_provider_policy" | "conservative_policy";
-};
+export type FixedPrefillPolicy = FixedRequiredToolCallPolicy;
 
 export type PrefillCapabilities = OpenRouterPrefillCapabilities | FixedPrefillPolicy;
 
-export type PrefillProviderEvidence =
-	| { kind: "observed"; provider: string; observation: RequiredToolCallObservation | RequiredToolCallReasoningOnObservation }
-	| { kind: "unobserved"; provider: string };
+export type PrefillProviderEvidence = RequiredToolCallProviderEvidence;
 
-export type PrefillCapabilityResolution =
-	| {
-			kind: "provider_aggregate";
-			status: RequiredToolCallObservationStatus;
-			providers: readonly PrefillProviderEvidence[];
-	  }
-	| {
-			kind: "fallback_observation";
-			status: "supported" | "unsupported";
-			observedStatus: "unknown";
-			source: OpenRouterPrefillCapabilities["fallback"]["source"];
-			providers: readonly PrefillProviderEvidence[];
-	  }
-	| {
-			kind: "fallback";
-			status: "supported" | "unsupported";
-			source: OpenRouterPrefillCapabilities["fallback"]["source"];
-	  }
-	| {
-			kind: "fixed_policy";
-			status: "supported" | "unsupported";
-			source: FixedPrefillPolicy["source"];
-	  };
+export type PrefillCapabilityResolution = RequiredToolCallResolutionObservation;
 
 export type AppliedPrefillPolicy =
 	| { request: null; reasoningShape: RequiredToolCallReasoningShape; applied: false; adjustment: null; capability: null }
@@ -90,6 +52,7 @@ export type AppliedPrefillPolicy =
 
 export type RequiredToolCallReasoningShape = "provider_default" | "reasoning_off" | "reasoning_on";
 export type RequiredToolCallObservationStatus = "supported" | "unsupported" | "unknown" | "not_applicable";
+type ModelReasoningOffObservationStatus = Exclude<RequiredToolCallObservationStatus, "not_applicable">;
 export type RequiredToolCallObservationSource =
 	| "probe"
 	| "legacy_boolean"
@@ -117,6 +80,7 @@ export type OpenRouterRequiredToolCallCapabilities = {
 	version: 2;
 	providers: readonly RequiredToolCallProviderCapabilities[];
 	fallback: { supported: boolean; source: Exclude<RequiredToolCallObservationSource, "probe"> };
+	modelReasoningOff?: ModelReasoningOffObservationStatus;
 };
 
 export type FixedRequiredToolCallPolicy = {
@@ -131,7 +95,14 @@ export type RequiredToolCallProviderEvidence =
 	| { kind: "observed"; provider: string; observation: RequiredToolCallObservation | RequiredToolCallReasoningOnObservation }
 	| { kind: "unobserved"; provider: string };
 
+type ModelCapabilityObservation = {
+	kind: "model_observation";
+	status: "unsupported";
+	source: "probe";
+};
+
 export type RequiredToolCallResolutionObservation =
+	| ModelCapabilityObservation
 	| {
 			kind: "provider_aggregate";
 			status: RequiredToolCallObservationStatus;
@@ -176,6 +147,7 @@ export type AppliedToolCallPolicy = {
 };
 
 export type CompactCapabilityOutcome =
+	| ModelCapabilityObservation
 	| {
 			kind: "provider_aggregate";
 			status: RequiredToolCallObservationStatus;
@@ -696,7 +668,7 @@ export function requiredToolCallResolution(
 	shape: RequiredToolCallReasoningShape,
 	providerRouting?: JsonObject,
 ): RequiredToolCallResolution {
-	const observation = requiredToolCallResolutionObservation(capabilities, shape, providerRouting);
+	const observation = resolveCapabilityObservation(capabilities, shape, providerRouting);
 	if (requested !== "require") return { shape, observation, applied: requested, adjustment: null };
 	switch (observation.status) {
 		case "supported": return { shape, observation, applied: requested, adjustment: null };
@@ -751,7 +723,7 @@ export function resolvePrefillPolicy(
 ): AppliedPrefillPolicy {
 	if (request === undefined) return { request: null, reasoningShape, applied: false, adjustment: null, capability: null };
 	if (!request) return { request: false, reasoningShape, applied: false, adjustment: null, capability: null };
-	const capability = prefillCapabilityResolution(capabilities, reasoningShape, providerRouting);
+	const capability = resolveCapabilityObservation(capabilities, reasoningShape, providerRouting);
 	switch (capability.status) {
 		case "supported": return { request: true, reasoningShape, applied: true, adjustment: null, capability };
 		case "unsupported": return { request: true, reasoningShape, applied: false, adjustment: "prefill_unsupported", capability };
@@ -779,7 +751,7 @@ export function compactAppliedPrefillPolicy(policy: AppliedPrefillPolicy): Compa
 }
 
 function compactCapabilityOutcome(
-	capability: RequiredToolCallResolutionObservation | PrefillCapabilityResolution,
+	capability: RequiredToolCallResolutionObservation,
 ): CompactCapabilityOutcome {
 	switch (capability.kind) {
 		case "provider_aggregate":
@@ -799,6 +771,7 @@ function compactCapabilityOutcome(
 				observedProviderCount: capability.providers.filter((provider) => provider.kind === "observed").length,
 			};
 		case "fallback":
+		case "model_observation":
 		case "fixed_policy": return capability;
 	}
 }
@@ -948,7 +921,7 @@ function defaultReasoningShape(policy: OpenRouterModelPolicy): RequiredToolCallR
 	return policy.defaultReasoningEffort === "none" ? "reasoning_off" : "reasoning_on";
 }
 
-function requiredToolCallObservation(
+function providerObservationForReasoningShape(
 	capabilities: RequiredToolCallProviderCapabilities,
 	shape: RequiredToolCallReasoningShape,
 ): RequiredToolCallObservation | RequiredToolCallReasoningOnObservation {
@@ -959,7 +932,7 @@ function requiredToolCallObservation(
 	}
 }
 
-function requiredToolCallResolutionObservation(
+function resolveCapabilityObservation(
 	capabilities: RequiredToolCallCapabilities,
 	shape: RequiredToolCallReasoningShape,
 	routing: JsonObject | undefined,
@@ -970,6 +943,11 @@ function requiredToolCallResolutionObservation(
 			status: capabilities.supported ? "supported" : "unsupported",
 			source: capabilities.source,
 		};
+	}
+	// An unpinned rejection can deny this shape. A success gives no
+	// assurance that another route will accept the same request.
+	if (shape === "reasoning_off" && capabilities.providers.length === 0 && capabilities.modelReasoningOff === "unsupported") {
+		return { kind: "model_observation", status: "unsupported", source: "probe" };
 	}
 	const providerCapabilities = new Map(capabilities.providers.map((provider) => [provider.provider, provider]));
 	const candidates = providerCapabilityCandidateNames(capabilities.providers, routing);
@@ -983,48 +961,7 @@ function requiredToolCallResolutionObservation(
 	const providers: RequiredToolCallProviderEvidence[] = candidates.map((provider) => {
 		const observed = providerCapabilities.get(provider);
 		return observed
-			? { kind: "observed", provider, observation: requiredToolCallObservation(observed, shape) }
-			: { kind: "unobserved", provider };
-	});
-	const statuses = providers.map((provider) => provider.kind === "observed" ? provider.observation.status : "unknown");
-	const status = aggregateProviderObservationStatus(statuses);
-	if (status === "unknown") {
-		return {
-			kind: "fallback_observation",
-			status: capabilities.fallback.supported ? "supported" : "unsupported",
-			observedStatus: status,
-			source: capabilities.fallback.source,
-			providers,
-		};
-	}
-	return { kind: "provider_aggregate", status, providers };
-}
-
-function prefillCapabilityResolution(
-	capabilities: PrefillCapabilities,
-	shape: RequiredToolCallReasoningShape,
-	routing: JsonObject | undefined,
-): PrefillCapabilityResolution {
-	if (capabilities.kind === "fixed_policy") {
-		return {
-			kind: "fixed_policy",
-			status: capabilities.supported ? "supported" : "unsupported",
-			source: capabilities.source,
-		};
-	}
-	const providerCapabilities = new Map(capabilities.providers.map((provider) => [provider.provider, provider]));
-	const candidates = providerCapabilityCandidateNames(capabilities.providers, routing);
-	if (candidates.length === 0) {
-		return {
-			kind: "fallback",
-			status: capabilities.fallback.supported ? "supported" : "unsupported",
-			source: capabilities.fallback.source,
-		};
-	}
-	const providers: PrefillProviderEvidence[] = candidates.map((provider) => {
-		const observed = providerCapabilities.get(provider);
-		return observed
-			? { kind: "observed", provider, observation: requiredToolCallObservation(observed, shape) }
+			? { kind: "observed", provider, observation: providerObservationForReasoningShape(observed, shape) }
 			: { kind: "unobserved", provider };
 	});
 	const statuses = providers.map((provider) => provider.kind === "observed" ? provider.observation.status : "unknown");
@@ -1402,7 +1339,7 @@ function orderedCompactionReasoningEfforts(
 
 function validatedGeneratedCapabilities(
 	model: string,
-	capabilities: OpenRouterModelCapabilities,
+	capabilities: GeneratedOpenRouterModelCapabilities,
 ): OpenRouterModelCapabilities {
 	if (normalizedOpenRouterModelId(model) !== model) {
 		throw new Error(`Generated OpenRouter capability model id is not normalized: ${JSON.stringify(model)}`);
@@ -1441,7 +1378,13 @@ function validatedGeneratedCapabilities(
 		prefillProviderNames.some((provider, index) => index > 0 && codeUnitCompare(prefillProviderNames[index - 1]!, provider) >= 0)) {
 		throw new Error(`Generated OpenRouter capability ${model} has malformed or unordered prefill provider evidence.`);
 	}
-	return capabilities;
+	const { disabledReasoningProbe: _probe, modelReasoningOff, ...modelCapabilities } = capabilities;
+	if (modelReasoningOff === undefined) return modelCapabilities;
+	return {
+		...modelCapabilities,
+		prefill: { ...prefill, modelReasoningOff: modelReasoningOff.prefill ?? "unknown" },
+		requiredToolCalls: { ...requiredToolCalls, modelReasoningOff: modelReasoningOff.requiredToolCalls },
+	};
 }
 
 function validatedGeneratedCapabilitiesMap(): ReadonlyMap<string, OpenRouterModelCapabilities> {

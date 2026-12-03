@@ -3,6 +3,7 @@ import { testResultContext } from '../workers/agent-runtime/src/runtime/result-r
 import { ResultContextScope } from "../workers/agent-runtime/src/runtime/result-context-scope";
 import { botText as testBotText } from "../workers/agent-runtime/src/localization";
 const englishInstructions = testBotText("en");
+import type { JsonObject } from "@bickr/shared/model";
 import { runHumanNotificationFanout } from "@bickr/shared/human-notification-fanout";
 import { completeToolBookkeeping } from '../workers/agent-runtime/src/runtime/tools';
 import type { ToolResult } from '../workers/agent-runtime/src/types';
@@ -123,6 +124,10 @@ async function runtimeParticipant(id: string) {
 }
 
 describe("Provider requests", () => {
+	const reasoningSensitiveRoute = {
+		model: "deepseek/deepseek-v4.1-flash",
+		providerRouting: { only: ["siliconflow/fp8"], allow_fallbacks: false },
+	};
 
 	it("declares provider tool schemas with typed required properties", () => {
 		for (const definition of toolDefinitions) {
@@ -1574,8 +1579,7 @@ describe("Provider requests", () => {
 		const ordinaryReasoningOn = effectiveProviderSettingsForBot({
 			inferenceSettings: {
 				baseUrl: "https://openrouter.ai/api/v1",
-				model: "deepseek/deepseek-v3.2",
-				providerRouting: { only: ["atlas-cloud/fp8"], allow_fallbacks: false },
+				...reasoningSensitiveRoute,
 				reasoningEffort: "minimal",
 			},
 		}, { inferenceSettings: {} }, {});
@@ -1611,8 +1615,7 @@ describe("Provider requests", () => {
 		const shapeDivergentPrefill = effectiveProviderSettingsForBot({
 			inferenceSettings: {
 				baseUrl: "https://openrouter.ai/api/v1",
-				model: "deepseek/deepseek-v3.2",
-				providerRouting: { only: ["digitalocean"], allow_fallbacks: false },
+				...reasoningSensitiveRoute,
 				reasoningEffort: "minimal",
 				supportsPrefill: true,
 			},
@@ -1677,6 +1680,64 @@ describe("Provider requests", () => {
 		});
 	});
 
+	const reasoningOffPrefillRejections = [
+		"~anthropic/claude-haiku-latest",
+		"~google/gemini-flash-latest",
+		"~google/gemini-pro-latest",
+	];
+	const freeRoutePrices = { max_price: { prompt: 0, completion: 0, request: 0 } };
+
+	it.each(reasoningOffPrefillRejections)("drops reasoning-off prefill for %s across routing filters", (model) => {
+		const reasoning = { effort: "none", exclude: false } as const;
+		const messages = [{ role: "user" as const, content: "Continue." }, { role: "assistant" as const, content: "I" }];
+		const routes: (JsonObject | undefined)[] = [undefined, { only: ["google"] }, freeRoutePrices];
+		for (const providerRouting of routes) {
+			const settings = effectiveProviderSettingsForBot({
+				inferenceSettings: {
+					baseUrl: "https://openrouter.ai/api/v1",
+					model,
+					reasoningEffort: "none",
+					supportsPrefill: true,
+					toolCalls: "at_will",
+					providerRouting,
+				},
+			}, { inferenceSettings: {} }, {});
+			const localized = { ...settings, text: englishInstructions };
+			const chat = providerChatCompletionRequest(localized, messages, toolDefinitions);
+			const compaction = providerCompactionRequest(localized, messages, undefined, undefined, "tool_call", reasoning);
+
+			expect(settings.supportsPrefill).toBe(false);
+			for (const request of [chat, compaction]) {
+				expect(request.reasoning).toEqual(reasoning);
+				expect(request.tool_choice).toBeUndefined();
+				expect(request.messages.at(-1)?.role).toBe("user");
+			}
+			expect(chat.provider).toEqual(providerRouting);
+		}
+	});
+
+	it("keeps the legacy prefill and tool decisions for Auto Code under a zero-price filter", () => {
+		const settings = effectiveProviderSettingsForBot({
+			inferenceSettings: {
+				baseUrl: "https://openrouter.ai/api/v1",
+				model: "openrouter/auto-code",
+				reasoningEffort: "none",
+				supportsPrefill: true,
+				toolCalls: "require",
+				providerRouting: freeRoutePrices,
+			},
+		}, { inferenceSettings: {} }, {});
+		const request = providerChatCompletionRequest(
+			{ ...settings, text: englishInstructions },
+			[{ role: "user", content: "Continue." }, { role: "assistant", content: "I" }],
+			toolDefinitions,
+		);
+		expect(request.provider).toEqual(freeRoutePrices);
+		expect(request.reasoning).toEqual({ effort: "none", exclude: false });
+		expect(request.messages.at(-1)?.role).toBe("user");
+		expect(request.tool_choice).toBeUndefined();
+		expect(settings.ordinaryLoopToolCalls?.appliedStrategy).toBe("railroad");
+	});
 		it("appends tool requirement prompt text only for require and railroad modes", () => {
 			const tools = [
 				toolDefinitions.find((definition) => definition.function.name === "read_thread")!,
@@ -1889,8 +1950,7 @@ describe("Provider requests", () => {
 		const capabilityDowngraded = effectiveProviderSettingsForBot({
 			inferenceSettings: {
 				baseUrl: "https://openrouter.ai/api/v1",
-				model: "deepseek/deepseek-v3.2",
-				providerRouting: { only: ["atlas-cloud/fp8"], allow_fallbacks: false },
+				...reasoningSensitiveRoute,
 				reasoningEffort: "minimal",
 			},
 		}, { inferenceSettings: {} }, {});
@@ -1993,32 +2053,38 @@ describe("Provider requests", () => {
 		expect(modelSupportsPromptCacheControl("openai/gpt-5-mini", true)).toBe(false);
 
 		const xiaomiFp8Routing = { only: ["xiaomi/fp8"] };
-		const xiaomiFp8 = openRouterModelPolicy("xiaomi/mimo-v2.5", xiaomiFp8Routing);
+		const xiaomiModel = "xiaomi/mimo-v2.6-flash";
+		const xiaomiFp8 = openRouterModelPolicy(xiaomiModel, xiaomiFp8Routing);
 		expect(xiaomiFp8).toMatchObject({
 			structuredOutputs: true,
 			structuredOutputCompaction: false,
 			compactionReasoningFloor: { kind: "model_default" },
-			requiredToolCalls: { fallback: { supported: true } },
+			requiredToolCalls: {
+				providers: expect.arrayContaining([expect.objectContaining({
+					provider: "xiaomi/fp8",
+					reasoningOn: expect.objectContaining({ status: "supported" }),
+				})]),
+			},
 			defaultCompactionMode: "tool_call_cache_friendly",
 			defaultToolCalls: "require",
 		});
-		expect(compactionReasoningPolicyForModel("xiaomi/mimo-v2.5", true, xiaomiFp8Routing)).toMatchObject({
+		expect(compactionReasoningPolicyForModel(xiaomiModel, true, xiaomiFp8Routing)).toMatchObject({
 			floor: { kind: "model_default" },
 			knownFailure: "server_tool_crash",
 			runtimeFallback: { kind: "none" },
 			selection: { kind: "model_default" },
 			source: "openrouter_generated",
 		});
-		expect(modelSupportsStructuredOutputs("xiaomi/mimo-v2.5", true, xiaomiFp8Routing)).toBe(true);
-		expect(modelSupportsStructuredCompaction("xiaomi/mimo-v2.5", true, xiaomiFp8Routing)).toBe(false);
-		expect(compactionReasoningPolicyForModel("xiaomi/mimo-v2.5", true)).toMatchObject({
+		expect(modelSupportsStructuredOutputs(xiaomiModel, true, xiaomiFp8Routing)).toBe(true);
+		expect(modelSupportsStructuredCompaction(xiaomiModel, true, xiaomiFp8Routing)).toBe(false);
+		expect(compactionReasoningPolicyForModel(xiaomiModel, true)).toMatchObject({
 			floor: { kind: "reasoning_disabled" },
 			selection: { kind: "reasoning_disabled" },
 		});
-		expect(effectiveCompactionModeForModel("xiaomi/mimo-v2.5", true, "structured_output", xiaomiFp8Routing)).toBe(
+		expect(effectiveCompactionModeForModel(xiaomiModel, true, "structured_output", xiaomiFp8Routing)).toBe(
 			"tool_call_cache_friendly",
 		);
-		expect(effectiveStructuredToolCallsForModel("xiaomi/mimo-v2.5", true, "require", xiaomiFp8Routing)).toBe("require");
+		expect(effectiveStructuredToolCallsForModel(xiaomiModel, true, "require", xiaomiFp8Routing)).toBe("require");
 
 		expect(effectiveCompactionModeForModel("local/model", false, undefined)).toBe("structured_output");
 		expect(effectiveReasoningEffortForModel("local/model", false, undefined)).toBe("minimal");
@@ -2135,9 +2201,10 @@ describe("Provider requests", () => {
 				{ OPENROUTER_BASE_URL: customProviderBaseUrl },
 			),
 		).toMatchObject({ supportsPrefill: true });
-		const deepSeekEnv = { OPENROUTER_MODEL: "deepseek/deepseek-v4-flash-0731" };
+		const deepSeekEnv = { OPENROUTER_MODEL: "deepseek/deepseek-v4-pro-0813" };
+		const prefillRequest = { supportsPrefill: true, providerRouting: { only: ["deepseek"] } };
 		expect(effectiveProviderSettingsForBot(
-			{ inferenceSettings: { reasoningEffort: "none", supportsPrefill: true } },
+			{ inferenceSettings: { reasoningEffort: "none", ...prefillRequest } },
 			{ inferenceSettings: {} },
 			deepSeekEnv,
 		).prefillPolicy).toMatchObject({
@@ -2146,7 +2213,7 @@ describe("Provider requests", () => {
 			applied: false,
 		});
 		expect(effectiveProviderSettingsForBot(
-			{ inferenceSettings: { reasoningEffort: "low", supportsPrefill: true } },
+			{ inferenceSettings: { reasoningEffort: "low", ...prefillRequest } },
 			{ inferenceSettings: {} },
 			deepSeekEnv,
 		).prefillPolicy).toMatchObject({
@@ -2186,7 +2253,7 @@ describe("Provider requests", () => {
 				{
 					inferenceSettings: {
 						baseUrl: "https://openrouter.ai/api/v1",
-						model: "xiaomi/mimo-v2.5",
+						model: "xiaomi/mimo-v2.6-flash",
 						compactionMode: "structured_output",
 						providerRouting: { only: ["xiaomi/fp8"] },
 					},
@@ -2582,11 +2649,11 @@ describe("Provider requests", () => {
 		}
 	});
 
-	it("retries upstream-provider 429s with request-local provider ignore routing", async () => {
+	it.each(["test/model", ...reasoningOffPrefillRejections, "~deepseek/deepseek-flash-latest"])("preserves the reasoning-off policy for %s on a provider 429 retry", async (model) => {
 		const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
 		const fetchProviderResponse = vi
 			.fn<(_settings: unknown, _endpoint: string, _body: string, _signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>>()
-			.mockResolvedValueOnce(sseStream([streamedProviderRateLimit("gen-limit", "DeepInfra")]))
+			.mockResolvedValueOnce(sseStream([streamedProviderRateLimit("gen-limit", "Cloudflare")]))
 			.mockResolvedValueOnce(sseStream([
 				{
 					id: "response-recovered",
@@ -2627,14 +2694,19 @@ describe("Provider requests", () => {
 			) => Promise<{ content: string; toolCalls: unknown[] }>;
 		}).callProvider.bind(runtime);
 
-		const response = await callProvider(
-			{
+		const settings = effectiveProviderSettingsForBot({
+			inferenceSettings: {
 				baseUrl: "https://openrouter.ai/api/v1",
-				model: "test/model",
-				temperature: 0.7,
+				model,
+				reasoningEffort: "none",
+				supportsPrefill: true,
+				toolCalls: "require",
 			},
-			[{ role: "user", content: "Act." }],
-			[],
+		}, { inferenceSettings: {} }, {});
+		const response = await callProvider(
+			{ ...settings, text: englishInstructions },
+			[{ role: "user", content: "Act." }, { role: "assistant", content: "I" }],
+			toolDefinitions,
 			"run-stream-provider-rate-limit",
 			77,
 			new AbortController().signal,
@@ -2643,17 +2715,28 @@ describe("Provider requests", () => {
 
 		expect(response).toMatchObject({ content: "Recovered.", toolCalls: [] });
 		expect(fetchProviderResponse).toHaveBeenCalledTimes(2);
-		const firstBody = JSON.parse(String(fetchProviderResponse.mock.calls[0]?.[2])) as { provider?: Record<string, unknown> };
-		const secondBody = JSON.parse(String(fetchProviderResponse.mock.calls[1]?.[2])) as { provider?: Record<string, unknown> };
+		const firstBody = JSON.parse(fetchProviderResponse.mock.calls[0]![2]);
+		const secondBody = JSON.parse(fetchProviderResponse.mock.calls[1]![2]);
 		expect(firstBody.provider).toBeUndefined();
-		expect(secondBody.provider).toEqual({ ignore: ["DeepInfra"] });
+		expect(secondBody.provider).toEqual({ ignore: ["Cloudflare"] });
+		for (const body of [firstBody, secondBody]) {
+			expect(body.messages.at(-1)?.role).toBe("user");
+			if (model !== "test/model") {
+				expect(body.reasoning).toEqual({ effort: "none", exclude: false });
+			}
+			expect(body.tool_choice).toBe(
+				model === "~anthropic/claude-haiku-latest" || model === "~google/gemini-flash-latest"
+					? "required"
+					: undefined,
+			);
+		}
 		expect(events).toContainEqual({
 			type: "provider_retry",
 			payload: expect.objectContaining({
 				attempt: 2,
 				maxAttempts: 5,
 				delayMs: 0,
-				reason: expect.stringContaining("ignoring upstream provider DeepInfra"),
+				reason: expect.stringContaining("ignoring upstream provider Cloudflare"),
 			}),
 		});
 	});

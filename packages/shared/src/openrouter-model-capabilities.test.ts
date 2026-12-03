@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "./model";
 import {
 	compactionReasoningCapabilitiesForModel,
@@ -20,6 +20,64 @@ import {
 } from "./openrouter-model-capabilities";
 
 const allEfforts = ["minimal", "low", "medium", "high", "xhigh"] as const;
+
+vi.mock("./openrouter-model-capabilities.generated", async (importOriginal) => {
+	const registry = await importOriginal<typeof import("./openrouter-model-capabilities.generated")>();
+	const alias = registry.generatedOpenRouterModelCapabilityEntries.find(([model]) => model === "~anthropic/claude-haiku-latest")?.[1];
+	if (!alias) throw new Error("Missing a routing alias with positive legacy fallbacks.");
+	return {
+		...registry,
+		generatedOpenRouterModelCapabilityEntries: [
+			...registry.generatedOpenRouterModelCapabilityEntries,
+			["~test/unknown-latest", { ...alias, modelReasoningOff: { prefill: "unknown", requiredToolCalls: "unknown" } }],
+			["~test/unprobed-prefill-latest", { ...alias, modelReasoningOff: { requiredToolCalls: "unsupported" } }],
+			["~test/unsupported-reasoning", {
+				...alias,
+				disabledReasoning: false,
+				compactionReasoning: { support: { kind: "unsupported" }, modelDefault: { kind: "absent" } },
+			}],
+		],
+	} satisfies typeof registry;
+});
+
+describe("model-level reasoning-off evidence", () => {
+	it("keeps the legacy fallbacks for reasoning on and provider default", () => {
+		const model = "~anthropic/claude-haiku-latest";
+		for (const shape of ["reasoning_on", "provider_default"] as const) {
+			expect(resolvePrefillPolicyForModel(model, true, true, undefined, shape)).toMatchObject({
+				applied: true,
+				capability: { kind: "fallback", status: "supported" },
+			});
+			expect(resolveToolCallPolicyForModel(model, true, { kind: "strategy", strategy: "require" }, undefined, shape)).toMatchObject({
+				appliedStrategy: "require",
+				capability: { observation: { kind: "fallback", status: "supported" } },
+			});
+		}
+	});
+
+	it("keeps positive legacy fallbacks when both model observations are unknown", () => {
+		const model = "~test/unknown-latest";
+		expect(resolvePrefillPolicyForModel(model, true, true, undefined, "reasoning_off"))
+			.toMatchObject({ applied: true, capability: { kind: "fallback", status: "supported" } });
+		expect(resolveToolCallPolicyForModel(model, true, { kind: "strategy", strategy: "require" }, undefined, "reasoning_off"))
+			.toMatchObject({ appliedStrategy: "require", capability: { observation: { kind: "fallback", status: "supported" } } });
+	});
+
+	it("denies only the rejected shape when a model has no provider rows", () => {
+		const model = "~test/unprobed-prefill-latest";
+		const routing = { only: ["unobserved"] };
+		expect(resolvePrefillPolicyForModel(model, true, true, routing, "reasoning_off"))
+			.toMatchObject({ applied: true, capability: { kind: "fallback_observation", status: "supported" } });
+		const tools = resolveToolCallPolicyForModel(model, true, { kind: "bickr_automatic" }, routing, "reasoning_off");
+		expect(tools).toMatchObject({
+			requestedStrategy: "require",
+			appliedStrategy: "railroad",
+			capability: { adjustment: "required_tool_calls_unsupported" },
+		});
+		expect(compactAppliedToolCallPolicy(tools).capability?.observation)
+			.toEqual({ kind: "model_observation", status: "unsupported", source: "probe" });
+	});
+});
 
 describe("required tool-call request-shape evidence", () => {
 	const capabilities = {
@@ -103,6 +161,17 @@ describe("required tool-call request-shape evidence", () => {
 				adjustment: null,
 				observation: { kind: "fallback_observation", status: "supported", observedStatus: "unknown" },
 			});
+	});
+
+	it("ignores model evidence whenever the provider matrix has rows", () => {
+		const withModelEvidence = { ...capabilities, modelReasoningOff: "unsupported" } as const;
+		const routes: (JsonObject | undefined)[] = [undefined, { only: ["deepseek"] }, { ignore: ["decart", "deepseek"] }];
+		for (const routing of routes) {
+			expect(requiredToolCallResolution(withModelEvidence, "require", "reasoning_off", routing))
+				.toEqual(requiredToolCallResolution(capabilities, "require", "reasoning_off", routing));
+			expect(resolvePrefillPolicy(withModelEvidence, true, routing, "reasoning_off"))
+				.toEqual(resolvePrefillPolicy(capabilities, true, routing, "reasoning_off"));
+		}
 	});
 });
 
@@ -350,18 +419,19 @@ describe("compaction reasoning policy", () => {
 	});
 
 	it("folds serviced reasoning-on probe observations into unknown compaction support", () => {
-		// xiaomi/mimo-v2.5 publishes no effort metadata, but every provider route
+		// Xiaomi MiMo V2.6 Flash publishes no effort metadata, but every provider route
 		// serviced the reasoning-on probes at minimal; monotonic effort support
 		// then serves any explicit compaction effort instead of refusing.
-		expect(compactionReasoningCapabilitiesForModel("xiaomi/mimo-v2.5", true)).toEqual({
+		const model = "xiaomi/mimo-v2.6-flash";
+		expect(compactionReasoningCapabilitiesForModel(model, true)).toEqual({
 			support: { kind: "partially_known", efforts: ["minimal"] },
 			modelDefault: { kind: "provider_default", relativeOrder: "unknown" },
 		});
-		expect(openRouterModelCapabilities("xiaomi/mimo-v2.5").compactionReasoning.support).toEqual({ kind: "unknown" });
+		expect(openRouterModelCapabilities(model).compactionReasoning.support).toEqual({ kind: "unknown" });
 		expect(resolveCompactionReasoningSelection({
-			policy: compactionReasoningPolicyForModel("xiaomi/mimo-v2.5", true, { only: ["xiaomi/fp8"] }),
+			policy: compactionReasoningPolicyForModel(model, true, { only: ["xiaomi/fp8"] }),
 			request: { kind: "explicit_effort", effort: "high" },
-			capabilities: compactionReasoningCapabilitiesForModel("xiaomi/mimo-v2.5", true, { only: ["xiaomi/fp8"] }),
+			capabilities: compactionReasoningCapabilitiesForModel(model, true, { only: ["xiaomi/fp8"] }),
 		})).toMatchObject({
 			kind: "selected",
 			decision: { kind: "configuration", request: { kind: "explicit_effort", effort: "high" } },
@@ -371,12 +441,13 @@ describe("compaction reasoning policy", () => {
 	});
 
 	it("keeps the Xiaomi minimum route-sensitive and metadata-driven", () => {
-		expect(compactionReasoningPolicyForModel("xiaomi/mimo-v2.5", true, { only: ["xiaomi/fp8"] })).toMatchObject({
+		const model = "xiaomi/mimo-v2.6-flash";
+		expect(compactionReasoningPolicyForModel(model, true, { only: ["xiaomi/fp8"] })).toMatchObject({
 			floor: { kind: "model_default" },
 			knownFailure: "server_tool_crash",
 			selection: { kind: "model_default" },
 		});
-		expect(compactionReasoningPolicyForModel("xiaomi/mimo-v2.5", true)).toMatchObject({
+		expect(compactionReasoningPolicyForModel(model, true)).toMatchObject({
 			floor: { kind: "reasoning_disabled" },
 			selection: { kind: "reasoning_disabled" },
 		});
@@ -503,7 +574,7 @@ describe("canonical compaction reasoning resolution", () => {
 
 	it("selects explicit efforts for registered and manual unknown-support policies", () => {
 		for (const [model, policySource] of [
-			["google/gemini-2.5-flash:batch", "openrouter_generated"],
+			["~test/unknown-latest", "openrouter_generated"],
 			[openRouterFreeModel, "openrouter_manual"],
 		] as const) {
 			const capabilities = compactionReasoningCapabilitiesForModel(model, true);
@@ -661,8 +732,8 @@ describe("canonical compaction reasoning resolution", () => {
 		}
 	});
 
-	it("preserves a shipped unsupported/absent model-default baseline without a request", () => {
-		const model = "moonshotai/kimi-k2";
+	it("uses the model default when reasoning is unsupported and no default is declared", () => {
+		const model = "~test/unsupported-reasoning";
 		const policy = compactionReasoningPolicyForModel(model, true);
 		expect(resolveCompactionReasoningSelection({
 			policy,
