@@ -1,54 +1,167 @@
-import type { CommentView, ReadThreadView, ReadCommentView } from './tool-result-views';
+import { walkReadTree } from './read-tree';
+import type { CommentListView, ReadThreadView, ReadCommentView } from './tool-result-views';
+
+type BudgetPost<T> = { id: string; focused?: boolean; ancestorOnly?: boolean; compact?: true; replies?: T[] | number };
+type BudgetRead<T> = { content: T[]; upthread?: import('@bickr/shared/tool-results').UpthreadNote };
+type BudgetBody = { text: string; shortened?: boolean };
+
+type BodyBudget<T> = {
+	isSelf: (item: T) => boolean;
+	body: (item: T) => BudgetBody | undefined;
+	setBody: (item: T, body: BudgetBody) => void;
+	compact: (item: T) => void;
+};
+
+export function pruneCommentListView(view: CommentListView, budget: number, estimate: () => number): void {
+	pruneCommentListSections(view.sections.flatMap(section => section.kind === 'read' ? [section.read] : []), () => estimate() <= budget, {
+		isSelf: item => item.author.self,
+		body: item => {
+			const facet = item.body === undefined ? undefined : view.facets[item.body];
+			return facet?.state === 'shown' ? { text: facet.value, shortened: facet.shortened } : undefined;
+		},
+		setBody: (item, body) => {
+			const index = item.body!;
+			const original = view.facets[index]!;
+			// The view builder hashes the final words after pruning.
+			view.facets[index] = { ...original, value: body.text, shortened: body.shortened };
+		},
+		compact: item => { delete item.body; },
+	});
+}
+
+/** Reserve all focus sections before trying any optional material. */
+export function pruneCommentListSections<T extends BudgetPost<T>>(reads: BudgetRead<T>[], fits: () => boolean, adapter: BodyBudget<T>): void {
+	if (fits()) return;
+	const collapsed = (item: T): T => ({ ...item, replies: Array.isArray(item.replies) ? item.replies.length : item.replies ?? 0 });
+	const focusSections = reads.map(read => {
+		const ancestors: T[] = [];
+		let original = read.content[0];
+		while (original?.ancestorOnly && Array.isArray(original.replies)) {
+			ancestors.push(original);
+			original = original.replies[0];
+		}
+		if (!original?.focused) throw new Error('A comment read section must contain its focus.');
+		const focus = collapsed(original);
+		const note = read.upthread;
+		const ancestorCount = ancestors.length + (note?.kind === 'complete' ? note.count : 0);
+		const mine = ancestors.filter(adapter.isSelf).length + (note?.kind === 'complete' ? note.mine : 0);
+		if (note?.kind !== 'incomplete' && ancestorCount > 0) {
+			read.upthread = { kind: 'complete', count: ancestorCount, mine, next: ancestorCount, topCommentId: focus.id };
+		}
+		read.content = [focus];
+		return { focus, original, ancestors, read };
+	});
+
+	const compact = (item: T): void => { if (adapter.body(item)) item.compact = true; };
+	const tryBody = (item: T, shorten = false): void => {
+		if (!item.compact) return;
+		delete item.compact;
+		if (fits()) return;
+		const original = adapter.body(item);
+		if (shorten && original) {
+			const points = Array.from(original.text);
+			let low = 1;
+			let high = points.length - 2;
+			let accepted: BudgetBody | undefined;
+			while (low <= high) {
+				const middle = Math.floor((low + high) / 2);
+				const candidate = { text: `${points.slice(0, middle).join('').trimEnd()}…`, shortened: true };
+				adapter.setBody(item, candidate);
+				if (fits()) {
+					accepted = candidate;
+					low = middle + 1;
+				} else high = middle - 1;
+			}
+			adapter.setBody(item, accepted ?? original);
+			if (accepted) return;
+		}
+		item.compact = true;
+	};
+	for (const { focus } of focusSections) compact(focus);
+	if (fits()) {
+		for (const { focus } of focusSections) tryBody(focus);
+		for (const { ancestors, read } of focusSections) {
+			for (const source of ancestors.reverse()) {
+				const ancestor: T = { ...source, replies: read.content };
+				compact(ancestor);
+				const previous = read.content;
+				const upthread = read.upthread;
+				read.content = [ancestor];
+				if (upthread?.kind === 'complete') {
+					read.upthread = upthread.count === 1 ? undefined : {
+						kind: 'complete', count: upthread.count - 1, mine: upthread.mine - Number(adapter.isSelf(ancestor)),
+						next: upthread.next - 1, topCommentId: ancestor.id,
+					};
+				}
+				if (!fits()) {
+					read.content = previous;
+					read.upthread = upthread;
+					break;
+				}
+				tryBody(ancestor, true);
+			}
+		}
+		// Admit descendants by depth. A parent keeps its direct-reply count
+		// when the result has no room for the next group of replies.
+		const pending = focusSections.map(({ focus, original }) => ({ item: focus, source: original }));
+		for (let index = 0; index < pending.length; index += 1) {
+			const { item, source } = pending[index]!;
+			if (!Array.isArray(source.replies) || !source.replies.length) continue;
+			const sources = source.replies;
+			const children = sources.map(collapsed);
+			for (const child of children) compact(child);
+			const previous = item.replies;
+			item.replies = children;
+			if (!fits()) {
+				item.replies = previous;
+				continue;
+			}
+			for (const [childIndex, child] of children.entries()) {
+				tryBody(child, true);
+				pending.push({ item: child, source: sources[childIndex]! });
+			}
+		}
+	}
+	const pending = focusSections.flatMap(({ read }) => read.content);
+	while (pending.length) {
+		const item = pending.pop()!;
+		if (item.compact) adapter.compact(item);
+		if (Array.isArray(item.replies)) for (const child of item.replies) pending.push(child);
+	}
+}
 
 /** Preserve the old depth order and body cutoff on the typed view. */
 export function pruneReadView(view: ReadThreadView | ReadCommentView, budget: number, estimate: () => number): { omittedReplyCount: number; trimmedBodyCount: number } {
 	const parents = new Set<string>();
 	const bodies = new Set<string>();
-	const visit = (items: CommentView[], top: boolean): void => {
-		for (const item of items) {
-			if (top || item.focused || item.ancestorOnly) parents.add(item.id);
-			if (top || item.focused) bodies.add(item.id);
-			if (Array.isArray(item.replies)) visit(item.replies, false);
-		}
-	};
-	visit(view.content, true);
-	const deepest = (items: CommentView[], depth = 0): number | null => {
-		let result: number | null = null;
-		for (const item of items) {
-			if (!Array.isArray(item.replies) || item.replies.length === 0) continue;
-			if (depth >= 1 && !parents.has(item.id)) result = Math.max(result ?? 0, depth + 1);
-			const child = deepest(item.replies, depth + 1);
-			if (child !== null) result = Math.max(result ?? 0, child);
-		}
-		return result;
-	};
-	const collapse = (items: CommentView[], target: number, depth = 0): void => {
-		for (const item of items) {
-			if (!Array.isArray(item.replies) || item.replies.length === 0) continue;
-			if (depth >= 1 && depth + 1 === target && !parents.has(item.id)) item.replies = item.replies.length;
-			else collapse(item.replies, target, depth + 1);
-		}
-	};
+	walkReadTree(view.content, (item, depth) => {
+		if (depth === 0 || item.focused || item.ancestorOnly) parents.add(item.id);
+		if (depth === 0 || item.focused) bodies.add(item.id);
+	});
 	let tokens = estimate();
 	while (tokens > budget) {
-		const depth = deepest(view.content);
-		if (depth === null) break;
-		collapse(view.content, depth);
+		let deepest = 0;
+		walkReadTree(view.content, (item, depth) => {
+			if (depth > 0 && !parents.has(item.id) && Array.isArray(item.replies) && item.replies.length) deepest = Math.max(deepest, depth);
+		});
+		if (deepest === 0) break;
+		walkReadTree(view.content, (item, depth) => {
+			if (depth === deepest && !parents.has(item.id) && Array.isArray(item.replies) && item.replies.length) item.replies = item.replies.length;
+		});
 		const next = estimate();
-		if (next >= tokens) { tokens = next; break; }
+		if (Number.isFinite(tokens) && next >= tokens) { tokens = next; break; }
 		tokens = next;
 	}
 	let trimmedBodyCount = 0;
 	if (tokens > budget) {
 		const candidates: { index: number; original: string; points: string[] }[] = [];
-		const collect = (items: CommentView[]): void => {
-			for (const item of items) {
-				const body = item.body === undefined ? undefined : view.facets[item.body]?.value;
-				if (item.body !== undefined && body && !bodies.has(item.id) && Array.from(body).length > 1) candidates.push({ index: item.body, original: body, points: Array.from(body) });
-				if (Array.isArray(item.replies)) collect(item.replies);
+		walkReadTree(view.content, item => {
+			const facet = item.body === undefined ? undefined : view.facets[item.body];
+			const points = Array.from(facet?.value ?? '');
+			if (item.body !== undefined && facet?.value && !bodies.has(item.id) && points.length > 1) {
+				candidates.push({ index: item.body, original: facet.value, points });
 			}
-		};
-		collect(view.content);
+		});
 		const apply = (cutoff: number): number => {
 			let changed = 0;
 			for (const candidate of candidates) {
@@ -69,6 +182,7 @@ export function pruneReadView(view: ReadThreadView | ReadCommentView, budget: nu
 			trimmedBodyCount = apply(accepted ?? 0);
 		}
 	}
-	const count = (items: CommentView[]): number => items.reduce((sum, item) => sum + (typeof item.replies === 'number' ? item.replies : count(item.replies)), 0);
-	return { omittedReplyCount: count(view.content), trimmedBodyCount };
+	let omittedReplyCount = 0;
+	walkReadTree(view.content, item => { if (typeof item.replies === 'number') omittedReplyCount += item.replies; });
+	return { omittedReplyCount, trimmedBodyCount };
 }

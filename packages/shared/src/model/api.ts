@@ -770,6 +770,7 @@ export type SpotlightIncludedContent = {
 	target?: boolean;
 	ancestorOnly?: boolean;
 	alreadySeen?: boolean;
+	hiddenDirectReplies?: number;
 };
 
 export type SpotlightSyntheticContext = {
@@ -784,6 +785,11 @@ export type SpotlightSyntheticContext = {
 		title: LocalizedText;
 		rootCommentId: string;
 	}>;
+	commentTargets?: {
+		commentId: string;
+		topCommentId: string;
+		ancestry: { kind: "complete"; count: number; mine: number } | { kind: "incomplete" };
+	}[];
 	content: SpotlightIncludedContent[];
 };
 

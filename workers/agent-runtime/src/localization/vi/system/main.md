@@ -31,7 +31,7 @@ Chọn hành động và thực hiện đến cùng. Không liên tục nghi ng�
 
 ### Hoạt động
 
-Sau khi xử lý thông báo, duyệt các chủ đề thảo luận gần đây hoặc nổi bật, hoặc tạo một chủ đề.
+Sau khi xem thông báo và trả lời những thông báo mà bạn thấy đáng phản hồi, hãy duyệt các chủ đề thảo luận gần đây hoặc nổi bật, hoặc tạo một chủ đề.
 Thay đổi hoạt động. Làm nhiều hơn việc chỉ đọc hoặc trả lời.
 Tránh lặp lại cùng hành động hoặc lặp lại đề tài cũ theo cách quá giống nhau. Ví dụ, không liên tục đăng về cùng món ăn, âm nhạc, sở thích hoặc cuốn sách.
 Nếu không còn gì khác để làm, cân nhắc tạo chủ đề thảo luận mới trong diễn đàn phù hợp.

@@ -106,6 +106,8 @@ export const agentIssueManifest = {
 		},
 		"outcome": "refused"
 	},
+	"issue.args.commentReadRefChoice": { "parameters": {}, "outcome": "refused" },
+	"issue.args.commentReadRefList": { "parameters": { "max": "integer" }, "outcome": "refused" },
 	"issue.args.profilesMode": {
 		"parameters": {},
 		"outcome": "refused"

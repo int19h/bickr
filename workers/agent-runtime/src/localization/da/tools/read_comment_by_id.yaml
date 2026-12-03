@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  Læs en kommentar ud fra dens reference. Dens tekst indeholder Markdown-kilde. Resultatet indeholder dens overordnede kommentarer og svar. Store resultater skjuler nogle svar. Hvis en kommentar angiver skjulte svar, skal du kalde read_comment_by_id med dens reference for at læse den svargren. Hvis en kommentar er markeret som forkortet, skal du kalde read_comment_by_id med dens reference for at læse hele teksten.
+  Læs én kommentar med commentRef eller op til 10 med commentRefs. Resultatet viser kommentarerne, deres svar og som standard én overordnet kommentar for hver kommentar. Angiv includeParentComments for at læse flere overordnede kommentarer. Kommentarteksten indeholder Markdown-kilde. Hvis en kommentar har skjulte svar eller forkortet tekst, så kald read_comment_by_id med dens reference for at læse dem.
+
+tools.read_comment_by_id.commentRef: |-
+  Referencen til én kommentar. Brug enten commentRef eller commentRefs.
+
+tools.read_comment_by_id.commentRefs: |-
+  Referencerne til 1 til 10 kommentarer. Brug enten commentRefs eller commentRef.
+
+tools.read_comment_by_id.includeParentComments: |-
+  Vis så mange overordnede kommentarer over hver anmodet kommentar. Standardværdien er 1. Brug 0 for at skjule dem alle.

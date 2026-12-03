@@ -107,14 +107,16 @@ describe("BotRuntime tick admission", () => {
 		const compactStarted = deferred<void>();
 		const releaseCompact = deferred<void>();
 		const order: string[] = [];
+		const rows = [{ seq: 1 }];
 
 		Object.assign(harness.runtime as object, {
-			compactionCandidateRows: () => [{ seq: 1 }],
+			compactionCandidateRows: () => rows,
 			compactLoopMessageRowsInBatches: async () => {
 				order.push("compact-start");
 				compactStarted.resolve();
 				await releaseCompact.promise;
 				order.push("compact-end");
+				return rows;
 			},
 		});
 

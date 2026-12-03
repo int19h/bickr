@@ -1012,7 +1012,7 @@ describe("Tick flow", () => {
 					return { seq, runId: "run-profile-context", role: message.role, message };
 				},
 				readCommentTreeTokenBudget: async () => tokenBudget,
-				...(oversizedProfile ? { syntheticProfilesForUsernames: async () => [{
+				...(oversizedProfile ? { viewProfilesForUsernames: async () => [{
 					...referencedProfile,
 					shortBio: lt('Large profile '.repeat(500)),
 				}] } : {}),
@@ -1059,7 +1059,8 @@ describe("Tick flow", () => {
 		expect(resultTextForTool(disabled, 'view_profiles')).not.toContain('`notice-note`');
 		const exhausted = await buildWithActiveRows([], true, 80, true);
 		expect(resultTextForTool(exhausted, 'check_notifications')).toContain(`u/${referencedProfile.handle}`);
-		expect(toolNames(exhausted)).toEqual(['check_notifications']);
+		expect(toolNames(exhausted)).toEqual(['check_notifications', 'view_profiles']);
+		expect(resultTextForTool(exhausted, 'view_profiles')).not.toContain('Large profile');
 	});
 
 	it("deduplicates inline notification content against active context and same-tick repeats", async () => {
@@ -1182,6 +1183,7 @@ describe("Tick flow", () => {
 				BICKR_D1: testEnv.BICKR_D1,
 				BICKR_KV: testEnv.BICKR_KV,
 			},
+			notes: { idsForEntity: () => ({ ids: [], total: 0 }) },
 			previousTerminalTickEvent: () => null,
 			appendLoopMessage: (_context: typeof testResultContext, _runId: string, message: Record<string, unknown>) => {
 				messages.push(message);
@@ -1335,7 +1337,8 @@ describe("Tick flow", () => {
 		expect(result).toContain('c/cmt_drop_0');
 		expect(result).not.toContain('c/cmt_drop_7');
 		expect(result).toContain(replier.username);
-		expect(result).toContain('I posted:');
+		expect(result).toContain('replied to my comment c/cmt_mine_0');
+		expect(result).not.toContain('My comment 0 stays whole.');
 		expect(result).toContain('> Comment 0 stays whole.');
 		expect(result).not.toContain('…');
 		});
@@ -1843,6 +1846,7 @@ describe("Tick flow", () => {
 		expect(setupToolCallMessages.flatMap((message) => message.tool_calls?.map((toolCall) => toolCall.function.name) ?? [])).toEqual([
 			"read_comment_by_id",
 			"read_thread_by_id",
+			"view_profiles",
 		]);
 		expect(setupToolCallMessages.slice(1).every((message) => message.content === null)).toBe(true);
 		const commentResult = resultTextForTool(built, 'read_comment_by_id');
@@ -1856,7 +1860,7 @@ describe("Tick flow", () => {
 		expect(threadResult).toContain('> Thread target.');
 		expect(threadResult).toContain('This text is shortened.');
 		expect(threadResult).not.toContain(spotlightThreadReplyBody);
-		expect(built.filter(message => message.role === 'tool')).toHaveLength(2);
+		expect(built.filter(message => message.role === 'tool')).toHaveLength(3);
 		const finalReadResultIndex = built.findLastIndex((message) => message.role === "tool");
 		const focusMessageIndex = built.findIndex(
 			(message) => message.role === "assistant" && message.content === `My focus: ${focus}`,
@@ -2017,7 +2021,7 @@ describe("Tick flow", () => {
 				return { seq: messages.length, runId: "run-deep-spotlight", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => 1,
-			syntheticProfilesForUsernames: async () => [],
+			viewProfilesForUsernames: async () => [],
 			activeLoopMessagesForProvider: () => messages,
 			activeLoopMessageRows: () => [],
 		}));

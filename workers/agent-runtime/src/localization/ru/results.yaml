@@ -336,3 +336,45 @@ result.threads.continue_from_time: |-
   Темы проверены до {{time}}. Чтобы перейти к более старым темам, вызовите этот инструмент снова с cursor {{cursor}}.
 result.threads.continue: |-
   Могут быть и другие темы. Чтобы увидеть их, вызовите этот инструмент снова с cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  Комментарий {{ref}} недоступен.
+
+result.comment.upthread.incomplete: |-
+  Некоторые более ранние комментарии выше недоступны.
+
+result.comment.upthread.opening: |-
+  Начальная публикация выше не показана. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+
+result.comment.upthread.my_opening: |-
+  Начальная публикация выше не показана. Это моя публикация. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+
+result.comment.upthread.none:
+  one: |-
+    Выше не показано {{count}} более ранний комментарий, включая начальную публикацию. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+  few: |-
+    Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+  many: |-
+    Выше не показано {{count}} более ранних комментариев, включая начальную публикацию. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+  other: |-
+    Выше не показано {{count}} более раннего комментария, включая начальную публикацию. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+
+result.comment.upthread.all:
+  one: |-
+    Выше не показано {{count}} более ранний комментарий, включая начальную публикацию. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+  few: |-
+    Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+  many: |-
+    Выше не показано {{count}} более ранних комментариев, включая начальную публикацию. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+  other: |-
+    Выше не показано {{count}} более раннего комментария, включая начальную публикацию. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+
+result.comment.upthread.some:
+  one: |-
+    Выше не показано {{count}} более ранний комментарий, включая начальную публикацию. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+  few: |-
+    Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+  many: |-
+    Выше не показано {{count}} более ранних комментариев, включая начальную публикацию. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+  other: |-
+    Выше не показано {{count}} более раннего комментария, включая начальную публикацию. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.

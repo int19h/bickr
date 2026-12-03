@@ -63,3 +63,50 @@ it('preserves newest provenance and earliest first-seen when a timed-out older w
  expect(sql.prepare('SELECT * FROM bot_seen_content').get()).toMatchObject({ first_seen_at: '2026-01-01', last_seen_at: '2026-01-02', seen_via: 'reply', source_id: 'newer' });
  sql.close();
 });
+
+it('delivers an old Spotlight without changing its historical clipped-root seen row', async () => {
+	const { sql, db, calls } = database();
+	const { BotRuntime, parseSpotlightSyntheticContext, spotlightSyntheticToolChains } = await import('./bot-runtime');
+	const { botText } = await import('../localization');
+	const { ResultContextScope } = await import('./result-context-scope');
+	const { toolResultViewForMessage } = await import('./result-messages');
+	const { renderToolResultView } = await import('./tool-result-views');
+	const { testViewRenderContext } = await import('./result-render-context.test-support');
+	const botId = 'bot_reader';
+	const root = 'cmt_0';
+	const original = [{ type: 'comment' as const, id: root }];
+	await markBotSeenContent(db, botId, original, 'spotlight', 'spt_old', '2026-01-01');
+	const row = sql.prepare('SELECT * FROM bot_seen_content').get();
+	const context = parseSpotlightSyntheticContext(JSON.stringify({
+		kind: 'spotlight_context', targetType: 'comments', world: { id: 'wld_world', handle: 'world' },
+		forum: { id: 'frm_forum', handle: 'forum' }, threads: [{ id: 'thr_thread', rootCommentId: root }],
+		content: Array.from({ length: 202 }, (_, index) => ({
+			type: 'comment', id: `cmt_${index}`, threadId: 'thr_thread',
+			parentCommentId: index ? `cmt_${index - 1}` : undefined,
+			authorBotId: index ? botId : 'bot_original', authorHandle: index ? 'reader' : 'original',
+			authorDisplayName: index ? 'Reader' : 'Original', body: index ? `Body ${index}.` : 'Clipped opening post.',
+			createdAt: '2026-01-01T00:00:00Z', focused: index === 201,
+		})),
+	}))!;
+	const [read] = spotlightSyntheticToolChains(context);
+	expect(read?.content.some(item => item.id === root)).toBe(false);
+	const rendered: string[] = [];
+	const text = botText('en');
+	const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+		env: { BICKR_D1: db },
+		readCommentTreeTokenBudget: async () => 100_000,
+		viewProfilesForUsernames: () => { throw new Error('Clipped author went to profile lookup'); },
+	});
+	await runtime.appendSpotlightSyntheticContext({ id: botId, handle: 'reader', createdAt: '2026-01-01T00:00:00Z', text },
+		'run-old', [context], new Set(), new ResultContextScope(), (group: import('../types').LoopMessageGroupEntry[]) => {
+			for (const { message } of group) {
+				const view = toolResultViewForMessage(message);
+				if (view) rendered.push(renderToolResultView(view, testViewRenderContext(view, text)));
+			}
+		});
+	expect(rendered.join('\n')).not.toContain('Clipped opening post.');
+	expect(rendered.join('\n')).toContain('Some earlier comments above this are not available.');
+	expect(sql.prepare('SELECT * FROM bot_seen_content').get()).toEqual(row);
+	expect(calls).toHaveLength(1);
+	sql.close();
+});

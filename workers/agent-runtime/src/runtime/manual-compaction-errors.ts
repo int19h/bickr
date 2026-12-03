@@ -4,6 +4,7 @@ import { agentLogFailure } from './agent-log-store';
 function validationMessage(issue: string | null): string {
 	switch (issue) {
 		case 'non_reducing_compaction': return 'Compaction could not produce a shorter summary. Add new history or reduce the summary size before you try again.';
+		case 'compaction_history_changed': return 'The selected history kept changing during compaction. Try again after the edits finish.';
 		case 'missing_compaction_summary': return 'Compaction did not produce a summary. Try again after you add new history.';
 		case 'transcript_like_compaction': return 'Compaction returned a transcript instead of a summary. Change the compaction configuration before you try again.';
 		case 'provider_compaction_output_limit': return 'Compaction reached the provider output limit. Increase the output budget before you try again.';

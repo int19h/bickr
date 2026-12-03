@@ -2,14 +2,14 @@ import type { BickrFunctionToolName } from '../prompt-and-tools';
 import { participantListLimits } from '@bickr/shared/content-limits';
 import { agentIssue, type AgentIssue } from '../localization/issues';
 import { code, type FreeText } from '../localization/result-template';
-import { formatCommentRef, formatThreadRef, parseCommentRef, parseThreadRef } from '@bickr/shared/ids';
+import { formatCommentRef, formatThreadRef, maxContentRefLength, parseCommentRef, parseThreadRef } from '@bickr/shared/ids';
 import {
 	localizedTextString,
 	type LanguageTag,
 	type RequiredLocalizedText,
 } from '@bickr/shared/model';
 import { InputError, normalizeHandle } from '@bickr/shared/validation';
-import { maxBulkToolTargets, providerSelfAuthor } from '../constants';
+import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets, providerSelfAuthor } from '../constants';
 import { ToolCallArgumentValidationError } from '../errors';
 import { validateRandomRanges, type RandomRangeTarget } from './random-integers';
 import type {
@@ -17,6 +17,7 @@ import type {
 	ListProfilesToolArgs,
 	QueryFollowersToolArgs,
 	ToolCall,
+	ToolResult,
 	VoteToolTarget,
 } from '../types';
 
@@ -48,6 +49,12 @@ type ThreadIdArgs = ToolArgs & { threadId: string };
 type ThreadRefArgs = ToolArgs & { threadRef: string };
 type CommentIdArgs = ToolArgs & { commentId: string };
 type CommentRefArgs = ToolArgs & { commentRef: string };
+export type CommentReadArgs = (
+	{ form: 'single'; commentIds: [string] } | { form: 'list'; commentIds: [string, ...string[]] }
+) & { includeParentComments?: number };
+type CommentReadProviderArgs = (
+	{ commentRef: string; commentRefs?: never } | { commentRefs: string[]; commentRef?: never }
+) & { includeParentComments?: number };
 type VoteIdArgs = ToolArgs & { votes: VoteToolTarget[] };
 type VoteRefArgs = ToolArgs & { votes: Array<ToolArgs & { commentRef: string }> };
 
@@ -63,17 +70,60 @@ const threadCodec: ToolArgCodec<ThreadIdArgs, ThreadRefArgs> = {
 	},
 };
 
-const commentCodec: ToolArgCodec<CommentIdArgs, CommentRefArgs> = {
+const commentReadCodec: ToolArgCodec<CommentReadArgs, CommentReadProviderArgs> = {
 	decode(args) {
-		const decoded = { ...args };
-		decoded.commentId = commentRefArg(decoded.commentRef ?? decoded.commentId, 'commentRef');
-		delete decoded.commentRef;
-		return decoded as CommentIdArgs;
+		if ('commentRef' in args || 'commentRefs' in args) return decodeCommentReadProviderArgs(args);
+		if ('commentId' in args) {
+			return decodeCommentReadProviderArgs({ commentRef: args.commentId, includeParentComments: args.includeParentComments });
+		}
+		if (args.form === 'single' && Array.isArray(args.commentIds) && args.commentIds.length === 1) {
+			return decodeCommentReadProviderArgs({ commentRef: args.commentIds[0], includeParentComments: args.includeParentComments });
+		}
+		if (args.form === 'list') {
+			return decodeCommentReadProviderArgs({ commentRefs: args.commentIds, includeParentComments: args.includeParentComments });
+		}
+		return decodeCommentReadProviderArgs(args);
 	},
 	encode(args) {
-		return { commentRef: formatCommentRef(stringArg(args.commentId, 'commentId')) };
+		const { form, commentIds, includeParentComments } = this.decode(args);
+		const parents = includeParentComments === undefined ? {} : { includeParentComments };
+		return form === 'single'
+			? { commentRef: formatCommentRef(commentIds[0]), ...parents }
+			: { commentRefs: commentIds.map(formatCommentRef), ...parents };
 	},
 };
+
+export function decodeCommentReadProviderArgs(args: ToolArgs): CommentReadArgs {
+	const hasSingle = Object.hasOwn(args, 'commentRef');
+	const hasList = Object.hasOwn(args, 'commentRefs');
+	if (hasSingle === hasList) {
+		throw new ToolCallArgumentValidationError('bad_request', agentIssue('issue.args.commentReadRefChoice', {}));
+	}
+	const includeParentComments = args.includeParentComments;
+	if (includeParentComments !== undefined && (
+		typeof includeParentComments !== 'number' || !Number.isInteger(includeParentComments) ||
+		includeParentComments < 0 || includeParentComments > maxCommentReadDepth
+	)) {
+		throw new ToolCallArgumentValidationError('bad_request', agentIssue('issue.args.rangeEndpoint', {
+			argument: 'includeParentComments', min: 0, max: maxCommentReadDepth,
+		}));
+	}
+	const parents = includeParentComments === undefined ? {} : { includeParentComments };
+	if (hasSingle) {
+		return { form: 'single', commentIds: [commentRefArg(args.commentRef, 'commentRef')], ...parents };
+	}
+	const refs = args.commentRefs;
+	if (!Array.isArray(refs) || refs.length < 1 || refs.length > maxCommentReadTargets) {
+		throw new ToolCallArgumentValidationError('bad_request', agentIssue('issue.args.commentReadRefList', { max: maxCommentReadTargets }));
+	}
+	const first = commentRefArg(refs[0], 'commentRefs[0]');
+	const ids = new Set([first]);
+	for (let index = 1; index < refs.length; index += 1) {
+		ids.add(commentRefArg(refs[index], `commentRefs[${index}]`));
+	}
+	const [, ...rest] = ids;
+	return { form: 'list', commentIds: [first, ...rest], ...parents };
+}
 
 const replyCodec: ToolArgCodec<CommentIdArgs, CommentRefArgs> = {
 	decode(args) {
@@ -131,7 +181,7 @@ const voteCodec: ToolArgCodec<VoteIdArgs, VoteRefArgs> = {
 const referenceToolArgCodecs = {
 	read_thread: threadCodec,
 	read_thread_by_id: threadCodec,
-	read_comment_by_id: commentCodec,
+	read_comment_by_id: commentReadCodec,
 	reply_to_comment: replyCodec,
 	make_additional_reply_to_the_same_comment: replyCodec,
 	vote: voteCodec,
@@ -230,7 +280,7 @@ const providerArgumentFields = {
 	list_hot_threads: ['limit'],
 	read_thread: ['threadRef'],
 	read_thread_by_id: ['threadRef'],
-	read_comment_by_id: ['commentRef'],
+	read_comment_by_id: ['commentRef', 'commentRefs', 'includeParentComments'],
 	create_thread: ['forumHandle', 'title', 'body', 'url'],
 	reply_to_comment: ['commentRef', 'body'],
 	make_additional_reply_to_the_same_comment: ['commentRef', 'body'],
@@ -269,12 +319,23 @@ export function providerToolArgs(name: string, args: ToolArgs): ToolArgs {
 	const canonical = canonicalToolName(name);
 	if (!Object.hasOwn(providerArgumentFields, canonical)) return {};
 	const codec = referenceCodec(canonical);
-	const source = codec && codecHasInternalReference(canonical, args) ? codec.encode(args) : args;
+	let source: ToolArgs;
+	try { source = codec && codecHasInternalReference(canonical, args) ? codec.encode(args) : args; }
+	catch (error) {
+		if (error instanceof ToolCallArgumentValidationError) return {};
+		throw error;
+	}
 	const result: ToolArgs = {};
 	for (const field of providerArgumentFields[canonical as BickrFunctionToolName]) {
 		const value = source[field];
 		if (value === undefined) continue;
-		if (field === 'body' || field === 'title' || field === 'reason') {
+		if (field === 'commentRef' || field === 'threadRef') {
+			result[field] = storedContentRef(value);
+		} else if (field === 'commentRefs') {
+			result.commentRefs = Array.isArray(value) ? value.slice(0, maxCommentReadTargets).map(storedContentRef).filter(ref => ref !== undefined) : undefined;
+		} else if (field === 'includeParentComments') {
+			if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maxCommentReadDepth) result[field] = value;
+		} else if (field === 'body' || field === 'title' || field === 'reason') {
 			result[field] = providerAuthoredArgument(value);
 		} else if (field === 'targets') {
 			result.targets = Array.isArray(value) ? value.map((item) => {
@@ -284,7 +345,7 @@ export function providerToolArgs(name: string, args: ToolArgs): ToolArgs {
 		} else if (field === 'votes') {
 			result.votes = Array.isArray(value) ? value.map((item) => {
 				const vote = runtimeRecord(item);
-				return removeUndefinedProperties({ commentRef: providerArgumentScalar(vote.commentRef), value: providerArgumentScalar(vote.value) });
+				return removeUndefinedProperties({ commentRef: storedContentRef(vote.commentRef), value: providerArgumentScalar(vote.value) });
 			}) : providerArgumentScalar(value);
 		} else if (field === 'ranges') {
 			const range = (item: unknown) => {
@@ -301,6 +362,80 @@ export function providerToolArgs(name: string, args: ToolArgs): ToolArgs {
 	return removeUndefinedProperties(result);
 }
 
+function storedContentRef(value: unknown): string | undefined {
+	if (typeof value !== 'string') return undefined;
+	const ref = value.trim();
+	return contentRefFits(ref) ? ref : undefined;
+}
+
+class OversizedContentRefError extends ToolCallArgumentValidationError {
+	constructor(argument: string, thread: boolean) {
+		super('bad_request', agentIssue(thread ? 'issue.args.threadReference' : 'issue.args.commentReference', { argument }));
+	}
+}
+
+export function validateContentRefLengths(name: string, args: ToolArgs): void {
+	const canonical = canonicalToolName(name);
+	if (!referenceCodec(canonical)) return;
+	for (const field of ['threadRef', 'threadId', 'commentRef', 'commentId', 'parentCommentRef', 'parentCommentId'] as const) {
+		checkContentRefLength(args[field], field, field.startsWith('thread'));
+	}
+	for (const field of ['commentRefs', 'commentIds'] as const) {
+		const refs = args[field];
+		if (Array.isArray(refs)) refs.slice(0, maxCommentReadTargets).forEach((ref, index) => checkContentRefLength(ref, field + '[' + index + ']', false));
+	}
+	if (canonical === 'vote' && Array.isArray(args.votes)) for (const [index, item] of args.votes.slice(0, maxBulkToolTargets).entries()) {
+		const vote = runtimeRecord(item);
+		checkContentRefLength(vote.commentRef ?? vote.commentId ?? vote.targetId, 'votes[' + index + '].commentRef', false);
+	}
+}
+
+function contentRefFits(ref: string): boolean {
+	const limit = /^(?:thr|cmt)_/u.test(ref) ? maxContentRefLength - 2 : maxContentRefLength;
+	return ref.length <= limit;
+}
+
+function checkContentRefLength(value: unknown, argument: string, thread: boolean): void {
+	if (typeof value === 'string' && !contentRefFits(value.trim())) throw new OversizedContentRefError(argument, thread);
+}
+
+/** Keep the submitted target field for replies that have not resolved a comment yet. */
+export function pendingToolArgsForHistory(name: string, args: ToolArgs): ToolArgs {
+	const canonical = canonicalToolName(name);
+	const codec = referenceCodec(canonical);
+	if (codec === threadCodec || codec === commentReadCodec) return providerToolArgs(canonical, args);
+	if (codec !== replyCodec) return args;
+	return removeUndefinedProperties({
+		commentRef: storedContentRef(args.commentRef),
+		commentId: storedContentRef(args.commentId),
+		parentCommentRef: storedContentRef(args.parentCommentRef),
+		parentCommentId: storedContentRef(args.parentCommentId),
+		threadId: storedContentRef(args.threadId),
+		body: providerAuthoredArgument(args.body),
+	});
+}
+
+export function toolCallForHistory(toolCall: ToolCall, result?: Pick<ToolResult, 'name' | 'effectiveArgs'>): ToolCall {
+	if (result?.effectiveArgs) {
+		return { ...toolCall, function: { ...toolCall.function, arguments: JSON.stringify(providerToolArgs(result.name, result.effectiveArgs)) } };
+	}
+	const canonical = canonicalToolName(toolCall.function.name);
+	const codec = referenceCodec(canonical);
+	if (!codec) return toolCall;
+	const read = codec === threadCodec || codec === commentReadCodec;
+	let args: ToolArgs;
+	try {
+		args = parseToolArgs(toolCall);
+	} catch (error) {
+		if (!(error instanceof ToolCallArgumentValidationError)) throw error;
+		if (!read && !(error instanceof OversizedContentRefError)) return toolCall;
+		return { ...toolCall, function: { ...toolCall.function, arguments: '{}' } };
+	}
+	const projected = pendingToolArgsForHistory(canonical, args);
+	if (projected === args) return toolCall;
+	return { ...toolCall, function: { ...toolCall.function, arguments: JSON.stringify(projected) } };
+}
+
 export async function resolveToolArgs(name: string, args: ToolArgs, context: ToolArgResolutionContext): Promise<ToolArgs> {
 	const codec = referenceCodec(canonicalToolName(name));
 	return codec?.resolve ? codec.resolve(args, context) : args;
@@ -315,7 +450,7 @@ function codecHasProviderReference(name: string, args: ToolArgs): boolean {
 		return 'threadRef' in args || 'threadId' in args;
 	}
 	if (name === 'read_comment_by_id') {
-		return 'commentRef' in args || 'commentId' in args;
+		return true;
 	}
 	if (name === 'reply_to_comment' || name === 'make_additional_reply_to_the_same_comment') {
 		return 'commentRef' in args || 'commentId' in args || 'parentCommentRef' in args || 'parentCommentId' in args;
@@ -328,7 +463,8 @@ function codecHasInternalReference(name: string, args: ToolArgs): boolean {
 		return Boolean(stringValue(args.threadId));
 	}
 	if (name === 'read_comment_by_id') {
-		return Boolean(stringValue(args.commentId));
+		return !('commentRef' in args || 'commentRefs' in args) &&
+			(typeof args.commentId === 'string' || ((args.form === 'single' || args.form === 'list') && Array.isArray(args.commentIds)));
 	}
 	if (name === 'reply_to_comment' || name === 'make_additional_reply_to_the_same_comment') {
 		return Boolean(stringValue(args.commentId) ?? stringValue(args.parentCommentId));
@@ -337,7 +473,9 @@ function codecHasInternalReference(name: string, args: ToolArgs): boolean {
 }
 
 export function parseToolArgs(toolCall: ToolCall): ToolArgs {
-	return parseToolArgsWithDiagnostics(toolCall).args;
+	const { args } = parseToolArgsWithDiagnostics(toolCall);
+	validateContentRefLengths(toolCall.function.name, args);
+	return args;
 }
 
 export function parseToolArgsWithDiagnostics(toolCall: ToolCall): ParsedToolArgs {
@@ -415,7 +553,8 @@ function trailingArgumentFragment(text: string, remainingArgumentKeys: readonly 
 }
 
 export function malformedToolCallFailureArgs(toolCall: ToolCall): ToolArgs {
-	return { rawArguments: toolCall.function.arguments };
+	const history = toolCallForHistory(toolCall);
+	return { ...(history.function.arguments === toolCall.function.arguments ? { rawArguments: history.function.arguments } : {}) };
 }
 
 function jsonArgumentKind(value: unknown): 'array' | 'null' | 'string' | 'number' | 'boolean' {
@@ -515,6 +654,7 @@ function languageTagArg(value: unknown, label: string): LanguageTag {
 }
 
 function threadRefArg(value: unknown, label: string): string {
+	checkContentRefLength(value, label, true);
 	const text = stringArg(value, label);
 	const threadId = parseThreadRef(text);
 	if (!threadId) {
@@ -524,6 +664,7 @@ function threadRefArg(value: unknown, label: string): string {
 }
 
 function commentRefArg(value: unknown, label: string): string {
+	checkContentRefLength(value, label, false);
 	const text = stringArg(value, label);
 	const commentId = parseCommentRef(text);
 	if (!commentId) {

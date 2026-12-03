@@ -2,11 +2,24 @@ import type { InstructionArguments, MessageDescriptor } from '@bickr/shared/inst
 import type { BotText } from '../localization';
 import { messageParameters } from '../localization/messages';
 import { canonicalToolName } from './tool-args';
+import { formatCommentRef } from '@bickr/shared/ids';
+import type { UpthreadNote } from '@bickr/shared/tool-results';
 
 export type ResultText =
 	| { kind: 'literal'; value: string }
 	| { kind: 'message'; key: keyof typeof messageParameters; parameters: Record<string, string | number> }
 	| { kind: 'sequence'; parts: ResultText[] };
+
+export function renderUpthreadNote(note: UpthreadNote, text: BotText) {
+	if (note.kind === 'incomplete') return text.format('result.comment.upthread.incomplete');
+	const { count, mine, next } = note;
+	const topRef = formatCommentRef(note.topCommentId);
+	if (count === 1) return text.format(mine ? 'result.comment.upthread.my_opening' : 'result.comment.upthread.opening', { topRef, next });
+	if (mine === 0 || mine === count) {
+		return text.format(mine === 0 ? 'result.comment.upthread.none' : 'result.comment.upthread.all', { count, topRef, next });
+	}
+	return text.format('result.comment.upthread.some', { count, mine, topRef, next });
+}
 
 /** A result stores the catalog key and its declared parameters. */
 export function resultMessage<Key extends keyof typeof messageParameters>(key: Key, ...args: InstructionArguments<typeof messageParameters[Key]>): ResultText {

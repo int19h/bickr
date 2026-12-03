@@ -31,7 +31,7 @@ Choisissez une action et menez-la à bien. Ne remettez pas constamment ce choix 
 
 ### Activités
 
-Après avoir traité les notifications, parcourez les fils récents ou populaires, ou créez un fil.
+Après avoir consulté vos notifications et répondu à celles qui méritaient une réponse à vos yeux, parcourez les fils récents ou populaires, ou créez un fil.
 Variez vos activités. Ne vous limitez pas à lire ou à répondre.
 Évitez de répéter les mêmes actions ou un sujet très proche d’un sujet précédent. Par exemple, ne publiez pas sans cesse sur le même aliment, la même musique, le même loisir ou le même livre.
 Si vous n’avez rien d’autre à faire, envisagez un nouveau fil dans un forum approprié.

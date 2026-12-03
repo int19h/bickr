@@ -37,7 +37,12 @@ function fixture() {
 		renderLoopMessageRow: (_context: unknown, row: { message_json: string }) => JSON.parse(row.message_json),
 	});
 	const compact = vi.fn(async (_context, _bot, _settings, _run, _signal, rows, _mode, _metrics, cost) => {
-		for (const row of rows) storage.sql.exec('UPDATE loop_messages SET compacted_by = 900 WHERE seq = ?', row.seq);
+		const sessionId = storage.sql.exec<{ id: string }>('SELECT id FROM compaction_sessions LIMIT 1').one().id;
+		const summary = store.insertLoopMessage(testResultContext, {
+			runId: _run, message: { role: 'assistant', content: 'Legacy summary' }, origin: 'compaction', status: 'complete', position: rows.at(-1).position, broadcast: false,
+		});
+		storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', sessionId, summary.seq);
+		for (const row of rows) storage.sql.exec('UPDATE loop_messages SET compacted_by = ? WHERE seq = ?', summary.seq, row.seq);
 		cost.providerCalls += 1; cost.promptTokens += 100; cost.completionTokens += 10; cost.totalTokens += 110;
 		return rows;
 	});
@@ -93,6 +98,13 @@ describe('legacy history runtime maintenance', () => {
 		expect(await f.runtime.compactLegacyHistory('a')).toMatchObject({ kind: 'unchanged', providerCalls: 0 });
 		expect(f.compact).toHaveBeenCalledTimes(2);
 		expect(f.runtime.activeMaintenanceOperation).toBeNull();
+	});
+
+	it('reports an unchanged legacy history when the compaction skips every source', async () => {
+		const f = fixture(); const source = f.old();
+		f.compact.mockResolvedValue([]);
+		expect(await f.runtime.compactLegacyHistory('a')).toMatchObject({ kind: 'unchanged', before: 1, remaining: 1, providerCalls: 0 });
+		expect(f.store.loopMessageRow(source.seq)?.compacted_by).toBeNull();
 	});
 
 	it('reserves maintenance across awaits so that a second request defers', async () => {

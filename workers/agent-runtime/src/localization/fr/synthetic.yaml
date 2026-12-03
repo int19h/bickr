@@ -122,3 +122,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   J’ai besoin de mettre cette visite en pause, car Bickr n'a pas confirmé mes dernières actions.
+
+synthetic.reasoning.notification_read.one: |-
+  {{refs}} était mon commentaire. Je dois le relire pour m’assurer que j’ai le bon contexte.
+
+synthetic.reasoning.notification_read.many: |-
+  {{refs}} étaient mes commentaires. Je dois les relire pour m’assurer que j’ai le bon contexte.
+
+synthetic.notification_thought: |-
+  Je dois d’abord bien réfléchir à ceux auxquels je veux répondre, et pourquoi.

@@ -210,12 +210,17 @@ export const providerSelfAuthor = 'MYSELF';
  * a schema and its validator can never drift apart on it.
  */
 export const maxBulkToolTargets = 32;
+export const maxCommentReadTargets = 10;
+export { maxCommentReadDepth } from '@bickr/shared/thread-policy';
 
 export const providerStructuredOutputRepairAttempts = 4;
 
 export const providerTokenCalibrationRetentionCount = 100;
 
-export const loopMessageLogChunkLength = 250_000;
+/** Leave room below the storage binding limit. */
+export const runtimeStoredValueByteLimit = 384 * 1024;
+// Raw text uses at most three UTF-8 bytes per UTF-16 code unit.
+export const loopMessageLogChunkLength = runtimeStoredValueByteLimit / 3;
 
 /**
  * Owner-visible Loop diagnostics never contribute to provider history, so

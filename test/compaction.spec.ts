@@ -3,7 +3,7 @@ import { contextWindowTokensMin } from '@bickr/shared/model';
 import { defaultTickSettings } from '@bickr/shared/repository';
 import { agentLogStoreStub, protocolStorageTransaction } from "../workers/agent-runtime/src/runtime/agent-log-store.test-support";
 import type { LegacyHistoryCost } from '../workers/agent-runtime/src/runtime/legacy-history-maintenance';
-import { testResultContext } from '../workers/agent-runtime/src/runtime/result-render-context.test-support';
+import { repairStoredResultsForTest, testResultContext } from '../workers/agent-runtime/src/runtime/result-render-context.test-support';
 import type { RuntimeBotDocument } from "../workers/agent-runtime/src/types";
 import type { LocalizedProviderSettings } from "../workers/agent-runtime/src/provider-requests";
 import { botText as testBotText } from "../workers/agent-runtime/src/localization";
@@ -634,7 +634,7 @@ describe("Compaction", () => {
 					"{}",
 					learnedMinimalCompactionReasoning,
 				);
-				const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+				const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => candidates,
 					env: {},
 					state: {
 						storage: {
@@ -713,7 +713,7 @@ describe("Compaction", () => {
 				tokenEstimate: 1,
 				createdAt: "2026-05-01T00:00:01.000Z",
 			}));
-			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => candidates,
 				env: {},
 				state: {
 					storage: {
@@ -1053,7 +1053,7 @@ describe("Compaction", () => {
 				});
 			});
 			const replaceEventPayloadWithoutBroadcast = vi.fn();
-			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => candidates,
 				env: {},
 				state: {
 					storage: {
@@ -1083,7 +1083,7 @@ describe("Compaction", () => {
 				broadcastControl: vi.fn(() => publicationOrder.push("reset")),
 			});
 			const compactLoopMessageRows = (BotRuntime.prototype as unknown as {
-				compactLoopMessageRows: (
+				compactLoopMessageRowsForSession: (
 					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 					settings: LocalizedProviderSettings,
 					runId: string,
@@ -1092,7 +1092,7 @@ describe("Compaction", () => {
 					mode: "auto" | "manual",
 					metrics: { estimatedContextTokens?: number; threshold?: number },
 				) => Promise<void>;
-			}).compactLoopMessageRows.bind(runtime, testResultContext);
+			}).compactLoopMessageRowsForSession.bind(runtime, testResultContext);
 
 			await compactLoopMessageRows(
 				fakeBotDocument({
@@ -1163,7 +1163,7 @@ describe("Compaction", () => {
 			let activeSeqs = [1, 2];
 			let summaryVisible = false;
 			const broadcastControl = vi.fn();
-			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => candidates,
 				env: {},
 				state: {
 					storage: {
@@ -1204,7 +1204,6 @@ describe("Compaction", () => {
 				},
 				recordLoopMessageLog: vi.fn(),
 				replaceEventPayloadWithoutBroadcast: vi.fn(),
-				repairDanglingCommentReferencesAfterCompaction: vi.fn(),
 				broadcastControl,
 			});
 			const compactLoopMessageRows = (BotRuntime.prototype as unknown as {
@@ -1351,7 +1350,7 @@ describe("Compaction", () => {
 				broadcastControl: vi.fn(),
 			});
 			const compactLoopMessageRows = (BotRuntime.prototype as unknown as {
-				compactLoopMessageRows: (
+				compactLoopMessageRowsForSession: (
 					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 					settings: LocalizedProviderSettings,
 					runId: string,
@@ -1360,7 +1359,7 @@ describe("Compaction", () => {
 					mode: "auto" | "manual",
 					metrics: { estimatedContextTokens?: number; threshold?: number },
 				) => Promise<void>;
-			}).compactLoopMessageRows.bind(runtime, testResultContext);
+			}).compactLoopMessageRowsForSession.bind(runtime, testResultContext);
 
 			await compactLoopMessageRows(
 				fakeBotDocument(),
@@ -1416,7 +1415,7 @@ describe("Compaction", () => {
 				try {
 					const replaceEventPayloadWithoutBroadcast = vi.fn();
 					const recordProviderTokenCalibrationSample = vi.fn();
-					const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+					const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => rows,
 						env: { BICKR_SIMULATION_MODE: "provider" },
 					state: {
 						storage: {
@@ -1451,7 +1450,6 @@ describe("Compaction", () => {
 						recordLoopMessageLog: vi.fn(),
 						recordProviderTokenCalibrationSample,
 						recordProviderUsage: vi.fn(),
-					repairDanglingCommentReferencesAfterCompaction: vi.fn(),
 					replaceEventPayloadWithoutBroadcast,
 					textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 					throwIfStopped: (_runId: string, signal: AbortSignal) => {
@@ -1462,7 +1460,7 @@ describe("Compaction", () => {
 					updateInferenceSubmissionDisplayMessages: vi.fn(),
 				});
 				const compactLoopMessageRows = (BotRuntime.prototype as unknown as {
-					compactLoopMessageRows: (
+					compactLoopMessageRowsForSession: (
 						_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 						settings: LocalizedProviderSettings,
 						runId: string,
@@ -1472,7 +1470,7 @@ describe("Compaction", () => {
 						metrics: Record<string, unknown>,
 						legacyCost?: LegacyHistoryCost,
 					) => Promise<void>;
-				}).compactLoopMessageRows.bind(runtime, testResultContext);
+				}).compactLoopMessageRowsForSession.bind(runtime, testResultContext);
 
 				await compactLoopMessageRows(
 					fakeBotDocument(),
@@ -1550,7 +1548,7 @@ describe("Compaction", () => {
 			vi.stubGlobal("fetch", fetchMock);
 			try {
 				const replaceEventPayloadWithoutBroadcast = vi.fn();
-				const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
+				const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => rows,
 					env: { BICKR_SIMULATION_MODE: "provider" },
 					state: {
 					storage: {
@@ -1585,7 +1583,6 @@ describe("Compaction", () => {
 					recordLoopMessageLog: vi.fn(),
 					recordProviderTokenCalibrationSample: vi.fn(),
 					recordProviderUsage: vi.fn(),
-					repairDanglingCommentReferencesAfterCompaction: vi.fn(),
 					replaceEventPayloadWithoutBroadcast,
 					textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 					throwIfStopped: (_runId: string, signal: AbortSignal) => {
@@ -1596,7 +1593,7 @@ describe("Compaction", () => {
 					updateInferenceSubmissionDisplayMessages: vi.fn(),
 				});
 				const compactLoopMessageRows = (BotRuntime.prototype as unknown as {
-					compactLoopMessageRows: (
+					compactLoopMessageRowsForSession: (
 						_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 						settings: LocalizedProviderSettings,
 						runId: string,
@@ -1605,7 +1602,7 @@ describe("Compaction", () => {
 						mode: "auto" | "manual",
 						metrics: Record<string, unknown>,
 					) => Promise<void>;
-				}).compactLoopMessageRows.bind(runtime, testResultContext);
+				}).compactLoopMessageRowsForSession.bind(runtime, testResultContext);
 
 				await compactLoopMessageRows(
 					fakeBotDocument(),
@@ -1680,10 +1677,12 @@ describe("Compaction", () => {
 					estimatedPromptTokens: expectedLimits.nextCompactionTokens + 1,
 					threshold: expectedLimits.nextCompactionTokens,
 				}),
+				undefined,
+				{ startedRequests: 0, invalidatedRequests: 0 },
 			);
 		});
 
-		it("hydrates only the newest dangling comment reference after compaction", () => {
+		it("hydrates only the newest dangling comment reference after compaction", async () => {
 			const toolRow = (seq: number, position: number, content: unknown) => ({
 				seq,
 				position,
@@ -1722,14 +1721,10 @@ describe("Compaction", () => {
 				exec: vi.fn(<T,>(query: string, ...params: unknown[]) => {
 					const normalized = query.trim().replace(/\s+/g, " ");
 					if (/FROM loop_messages m WHERE m\.compacted_by IS NULL/.test(normalized)) {
-						const minPosition = Number(params[0]);
-						const samePosition = Number(params[1]);
-						const minSeq = Number(params[2]);
 						return {
 							toArray: () =>
 								rows
 									.filter((row) => row.compacted_by === null && row.deleted_at === null && row.role === "tool")
-									.filter((row) => row.position > minPosition || (row.position === samePosition && row.seq > minSeq))
 									.sort((left, right) => left.position - right.position || left.seq - right.seq) as T[],
 						};
 					}
@@ -1751,25 +1746,14 @@ describe("Compaction", () => {
 				state: { storage: { sql } },
 				recordLoopMessageLog,
 			});
-			const repair = (BotRuntime.prototype as unknown as {
-				repairDanglingCommentReferencesAfterCompaction: (
-					summarySeq: number,
-					summaryPosition: number,
-					summaryMessage: { role: "assistant"; content: string },
-					compactedCommentBodies: ReadonlyMap<string, string>,
-				) => void;
-			}).repairDanglingCommentReferencesAfterCompaction.bind(runtime);
-
-			repair(
-				10,
-				10,
-				{ role: "assistant", content: "Compacted summary without structured comment JSON." },
-				new Map([
-					["cmt_a", "Hydrated A."],
-					["cmt_b", "Hydrated B."],
-					["cmt_c", "Hydrated C."],
-				]),
-			);
+			const removedRead = { content: [
+				{ type: "comment", id: "cmt_a", body: "Hydrated A." },
+				{ type: "comment", id: "cmt_b", body: "Hydrated B." },
+				{ type: "comment", id: "cmt_c", body: "Hydrated C." },
+			] };
+			const { legacyResultFacets } = await import("../workers/agent-runtime/src/runtime/legacy-result-facets");
+			const removed = await legacyResultFacets(removedRead, "read_thread");
+			await repairStoredResultsForTest(runtime, testResultContext, removed);
 
 			const contentForRow = (seq: number) =>
 				JSON.parse(JSON.parse(rows.find((row) => row.seq === seq)?.message_json ?? "{}").content) as { content: Array<Record<string, unknown>> };
@@ -2250,6 +2234,35 @@ describe("Compaction", () => {
 			maxCompletionTokens: providerContextCompletionReserveTokens,
 			promptTokens: limits.nextCompactionTokens,
 		});
+	});
+
+	it("reconsiders a protected source after retiring its dependent group during admission", async () => {
+		const bot = fakeBotDocument({ contextWindowTokens: 16_000 });
+		let rows = [
+			loopMessageRowForTest(1, "run-source", "Protected source."),
+			loopMessageRowForTest(2, "run-dependent", "Read that depends on the source."),
+		];
+		let reduced = false;
+		const compact = vi.fn(async (_context: unknown, _bot: unknown, _settings: unknown, _runId: string, _signal: AbortSignal, selected: typeof rows) => {
+			if (selected[0]?.seq === 1 && rows.some(row => row.seq === 2)) return [];
+			rows = rows.filter(row => !selected.includes(row));
+			reduced = rows.length === 0;
+			return selected;
+		});
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+			env: testEnv, activeLoopMessageRows: () => rows, renewProgressLease: vi.fn(),
+			activeLoopMessagesForProvider: () => [{ role: "assistant", content: reduced ? "Reduced." : "Over budget." }],
+			appendEvent: vi.fn(), botWithCurrentRuntimeBudget: async () => bot,
+			compactLoopMessageRows: compact, compactionPromptTokenLimit: () => 2_000, compactionRowsLeaveOutputBudget: () => true,
+			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(reduced ? 100 : 20_000),
+			textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
+			compactionCandidateEstimates: () => rows.map(row => ({ row, tokens: 2_000 })),
+		});
+		const admitted = await runtime.ensureProviderPromptWithinBudget(bot,
+			{ text: englishInstructions, baseUrl: "https://openrouter.ai/api/v1", model: "test-model", temperature: 0.2 },
+			"run-skip", new AbortController().signal, []);
+		expect(admitted.requestMessages).toContainEqual({ role: "assistant", content: "Reduced." });
+		expect(compact.mock.calls.map(call => call[5].map(row => row.seq))).toEqual([[1], [2], [1]]);
 	});
 
 	it("stops prompt-budget compaction after three unsuccessful attempts", async () => {

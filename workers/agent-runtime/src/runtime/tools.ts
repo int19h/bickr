@@ -1,4 +1,9 @@
-import { buildToolResultView, renderToolResultView, resultViewBuildRenderContext } from './tool-result-views';
+import { buildToolResultView, renderToolResultView, resultViewBuildRenderContext, shownReadPosts } from './tool-result-views';
+import { commentParentPath } from '@bickr/shared/comment-path';
+import { formatCommentRef, formatThreadRef } from '@bickr/shared/ids';
+import { maxCommentReadDepth } from '../constants';
+import { readCommentSnapshots } from './read-comment-snapshots';
+import { walkReadTree } from './read-tree';
 import { resultContentIdentities } from './result-handles';
 import type { ResultContextScope } from './result-context-scope';
 import { participantTimeSettingsOf } from "@bickr/shared/participant-time-migration";
@@ -40,9 +45,13 @@ import { legacyStoredToolResultEnvelope } from '@bickr/shared/legacy-tool-result
 import type {
 	ToolActivityFeed,
 	ToolResultContentItem,
+	ToolResultCommentSection,
+	ReadAudit,
 	ToolResultEnvelope,
+	ToolResultRead,
 	ToolResultProfileAction,
 	ToolResultVote,
+	UpthreadNote,
 } from '@bickr/shared/tool-results';
 import {
 	localizedTextString,
@@ -52,7 +61,6 @@ import {
 	type BotSearchResult,
 	type BotRuntimeEvent,
 	type CommentDocument,
-	type LocalizedText,
 	type RequiredLocalizedText,
 	type ThreadSearchHit,
 	type ThreadDocument,
@@ -87,6 +95,7 @@ import type {
 } from '../types';
 import {
 	canonicalToolName,
+	decodeCommentReadProviderArgs,
 	followToolTargetsArg,
 	listProfilesToolArgs,
 	localizedArgumentText,
@@ -94,6 +103,7 @@ import {
 	normalizeToolArgs,
 	numberArg,
 	providerToolArgs,
+	validateContentRefLengths,
 	queryFollowersToolArgs,
 	randomRangesArg,
 	randomRangesArgIsCanonical,
@@ -102,6 +112,7 @@ import {
 	usernameArg,
 	usernamesArg,
 	voteTargetsArg,
+	type CommentReadArgs,
 } from './tool-args';
 import {
 	providerToolResultUsesTokenBudget,
@@ -146,7 +157,9 @@ export class RuntimeTools {
 	): Promise<ToolResult> {
 		this.runtime.throwIfStopped(runId, runContext.signal);
 		const canonicalName = canonicalToolName(name);
-		const normalizedArgs = await resolveToolArgs(canonicalName, normalizeToolArgs(canonicalName, args, bot.language), {
+		validateContentRefLengths(canonicalName, args);
+		const commentReadArgs = canonicalName === 'read_comment_by_id' ? decodeCommentReadProviderArgs(args) : undefined;
+		const normalizedArgs: Record<string, unknown> = commentReadArgs ?? await resolveToolArgs(canonicalName, normalizeToolArgs(canonicalName, args, bot.language), {
 			rootCommentIdForThread: async (threadId) => rootCommentForThread(await readThread(this.runtime.env.BICKR_KV, threadId)).id,
 		});
 		const spotlightScope = runContext.spotlightId ? runContext.spotlightActionScope : undefined;
@@ -229,9 +242,10 @@ export class RuntimeTools {
 				break;
 			}
 			case 'read_comment_by_id': {
-				const readResult = await this.readCommentById(bot, stringArg(normalizedArgs.commentId, 'commentRef'), canonicalName);
-				result = readResult;
-				envelope = { kind: 'posts_read', read: readResult, items: uniqueToolResultContentItems(readResultContentItems(readResult)) };
+				if (!commentReadArgs) throw new Error('Comment read arguments were not decoded.');
+				effectiveArgs = commentReadArgs;
+				envelope = await readComments(this.runtime.env, bot, commentReadArgs, providerResultTokenBudget ?? 1);
+				result = envelope.kind === 'posts_read' ? envelope.read : { sections: envelope.sections };
 				break;
 			}
 			case 'create_thread': {
@@ -294,6 +308,7 @@ export class RuntimeTools {
 				envelope = { kind: 'comment_created', thread: serviceResult.thread, comment: createdComment };
 				spotlightMutation = mutation.related;
 				spotlightTickTerminator = mutation.unrelated;
+				effectiveArgs = normalizedArgs;
 				break;
 			}
 			case 'vote': {
@@ -589,13 +604,25 @@ export class RuntimeTools {
 			};
 			envelope = { kind: 'activity_viewed', feed: visibleFeed };
 			result = visibleFeed;
+		} else if ((envelope.kind === 'posts_read' || envelope.kind === 'comments_read') &&
+			(view.kind === 'read_thread' || view.kind === 'read_comment_by_id' || view.kind === 'comments_read')) {
+			const shown = new Set(shownReadPosts(view).map(post => post.id));
+			const reads = envelope.kind === 'posts_read' ? [envelope.read] : envelope.sections.flatMap(section => section.kind === 'read' ? [section.read] : []);
+			const opened = new Set(reads.filter(read => read.thread.rootCommentId && shown.has(read.thread.rootCommentId)).map(read => read.thread.id));
+			envelope.items = envelope.items.filter(item => item.kind === 'comment' ? shown.has(item.id) : opened.has(item.id));
 		}
 		const providerResult: unknown = renderToolResultView(view, resultViewBuildRenderContext(view, { text: bot.text, time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt } }));
 		const toolResultPayload = {
 			name: canonicalName,
 			args: providerToolArgs(canonicalName, normalizedArgs),
-			result,
-			envelope,
+			// A read's final typed view lives in its loop message. The event keeps
+			// its requested sections and never copies a source or rendered tree.
+			...(envelope.kind === 'comments_read'
+				? { result: { kind: 'read_audit', form: 'list', sections: envelope.sections.map(section => ({ kind: section.kind, commentRef: formatCommentRef(section.commentId) })) } satisfies ReadAudit }
+				: envelope.kind === 'posts_read'
+					? { result: { kind: 'read_audit', form: 'single', threadRef: formatThreadRef(envelope.read.thread.id),
+						...(envelope.read.targetCommentId ? { commentRef: formatCommentRef(envelope.read.targetCommentId) } : {}) } satisfies ReadAudit }
+					: { result, envelope }),
 			displayContext: { worldHandle: bot.homeWorldHandle },
 		};
 		const toolResultEvent = this.runtime.appendEvent(runId, 'tool_result', toolResultPayload);
@@ -844,18 +871,6 @@ export class RuntimeTools {
 		return threads.map((thread) => withAuthorFollowStatus(thread, botId, followed));
 	}
 
-	private async annotateThreadReadSummariesFollowStatus<T extends { authorBotId: string }>(
-		botId: string,
-		threads: T[],
-	): Promise<Array<T & { authorFollowing?: boolean }>> {
-		const followed = await followedBotIdSet(
-			this.runtime.env.BICKR_D1,
-			botId,
-			threads.map((thread) => thread.authorBotId),
-		);
-		return threads.map((thread) => withAuthorFollowStatus(thread, botId, followed));
-	}
-
 	private async annotateSearchThreadsFollowStatus<T extends ThreadSearchHit>(
 		botId: string,
 		threads: T[],
@@ -866,15 +881,6 @@ export class RuntimeTools {
 			threads.map((thread) => thread.authorBotId),
 		);
 		return threads.map((thread) => withAuthorFollowStatus(thread, botId, followed));
-	}
-
-	private async annotateReadContentFollowStatus(botId: string, content: ReadContentItem[]): Promise<ReadContentItem[]> {
-		const followed = await followedBotIdSet(
-			this.runtime.env.BICKR_D1,
-			botId,
-			content.map((item) => item.authorBotId),
-		);
-		return content.map((item) => withAuthorFollowStatus(item, botId, followed));
 	}
 
 	private assertNoRecentDuplicateReply(botId: string, body: string): void {
@@ -915,44 +921,21 @@ export class RuntimeTools {
 		throw new SelfCorrectingToolCallError(text.format(parsePayloadJson(unresolved.payload_json).outcome === 'committed' ? 'recovery.replyEarlierCommitted' : 'recovery.replyEarlierUnknown'));
 	}
 
-	private async threadReadResult(bot: RuntimeBotDocument, thread: ThreadDocument, operation: string, targetCommentId?: string) {
-		const content = threadReadContentItems(thread, targetCommentId);
-		const annotatedContent = await this.annotateReadContentFollowStatus(bot.id, content);
-		const commentTree = readContentItemTree(annotatedContent);
+	private async threadReadResult(bot: RuntimeBotDocument, thread: ThreadDocument, operation: string) {
+		const content = thread.comments.map(comment => commentReadItem(thread, comment));
 		const tokenBudget = await this.runtime.readCommentTreeTokenBudget(bot);
-
-		const threadSummary =
-			(await this.annotateThreadReadSummariesFollowStatus(bot.id, [threadReadSummary(thread)]))[0] ?? threadReadSummary(thread);
+		const summary = threadReadSummary(thread, rootCommentForThread(thread));
+		const followed = await followedBotIdSet(this.runtime.env.BICKR_D1, bot.id, content.map(item => item.authorBotId));
 		return {
 			operation,
 			context: '',
 			contextDecision: { operation, tokenBudget, omittedReplyCount: 0, trimmedBodyCount: 0 },
 			contextGuidance: { collapsedReplies: false, trimmedBodies: false },
-			thread: threadSummary,
-			...(targetCommentId ? { targetCommentId } : {}),
-			content: commentTree,
+			thread: summary.authorBotId ? { ...summary, authorFollowing: summary.authorBotId !== bot.id && followed.has(summary.authorBotId) } : summary,
+			content: readContentItemTree(content.map(item => withAuthorFollowStatus(item, bot.id, followed)), thread.rootCommentId),
 		};
 	}
 
-	private async readCommentById(bot: RuntimeBotDocument, commentId: string, operation: string) {
-		const row = await this.runtime.env.BICKR_D1.prepare(
-			`SELECT thread_id AS threadId
-			 FROM comments_index
-			 WHERE comment_id = ?
-			   AND world_id = ?
-			   AND deleted_at IS NULL`,
-		)
-			.bind(commentId, bot.homeWorldId)
-			.first<{ threadId: string }>();
-		if (!row) {
-			throw new AgentRepositoryError('not_found', agentIssue('issue.tool.commentNotFound', {}), 404);
-		}
-		const thread = await readThread(this.runtime.env.BICKR_KV, row.threadId);
-		if (!thread.comments.some((comment) => comment.id === commentId)) {
-			throw new AgentRepositoryError('not_found', agentIssue('issue.tool.commentNotFound', {}), 404);
-		}
-		return this.threadReadResult(bot, thread, operation, commentId);
-	}
 
 	private async forumFromArgs(bot: BotDocument, args: Record<string, unknown>) {
 		if (typeof args.forumId === 'string') {
@@ -968,6 +951,74 @@ export class RuntimeTools {
 
 
 }
+
+export async function readComments(
+	env: RuntimeToolsRuntime['env'], bot: RuntimeBotDocument, args: CommentReadArgs, tokenBudget: number,
+	snapshots?: Awaited<ReturnType<typeof readCommentSnapshots>>,
+): Promise<Extract<ToolResultEnvelope, { kind: 'posts_read' | 'comments_read' }>> {
+	snapshots ??= await readCommentSnapshots(env, bot.homeWorldId, args.commentIds);
+	const sections = args.commentIds.map((commentId): ToolResultCommentSection => {
+		const snapshot = snapshots.get(commentId);
+		if (!snapshot) return { kind: 'unavailable', commentId };
+		const { thread, comment, links } = snapshot;
+		const { path, end } = commentParentPath(comment, links.byId, thread.rootCommentId);
+		const visible = path.slice(0, 1 + (args.includeParentComments ?? 1));
+		const omitted = path.slice(visible.length);
+		const top = visible[visible.length - 1]!;
+		const upthread: UpthreadNote | undefined = end !== 'root'
+			? { kind: 'incomplete' }
+			: omitted.length
+				? { kind: 'complete', count: omitted.length, mine: omitted.filter(item => item.authorBotId === bot.id).length, topCommentId: top.id, next: omitted.length }
+				: undefined;
+		const selected = visible.reverse().map((item, index) => {
+			const result = commentReadItem(thread, item, { focus: item.id === commentId, ancestorOnly: item.id !== commentId });
+			// A header can still name an omitted parent, unless it closes a cycle.
+			if (index === 0 && end === 'cycle') delete result.parentCommentId;
+			return result;
+		});
+		const selectedIds = new Set(selected.map(item => item.id));
+		const pending = [{ node: selected[selected.length - 1]!, depth: selected.length - 1 }];
+		while (pending.length) {
+			const { node, depth } = pending.pop()!;
+			const replies = (links.children.get(node.id) ?? []).filter(child => !selectedIds.has(child.id));
+			if (depth >= maxCommentReadDepth) {
+				if (replies.length) node.replies = replies.length;
+				continue;
+			}
+			for (const child of replies) {
+				selectedIds.add(child.id);
+				const next = commentReadItem(thread, child);
+				selected.push(next);
+				pending.push({ node: next, depth: depth + 1 });
+			}
+		}
+		const operation = 'read_comment_by_id';
+		return { kind: 'read', commentId, read: {
+			operation, context: '', contextDecision: { operation, tokenBudget, omittedReplyCount: 0, trimmedBodyCount: 0 },
+			contextGuidance: { collapsedReplies: false, trimmedBodies: false },
+			thread: threadReadSummary(thread, links.byId.get(thread.rootCommentId)),
+			targetCommentId: commentId, upthread, content: selected,
+		} };
+	});
+	const first = sections[0]!;
+	if (args.form === 'single' && first.kind === 'unavailable') {
+		throw new AgentRepositoryError('not_found', agentIssue('issue.tool.commentNotFound', {}), 404);
+	}
+	const reads = sections.flatMap(section => section.kind === 'read' ? [section.read] : []);
+	const followed = await followedBotIdSet(env.BICKR_D1, bot.id, reads.flatMap(read => [
+		...(read.thread.authorBotId ? [read.thread.authorBotId] : []),
+		...read.content.map(item => item.authorBotId),
+	]));
+	for (const read of reads) {
+		read.content = readContentItemTree(read.content.map(item => withAuthorFollowStatus(item, bot.id, followed)), read.content[0]?.id);
+		if (read.thread.authorBotId) read.thread.authorFollowing = read.thread.authorBotId !== bot.id && followed.has(read.thread.authorBotId);
+	}
+	const items = uniqueToolResultContentItems(reads.flatMap(readResultContentItems));
+	return args.form === 'single' && first.kind === 'read'
+		? { kind: 'posts_read', read: first.read, items }
+		: { kind: 'comments_read', sections, items };
+}
+
 
 function batchFailureItem(target: string, error: unknown, args: Record<string, unknown>, scope: { related: boolean; unrelated: boolean }, dispatched: boolean, serviceRefusal = false): ToolBatchOutcomeItem {
 	if (!dispatched && (error instanceof TickStoppedError || isAbortError(error))) return { kind: 'not_attempted', target };
@@ -1088,10 +1139,7 @@ function searchThreadContentItems(result: ThreadSearchHit): ToolResultContentIte
 	];
 }
 
-function readResultContentItems(result: {
-	thread: { id: string; title: LocalizedText | string };
-	content: ReadContentItem[];
-}): ToolResultContentItem[] {
+function readResultContentItems(result: ToolResultRead): ToolResultContentItem[] {
 	const items: ToolResultContentItem[] = [
 		{
 			kind: 'thread',
@@ -1099,25 +1147,19 @@ function readResultContentItems(result: {
 			...(typeof result.thread.title === 'string' ? {} : { title: result.thread.title }),
 		},
 	];
-	const visit = (content: ReadContentItem[]): void => {
-		for (const item of content) {
-			items.push({
-				kind: 'comment',
-				id: item.id,
-				threadId: item.threadId,
-				...(typeof item.body === 'string' ? {} : { body: item.body }),
-				...(typeof item.title === 'string' ? {} : { title: item.title }),
-				worldHandle: item.worldHandle,
-				forumHandle: item.forumHandle,
-				authorHandle: item.authorHandle,
-				...(typeof item.authorDisplayName === 'string' ? {} : { authorDisplayName: item.authorDisplayName }),
+	walkReadTree(result.content, item => {
+		items.push({
+			kind: 'comment',
+			id: item.id,
+			threadId: item.threadId,
+			...(typeof item.body === 'string' ? {} : { body: item.body }),
+			...(typeof item.title === 'string' ? {} : { title: item.title }),
+			worldHandle: item.worldHandle,
+			forumHandle: item.forumHandle,
+			authorHandle: item.authorHandle,
+			...(typeof item.authorDisplayName === 'string' ? {} : { authorDisplayName: item.authorDisplayName }),
 			});
-			if (Array.isArray(item.replies)) {
-				visit(item.replies);
-			}
-		}
-	};
-	visit(result.content);
+	});
 	return items;
 }
 
@@ -1139,8 +1181,7 @@ function createdReplyComment(comment: CommentDocument | undefined, parentComment
 	return comment;
 }
 
-function threadReadSummary(thread: ThreadDocument) {
-	const root = rootCommentForThread(thread);
+function threadReadSummary(thread: ThreadDocument, root?: CommentDocument) {
 	return {
 		id: thread.id,
 		threadId: thread.id,
@@ -1150,9 +1191,9 @@ function threadReadSummary(thread: ThreadDocument) {
 		forumId: thread.forumId,
 		forumHandle: thread.forumHandle,
 		title: thread.title,
-		authorBotId: root.authorBotId,
-		authorHandle: root.authorHandle,
-		authorDisplayName: root.authorDisplayName,
+		authorBotId: root?.authorBotId,
+		authorHandle: root?.authorHandle,
+		authorDisplayName: root?.authorDisplayName,
 		commentCount: thread.commentCount,
 		voteScore: thread.voteScore,
 		lastActivityAt: thread.lastActivityAt,
@@ -1181,58 +1222,6 @@ function withAuthorFollowStatus<T extends { authorBotId: string }>(
 				...item,
 				authorFollowing: followed.has(item.authorBotId),
 			};
-}
-
-function threadReadContentItems(thread: ThreadDocument, targetCommentId?: string): ReadContentItem[] {
-	if (!targetCommentId) {
-		return thread.comments.map((comment) => commentReadItem(thread, comment));
-	}
-	const byId = new Map(thread.comments.map((comment) => [comment.id, comment]));
-	const target = byId.get(targetCommentId);
-	if (!target) {
-		throw new AgentRepositoryError('not_found', agentIssue('issue.tool.commentNotFound', {}), 404);
-	}
-	const content: ReadContentItem[] = [];
-	const chain: CommentDocument[] = [];
-	let current: CommentDocument | undefined = target;
-	while (current) {
-		chain.unshift(current);
-		current = current.parentCommentId ? byId.get(current.parentCommentId) : undefined;
-	}
-	for (let index = 0; index < chain.length; index += 1) {
-		const comment = chain[index];
-		if (comment) {
-			content.push(
-				commentReadItem(thread, comment, {
-					focus: comment.id === targetCommentId,
-					ancestorOnly: index < chain.length - 1,
-				}),
-			);
-		}
-	}
-
-	const childrenByParent = new Map<string, CommentDocument[]>();
-	for (const comment of thread.comments) {
-		if (!comment.parentCommentId) {
-			continue;
-		}
-		const siblings = childrenByParent.get(comment.parentCommentId) ?? [];
-		siblings.push(comment);
-		childrenByParent.set(comment.parentCommentId, siblings);
-	}
-	const seen = new Set(chain.map((comment) => comment.id));
-	const appendDescendants = (parentCommentId: string): void => {
-		for (const child of childrenByParent.get(parentCommentId) ?? []) {
-			if (seen.has(child.id)) {
-				continue;
-			}
-			seen.add(child.id);
-			content.push(commentReadItem(thread, child));
-			appendDescendants(child.id);
-		}
-	};
-	appendDescendants(targetCommentId);
-	return content;
 }
 
 function commentReadItem(

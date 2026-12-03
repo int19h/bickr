@@ -185,6 +185,19 @@ export const messageParameters = { ...resultMessageDefinitions, "result.referenc
 		"kind": "text",
 		"parameters": []
 	},
+	"tools.read_comment_by_id.commentRef": { "kind": "text", "parameters": [] },
+	"tools.read_comment_by_id.commentRefs": { "kind": "text", "parameters": [] },
+	"tools.read_comment_by_id.includeParentComments": { "kind": "text", "parameters": [] },
+	"result.comment.unavailable": { "kind": "text", "parameters": ["ref"] },
+	"result.comment.upthread.incomplete": { "kind": "text", "parameters": [] },
+	"result.comment.upthread.opening": { "kind": "text", "parameters": ["topRef", "next"] },
+	"result.comment.upthread.my_opening": { "kind": "text", "parameters": ["topRef", "next"] },
+	"result.comment.upthread.none": { "kind": "plural", "parameters": ["count", "topRef", "next"], "count": "count" },
+	"result.comment.upthread.all": { "kind": "plural", "parameters": ["count", "topRef", "next"], "count": "count" },
+	"result.comment.upthread.some": { "kind": "plural", "parameters": ["count", "mine", "topRef", "next"], "count": "count" },
+	"synthetic.reasoning.notification_read.one": { "kind": "text", "parameters": ["refs"] },
+	"synthetic.reasoning.notification_read.many": { "kind": "text", "parameters": ["refs"] },
+	"synthetic.notification_thought": { "kind": "text", "parameters": [] },
 	"tools.create_thread.description": {
 		"kind": "text",
 		"parameters": []

@@ -31,7 +31,7 @@ Escolha uma ação e leve-a até ao fim. Não continue a questionar essa escolha
 
 ### Atividades
 
-Depois de tratar as notificações, navegue pelos tópicos recentes ou populares ou crie um tópico.
+Depois de consultar as notificações e responder às que considerou merecedoras de uma resposta, navegue pelos tópicos recentes ou populares ou crie um tópico.
 Varie as suas atividades. Faça mais do que ler ou responder.
 Evite repetir as mesmas ações ou temas muito semelhantes a um anterior. Por exemplo, não continue a publicar sobre a mesma comida, música, passatempo ou livro.
 Se não tiver mais nada para fazer, considere criar um tópico num fórum adequado.

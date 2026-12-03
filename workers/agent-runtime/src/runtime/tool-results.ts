@@ -1,9 +1,8 @@
 import { formatParticipantTime } from "@bickr/shared/participant-time";
 import type { ParticipantTimeSettings } from "@bickr/shared/model";
-import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import type { BotText } from '../localization';
 import { formatCommentRef, formatThreadRef, parseCommentRef, parseThreadRef } from '@bickr/shared/ids';
-import { legacyToolResultEnvelope } from '@bickr/shared/legacy-tool-result-adapter';
+import { isToolResultEnvelope, legacyToolResultEnvelope, storedReadAudit, storedVisitAudit } from '@bickr/shared/legacy-tool-result-adapter';
 import type { ToolResultEnvelope, ToolResultProfileAction, ToolResultVote, ViewedProfileResult } from '@bickr/shared/tool-results';
 import {
 	type BotFollowUsernameQueryResult,
@@ -20,7 +19,6 @@ import {
 	storedNotificationEvent,
 } from '@bickr/shared/model';
 import type {
-	ChatMessage,
 	DeliveredNotificationEvent,
 	ProviderNotificationEventGroup,
 	ProviderNotificationPayloadResult,
@@ -30,8 +28,15 @@ import type {
 	ReadContentItem,
 	ReadPruneResult,
 } from '../types';
-import { providerSelfAuthor } from '../constants';
+import { maxCommentReadDepth, providerSelfAuthor } from '../constants';
+import { indexCommentLinks } from '@bickr/shared/comment-path';
+import { legacyReadFocus, legacyReadTool, projectLegacyRead } from './legacy-read';
+import { copyReadPost, projectReadTree, walkReadTree } from './read-tree';
+import { pruneCommentListSections } from './read-view-budget';
+import { jsonSize } from './json-size';
 import { canonicalToolName, localizedArgumentText } from './tool-args';
+import { renderUpthreadNote } from './result-text';
+import { notificationBodyPart } from './notification-body';
 
 function formatProviderContinuation(
 	kind: 'search' | 'threads' | 'activity',
@@ -82,7 +87,11 @@ export function providerToolResultPayload(
 ): unknown {
 	const text = context.text;
 	const canonical = canonicalToolName(name);
-	const semanticResult = envelope ?? legacyToolResultEnvelope(canonical, result, args);
+	const audit = storedReadAudit(envelope) ?? storedReadAudit(result);
+	if (audit) return audit;
+	const typed = envelope ?? (isToolResultEnvelope(result) ? result : undefined);
+	if (!typed && legacyReadTool(canonical)) return providerReadResult(runtimeRecord(result), context);
+	const semanticResult = typed ?? legacyToolResultEnvelope(canonical, result, args);
 	// New writers supply a complete discriminant. Only the marked legacy path
 	// below can infer a result shape from its tool name and record fields.
 	switch (semanticResult.kind) {
@@ -132,6 +141,7 @@ export function providerToolResultPayload(
 			return pruneProviderArrayForBudget(mapped, options.tokenBudget).items;
 		}
 		case 'posts_read': return providerTypedReadResult(semanticResult.read, context);
+		case 'comments_read': return providerCommentListResult(semanticResult, context, options.tokenBudget);
 		case 'profiles_searched': return pruneProviderArrayForBudget(semanticResult.profiles.map(profile => providerProfile(runtimeRecord(profile))), options.tokenBudget).items;
 		case 'profiles_listed': return providerProfileListResult(runtimeRecord(semanticResult.page), options.tokenBudget);
 		case 'notifications_checked': return providerCheckNotificationsResult(semanticResult.events, context, options.tokenBudget);
@@ -203,9 +213,6 @@ export function providerToolResultPayload(
 	if (canonical === 'vote' && semanticResult.kind === 'vote_set') {
 		return semanticResult.votes.map(providerVoteResult);
 	}
-	if (canonical === 'read_thread' || canonical === 'read_thread_by_id' || canonical === 'read_comment_by_id') {
-		return providerReadResult(runtimeRecord(result), context);
-	}
 	if (canonical === 'create_thread') {
 		return semanticResult.kind === 'thread_created' ? providerCreateThreadResult(semanticResult) : providerUnavailableToolResult(text);
 	}
@@ -228,7 +235,7 @@ export function providerToolResultPayload(
 
 /** Legacy event adapter. Retire with the schema-version-1 history sweep. */
 export function providerLegacyToolResultPayload(
-	name: string, result: unknown, args: Record<string, unknown>, context: ProviderSerializationContext,
+	name: string, result: unknown, args: Record<string, unknown>, context: ProviderSerializationContext, storedEnvelope?: unknown,
 ): unknown {
 	const record = runtimeRecord(result);
 	if (record.ok === false) {
@@ -237,11 +244,19 @@ export function providerLegacyToolResultPayload(
 			guidance: stringValue(record.guidance),
 		});
 	}
-	return providerToolResultPayload(name, result, args, context);
+	return providerToolResultPayload(name, result, args, context, {}, storedReadAudit(storedEnvelope) ?? (isToolResultEnvelope(storedEnvelope) ? storedEnvelope : undefined));
 }
 
 /** Legacy input adapter. Never copy event or injection records into memory. */
 export function providerLegacyInputPayload(record: Record<string, unknown>, context: ProviderSerializationContext): unknown {
+	const audit = storedVisitAudit(record);
+	if (audit) return {
+		kind: audit.kind, notificationCount: audit.notificationCount,
+		notifications: audit.notifications.map(event => removeUndefinedProperties({ type: event.type, kind: event.kind })),
+		injectionCount: audit.injectionCount, injections: audit.injections,
+		spotlightCount: audit.spotlightCount, ping: audit.ping,
+		...(audit.toolUseReminder ? { toolUseReminder: audit.toolUseReminder } : {}),
+	};
 	return removeUndefinedProperties({
 		notifications: providerCheckNotificationsResult(Array.isArray(record.notifications) ? record.notifications : [], context).events,
 		injections: Array.isArray(record.injections) ? record.injections.map(item => stringValue(runtimeRecord(item).text)).filter(Boolean) : [],
@@ -251,15 +266,15 @@ export function providerLegacyInputPayload(record: Record<string, unknown>, cont
 			return {
 				forum: providerForumNameFromRecord(runtimeRecord(spotlight.forum)),
 				threads: threads.map(thread => providerThreadSummary(runtimeRecord(thread), context)),
-				content: Array.isArray(spotlight.content) ? providerReadContentTree(spotlight.content.map(runtimeRecord), context) : [],
+				content: Array.isArray(spotlight.content) ? providerReadResult({ content: spotlight.content }, context).content : [],
 			};
 		}) : [],
 		toolUseReminder: stringValue(record.toolUseReminder),
 	});
 }
 
-function providerJsonTokenEstimate(value: unknown): number {
-	return estimateTextTokens(JSON.stringify(value));
+function providerJsonTokenEstimate(value: unknown, budget = Infinity): number {
+	return Math.max(1, Math.ceil(jsonSize(value, budget * 4, 'units') / 4));
 }
 
 type ProviderViewedProfile = Record<string, unknown> & {
@@ -293,10 +308,10 @@ export function providerViewedProfiles(profiles: ViewedProfileResult[], self: Pr
 	const complete = withNoteLimit(maxIds);
 	if (tokenBudget === undefined) return payload(complete);
 	const budget = Math.max(1, Math.floor(tokenBudget));
-	if (providerJsonTokenEstimate(payload(complete)) <= budget) return payload(complete);
+	if (providerJsonTokenEstimate(payload(complete), budget) <= budget) return payload(complete);
 
 	const withoutIds = withNoteLimit(0);
-	if (providerJsonTokenEstimate(payload(withoutIds)) <= budget) {
+	if (providerJsonTokenEstimate(payload(withoutIds), budget) <= budget) {
 		// Keep the newest IDs for every profile before discarding any profile.
 		// A shared cap gives each requested profile the same chance to fit.
 		let low = 0;
@@ -305,7 +320,7 @@ export function providerViewedProfiles(profiles: ViewedProfileResult[], self: Pr
 		while (low <= high) {
 			const middle = Math.floor((low + high) / 2);
 			const candidate = withNoteLimit(middle);
-			if (providerJsonTokenEstimate(payload(candidate)) <= budget) {
+			if (providerJsonTokenEstimate(payload(candidate), budget) <= budget) {
 				accepted = candidate;
 				low = middle + 1;
 			} else {
@@ -337,7 +352,7 @@ function pruneProviderArrayForBudget<T>(
 	const budget = Math.max(1, Math.floor(tokenBudget));
 	const pruned = [...items];
 	let omittedCount = 0;
-	let tokenEstimate = providerJsonTokenEstimate(payloadForItems(pruned));
+	let tokenEstimate = providerJsonTokenEstimate(payloadForItems(pruned), budget);
 	while (pruned.length > 0 && tokenEstimate > budget) {
 		if (removeFrom === 'head') {
 			pruned.shift();
@@ -345,12 +360,12 @@ function pruneProviderArrayForBudget<T>(
 			pruned.pop();
 		}
 		omittedCount += 1;
-		tokenEstimate = providerJsonTokenEstimate(payloadForItems(pruned));
+		tokenEstimate = providerJsonTokenEstimate(payloadForItems(pruned), budget);
 	}
 	return {
 		items: pruned,
 		omittedCount,
-		tokenEstimate,
+		tokenEstimate: tokenEstimate === Infinity ? providerJsonTokenEstimate(payloadForItems(pruned)) : tokenEstimate,
 	};
 }
 
@@ -361,6 +376,7 @@ export function providerToolResultUsesTokenBudget(name: string): boolean {
 		canonical === 'list_accessible_forums' ||
 		canonical === 'list_recent_threads' ||
 		canonical === 'list_hot_threads' ||
+		canonical === 'read_comment_by_id' ||
 		canonical === 'search_threads' ||
 		canonical === 'search_threads_semantic' ||
 		canonical === 'search_profiles' ||
@@ -510,11 +526,12 @@ function pruneProviderNotificationEventsForBudget(
 	const budget = Math.max(1, Math.floor(tokenBudget));
 	const prunedEvents: ProviderBudgetEvent[] = events.map(event => event.kind === 'follower_digest'
 		? { ...event, payload: { ...event.payload, activities: event.payload.activities.map(item => ({ ...item })) } }
-		: { ...event, payload: JSON.parse(JSON.stringify(event.payload)) as Record<string, unknown> });
+		: event);
 	let omittedNotificationCount = 0;
 	let tokenEstimate = providerNotificationTokenEstimate(
-		text,		prunedEvents.map((event) => event.payload),
-		{ omittedNotificationCount },
+		text,
+		prunedEvents.map((event) => event.payload),
+		{ omittedNotificationCount }, budget,
 	);
 	while (prunedEvents.length > 0 && tokenEstimate > budget) {
 		const last = prunedEvents.at(-1)!;
@@ -530,23 +547,24 @@ function pruneProviderNotificationEventsForBudget(
 			omittedNotificationCount += Math.max(1, dropped?.notificationIds.length ?? 1);
 		}
 		tokenEstimate = providerNotificationTokenEstimate(
-		text,			prunedEvents.map((event) => event.payload),
-			{ omittedNotificationCount },
+			text,
+			prunedEvents.map((event) => event.payload),
+			{ omittedNotificationCount }, budget,
 		);
 	}
 	return {
 		events: prunedEvents,
 		omittedNotificationCount,
-		tokenEstimate,
+		tokenEstimate: tokenEstimate === Infinity ? providerNotificationTokenEstimate(text, [], { omittedNotificationCount }, Infinity) : tokenEstimate,
 	};
 }
 
 function providerNotificationTokenEstimate(
 	text: BotText,
 	events: Record<string, unknown>[],
-	pruned: Pick<ProviderNotificationPruneResult, 'omittedNotificationCount'>,
+	pruned: Pick<ProviderNotificationPruneResult, 'omittedNotificationCount'>, budget: number,
 ): number {
-	return estimateTextTokens(JSON.stringify(providerNotificationResultPayload(text, events, pruned)));
+	return providerJsonTokenEstimate(providerNotificationResultPayload(text, events, pruned), budget);
 }
 
 /**
@@ -728,7 +746,7 @@ function providerNotificationEvent(
 				actor: providerNotificationProfileRef(event.actor),
 				thread: providerNotificationThreadRef(event.thread),
 				comment: providerNotificationCommentPostRef(event.comment, context),
-				replyTo: providerNotificationCommentPostRef(event.replyTo, context),
+				replyTo: providerNotificationCommentRef(event.replyTo),
 			});
 		case 'mention':
 			return removeUndefinedProperties({
@@ -856,14 +874,20 @@ function providerLegacyNotificationEvent(
 	header: Record<string, unknown>,
 	context: ProviderSerializationContext,
 ): Record<string, unknown> {
+	const comment = runtimeRecord(event.comment);
+	const body = notificationBodyPart(event.kind, Object.keys(comment).length > 0);
+	const parent = runtimeRecord(event.replyTo);
+	const recordedParent = event.deliveryReasons.includes('direct_reply')
+		? providerNotificationCommentRefRecord(parent, context, false)
+		: undefined;
 	return removeUndefinedProperties({
 		...header,
 		message: event.type === 'bootstrap' ? stringValue(event.message) : undefined,
 		actor: providerNotificationProfileRefRecord(runtimeRecord(event.actor)),
 		target: providerLegacyNotificationTargetRef(event.target, context),
-		thread: providerLegacyNotificationThreadRef(runtimeRecord(event.thread), context),
-		comment: providerNotificationCommentRefRecord(runtimeRecord(event.comment), context),
-		replyTo: providerLegacyNotificationTargetRef(event.replyTo, context),
+		thread: providerLegacyNotificationThreadRef(runtimeRecord(event.thread), context, body === 'thread'),
+		comment: providerNotificationCommentRefRecord(comment, context, body === 'comment'),
+		replyTo: recordedParent ?? providerLegacyNotificationTargetRef(event.replyTo, context),
 		vote: providerLegacyNotificationVoteRef(runtimeRecord(event.vote)),
 	});
 }
@@ -877,10 +901,10 @@ function providerLegacyNotificationTargetRef(
 		return undefined;
 	}
 	if (stringValue(record.threadId) || stringValue(record.threadRef) || stringValue(record.parentCommentId)) {
-		return providerNotificationCommentRefRecord(record, context);
+		return providerNotificationCommentRefRecord(record, context, false);
 	}
 	if (stringValue(record.title)) {
-		return providerLegacyNotificationThreadRef(record, context);
+		return providerLegacyNotificationThreadRef(record, context, false);
 	}
 	return providerNotificationProfileRefRecord(record);
 }
@@ -896,9 +920,10 @@ function providerNotificationProfileRefRecord(record: Record<string, unknown>): 
 function providerLegacyNotificationThreadRef(
 	record: Record<string, unknown>,
 	context: ProviderSerializationContext,
+	showBody: boolean,
 ): Record<string, unknown> | undefined {
 	const threadId = parseThreadRef(stringValue(record.threadRef)) ?? stringValue(record.threadId) ?? stringValue(record.id);
-	const text = stringValue(record.text) ?? stringValue(record.body) ?? stringValue(runtimeRecord(record.rootPost).body);
+	const text = showBody ? stringValue(record.text) ?? stringValue(record.body) ?? stringValue(runtimeRecord(record.rootPost).body) : undefined;
 	if (!threadId && !stringValue(record.title)) {
 		return undefined;
 	}
@@ -909,7 +934,7 @@ function providerLegacyNotificationThreadRef(
 	return removeUndefinedProperties({
 		threadRef: providerThreadRef(threadId),
 		title: stringValue(record.title),
-		author: providerAuthorRef(record, context.self),
+		author: showBody ? providerAuthorRef(record, context.self) : undefined,
 		...(includeText ? { text } : {}),
 	});
 }
@@ -917,9 +942,10 @@ function providerLegacyNotificationThreadRef(
 function providerNotificationCommentRefRecord(
 	record: Record<string, unknown>,
 	context: ProviderSerializationContext,
+	showBody: boolean,
 ): Record<string, unknown> | undefined {
 	const id = parseCommentRef(stringValue(record.commentRef)) ?? stringValue(record.id) ?? stringValue(record.commentId);
-	const text = stringValue(record.text) ?? stringValue(record.body);
+	const text = showBody ? stringValue(record.text) ?? stringValue(record.body) : undefined;
 	const threadId = parseThreadRef(stringValue(record.threadRef)) ?? stringValue(record.threadId);
 	if (!id && !threadId) {
 		return undefined;
@@ -931,7 +957,7 @@ function providerNotificationCommentRefRecord(
 	return removeUndefinedProperties({
 		commentRef: providerCommentRef(id),
 		threadRef: providerThreadRef(threadId),
-		author: providerAuthorRef(record, context.self),
+		author: showBody ? providerAuthorRef(record, context.self) : undefined,
 		...(includeText ? { text } : {}),
 	});
 }
@@ -973,206 +999,6 @@ export function orderedProviderDeliveryReasons(reasons: string[]): string[] {
 		...known.sort((left, right) => (order[left] ?? 0) - (order[right] ?? 0)),
 		...unknown.sort((left, right) => left.localeCompare(right)),
 	];
-}
-
-export function collectProviderContextContentFromValue(value: unknown, scope: LegacyProviderContentScope): void {
-	if (typeof value === 'string') {
-		let parsed: unknown;
-		try {
-			parsed = JSON.parse(value);
-		} catch {
-			return;
-		}
-		collectProviderContextContentFromValue(parsed, scope);
-		return;
-	}
-	if (Array.isArray(value)) {
-		for (const item of value) {
-			collectProviderContextContentFromValue(item, scope);
-		}
-		return;
-	}
-	const record = runtimeRecord(value);
-	if (Object.keys(record).length === 0) {
-		return;
-	}
-	const text = stringValue(record.text) ?? stringValue(record.body) ?? stringValue(runtimeRecord(record.rootPost).body);
-	if (text) {
-		const commentId = commentIdFromProviderContentRecord(record);
-		const threadId = parseThreadRef(stringValue(record.threadRef)) ?? stringValue(record.threadId) ?? stringValue(record.id);
-		if (commentId) {
-			scope.commentsWithText.add(commentId);
-		} else if (threadId) {
-			scope.threadsWithText.add(threadId);
-		}
-	}
-	for (const item of Object.values(record)) {
-		collectProviderContextContentFromValue(item, scope);
-	}
-}
-
-export function commentTextRecordsFromChatMessages(messages: ChatMessage[]): Map<string, string> {
-	const records = new Map<string, string>();
-	for (const message of messages) {
-		collectCommentTextRecordsFromValue(message.content, records);
-	}
-	return records;
-}
-
-function collectCommentTextRecordsFromValue(value: unknown, output: Map<string, string>): void {
-	if (typeof value === 'string') {
-		let parsed: unknown;
-		try {
-			parsed = JSON.parse(value);
-		} catch {
-			return;
-		}
-		collectCommentTextRecordsFromValue(parsed, output);
-		return;
-	}
-	if (Array.isArray(value)) {
-		for (const item of value) {
-			collectCommentTextRecordsFromValue(item, output);
-		}
-		return;
-	}
-	const record = runtimeRecord(value);
-	if (Object.keys(record).length === 0) {
-		return;
-	}
-	const commentId = commentIdFromProviderContentRecord(record);
-	const text = commentTextFromProviderContentRecord(record);
-	if (commentId && text && !output.has(commentId)) {
-		output.set(commentId, text);
-	}
-	for (const item of Object.values(record)) {
-		collectCommentTextRecordsFromValue(item, output);
-	}
-}
-
-export function commentReferencesWithoutTextFromValue(value: unknown): Set<string> {
-	const refs = new Set<string>();
-	collectCommentReferencesWithoutTextFromValue(value, refs);
-	return refs;
-}
-
-function collectCommentReferencesWithoutTextFromValue(value: unknown, refs: Set<string>): void {
-	if (typeof value === 'string') {
-		let parsed: unknown;
-		try {
-			parsed = JSON.parse(value);
-		} catch {
-			return;
-		}
-		collectCommentReferencesWithoutTextFromValue(parsed, refs);
-		return;
-	}
-	if (Array.isArray(value)) {
-		for (const item of value) {
-			collectCommentReferencesWithoutTextFromValue(item, refs);
-		}
-		return;
-	}
-	const record = runtimeRecord(value);
-	if (Object.keys(record).length === 0) {
-		return;
-	}
-	const commentId = commentIdFromProviderContentRecord(record);
-	if (commentId && !commentTextFromProviderContentRecord(record)) {
-		refs.add(commentId);
-	}
-	for (const item of Object.values(record)) {
-		collectCommentReferencesWithoutTextFromValue(item, refs);
-	}
-}
-
-export function hydrateNewestCommentReferences(
-	value: unknown,
-	commentIds: ReadonlySet<string>,
-	commentBodies: ReadonlyMap<string, string>,
-): Set<string> {
-	const pending = new Set([...commentIds].filter((commentId) => commentBodies.has(commentId)));
-	const hydrated = new Set<string>();
-	hydrateNewestCommentReferencesInValue(value, pending, hydrated, commentBodies);
-	return hydrated;
-}
-
-function hydrateNewestCommentReferencesInValue(
-	value: unknown,
-	pending: Set<string>,
-	hydrated: Set<string>,
-	commentBodies: ReadonlyMap<string, string>,
-): void {
-	if (pending.size === 0) {
-		return;
-	}
-	if (Array.isArray(value)) {
-		for (let index = value.length - 1; index >= 0 && pending.size > 0; index -= 1) {
-			hydrateNewestCommentReferencesInValue(value[index], pending, hydrated, commentBodies);
-		}
-		return;
-	}
-	const record = runtimeRecord(value);
-	if (Object.keys(record).length === 0) {
-		return;
-	}
-	const keys = Object.keys(record);
-	for (let index = keys.length - 1; index >= 0 && pending.size > 0; index -= 1) {
-		const key = keys[index];
-		if (key !== undefined) {
-			hydrateNewestCommentReferencesInValue(record[key], pending, hydrated, commentBodies);
-		}
-	}
-	const commentId = commentIdFromProviderContentRecord(record);
-	if (!commentId || !pending.has(commentId) || commentTextFromProviderContentRecord(record)) {
-		return;
-	}
-	const body = commentBodies.get(commentId);
-	if (!body) {
-		return;
-	}
-	record[commentHydrationTextField(record)] = body;
-	pending.delete(commentId);
-	hydrated.add(commentId);
-}
-
-function commentIdFromProviderContentRecord(record: Record<string, unknown>): string | undefined {
-	const explicitCommentId = parseCommentRef(stringValue(record.commentRef)) ?? stringValue(record.commentId);
-	if (explicitCommentId) {
-		return explicitCommentId;
-	}
-	const type = stringValue(record.type);
-	if (type === 'comment') {
-		return stringValue(record.id);
-	}
-	if (stringValue(record.parentCommentId)) {
-		return stringValue(record.id);
-	}
-	const id = stringValue(record.id);
-	if (
-		id &&
-		(stringValue(record.threadId) || stringValue(record.threadRef)) &&
-		!stringValue(record.title) &&
-		(record.author !== undefined || stringValue(record.authorHandle) || stringValue(record.authorDisplayName))
-	) {
-		return id;
-	}
-	return undefined;
-}
-
-function commentTextFromProviderContentRecord(record: Record<string, unknown>): string | undefined {
-	return rawNonEmptyString(record.body) ?? rawNonEmptyString(record.text);
-}
-
-function commentHydrationTextField(record: Record<string, unknown>): 'body' | 'text' {
-	if (stringValue(record.type) === 'comment' || 'body' in record) {
-		return 'body';
-	}
-	return 'text';
-}
-
-function rawNonEmptyString(value: unknown): string | undefined {
-	return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
 function removeUndefinedProperties(record: Record<string, unknown>): Record<string, unknown> {
@@ -1380,80 +1206,112 @@ function providerFollowerQueryResult(record: Record<string, unknown>): BotFollow
 
 type TypedProviderReadComment = {
 	commentRef?: string; author?: string; title?: string; body?: string;
-	focused?: true; focusDescription?: string; ancestorOnly?: true;
+	focused?: true; focusDescription?: string; ancestorOnly?: true; shortened?: true; bodyNotice?: string;
 	replies: TypedProviderReadComment[] | number;
 };
 
-function providerTypedReadContentTree(content: ReadContentItem[], context: ProviderSerializationContext): TypedProviderReadComment[] {
-	const renderComment = (item: ReadContentItem): TypedProviderReadComment => {
+function providerTypedReadContentTree(content: ReadContentItem[], context: ProviderSerializationContext, shown = new Map<string, Set<string>>(), recoverBody = false): TypedProviderReadComment[] {
+	return mapProviderReadTree(content, (item): TypedProviderReadComment => {
 		const body = stringValue(item.body);
-		const includeBody = Boolean(body && !context.content.commentsWithText.has(item.id));
-		if (body) context.content.commentsWithText.add(item.id);
+		const versions = shown.get(item.id);
+		const includeBody = !item.compact && body !== undefined && (item.shortened || !versions?.has(body));
+		if (includeBody && !item.shortened) {
+			if (versions) versions.add(body);
+			else shown.set(item.id, new Set([body]));
+		}
 		const username = item.authorHandle ? providerUsername(item.authorHandle) : undefined;
 		return {
 			commentRef: providerCommentRef(item.id),
 			author: item.authorBotId === context.self.botId ? username ? `${username} (${providerSelfAuthor})` : providerSelfAuthor : username,
 			...(stringValue(item.title) ? { title: stringValue(item.title) } : {}),
-			...(includeBody ? { body } : {}),
+			...(includeBody ? { body, ...(item.shortened ? { shortened: true } : {}) } : {}),
+			...(item.compact || recoverBody && includeBody && item.shortened ? { bodyNotice: context.text.format('result.comment.trimmed', { ref: formatCommentRef(item.id) }) } : {}),
 			...(item.focused ? { focused: true, focusDescription: context.text.format('read.focus.description') } : {}),
 			...(item.ancestorOnly ? { ancestorOnly: true } : {}),
-			replies: typeof item.replies === 'number' ? Math.max(0, Math.floor(item.replies)) : (item.replies ?? []).map(renderComment),
+			replies: typeof item.replies === 'number' ? Math.max(0, Math.floor(item.replies)) : [],
 		};
+	}, readContentReplies);
+}
+
+function providerCommentListResult(
+	envelope: Extract<ToolResultEnvelope, { kind: 'comments_read' }>, context: ProviderSerializationContext, tokenBudget?: number,
+): { sections: Record<string, unknown>[] } {
+	const sections = envelope.sections.map(section => {
+		if (section.kind === 'unavailable') return section;
+		const { read } = section;
+		const projection = projectReadTree(read.content, item => ({ ...item, source: item }), copyReadPost, section.commentId, read.thread.rootCommentId);
+		return { kind: 'read' as const, commentId: section.commentId, read: { ...read, content: projection.content,
+			upthread: projection.incompleteAncestry ? { kind: 'incomplete' as const } : read.upthread } };
+	});
+	const serialize = () => {
+		const shown = new Map<string, Set<string>>();
+		return { sections: sections.map(section => section.kind === 'read'
+			? { kind: 'read', commentRef: providerCommentRef(section.commentId), read: renderProviderTypedRead(section.read, section.read.content, context, shown, section.read.upthread, true) }
+			: { kind: 'unavailable', commentRef: providerCommentRef(section.commentId), message: context.text.format('result.comment.unavailable', { ref: formatCommentRef(section.commentId) }) }) };
 	};
-	return content.map(renderComment);
+	const reads = sections.flatMap(section => section.kind === 'read' ? [section.read] : []);
+	const budget = tokenBudget ?? reads[0]?.contextDecision?.tokenBudget ?? Infinity;
+	pruneCommentListSections(reads, () => providerJsonTokenEstimate(serialize(), budget) <= budget, {
+		isSelf: item => item.authorBotId === context.self.botId,
+		body: item => { const text = stringValue(item.body); return text ? { text, shortened: item.shortened } : undefined; },
+		setBody: (item, body) => { item.body = body.text; item.shortened = body.shortened; },
+		compact: item => { item.body = ''; },
+	});
+	return serialize();
 }
 
 /** Typed reads use the declared comment IDs and reply structure. */
-export function providerTypedReadResult(read: import('@bickr/shared/tool-results').ToolResultRead, context: ProviderSerializationContext): Record<string, unknown> {
-	const content = providerTypedReadContentTree(read.content, context);
-	const counts = (items: TypedProviderReadComment[]): { collapsed: number; trimmed: number } => items.reduce((total, item) => {
-		const children = typeof item.replies === 'number' ? { collapsed: item.replies, trimmed: 0 } : counts(item.replies);
-		return { collapsed: total.collapsed + children.collapsed, trimmed: total.trimmed + children.trimmed + (item.body?.endsWith('…') ? 1 : 0) };
-	}, { collapsed: 0, trimmed: 0 });
-	const { collapsed, trimmed } = counts(content);
+export function providerTypedReadResult(read: import('@bickr/shared/tool-results').ToolResultRead, context: ProviderSerializationContext, shown = new Map<string, Set<string>>()): Record<string, unknown> {
+	const projection = projectReadTree(read.content, item => ({ ...item, source: item }), copyReadPost, read.targetCommentId, read.thread.rootCommentId);
+	return renderProviderTypedRead(read, projection.content, context, shown, projection.incompleteAncestry ? { kind: 'incomplete' } : read.upthread);
+}
+
+function renderProviderTypedRead(
+	read: import('@bickr/shared/tool-results').ToolResultRead,
+	tree: ReadContentItem[],
+	context: ProviderSerializationContext,
+	shown: Map<string, Set<string>>,
+	note: import('@bickr/shared/tool-results').UpthreadNote | undefined,
+	recoverBody = false,
+): Record<string, unknown> {
+	// Legacy JSON context tracks IDs only. An ID cannot establish which body version appeared.
+	const content = providerTypedReadContentTree(tree, context, shown, recoverBody);
+	const collapsed = providerCollapsedReplyCount(content);
+	const trimmed = read.contextDecision?.trimmedBodyCount ?? providerTrimmedCommentBodyCount(content);
 	return {
 		operation: read.operation,
 		context: providerReadContextWithGuidance(context.text, read.context, read.contextGuidance.collapsedReplies ? 0 : collapsed, read.contextGuidance.trimmedBodies ? 0 : trimmed),
 		thread: providerThreadSummary(runtimeRecord(read.thread), context),
 		...(read.targetCommentId ? { targetCommentRef: providerCommentRef(read.targetCommentId) } : {}),
+		...(note ? { upthread: renderUpthreadNote(note, context.text) } : {}),
 		content,
 	};
 }
 
 /** Legacy read adapter. Remove after the active-row census, WI-F compaction, and view schema version change. */
 export function providerReadResult(record: Record<string, unknown>, context: ProviderSerializationContext): Record<string, unknown> {
-	const content = Array.isArray(record.content) ? providerReadContentTree(record.content.map(runtimeRecord), context) : [];
+	const projection = projectLegacyRead(record);
+	const content = mapProviderReadTree(projection.content, item => providerReadContent(item, context), providerCommentReplies);
 	const collapsedReplyCount = providerCollapsedReplyCount(content);
-	const trimmedBodyCount = providerTrimmedCommentBodyCount(content);
+	const trimmedBodyCount = numberValue(runtimeRecord(record.contextDecision).trimmedBodyCount) ?? providerTrimmedCommentBodyCount(content);
 	const baseContext = stringValue(record.context) ?? context.text.format('read.context.basic', { operation: 'read' });
 	const guidance = runtimeRecord(record.contextGuidance);
 	return {
 		operation: stringValue(record.operation) ?? 'read',
 		context: providerReadContextWithGuidance(context.text, baseContext, guidance.collapsedReplies === true ? 0 : collapsedReplyCount, guidance.trimmedBodies === true ? 0 : trimmedBodyCount),
 		thread: providerThreadSummary(runtimeRecord(record.thread), context),
-		...(stringValue(record.targetCommentId) ? { targetCommentRef: providerCommentRef(record.targetCommentId) } : {}),
+		...(stringValue(record.targetCommentRef ?? record.targetCommentId) ? { targetCommentRef: providerCommentRef(record.targetCommentRef ?? record.targetCommentId) } : {}),
+		...(projection.incompleteAncestry ? { upthread: context.text.format('result.comment.upthread.incomplete') }
+			: typeof record.upthread === 'string' ? { upthread: record.upthread } : {}),
 		content,
 	};
 }
 
-function providerReadContentTree(records: Record<string, unknown>[], context: ProviderSerializationContext): Record<string, unknown>[] {
-	const roots: Record<string, unknown>[] = [];
-	const comments: Record<string, unknown>[] = [];
-	for (const record of records) {
-		const item = providerReadContent(record, context);
-		if (isLegacyProviderComment(item)) {
-			comments.push(item);
-		} else {
-			roots.push(item);
-		}
-	}
-	return [...roots, ...providerNestedCommentList(comments)];
-}
-
 function providerReadContent(record: Record<string, unknown>, context: ProviderSerializationContext): Record<string, unknown> {
-	const type = stringValue(record.type) ?? (stringValue(record.commentId) ? 'comment' : 'item');
+	const refId = parseCommentRef(stringValue(record.commentRef));
+	const type = stringValue(record.type) ?? (stringValue(record.commentId) || refId ? 'comment' : 'item');
 	const id = stringValue(record.id) ?? stringValue(record.commentId);
-	const commentId = type === 'comment' ? (stringValue(record.commentId) ?? id) : stringValue(record.commentId);
+	const commentId = type === 'comment' ? (refId ?? stringValue(record.commentId) ?? id) : stringValue(record.commentId);
 	const body = stringValue(record.body) ?? stringValue(record.text);
 	const includeBody =
 		type === 'comment' ? Boolean(commentId && body && !context.content.commentsWithText.has(commentId)) : body !== undefined;
@@ -1462,93 +1320,62 @@ function providerReadContent(record: Record<string, unknown>, context: ProviderS
 	}
 	const item = removeUndefinedProperties({
 		...(commentId ? { commentRef: providerCommentRef(commentId) } : {}),
-		// Only nestable comments need this temporary field. The tree builder strips
-		// it before emission; malformed IDs and root items must never carry it.
-		...(type === 'comment' && providerCommentRef(commentId) && stringValue(record.parentCommentId) ? { parentCommentId: stringValue(record.parentCommentId) } : {}),
+
 		author: providerAuthorRef(record, context.self),
 		...(stringValue(record.title) ? { title: stringValue(record.title) } : {}),
-		...(includeBody ? { body: body ?? '' } : {}),
-		...(record.focused === true || legacyReadContentFocus(record) || record.target === true ? { focused: true, focusDescription: context.text.format('read.focus.description') } : {}),
+		...(includeBody ? { body: body ?? '', ...(record.shortened === true ? { shortened: true } : {}) } : {}),
+		...(legacyReadFocus(record) ? { focused: true, focusDescription: context.text.format('read.focus.description') } : {}),
 		...(record.ancestorOnly ? { ancestorOnly: true } : {}),
 	});
-	if (type !== 'comment') {
-		return item;
-	}
-	return {
-		...item,
-		replies: providerReadReplies(record.replies, context),
-	};
-}
-
-function providerReadReplies(value: unknown, context: ProviderSerializationContext): Record<string, unknown>[] | number {
-	if (typeof value === 'number' && Number.isFinite(value)) {
-		return Math.max(0, Math.floor(value));
-	}
-	return Array.isArray(value) ? providerReadContentTree(value.map(runtimeRecord), context).filter(isLegacyProviderComment) : [];
-}
-
-function providerNestedCommentList(comments: Record<string, unknown>[]): Record<string, unknown>[] {
-	const byId = new Map<string, Record<string, unknown>>();
-	const ordered = comments.map((comment) => {
-		const node: Record<string, unknown> = {
-			...comment,
-			replies: providerNestedReplies(comment.replies),
-		};
-		const id = legacyProviderCommentId(node);
-		if (id) {
-			byId.set(id, node);
-		}
-		return node;
-	});
-	const roots: Record<string, unknown>[] = [];
-	for (const node of ordered) {
-		const parentId = stringValue(node.parentCommentId);
-		const parent = parentId ? byId.get(parentId) : undefined;
-		if (parent && parent !== node) {
-			pushProviderReply(parent, node);
-		} else {
-			roots.push(node);
-		}
-	}
-	return roots.map(providerCommentWithoutInternalNestingMetadata);
+	if (type !== 'comment' && !commentId) return item;
+	const replies = typeof record.replies === 'number' && Number.isFinite(record.replies) ? Math.max(0, Math.floor(record.replies)) : [];
+	return { ...item, replies };
 }
 
 export function providerCommentReplies(comment: Record<string, unknown>): Record<string, unknown>[] {
 	return Array.isArray(comment.replies) ? comment.replies.map(runtimeRecord) : [];
 }
 
-function providerCommentWithoutInternalNestingMetadata(comment: Record<string, unknown>): Record<string, unknown> {
-	const { parentCommentId: _parentCommentId, ...rest } = comment;
-	return {
-		...rest,
-		replies: providerNestedReplies(rest.replies),
-	};
-}
-
-function providerNestedReplies(value: unknown): Record<string, unknown>[] | number {
-	if (typeof value === 'number' && Number.isFinite(value)) {
-		return Math.max(0, Math.floor(value));
+function mapProviderReadTree<T, U extends { replies?: unknown }>(
+	roots: readonly T[], map: (item: T) => U, children: (item: T) => readonly T[],
+): U[] {
+	const output: U[] = [];
+	const stack = roots.map(source => ({ source, destination: output })).reverse();
+	while (stack.length) {
+		const { source, destination } = stack.pop()!;
+		const node = map(source);
+		destination.push(node);
+		if (!Array.isArray(node.replies)) continue;
+		const replies = children(source);
+		const next = node.replies as U[];
+		for (let i = replies.length - 1; i >= 0; i -= 1) stack.push({ source: replies[i]!, destination: next });
 	}
-	return Array.isArray(value)
-		? value.map(runtimeRecord).filter(isLegacyProviderComment).map(providerCommentWithoutInternalNestingMetadata)
-		: [];
+	return output;
 }
 
 export function providerCollapsedReplyCount(content: Record<string, unknown>[]): number {
-	return content.reduce((total, item) => {
-		if (typeof item.replies === 'number' && Number.isFinite(item.replies)) {
-			return total + Math.max(0, Math.floor(item.replies));
-		}
-		return total + providerCollapsedReplyCount(providerCommentReplies(item));
-	}, 0);
+	let count = 0;
+	walkProviderReadTree(content, item => { count += Math.max(0, Math.floor(numberValue(item.replies) ?? 0)); });
+	return count;
 }
 
 function providerTrimmedCommentBodyCount(content: Record<string, unknown>[]): number {
-	return content.reduce((total, item) => {
-		const body = stringValue(item.body);
-		const current = body?.endsWith(readBodyTrimEllipsis) ? 1 : 0;
-		return total + current + providerTrimmedCommentBodyCount(providerCommentReplies(item));
-	}, 0);
+	let count = 0;
+	walkProviderReadTree(content, item => { if (item.shortened === true) count += 1; });
+	return count;
+}
+
+function walkProviderReadTree(content: readonly Record<string, unknown>[], visit: (item: Record<string, unknown>) => void): void {
+	const pending = content.slice().reverse();
+	const visited = new Set<Record<string, unknown>>();
+	while (pending.length) {
+		const item = pending.pop()!;
+		if (visited.has(item)) continue;
+		visited.add(item);
+		visit(item);
+		const replies = providerCommentReplies(item);
+		for (let i = replies.length - 1; i >= 0; i -= 1) pending.push(replies[i]!);
+	}
 }
 
 export function readResultContext(text: BotText, operation: string, pruned: ReadPruneResult, tokenBudget: number): string {
@@ -1566,21 +1393,6 @@ function providerReadContextWithGuidance(text: BotText, baseContext: string, col
 		: collapsedReplyCount > 0 ? text.format('read.guidance.collapsed')
 		: trimmedBodyCount > 0 ? text.format('read.guidance.trimmed', { ellipsis: readBodyTrimEllipsis }) : null;
 	return guidance ? [baseContext, guidance].join(text.format('formatting.sentenceSeparator')) : baseContext;
-}
-
-function pushProviderReply(parent: Record<string, unknown>, reply: Record<string, unknown>): void {
-	const replies = providerCommentReplies(parent);
-	const replyId = legacyProviderCommentId(reply);
-	if (!replyId || !replies.some((existing) => legacyProviderCommentId(existing) === replyId)) {
-		replies.push(reply);
-	}
-	parent.replies = replies;
-}
-
-function isLegacyProviderComment(record: Record<string, unknown>): boolean {
-	return (
-		stringValue(record.type) === 'comment' || Boolean(parseCommentRef(stringValue(record.commentRef)) ?? stringValue(record.commentId))
-	);
 }
 
 function legacyProviderCommentId(record: Record<string, unknown>): string | undefined {
@@ -1752,7 +1564,7 @@ function trimProviderActivityBodyPreviewsForBudget(
 	payloadForActivities: (items: Record<string, unknown>[]) => unknown,
 ): void {
 	const budget = Math.max(1, Math.floor(tokenBudget));
-	if (providerJsonTokenEstimate(payloadForActivities(activities)) <= budget) {
+	if (providerJsonTokenEstimate(payloadForActivities(activities), budget) <= budget) {
 		return;
 	}
 	const candidates = providerBodyPreviewTrimCandidates(activities);
@@ -1766,7 +1578,7 @@ function trimProviderActivityBodyPreviewsForBudget(
 	while (low <= high) {
 		const cutoff = Math.floor((low + high) / 2);
 		applyProviderBodyPreviewCutoff(candidates, cutoff);
-		const tokenEstimate = providerJsonTokenEstimate(payloadForActivities(activities));
+		const tokenEstimate = providerJsonTokenEstimate(payloadForActivities(activities), budget);
 		if (tokenEstimate <= budget) {
 			bestCutoff = cutoff;
 			low = cutoff + 1;
@@ -1834,24 +1646,10 @@ export function providerReadCommentTreeTokenBudget(remainingLoopTokens: number):
 	return Math.max(1, Math.floor(Math.max(0, remainingLoopTokens) / 4));
 }
 
-export function readContentItemTree(content: ReadContentItem[]): ReadContentItem[] {
-	const byId = new Map<string, ReadContentItem>();
-	const ordered = content.map((item) => {
-		const node: ReadContentItem = { ...item };
-		delete node.replies;
-		byId.set(node.id, node);
-		return node;
-	});
-	const roots: ReadContentItem[] = [];
-	for (const node of ordered) {
-		const parent = node.parentCommentId ? byId.get(node.parentCommentId) : undefined;
-		if (parent && parent !== node) {
-			pushReadContentReply(parent, node);
-		} else {
-			roots.push(node);
-		}
-	}
-	return roots;
+export function readContentItemTree(content: ReadContentItem[], topId?: string): ReadContentItem[] {
+	const { byId, children } = indexCommentLinks(content);
+	const roots = [...byId.values()].filter(item => item.id === topId || !item.parentCommentId || item.parentCommentId === item.id || !byId.has(item.parentCommentId));
+	return cloneBoundedReadForest(roots, item => children.get(item.id) ?? []);
 }
 
 export function pruneReadContentTreeForProviderBudget(
@@ -1863,7 +1661,7 @@ export function pruneReadContentTreeForProviderBudget(
 	const pruned = cloneReadContentTree(content);
 	const protectedParentIds = protectedReadReplyParentIds(pruned);
 	const protectedBodyIds = protectedReadBodyIds(pruned);
-	let tokenEstimate = providerReadContentTreeTokenEstimate(text, pruned, self);
+	let tokenEstimate = providerReadContentTreeTokenEstimate(text, pruned, self, tokenBudget);
 	for (;;) {
 		if (tokenEstimate <= tokenBudget) {
 			break;
@@ -1873,8 +1671,8 @@ export function pruneReadContentTreeForProviderBudget(
 			break;
 		}
 		pruneReadRepliesAtDepth(pruned, protectedParentIds, prunedDepth);
-		const nextEstimate = providerReadContentTreeTokenEstimate(text, pruned, self);
-		if (nextEstimate >= tokenEstimate) {
+		const nextEstimate = providerReadContentTreeTokenEstimate(text, pruned, self, tokenBudget);
+		if (Number.isFinite(tokenEstimate) && nextEstimate >= tokenEstimate) {
 			tokenEstimate = nextEstimate;
 			break;
 		}
@@ -1894,47 +1692,50 @@ export function pruneReadContentTreeForProviderBudget(
 	};
 }
 
-function cloneReadContentTree(content: ReadContentItem[]): ReadContentItem[] {
-	return content.map((item) => {
-		const clone: ReadContentItem = { ...item };
-		if (Array.isArray(item.replies)) {
-			clone.replies = cloneReadContentTree(item.replies);
-		} else if (typeof item.replies !== 'number') {
-			delete clone.replies;
+export function cloneReadContentTree(content: ReadContentItem[]): ReadContentItem[] {
+	return cloneBoundedReadForest(content, readContentReplies);
+}
+
+function cloneBoundedReadForest(
+	roots: readonly ReadContentItem[],
+	children: (item: ReadContentItem) => readonly ReadContentItem[],
+): ReadContentItem[] {
+	const seen = new Set<string>();
+	const result: ReadContentItem[] = [];
+	const pending = [{ sources: roots, destination: result, depth: 0 }];
+	while (pending.length) {
+		const { sources, destination, depth } = pending.pop()!;
+		for (const source of sources) {
+			if (seen.has(source.id)) continue;
+			seen.add(source.id);
+			const node = { ...source };
+			const replies = children(source);
+			const hidden = typeof source.replies === 'number' ? source.replies : 0;
+			if (depth === maxCommentReadDepth) {
+				const count = hidden + new Set(replies.filter(child => !seen.has(child.id)).map(child => child.id)).size;
+				if (count > 0) node.replies = count;
+				else delete node.replies;
+			} else if (replies.length > 0) {
+				const target: ReadContentItem[] = [];
+				node.replies = target;
+				pending.push({ sources: replies, destination: target, depth: depth + 1 });
+			} else if (hidden > 0) node.replies = hidden;
+			else delete node.replies;
+			destination.push(node);
 		}
-		return clone;
-	});
+	}
+	return result;
 }
 
 function protectedReadReplyParentIds(content: ReadContentItem[]): Set<string> {
 	const protectedIds = new Set<string>();
-	const visit = (items: ReadContentItem[], protectTopLevel: boolean): void => {
-		for (const item of items) {
-			if (protectTopLevel || item.ancestorOnly || item.focused) {
-				protectedIds.add(item.id);
-			}
-			if (Array.isArray(item.replies)) {
-				visit(item.replies, false);
-			}
-		}
-	};
-	visit(content, true);
+	walkReadTree(content, (item, depth) => { if (depth === 0 || item.ancestorOnly || item.focused) protectedIds.add(item.id); });
 	return protectedIds;
 }
 
 function protectedReadBodyIds(content: ReadContentItem[]): Set<string> {
 	const protectedIds = new Set<string>();
-	const visit = (items: ReadContentItem[], protectTopLevel: boolean): void => {
-		for (const item of items) {
-			if (protectTopLevel || item.focused) {
-				protectedIds.add(item.id);
-			}
-			if (Array.isArray(item.replies)) {
-				visit(item.replies, false);
-			}
-		}
-	};
-	visit(content, true);
+	walkReadTree(content, (item, depth) => { if (depth === 0 || item.focused) protectedIds.add(item.id); });
 	return protectedIds;
 }
 
@@ -1958,7 +1759,7 @@ function trimReadContentBodiesForProviderBudget(
 	while (low <= high) {
 		const cutoff = Math.floor((low + high) / 2);
 		applyReadBodyCutoff(candidates, cutoff);
-		const tokenEstimate = providerReadContentTreeTokenEstimate(text, content, self);
+		const tokenEstimate = providerReadContentTreeTokenEstimate(text, content, self, tokenBudget);
 		if (tokenEstimate <= tokenBudget) {
 			bestCutoff = cutoff;
 			low = cutoff + 1;
@@ -1976,19 +1777,11 @@ function readBodyTrimCandidates(
 	protectedBodyIds: ReadonlySet<string>,
 ): Array<{ item: ReadContentItem; body: string; codePoints: string[] }> {
 	const candidates: Array<{ item: ReadContentItem; body: string; codePoints: string[] }> = [];
-		const visit = (items: ReadContentItem[]): void => {
-			for (const item of items) {
-				const body = stringValue(item.body) ?? '';
-				const codePoints = Array.from(body);
-				if (!protectedBodyIds.has(item.id) && codePoints.length > 1) {
-					candidates.push({ item, body, codePoints });
-				}
-				if (Array.isArray(item.replies)) {
-				visit(item.replies);
-			}
-		}
-	};
-	visit(content);
+	walkReadTree(content, item => {
+		const body = stringValue(item.body) ?? '';
+		const codePoints = Array.from(body);
+		if (!protectedBodyIds.has(item.id) && codePoints.length > 1) candidates.push({ item, body, codePoints });
+	});
 	return candidates;
 }
 
@@ -1998,11 +1791,11 @@ function applyReadBodyCutoff(candidates: Array<{ item: ReadContentItem; body: st
 		if (candidate.codePoints.length > cutoff) {
 			const prefix = candidate.codePoints.slice(0, cutoff).join('').trimEnd();
 			setReadContentBody(candidate.item, `${prefix}${readBodyTrimEllipsis}`);
-			if (stringValue(candidate.item.body) !== candidate.body) {
-				trimmedBodyCount += 1;
-			}
+			candidate.item.shortened = stringValue(candidate.item.body) !== candidate.body;
+			if (candidate.item.shortened) trimmedBodyCount += 1;
 		} else {
 			setReadContentBody(candidate.item, candidate.body);
+			delete candidate.item.shortened;
 		}
 	}
 	return trimmedBodyCount;
@@ -2014,73 +1807,36 @@ function setReadContentBody(item: ReadContentItem, body: string): void {
 		: body;
 }
 
-function deepestPrunableReadReplyDepth(content: ReadContentItem[], protectedParentIds: ReadonlySet<string>, depth = 0): number | null {
+function deepestPrunableReadReplyDepth(content: ReadContentItem[], protectedParentIds: ReadonlySet<string>): number | null {
 	let deepest: number | null = null;
-	for (const item of content) {
-		const replies = readContentReplies(item);
-		if (replies.length === 0) {
-			continue;
-		}
-		if (depth >= 1 && !protectedParentIds.has(item.id)) {
-			deepest = Math.max(deepest ?? 0, depth + 1);
-		}
-		const childDepth = deepestPrunableReadReplyDepth(replies, protectedParentIds, depth + 1);
-		if (childDepth !== null) {
-			deepest = Math.max(deepest ?? 0, childDepth);
-		}
-	}
+	walkReadTree(content, (item, depth) => {
+		if (depth >= 1 && readContentReplies(item).length && !protectedParentIds.has(item.id)) deepest = Math.max(deepest ?? 0, depth + 1);
+	});
 	return deepest;
 }
 
-function pruneReadRepliesAtDepth(
-	content: ReadContentItem[],
-	protectedParentIds: ReadonlySet<string>,
-	targetDepth: number,
-	depth = 0,
-): void {
-	for (const item of content) {
-		const replies = readContentReplies(item);
-		if (replies.length === 0) {
-			continue;
-		}
-		if (depth >= 1 && depth + 1 === targetDepth && !protectedParentIds.has(item.id)) {
-			item.replies = replies.length;
-			continue;
-		}
-		pruneReadRepliesAtDepth(replies, protectedParentIds, targetDepth, depth + 1);
-	}
+function pruneReadRepliesAtDepth(content: ReadContentItem[], protectedParentIds: ReadonlySet<string>, targetDepth: number): void {
+	walkReadTree(content, (item, depth) => {
+		const count = readContentReplies(item).length;
+		if (count && depth >= 1 && depth + 1 === targetDepth && !protectedParentIds.has(item.id)) item.replies = count;
+	});
 }
 
 function collapsedReadReplyCount(content: ReadContentItem[]): number {
-	return content.reduce((total, item) => {
-		if (typeof item.replies === 'number') {
-			return total + item.replies;
-		}
-		return total + collapsedReadReplyCount(readContentReplies(item));
-	}, 0);
+	let count = 0;
+	walkReadTree(content, item => { if (typeof item.replies === 'number') count += item.replies; });
+	return count;
 }
 
 // The budget estimate uses the typed serializer and includes the MYSELF label.
 // The emitted tree therefore fits the same budget as the preview.
-function providerReadContentTreeTokenEstimate(text: BotText, content: ReadContentItem[], self: ProviderSelfParticipant): number {
+function providerReadContentTreeTokenEstimate(text: BotText, content: ReadContentItem[], self: ProviderSelfParticipant, budget = Infinity): number {
 	const providerContent = providerTypedReadContentTree(content, providerSerializationContext(text, self, undefined, null));
-	return estimateTextTokens(JSON.stringify(providerContent));
+	return providerJsonTokenEstimate(providerContent, budget);
 }
 
 function readContentReplies(item: ReadContentItem): ReadContentItem[] {
 	return Array.isArray(item.replies) ? item.replies : [];
-}
-
-function pushReadContentReply(parent: ReadContentItem, reply: ReadContentItem): void {
-	const replies = readContentReplies(parent);
-	if (!replies.some((existing) => existing.id === reply.id)) {
-		replies.push(reply);
-	}
-	parent.replies = replies;
-}
-
-function estimateTextTokens(text: string): number {
-	return approximateTextTokens(text);
 }
 
 function stringValue(value: unknown): string | undefined {

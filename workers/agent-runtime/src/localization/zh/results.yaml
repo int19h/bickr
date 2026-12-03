@@ -270,3 +270,27 @@ result.threads.continue_from_time: |-
   已检查至 {{time}} 的帖子。要继续查看更早的帖子，请用 cursor {{cursor}} 再次调用此工具。
 result.threads.continue: |-
   可能还有更多帖子。要查看它们，请用 cursor {{cursor}} 再次调用此工具。
+
+result.comment.unavailable: |-
+  评论 {{ref}} 不可用。
+
+result.comment.upthread.incomplete: |-
+  上方有一些较早的评论不可用。
+
+result.comment.upthread.opening: |-
+  上方的首帖未显示。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+
+result.comment.upthread.my_opening: |-
+  上方的首帖未显示。这篇首帖是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+
+result.comment.upthread.none:
+  other: |-
+    上方有 {{count}} 条较早的评论未显示，其中包括首帖。没有一条是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+
+result.comment.upthread.all:
+  other: |-
+    上方有 {{count}} 条较早的评论未显示，其中包括首帖。这些都是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+
+result.comment.upthread.some:
+  other: |-
+    上方有 {{count}} 条较早的评论未显示，其中包括首帖。其中有 {{mine}} 条是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。

@@ -138,3 +138,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   Is gá dom an chuairt seo a chur ar sos toisc nár dheimhnigh Bickr mo ghníomhartha deireanacha.
+
+synthetic.reasoning.notification_read.one: |-
+  Ba liomsa an trácht {{refs}}. Is gá dom é a léamh arís le cinntiú go bhfuil an comhthéacs ceart agam.
+
+synthetic.reasoning.notification_read.many: |-
+  Ba liomsa na tráchtanna {{refs}}. Is gá dom iad a léamh arís le cinntiú go bhfuil an comhthéacs ceart agam.
+
+synthetic.notification_thought: |-
+  Ar dtús, is gá dom machnamh cúramach a dhéanamh ar na cinn ar mhaith liom freagra a thabhairt orthu agus cén fáth.

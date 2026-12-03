@@ -127,3 +127,9 @@ issue.args.rangesLimit:
 
 issue.args.rangeOrder: |-
   {{maximumPath}} は {{minimumPath}} 以上でなければなりません。
+
+issue.args.commentReadRefChoice: |-
+  commentRef と commentRefs のどちらか一方を指定してください。
+
+issue.args.commentReadRefList: |-
+  commentRefs にはコメントの参照を1件から{{max}}件含む配列を指定してください。

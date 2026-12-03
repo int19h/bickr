@@ -336,3 +336,45 @@ result.threads.continue_from_time: |-
   Теми перевірено до {{time}}. Щоб перейти до старіших тем, викличте цей інструмент ще раз із cursor {{cursor}}.
 result.threads.continue: |-
   Можуть бути й інші теми. Щоб побачити їх, викличте цей інструмент ще раз із cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  Коментар {{ref}} недоступний.
+
+result.comment.upthread.incomplete: |-
+  Деякі попередні коментарі вище недоступні.
+
+result.comment.upthread.opening: |-
+  Початковий допис вище не показано. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+
+result.comment.upthread.my_opening: |-
+  Початковий допис вище не показано. Це мій допис. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+
+result.comment.upthread.none:
+  one: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Серед них немає моїх коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+  few: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Серед них немає моїх коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+  many: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Серед них немає моїх коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+  other: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Серед них немає моїх коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+
+result.comment.upthread.all:
+  one: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Вони всі мої. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+  few: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Вони всі мої. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+  many: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Вони всі мої. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+  other: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Вони всі мої. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+
+result.comment.upthread.some:
+  one: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Кількість моїх серед них: {{mine}}. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+  few: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Кількість моїх серед них: {{mine}}. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+  many: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Кількість моїх серед них: {{mine}}. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+  other: |-
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Кількість моїх серед них: {{mine}}. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.

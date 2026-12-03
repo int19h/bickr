@@ -10,12 +10,75 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/prompt-and-tools.ts",
-          "line": 244,
+          "line": 246,
           "kind": "direct"
         }
       ],
-      "protectedTokens": [],
-      "sourceTemplateHash": "b6c08b1ee93ecc4d6bbd8f926393534e85a3c91595216c4ec6e099b525d54c14"
+      "protectedTokens": [
+        "commentRef",
+        "commentRefs",
+        "includeParentComments",
+        "read_comment_by_id",
+        "Markdown"
+      ],
+      "sourceTemplateHash": "42fea1a4dc92c57fff85e0ff949eb205c84c770542bdf7f4001e9f3e150938a2"
+    },
+    {
+      "id": "tools.read_comment_by_id.commentRef",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/tools/read_comment_by_id.yaml",
+        "line": 4
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/prompt-and-tools.ts",
+          "line": 248,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "commentRef",
+        "commentRefs"
+      ],
+      "sourceTemplateHash": "db44a6b90d5c80e8df8a135e0c5e9ee80fdf9317a1f7aef238c9094c0525c3a6"
+    },
+    {
+      "id": "tools.read_comment_by_id.commentRefs",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/tools/read_comment_by_id.yaml",
+        "line": 7
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/prompt-and-tools.ts",
+          "line": 250,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "commentRef",
+        "commentRefs"
+      ],
+      "sourceTemplateHash": "5a74a361eeda72a6ce5e0d82fa15a31eabdc257ff72aff0ee1b2d44036b1bbd3"
+    },
+    {
+      "id": "tools.read_comment_by_id.includeParentComments",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/tools/read_comment_by_id.yaml",
+        "line": 10
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/prompt-and-tools.ts",
+          "line": 252,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "0",
+        "1"
+      ],
+      "sourceTemplateHash": "0876b934dfaac7488f0aed11ebcda00230be7653aa92e4f2f7ee627542c51695"
     }
   ]
 }

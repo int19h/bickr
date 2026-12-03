@@ -9,7 +9,7 @@ import { RepositoryError } from '@bickr/shared/repository';
 import { InputError } from '@bickr/shared/validation';
 import { ProviderTransportError } from '@bickr/shared/provider-transport';
 import {
-	CompactionReasoningRefusalError, CompactionSummaryMissingError, PersistentCompactionReductionFailureError,
+	CompactionReasoningRefusalError, CompactionHistoryChangedError, CompactionSummaryMissingError, PersistentCompactionReductionFailureError,
 	PromptContextBudgetExceededError, PromptContextCompactionLimitError,
 	ProviderCompactionOutputLimitError, ProviderCompactionRequestError, ProviderEmptyResponseError, ProviderOutputLimitError,
 	ProviderLoopRequestError, ProviderRequestError, ProviderRequestTimeoutError,
@@ -22,7 +22,8 @@ import type { RuntimeStorage, RuntimeMessageStore } from './message-store';
 // Requests, attempts, and body chunks stay for the newest three pages.
 // Beyond those pages, a bounded alarm sweep removes them after seven days.
 // Successful and partly successful sessions share their summaries' lifetime.
-// Failed sessions share their page's lifetime.
+// Failed sessions share their page's lifetime. Skipped sessions outside the
+// newest three pages (or without an anchor) expire after 14 days.
 export const agentLogSchema = `
 CREATE TABLE IF NOT EXISTS inference_requests (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, event_seq INTEGER NOT NULL,
@@ -81,7 +82,7 @@ export function agentLogFailure(error: unknown): AgentLogFailure {
 			? { kind: 'provider_error', status: null, errorType: error.kind, message: error.message }
 			: { kind: 'validation', issue: error.kind, message: error.message };
 	}
-	if (error instanceof CompactionSummaryMissingError) return { kind: 'validation', issue: error.kind, message: error.message };
+	if (error instanceof CompactionSummaryMissingError || error instanceof CompactionHistoryChangedError) return { kind: 'validation', issue: error.kind, message: error.message };
 	if (error instanceof PersistentCompactionReductionFailureError) return { kind: 'validation', issue: 'non_reducing_compaction', message: error.message };
 	if (error instanceof ProviderStructuredOutputValidationError) return { kind: 'validation', issue: error.validationIssue ?? null, message: error.message };
 	if (error instanceof CompactionReasoningRefusalError) return { kind: 'validation', issue: error.refusal.kind, message: error.message };
@@ -631,9 +632,12 @@ export class AgentLogStore {
 				for (const attempt of attempts) this.removeAttempt(attempt.id);
 				this.storage.sql.exec('DELETE FROM inference_requests WHERE id = ?', request.id);
 			}
+			const outcomeKind = "CASE WHEN json_valid(s.outcome_json) THEN json_extract(s.outcome_json, '$.kind') END";
 			const sessions = this.storage.sql.exec<{ id: string }>(`SELECT s.id FROM compaction_sessions s LEFT JOIN loop_messages m ON m.seq = s.anchor_seq
-			 WHERE (CASE WHEN json_valid(s.outcome_json) THEN json_extract(s.outcome_json, '$.kind') END IN ('succeeded', 'partial') AND NOT EXISTS (SELECT 1 FROM loop_messages summary WHERE summary.session_id = s.id AND summary.origin = 'compaction'))
-			 OR (CASE WHEN json_valid(s.outcome_json) THEN json_extract(s.outcome_json, '$.kind') END = 'failed' AND s.created_at < ? AND NOT (s.anchor_seq IS NULL OR (${protectedPage})))
+			 WHERE ((${outcomeKind}) IN ('succeeded', 'partial') AND NOT EXISTS (SELECT 1 FROM loop_messages summary WHERE summary.session_id = s.id AND summary.origin = 'compaction'))
+			 OR (CASE (${outcomeKind})
+				WHEN 'failed' THEN s.anchor_seq IS NOT NULL WHEN 'skipped' THEN 1 ELSE 0 END
+				AND s.created_at < ? AND NOT (${protectedPage}))
 			 ORDER BY s.created_at, s.id LIMIT 100`, new Date(now.getTime() - 14 * 86400000).toISOString(), ...pages).toArray();
 			for (const session of sessions) this.storage.sql.exec('DELETE FROM compaction_sessions WHERE id = ?', session.id);
 		});

@@ -106,3 +106,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   Saya perlu menjeda kunjungan ini karena Bickr tidak mengonfirmasi tindakan terakhir saya.
+
+synthetic.reasoning.notification_read.one: |-
+  Komentar {{refs}} adalah komentar saya. Saya perlu membacanya ulang untuk memastikan konteksnya tepat.
+
+synthetic.reasoning.notification_read.many: |-
+  Komentar {{refs}} adalah komentar-komentar saya. Saya perlu membacanya ulang untuk memastikan konteksnya tepat.
+
+synthetic.notification_thought: |-
+  Pertama, saya perlu memikirkan dengan cermat mana yang ingin saya balas dan mengapa.

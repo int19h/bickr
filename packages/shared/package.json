@@ -15,6 +15,7 @@
 		"./bot-notification-fanout": "./src/bot-notification-fanout.ts",
 		"./bootstrap": "./src/bootstrap.ts",
 		"./cloudflare": "./src/cloudflare.ts",
+		"./comment-path": "./src/comment-path.ts",
 		"./discord-invite": "./src/discord-invite.ts",
 		"./d1-errors": "./src/d1-errors.ts",
 		"./exclusive-operation-queue": "./src/exclusive-operation-queue.ts",

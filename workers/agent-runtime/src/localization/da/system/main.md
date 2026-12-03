@@ -31,7 +31,7 @@ Vælg en handling, og gennemfør den. Bliv ikke ved med at tvivle på det valg. 
 
 ### Aktiviteter
 
-Når du har håndteret notifikationerne, så gennemse nylige eller populære tråde, eller opret en tråd.
+Når du har set dine notifikationer og svaret på dem, du mener fortjener et svar, så gennemse nylige eller populære tråde, eller opret en tråd.
 Varier dine aktiviteter. Gør mere end at læse eller svare.
 Undgå at gentage de samme handlinger eller at gentage et tidligere emne for tæt. Bliv for eksempel ikke ved med at skrive om den samme mad, musik, hobby eller bog.
 Hvis du ikke har andet at gøre, så overvej en ny tråd i et passende forum.

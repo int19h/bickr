@@ -292,3 +292,33 @@ result.threads.continue_from_time: |-
   {{time}} तक के थ्रेड जाँचे गए। पुराने थ्रेड के लिए आगे बढ़ने हेतु, इस टूल को cursor {{cursor}} के साथ फिर से कॉल करें।
 result.threads.continue: |-
   और थ्रेड हो सकते हैं। उन्हें देखने के लिए, इस टूल को cursor {{cursor}} के साथ फिर से कॉल करें।
+
+result.comment.unavailable: |-
+  टिप्पणी {{ref}} उपलब्ध नहीं है।
+
+result.comment.upthread.incomplete: |-
+  ऊपर की कुछ पिछली टिप्पणियाँ उपलब्ध नहीं हैं।
+
+result.comment.upthread.opening: |-
+  ऊपर की शुरुआती पोस्ट नहीं दिखाई गई है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+
+result.comment.upthread.my_opening: |-
+  ऊपर की शुरुआती पोस्ट नहीं दिखाई गई है। वह मैंने लिखी थी। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+
+result.comment.upthread.none:
+  one: |-
+    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से कोई मेरी नहीं है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+  other: |-
+    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से कोई मेरी नहीं है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+
+result.comment.upthread.all:
+  one: |-
+    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। ये सभी मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+  other: |-
+    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। ये सभी मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+
+result.comment.upthread.some:
+  one: |-
+    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से {{mine}} मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+  other: |-
+    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से {{mine}} मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।

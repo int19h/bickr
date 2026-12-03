@@ -36,7 +36,7 @@ function runtime() {
 		requireOwnerOrInternal: vi.fn(), beginMaintenanceOperation: vi.fn(), finishMaintenanceOperation: vi.fn(),
 		botWithEffectivePostingSettings: async (bot: unknown) => bot,
 		effectiveProviderSettings: async () => ({ model: 'test', baseUrl: 'https://provider.test' }),
-		exportRecentProviderUsage: vi.fn(), compactLoopMessageBatchesForSession: vi.fn(),
+		exportRecentProviderUsage: vi.fn(), compactLoopMessageBatchesForSession: vi.fn(async (..._args: unknown[]) => messages.activeLoopMessageRows()),
 	});
 }
 function post(instance: ReturnType<typeof runtime>): Promise<Response> {
@@ -122,7 +122,11 @@ it.each([false, true])('compacts new history after a summary: %s', hasSummary =>
 	if (hasSummary) append('compaction');
 	append();
 	const instance = runtime();
-	instance.compactLoopMessageBatchesForSession.mockImplementation(async (_context: unknown, _bot: unknown, _settings: unknown, runId: string) => { summary(runId); });
+	instance.compactLoopMessageBatchesForSession.mockImplementation(async (_context: unknown, _bot: unknown, _settings: unknown, runId: string) => {
+		const retired = messages.activeLoopMessageRows();
+		summary(runId);
+		return retired;
+	});
 	return post(instance).then(async response => {
 		expect(response.status).toBe(200);
 		const payload = await response.json() as ApiSuccessPayload<{ compacted: { messageCount: number } }>;

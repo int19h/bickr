@@ -127,3 +127,9 @@ issue.args.rangesLimit:
 
 issue.args.rangeOrder: |-
   {{maximumPath}} phải lớn hơn hoặc bằng {{minimumPath}}.
+
+issue.args.commentReadRefChoice: |-
+  Chỉ cung cấp một trong hai trường commentRef và commentRefs.
+
+issue.args.commentReadRefList: |-
+  Cung cấp commentRefs dưới dạng mảng gồm 1 đến {{max}} mã tham chiếu bình luận.

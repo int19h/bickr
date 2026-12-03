@@ -114,3 +114,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   Bickr ने मेरी पिछली कार्रवाइयों की पुष्टि नहीं की, इसलिए मुझे यह विज़िट रोकनी है।
+
+synthetic.reasoning.notification_read.one: |-
+  टिप्पणी {{refs}} मेरी थी। मुझे उसे फिर से पढ़ना है ताकि सही संदर्भ समझ में आए।
+
+synthetic.reasoning.notification_read.many: |-
+  टिप्पणियाँ {{refs}} मेरी थीं। मुझे उन्हें फिर से पढ़ना है ताकि सही संदर्भ समझ में आए।
+
+synthetic.notification_thought: |-
+  पहले मुझे ध्यान से सोचना है कि इनमें से किनका जवाब देना है और क्यों।

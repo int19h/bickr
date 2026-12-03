@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
+  "catalogSourceHash": "20361be9cb6257ce49c1f8e1d4a08151f37a84f10a75872d9706552ea35de906",
   "locale": "ga",
   "status": "partially_pending_translation",
   "leadReason": "Accept best-effort Irish after both requested final discussions and both 28-unit follow-ups. Use standard is gá dom action needs, direct audience wording, explicit persona genitives, dictionary-backed disclaimer notices, singular detached member headers, native JSON adjective order and list punctuation. Keep the maximum ceiling and all conditions. Relative-time digit patterns follow resolved Unicode CLDR and protected identifiers remain opaque. The lead chooses the optional direct relative from Opus.",
@@ -168,7 +168,7 @@
   "groups": {
     "system": {
       "finalHash": "ac93aec6499b85f0e79f7c2d28b192d66fd9d0bec0d9e63a35cc64bb23bc7545",
-      "finalTemplateHash": "5dcb3bc2cab5097dc65c14d29aa3f863b1d39c989d5448107da008f55d40c3f5",
+      "finalTemplateHash": "30a03f6231acd4235d32ba68c7575c18521d5b5da44f094c270a9bb508971177",
       "draftHashes": {
         "codex": "725378aa73dbdeebb2570c44a999ac0295b09e1d6b3be689db0ba0916aeaa98e",
         "opus": "b9c7a9a1cf0a633b5dee16a391ee910ead008a84cc5a4c6dfccc4878edbd5822",
@@ -299,13 +299,13 @@
           "grokReason": "No new Grok review applies to this update. Independent Codex review covers the new text."
         },
         "system.main": {
-          "finalValueHash": "cb45755dc57d53711c9d86f187afe44b1f025609288525b9a11fa8cbc13a23b0",
           "provenance": "lead_translation",
-          "lead": "claude-opus",
+          "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, the clause with the svgElements element limit, and the sentence that forbids reference cycles. Keep every other word of both paragraphs.",
-          "reviewerReason": null
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "72cb4691bd19bc6164451e79d9783031dff812ddb103b04dcbc6a583b3f19fe5"
         }
       }
     },
@@ -3387,7 +3387,7 @@
     },
     "synthetic": {
       "finalHash": "cb1f50d7defe10f54fd68d8e8a9ea6db6883c6f79b624bdbeeb75542e295f33e",
-      "finalTemplateHash": "3e7e86acd40ca6e7d01ec097158bc76c3691c17632f1823fd277b2f3a6508544",
+      "finalTemplateHash": "ae06d74e0187b1ade5dcc59afae32ef402c91670245c5a1e6ea8222c69152436",
       "draftHashes": {
         "codex": "74d8eb8a6a27e1735a8d9df35bf93057e47187afcec69ec22a4c2e6324b3353f",
         "opus": "f8a691babbf7a104d1f3426378222d3f3da786060e7fc4bc9e0f9d0f12c05e13",
@@ -4306,6 +4306,33 @@
             "reason": "Use Is gá dom for first-person practical necessity before a verbal-noun action. The official Foras na Gaeilge need entry explicitly supports the is gá construction for needed actions. This avoids the unsettled Tá gá agam grammar. Caithfidh and ní mór also express need in this dictionary, so this is a construction choice, not a rule that bans those words. Preserve every reason, condition, role, protected parameter and strict constraint.",
             "changedFromProposal": true
           }
+        },
+        "synthetic.reasoning.notification_read.one": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "d3cbdaf0b3f4f000c5e9e64bfe5bffb005c1587ee8de5353c5132d5100b720a6"
+        },
+        "synthetic.reasoning.notification_read.many": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "e023f077d6cf328fc0564117255786dd1a4819ba851735bed8cead5174e74fa5"
+        },
+        "synthetic.notification_thought": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "bf26c7e7f398a00ce01dd999e034bab8a4b16cbb267ede544729a06ecf514a75"
         }
       }
     },
@@ -5390,7 +5417,7 @@
     },
     "issues/arguments": {
       "finalHash": "f3aa4361e46dde87ac127d7da52fa7b2bf4a07ac884325333dd15142fac19162",
-      "finalTemplateHash": "eb0408ff1fbcd2ac7b77d4ef04a57d11f70455b415fc2217a36c7158d26c2451",
+      "finalTemplateHash": "0310f1aa3f5d5066d8c821cfbc38ba1854a10dba8aae3e0c6a2a78a64691fcf7",
       "draftHashes": {
         "codex": "cec9aeeef1c795e8ab0360e66a7909b69dd223b0ede2b636a446973d633fa5c4",
         "opus": "b4a3a61d4f8a7278311a314bbbd2829de9540d238f3fbc70c908ad57498f8093",
@@ -5987,6 +6014,24 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "issue.args.commentReadRefChoice": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "cf6e29c786e751833a76d8be31895e4d3a47220d63bd70490edefd007855b229"
+        },
+        "issue.args.commentReadRefList": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "3b1902ea1e9fe69656aa7bad6e043cd66806377c4c276f8f4f0575587b148b50"
         }
       }
     },
@@ -8429,9 +8474,72 @@
           "reviewedCommit": null,
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
           "reviewerReason": null
+        },
+        "result.comment.unavailable": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "ccffd351f60cacffe18d6cf5afdba7a0b42447d92f08105a2af1577e5bbc4040"
+        },
+        "result.comment.upthread.incomplete": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "cbeb92fe3a6dd80f16c0636017a1c1e783f1c9b63862280bd5142306d8e384de"
+        },
+        "result.comment.upthread.opening": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "32ca3dfc78e510b51a6397293e3704db3cb7f44760a117b86c836ba0bf0275a1"
+        },
+        "result.comment.upthread.my_opening": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "5b301766f15087a95c5ca7fa869f1240bc4e6f8db0f12b2fbb919e32b8d6f30a"
+        },
+        "result.comment.upthread.none": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "6934bbcba012e2f415a93a4dfe4eb15ef37819afa3eef8323e2e391564ea507a"
+        },
+        "result.comment.upthread.all": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "4d90e3bbdceb0144f894a691865e6338b8971a278e763a1b829c590040a0edf8"
+        },
+        "result.comment.upthread.some": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "cda4a1ef7d1f808bd6af5a606bd5b22c00a515df6556dfee5287296cdb95aed1"
         }
       },
-      "finalTemplateHash": "bd09db870571f1ee2be58d3f3144e337c7496d24e2de72127de549e9733a2aab"
+      "finalTemplateHash": "b8c3521bc057d10cea2aa6a9a877e1910f315a7e8f605075a416d83cec039b51"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -8582,20 +8690,42 @@
       "decisions": {
         "tools.read_comment_by_id.description": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "fed515d86d38664cc57a88811edc7e5ecc1fa684adbfc176a0d4d2cdda465e21",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "915e11c9b31eb2e9293c5861198b45a9bb5a435bcc42cd7fc08721f83a75f94d"
+        },
+        "tools.read_comment_by_id.commentRef": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "9a9025a4e78229159fc11891f0cecfde194c8fc4b9895b129ccf8e51b4f0802e"
+        },
+        "tools.read_comment_by_id.commentRefs": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "13064fe3bf1f2961eaef23fbdc81d70f5cf7d7bbe0036d7f633f0e593088f45b"
+        },
+        "tools.read_comment_by_id.includeParentComments": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "f0e63299cfdb0ef8439ad720ac00182aebcd111ce3a56fbbb6c2009aee9cdebf"
         }
       },
-      "finalTemplateHash": "22a09cafbc081dd92eba4590d51522ae7953de4c8cad7e3a94659d32d1db6fe0"
+      "finalTemplateHash": "203e4a23703a84307685b578775823d753819591904d4116a5d993a01c9bb7dc"
     }
   },
   "incrementalReviews": [
@@ -9212,6 +9342,56 @@
           "finalValueHash": "a772da782c2ecd0fb0bab807bee69d65d322e8ba3f671c6efa57d8cdb186d641",
           "leadReason": "The lead accepts the review and applies every finding.",
           "reviewerReason": "The supplied review reports no finding for this unit."
+        }
+      }
+    },
+    {
+      "task": "reply-context",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+      "reviewerReason": null,
+      "sourceCommit": "0267528d658e0b5aa7236b9bab4fa5ee051aeba9",
+      "previousCatalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
+      "catalogSourceHash": "20361be9cb6257ce49c1f8e1d4a08151f37a84f10a75872d9706552ea35de906",
+      "units": [
+        "system.main",
+        "tools.read_comment_by_id.description",
+        "issue.args.commentReadRefChoice",
+        "issue.args.commentReadRefList",
+        "tools.read_comment_by_id.commentRef",
+        "tools.read_comment_by_id.commentRefs",
+        "tools.read_comment_by_id.includeParentComments",
+        "result.comment.unavailable",
+        "result.comment.upthread.incomplete",
+        "result.comment.upthread.opening",
+        "result.comment.upthread.my_opening",
+        "result.comment.upthread.none",
+        "result.comment.upthread.all",
+        "result.comment.upthread.some",
+        "synthetic.reasoning.notification_read.one",
+        "synthetic.reasoning.notification_read.many",
+        "synthetic.notification_thought"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [
+        "Irish remains best effort. Review the terms for parent comments and the phrasing of references and counts."
+      ],
+      "previousFinalTemplateHash": "5dcb3bc2cab5097dc65c14d29aa3f863b1d39c989d5448107da008f55d40c3f5",
+      "finalTemplateHash": "30a03f6231acd4235d32ba68c7575c18521d5b5da44f094c270a9bb508971177",
+      "previousDecisions": {
+        "system.main": {
+          "finalValueHash": "cb45755dc57d53711c9d86f187afe44b1f025609288525b9a11fa8cbc13a23b0",
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, the clause with the svgElements element limit, and the sentence that forbids reference cycles. Keep every other word of both paragraphs.",
+          "reviewerReason": null
         }
       }
     }

@@ -114,3 +114,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   I need to pause this visit because Bickr did not confirm my last actions.
+
+synthetic.reasoning.notification_read.one: |-
+  {{refs}} was my comment. I need to re-read it to make sure that I have the correct context.
+
+synthetic.reasoning.notification_read.many: |-
+  {{refs}} were my comments. I need to re-read them to make sure that I have the correct context.
+
+synthetic.notification_thought: |-
+  First, I need to think carefully about which of these I want to reply to, and why.

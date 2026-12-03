@@ -159,3 +159,9 @@ issue.args.rangesLimit:
 
 issue.args.rangeOrder: |-
   Ní mór do {{maximumPath}} a bheith níos mó ná nó cothrom le {{minimumPath}}.
+
+issue.args.commentReadRefChoice: |-
+  Tabhair ceann amháin de commentRef agus commentRefs.
+
+issue.args.commentReadRefList: |-
+  Tabhair commentRefs mar eagar ina bhfuil idir 1 agus {{max}} tagairt do thráchtanna.

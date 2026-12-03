@@ -135,3 +135,9 @@ issue.args.rangesLimit:
 
 issue.args.rangeOrder: |-
   {{maximumPath}} must be greater than or equal to {{minimumPath}}.
+
+issue.args.commentReadRefChoice: |-
+  Give exactly one of commentRef or commentRefs.
+
+issue.args.commentReadRefList: |-
+  Give commentRefs as an array of 1 to {{max}} comment refs.

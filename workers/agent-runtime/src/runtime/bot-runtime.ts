@@ -1,3 +1,7 @@
+import { readCommentSnapshots } from './read-comment-snapshots';
+import { retainedPostWrites } from './retained-post-writes';
+import { maxCommentReadDepth, maxCommentReadTargets, maxBulkToolTargets } from '../constants';
+import { commentForest, commentParentPath, indexCommentLinks } from '@bickr/shared/comment-path';
 import { estimateLoopMessageTokens } from './loop-message-tokens';
 import { readableReasoningFormat } from '@bickr/shared/model';
 import { reasoningTextFromDetails } from '../provider/reasoning-stream';
@@ -11,11 +15,13 @@ import { legacyHistoryRateLimit, legacyHistoryRetryDelay, LegacyHistoryRateLimit
 import type { LegacyHistoryCompactionResult, LegacyHistoryCost } from './legacy-history-maintenance';
 import { buildResultRenderContext, contextWithProducedReferences, resultViewsFromRows } from './result-render-context';
 import { type ResultRenderContext } from './tool-result-views';
-import { legacyResultFacets } from './legacy-result-facets';
+import { legacyResultFacets, legacyResultTools } from './legacy-result-facets';
+import { jsonSize } from './json-size';
+import { planCompactionRestoration, prepareCompactionResults, type CompactionResultRow } from './compaction-restoration';
 import { resultMessage, resultDescriptor, renderResultText, unknownOutcomeText, type ResultText } from './result-text';
 import { renderStoredLoopMessage, toolResultViewFromRow, toolResultViewForMessage, attachToolResultView } from './result-messages';
-import { buildToolResultView, renderToolResultView, failureResultView, settlementResultView, batchResultView, notificationContentIds, retainKnownProfiles, resultViewFacetArrays } from './tool-result-views';
-import { ResultContextScope, hydrateResultFacets, facetFingerprint } from './result-context-scope';
+import { buildToolResultView, renderToolResultView, failureResultView, settlementResultView, batchResultView, notificationContentIds, notificationPost, notificationReplyParent, shownReadPosts, retainKnownProfiles, resultViewFacetSlots, storedReadViewByteLimit } from './tool-result-views';
+import { ResultContextScope, resultFacetSlotValue, facetFingerprint, type ResultFacetValue } from './result-context-scope';
 import { resultContentIdentities, resultForumIds } from './result-handles';
 import { formatParticipantTime } from "@bickr/shared/participant-time";
 import { participantTimeSettingsOf } from "@bickr/shared/participant-time-migration";
@@ -27,6 +33,7 @@ import { interruptedToolSettlement, type MutationIdentity, type ToolDispatchStag
 import { factoryPlanMigrationKey } from './notes';
 import { applyNoteNewlineMigration, inspectNoteNewlineMigration, reviewedNoteReplacements } from './note-newline-migration';
 import { ToolBatchOutcomeError } from '../errors';
+import type { VisitAudit } from '@bickr/shared/tool-results';
 import { seenItemsFromToolResultEnvelope } from '@bickr/shared/social';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { botServiceIssue, isCommittedBotServiceIssue, projectPublicBotServiceIssue } from '@bickr/shared/bot-service-issues';
@@ -36,7 +43,7 @@ import { toolFailureGuidance, toolFailureGuidanceText, unknownToolOutcomeMessage
 import { botText, botTextFor, type BotText } from '../localization';
 import { automaticInstructionLocale, isInstructionLocale, instructionContentLanguage, type InstructionLocale } from '@bickr/shared/instruction-language';
 import { contextBudgetDraft } from './context-budget-draft';
-import { RuntimeInjectionStore, type PendingInjection } from './injections';
+import { injectionChunkCharacters, RuntimeInjectionStore, type PendingInjection } from './injections';
 import { RuntimeInputHistory } from './input-history';
 import { inferenceAttributionForRequest, inferenceAttributionHeader } from '@bickr/shared/inference-attribution';
 import type { InferenceAttribution } from '@bickr/shared/model';
@@ -71,7 +78,7 @@ import {
 import { inferenceGraphReadVersion } from '@bickr/shared/inference-configuration-repository';
 import { ExclusiveOperationQueue } from '@bickr/shared/exclusive-operation-queue';
 import { json } from '@bickr/shared/http';
-import { formatCommentRef, formatThreadRef, parseThreadRef, parseObjectRef } from '@bickr/shared/ids';
+import { formatCommentRef, formatThreadRef, parseThreadRef, parseCommentRef, parseObjectRef } from '@bickr/shared/ids';
 import {
 	isOpenRouterProviderBaseUrl,
 	isMetaChatProviderBaseUrl,
@@ -114,7 +121,6 @@ import {
 	recordSpotlightFailureHumanNotification,
 	recordSpotlightNoReactionHumanNotification,
 	ensureBootstrapNotification,
-	type ForumContextProfileState,
 	type ForumContextResult,
 	type SeenContentItem,
 } from '@bickr/shared/social';
@@ -262,18 +268,14 @@ import {
 	localizedArgumentText,
 	localizedToolTextArg,
 	malformedToolCallFailureArgs,
+	pendingToolArgsForHistory,
+	toolCallForHistory,
 	normalizeToolArgs,
 	parseToolArgs,
 	parseToolArgsWithDiagnostics,
 	providerToolArgs,
-	usernameArg,
 } from './tool-args';
 import {
-	collectProviderContextContentFromValue,
-	commentReferencesWithoutTextFromValue,
-	commentTextRecordsFromChatMessages,
-	emptyProviderContextContentScope,
-	hydrateNewestCommentReferences,
 	providerReadCommentTreeTokenBudget,
 	providerLegacyToolResultPayload,
 	providerLegacyInputPayload,
@@ -281,13 +283,14 @@ import {
 	providerToolResultPayload,
 	readContentItemTree,
 } from './tool-results';
-import type { ViewedProfileResult } from '@bickr/shared/tool-results';
+import type { UpthreadNote, ViewedProfileResult } from '@bickr/shared/tool-results';
 import {
 	DuplicateReplyError,
 	followToolSelfCorrectionMessage,
 	planFollowToolTargets,
 	PriorTargetReplyError,
 	RuntimeTools,
+	readComments,
 	successfulToolResultPayload,
 } from './tools';
 import {
@@ -382,6 +385,7 @@ import {
 	ProviderOutputLimitError,
 	PromptContextBudgetExceededError,
 	PromptContextCompactionLimitError,
+	CompactionHistoryChangedError,
 	CompactionSummaryMissingError,
 	PersistentCompactionReductionFailureError,
 	TickStoppedError,
@@ -599,7 +603,6 @@ const {
 	providerResponseMessageForHistory,
 	providerToolCallHistoryInvariantViolation,
 	sanitizeProviderResponseToolCalls,
-	toolCallWithArguments,
 } = createProviderSanitize({
 	canonicalToolName,
 	followToolArgsWithTargets,
@@ -1739,6 +1742,13 @@ CREATE TABLE IF NOT EXISTS injections (
 	created_at TEXT NOT NULL,
 	consumed_at TEXT
 );
+-- Retention: the injection sweep and history erase remove these chunks with the parent.
+CREATE TABLE IF NOT EXISTS injection_text_chunks (
+	injection_id TEXT NOT NULL REFERENCES injections(id) ON DELETE CASCADE,
+	chunk_index INTEGER NOT NULL,
+	text TEXT NOT NULL,
+	PRIMARY KEY (injection_id, chunk_index)
+);
 -- Retention: local provider_usage rows are kept for at least ${botInferenceUsageRetentionDays} days and until id <= ${centralProviderUsageExportCursorStateKey}.
 CREATE TABLE IF NOT EXISTS provider_usage (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1889,7 +1899,41 @@ function pendingToolFromStoredRow(row: { key: string; value_json: string }): Pen
 	return { ...value, ...(row.key === 'pending_tool_v1' ? { kind: 'legacy_single_call' as const } : {}), instructionLocale: 'en', stage: 'dispatched' };
 }
 
+function sameCompactionInput(previous: unknown, next: unknown): boolean {
+	const pending: [unknown, unknown][] = [[previous, next]];
+	while (pending.length) {
+		const [left, right] = pending.pop()!;
+		if (left === right) continue;
+		if (!left || !right || typeof left !== 'object' || typeof right !== 'object' ||
+			Array.isArray(left) !== Array.isArray(right)) return false;
+		const a = Object.entries(left), b = Object.entries(right);
+		if (a.length !== b.length) return false;
+		for (let index = 0; index < a.length; index++) {
+			if (a[index]![0] !== b[index]![0]) return false;
+			pending.push([a[index]![1], b[index]![1]]);
+		}
+	}
+	return true;
+}
+
+function sameCompactionHistory(previous: readonly LoopMessageRow[], current: readonly LoopMessageRow[]): boolean {
+	return current.length === previous.length && current.every((row, index) => {
+		const prior = previous[index]!;
+		return row.seq === prior.seq && row.position === prior.position && row.origin === prior.origin &&
+			row.message_json === prior.message_json && row.tool_result_view_json === prior.tool_result_view_json &&
+			row.tool_result_view_version === prior.tool_result_view_version && row.display_tool_name === prior.display_tool_name;
+	});
+}
+
+// Count discarded provider results across all batches in one operation.
+const maxInvalidatedCompactionRequests = 3;
+type CompactionOperationBudget = { startedRequests: number; invalidatedRequests: number };
+function compactionOperationBudget(): CompactionOperationBudget {
+	return { startedRequests: 0, invalidatedRequests: 0 };
+}
+const maxStaleCompactionPlans = 8;
 type CompactionSessionContext = { id: string };
+type RuntimeCompactionSelectionOptions = CompactionSelectionOptions<LoopMessageRow> & { excludedSeqs?: ReadonlySet<number> };
 // Each async session keeps its own identity when an older call outlives Stop.
 const compactionSessionScope = new AsyncLocalStorage<CompactionSessionContext>();
 
@@ -2897,7 +2941,7 @@ export class BotRuntime {
 				if (mode === 'spotlight') {
 					runContext.spotlightActionScope = spotlightActionScopeFromContexts(input.spotlightContexts);
 				}
-				const inputEvent = this.appendEvent(runId, 'input', input);
+				const inputEvent = this.appendEvent(runId, 'input', loopInputAudit(input));
 				const builtMessages = await this.buildMessages(bot, input, runId, inputEvent, { setupMode, pendingInjections, preparedDelivery });
 				if (setupMode === 'new_iteration') {
 					const deliveredNotificationIds = builtMessages.deliveredNotificationIds;
@@ -3038,7 +3082,11 @@ export class BotRuntime {
 	// on success, failure or recovery. It never contains a queue of old calls.
 	private setPendingTool(text: BotText, runId: string, toolCall: ToolCall, args: Record<string, unknown>, assistant: ChatMessage, assistantSeq: number | null, request: { id: string; eventSeq: number }): void {
 		assertExecutionPublication();
-		this.setRuntimeState('pending_tool_v3', { kind: 'provider_group', instructionLocale: text.locale, stage: 'prepared', runId, toolCall, args, assistant, assistantSeq, requestId: request.id, requestEventSeq: request.eventSeq } satisfies PendingProviderTool);
+		const persisted = { kind: 'provider_group', instructionLocale: text.locale, stage: 'prepared', runId,
+			toolCall: toolCallForHistory(toolCall), args: pendingToolArgsForHistory(toolCall.function.name, args),
+			assistant: { ...assistant, tool_calls: undefined }, assistantSeq, requestId: request.id, requestEventSeq: request.eventSeq,
+		} satisfies PendingProviderTool;
+		this.setRuntimeState('pending_tool_v3', persisted);
 	}
 
 	private markPendingToolDispatched(runId: string, toolCallId: string): void {
@@ -3086,13 +3134,14 @@ export class BotRuntime {
 				assistantSeq = null;
 				break;
 		}
+		const recordedCall = toolCallForHistory(pending.toolCall);
 		let event: BotRuntimeEvent | undefined;
 		this.runtimeMessageStore().appendProviderToolResult(
 			context,
-			{ runId, message: { ...assistant, tool_calls: [pending.toolCall] }, origin: 'provider_response', status: 'interrupted', ...(pending.kind === 'provider_group' ? { options: { streamSeq: pending.requestEventSeq, requestId: pending.requestId } } : {}) },
+			{ runId, message: { ...assistant, tool_calls: [recordedCall] }, origin: 'provider_response', status: 'interrupted', ...(pending.kind === 'provider_group' ? { options: { streamSeq: pending.requestEventSeq, requestId: pending.requestId } } : {}) },
 			{ runId, message: attachToolResultView({ role: 'tool', tool_call_id: pending.toolCall.id, content: JSON.stringify(outcome) }, settlementResultView(settlement.outcome === 'unknown' ? 'outcome_unknown' : settlement.outcome, settlement.outcome === 'not_dispatched' ? resultMessage('recovery.notDispatched') : settlement.outcome === 'interrupted' ? resultMessage('recovery.interrupted') : unknownOutcomeText(pending.toolCall.function.name), text)), origin: 'tool_failure', status: 'interrupted' },
 			assistantSeq,
-			() => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: pending.toolCall.function.name, args: pending.args, mutationIdentity: pending.mutationIdentity, arguments: pending.toolCall.function.arguments, result: outcome, outcome: settlement.outcome }); },
+			() => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: pending.toolCall.function.name, args: pendingToolArgsForHistory(pending.toolCall.function.name, pending.args), mutationIdentity: pending.mutationIdentity, arguments: recordedCall.function.arguments, result: outcome, outcome: settlement.outcome }); },
 		);
 		if (event) this.broadcast(event);
 	}
@@ -3105,7 +3154,7 @@ export class BotRuntime {
 		const raw = log.completedResponse(publication.attemptId);
 		const payload = JSON.parse(raw) as { message: ChatMessage };
 		const message = providerResponseMessageForHistory({ content: payload.message.content ?? '', reasoning: payload.message.reasoning ?? '', reasoningFormat: payload.message.reasoning_format, reasoningDetails: (payload.message.reasoning_details ?? []).map(runtimeRecord), toolCalls: payload.message.tool_calls ?? [] });
-		const calls = (message?.tool_calls ?? []).filter(call => publication.pendingCallIds.includes(call.id));
+		const calls = (message?.tool_calls ?? []).filter(call => publication.pendingCallIds.includes(call.id)).map(call => toolCallForHistory(call));
 		if (calls.length !== publication.pendingCallIds.length) throw new RepositoryError('conflict', 'The pending response calls are not retained.', 409);
 		if (calls.length === 0) {
 			const textOnly = message ? providerResponseMessageForHistory({ content: message.content ?? '', reasoning: message.reasoning ?? '', reasoningFormat: message.reasoning_format, reasoningDetails: (message.reasoning_details ?? []).map(runtimeRecord), toolCalls: [] }) : null;
@@ -3913,7 +3962,7 @@ export class BotRuntime {
 						context,
 						{
 							runId,
-							message: { ...assistantMessage, tool_calls: [recordedToolCall] },
+							message: { ...assistantMessage, tool_calls: [toolCallForHistory(recordedToolCall)] },
 							origin: 'provider_response',
 							status: responseStatus,
 							options: { streamSeq: requestEvent.seq },
@@ -4012,7 +4061,7 @@ export class BotRuntime {
 				consecutiveToolFailures += 1;
 				this.appendEvent(runId, 'tool_result', {
 					name: toolCall.function.name || 'unknown_tool',
-					args,
+					args: failure.args,
 					result: failure,
 					displayContext: { worldHandle: bot.homeWorldHandle },
 					error: true,
@@ -4049,7 +4098,7 @@ export class BotRuntime {
 					if (!pendingToolCallIds.has(remaining.id)) continue;
 					pendingToolCallIds.delete(remaining.id);
 					const outcome = { kind: 'not_attempted', message: bot.text.format('recovery.unknown.siblingNotAttempted') };
-					const event = this.appendEvent(runId, 'tool_result', { name: remaining.function.name, arguments: remaining.function.arguments, result: outcome, outcome: 'not_started', unknownOutcomeCount });
+					const event = this.appendEvent(runId, 'tool_result', { name: remaining.function.name, arguments: toolCallForHistory(remaining).function.arguments, result: outcome, outcome: 'not_started', unknownOutcomeCount });
 					appendAssistantToolResultPair(remaining, attachToolResultView({ role: 'tool', tool_call_id: remaining.id, content: JSON.stringify(outcome) }, settlementResultView('not_attempted', { kind: 'message', key: 'recovery.unknown.siblingNotAttempted', parameters: {} }, bot.text)), 'tool_failure', 'complete', { displayEventSeq: event.seq });
 					await this.dropGeneratedProviderToolCall(runId, requestEvent.seq, remaining, 'earlier_outcome_unknown');
 				}
@@ -4107,7 +4156,7 @@ export class BotRuntime {
 					await this.renewProgressLease(bot.id, runId, runContext.signal);
 					this.setPendingTool(bot.text, runId, toolCall, args, assistantMessage!, providerResponseGroup.current?.seq ?? null, { id: logicalRequestId!, eventSeq: requestEvent.seq });
 					result = await this.executeTool(bot, runId, toolCall.function.name, args, { ...runContext, inferenceAttribution: response.inferenceAttribution, toolInvocationId: `${runId}:${requestEvent.seq}:${toolCall.id}`, toolCallId: toolCall.id }, (success) => {
-						const recordedToolCall = success.effectiveArgs ? toolCallWithArguments(toolCall, JSON.stringify(providerToolArgs(success.name, success.effectiveArgs))) : toolCall;
+						const recordedToolCall = toolCallForHistory(toolCall, success);
 						appendAssistantToolResultPair(toolCall, success.view ? attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: typeof success.providerResult === 'string' ? success.providerResult : JSON.stringify(success.providerResult) }, success.view) : { role: 'tool', tool_call_id: toolCall.id, content: typeof success.providerResult === 'string' ? success.providerResult : JSON.stringify(success.providerResult) }, 'tool_result', 'complete', { displayEventSeq: success.displayEventSeq }, recordedToolCall);
 					});
 					pendingToolCallIds.delete(toolCall.id);
@@ -4134,7 +4183,7 @@ export class BotRuntime {
 						const related = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.related);
 						const unrelated = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.unrelated);
 						pendingToolCallIds.delete(toolCall.id);
-						const event = this.appendEvent(runId, 'tool_result', { name: canonicalName, args, result: outcome, outcome: 'partial', ownerDiagnostic: { cause: runtimeErrorCause(error.cause) } });
+						const event = this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), result: outcome, outcome: 'partial', ownerDiagnostic: { cause: runtimeErrorCause(error.cause) } });
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_result', unknown ? 'interrupted' : 'complete', { displayEventSeq: event.seq });
 						const seenItems = error.items.flatMap((item) => item.kind === 'recorded' ? seenItemsFromToolResultEnvelope(item.envelope) : []);
 						await this.finishToolBookkeeping(bot, runId, { name: canonicalName, result: outcome, providerResult: outcome, envelope: { kind: 'batch_settled' }, displayEventSeq: event.seq,
@@ -4183,7 +4232,7 @@ export class BotRuntime {
 						successfulToolCallsThisIteration += 1;
 						mutatingToolUsedThisIteration ||= mutableToolNames.has(canonicalName);
 						if (error.scope.related) spotlightMutationCount += 1;
-						this.appendEvent(runId, 'tool_result', { name: canonicalName, args, mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'committed', ownerDiagnostic: { message: error.message } });
+						this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'committed', ownerDiagnostic: { message: error.message } });
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_result', 'complete');
 						if (runContext.spotlightId) {
 							await this.dropPendingGeneratedProviderToolCalls(runId, requestEvent.seq, response.toolCalls, pendingToolCallIds, 'committed_result_unavailable');
@@ -4202,7 +4251,7 @@ export class BotRuntime {
 						const outcome = { kind: 'outcome_unknown', message: unknownToolOutcomeMessage(bot.text, canonicalName) };
 						const outcomeView = settlementResultView('outcome_unknown', unknownOutcomeText(canonicalName), bot.text);
 						pendingToolCallIds.delete(toolCall.id);
-						this.appendEvent(runId, 'tool_result', { name: canonicalName, args, mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'unknown' });
+						this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'unknown' });
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_failure', 'interrupted');
 						if (await recoverUnknownOutcome(error) === 'pause') {
 							await this.appendSyntheticLimitLogOff(bot, runId, runContext, 'repeated_outcome_unknown');
@@ -4350,7 +4399,7 @@ export class BotRuntime {
 			const settlement = interruptedToolSettlement(settlementText, toolCall.function.name, active?.stage ?? 'prepared');
 			const content = JSON.stringify(settlement.result);
 			let event: BotRuntimeEvent | undefined;
-			const commit = () => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: toolCall.function.name, ...(active ? { args: active.args, mutationIdentity: active.mutationIdentity } : {}), arguments: toolCall.function.arguments, result: settlement.result, outcome: settlement.outcome }); };
+			const commit = () => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: toolCall.function.name, ...(active ? { args: pendingToolArgsForHistory(toolCall.function.name, active.args), mutationIdentity: active.mutationIdentity } : {}), arguments: toolCallForHistory(toolCall).function.arguments, result: settlement.result, outcome: settlement.outcome }); };
 			const toolMessage: ChatMessage = {
 				role: 'tool',
 				tool_call_id: toolCall.id,
@@ -5101,18 +5150,23 @@ export class BotRuntime {
 		return this.runtimeMessageStore().nextLoopMessagePosition();
 	}
 
-	private renderLoopMessageRow(context: ResultRenderContext, row: LoopMessageRow): ChatMessage {
-		return renderStoredLoopMessage(row, context);
+	private renderLoopMessageRow(context: ResultRenderContext, row: LoopMessageRow, legacyTool?: string): ChatMessage {
+		return renderStoredLoopMessage(row, context, legacyTool);
 	}
 
 	private async resultContextScope(): Promise<ResultContextScope> {
 		const scope = new ResultContextScope();
-		for (const row of this.activeLoopMessageRows()) {
-			const view = toolResultViewFromRow(row);
-			if (view) scope.include(resultViewFacetArrays(view).flat());
-			else if (row.role === 'tool') scope.include(await legacyResultFacets(JSON.parse(row.message_json).content));
-		}
+		const rows = this.activeLoopMessageRows();
+		const origins = legacyResultTools(rows);
+		for (const row of rows) scope.include(await this.resultFacetsFromRow(row, origins.get(row.seq)));
 		return scope;
+	}
+
+	private async resultFacetsFromRow(row: LoopMessageRow, origin?: string): Promise<ResultFacetValue[]> {
+		if (row.role !== 'tool') return [];
+		const view = toolResultViewFromRow(row);
+		return view ? resultViewFacetSlots(view).map(resultFacetSlotValue)
+			: legacyResultFacets(loopMessageStructureFromRow(row).content, origin);
 	}
 
 	private async resultRenderContextForRows(botId: string, rows: readonly LoopMessageRow[]): Promise<ResultRenderContext> {
@@ -5121,7 +5175,9 @@ export class BotRuntime {
 	}
 
 	private activeLoopMessagesForProvider(context: ResultRenderContext): ChatMessage[] {
-		return this.activeProviderHistoryLoopMessageRows().map(row => this.renderLoopMessageRow(context, row));
+		const rows = this.activeProviderHistoryLoopMessageRows();
+		const origins = legacyResultTools(rows);
+		return rows.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq)));
 	}
 
 	private activeProviderHistoryLoopMessageRows(): LoopMessageRow[] {
@@ -6467,20 +6523,66 @@ export class BotRuntime {
 		const notificationView = await buildToolResultView({ kind: 'notifications_checked', events: notifications }, viewContext, notificationTokenBudget);
 		if (!notificationView || notificationView.kind !== 'check_notifications') throw new Error('The notification result has no typed view.');
 		const includedEventIds = notificationView.events.flatMap(event => event.ids);
-		const includedNotificationIds = new Set(includedEventIds);
-		const includedNotifications = notifications.filter(notification => includedNotificationIds.has(notification.id));
 		results.push(attachToolResultView({ role: 'tool', tool_call_id: notificationCall.id, content: '' }, notificationView));
-		const usernames = referencedProfileUsernamesFromNotifications(includedNotifications, bot.handle, existingProfileUsernames);
-		if (usernames.length > 0) {
-			const profiles = await this.syntheticProfilesForUsernames(bot, usernames, runId);
-			const profileResult = await this.syntheticProfileView(profiles, viewContext, notificationTokenBudget, notificationView);
-			if (profileResult && profileResult.profiles.length > 0) {
-				await this.markSyntheticProfilesSeen(bot, profiles.filter(profile => profileResult.profiles.some(item => item.ref.entityId === profile.id)), runId, 'notification');
-				const toolCall = syntheticToolCall(runId, 'view_profiles', toolCalls.length, { usernames });
-				toolCalls.push(toolCall);
-				results.push(attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: '' }, profileResult));
+		const reasoning = new Map<string, string>();
+		const parents = new Map<string, { threadId: string; modern: boolean }>();
+		const profileHandles: string[] = [];
+		for (const event of notificationView.events) {
+			const parent = notificationReplyParent(event);
+			if (parent && parseCommentRef(parent.id) && (!parents.has(parent.id) || event.kind === 'reply' && !parents.get(parent.id)!.modern)) {
+				parents.set(parent.id, { threadId: parent.threadId, modern: event.kind === 'reply' });
+			}
+			if ('actor' in event && event.actor?.entityId !== bot.id && event.actor?.handle) profileHandles.push(event.actor.handle);
+			const post = notificationPost(event)?.post;
+			const author = post?.body === undefined ? undefined : post.author;
+			if (author && !author.self) profileHandles.push(author.ref.handle);
+		}
+		const snapshots = await readCommentSnapshots(this.env, bot.homeWorldId, [...parents.keys()]);
+		const hasOwnedParent = [...snapshots.values()].some(snapshot => snapshot.comment.authorBotId === bot.id);
+		const writes = hasOwnedParent ? retainedPostWrites(this.activeProviderHistoryLoopMessageRows()) : new Map<string, Set<string>>();
+		const candidates: { id: string; threadId?: string; root?: boolean; fingerprint?: string }[] = [];
+		for (const [id, { threadId: expectedThread, modern }] of parents) {
+			const snapshot = snapshots.get(id);
+			if (!snapshot || expectedThread && snapshot.thread.id !== expectedThread) {
+				snapshots.delete(id);
+				if (modern) candidates.push({ id });
+				continue;
+			}
+			if (!modern && snapshot.comment.authorBotId !== bot.id) continue;
+			const value = localizedTextString(snapshot.comment.body).trim();
+			if (writes.get(id)?.has(value)) continue;
+			candidates.push({ id, threadId: snapshot.thread.id, root: id === snapshot.thread.rootCommentId, fingerprint: value ? await facetFingerprint(value) : undefined });
+		}
+		const readSeen: SeenContentItem[] = [];
+		for (let index = 0; index < candidates.length;) {
+			const ids: string[] = [];
+			while (ids.length < maxCommentReadTargets && index < candidates.length) {
+				const candidate = candidates[index++]!;
+				if (candidate.fingerprint && viewContext.scope.knowsFullBody({ entityId: candidate.id, facet: 'comment_body' }, candidate.fingerprint)) continue;
+				if (candidate.fingerprint && candidate.root && candidate.threadId && viewContext.scope.knowsFullBody({ entityId: candidate.threadId, facet: 'thread_body' }, candidate.fingerprint)) continue;
+				ids.push(candidate.id);
+			}
+			if (!ids.length) break;
+			const args = { form: 'list' as const, commentIds: [ids[0]!, ...ids.slice(1)] as [string, ...string[]] };
+			const envelope = await readComments(this.env, bot, args, notificationTokenBudget ?? 1, snapshots);
+			const view = await buildToolResultView(envelope, viewContext, notificationTokenBudget);
+			if (!view || view.kind !== 'comments_read') throw new Error('The notification comment read has no typed view.');
+			const call = syntheticToolCall(runId, 'read_comment_by_id', toolCalls.length, providerToolArgs('read_comment_by_id', args));
+			toolCalls.push(call);
+			reasoning.set(call.id, bot.text.format(ids.length === 1 ? 'synthetic.reasoning.notification_read.one' : 'synthetic.reasoning.notification_read.many', { refs: bot.text.andList(ids.map(formatCommentRef)) }));
+			results.push(attachToolResultView({ role: 'tool', tool_call_id: call.id, content: '' }, view));
+			for (const post of shownReadPosts(view)) {
+				readSeen.push({ type: 'comment', id: post.id });
+				if (!post.author.self) profileHandles.push(post.author.ref.handle);
 			}
 		}
+		const profiles = await this.boundedSyntheticProfiles(bot, profileHandles, existingProfileUsernames, runId, viewContext, notificationTokenBudget, notificationView, 'notification');
+		if (profiles) {
+			const call = syntheticToolCall(runId, 'view_profiles', toolCalls.length, { usernames: profiles.usernames });
+			toolCalls.push(call);
+			results.push(attachToolResultView({ role: 'tool', tool_call_id: call.id, content: '' }, profiles.view));
+		}
+		if (readSeen.length) await markBotSeenContent(this.env.BICKR_D1, bot.id, readSeen, 'synthetic:read_comment_by_id', runId);
 		const entries = this.toolCallChainLoopMessages(
 			bot.text,
 			runId,
@@ -6491,7 +6593,15 @@ export class BotRuntime {
 			toolCalls,
 			results,
 			'complete',
+			reasoning,
 		);
+		if (notificationView.events.some(event => {
+			const slot = notificationPost(event);
+			return slot && (slot.kind === 'comment' || slot.post.body !== undefined);
+		})) {
+			entries.push({ runId, message: { role: 'assistant', content: bot.text.format('synthetic.notification_thought') },
+				origin: 'synthetic_context', options: { source: 'notification_thought' } });
+		}
 		if (collect) collect(entries);
 		else {
 			const context = contextWithProducedReferences(await buildResultRenderContext(this.env.BICKR_D1, bot, []), results.flatMap(message => { const view = toolResultViewForMessage(message); return view ? [view] : []; }));
@@ -6509,26 +6619,22 @@ export class BotRuntime {
 		collect?: (entries: LoopMessageGroupEntry[]) => void,
 	): Promise<void> {
 		const chains = contexts.flatMap(spotlightSyntheticToolChains);
-		const toolCalls: SyntheticToolCall[] = chains.map((chain, index) => syntheticToolCall(runId, chain.toolName, index, chain.args));
+		const toolCalls: SyntheticToolCall[] = chains.map((chain, index) => syntheticToolCall(runId, chain.toolName, index, providerToolArgs(chain.toolName, chain.args)));
 		const viewContext = { time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt }, text: bot.text, selfId: bot.id, scope: existingProviderContent.clone(), writtenAt: new Date().toISOString(), references: new Map<string, string>() };
 		const tokenBudget = await this.readCommentTreeTokenBudget(bot);
 		const results: ChatMessage[] = [];
 		for (const [index, chain] of chains.entries()) {
-			const read = spotlightReadInput(chain.context, chain.toolName, tokenBudget, chain.targetCommentId, chain.targetThreadId);
+			const read = spotlightReadInput(chain, tokenBudget);
 			const view = await buildToolResultView({ kind: 'posts_read', read, items: [] }, viewContext);
 			if (!view) throw new Error('The spotlight result has no typed view.');
 			results.push(attachToolResultView({ role: 'tool', tool_call_id: toolCalls[index]?.id ?? syntheticToolCallId(runId, index), content: '' }, view));
 		}
-		const usernames = referencedProfileUsernamesFromSpotlight(contexts, bot.handle, existingProfileUsernames);
-		if (usernames.length > 0) {
-			const profiles = await this.syntheticProfilesForUsernames(bot, usernames, runId);
-			const profileResult = await this.syntheticProfileView(profiles, viewContext, tokenBudget, results.length ? toolResultViewForMessage(results.at(-1)!) : undefined);
-			if (profileResult && profileResult.profiles.length > 0) {
-				await this.markSyntheticProfilesSeen(bot, profiles.filter(profile => profileResult.profiles.some(item => item.ref.entityId === profile.id)), runId, 'spotlight');
-				const toolCall = syntheticToolCall(runId, 'view_profiles', toolCalls.length, { usernames });
-				toolCalls.push(toolCall);
-				results.push(attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: '' }, profileResult));
-			}
+		const profiles = await this.boundedSyntheticProfiles(bot, chains.flatMap(chain => chain.content.map(post => post.authorHandle)),
+			existingProfileUsernames, runId, viewContext, tokenBudget, results.length ? toolResultViewForMessage(results.at(-1)!) : undefined, 'spotlight');
+		if (profiles) {
+			const call = syntheticToolCall(runId, 'view_profiles', toolCalls.length, { usernames: profiles.usernames });
+			toolCalls.push(call);
+			results.push(attachToolResultView({ role: 'tool', tool_call_id: call.id, content: '' }, profiles.view));
 		}
 		if (toolCalls.length === 0) {
 			return;
@@ -6566,6 +6672,7 @@ export class BotRuntime {
 		toolCalls: readonly SyntheticToolCall[],
 		results: readonly ChatMessage[],
 		status: BotLoopMessageStatus = 'complete',
+		reasoning?: ReadonlyMap<string, string>,
 	): LoopMessageGroupEntry[] {
 		if (toolCalls.length !== results.length) {
 			throw new Error('Synthetic tool-call chain must have one result per request.');
@@ -6575,7 +6682,7 @@ export class BotRuntime {
 			const toolCall = toolCalls[index]!;
 			entries.push({
 				runId,
-				message: syntheticToolCallMessage(text, toolCall, index === 0 ? firstAssistantContent : null),
+				message: syntheticToolCallMessage(text, toolCall, index === 0 ? firstAssistantContent : null, undefined, reasoning?.get(toolCall.id)),
 				origin,
 				status,
 				options: origin === 'synthetic_context' ? { source: 'synthetic_tool_call' } : {},
@@ -6594,26 +6701,37 @@ export class BotRuntime {
 		return entries;
 	}
 
-	private async syntheticProfileView(profiles: ViewedProfileResult[], context: import('./tool-result-views').ViewBuildContext, tokenBudget?: number, anchor?: import('./tool-result-views').ToolResultView): Promise<import('./tool-result-views').ProfilesView | null> {
+	private async boundedSyntheticProfiles(
+		bot: BotDocument, handles: string[], legacyKnown: ReadonlySet<string>, runId: string,
+		context: import('./tool-result-views').ViewBuildContext, tokenBudget: number | undefined,
+		anchor: import('./tool-result-views').ToolResultView | undefined, seenVia: string,
+	) {
+		const self = normalizeHandleText(bot.handle);
+		const candidates = [...new Set(handles.map(profileHandleFromUsername).filter((handle): handle is string => Boolean(handle && handle !== self)))]
+			.slice(0, 2 * maxBulkToolTargets);
 		const unknown: ViewedProfileResult[] = [];
-		for (const profile of profiles) {
-			const name = localizedTextString(profile.displayName).trim();
-			const bio = localizedTextString(profile.shortBio).trim();
-			const nameKnown = !name || context.scope.knows({ entityId: profile.id, facet: 'profile_display_name' }, await facetFingerprint(name));
-			const bioKnown = context.scope.knows({ entityId: profile.id, facet: 'profile_bio' }, await facetFingerprint(bio));
-			if (!nameKnown || !bioKnown) unknown.push(profile);
-			else if (anchor) await retainKnownProfiles(anchor, [profile], context);
+		for (let offset = 0; offset < candidates.length && unknown.length < maxBulkToolTargets; offset += maxBulkToolTargets) {
+			const batch = candidates.slice(offset, offset + maxBulkToolTargets);
+			const returned = await this.viewProfilesForUsernames(bot, batch, runId, 'synthetic:view_profiles', false, false);
+			const byHandle = new Map(returned.map(profile => [profile.handle, profile]));
+			for (const handle of batch) {
+				const profile = byHandle.get(handle);
+				if (!profile || legacyKnown.has(handle)) continue;
+				const name = localizedTextString(profile.displayName).trim();
+				const bio = localizedTextString(profile.shortBio).trim();
+				const nameKnown = !name || context.scope.knows({ entityId: profile.id, facet: 'profile_display_name' }, await facetFingerprint(name));
+				const bioKnown = context.scope.knows({ entityId: profile.id, facet: 'profile_bio' }, await facetFingerprint(bio));
+				if (!nameKnown || !bioKnown) unknown.push(profile);
+				else if (anchor) await retainKnownProfiles(anchor, [profile], context);
+				if (unknown.length === maxBulkToolTargets) break;
+			}
 		}
+		if (!unknown.length) return;
 		const view = await buildToolResultView({ kind: 'profile_viewed', profiles: unknown }, context, tokenBudget);
-		return view?.kind === 'profiles' ? view : null;
-	}
-
-	private async syntheticProfilesForUsernames(
-		bot: BotDocument,
-		usernames: string[],
-		runId: string,
-	): Promise<ViewedProfileResult[]> {
-		return this.viewProfilesForUsernames(bot, usernames.map(usernameArg), runId, 'synthetic:view_profiles', false, false);
+		if (view?.kind !== 'profiles') throw new Error('Synthetic profile result has no typed view.');
+		const shown = new Set(view.profiles.map(item => item.ref.entityId));
+		await this.markSyntheticProfilesSeen(bot, unknown.filter(profile => shown.has(profile.id)), runId, seenVia);
+		return { view, usernames: unknown.map(profile => `u/${profile.handle}`) };
 	}
 
 	private async markSyntheticProfilesSeen(bot: BotDocument, profiles: ViewedProfileResult[], runId: string, seenVia: string): Promise<void> {
@@ -7106,18 +7224,11 @@ export class BotRuntime {
 		}
 		const now = new Date().toISOString();
 		const id = crypto.randomUUID();
-		this.state.storage.sql.exec(
-			`INSERT INTO injections (id, text, kind, source_id, spotlight_id, created_at, consumed_at)
-			 VALUES (?, ?, ?, ?, ?, ?, NULL)`,
-			id,
-			text,
-			metadata.kind ?? 'manual',
-			metadata.sourceId ?? null,
-			metadata.spotlightId ?? null,
-			now,
-		);
+		const write = () => new RuntimeInjectionStore(this.state.storage).write(id, text, metadata, now);
+		if (metadata.kind === 'spotlight' && text.length > injectionChunkCharacters) this.runStorageTransactionSync(write);
+		else write();
 		const event = this.appendEvent('injection', 'thought_injected', {
-			text,
+			...(metadata.kind !== 'spotlight' ? { text: truncateForContext(text, 1_200) } : {}),
 			injectionId: id,
 			kind: metadata.kind ?? 'manual',
 			...(metadata.sourceId ? { sourceId: metadata.sourceId } : {}),
@@ -7153,6 +7264,8 @@ export class BotRuntime {
 	): Promise<ProviderPromptBudgetCheck | null> {
 		let providerTools = options.reason === 'prompt_budget' ? options.providerTools : undefined;
 		let compactionAttempts = 0;
+		const operation = compactionOperationBudget();
+		const deferredSeqs = new Set<number>();
 		for (;;) {
 			// Both threshold and prompt-budget compaction mutate the authoritative
 			// transcript, so cancellation fences them identically.
@@ -7236,6 +7349,7 @@ export class BotRuntime {
 								compactionMode,
 								requestContextWindowTokens,
 								settings.model,
+								{ excludedSeqs: deferredSeqs },
 							),
 							overBudgetFallback: false,
 						}
@@ -7246,7 +7360,7 @@ export class BotRuntime {
 							compactionMode,
 							requestContextWindowTokens,
 							settings.model,
-							{ requireMinimumSelectedTokens: false },
+							{ requireMinimumSelectedTokens: false, excludedSeqs: deferredSeqs },
 						);
 			const rowsToCompact = compactionSelection.rows;
 			if (rowsToCompact.length === 0) {
@@ -7255,8 +7369,9 @@ export class BotRuntime {
 				}
 				throw new PromptContextBudgetExceededError(estimate.promptTokens, allowedPromptTokens);
 			}
+			const startedBefore = operation.startedRequests;
 			compactionAttempts += 1;
-			await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', {
+			const retired = await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', {
 				compactionMaxCharacters: limits.maxLength,
 				compactionMaxCompletionTokens: limits.maxCompletionTokens,
 				estimatedPromptTokens: estimate.promptTokens,
@@ -7264,7 +7379,16 @@ export class BotRuntime {
 				...(options.reason === 'threshold' && thresholdContextEstimate ? { estimatedContextTokens: thresholdContextEstimate.totalTokens } : {}),
 				...(options.reason === 'prompt_budget' ? { allowedPromptTokens, overBudgetTokens } : {}),
 				...(options.reason === 'prompt_budget' && compactionSelection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
-			});
+			}, undefined, operation);
+			if (retired?.length === 0) {
+				if (operation.startedRequests === startedBefore) compactionAttempts -= 1;
+				// A protected source group can occupy the whole budgeted prefix.
+				// Try the next groups and keep the attempt charged if it sent a request.
+				for (const row of rowsToCompact) deferredSeqs.add(row.seq);
+				continue;
+			}
+			// The retired rows can release a dependency that blocked an earlier group.
+			deferredSeqs.clear();
 			if (options.reason === 'threshold') {
 				return null;
 			}
@@ -7366,7 +7490,7 @@ export class BotRuntime {
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
 		requestedModel?: string,
-		options: CompactionSelectionOptions<LoopMessageRow> = {},
+		options: RuntimeCompactionSelectionOptions = {},
 	): LoopMessageRow[] {
 		const input = this.compactionSelectionInputForEstimatedBudget(
 			context,
@@ -7387,7 +7511,7 @@ export class BotRuntime {
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
 		requestedModel?: string,
-		options: CompactionSelectionOptions<LoopMessageRow> = {},
+		options: RuntimeCompactionSelectionOptions = {},
 	): CompactionRowSelection<LoopMessageRow> {
 		const input = this.compactionSelectionInputForEstimatedBudget(
 			context,
@@ -7408,10 +7532,10 @@ export class BotRuntime {
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
 		requestedModel?: string,
-		options: CompactionSelectionOptions<LoopMessageRow> = {},
+		options: RuntimeCompactionSelectionOptions = {},
 	) {
 		const calibration = this.textTokenCalibration(requestedModel);
-		const rows = this.compactionCandidateEstimates(context, calibration);
+		const rows = this.compactionCandidateEstimates(context, calibration).filter(item => !options.excludedSeqs?.has(item.row.seq));
 		return {
 			rows,
 			limitTokens: this.compactionPromptTokenLimit(
@@ -7478,8 +7602,9 @@ export class BotRuntime {
 			// Only groups after the last legacy result remain outside compaction.
 			const rows = groups.slice(0, lastLegacyGroup + 1).flatMap(group => group.rows);
 			const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
-			await this.compactLoopMessageRowsInBatches(context, bot, settings, crypto.randomUUID(), new AbortController().signal, rows, 'auto', {}, cost);
+			const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, crypto.randomUUID(), new AbortController().signal, rows, 'auto', {}, cost);
 			const remaining = this.legacyToolRowCount();
+			if (!retired.length && remaining >= before) return { kind: 'unchanged', before, remaining, ...cost };
 			return remaining === 0
 				? { kind: 'compacted', before, remaining, ...cost }
 				: { kind: 'failed', errorKind: 'legacy_rows_remain', before, remaining, ...cost };
@@ -7506,13 +7631,13 @@ export class BotRuntime {
 			if (rows.length === 0 || (rows.length === 1 && rows[0]!.origin === 'compaction')) return { messageCount: 0 };
 			const runId = crypto.randomUUID();
 			const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
-			await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
+			const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
 			try {
 				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, new Date(), signal));
 			} catch (error) {
 				this.recordCleanupFailure(runId, 'provider_usage_export', error);
 			}
-			return { fromSeq: rows[0]?.seq, toSeq: rows[rows.length - 1]?.seq, messageCount: rows.length };
+			return { fromSeq: retired[0]?.seq, toSeq: retired.at(-1)?.seq, messageCount: retired.length };
 		} catch (error) {
 			throw manualCompactionError(error) ?? error;
 		} finally {
@@ -7530,16 +7655,18 @@ export class BotRuntime {
 		mode: 'auto' | 'manual',
 		metrics: CompactionMetrics,
 		legacyCost?: LegacyHistoryCost,
-	): Promise<void> {
+	): Promise<LoopMessageRow[]> {
 		const sessionId = this.agentLogStore().startSession(runId, { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : 'visit' });
 		return compactionSessionScope.run({ id: sessionId }, async () => {
 			try {
-				await this.compactLoopMessageBatchesForSession(context, bot, settings, runId, signal, rows, mode, metrics, legacyCost);
+				const retired = await this.compactLoopMessageBatchesForSession(context, bot, settings, runId, signal, rows, mode, metrics, legacyCost);
 				const summary = this.state.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY seq DESC LIMIT 1", sessionId).toArray()[0];
-				if (!summary && mode === 'manual') {
+				if (!summary && retired.length) {
 					throw new CompactionSummaryMissingError();
 				}
 				if (summary) this.agentLogStore().settleSession(sessionId, { kind: 'succeeded', summarySeq: summary.seq });
+				else this.agentLogStore().settleSession(sessionId, { kind: 'skipped' });
+				return retired;
 			} catch (error) {
 				this.agentLogStore().settleSession(sessionId, { kind: 'failed', error: agentLogFailure(error) });
 				throw error;
@@ -7549,7 +7676,10 @@ export class BotRuntime {
 
 	private async compactLoopMessageBatchesForSession(
 		context: ResultRenderContext, bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal, rows: LoopMessageRow[], mode: 'auto' | 'manual', metrics: CompactionMetrics, legacyCost?: LegacyHistoryCost,
-	): Promise<void> {
+	): Promise<LoopMessageRow[]> {
+		const deferred = new Set<number>();
+		const operation = compactionOperationBudget();
+		const retired: LoopMessageRow[] = [];
 		let remaining = rows;
 		let batchIndex = 0;
 		const providerTools = providerToolsForBotRound(bot, settings).tools;
@@ -7559,7 +7689,9 @@ export class BotRuntime {
 				settings,
 				effectiveTickSettings(bot.tickSettings).contextWindowTokens,
 			);
-			const estimates = remaining.map((row) => ({
+			const available = remaining.filter(row => !deferred.has(row.seq));
+			if (!available.length) break;
+			const estimates = available.map((row) => ({
 				row,
 				tokens: estimateChatMessageTokens(this.renderLoopMessageRow(context, row), calibration),
 			}));
@@ -7568,7 +7700,7 @@ export class BotRuntime {
 				this.compactionPromptTokenLimit(
 					context,
 					bot,
-					remaining,
+					available,
 					calibration,
 					providerTools,
 					providerCompactionMode(settings),
@@ -7600,12 +7732,22 @@ export class BotRuntime {
 				...metrics,
 				...(rows.length !== selected.length ? { batchIndex } : {}),
 				...(selection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
-			}, legacyCost);
-			const selectedSeqs = new Set((compactedRows.length > 0 ? compactedRows : selected).map((row) => row.seq));
-			// A committed batch can hydrate tool results in the remaining rows.
-			remaining = remaining.filter((row) => !selectedSeqs.has(row.seq)).map(row => this.runtimeMessageStore().loopMessageRow(row.seq) ?? row);
+			}, legacyCost, operation);
+			if (!compactedRows.length) {
+				for (const row of selected) deferred.add(row.seq);
+				continue;
+			}
+			retired.push(...compactedRows);
+			const retiredSeqs = new Set(compactedRows.map(row => row.seq));
+			// A committed batch changes both body dependencies and stored repairs.
+			deferred.clear();
+			remaining = remaining.filter(row => !retiredSeqs.has(row.seq)).flatMap(row => {
+				const current = this.runtimeMessageStore().loopMessageRow(row.seq);
+				return current && !current.deleted_at && current.compacted_by == null ? [current] : [];
+			});
 			batchIndex += 1;
 		}
+		return retired.sort((left, right) => left.position - right.position || left.seq - right.seq);
 	}
 
 	private compactionRowsLeaveOutputBudget(
@@ -7631,17 +7773,19 @@ export class BotRuntime {
 		mode: 'auto' | 'manual',
 		metrics: CompactionMetrics,
 		legacyCost?: LegacyHistoryCost,
+		operation = compactionOperationBudget(),
 	): Promise<LoopMessageRow[]> {
-		if (compactionSessionScope.getStore()) return this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost);
+		if (compactionSessionScope.getStore()) return this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost, operation);
 		const store = this.agentLogStore();
 		const trigger: AgentLogCompactionTrigger = { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : metrics.allowedPromptTokens !== undefined ? 'admission' : 'visit' };
 		const sessionId = store.startSession(runId, trigger);
 		return compactionSessionScope.run({ id: sessionId }, async () => {
 			try {
-				const result = await this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost);
+				const result = await this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost, operation);
 				const summary = this.state.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY seq DESC LIMIT 1", sessionId).toArray()[0];
 				if (summary) store.settleSession(sessionId, { kind: 'succeeded', summarySeq: summary.seq });
-				else store.settleSession(sessionId, { kind: 'failed', error: { kind: 'runtime_error', message: 'Compaction produced no summary.' } });
+				else if (result.length) throw new CompactionSummaryMissingError();
+				else store.settleSession(sessionId, { kind: 'skipped' });
 				return result;
 			} catch (error) {
 				store.settleSession(sessionId, { kind: 'failed', error: agentLogFailure(error) });
@@ -7652,11 +7796,12 @@ export class BotRuntime {
 
 	private async compactLoopMessageRowsForSession(
 		context: ResultRenderContext, bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal, compacted: LoopMessageRow[], mode: 'auto' | 'manual', metrics: CompactionMetrics, legacyCost?: LegacyHistoryCost,
+		operation = compactionOperationBudget(),
 	): Promise<LoopMessageRow[]> {
 		await this.renewProgressLease(bot.id, runId, signal);
 		const session = compactionSessionScope.getStore();
-		let providerRows = compacted.filter((row) => loopMessageContributesToCompactionProviderInput(row));
-		if (providerRows.length === 0) {
+		let candidates = compacted.filter((row) => loopMessageContributesToCompactionProviderInput(row));
+		if (candidates.length === 0) {
 			return [];
 		}
 		const providerTools = providerToolsForBotRound(bot, settings).tools;
@@ -7673,27 +7818,61 @@ export class BotRuntime {
 		let ledgerRows: LoopMessageRow[] = [];
 		let recentActivity = '';
 		let compactedMessages: ChatMessage[] = [];
-		let compactedCommentBodies: ReadonlyMap<string, string> = new Map();
-		let compactedFacets: import('./result-context-scope').ResultFacetValue[] = [];
+		let providerRows: LoopMessageRow[];
+		let repairs: CompactionResultRow[];
 		let outputLimitShrinkAttempts = 0;
+		let stalePlans = 0;
+		let successfulInput: unknown;
+		const calibration = this.textTokenCalibration(settings.model);
+		const requestContextWindowTokens = effectiveContextWindowTokensForModel(
+			settings,
+			effectiveTickSettings(bot.tickSettings).contextWindowTokens,
+		);
+		const compactionMode = providerCompactionMode(settings);
+		let compactionReasoning: CompactionAttemptReasoningState | undefined;
+		const historyChanged = () => {
+			const error = new CompactionHistoryChangedError();
+			if (summaryEvent) this.replaceEventPayload(summaryEvent, {
+				...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
+				status: 'failed', error: error.message, errorKind: error.kind,
+			});
+			return error;
+		};
+
+		const discardResponse = () => {
+			// A deterministic summary costs nothing. Charge a provider response
+			// once, when the current plan can no longer use it.
+			if (response && providerActive && ++operation.invalidatedRequests >= maxInvalidatedCompactionRequests) throw historyChanged();
+			response = null;
+		};
 
 		for (;;) {
-			const calibration = this.textTokenCalibration(settings.model);
-			const requestContextWindowTokens = effectiveContextWindowTokensForModel(
-				settings,
-				effectiveTickSettings(bot.tickSettings).contextWindowTokens,
-			);
-			const compactionMode = providerCompactionMode(settings);
-			const compactionReasoning = this.compactionReasoningForSettings(settings);
-			ledgerRows = this.compactionLedgerRows(providerRows);
-			recentActivity = providerRows.map((message) => truncateForContext(loopMessageContextLine(bot.text, this.renderLoopMessageRow(context, message)), 1_200)).join('\n');
-			compactedMessages = providerRows.map((row) => this.renderLoopMessageRow(context, row));
-			compactedCommentBodies = commentTextRecordsFromChatMessages(providerRows.filter(row => !row.tool_result_view_json).map(row => this.renderLoopMessageRow(context, row)));
-			compactedFacets = [];
-			for (const row of providerRows) {
-				const view = toolResultViewFromRow(row);
-				compactedFacets.push(...(view ? resultViewFacetArrays(view).flat() : await legacyResultFacets(this.renderLoopMessageRow(context, row).content)));
+			const active = this.activeLoopMessageRows();
+			const candidateSeqs = new Set(candidates.map(row => row.seq));
+			const providerCandidates = active.filter(loopMessageContributesToCompactionProviderInput);
+			const groups = loopMessageCompactionGroups(providerCandidates.map(row => ({ row, tokens: 0 })))
+				.map(group => group.rows).filter(rows => rows.every(row => candidateSeqs.has(row.seq)));
+			const decoded = groups.length ? await prepareCompactionResults(active, context.text.format('result.comment.upthread.incomplete')) : [];
+			if (signal.aborted) throw new TickStoppedError();
+			if (!sameCompactionHistory(active, this.activeLoopMessageRows())) {
+				if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
+				continue;
 			}
+			const plan = planCompactionRestoration(groups, decoded);
+			providerRows = plan.rows;
+			repairs = plan.repairs;
+			if (!providerRows.length) {
+				discardResponse();
+				if (summaryEvent) this.replaceEventPayload(summaryEvent, {
+					...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq), status: 'skipped',
+				});
+				return [];
+			}
+			compactionReasoning ??= this.compactionReasoningForSettings(settings);
+			ledgerRows = this.compactionLedgerRows(providerRows, active);
+			const origins = legacyResultTools(active);
+			compactedMessages = providerRows.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq)));
+			recentActivity = compactedMessages.map(message => truncateForContext(loopMessageContextLine(bot.text, message), 1_200)).join('\n');
 			const baseLimits = providerCompactionSummaryLimitsForChat(
 				bot,
 				compactedMessages,
@@ -7743,67 +7922,80 @@ export class BotRuntime {
 				...(outputLimitShrinkAttempts > 0 ? { outputLimitShrinkAttempts } : {}),
 				...(overBudgetFallback ? { overBudgetFallback: true } : {}),
 			};
-			if (!summaryEvent) {
-				summaryEvent = this.appendEvent(runId, 'compaction', {
-					...compactionEventPayload,
-					status: 'pending',
-				});
-			} else {
-				this.replaceEventPayload(summaryEvent, {
-					...compactionEventPayload,
-					inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
-					status: 'pending',
-				});
-			}
-
-			try {
-				response = providerActive
-					? await this.callProviderForCompaction(
-							settings,
-							compactionMessages,
-							runId,
-							signal,
-							compactionLimits,
-							compactionTools,
-							compactionMode,
-							summaryEvent.seq,
-							summaryEvent.createdAt,
-							bot,
-							compactionReasoning,
-							requestContextWindowTokens,
-							legacyCost,
-						)
-					: {
-							compactionReasoning,
-							content: deterministicCompactionSummary('', recentActivity),
-						};
-				break;
-			} catch (error) {
-				const reducedRows = isProviderCompactionOutputLimitFailure(error)
-					? reducedCompactionRowsAfterOutputLimit(providerRows, calibration, context)
-					: providerRows;
-				if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
-					outputLimitShrinkAttempts += 1;
-					providerRows = reducedRows;
-					continue;
+			const input = {
+				messages: compactionMessages, tools: compactionTools, responseFormat: compactionResponseFormat,
+				maxCompletionTokens: compactionLimits.maxCompletionTokens,
+			};
+			if (!response || !sameCompactionInput(successfulInput, input)) {
+				discardResponse();
+				if (!summaryEvent) {
+					summaryEvent = this.appendEvent(runId, 'compaction', {
+						...compactionEventPayload,
+						status: 'pending',
+					});
+				} else {
+					this.replaceEventPayload(summaryEvent, {
+						...compactionEventPayload,
+						inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
+						status: 'pending',
+					});
 				}
-				const failedReasoning = failedCompactionReasoningDiagnostic(error);
-				this.replaceEventPayload(summaryEvent, {
-					...compactionEventPayload,
-					inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
-					...(failedReasoning ? { compactionReasoning: failedReasoning } : {}),
-					status: 'failed',
-					error: runtimeErrorText(error),
-				});
-				throw error;
+
+				try {
+					if (providerActive) operation.startedRequests += 1;
+					response = providerActive
+						? await this.callProviderForCompaction(
+								settings,
+								compactionMessages,
+								runId,
+								signal,
+								compactionLimits,
+								compactionTools,
+								compactionMode,
+								summaryEvent.seq,
+								summaryEvent.createdAt,
+								bot,
+								compactionReasoning,
+								requestContextWindowTokens,
+								legacyCost,
+							)
+						: {
+								compactionReasoning,
+								content: deterministicCompactionSummary('', recentActivity),
+							};
+				} catch (error) {
+					const reducedRows = isProviderCompactionOutputLimitFailure(error)
+						? reducedCompactionRowsAfterOutputLimit(providerRows, calibration, context)
+						: providerRows;
+					if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
+						outputLimitShrinkAttempts += 1;
+						candidates = reducedRows;
+						continue;
+					}
+					const failedReasoning = failedCompactionReasoningDiagnostic(error);
+					this.replaceEventPayload(summaryEvent, {
+						...compactionEventPayload,
+						inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
+						...(failedReasoning ? { compactionReasoning: failedReasoning } : {}),
+						status: 'failed',
+						error: runtimeErrorText(error),
+					});
+					throw error;
+				}
+				await this.renewProgressLease(bot.id, runId, signal);
+				successfulInput = input;
 			}
+			// The provider call can overlap an owner deleting or restoring old history.
+			// Replan from the current rows before publishing any summary or repairs.
+			if (sameCompactionHistory(active, this.activeLoopMessageRows())) break;
+			if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
 		}
 		if (!summaryEvent || !compactionEventPayload || !compactionLimits || !response) {
 			throw new Error('Context compaction did not produce a summary event.');
 		}
-		const summary = response.content ? storedCompactionSummary(response.content) : deterministicCompactionSummary('', recentActivity);
+		const finalResponse = response;
+		const summary = finalResponse.content ? storedCompactionSummary(finalResponse.content) : deterministicCompactionSummary('', recentActivity);
 		const summaryPosition = providerRows[providerRows.length - 1]?.position ?? this.nextLoopMessagePosition();
-		await this.renewProgressLease(bot.id, runId, signal);
 		let summaryMessage!: BotLoopMessage;
 		const commit = () => {
 			if (ledgerRows[0]) this.agentLogStore().anchorUnattachedNotices(ledgerRows[0].seq, summaryPosition, summaryEvent.createdAt);
@@ -7818,6 +8010,7 @@ export class BotRuntime {
 				broadcast: false,
 			});
 			if (session) this.state.storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', session.id, summaryMessage.seq);
+			this.writeCompactionResultRepairs(context, repairs);
 			for (const row of ledgerRows) {
 				this.state.storage.sql.exec(
 					`UPDATE loop_messages
@@ -7829,39 +8022,32 @@ export class BotRuntime {
 				);
 			}
 			this.recordLoopMessageLog(summaryMessage.seq, 'message', JSON.stringify(summaryMessage.message));
-			if (response.inferenceAttribution) this.recordLoopMessageLog(summaryMessage.seq, 'inference_attribution', JSON.stringify(response.inferenceAttribution));
-			if (response.rawResponse) {
-				this.recordLoopMessageLog(summaryMessage.seq, 'compaction_response', response.rawResponse);
+			if (finalResponse.inferenceAttribution) this.recordLoopMessageLog(summaryMessage.seq, 'inference_attribution', JSON.stringify(finalResponse.inferenceAttribution));
+			if (finalResponse.rawResponse) {
+				this.recordLoopMessageLog(summaryMessage.seq, 'compaction_response', finalResponse.rawResponse);
 			}
 			this.replaceEventPayloadWithoutBroadcast(summaryEvent, {
 				...compactionEventPayload,
 					inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
-				compactionReasoning: compactionReasoningDiagnostic(response.compactionReasoning),
+				compactionReasoning: compactionReasoningDiagnostic(finalResponse.compactionReasoning),
 				status: 'complete',
 				summary,
 				summaryMessageSeq: summaryMessage.seq,
 			});
-			this.hydrateResultViewsAfterCompaction(context, compactedFacets);
-			this.repairDanglingCommentReferencesAfterCompaction(
-				summaryMessage.seq,
-				summaryPosition,
-				summaryMessage.message,
-				compactedCommentBodies,
-			);
 		};
 		this.runStorageTransactionSync(commit);
 		this.broadcastControl({ type: 'loop_messages_reset' });
 		return providerRows;
 	}
 
-	private compactionLedgerRows(providerRows: readonly LoopMessageRow[]): LoopMessageRow[] {
+	private compactionLedgerRows(providerRows: readonly LoopMessageRow[], activeRows: readonly LoopMessageRow[]): LoopMessageRow[] {
 		if (providerRows.length === 0) {
 			return [];
 		}
 		const providerSeqs = new Set(providerRows.map((row) => row.seq));
 		const lastProviderPosition = Math.max(...providerRows.map((row) => row.position));
 		const rowsBySeq = new Map<number, LoopMessageRow>();
-		for (const row of this.activeLoopMessageRows()) {
+		for (const row of activeRows) {
 			const message = loopMessageStructureFromRow(row);
 			if (
 				providerSeqs.has(row.seq) ||
@@ -7876,123 +8062,26 @@ export class BotRuntime {
 		return [...rowsBySeq.values()].sort((left, right) => left.position - right.position || left.seq - right.seq);
 	}
 
-	private hydrateResultViewsAfterCompaction(context: ResultRenderContext, removed: readonly import('./result-context-scope').ResultFacetValue[]): void {
-		const rows = this.activeLoopMessageRows().flatMap(row => { const view = toolResultViewFromRow(row); return view ? [{ row, view, before: row.tool_result_view_json }] : []; });
-		if (hydrateResultFacets(removed, rows.flatMap(item => resultViewFacetArrays(item.view))) === 0) return;
-		for (const item of rows) {
-			const json = JSON.stringify(item.view);
-			if (json === item.before) continue;
-			const content = renderToolResultView(item.view, context);
-			this.state.storage.sql.exec('UPDATE loop_messages SET tool_result_view_json = ?, token_estimate = ? WHERE seq = ?', json, estimateTextTokens(content), item.row.seq);
-		}
-	}
-
-	// Remove this legacy hydration after the active-row census, WI-F forced
-	// compaction, and the next view schema version.
-	private repairDanglingCommentReferencesAfterCompaction(
-		summarySeq: number,
-		summaryPosition: number,
-		summaryMessage: ChatMessage,
-		compactedCommentBodies: ReadonlyMap<string, string>,
-	): void {
-		if (compactedCommentBodies.size === 0) {
-			return;
-		}
-		const rows = this.state.storage.sql
-			.exec<LoopMessageRow>(
-				`SELECT m.seq, m.position, m.run_id, m.role, m.message_json, m.tool_result_view_json, m.tool_result_view_version, m.origin, m.status,
-				        m.token_estimate, m.stream_seq, m.compacted_by, m.deleted_at, m.created_at,
-				        CASE WHEN EXISTS (SELECT 1 FROM loop_message_logs l WHERE l.message_seq = m.seq) THEN 1 ELSE 0 END AS has_logs
-				 FROM loop_messages m
-				 WHERE m.compacted_by IS NULL
-				   AND m.deleted_at IS NULL
-				   AND m.role = 'tool'
-				   AND m.tool_result_view_json IS NULL
-				   AND (m.position > ? OR (m.position = ? AND m.seq > ?))
-				 ORDER BY m.position ASC, m.seq ASC`,
-				summaryPosition,
-				summaryPosition,
-				summarySeq,
-			)
-			.toArray();
-		if (rows.length === 0) {
-			return;
-		}
-		const activeScope = emptyProviderContextContentScope();
-		collectProviderContextContentFromValue(summaryMessage.content, activeScope);
-		for (const row of rows) {
-			collectProviderContextContentFromValue(loopMessageStructureFromRow(row).content, activeScope);
-		}
-
-		const pendingCommentIds = new Set<string>();
-		for (const row of rows) {
-			const refs = commentReferencesWithoutTextFromValue(loopMessageStructureFromRow(row).content);
-			for (const commentId of refs) {
-				if (!activeScope.commentsWithText.has(commentId) && compactedCommentBodies.has(commentId)) {
-					pendingCommentIds.add(commentId);
+	private writeCompactionResultRepairs(context: ResultRenderContext, repairs: readonly CompactionResultRow[]): void {
+		for (const repair of repairs) {
+			const { row } = repair;
+			if (repair.kind === 'typed') {
+				const { view } = repair;
+				if (jsonSize(view, storedReadViewByteLimit) === Infinity) continue;
+				const json = JSON.stringify(view);
+				if (json !== row.tool_result_view_json) {
+					const content = renderToolResultView(view, context);
+					this.state.storage.sql.exec('UPDATE loop_messages SET tool_result_view_json = ?, token_estimate = ? WHERE seq = ?', json, estimateTextTokens(content), row.seq);
 				}
-			}
-		}
-		if (pendingCommentIds.size === 0) {
-			return;
-		}
-
-		const idsByRowSeq = new Map<number, Set<string>>();
-		for (const row of [...rows].reverse()) {
-			if (pendingCommentIds.size === 0) {
-				break;
-			}
-			const refs = commentReferencesWithoutTextFromValue(loopMessageStructureFromRow(row).content);
-			for (const commentId of refs) {
-				if (!pendingCommentIds.has(commentId)) {
-					continue;
-				}
-				let ids = idsByRowSeq.get(row.seq);
-				if (!ids) {
-					ids = new Set();
-					idsByRowSeq.set(row.seq, ids);
-				}
-				ids.add(commentId);
-				pendingCommentIds.delete(commentId);
-			}
-		}
-		if (idsByRowSeq.size === 0) {
-			return;
-		}
-
-		for (const row of rows) {
-			const ids = idsByRowSeq.get(row.seq);
-			if (!ids) {
 				continue;
 			}
-			const message = loopMessageStructureFromRow(row);
-			if (typeof message.content !== 'string') {
-				continue;
-			}
-			let content: unknown;
-			try {
-				content = JSON.parse(message.content);
-			} catch {
-				continue;
-			}
-			const hydrated = hydrateNewestCommentReferences(content, ids, compactedCommentBodies);
-			if (hydrated.size === 0) {
-				continue;
-			}
-			const updatedContent = JSON.stringify(content);
-			const updatedMessage = { ...message, content: updatedContent };
-			const messageJson = JSON.stringify(updatedMessage);
-			const tokenEstimate = estimateLoopMessageTokens(updatedMessage);
-			this.state.storage.sql.exec(
-				`UPDATE loop_messages
-				 SET message_json = ?, token_estimate = ?
-				 WHERE seq = ?`,
-				messageJson,
-				tokenEstimate,
-				row.seq,
-			);
-			this.recordLoopMessageLog(row.seq, 'message', messageJson);
-			this.recordLoopMessageLog(row.seq, 'tool_result', updatedContent);
+			const content = repair.projection.updatedContent();
+			if (content === undefined) continue;
+			const message = { ...repair.message, content };
+			const json = JSON.stringify(message);
+			this.state.storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', json, estimateLoopMessageTokens(message), row.seq);
+			this.recordLoopMessageLog(row.seq, 'message', json);
+			this.recordLoopMessageLog(row.seq, 'tool_result', content);
 		}
 	}
 
@@ -8431,6 +8520,19 @@ export class BotRuntime {
 	}
 }
 
+export function loopInputAudit(input: LoopInput): VisitAudit {
+	return {
+		kind: 'visit_audit',
+		notificationCount: input.notifications.length,
+		notifications: input.notifications.slice(0, 6).map(event => ({ id: event.id, type: event.type, kind: event.kind })),
+		injectionCount: input.injections.length,
+		injections: input.injections.slice(0, 4).map(text => truncateForContext(text, 1_200)),
+		spotlightCount: input.spotlightContexts.length,
+		ping: input.ping,
+		...(input.toolUseReminder ? { toolUseReminder: truncateForContext(input.toolUseReminder, 1_200) } : {}),
+	};
+}
+
 export async function buildRuntimeLoopInput(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
@@ -8439,24 +8541,16 @@ export async function buildRuntimeLoopInput(
 	injections: string[],
 	toolUseReminder?: string,
 ): Promise<RuntimeLoopInputBuild> {
-	const profileContextState: ForumContextProfileState = { includedProfileIds: new Set<string>() };
-	const autoProfileSeenItems = new Map<string, SeenContentItem>();
 	const notificationSeenItemsById: Record<string, SeenContentItem[]> = {};
 	const messages: LoopNotification[] = [];
 	for (const notification of notifications) {
 		const forumContext = notification.event
 			? null
-			: await buildNotificationForumContext(kv, db, botId, notification, {
-					profileContextState,
-				});
+			: await buildNotificationForumContext(kv, db, notification);
 		const notificationSeenItems = new Map<string, SeenContentItem>();
 		const sourceSeenItem = seenItemFromSource(notification.sourceObjectId);
 		if (sourceSeenItem) {
 			notificationSeenItems.set(`${sourceSeenItem.type}:${sourceSeenItem.id}`, sourceSeenItem);
-		}
-		for (const item of forumContext?.autoProfileSeenItems ?? []) {
-			autoProfileSeenItems.set(item.id, item);
-			notificationSeenItems.set(`${item.type}:${item.id}`, item);
 		}
 		const event = storedNotificationEvent(notification.event) ?? legacyNotificationEvent(notification, forumContext);
 		if (providerNotificationEventVisibleForBot(event, botId)) {
@@ -8482,7 +8576,6 @@ export async function buildRuntimeLoopInput(
 			ping: notifications.length === 0 && injections.length === 0,
 			...(toolUseReminder ? { toolUseReminder } : {}),
 		},
-		autoProfileSeenItems: [...autoProfileSeenItems.values()],
 		notificationSeenItemsById,
 	};
 }
@@ -8492,7 +8585,7 @@ function spotlightActionScopeFromContexts(contexts: SpotlightSyntheticContext[])
 	const authorBotIds = new Set<string>();
 	const authorHandles = new Set<string>();
 	for (const context of contexts) {
-		for (const item of context.content) {
+		for (const item of spotlightSyntheticToolChains(context).flatMap(chain => chain.content)) {
 			commentIds.add(item.id);
 			if (item.commentId) {
 				commentIds.add(item.commentId);
@@ -8692,6 +8785,20 @@ export function parseSpotlightSyntheticContext(text: string): SpotlightSynthetic
 					}))
 					.filter((thread) => thread.id && thread.threadId && thread.rootCommentId)
 			: undefined,
+		commentTargets: Array.isArray(record.commentTargets) ? record.commentTargets.flatMap<NonNullable<SpotlightSyntheticContext['commentTargets']>[number]>(value => {
+			const target = runtimeRecord(value);
+			const commentId = stringValue(target.commentId);
+			const topCommentId = stringValue(target.topCommentId);
+			if (!commentId || !topCommentId) return [];
+			const ancestry = runtimeRecord(target.ancestry);
+			const count = ancestry.count;
+			const mine = ancestry.mine;
+			if (ancestry.kind === 'complete' && typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
+				&& count <= maxCommentReadDepth && typeof mine === 'number' && Number.isSafeInteger(mine) && mine >= 0 && mine <= count) {
+				return [{ commentId, topCommentId, ancestry: { kind: 'complete' as const, count, mine } }];
+			}
+			return [{ commentId, topCommentId, ancestry: { kind: 'incomplete' as const } }];
+		}) : undefined,
 		content: record.content
 			.map(runtimeRecord)
 			.map(spotlightIncludedContentFromRecord)
@@ -8727,6 +8834,7 @@ function spotlightIncludedContentFromRecord(record: Record<string, unknown>): Sp
 		createdAt,
 		...(record.focused === true || legacyReadContentFocus(record) || record.target === true ? { focused: true as const } : {}),
 		...(record.ancestorOnly === true ? { ancestorOnly: true } : {}),
+		...(typeof record.hiddenDirectReplies === 'number' && Number.isSafeInteger(record.hiddenDirectReplies) && record.hiddenDirectReplies > 0 ? { hiddenDirectReplies: record.hiddenDirectReplies } : {}),
 		...(record.alreadySeen === true ? { alreadySeen: true } : {}),
 	};
 }
@@ -8736,7 +8844,9 @@ type SyntheticReadToolChain = {
 	args: Record<string, unknown>;
 	context: SpotlightSyntheticContext;
 	targetCommentId?: string;
-	targetThreadId?: string;
+	targetThreadId: string;
+	content: SpotlightIncludedContent[];
+	upthread?: UpthreadNote;
 };
 
 function syntheticToolCall(runId: string, name: SyntheticToolCall['function']['name'], index: number, args: Record<string, unknown>): SyntheticToolCall {
@@ -8752,64 +8862,6 @@ function syntheticToolCall(runId: string, name: SyntheticToolCall['function']['n
 
 function syntheticToolCallId(runId: string, index: number): string {
 	return `synthetic_${runId}_${index}`;
-}
-
-function referencedProfileUsernamesFromNotifications(
-	notifications: LoopNotification[],
-	selfHandle: string,
-	existingProfileUsernames: ReadonlySet<string>,
-): string[] {
-	const handles = new Set<string>();
-	for (const notification of notifications) {
-		collectProfileHandlesFromUsernames(notification, handles);
-	}
-	return profileUsernamesForSyntheticCall(handles, selfHandle, existingProfileUsernames);
-}
-
-function referencedProfileUsernamesFromSpotlight(
-	contexts: SpotlightSyntheticContext[],
-	selfHandle: string,
-	existingProfileUsernames: ReadonlySet<string>,
-): string[] {
-	const handles = new Set<string>();
-	for (const context of contexts) {
-		for (const item of context.content) {
-			handles.add(normalizeHandleText(item.authorHandle));
-		}
-	}
-	return profileUsernamesForSyntheticCall(handles, selfHandle, existingProfileUsernames);
-}
-
-function profileUsernamesForSyntheticCall(
-	handles: ReadonlySet<string>,
-	selfHandle: string,
-	existingProfileUsernames: ReadonlySet<string>,
-): string[] {
-	const self = normalizeHandleText(selfHandle);
-	return [...handles]
-		.filter((handle) => handle !== self && !existingProfileUsernames.has(handle))
-		.sort((left, right) => left.localeCompare(right))
-		.map((handle) => `u/${handle}`);
-}
-
-function collectProfileHandlesFromUsernames(value: unknown, handles: Set<string>): void {
-	if (Array.isArray(value)) {
-		for (const item of value) {
-			collectProfileHandlesFromUsernames(item, handles);
-		}
-		return;
-	}
-	if (!value || typeof value !== 'object') {
-		return;
-	}
-	const record = value as Record<string, unknown>;
-	const username = profileHandleFromUsername(record.username);
-	if (username) {
-		handles.add(username);
-	}
-	for (const item of Object.values(record)) {
-		collectProfileHandlesFromUsernames(item, handles);
-	}
 }
 
 function profileUsernamesFromToolResultContent(content: string | null | undefined): string[] {
@@ -8861,27 +8913,50 @@ function profileHandleFromUsername(value: unknown): string | null {
 	}
 }
 
-function spotlightSyntheticToolChains(context: SpotlightSyntheticContext): SyntheticReadToolChain[] {
+export function spotlightSyntheticToolChains(context: SpotlightSyntheticContext): SyntheticReadToolChain[] {
+	const byThread = Map.groupBy(context.content.filter(item => parseThreadRef(item.threadId) && parseCommentRef(item.id)), item => item.threadId);
+	const rootByThread = new Map((context.threads ?? []).filter(thread => parseThreadRef(thread.threadId)).map(thread => [thread.threadId, thread.rootCommentId]));
 	if (context.targetType === 'comments') {
-		return context.content
-			.filter((item) => item.type === 'comment' && (item.focused || item.target))
-			.map((item) => ({
-				toolName: 'read_comment_by_id',
-				args: { commentId: item.id },
-				context,
-				targetCommentId: item.id,
+		const linksByThread = new Map([...byThread].map(([threadId, items]) => [threadId, indexCommentLinks(items)]));
+		const saved = new Map((context.commentTargets ?? []).map(target => [target.commentId, target]));
+		return context.content.filter(item => (item.focused || item.target) && parseCommentRef(item.id) && parseThreadRef(item.threadId)).map(item => {
+			const target = saved.get(item.id);
+			const links = linksByThread.get(item.threadId)!;
+			// Delivery of an old snapshot leaves its historical seen rows intact (issue #373).
+			const { path, end } = commentParentPath(item, links.byId, target?.topCommentId ?? rootByThread.get(item.threadId));
+			const content = path.reverse().map((comment, index): SpotlightIncludedContent => ({
+				...comment, focused: comment.id === item.id ? true : undefined, target: undefined,
+				ancestorOnly: comment.id !== item.id,
+				...(index === 0 ? { parentCommentId: undefined } : {}),
 			}));
+			const focused = content.at(-1)!;
+			if (path.length - 1 === maxCommentReadDepth) {
+				const pathIds = new Set(path.map(comment => comment.id));
+				const count = (links.children.get(focused.id) ?? []).filter(child => !pathIds.has(child.id)).length;
+				if (count) focused.hiddenDirectReplies = Math.max(focused.hiddenDirectReplies ?? 0, count);
+			}
+			const ancestry = target?.ancestry;
+			const upthread: UpthreadNote | undefined = end === 'depth' || ancestry?.kind === 'incomplete'
+				? { kind: 'incomplete' }
+				: ancestry?.kind === 'complete' && ancestry.count > 0
+					? { kind: 'complete', count: ancestry.count, mine: ancestry.mine, topCommentId: content[0]!.id, next: ancestry.count }
+					: undefined;
+			return {
+				toolName: 'read_comment_by_id', args: { form: 'single', commentIds: [item.id], includeParentComments: content.length - 1 },
+				context, targetCommentId: item.id, targetThreadId: item.threadId, content, upthread,
+			};
+		});
 	}
-	const threadIds = new Set((context.threads ?? []).map((thread) => thread.threadId));
-	for (const item of context.content) {
-		threadIds.add(item.threadId);
-	}
-	return [...threadIds].map((threadId) => ({
-		toolName: 'read_thread_by_id',
-		args: { threadId },
-		context,
-		targetThreadId: threadId,
-	}));
+	const threadIds = new Set([...rootByThread.keys(), ...byThread.keys()]);
+	return [...threadIds].map(threadId => {
+		const rootId = rootByThread.get(threadId);
+		const content = commentForest(byThread.get(threadId) ?? [], rootId).map(({ comment, hiddenDirectReplies }) => ({
+			...comment,
+			...(comment.id === rootId ? { parentCommentId: undefined } : {}),
+			hiddenDirectReplies: Math.max(comment.hiddenDirectReplies ?? 0, hiddenDirectReplies),
+		}));
+		return { toolName: 'read_thread_by_id', args: { threadId }, context, targetThreadId: threadId, content };
+	});
 }
 
 function spotlightFocusAssistantContent(text: BotText, contexts: readonly SpotlightSyntheticContext[]): string | null {
@@ -8901,47 +8976,18 @@ function spotlightFocusAssistantContent(text: BotText, contexts: readonly Spotli
 	return text.format('synthetic.spotlight.focus_many', { focusList: focuses.map((focus) => `- ${focus}`).join('\n') });
 }
 
-function spotlightReadInput(
-	spotlight: SpotlightSyntheticContext,
-	operation: 'read_thread_by_id' | 'read_comment_by_id',
-	tokenBudget: number,
-	targetCommentId?: string,
-	targetThreadId?: string,
-): import('@bickr/shared/tool-results').ToolResultRead {
-	const threadId =
-		targetThreadId ??
-		spotlight.content.find((item) => item.id === targetCommentId)?.threadId ??
-		spotlight.content[0]?.threadId ??
-		'unknown';
-	const content = targetCommentId
-		? spotlightCommentChainContent(spotlight.content, threadId, targetCommentId)
-		: spotlight.content.filter((item) => item.threadId === threadId);
-	const commentTree = readContentItemTree(content.map((item) => spotlightReadContentItem(spotlight, item)));
-
+export function spotlightReadInput(chain: SyntheticReadToolChain, tokenBudget: number): import('@bickr/shared/tool-results').ToolResultRead {
+	const { context, toolName: operation, targetCommentId, targetThreadId, content } = chain;
 	return {
-			operation,
-			context: '',
-			contextDecision: { operation, tokenBudget, omittedReplyCount: 0, trimmedBodyCount: 0 },
-			contextGuidance: { collapsedReplies: false, trimmedBodies: false },
-			thread: spotlightThreadSummaryRecord(spotlight, threadId, content),
-			...(targetCommentId ? { targetCommentId } : {}),
-			content: commentTree,
+		operation,
+		context: '',
+		contextDecision: { operation, tokenBudget, omittedReplyCount: 0, trimmedBodyCount: 0 },
+		contextGuidance: { collapsedReplies: false, trimmedBodies: false },
+		thread: spotlightThreadSummaryRecord(context, targetThreadId, content),
+		...(targetCommentId ? { targetCommentId } : {}),
+		...(chain.upthread ? { upthread: chain.upthread } : {}),
+		content: readContentItemTree(content.map(item => spotlightReadContentItem(context, item))),
 	};
-}
-
-function spotlightCommentChainContent(
-	content: SpotlightIncludedContent[],
-	threadId: string,
-	targetCommentId: string,
-): SpotlightIncludedContent[] {
-	const byId = new Map(content.filter((item) => item.threadId === threadId).map((item) => [item.id, item]));
-	const comments: SpotlightIncludedContent[] = [];
-	let current = byId.get(targetCommentId);
-	while (current && current.type === 'comment') {
-		comments.unshift(current);
-		current = current.parentCommentId ? byId.get(current.parentCommentId) : undefined;
-	}
-	return comments;
 }
 
 function spotlightReadContentItem(context: SpotlightSyntheticContext, item: SpotlightIncludedContent): ReadContentItem {
@@ -8965,6 +9011,7 @@ function spotlightReadContentItem(context: SpotlightSyntheticContext, item: Spot
 		createdAt: item.createdAt,
 		...(item.focused === true || item.target === true ? { focused: true as const } : {}),
 		...(item.ancestorOnly ? { ancestorOnly: true } : {}),
+		...(item.hiddenDirectReplies ? { replies: item.hiddenDirectReplies } : {}),
 	};
 }
 
@@ -9725,7 +9772,7 @@ export function formatRuntimeEventForContext(
    const toolName = canonicalToolName(stringValue(payload.name) ?? 'unknown_tool');
    return text.format('compaction.history.action', { toolName, arguments: safeContextText(JSON.stringify(providerToolArgs(toolName, runtimeRecord(payload.args))), 700) });
   }
-  case 'tool_result': return text.format('compaction.legacy.result', { toolName: canonicalToolName(stringValue(payload.name) ?? 'unknown_tool'), result: data(providerLegacyToolResultPayload(canonicalToolName(stringValue(payload.name) ?? 'unknown_tool'), payload.result, runtimeRecord(payload.args), context)) });
+  case 'tool_result': return text.format('compaction.legacy.result', { toolName: canonicalToolName(stringValue(payload.name) ?? 'unknown_tool'), result: data(providerLegacyToolResultPayload(canonicalToolName(stringValue(payload.name) ?? 'unknown_tool'), payload.result, runtimeRecord(payload.args), context, payload.envelope)) });
   case 'reasoning_message': return text.format('compaction.history.thought', { content: quoted(stringValue(payload.content) ?? '') });
   case 'assistant_message': return text.format('compaction.history.written', { content: quoted(stringValue(payload.content) ?? '') });
   case 'thought_injected': return text.format('compaction.legacy.thought', { thought: quoted(stringValue(payload.text) ?? '') });

@@ -106,3 +106,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   Tôi cần tạm dừng lần truy cập này vì Bickr không xác nhận các hành động gần nhất của tôi.
+
+synthetic.reasoning.notification_read.one: |-
+  {{refs}} là bình luận của tôi. Tôi cần đọc lại để chắc rằng mình hiểu đúng ngữ cảnh.
+
+synthetic.reasoning.notification_read.many: |-
+  {{refs}} là các bình luận của tôi. Tôi cần đọc lại để chắc rằng mình hiểu đúng ngữ cảnh.
+
+synthetic.notification_thought: |-
+  Trước tiên, tôi cần cân nhắc kỹ mình muốn trả lời những thông báo nào và vì sao.

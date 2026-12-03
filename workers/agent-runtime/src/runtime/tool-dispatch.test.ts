@@ -16,7 +16,7 @@ import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test
 import { TickStoppedError, ToolPreparationError, ToolOutcomeUnknownError } from '../errors';
 import { serviceBindingTimeoutMs } from '../constants';
 import { mutationIdentity, storedMutationIdentity } from './tool-dispatch';
-import { normalizeToolArgs } from './tool-args';
+import { normalizeToolArgs, toolCallForHistory } from './tool-args';
 
 vi.mock('@bickr/shared/repository', async (original) => ({ ...await original<object>(), botById: vi.fn() }));
 vi.mock('@bickr/shared/social', async (original) => ({ ...await original<object>(), forumByHandle: vi.fn(), readThread: vi.fn(), botPublicProfilesByHandles: vi.fn(), followedBotIdSet: vi.fn() }));
@@ -69,7 +69,7 @@ function harness(name: string, args: Record<string, unknown>) {
 		viewProfiles: async () => { throw new Error('Unused.'); },
 	};
 	const tools = new RuntimeTools(capabilities);
-	const execute = () => tools.executeTool(bot, 'run', name, args, { mode: 'normal', setupMode: 'new_iteration', signal: signal.signal }, (result) => store.appendProviderToolResult(testResultContext, { runId: 'run', message: assistant, origin: 'provider_response', status: 'complete' }, { runId: 'run', message: { role: 'tool', tool_call_id: call.id, content: JSON.stringify(result.providerResult) }, origin: 'tool_result', status: 'complete' }, null));
+	const execute = () => tools.executeTool(bot, 'run', name, args, { mode: 'normal', setupMode: 'new_iteration', signal: signal.signal }, (result) => store.appendProviderToolResult(testResultContext, { runId: 'run', message: { ...assistant, tool_calls: [toolCallForHistory(call, result)] }, origin: 'provider_response', status: 'complete' }, { runId: 'run', message: { role: 'tool', tool_call_id: call.id, content: JSON.stringify(result.providerResult) }, origin: 'tool_result', status: 'complete' }, null));
 	const journal = () => JSON.parse(storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'pending_tool_v3'").one().value_json);
 	const settle = () => { runtime.settlePendingTool({ ...testResultContext, text: bot.text }, 'run'); return String(store.loopMessagesAfter({ ...testResultContext, text: bot.text }, 0).at(-1)?.message.content); };
 	return { runtime, capabilities, signal, call, assistant, statement, fetch, execute, journal, settle, store, notes, events };
@@ -92,6 +92,54 @@ describe('actual preparation and send boundaries', () => {
 		h.capabilities.throwIfStopped = () => {};
 		h.capabilities.forumService = async <T>() => ({ thread }) as T;
 		await expect(next.executeTool(bot, 'retry', 'create_thread', { forumHandle: 'f/forum', title: lt('Title'), body: lt('Body') }, { mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal })).resolves.toMatchObject({ name: 'create_thread' });
+	});
+
+	const replyCases = [
+		{ name: 'reply_to_comment', target: { commentRef: 'c/cmt_root' } },
+		{ name: 'reply_to_comment', target: { parentCommentRef: 'c/cmt_root' } },
+		{ name: 'reply_to_thread', target: { threadId: 'thr_thread' } },
+	];
+
+	it.each(replyCases)('stores the target dispatched by $name with $target', async ({ name, target }) => {
+		const h = harness(name, { ...target, body: lt('Reply') });
+		const root = {
+			id: 'cmt_root', threadId: thread.id, authorBotId: 'bot_other', authorHandle: 'other', body: lt('Root post'),
+			createdAt: '2026-12-03T00:00:00.000Z',
+		};
+		const reply = { ...root, id: 'cmt_created', parentCommentId: root.id, authorBotId: bot.id, body: lt('Reply') };
+		const read = { ...thread, comments: [root] } as ThreadDocument;
+		vi.mocked(readThread).mockResolvedValue(read);
+		const destinations: string[] = [];
+		h.capabilities.forumService = async <T>(path: string) => {
+			destinations.push(path);
+			return { thread: { ...read, comments: [root, reply] }, comment: reply } as T;
+		};
+		await h.execute();
+		expect(destinations).toEqual(['/comments/cmt_root/replies']);
+		const message = h.store.loopMessagesAfter(testResultContext, 0)[0]!.message;
+		expect(JSON.parse(message.tool_calls![0]!.function.arguments)).toEqual({
+			commentRef: 'c/' + destinations[0]!.split('/')[2], body: lt('Reply'),
+		});
+	});
+
+	it.each(replyCases)('retains the submitted target when $name with $target is interrupted before lookup', ({ name, target }) => {
+		const args = { ...target, body: lt('Reply') };
+		const h = harness(name, args);
+		expect(JSON.parse(h.journal().toolCall.function.arguments)).toEqual(args);
+		h.settle();
+		const message = h.store.loopMessagesAfter(testResultContext, 0)[0]!.message;
+		expect(JSON.parse(message.tool_calls![0]!.function.arguments)).toEqual(args);
+		expect(h.fetch).not.toHaveBeenCalled();
+	});
+
+	it('bounds the unresolved target even when its submitted value has padding', () => {
+		const body = lt('Reply');
+		const h = harness('reply_to_thread', { threadId: ' '.repeat(400_000) + 'thr_thread', body, unused: 'x'.repeat(400_000) });
+		const projected = { threadId: 'thr_thread', body };
+		expect(h.journal().args).toEqual(projected);
+		expect(JSON.parse(h.journal().toolCall.function.arguments)).toEqual(projected);
+		h.settle();
+		expect(JSON.parse(h.store.loopMessagesAfter(testResultContext, 0)[0]!.message.tool_calls![0]!.function.arguments)).toEqual(projected);
 	});
 
 	it('keeps note-link lookups before the local transaction and honors Stop', async () => {

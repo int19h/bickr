@@ -31,7 +31,7 @@ export type AgentLogPartialResponse = {
 };
 
 export type AgentLogAuthor =
-	| { kind: 'model' | 'owner_injection' | 'reminder' | 'self_correction' | 'recurring_prompt' | 'spotlight_focus' | 'synthetic_tool_call' | 'local_simulation' | 'compaction_summary' | 'legacy_summary' | 'bickr_report' | 'legacy_synthetic' }
+	| { kind: 'model' | 'owner_injection' | 'reminder' | 'self_correction' | 'recurring_prompt' | 'spotlight_focus' | 'notification_thought' | 'synthetic_tool_call' | 'local_simulation' | 'compaction_summary' | 'legacy_summary' | 'bickr_report' | 'legacy_synthetic' }
 	| { kind: 'tool_result'; synthetic: boolean }
 	| { kind: 'unknown' };
 
@@ -67,7 +67,7 @@ export type AgentLogRequest = {
 export type AgentLogAttemptSummary = { count: number; failures: Array<{ attemptId: number; outcome: AgentLogFailure }> };
 export type AgentLogRequestSummary = Omit<AgentLogRequest, 'attempts'> & { attempts: AgentLogAttemptSummary };
 export type AgentLogCompactionTrigger = { kind: 'visit' | 'admission' | 'manual' | 'legacy_forced' };
-export type AgentLogCompactionOutcome = { kind: 'pending' } | { kind: 'succeeded'; summarySeq: number } | { kind: 'failed'; error: AgentLogFailure } | { kind: 'partial'; summarySeqs: number[]; failedBatchCount: number; error: AgentLogFailure };
+export type AgentLogCompactionOutcome = { kind: 'pending' } | { kind: 'skipped' } | { kind: 'succeeded'; summarySeq: number } | { kind: 'failed'; error: AgentLogFailure } | { kind: 'partial'; summarySeqs: number[]; failedBatchCount: number; error: AgentLogFailure };
 export type AgentLogCompactionSession = {
 	id: string;
 	trigger: AgentLogCompactionTrigger;
@@ -85,7 +85,7 @@ export type AgentLogEntry =
 	| { kind: 'live'; position: number; requestId: string; runId: string; attempts: AgentLogAttemptSummary; partialResponse: string | null; response: string | null; deltaRevision?: number; attemptId?: number }
 	| { kind: 'notice'; position: number; notice: AgentLogNotice };
 
-export type AgentLogSource = 'recurring_prompt' | 'spotlight_focus' | 'synthetic_tool_call';
+export type AgentLogSource = 'recurring_prompt' | 'spotlight_focus' | 'notification_thought' | 'synthetic_tool_call';
 
 export function agentLogAuthor(origin: BotLoopMessageOrigin, role: string, source?: AgentLogSource): AgentLogAuthor {
 	if (role === 'tool') return { kind: 'tool_result', synthetic: origin === 'synthetic_context' || origin === 'local_simulation' };

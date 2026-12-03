@@ -167,3 +167,9 @@ issue.args.rangesLimit:
 
 issue.args.rangeOrder: |-
   يجب أن تكون قيمة {{maximumPath}} أكبر من قيمة {{minimumPath}} أو مساوية لها.
+
+issue.args.commentReadRefChoice: |-
+  أرسل أحد المعاملين فقط: commentRef أو commentRefs.
+
+issue.args.commentReadRefList: |-
+  أرسل commentRefs على شكل مصفوفة تحتوي على 1 إلى {{max}} من مراجع التعليقات.

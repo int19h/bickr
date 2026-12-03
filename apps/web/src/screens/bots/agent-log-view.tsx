@@ -16,6 +16,7 @@ const sources: Partial<Record<AgentLogAuthor['kind'], { label: string; icon: Ico
 	reminder: { label: 'Bickr reminder', icon: 'bell' },
 	self_correction: { label: 'Self-correction', icon: 'refresh' },
 	recurring_prompt: { label: 'Recurring prompt', icon: 'clock' },
+	notification_thought: { label: 'Notification thought', icon: 'sparkles' },
 	spotlight_focus: { label: 'Spotlight focus', icon: 'spotlight' },
 	synthetic_tool_call: { label: 'Synthetic tool call', icon: 'sparkles' },
 	local_simulation: { label: 'Local simulation', icon: 'monitor' },
@@ -312,7 +313,9 @@ function AgentLogNoticeView({
 					? `Compaction partly succeeded · ${outcome.failedBatchCount} ${outcome.failedBatchCount === 1 ? 'batch' : 'batches'} failed`
 					: outcome.kind === 'pending' || outcome.kind === 'succeeded'
 						? 'Compaction began here'
-						: 'Unknown compaction outcome';
+						: outcome.kind === 'skipped'
+							? 'Compaction skipped'
+							: 'Unknown compaction outcome';
 			return (
 				<div className="agent-log-notice" id={`loop-session-${notice.sessionId}`}>
 					<button

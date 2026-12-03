@@ -4,7 +4,7 @@ import type { EffectiveBotDocument } from '@bickr/shared/model';
 import { resultMessage } from './result-text';
 import { contextWithProducedReferences } from './result-render-context';
 import { failureResultView, settlementResultView, type ResultRenderContext } from './tool-result-views';
-import { testViewRenderContext, testResultContext, testResultTime } from './result-render-context.test-support';
+import { repairStoredResultsForTest, testViewRenderContext, testResultContext, testResultTime } from './result-render-context.test-support';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { botText } from '../localization';
@@ -13,8 +13,11 @@ import { RuntimeMessageStore } from './message-store';
 import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
 import { attachToolResultView, renderStoredLoopMessage, toolResultViewFromRow } from './result-messages';
 import { buildToolResultView, renderToolResultView, retainKnownProfiles, resultViewFacetArrays, resultViewBase, type ToolResultView } from './tool-result-views';
-import { ResultContextScope, hydrateResultFacets } from './result-context-scope';
+import { ResultContextScope, hydrateResultFacets, facetFingerprint } from './result-context-scope';
 import { resultHandleKey } from './result-handles';
+import { resultViewFacetSlots } from './tool-result-views';
+import { legacyResultFacets } from './legacy-result-facets';
+import { providerSerializationContext, providerToolResultPayload } from './tool-results';
 
 vi.mock('@bickr/shared/repository', async (original) => ({ ...await original<object>(), botById: vi.fn() }));
 
@@ -24,7 +27,100 @@ afterEach(() => databases.splice(0).forEach(storage => storage.database.close())
 const context = (scope = new ResultContextScope()) => ({ time: testResultTime, text, selfId: 'reader', scope, writtenAt: '2026-10-23T10:00:00Z', references: new Map<string, string>() });
 function fixture() { const storage = createRuntimeTestStorage(); databases.push(storage); return { storage, store: new RuntimeMessageStore(storage) }; }
 
+function nestedReadRecords(count: number, typed: boolean): string {
+	const prefixes: string[] = [];
+	for (let index = 0; index < count; index++) {
+		const id = `cmt_${index}`;
+		const focus = index === count - 1;
+		const node = typed ? { id, threadId: 'thr_deep', body: index, focused: focus, ancestorOnly: !focus,
+			author: { ref: { kind: 'participant', entityId: 'b', handle: 'b' }, self: false }, createdAt: '2026-10-23' }
+			: { commentRef: `c/${id}`, body: `Note ${index}.`, focused: focus, ancestorOnly: !focus };
+		prefixes.push(JSON.stringify(node).slice(0, -1) + ',"replies":[');
+	}
+	return prefixes.join('') + ']}'.repeat(count);
+}
+
+async function savedDeepReads(count: number) {
+	const last = `cmt_${count - 1}`;
+	const typed = { ...resultViewBase(text), kind: 'read_comment_by_id', targetCommentId: last,
+		thread: { id: 'thr_deep', rootCommentId: 'cmt_0', forum: { handle: 'forum', kind: 'forum', entityId: 'frm_deep' } },
+		operation: 'read_comment_by_id', context: { kind: 'literal', value: '' }, pruning: null,
+		facets: Array.from({ length: count }, (_, index) => ({ state: 'shown', facet: 'comment_body',
+			entityId: `cmt_${index}`, fingerprint: String(index), value: `Note ${index}.` })) };
+	const legacy = { operation: 'read_comment_by_id', thread: { threadRef: 't/thr_deep', rootCommentRef: 'c/cmt_0' },
+		targetCommentRef: `c/${last}` };
+	const contents = (header: object, typed: boolean) => JSON.stringify(header).slice(0, -1) + ',"content":[' + nestedReadRecords(count, typed) + ']}';
+	return {
+		typed: contents(typed, true), legacy: contents(legacy, false),
+		ids: Array.from({ length: 201 }, (_, index) => `cmt_${count - 201 + index}`),
+		last,
+	};
+}
+
 describe('stored tool result views', () => {
+	it('clips a saved 350-comment read to the exact focus and path through both adapters', async () => {
+		const fixture = await savedDeepReads(350);
+		const raw = { message_json: '{"role":"tool","tool_call_id":"call"}', tool_result_view_json: fixture.typed, tool_result_view_version: 1 };
+		const view = toolResultViewFromRow(raw);
+		if (view?.kind !== 'read_comment_by_id') throw new Error('Expected a read');
+		const collect = (roots: Record<string, unknown>[], id: string) => {
+			const output: { id: unknown; focused: unknown }[] = [];
+			const pending = roots.slice().reverse();
+			while (pending.length) {
+				const node = pending.pop()!;
+				output.push({ id: node[id], focused: node.focused });
+				if (Array.isArray(node.replies)) pending.push(...node.replies.slice().reverse());
+			}
+			return output;
+		};
+		const typed = collect(view.content, 'id');
+		expect(typed.map(item => item.id)).toEqual(fixture.ids);
+		expect(typed.filter(item => item.focused)).toEqual([{ id: fixture.last, focused: true }]);
+		expect(view.upthread).toEqual({ kind: 'incomplete' });
+		expect(renderStoredLoopMessage(raw, testResultContext).content).toContain('Some earlier comments above this are not available.');
+
+		const formatted = providerToolResultPayload('read_comment_by_id', JSON.parse(fixture.legacy), {},
+			providerSerializationContext(text, { botId: 'reader' })) as { content: Record<string, unknown>[]; upthread: string };
+		const legacy = collect(formatted.content, 'commentRef');
+		expect(legacy.map(item => item.id)).toEqual(fixture.ids.map(id => `c/${id}`));
+		expect(legacy.filter(item => item.focused)).toEqual([{ id: `c/${fixture.last}`, focused: true }]);
+		expect(formatted.upthread).toBe('Some earlier comments above this are not available.');
+	});
+
+	it('reopens, collects evidence from, and compacts saved typed and JSON reads at 6,000 levels', async () => {
+		const history = await savedDeepReads(6000);
+		const { storage, store } = fixture();
+		const insert = (position: number, content: string | null, typed: string | null) => {
+			const message = { role: 'tool', tool_call_id: `call-${position}`, ...(content ? { content } : {}) };
+			storage.sql.exec(`INSERT INTO loop_messages (position, run_id, role, message_json, tool_result_view_json,
+				tool_result_view_version, origin, token_estimate, created_at)
+				VALUES (?, 'deep', 'tool', ?, ?, ?, 'tool_result', 0, '2026-10-23')`,
+			position, JSON.stringify(message), typed, typed ? 1 : null);
+		};
+		insert(1, null, history.typed);
+		insert(2, history.legacy, null);
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage } });
+		const check = async () => {
+			const rows = store.activeLoopMessageRows();
+			const reopened = runtime.activeLoopMessagesForProvider(testResultContext);
+			expect(reopened[0].content).toContain('Note 5999.');
+			expect(reopened[1].content).toContain('Note 5999.');
+			expect(reopened[0].content).not.toContain('Note 5798.');
+			expect(reopened[1].content).not.toContain('Note 5798.');
+			expect(resultViewFacetSlots(toolResultViewFromRow(rows[0]!)!).map(({ index, facets }) => facets[index]?.entityId)).toEqual(history.ids);
+			expect((await legacyResultFacets(reopened[1].content, 'read_comment_by_id')).map(facet => facet.entityId)).toEqual(history.ids);
+			const scope = await runtime.resultContextScope();
+			expect(scope.knowsFullBody({ entityId: 'cmt_5999', facet: 'comment_body' }, await facetFingerprint('Note 5999.'))).toBe(true);
+			expect(scope.knowsFullBody({ entityId: 'cmt_5798', facet: 'comment_body' }, await facetFingerprint('Note 5798.'))).toBe(false);
+		};
+		await check();
+		await repairStoredResultsForTest(runtime, testResultContext, []);
+		const rewritten = store.activeLoopMessageRows();
+		expect(rewritten[0]?.tool_result_view_json?.length).toBeLessThan(100_000);
+		expect(rewritten[1]?.message_json.length).toBeLessThan(100_000);
+		await check();
+	});
+
 	it('marks message formats from stored evidence in the messages response', () => {
 		const { store } = fixture();
 		const view: ToolResultView = { ...resultViewBase(text), kind: 'read_note', id: 'PLAN', content: '- Keep the plan current.', links: [] };
@@ -217,7 +313,7 @@ describe('stored tool result views', () => {
 		const messages = [first!, second!, third!].map((view, index) => store.appendLoopMessage(testViewRenderContext(view!, text), 'run', attachToolResultView({ role: 'tool', tool_call_id: String(index), content: renderToolResultView(view, testViewRenderContext(view, text)) }, view), 'tool_result'));
 		storage.sql.exec('UPDATE loop_messages SET compacted_by = 99 WHERE seq = ?', messages[0]!.seq);
 		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage }, activeLoopMessageRows: () => store.activeLoopMessageRows() });
-		runtime.hydrateResultViewsAfterCompaction(testViewRenderContext(first!, text), first!.facets);
+		await repairStoredResultsForTest(runtime, testViewRenderContext(first!, text), first!.facets);
 		const rows = store.activeLoopMessageRows();
 		expect(renderStoredLoopMessage(rows[0]!, testViewRenderContext(first!, text)).content).not.toContain('A body');
 		expect(renderStoredLoopMessage(rows[1]!, testViewRenderContext(first!, text)).content).toContain('A body');

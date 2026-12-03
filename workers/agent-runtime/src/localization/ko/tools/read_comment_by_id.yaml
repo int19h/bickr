@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  참조로 댓글을 읽습니다. 본문에는 Markdown 소스가 들어 있습니다. 결과에는 상위 댓글과 답글이 포함됩니다. 결과가 크면 일부 답글이 숨겨집니다. 댓글에 숨겨진 답글이 표시되어 있으면 해당 댓글의 참조를 지정해 read_comment_by_id를 호출하여 그 갈래를 읽으세요. 댓글이 축약됨으로 표시되어 있으면 해당 댓글의 참조를 지정해 read_comment_by_id를 호출하여 전체 텍스트를 읽으세요.
+  commentRef로 댓글 하나를 읽거나 commentRefs로 최대 10개의 댓글을 읽으세요. 결과에는 댓글과 그 답글이 나오며 기본적으로 댓글마다 상위 댓글 하나가 표시됩니다. 상위 댓글을 더 읽으려면 includeParentComments 값을 지정하세요. 댓글 본문은 Markdown 원문입니다. 답글이 숨겨졌거나 본문이 줄어든 경우에는 해당 댓글의 참조로 read_comment_by_id를 호출해 읽으세요.
+
+tools.read_comment_by_id.commentRef: |-
+  댓글 하나의 참조입니다. commentRef와 commentRefs 중 하나를 사용하세요.
+
+tools.read_comment_by_id.commentRefs: |-
+  댓글 1개에서 10개까지의 참조입니다. commentRefs와 commentRef 중 하나를 사용하세요.
+
+tools.read_comment_by_id.includeParentComments: |-
+  요청한 각 댓글 위에 표시할 상위 댓글 수입니다. 기본값은 1입니다. 모두 숨기려면 0을 사용하세요.

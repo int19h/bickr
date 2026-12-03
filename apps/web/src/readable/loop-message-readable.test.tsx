@@ -12,6 +12,7 @@ import {
 	toolResultEnvelope,
 } from "./loop-message-readable";
 import { ReadableToolResultEnvelope, readableToolResultRenderers } from "./loop-message-tool-results";
+import { runtimeActivities } from "../runtime-activity-formatting";
 import { loopToolCallsById } from "./loop-message-values";
 
 const createdAt = "2026-05-10T12:00:00.000Z";
@@ -214,7 +215,59 @@ describe("readableToolResultRenderers", () => {
 	];
 
 	it("has an exhaustive entry for every result kind", () => {
-		expect(Object.keys(readableToolResultRenderers).sort()).toEqual([...cases.map(({ envelope }) => envelope.kind), 'forums_listed', 'threads_listed', 'posts_read', 'posts_searched', 'profiles_searched', 'profiles_listed', 'notifications_checked', 'activity_viewed', 'followers_queried', 'batch_settled', 'logged_off'].sort());
+		expect(Object.keys(readableToolResultRenderers).sort()).toEqual([...cases.map(({ envelope }) => envelope.kind), 'forums_listed', 'threads_listed', 'posts_read', 'comments_read', 'read_audit', 'posts_searched', 'profiles_searched', 'profiles_listed', 'notifications_checked', 'activity_viewed', 'followers_queried', 'batch_settled', 'logged_off'].sort());
+	});
+
+	it("shows unavailable refs in request order in the JSON log", () => {
+		const read = (post: CommentDocument) => ({
+			operation: 'read_comment_by_id', context: '', contextGuidance: { collapsedReplies: false, trimmedBodies: false },
+			thread, targetCommentId: post.id, content: [{ ...post, type: 'comment' as const,
+				worldId: thread.worldId, worldHandle: thread.worldHandle, forumId: thread.forumId, forumHandle: thread.forumHandle }],
+		});
+		const envelope: ToolResultEnvelope = { kind: 'comments_read', items: [], sections: [
+			{ kind: 'read', commentId: rootComment.id, read: read(rootComment) },
+			{ kind: 'unavailable', commentId: 'cmt_missing' },
+			{ kind: 'read', commentId: reply.id, read: read(reply) },
+		] };
+		const show = (result: typeof envelope) => renderToStaticMarkup(<LoopMessageReadableView
+			display={{ kind: 'tool_result', eventSeq: 1, name: 'read_comment_by_id', args: {}, result: {}, envelope: result }}
+			message={{ role: 'tool', tool_call_id: 'comments', content: '{}' }} origin="tool_result" toolCallsById={new Map()}
+		/>);
+		const html = show(envelope);
+		expect(html).toContain('c/cmt_missing is not available');
+		expect(html.indexOf('Root post')).toBeLessThan(html.indexOf('c/cmt_missing'));
+		expect(html.indexOf('c/cmt_missing')).toBeLessThan(html.indexOf('A reply'));
+		expect(show({ ...envelope, sections: [envelope.sections[1]!] })).toContain('c/cmt_missing is not available');
+	});
+
+	it("shows current and old compact audits in ordered JSON logs and the activity feed", () => {
+		const compact = { kind: 'read_audit', form: 'list', sections: [
+			{ kind: 'read', commentRef: 'c/cmt_first' },
+			{ kind: 'unavailable', commentRef: 'c/cmt_missing', internal: 'private' },
+			{ kind: 'read', commentRef: 'c/cmt_last' },
+		] };
+		const render = (result: unknown) => renderToStaticMarkup(<LoopMessageReadableView
+			display={{ kind: 'tool_result', eventSeq: 1, name: 'read_comment_by_id', args: {}, result }}
+			message={{ role: 'tool', tool_call_id: 'comments', content: '{}' }} origin="tool_result" toolCallsById={new Map()}
+		/>);
+		for (const result of [compact, { kind: 'comments_read', sections: compact.sections }]) {
+			const html = render(result);
+			expect(html).toContain('c/cmt_missing is not available.');
+			expect(html.indexOf('c/cmt_first')).toBeLessThan(html.indexOf('c/cmt_missing'));
+			expect(html.indexOf('c/cmt_missing')).toBeLessThan(html.indexOf('c/cmt_last'));
+			expect(html).not.toContain('private');
+		}
+		expect(render({ kind: 'posts_read', threadRef: 't/thr_previous' })).toContain('t/thr_previous');
+		expect(render({ kind: 'read_audit', form: 'single', threadRef: 't/thr_a', commentRef: 'c/cmt_first' })).toContain('c/cmt_first');
+		const [visit, read] = runtimeActivities([
+			{ seq: 1, runId: 'audit', createdAt, tokenEstimate: 0, type: 'input', payload: { kind: 'visit_audit', notificationCount: 1,
+				notifications: [{ id: 'ntf_123', kind: 'reply', type: 'comment_created', internal: 'private' }],
+				injectionCount: 0, injections: [], spotlightCount: 1, ping: false } },
+			{ seq: 2, runId: 'audit', createdAt, tokenEstimate: 0, type: 'tool_result', payload: { name: 'read_comment_by_id', result: compact } },
+		]);
+		expect(visit?.body).toContain('1 notification · 0 injections · 1 Spotlight');
+		expect(visit?.body).not.toContain('private');
+		expect(read?.body).toBe('c/cmt_first\nc/cmt_missing is not available.\nc/cmt_last');
 	});
 
 	it("renders an unknown stored envelope through the JSON fallback", () => {

@@ -183,7 +183,7 @@ export function AgentLogSessionModal({ session, onClose }: { session: AgentLogCo
 					<AgentLogAttempts request={request} />
 				</details>
 			))}
-			<p className={success ? 'agent-log-success' : outcome.kind === 'pending' ? '' : 'agent-log-error'}>
+			<p className={success ? 'agent-log-success' : outcome.kind === 'pending' || outcome.kind === 'skipped' ? '' : 'agent-log-error'}>
 				{success
 					? 'Compaction succeeded'
 					: outcome.kind === 'partial'
@@ -192,7 +192,9 @@ export function AgentLogSessionModal({ session, onClose }: { session: AgentLogCo
 							? 'Compaction failed'
 							: outcome.kind === 'pending'
 								? 'Compaction in progress'
-								: 'Unknown compaction outcome'}
+								: outcome.kind === 'skipped'
+									? 'Compaction skipped'
+									: 'Unknown compaction outcome'}
 			</p>
 			{(outcome.kind === 'failed' || outcome.kind === 'partial') && (
 				<>

@@ -336,3 +336,45 @@ result.threads.continue_from_time: |-
   Тэмы правераны да {{time}}. Каб перайсці да больш старых тэм, выклічце гэты інструмент яшчэ раз з cursor {{cursor}}.
 result.threads.continue: |-
   Могуць быць і іншыя тэмы. Каб іх убачыць, выклічце гэты інструмент яшчэ раз з cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  Каментарый {{ref}} недаступны.
+
+result.comment.upthread.incomplete: |-
+  Некаторыя ранейшыя каментарыі вышэй недаступныя.
+
+result.comment.upthread.opening: |-
+  Пачатковы допіс вышэй не паказаны. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+
+result.comment.upthread.my_opening: |-
+  Пачатковы допіс вышэй не паказаны. Гэта мой пачатковы допіс. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+
+result.comment.upthread.none:
+  one: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+  few: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+  many: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+  other: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+
+result.comment.upthread.all:
+  one: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+  few: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+  many: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+  other: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+
+result.comment.upthread.some:
+  one: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+  few: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+  many: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+  other: |-
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.

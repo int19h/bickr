@@ -8,6 +8,10 @@ In f/lore · 2 comments · score +6 · last activity: 1d0h0m
 }}
 ## {{thread.ref}}
 {{thread.facts | text}}
+{{#if upthread}}
+
+{{upthread | text}}
+{{/if}}
 {{#if tokenBudget}}
 {{t "result.read.pruned" tokenBudget=tokenBudget}}
 {{/if}}

@@ -1,3 +1,4 @@
+import { commentForest, commentParentPath, indexCommentLinks } from './comment-path';
 import {
 	buildBoundedSourceCtes,
 	buildBoundedSourceSql,
@@ -5796,10 +5797,6 @@ export type SeenContentItem = {
 	id: string;
 };
 
-export type ForumContextProfileState = {
-	includedProfileIds: Set<string>;
-};
-
 export type ForumContextResult = {
 	worldId: string;
 	worldHandle: string;
@@ -5810,7 +5807,6 @@ export type ForumContextResult = {
 	commentId?: string;
 	parentCommentId?: string;
 	content: SpotlightIncludedContent[];
-	autoProfileSeenItems: SeenContentItem[];
 };
 
 export async function markBotSeenContent(
@@ -5895,6 +5891,7 @@ export function seenItemsFromToolResultEnvelope(envelope: ToolResultEnvelope): S
 			return envelope.votes.flatMap((vote) => seenItemsForThread(vote.thread));
 		case "threads_listed":
 		case "posts_read":
+		case "comments_read":
 		case "posts_searched":
 		case "content_read":
 			return envelope.items.map((item) => ({ type: item.kind, id: item.id }));
@@ -5942,6 +5939,7 @@ export function seenItemsFromToolResultEnvelope(envelope: ToolResultEnvelope): S
 		case "followers_queried":
 		case "batch_settled":
 		case "logged_off":
+		case "read_audit":
 		case "opaque":
 			return [];
 		default:
@@ -6060,7 +6058,7 @@ export async function sendSpotlightBatch(
 	const pending = botIds.filter((botId) => !completedBotIds.has(botId));
 	const plan =
 		pending.length > 0 ?
-			await withSpotlightStaleReadRetry(() => buildSpotlightPlan(kv, db, userId, forum, { ...input, botIds: pending }, now))
+			await withSpotlightStaleReadRetry(() => buildSpotlightPlan(kv, db, userId, forum, { ...input, botIds: pending }))
 		:	{ drafts: [], pausedBotIds: [], threadId: null };
 
 	const deliveries = new Map<string, SpotlightDeliveryResult>();
@@ -6088,7 +6086,7 @@ export async function sendSpotlightBatch(
 					cause: "paused",
 					message: "This participant is paused, so it cannot receive a spotlight.",
 				};
-				await recordSpotlightDelivery(db, { ...row, botId, injectedText: "", result });
+		await recordSpotlightDelivery(db, { ...row, botId, result });
 				return result;
 			},
 		})),
@@ -6145,7 +6143,7 @@ async function deliverSpotlightToBot(
 			cause: injected.cause,
 			message: injected.message,
 		};
-		await recordSpotlightDelivery(db, { ...row, botId, injectedText: draft.injectedText, result });
+		await recordSpotlightDelivery(db, { ...row, botId, result });
 		return result;
 	}
 
@@ -6166,7 +6164,6 @@ async function deliverSpotlightToBot(
 			[
 				...[...new Set(draft.content.map((item) => item.threadId))].map((id) => ({ type: "thread" as const, id })),
 				...draft.content.map((item) => ({ type: item.type, id: item.id })),
-				...autoProfileSeenItems(draft.content),
 			],
 			"spotlight",
 			row.spotlightId,
@@ -6180,7 +6177,6 @@ async function deliverSpotlightToBot(
 		await recordSpotlightDelivery(db, {
 			...row,
 			botId,
-			injectedText: draft.injectedText,
 			result: injectedTickFailed("The spotlight was injected, but its visit was never confirmed."),
 		});
 
@@ -6202,7 +6198,7 @@ async function deliverSpotlightToBot(
 					return assertNeverSpotlightTickOutcome(tick);
 			}
 		})();
-		await recordSpotlightDelivery(db, { ...row, botId, injectedText: draft.injectedText, result });
+		await recordSpotlightDelivery(db, { ...row, botId, result });
 		return result;
 	} catch (error) {
 		return injectedTickFailed(error instanceof Error ? error.message : "The spotlight visit failed to start.");
@@ -6227,7 +6223,7 @@ type SpotlightDeliveryRowInput = {
 
 async function recordSpotlightDelivery(
 	db: D1DatabaseLike,
-	input: SpotlightDeliveryRowInput & { botId: string; injectedText: string; result: SpotlightDeliveryResult },
+	input: SpotlightDeliveryRowInput & { botId: string; result: SpotlightDeliveryResult },
 ): Promise<void> {
 	// Retention: one row per (spotlight, participant), and no sweep prunes them
 	// today — the table predates this change and grows only with spotlights an
@@ -6236,6 +6232,8 @@ async function recordSpotlightDelivery(
 	// requests. Every read of the table is keyed by `spotlight_id`, so growth
 	// costs storage rather than query time.
 	//
+	// The runtime retains the queued snapshot until delivery. This receipt
+	// tracks the target and outcome without copying the snapshot.
 	// The upsert is what makes a replayed batch safe: the primary key is the
 	// idempotency key, so a retry after a lost response updates rather than
 	// collides.
@@ -6245,9 +6243,8 @@ async function recordSpotlightDelivery(
 				`INSERT INTO spotlight_deliveries (
 					spotlight_id, user_id, bot_id, world_id, forum_id, thread_id, target_type,
 					target_ids_json, focus_text, injected_text, status, error_message, created_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
 				ON CONFLICT(spotlight_id, bot_id) DO UPDATE SET
-					injected_text = excluded.injected_text,
 					status = excluded.status,
 					error_message = excluded.error_message`,
 			)
@@ -6261,7 +6258,6 @@ async function recordSpotlightDelivery(
 				input.targetType,
 				input.targetIdsJson,
 				input.focusText,
-				input.injectedText,
 				input.result.status,
 				spotlightDeliveryFailureMessage(input.result),
 				input.now,
@@ -8494,41 +8490,6 @@ export const spotlightDeliveryRetentionDays = 14;
  */
 export const humanNotificationRetentionDays = 30;
 
-async function botSeenRecentlySet(
-	db: D1DatabaseLike,
-	botId: string,
-	seenBotIds: string[],
-	now: string,
-	days = 30,
-): Promise<Set<string>> {
-	const uniqueIds = [...new Set(seenBotIds.filter((id) => id && id !== botId))];
-	const seen = new Set<string>();
-	if (uniqueIds.length === 0) {
-		return seen;
-	}
-	const threshold = new Date(Date.parse(now) - days * 24 * 60 * 60 * 1000).toISOString();
-	const maxIdsPerQuery = d1MaxBoundParameters - 2;
-	for (let index = 0; index < uniqueIds.length; index += maxIdsPerQuery) {
-		const batch = uniqueIds.slice(index, index + maxIdsPerQuery);
-		const placeholders = batch.map(() => "?").join(", ");
-		const result = await db
-			.prepare(
-				`SELECT object_id AS id
-				 FROM bot_seen_content
-				 WHERE bot_id = ?
-				   AND object_type = 'bot'
-				   AND object_id IN (${placeholders})
-				   AND last_seen_at >= ?`,
-			)
-			.bind(botId, ...batch, threshold)
-			.all<{ id: string }>();
-		for (const row of result.results ?? []) {
-			seen.add(row.id);
-		}
-	}
-	return seen;
-}
-
 function applyVoteDelta(
 	thread: ThreadDocument,
 	input: VoteInput,
@@ -9038,7 +8999,6 @@ export async function buildSpotlightPlan(
 	userId: string,
 	forum: ForumDocument,
 	input: SpotlightTargetInput,
-	now: string,
 ): Promise<SpotlightPlan> {
 	const focus = optionalSpotlightFocus(input.focusText);
 	const selectedBots = await ownedSpotlightBots(kv, db, userId, forum, input.botIds);
@@ -9055,19 +9015,8 @@ export async function buildSpotlightPlan(
 	for (const bot of eligibleBots) {
 		const seen = seenByBotId.get(bot.id) ?? new Set<string>();
 		const draft = spotlightContentForBot(plan, seen);
-		const content = await addAuthorShortBiosToContext(
-			kv,
-			db,
-			bot.id,
-			draft.content,
-			now,
-			{ includedProfileIds: new Set() },
-		);
-		drafts.push({
-			bot,
-			content,
-			injectedText: spotlightInjectedText(spotlightSyntheticContext(forum, input, threads, content, focus)),
-		});
+		const context = spotlightSyntheticContext(forum, input, threads, draft.content, focus);
+		drafts.push({ bot, content: context.content, injectedText: spotlightInjectedText(context) });
 	}
 	return { drafts, pausedBotIds, threadId: threads[0]?.id ?? null };
 }
@@ -9095,30 +9044,19 @@ async function ownedSpotlightBots(
 export async function buildNotificationForumContext(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
-	recipientBotId: string,
 	notification: NotificationDocument,
-	options: { now?: string; profileContextState?: ForumContextProfileState } = {},
 ): Promise<ForumContextResult | null> {
 	const sourceObjectId = notification.sourceObjectId;
 	if (!sourceObjectId) {
 		return null;
 	}
-	const now = options.now ?? new Date().toISOString();
-	const profileContextState = options.profileContextState ?? { includedProfileIds: new Set<string>() };
 	const sourceRef = parseObjectRef(sourceObjectId);
 	if (sourceRef?.type === "thread") {
 		const thread = await readThreadIfAvailable(kv, sourceRef.id);
 		if (!thread) {
 			return null;
 		}
-		const content = await addAuthorShortBiosToContext(
-			kv,
-			db,
-			recipientBotId,
-			[threadRootContextItem(thread, { focus: true })],
-			now,
-			profileContextState,
-		);
+		const content = [threadRootContextItem(thread, { focus: true })];
 		return {
 			worldId: thread.worldId,
 			worldHandle: thread.worldHandle,
@@ -9127,7 +9065,6 @@ export async function buildNotificationForumContext(
 			threadId: thread.id,
 			title: thread.title,
 			content,
-			autoProfileSeenItems: autoProfileSeenItems(content),
 		};
 	}
 	if (sourceRef?.type !== "comment") {
@@ -9154,14 +9091,7 @@ export async function buildNotificationForumContext(
 	if (!comment) {
 		return null;
 	}
-	const content = await addAuthorShortBiosToContext(
-		kv,
-		db,
-		recipientBotId,
-		commentContextContent(thread, [comment.id], new Set(), new Set([comment.id])),
-		now,
-		profileContextState,
-	);
+	const content = [commentContextItem(thread, comment, new Set(), new Set([comment.id]))];
 	return {
 		worldId: thread.worldId,
 		worldHandle: thread.worldHandle,
@@ -9172,7 +9102,6 @@ export async function buildNotificationForumContext(
 		commentId: comment.id,
 		...(comment.parentCommentId ? { parentCommentId: comment.parentCommentId } : {}),
 		content,
-		autoProfileSeenItems: autoProfileSeenItems(content),
 	};
 }
 
@@ -9302,24 +9231,15 @@ function spotlightContentForBot(
 }
 
 function commentChainIds(thread: ThreadDocument, commentIds: string[]): string[] {
-	const commentsById = new Map(thread.comments.map((comment) => [comment.id, comment]));
-	const included = new Set<string>();
-	const ids: string[] = [];
-	for (const commentId of commentIds) {
-		const chain: CommentDocument[] = [];
-		let current = commentsById.get(commentId);
-		while (current) {
-			chain.unshift(current);
-			current = current.parentCommentId ? commentsById.get(current.parentCommentId) : undefined;
-		}
-		for (const comment of chain) {
-			if (!included.has(comment.id)) {
-				included.add(comment.id);
-				ids.push(comment.id);
-			}
-		}
+	const { byId } = indexCommentLinks(thread.comments);
+	const ids = new Set<string>();
+	for (const id of commentIds) {
+		const target = byId.get(id);
+		if (!target) continue;
+		const { path } = commentParentPath(target, byId, thread.rootCommentId);
+		for (const comment of path.reverse()) ids.add(comment.id);
 	}
-	return ids;
+	return [...ids];
 }
 
 function threadRootContextItem(
@@ -9366,115 +9286,6 @@ function commentContextItem(
 	};
 }
 
-function commentContextContent(
-	thread: ThreadDocument,
-	commentIds: string[],
-	seen: Set<string>,
-	spotlightedCommentIds?: ReadonlySet<string>,
-): SpotlightIncludedContent[] {
-	const content: SpotlightIncludedContent[] = [];
-	const included = new Set<string>();
-	const commentsById = new Map(thread.comments.map((comment) => [comment.id, comment]));
-	for (const commentId of commentIds) {
-		const chain: CommentDocument[] = [];
-		let current = commentsById.get(commentId);
-		while (current) {
-			chain.unshift(current);
-			current = current.parentCommentId ? commentsById.get(current.parentCommentId) : undefined;
-		}
-		for (let index = 0; index < chain.length; index += 1) {
-			const comment = chain[index];
-			if (!comment) {
-				continue;
-			}
-			const key = `comment:${comment.id}`;
-			if (included.has(key)) {
-				continue;
-			}
-			included.add(key);
-			content.push({
-				type: "comment",
-				id: comment.id,
-				commentId: comment.id,
-				threadId: thread.id,
-				...(comment.parentCommentId ? { parentCommentId: comment.parentCommentId } : {}),
-				authorBotId: comment.authorBotId,
-				authorHandle: comment.authorHandle,
-				authorDisplayName: comment.authorDisplayName,
-				body: comment.body,
-				createdAt: comment.createdAt,
-				...(spotlightedCommentIds?.has(comment.id) ? { focused: true as const } : {}),
-				ancestorOnly: spotlightedCommentIds ? !spotlightedCommentIds.has(comment.id) : index < chain.length - 1,
-				alreadySeen: seen.has(key),
-			});
-		}
-	}
-	return content;
-}
-
-async function addAuthorShortBiosToContext(
-	kv: KVNamespaceLike,
-	db: D1DatabaseLike,
-	recipientBotId: string,
-	content: SpotlightIncludedContent[],
-	now: string,
-	profileContextState: ForumContextProfileState,
-): Promise<SpotlightIncludedContent[]> {
-	const annotated: SpotlightIncludedContent[] = [];
-	const candidateAuthorIds = content
-		.map((item) => item.authorBotId)
-		.filter((authorBotId) => authorBotId !== recipientBotId && !profileContextState.includedProfileIds.has(authorBotId));
-	const followedAuthorIds = await followedBotIdSet(db, recipientBotId, candidateAuthorIds);
-	const recentlySeenAuthorIds = await botSeenRecentlySet(db, recipientBotId, candidateAuthorIds, now);
-	for (const item of content) {
-		if (item.authorBotId === recipientBotId || profileContextState.includedProfileIds.has(item.authorBotId)) {
-			annotated.push(item);
-			continue;
-		}
-		if (recentlySeenAuthorIds.has(item.authorBotId)) {
-			annotated.push(item);
-			continue;
-		}
-		const shortBio = await shortBioForProfile(kv, db, item.authorBotId);
-		if (!shortBio || !localizedTextString(shortBio)) {
-			annotated.push(item);
-			continue;
-		}
-		profileContextState.includedProfileIds.add(item.authorBotId);
-		annotated.push({
-			...item,
-			authorShortBio: shortBio,
-			authorFollowing: followedAuthorIds.has(item.authorBotId),
-		});
-	}
-	return annotated;
-}
-
-async function shortBioForProfile(
-	kv: KVNamespaceLike,
-	db: D1DatabaseLike,
-	botId: string,
-): Promise<LocalizedText | undefined> {
-	try {
-		return (await botById(kv, db, botId)).shortBio;
-	} catch (error) {
-		if (error instanceof RepositoryError && error.code === "not_found") {
-			return undefined;
-		}
-		throw error;
-	}
-}
-
-function autoProfileSeenItems(content: SpotlightIncludedContent[]): SeenContentItem[] {
-	const items = new Map<string, SeenContentItem>();
-	for (const item of content) {
-		if (item.authorShortBio) {
-			items.set(item.authorBotId, { type: "bot", id: item.authorBotId });
-		}
-	}
-	return [...items.values()];
-}
-
 async function readThreadIfAvailable(
 	kv: KVNamespaceLike,
 	threadId: string,
@@ -9496,6 +9307,37 @@ function spotlightSyntheticContext(
 	content: SpotlightIncludedContent[],
 	focus: string | undefined,
 ): SpotlightSyntheticContext {
+	const commentTargets: NonNullable<SpotlightSyntheticContext['commentTargets']> = [];
+	const carried = new Map<string, SpotlightIncludedContent>();
+	const selectedByThread = Map.groupBy(content, item => item.threadId);
+	for (const thread of threads) {
+		const selected = selectedByThread.get(thread.id) ?? [];
+		if (input.targetType === "threads") {
+			for (const { comment, hiddenDirectReplies } of commentForest(selected, thread.rootCommentId)) {
+				carried.set(comment.id, hiddenDirectReplies ? { ...comment, hiddenDirectReplies } : comment);
+			}
+			continue;
+		}
+		const { byId } = indexCommentLinks(thread.comments);
+		const selectedById = new Map(selected.map(item => [item.id, item]));
+		for (const item of selected) {
+			if (!item.focused) continue;
+			const target = byId.get(item.id);
+			if (!target) continue;
+			const { path, end } = commentParentPath(target, byId, thread.rootCommentId);
+			commentTargets.push({
+				commentId: item.id,
+				topCommentId: path.at(-1)!.id,
+				// Spotlight carries the whole path when the walk reaches the opening post.
+				ancestry: end === 'root' ? { kind: 'complete', count: 0, mine: 0 } : { kind: 'incomplete' },
+			});
+			for (const comment of path.reverse()) {
+				const carriedItem = selectedById.get(comment.id);
+				if (carriedItem) carried.set(comment.id, carriedItem);
+			}
+		}
+	}
+
 	return {
 		kind: "spotlight_context",
 		world: {
@@ -9515,7 +9357,8 @@ function spotlightSyntheticContext(
 			title: thread.title,
 			rootCommentId: thread.rootCommentId,
 		})),
-		content,
+		...(input.targetType === "comments" ? { commentTargets } : {}),
+		content: [...carried.values()],
 	};
 }
 
@@ -9622,6 +9465,7 @@ function spotlightStandardHumanNotifications(
 			return spotlightProfileActionHumanNotifications(envelope.profiles, false, bot, input);
 		case "threads_listed":
 		case "posts_read":
+		case "comments_read":
 		case "posts_searched":
 		case "content_read":
 		case "profile_viewed":
@@ -9639,6 +9483,7 @@ function spotlightStandardHumanNotifications(
 		case "followers_queried":
 		case "batch_settled":
 		case "logged_off":
+		case "read_audit":
 		case "opaque":
 			return [];
 		default:

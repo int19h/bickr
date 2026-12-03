@@ -158,7 +158,7 @@ describe("Spotlight send", () => {
 		// of what is left are kept so the injected chain still reads.
 		const threadContext = JSON.parse(threadRuntime.injectedTexts[0] ?? "") as { content: Array<Record<string, unknown>> };
 		expect(threadContext.content.map((item) => item.id)).toEqual([thread.rootCommentId, parent.id]);
-		expect(threadRuntime.injectedTexts[0]).toContain("Spot Two test bot.");
+		expect(threadRuntime.injectedTexts[0]).not.toContain("Spot Two test bot.");
 		expect(threadRuntime.injectedTexts[0]).not.toMatch(/\bowner\b/i);
 		expect(threadRuntime.tickBodies).toEqual([
 			{ mode: "spotlight", injectionIds: [`inj-${botOne.id}`], spotlightId: threadPayload.data.spotlightId, deferred: true },
@@ -216,15 +216,44 @@ describe("Spotlight send", () => {
 				.bind(botOne.id, child.id)
 				.first<{ seenVia: string }>(),
 		).resolves.toEqual({ seenVia: "spotlight" });
-		// The authors whose bios were pulled into the injected context count as
-		// seen too, or the participant would be re-shown them at its next visit.
+		// The sender records posts. The runtime records profiles after rendering them.
 		await expect(
 			testEnv.BICKR_D1.prepare(
 				`SELECT seen_via AS seenVia FROM bot_seen_content WHERE bot_id = ? AND object_type = 'bot' AND object_id = ?`,
 			)
 				.bind(botOne.id, botTwo.id)
 				.first<{ seenVia: string }>(),
-		).resolves.toEqual({ seenVia: "spotlight" });
+		).resolves.toBeNull();
+	});
+
+	it("records only the carried path when sending a new deep comment Spotlight", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const forum = await createForumForTest(cookie, "spotlights");
+		const bot = await createBotForTest(cookie, "deep-carried", { enabled: true });
+		const created = await createThreadForTest(forum.id, bot.id, "Deep stored thread", "Opening post.");
+		const thread = await readThread(testEnv.BICKR_KV, created.id);
+		const root = thread.comments[0]!;
+		const comments = [root];
+		for (let index = 1; index <= 201; index += 1) {
+			comments.push({ ...root, id: `cmt_depth_${index}`, parentCommentId: comments[index - 1]!.id });
+		}
+		await testEnv.BICKR_KV.put(kvKeys.thread(thread.id), JSON.stringify({ ...thread, commentCount: comments.length, comments }));
+		const receiver = runtimeStub();
+		const response = await sendSpotlight(cookie, {
+			targetType: "comments", threadId: thread.id, commentIds: [comments.at(-1)!.id], botIds: [bot.id],
+		}, { AGENT_RUNTIME: receiver.fetcher });
+		expect(response.status).toBe(200);
+		const snapshot = JSON.parse(receiver.injectedTexts[0]!);
+		expect(snapshot.content).toHaveLength(201);
+		expect(snapshot.content[0].id).toBe(comments[1]!.id);
+		expect(snapshot.commentTargets).toEqual([{
+			commentId: comments.at(-1)!.id, topCommentId: comments[1]!.id, ancestry: { kind: "incomplete" },
+		}]);
+		const seen = await testEnv.BICKR_D1.prepare(
+			"SELECT object_id AS id FROM bot_seen_content WHERE bot_id = ? AND object_type = 'comment' AND seen_via = 'spotlight'",
+		).bind(bot.id).all<{ id: string }>();
+		expect(new Set(seen.results.map(row => row.id))).toEqual(new Set(comments.slice(1).map(comment => comment.id)));
 	});
 
 	it("reports a busy participant's queued visit distinctly from a deferred one", async () => {

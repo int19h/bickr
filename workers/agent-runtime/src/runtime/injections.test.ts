@@ -1,7 +1,7 @@
 import { testResultContext } from './result-render-context.test-support';
 import { botText } from '../localization';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BotRuntime } from './bot-runtime';
+import { BotRuntime, loopInputAudit, runtimeSchema } from './bot-runtime';
 import { RuntimeInjectionStore } from './injections';
 import { RuntimeMessageStore } from './message-store';
 import { RuntimeInputHistory } from './input-history';
@@ -9,6 +9,7 @@ import { RunLiveness } from './run-liveness';
 import { botById, userById } from '@bickr/shared/repository';
 import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
 import type { LoopMessageGroupEntry } from '../types';
+import { RuntimeEventsStore } from './events';
 
 vi.mock('@bickr/shared/repository', async (original) => ({
 	...await original<typeof import('@bickr/shared/repository')>(),
@@ -44,6 +45,36 @@ function fixture() {
 }
 
 describe('durable thought delivery', () => {
+	it('keeps a large queued Spotlight lossless while bounding its input and audit writes', () => {
+		storage.database.exec(runtimeSchema);
+		const encoded = new TextEncoder();
+		const writes: number[] = [];
+		const binding = { ...storage, sql: { exec<T extends Record<string, SqlStorageValue>>(query: string, ...args: unknown[]) {
+			if (query.includes('INSERT INTO')) writes.push(...args.map(arg => typeof arg === 'string' ? encoded.encode(arg).byteLength : 8));
+			return storage.sql.exec<T>(query, ...args as Parameters<typeof storage.sql.exec>[1][]);
+		} } as typeof storage.sql };
+		const events = new RuntimeEventsStore(binding);
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+			state: { storage: binding }, requireWritableRuntimeStorage: () => {}, appendEvent: events.appendEvent.bind(events),
+		});
+		const snapshot = { kind: 'spotlight_context', targetType: 'threads', world: { id: 'wld_one', handle: 'world' },
+			forum: { id: 'frm_one', handle: 'forum' }, content: Array.from({ length: 200 }, (_, index) => ({
+				id: `cmt_${index}`, body: '🚲\\'.repeat(4_000),
+			})) };
+		const text = JSON.stringify(snapshot);
+		expect(encoded.encode(text).byteLength).toBeGreaterThan(2_000_000);
+		const attempt = runtime.injectThought(text, { kind: 'spotlight', spotlightId: 'spt_one' });
+		expect(runtime.injectThought(text, { kind: 'spotlight', spotlightId: 'spt_one' })).toEqual({ event: null, injectionId: attempt.injectionId });
+		const pending = new RuntimeInjectionStore(binding).pending([attempt.injectionId]);
+		expect(pending).toEqual([{ id: attempt.injectionId, text }]);
+		const loopAudit = loopInputAudit({ notifications: [], injections: [], spotlightContexts: [snapshot as never], ping: false });
+		expect(events.appendEvent('visit', 'input', loopAudit).payload).toMatchObject({ spotlightCount: 1 });
+		expect(JSON.stringify(attempt.event?.payload)).not.toContain('🚲');
+		expect(Math.max(...writes)).toBeLessThanOrEqual(192 * 1024);
+		storage.sql.exec('DELETE FROM injections WHERE id = ?', attempt.injectionId);
+		expect(storage.sql.exec('SELECT * FROM injection_text_chunks').toArray()).toEqual([]);
+	});
+
 	it.each(['preparation', 'history', 'marker'])('retries opening context after failed %s, then admits continuation only after commit', async (failure) => {
 		const f = fixture();
 		const bot = { text: botText('en'), instructionLocale: 'en', createdAt: '2026-10-01T00:00:00Z', id: 'bot', ownerUserId: 'owner', tickSettings: { intervalSeconds: 60 }, inferenceSettings: { recurringPromptEnabled: false } };

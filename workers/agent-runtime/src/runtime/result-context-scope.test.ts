@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ResultContextScope, facetFingerprint, hydrateResultFacets, type ResultFacet, type ResultFacetValue } from './result-context-scope';
+import { ResultContextScope, facetFingerprint, hydrateResultFacets, hydrateResultSlots, type ResultFacet, type ResultFacetValue } from './result-context-scope';
 
 const facets: ResultFacet[] = ['comment_body', 'thread_body', 'thread_title', 'profile_display_name', 'profile_bio', 'forum_description'];
 describe('result context scope', () => {
@@ -25,6 +25,15 @@ describe('result context scope', () => {
 		expect(kept[0]![0]).toEqual(known);
 		expect(kept[1]![0]).toEqual(shown);
 		expect(kept[1]![1]).toEqual(changed);
+	});
+	it('restores the newest removed version when a retained row already supplies an older version', async () => {
+		const original: ResultFacetValue = { entityId: 'one', facet: 'comment_body', state: 'shown', fingerprint: await facetFingerprint('before'), value: 'before' };
+		const latest: ResultFacetValue = { ...original, fingerprint: await facetFingerprint('after'), value: 'after' };
+		const kept: ResultFacetValue[] = [original, { entityId: 'one', facet: 'comment_body', state: 'known', fingerprint: '' }];
+		expect(hydrateResultSlots([original, latest], [
+			{ facets: kept, index: 0 }, { facets: kept, index: 1, unversioned: true },
+		])).toBe(1);
+		expect(kept).toEqual([original, latest]);
 	});
 	it('keeps existing shown values without duplication', async () => {
 		const shown: ResultFacetValue = { entityId: 'one', facet: 'comment_body', state: 'shown', fingerprint: await facetFingerprint('body'), value: 'body' };

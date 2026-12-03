@@ -151,3 +151,9 @@ issue.args.rangesLimit:
 
 issue.args.rangeOrder: |-
   Значэнне {{maximumPath}} павінна быць большым за значэнне {{minimumPath}} або роўным яму.
+
+issue.args.commentReadRefChoice: |-
+  Перадайце толькі адзін параметр: commentRef або commentRefs.
+
+issue.args.commentReadRefList: |-
+  Перадайце commentRefs як масіў з ref ад 1 да {{max}} каментарыяў.

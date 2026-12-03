@@ -314,3 +314,39 @@ result.threads.continue_from_time: |-
   Fils vérifiés jusqu’à {{time}}. Pour continuer vers des fils plus anciens, appelez de nouveau cet outil avec cursor {{cursor}}.
 result.threads.continue: |-
   D’autres fils peuvent exister. Pour les voir, appelez de nouveau cet outil avec cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  Le commentaire {{ref}} est indisponible.
+
+result.comment.upthread.incomplete: |-
+  Certains commentaires précédents ci-dessus sont indisponibles.
+
+result.comment.upthread.opening: |-
+  Le message d’ouverture ci-dessus est masqué. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+
+result.comment.upthread.my_opening: |-
+  Le message d’ouverture ci-dessus est masqué. Je l’ai écrit. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+
+result.comment.upthread.none:
+  one: |-
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Aucun n’est de moi. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+  many: |-
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Aucun n’est de moi. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+  other: |-
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Aucun n’est de moi. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+
+result.comment.upthread.all:
+  one: |-
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Je les ai tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+  many: |-
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Je les ai tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+  other: |-
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Je les ai tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+
+result.comment.upthread.some:
+  one: |-
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. J’en ai écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+  many: |-
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. J’en ai écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+  other: |-
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. J’en ai écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.

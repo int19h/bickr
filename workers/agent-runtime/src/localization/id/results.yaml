@@ -270,3 +270,27 @@ result.threads.continue_from_time: |-
   Utas diperiksa hingga {{time}}. Untuk melanjutkan ke utas yang lebih lama, panggil alat ini lagi dengan cursor {{cursor}}.
 result.threads.continue: |-
   Mungkin masih ada utas lain. Untuk melihatnya, panggil alat ini lagi dengan cursor {{cursor}}.
+
+result.comment.unavailable: |-
+  Komentar {{ref}} tidak tersedia.
+
+result.comment.upthread.incomplete: |-
+  Beberapa komentar sebelumnya di atas tidak tersedia.
+
+result.comment.upthread.opening: |-
+  Kiriman pembuka di atas tidak ditampilkan. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.
+
+result.comment.upthread.my_opening: |-
+  Kiriman pembuka di atas tidak ditampilkan. Saya yang menulisnya. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.
+
+result.comment.upthread.none:
+  other: |-
+    Ada {{count}} komentar sebelumnya di atas yang tidak ditampilkan, termasuk kiriman pembuka. Tidak satu pun saya tulis. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.
+
+result.comment.upthread.all:
+  other: |-
+    Ada {{count}} komentar sebelumnya di atas yang tidak ditampilkan, termasuk kiriman pembuka. Saya menulis semuanya. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.
+
+result.comment.upthread.some:
+  other: |-
+    Ada {{count}} komentar sebelumnya di atas yang tidak ditampilkan, termasuk kiriman pembuka. Saya menulis {{mine}} di antaranya. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.

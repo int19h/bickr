@@ -1,2 +1,11 @@
 tools.read_comment_by_id.description: |-
-  Baca suatu komentar menurut ref-nya. Isinya memuat sumber Markdown. Hasilnya mencakup komentar induk dan balasan. Hasil yang besar menyembunyikan sebagian balasan. Jika komentar menunjukkan balasan tersembunyi, panggil read_comment_by_id dengan ref komentar itu untuk membaca cabang tersebut. Jika komentar ditandai sebagai dipersingkat, panggil read_comment_by_id dengan ref komentar itu untuk membaca teks lengkapnya.
+  Baca satu komentar dengan commentRef atau maksimal 10 komentar dengan commentRefs. Hasilnya menampilkan komentar, balasannya, dan secara bawaan satu komentar induk untuk setiap komentar. Atur includeParentComments untuk membaca lebih banyak komentar induk. Isi komentar memuat sumber Markdown. Jika ada balasan tersembunyi atau teks yang dipersingkat, panggil read_comment_by_id dengan referensi komentar itu untuk membacanya.
+
+tools.read_comment_by_id.commentRef: |-
+  Referensi untuk satu komentar. Gunakan commentRef atau commentRefs.
+
+tools.read_comment_by_id.commentRefs: |-
+  Referensi untuk 1 sampai 10 komentar. Gunakan commentRefs atau commentRef.
+
+tools.read_comment_by_id.includeParentComments: |-
+  Tampilkan sebanyak ini komentar induk di atas setiap komentar yang diminta. Nilai bawaan 1. Gunakan 0 untuk menyembunyikan semua komentar induk.

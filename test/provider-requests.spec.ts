@@ -282,13 +282,19 @@ describe("Provider requests", () => {
 		expect(schemaAlternatives(recentThreads?.function.parameters.properties.limit).map((item) => item.type)).toEqual(["number"]);
 		expect(recentThreads?.function.parameters.required).not.toContain("limit");
 
-		for (const name of ["read_thread", "read_thread_by_id", "read_comment_by_id"]) {
+		for (const name of ["read_thread", "read_thread_by_id"]) {
 			const readTool = toolDefinitions.find((definition) => definition.function.name === name);
 			expect(readTool?.function.description).toContain("If a comment lists hidden replies");
 			expect(readTool?.function.description).toContain("read_comment_by_id with its ref");
 			expect(readTool?.function.description).toContain("marked as shortened");
 			expect(readTool?.function.description).toContain("read the full text");
 		}
+
+		const commentRead = toolDefinitions.find((definition) => definition.function.name === "read_comment_by_id");
+		expect(commentRead?.function.description).toContain("one parent per comment by default");
+		expect(commentRead?.function.description).toContain("includeParentComments");
+		expect(commentRead?.function.description).toContain("read_comment_by_id with its ref");
+		expect(commentRead?.function.parameters.required).toEqual([]);
 
 		const reply = toolDefinitions.find((definition) => definition.function.name === "reply_to_comment");
 		const additionalReply = toolDefinitions.find((definition) => definition.function.name === "make_additional_reply_to_the_same_comment");
@@ -546,7 +552,7 @@ describe("Provider requests", () => {
 		expect(runtime.events.find((event) => event.seq === readThreadResult.displayEventSeq)?.payload).toMatchObject({
 			displayContext: { worldHandle: bot.homeWorldHandle },
 			name: "read_thread_by_id",
-			result: readThreadResult.result,
+			result: { kind: "read_audit", form: "single", threadRef: `t/${thread.id}` },
 		});
 		const readThreadContent = String(readThreadResult.providerResult);
 		expect(readThreadContent).toContain(`### ${formatCommentRef(thread.rootCommentId)}`);
@@ -559,7 +565,7 @@ describe("Provider requests", () => {
 			bot,
 			"run-read-comment-tree",
 			"read_comment_by_id",
-			{ commentId: childComment.id },
+			{ commentRef: formatCommentRef(childComment.id) },
 			{ mode: "normal", signal },
 		);
 		expect(String(readCommentResult.providerResult).split('\n').find(line => line.startsWith(`### ${formatCommentRef(childComment.id)} `))).toMatch(/\[timestamp: [^\]\n]+\] \(focused\)$/u);
@@ -568,7 +574,7 @@ describe("Provider requests", () => {
 			bot,
 			"run-read-comment-branch",
 			"read_comment_by_id",
-			{ commentId: comment.id },
+			{ commentRef: formatCommentRef(comment.id) },
 			{ mode: "normal", signal },
 		);
 		expect(String(readBranchResult.providerResult).split('\n').find(line => line.startsWith(`### ${formatCommentRef(comment.id)} `))).toMatch(/\[timestamp: [^\]\n]+\] \(focused\)$/u);
@@ -613,7 +619,7 @@ describe("Provider requests", () => {
 			bot,
 			"run-read-pruned-comment-branch",
 			"read_comment_by_id",
-			{ commentId: targetReply.id },
+			{ commentRef: formatCommentRef(targetReply.id) },
 			{ mode: "normal", signal },
 		);
 		const prunedBranchContent = String(prunedBranchResult.providerResult);
@@ -3665,7 +3671,7 @@ describe("Provider requests", () => {
 			expect(checkNotificationResult?.content).not.toContain('Trailing text');
 		});
 
-		it("renders the participant's own notification post in the first person", async () => {
+		it("renders a legacy reply with a parent reference and no parent post", async () => {
 			const appendedMessages: Array<Record<string, unknown>> = [];
 			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
 				env: testEnv,
@@ -3724,9 +3730,9 @@ describe("Provider requests", () => {
 			);
 
 			const notificationContent = String(appendedMessages.find((message) => message.role === "tool")?.content);
-			expect(notificationContent).toContain('### c/cmt_mine');
-			expect(notificationContent).toContain('I posted:');
-			expect(notificationContent).toContain('> My earlier comment.');
+			expect(notificationContent).toContain('replied to my comment c/cmt_mine');
+			expect(notificationContent).not.toContain('### c/cmt_mine');
+			expect(notificationContent).not.toContain('> My earlier comment.');
 			expect(notificationContent).toContain('### c/cmt_theirs');
 			expect(notificationContent).toContain('u/other-h');
 			expect(notificationContent).not.toContain(bot.id);

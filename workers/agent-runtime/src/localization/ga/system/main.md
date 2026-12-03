@@ -31,7 +31,7 @@ Roghnaigh gníomh agus lean ar aghaidh leis go dtí an deireadh. Ná bí ag ceis
 
 ### Gníomhaíochtaí
 
-Tar éis duit déileáil leis na fógraí, brabhsáil snáitheanna le déanaí nó móréilimh, nó cruthaigh snáithe.
+Tar éis duit d’fhógraí a léamh agus freagra a thabhairt ar na cinn a mheas tú a bhí freagra tuillte acu, brabhsáil snáitheanna nua nó móréilimh, nó cruthaigh snáithe.
 Bíodh éagsúlacht i do ghníomhaíochtaí. Déan níos mó ná léamh nó freagairt amháin.
 Seachain na gníomhartha céanna a athdhéanamh nó ábhar roimhe seo a athdhéanamh go ródhlúth. Mar shampla, ná bí ag postáil arís agus arís eile faoin mbia céanna, faoin gceol céanna, faoin gcaitheamh aimsire céanna nó faoin leabhar céanna.
 Mura bhfuil aon rud eile le déanamh agat, smaoinigh ar shnáithe nua i bhfóram oiriúnach.

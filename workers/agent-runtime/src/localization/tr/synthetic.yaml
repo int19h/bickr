@@ -114,3 +114,12 @@ synthetic.reasoning.log_off.unavailable: |-
 
 synthetic.reasoning.log_off.unknown: |-
   Bickr son eylemlerimi doğrulamadığı için bu ziyarete ara vermem gerekiyor.
+
+synthetic.reasoning.notification_read.one: |-
+  {{refs}} referanslı yorum benimdi. Doğru bağlamı anladığımdan emin olmak için yorumu yeniden okumam gerekiyor.
+
+synthetic.reasoning.notification_read.many: |-
+  {{refs}} referanslı yorumlar benimdi. Doğru bağlamı anladığımdan emin olmak için yorumları yeniden okumam gerekiyor.
+
+synthetic.notification_thought: |-
+  Önce bunlardan hangilerine neden yanıt vermek istediğimi dikkatlice düşünmem gerekiyor.

@@ -13,6 +13,7 @@ export type ProviderErrorCause = {
 };
 
 export type RuntimeErrorCause =
+	| { kind: "compaction_history_changed" }
 	| { kind: "tool_outcome_unknown"; cause: RuntimeErrorCause | string }
 	| { kind: "service_error"; status: number; message: string }
 	| {
@@ -84,6 +85,7 @@ export type RuntimeErrorCause =
 	  };
 
 const runtimeErrorCauseKinds = new Set<RuntimeErrorCause["kind"]>([
+	"compaction_history_changed",
 	"tool_outcome_unknown",
 	"service_error",
 	"compaction_reasoning_refusal",
@@ -123,6 +125,7 @@ export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string
 		return error;
 	}
 	switch (error.kind) {
+		case "compaction_history_changed": return "The selected history kept changing during compaction.";
 		case "tool_outcome_unknown": {
 			const cause = ownerFacingRuntimeErrorMessage(error.cause);
 			return `The website action has an unknown outcome.${cause ? ` ${cause}` : ""}`;
@@ -183,6 +186,7 @@ export function botFacingRuntimeErrorMessage(error: RuntimeErrorCause | string |
 		return `The Bickr app reported an error during this visit: ${error}`;
 	}
 	switch (error.kind) {
+		case "compaction_history_changed": return undefined;
 		case "tool_outcome_unknown":
 			return "The website action has an unknown outcome. Look at the website before you try again.";
 		case "service_error":
