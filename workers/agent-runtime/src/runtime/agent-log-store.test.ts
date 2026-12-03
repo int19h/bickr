@@ -1,5 +1,5 @@
-import type { ProviderResponse } from '../types';
-import { ProviderResponseInterruptedError } from '../errors';
+import type { ChatMessage, ProviderResponse, RuntimeBotDocument } from '../types';
+import { ProviderCompactionOutputLimitError, ProviderResponseInterruptedError } from '../errors';
 import { reasoningTextFromDetails } from '../provider/reasoning-stream';
 import type { AgentLogStreamDelta } from '@bickr/shared/model';
 import { attachToolResultView } from './result-messages';
@@ -147,6 +147,38 @@ describe('agent log storage', () => {
 		expect(result.deletedMessages).toBe(1);
 	});
 
+	it('expires old skipped sessions outside the newest three pages', () => {
+		const old = '2026-09-01T00:00:00.000Z';
+		const recent = '2026-10-20T00:00:00.000Z';
+		function skip(createdAt: string) {
+			const id = store.startSession('run', { kind: 'admission' });
+			store.settleSession(id, { kind: 'skipped' });
+			storage.sql.exec('UPDATE compaction_sessions SET created_at = ? WHERE id = ?', createdAt, id);
+			return id;
+		}
+		const unanchored = skip(old);
+		const removed: string[] = [unanchored];
+		let protectedOld = '';
+		let recentOnOldPage = '';
+		for (let page = 1; page <= 4; page++) {
+			append();
+			if (page === 1) {
+				removed.push(skip(old));
+				recentOnOldPage = skip(recent);
+			}
+			if (page === 3) protectedOld = skip(old);
+			if (page < 4) {
+				const summary = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'Summary' }, 'compaction');
+				storage.sql.exec('UPDATE loop_messages SET compacted_by = ? WHERE compacted_by IS NULL AND seq != ?', summary.seq, summary.seq);
+			}
+		}
+		expect(messages.loopMessagePageIndex().descriptors).toHaveLength(4);
+		store.prune(messages, new Date('2026-10-24'));
+		for (const id of removed) expect(() => store.session(id)).toThrow('not retained');
+		expect(store.session(protectedOld).outcome).toEqual({ kind: 'skipped' });
+		expect(store.session(recentOnOldPage).outcome).toEqual({ kind: 'skipped' });
+	});
+
 	it('settles interrupted work after a restart and removes it when history is cleared', () => {
 		const id = request();
 		store.startAttempt(id, '{"messages":[]}');
@@ -256,6 +288,70 @@ describe('agent log storage', () => {
 		const sessionId = storage.sql.exec<{ id: string }>('SELECT id FROM compaction_sessions LIMIT 1').one().id;
 		expect(store.session(sessionId).outcome).toMatchObject({ kind: 'failed', error: { issue: 'compaction_history_changed' } });
 	});
+
+	it.each(['admission', 'threshold', 'manual', 'legacy_forced', 'manual with successes', 'admission after output limit'] as const)(
+		'limits discarded requests across independent groups in %s', async trigger => {
+			const onlyInvalidated = trigger !== 'manual with successes';
+			const outputLimited = trigger === 'admission after output limit';
+			const originals = Array.from({ length: 10 }, (_, index) => {
+				const content = `Independent group ${index + 1}: ${'x'.repeat(outputLimited ? 8000 : 4000)}`;
+				const row = messages.appendLoopMessage(testResultContext, 'outer', { role: 'assistant', content }, 'provider_response');
+				return { seq: row.seq, content };
+			});
+			const requested: number[] = [];
+			const callProviderForCompaction = vi.fn(async (_settings: unknown, input: ChatMessage[]) => {
+				const selected = originals.filter(row => input.some(message => message.content === row.content));
+				expect(selected).toHaveLength(outputLimited ? 2 : 1);
+				requested.push(...selected.map(row => row.seq));
+				if (outputLimited) {
+					for (const row of selected) messages.softDeleteLoopMessage(row.seq);
+					throw new ProviderCompactionOutputLimitError('{}', 'length', 'max_output_tokens');
+				}
+				if (onlyInvalidated || requested.length <= 2) messages.softDeleteLoopMessage(selected[0]!.seq);
+				return { content: 'Short summary.', compactionReasoning: { selection: { kind: 'none' } } };
+			});
+			const text = botText('en');
+			const bot = {
+				id: 'bot_probe', handle: 'probe', homeWorldId: 'wld_probe', homeWorldHandle: 'probe', text, instructionLocale: 'en',
+				displayName: { lang: 'en', text: 'Probe' }, prompt: { lang: 'en', text: 'Probe.' },
+				language: { primary: 'en', secondary: [] }, inferenceSettings: {}, toolSettings: {},
+				tickSettings: { contextWindowTokens: 16_000, compactionMaxCharacters: 4_000 },
+			} as unknown as RuntimeBotDocument;
+			const settings = { text, model: 'fixture', apiKey: 'fixture' };
+			const events = new RuntimeEventsStore(storage);
+			const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+				state: { storage }, env: {}, renewProgressLease: vi.fn(), broadcast: vi.fn(), broadcastControl: vi.fn(),
+				appendEvent: events.appendEvent.bind(events), callProviderForCompaction,
+				botWithCurrentRuntimeBudget: async () => bot,
+				activeProviderRequestMessages: () => [{ role: 'assistant', content: 'Current transcript' }],
+				textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
+				estimateProviderPromptTokens: () => ({ promptTokens: 20_000, source: 'fixture', calibrationSampleCount: 0 }),
+				compactionPromptTokenLimit: () => outputLimited ? 3_000 : 2_000, compactionRowsLeaveOutputBudget: () => true,
+				compactionCandidateEstimates: () => messages.activeLoopMessageRows().map(row => ({ row, tokens: 1_001 })),
+			});
+			const signal = new AbortController().signal;
+			const cost = trigger === 'legacy_forced' ? { providerCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, usageMissingCalls: 0 } : undefined;
+			const result = trigger === 'admission' || outputLimited
+				? runtime.ensureProviderPromptWithinBudget(bot, settings, 'outer', signal, [])
+				: trigger === 'threshold'
+					? runtime.compactIfNeeded(bot, settings, 'outer', signal)
+					: runtime.compactLoopMessageRowsInBatches(testResultContext, bot, settings, 'outer', signal, messages.activeLoopMessageRows(), cost ? 'auto' : 'manual', {}, cost);
+			if (outputLimited) {
+				await expect(result).rejects.toMatchObject({ kind: 'prompt_context_compaction_limit' });
+				expect(callProviderForCompaction).toHaveBeenCalledTimes(3);
+				expect(requested).toEqual(originals.slice(0, 6).map(row => row.seq));
+				expect(messages.activeLoopMessageRows().map(row => row.seq)).toEqual(originals.slice(6).map(row => row.seq));
+			} else if (onlyInvalidated) {
+				await expect(result).rejects.toMatchObject({ kind: 'compaction_history_changed' });
+				expect(requested).toEqual(originals.slice(0, 3).map(row => row.seq));
+				expect(messages.activeLoopMessageRows().map(row => row.seq)).toEqual(originals.slice(3).map(row => row.seq));
+			} else {
+				await expect(result).resolves.toHaveLength(8);
+				expect(requested).toEqual(originals.map(row => row.seq));
+				expect(messages.activeLoopMessageRows().map(row => row.origin)).toEqual(Array(8).fill('compaction'));
+			}
+		},
+	);
 
 	it('reconsiders a source after a manual batch retires its dependent', async () => {
 		const source = messages.appendLoopMessage(testResultContext, 'source', { role: 'assistant', content: 'Original body' }, 'provider_response');

@@ -1,4 +1,3 @@
-import { assertRuntimeStoredValue } from './json-size';
 import { buildToolResultView, renderToolResultView, resultViewBuildRenderContext, shownReadPosts } from './tool-result-views';
 import { commentParentPath } from '@bickr/shared/comment-path';
 import { formatCommentRef, formatThreadRef } from '@bickr/shared/ids';
@@ -309,6 +308,7 @@ export class RuntimeTools {
 				envelope = { kind: 'comment_created', thread: serviceResult.thread, comment: createdComment };
 				spotlightMutation = mutation.related;
 				spotlightTickTerminator = mutation.unrelated;
+				effectiveArgs = normalizedArgs;
 				break;
 			}
 			case 'vote': {
@@ -555,7 +555,6 @@ export class RuntimeTools {
 			providerResultTokenBudget,
 		);
 		if (!view) throw new Error('The tool result has no typed view.');
-		assertRuntimeStoredValue(view);
 		// Both output views and seen-content bookkeeping must use the exact visible
 		// hits after output-budget pruning, never pruned items (8.2).
 		if (envelope.kind === 'posts_searched' && view.kind === 'search_threads') {

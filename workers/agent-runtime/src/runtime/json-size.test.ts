@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { embeddedJsonFits, jsonSize, runtimeStoredJson, runtimeStoredValueByteLimit, RuntimeStoredValueTooLargeError } from './json-size';
+import { embeddedJsonFits, jsonSize } from './json-size';
 
 describe('bounded JSON measurement', () => {
 	it('counts matching bytes in raw and embedded JSON and matching UTF-16 units', () => {
@@ -16,13 +16,6 @@ describe('bounded JSON measurement', () => {
 		const size = encode(JSON.stringify(message));
 		expect(embeddedJsonFits(message, value, size)).toBe(true);
 		expect(embeddedJsonFits(message, value, size - 1)).toBe(false);
-	});
-
-	it('makes the final writer count UTF-8 after a custom JSON conversion', () => {
-		const text = '界'.repeat((runtimeStoredValueByteLimit - 6) / 3) + '𐐀';
-		const value = { toJSON: () => text };
-		expect(new TextEncoder().encode(runtimeStoredJson(value)).byteLength).toBe(runtimeStoredValueByteLimit);
-		expect(() => runtimeStoredJson({ toJSON: () => text + 'a' })).toThrow(RuntimeStoredValueTooLargeError);
 	});
 
 	it('stops inside a large field without visiting fields after the allowance', () => {

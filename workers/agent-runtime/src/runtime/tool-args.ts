@@ -1,5 +1,3 @@
-import { maxSubstringQueryUtf16Units } from '@bickr/shared/indexed-substring-search';
-import { jsonSize, runtimeStoredValueByteLimit } from './json-size';
 import type { BickrFunctionToolName } from '../prompt-and-tools';
 import { participantListLimits } from '@bickr/shared/content-limits';
 import { agentIssue, type AgentIssue } from '../localization/issues';
@@ -19,6 +17,7 @@ import type {
 	ListProfilesToolArgs,
 	QueryFollowersToolArgs,
 	ToolCall,
+	ToolResult,
 	VoteToolTarget,
 } from '../types';
 
@@ -334,9 +333,8 @@ export function providerToolArgs(name: string, args: ToolArgs): ToolArgs {
 			result[field] = storedContentRef(value);
 		} else if (field === 'commentRefs') {
 			result.commentRefs = Array.isArray(value) ? value.slice(0, maxCommentReadTargets).map(storedContentRef).filter(ref => ref !== undefined) : undefined;
-		} else if (field === 'query' && typeof value === 'string') {
-			// Keep a bounded preview in history. Lookup still uses the submitted query.
-			result.query = value.slice(0, maxSubstringQueryUtf16Units).replace(/[\uD800-\uDBFF]$/u, '');
+		} else if (field === 'includeParentComments') {
+			if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maxCommentReadDepth) result[field] = value;
 		} else if (field === 'body' || field === 'title' || field === 'reason') {
 			result[field] = providerAuthoredArgument(value);
 		} else if (field === 'targets') {
@@ -361,7 +359,7 @@ export function providerToolArgs(name: string, args: ToolArgs): ToolArgs {
 			result[field] = providerArgumentScalar(value);
 		}
 	}
-	return jsonSize(result, runtimeStoredValueByteLimit) === Infinity ? {} : removeUndefinedProperties(result);
+	return removeUndefinedProperties(result);
 }
 
 function storedContentRef(value: unknown): string | undefined {
@@ -401,21 +399,41 @@ function checkContentRefLength(value: unknown, argument: string, thread: boolean
 	if (typeof value === 'string' && !contentRefFits(value.trim())) throw new OversizedContentRefError(argument, thread);
 }
 
-/** The raw response is kept in chunked inference logs. History gets bounded arguments. */
-export function toolCallForHistory(toolCall: ToolCall): ToolCall {
+/** Keep the submitted target field for replies that have not resolved a comment yet. */
+export function pendingToolArgsForHistory(name: string, args: ToolArgs): ToolArgs {
+	const canonical = canonicalToolName(name);
+	const codec = referenceCodec(canonical);
+	if (codec === threadCodec || codec === commentReadCodec) return providerToolArgs(canonical, args);
+	if (codec !== replyCodec) return args;
+	return removeUndefinedProperties({
+		commentRef: storedContentRef(args.commentRef),
+		commentId: storedContentRef(args.commentId),
+		parentCommentRef: storedContentRef(args.parentCommentRef),
+		parentCommentId: storedContentRef(args.parentCommentId),
+		threadId: storedContentRef(args.threadId),
+		body: providerAuthoredArgument(args.body),
+	});
+}
+
+export function toolCallForHistory(toolCall: ToolCall, result?: Pick<ToolResult, 'name' | 'effectiveArgs'>): ToolCall {
+	if (result?.effectiveArgs) {
+		return { ...toolCall, function: { ...toolCall.function, arguments: JSON.stringify(providerToolArgs(result.name, result.effectiveArgs)) } };
+	}
+	const canonical = canonicalToolName(toolCall.function.name);
+	const codec = referenceCodec(canonical);
+	if (!codec) return toolCall;
+	const read = codec === threadCodec || codec === commentReadCodec;
+	let args: ToolArgs;
 	try {
-		const args = parseToolArgs(toolCall);
-		const canonical = canonicalToolName(toolCall.function.name);
-		const storedArgs = referenceCodec(canonical) || canonical.startsWith('search_') ? providerToolArgs(canonical, args) : args;
-		if (jsonSize(storedArgs, runtimeStoredValueByteLimit, 'embedded') <= runtimeStoredValueByteLimit) {
-			if (storedArgs === args && jsonSize(toolCall.function.arguments, runtimeStoredValueByteLimit) <= runtimeStoredValueByteLimit) return toolCall;
-			return { ...toolCall, function: { ...toolCall.function, arguments: JSON.stringify(storedArgs) } };
-		}
+		args = parseToolArgs(toolCall);
 	} catch (error) {
 		if (!(error instanceof ToolCallArgumentValidationError)) throw error;
-		if (!(error instanceof OversizedContentRefError) && jsonSize(toolCall.function.arguments, runtimeStoredValueByteLimit) <= runtimeStoredValueByteLimit) return toolCall;
+		if (!read && !(error instanceof OversizedContentRefError)) return toolCall;
+		return { ...toolCall, function: { ...toolCall.function, arguments: '{}' } };
 	}
-	return { ...toolCall, function: { ...toolCall.function, arguments: '{}' } };
+	const projected = pendingToolArgsForHistory(canonical, args);
+	if (projected === args) return toolCall;
+	return { ...toolCall, function: { ...toolCall.function, arguments: JSON.stringify(projected) } };
 }
 
 export async function resolveToolArgs(name: string, args: ToolArgs, context: ToolArgResolutionContext): Promise<ToolArgs> {

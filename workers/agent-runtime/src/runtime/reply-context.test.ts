@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { formatCommentRef, formatThreadRef, makeId, makeShortContentId, maxContentRefLength } from '@bickr/shared/ids';
-import { maxSubstringQueryUtf16Units } from '@bickr/shared/indexed-substring-search';
 import { maxCommentBodyHardLength, maxThreadBodyHardLength, parseCreateCommentInput, parseCreateThreadInput } from '@bickr/shared/validation';
 import type { NotificationEvent, StoredNotificationEvent, ThreadDocument } from '@bickr/shared/model';
 import type { UpthreadNote } from '@bickr/shared/tool-results';
@@ -22,7 +21,6 @@ import { legacyResultFacets, legacyResultTools } from './legacy-result-facets';
 import { renderUpthreadNote, resultMessage } from './result-text';
 import { providerMessagesWithPrefillCompatibility } from '../compaction/engine';
 import { AgentLogStore } from './agent-log-store';
-import { RuntimeStoredValueTooLargeError } from './json-size';
 
 const authored = (text: string) => ({ text, lang: 'en' as ThreadDocument['title']['lang'] });
 const instant = '2026-10-02T00:00:00Z';
@@ -445,7 +443,7 @@ describe('comment reads with reply context', () => {
 		}
 	});
 
-	it('stores a bounded search query preview and gives the lookup the submitted query', async () => {
+	it('retains the submitted query in existing search history and events', async () => {
 		const storage = createRuntimeTestStorage();
 		try {
 			const events = new RuntimeEventsStore(storage);
@@ -460,28 +458,24 @@ describe('comment reads with reply context', () => {
 			const call = { id: 'query', type: 'function' as const, function: { name, arguments: JSON.stringify(args) } };
 			await runtime.executeTool(bot, 'size', name, parseToolArgs(call), { mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal });
 			expect(vectorSearchBots).toHaveBeenCalledWith(bot.homeWorldId, args.query, args.limit);
-			const preview = { ...args, query: args.query.slice(0, maxSubstringQueryUtf16Units) };
-			expect(JSON.parse(toolCallForHistory(call).function.arguments)).toEqual(preview);
-			for (const event of events.eventsAfter(0)) expect(event.payload).toMatchObject({ name, args: preview });
+			expect(JSON.parse(toolCallForHistory(call).function.arguments)).toEqual(args);
+			for (const event of events.eventsAfter(0)) expect(event.payload).toMatchObject({ name, args });
 		} finally { storage.database.close(); }
 	});
 
-	it('bounds the combined event and refuses over-limit values at the final history writer', () => {
+	it('keeps existing event and plain history writes above the read budget', () => {
 		const storage = createRuntimeTestStorage();
 		try {
 			const events = new RuntimeEventsStore(storage);
 			const messages = new RuntimeMessageStore(storage);
-			const slab = '\u0001'.repeat(40_000);
-			const payload = { name: 'read_comment_by_id', args: { commentRef: 'c/cmt_1' }, result: slab,
-				envelope: { kind: 'comments_read_event', audit: slab } };
-			const event = events.appendEvent('size', 'tool_result', payload);
-			expect(event.payload).toMatchObject({ name: payload.name, args: payload.args, envelope: payload.envelope, auditOmitted: true });
-			events.replaceEventPayload(event, payload);
+			const content = 'a'.repeat(400_000);
+			const event = events.appendEvent('size', 'assistant_message', { content });
+			const updated = { content, status: 'interrupted' };
+			events.replaceEventPayload(event, updated);
 			const stored = storage.sql.exec<{ payload_json: string }>('SELECT payload_json FROM events WHERE seq = ?', event.seq).one();
-			expect(Buffer.byteLength(stored.payload_json)).toBeLessThanOrEqual(storedReadViewByteLimit);
-			expect(() => messages.appendLoopMessage(testResultContext, 'size', { role: 'tool', tool_call_id: 'large', content: slab + slab }, 'tool_result'))
-				.toThrow(RuntimeStoredValueTooLargeError);
-			expect(messages.activeLoopMessageRows()).toEqual([]);
+			expect(JSON.parse(stored.payload_json)).toEqual(updated);
+			const row = messages.appendLoopMessage(testResultContext, 'size', { role: 'assistant', content }, 'provider_response');
+			expect(JSON.parse(messages.loopMessageRow(row.seq)!.message_json).content).toBe(content);
 		} finally { storage.database.close(); }
 	});
 

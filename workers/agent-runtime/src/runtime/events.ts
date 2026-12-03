@@ -1,5 +1,3 @@
-import { runtimeStoredJson } from './json-size';
-import { boundedToolEventPayload } from './tool-event-storage';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import type { BotRuntimeEvent, BotRuntimeEventType } from '@bickr/shared/model';
 import { dayMs, runtimeEventRetentionDays } from '../constants';
@@ -27,8 +25,7 @@ export class RuntimeEventsStore {
 
 	appendEventWithoutBroadcast(runId: string, type: BotRuntimeEventType, payload: unknown): BotRuntimeEvent {
 		const now = new Date().toISOString();
-		payload = boundedToolEventPayload(type, payload);
-		const payloadJson = runtimeStoredJson(payload);
+		const payloadJson = JSON.stringify(payload);
 		const tokenEstimate = estimateTextTokens(payloadJson);
 		this.storage.sql.exec(
 			`INSERT INTO events (run_id, type, payload_json, token_estimate, compacted_by, created_at)
@@ -58,8 +55,7 @@ export class RuntimeEventsStore {
 	}
 
 	replaceEventPayloadWithoutBroadcast(event: BotRuntimeEvent, payload: unknown): BotRuntimeEvent {
-		payload = boundedToolEventPayload(event.type, payload);
-		const payloadJson = runtimeStoredJson(payload);
+		const payloadJson = JSON.stringify(payload);
 		const tokenEstimate = estimateTextTokens(payloadJson);
 		this.storage.sql.exec(
 			`UPDATE events

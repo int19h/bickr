@@ -16,7 +16,7 @@ import type { LegacyHistoryCompactionResult, LegacyHistoryCost } from './legacy-
 import { buildResultRenderContext, contextWithProducedReferences, resultViewsFromRows } from './result-render-context';
 import { type ResultRenderContext } from './tool-result-views';
 import { legacyResultFacets, legacyResultTools } from './legacy-result-facets';
-import { jsonSize, runtimeStoredJson, runtimeStoredValueByteLimit } from './json-size';
+import { jsonSize } from './json-size';
 import { planCompactionRestoration, prepareCompactionResults, type CompactionResultRow } from './compaction-restoration';
 import { resultMessage, resultDescriptor, renderResultText, unknownOutcomeText, type ResultText } from './result-text';
 import { renderStoredLoopMessage, toolResultViewFromRow, toolResultViewForMessage, attachToolResultView } from './result-messages';
@@ -268,6 +268,7 @@ import {
 	localizedArgumentText,
 	localizedToolTextArg,
 	malformedToolCallFailureArgs,
+	pendingToolArgsForHistory,
 	toolCallForHistory,
 	normalizeToolArgs,
 	parseToolArgs,
@@ -602,7 +603,6 @@ const {
 	providerResponseMessageForHistory,
 	providerToolCallHistoryInvariantViolation,
 	sanitizeProviderResponseToolCalls,
-	toolCallWithArguments,
 } = createProviderSanitize({
 	canonicalToolName,
 	followToolArgsWithTargets,
@@ -1925,7 +1925,12 @@ function sameCompactionHistory(previous: readonly LoopMessageRow[], current: rea
 	});
 }
 
-const maxCompactionHistoryRetries = 2;
+// Count discarded provider results across all batches in one operation.
+const maxInvalidatedCompactionRequests = 3;
+type CompactionOperationBudget = { startedRequests: number; invalidatedRequests: number };
+function compactionOperationBudget(): CompactionOperationBudget {
+	return { startedRequests: 0, invalidatedRequests: 0 };
+}
 const maxStaleCompactionPlans = 8;
 type CompactionSessionContext = { id: string };
 type RuntimeCompactionSelectionOptions = CompactionSelectionOptions<LoopMessageRow> & { excludedSeqs?: ReadonlySet<number> };
@@ -2145,12 +2150,7 @@ export class BotRuntime {
 		);
 		if (summary) {
 			const message = { role: 'assistant' as const, content: summary };
-			if (jsonSize(message, runtimeStoredValueByteLimit) === Infinity) {
-				// An escaped UTF-16 code unit costs at most six JSON bytes.
-				const overhead = jsonSize({ role: message.role, content: '' });
-				message.content = truncateForContext(summary, Math.floor((runtimeStoredValueByteLimit - overhead) / 6));
-			}
-			const messageJson = runtimeStoredJson(message);
+			const messageJson = JSON.stringify(message);
 			this.state.storage.sql.exec(
 				`INSERT INTO loop_messages (position, run_id, role, message_json, origin, status, token_estimate, created_at)
 					VALUES (1, 'legacy-migration', 'assistant', ?, 'legacy_migration', 'complete', ?, ?)`,
@@ -2280,7 +2280,7 @@ export class BotRuntime {
 			 VALUES (?, ?)
 			 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
 			key,
-			key === 'pending_tool_v3' ? runtimeStoredJson(value) : JSON.stringify(value),
+			JSON.stringify(value),
 		);
 	}
 
@@ -3083,29 +3083,23 @@ export class BotRuntime {
 	private setPendingTool(text: BotText, runId: string, toolCall: ToolCall, args: Record<string, unknown>, assistant: ChatMessage, assistantSeq: number | null, request: { id: string; eventSeq: number }): void {
 		assertExecutionPublication();
 		const persisted = { kind: 'provider_group', instructionLocale: text.locale, stage: 'prepared', runId,
-			toolCall: toolCallForHistory(toolCall), args: providerToolArgs(toolCall.function.name, args),
+			toolCall: toolCallForHistory(toolCall), args: pendingToolArgsForHistory(toolCall.function.name, args),
 			assistant: { ...assistant, tool_calls: undefined }, assistantSeq, requestId: request.id, requestEventSeq: request.eventSeq,
 		} satisfies PendingProviderTool;
 		this.setRuntimeState('pending_tool_v3', persisted);
 	}
 
-	private pendingToolForCall(runId: string, toolCallId: string): PendingProviderTool | undefined {
-		const row = this.state.storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'pending_tool_v3' AND json_extract(value_json, '$.runId') = ? AND json_extract(value_json, '$.toolCall.id') = ? LIMIT 1", runId, toolCallId).toArray()[0];
-		return row ? JSON.parse(row.value_json) as PendingProviderTool : undefined;
-	}
-
 	private markPendingToolDispatched(runId: string, toolCallId: string): void {
-		const pending = this.pendingToolForCall(runId, toolCallId);
-		if (pending) this.setRuntimeState('pending_tool_v3', { ...pending, stage: 'dispatched' } satisfies PendingProviderTool);
+		this.state.storage.sql.exec("UPDATE runtime_state SET value_json = json_set(value_json, '$.stage', 'dispatched') WHERE key = 'pending_tool_v3' AND json_extract(value_json, '$.runId') = ? AND json_extract(value_json, '$.toolCall.id') = ?", runId, toolCallId);
 	}
 
 	private markPendingToolReading(runId: string, toolCallId: string): void {
-		const pending = this.pendingToolForCall(runId, toolCallId);
-		if (pending?.stage === 'prepared') this.setRuntimeState('pending_tool_v3', { ...pending, stage: 'reading' } satisfies PendingProviderTool);
+		this.state.storage.sql.exec("UPDATE runtime_state SET value_json = json_set(value_json, '$.stage', 'reading') WHERE key = 'pending_tool_v3' AND json_extract(value_json, '$.runId') = ? AND json_extract(value_json, '$.stage') = 'prepared' AND json_extract(value_json, '$.toolCall.id') = ?", runId, toolCallId);
 	}
 
 	private pendingMutationIdentity(runId: string, toolCallId: string): MutationIdentity | undefined {
-		return this.pendingToolForCall(runId, toolCallId)?.mutationIdentity;
+		const row = this.state.storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'pending_tool_v3' AND json_extract(value_json, '$.runId') = ? AND json_extract(value_json, '$.toolCall.id') = ? LIMIT 1", runId, toolCallId).toArray()[0];
+		return row ? (JSON.parse(row.value_json) as PendingProviderTool).mutationIdentity : undefined;
 	}
 
 	private clearPendingTool(runId: string): void {
@@ -3140,13 +3134,14 @@ export class BotRuntime {
 				assistantSeq = null;
 				break;
 		}
+		const recordedCall = toolCallForHistory(pending.toolCall);
 		let event: BotRuntimeEvent | undefined;
 		this.runtimeMessageStore().appendProviderToolResult(
 			context,
-			{ runId, message: { ...assistant, tool_calls: [toolCallForHistory(pending.toolCall)] }, origin: 'provider_response', status: 'interrupted', ...(pending.kind === 'provider_group' ? { options: { streamSeq: pending.requestEventSeq, requestId: pending.requestId } } : {}) },
+			{ runId, message: { ...assistant, tool_calls: [recordedCall] }, origin: 'provider_response', status: 'interrupted', ...(pending.kind === 'provider_group' ? { options: { streamSeq: pending.requestEventSeq, requestId: pending.requestId } } : {}) },
 			{ runId, message: attachToolResultView({ role: 'tool', tool_call_id: pending.toolCall.id, content: JSON.stringify(outcome) }, settlementResultView(settlement.outcome === 'unknown' ? 'outcome_unknown' : settlement.outcome, settlement.outcome === 'not_dispatched' ? resultMessage('recovery.notDispatched') : settlement.outcome === 'interrupted' ? resultMessage('recovery.interrupted') : unknownOutcomeText(pending.toolCall.function.name), text)), origin: 'tool_failure', status: 'interrupted' },
 			assistantSeq,
-			() => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: pending.toolCall.function.name, args: pending.args, mutationIdentity: pending.mutationIdentity, arguments: toolCallForHistory(pending.toolCall).function.arguments, result: outcome, outcome: settlement.outcome }); },
+			() => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: pending.toolCall.function.name, args: pendingToolArgsForHistory(pending.toolCall.function.name, pending.args), mutationIdentity: pending.mutationIdentity, arguments: recordedCall.function.arguments, result: outcome, outcome: settlement.outcome }); },
 		);
 		if (event) this.broadcast(event);
 	}
@@ -3159,7 +3154,7 @@ export class BotRuntime {
 		const raw = log.completedResponse(publication.attemptId);
 		const payload = JSON.parse(raw) as { message: ChatMessage };
 		const message = providerResponseMessageForHistory({ content: payload.message.content ?? '', reasoning: payload.message.reasoning ?? '', reasoningFormat: payload.message.reasoning_format, reasoningDetails: (payload.message.reasoning_details ?? []).map(runtimeRecord), toolCalls: payload.message.tool_calls ?? [] });
-		const calls = (message?.tool_calls ?? []).filter(call => publication.pendingCallIds.includes(call.id)).map(toolCallForHistory);
+		const calls = (message?.tool_calls ?? []).filter(call => publication.pendingCallIds.includes(call.id)).map(call => toolCallForHistory(call));
 		if (calls.length !== publication.pendingCallIds.length) throw new RepositoryError('conflict', 'The pending response calls are not retained.', 409);
 		if (calls.length === 0) {
 			const textOnly = message ? providerResponseMessageForHistory({ content: message.content ?? '', reasoning: message.reasoning ?? '', reasoningFormat: message.reasoning_format, reasoningDetails: (message.reasoning_details ?? []).map(runtimeRecord), toolCalls: [] }) : null;
@@ -4161,7 +4156,7 @@ export class BotRuntime {
 					await this.renewProgressLease(bot.id, runId, runContext.signal);
 					this.setPendingTool(bot.text, runId, toolCall, args, assistantMessage!, providerResponseGroup.current?.seq ?? null, { id: logicalRequestId!, eventSeq: requestEvent.seq });
 					result = await this.executeTool(bot, runId, toolCall.function.name, args, { ...runContext, inferenceAttribution: response.inferenceAttribution, toolInvocationId: `${runId}:${requestEvent.seq}:${toolCall.id}`, toolCallId: toolCall.id }, (success) => {
-						const recordedToolCall = success.effectiveArgs ? toolCallWithArguments(toolCall, JSON.stringify(providerToolArgs(success.name, success.effectiveArgs))) : toolCall;
+						const recordedToolCall = toolCallForHistory(toolCall, success);
 						appendAssistantToolResultPair(toolCall, success.view ? attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: typeof success.providerResult === 'string' ? success.providerResult : JSON.stringify(success.providerResult) }, success.view) : { role: 'tool', tool_call_id: toolCall.id, content: typeof success.providerResult === 'string' ? success.providerResult : JSON.stringify(success.providerResult) }, 'tool_result', 'complete', { displayEventSeq: success.displayEventSeq }, recordedToolCall);
 					});
 					pendingToolCallIds.delete(toolCall.id);
@@ -4404,7 +4399,7 @@ export class BotRuntime {
 			const settlement = interruptedToolSettlement(settlementText, toolCall.function.name, active?.stage ?? 'prepared');
 			const content = JSON.stringify(settlement.result);
 			let event: BotRuntimeEvent | undefined;
-			const commit = () => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: toolCall.function.name, ...(active ? { args: active.args, mutationIdentity: active.mutationIdentity } : {}), arguments: toolCallForHistory(toolCall).function.arguments, result: settlement.result, outcome: settlement.outcome }); };
+			const commit = () => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: toolCall.function.name, ...(active ? { args: pendingToolArgsForHistory(toolCall.function.name, active.args), mutationIdentity: active.mutationIdentity } : {}), arguments: toolCallForHistory(toolCall).function.arguments, result: settlement.result, outcome: settlement.outcome }); };
 			const toolMessage: ChatMessage = {
 				role: 'tool',
 				tool_call_id: toolCall.id,
@@ -5224,13 +5219,7 @@ export class BotRuntime {
 		});
 		// The snapshot changes only while retrying this request. Artifact writes
 		// receive the successful response's copy, never mutable ambient state.
-		if (this.hasRuntimeStorage()) {
-			const json = runtimeStoredJson(attribution);
-			this.state.storage.sql.exec(
-				"UPDATE events SET payload_json = json_set(payload_json, '$.inferenceAttribution', json(?)) WHERE seq = ? AND run_id = ? AND length(CAST(json_set(payload_json, '$.inferenceAttribution', json(?)) AS BLOB)) <= ?",
-				json, requestSeq, runId, json, runtimeStoredValueByteLimit,
-			);
-		}
+		if (this.hasRuntimeStorage()) this.state.storage.sql.exec("UPDATE events SET payload_json = json_set(payload_json, '$.inferenceAttribution', json(?)) WHERE seq = ? AND run_id = ?", JSON.stringify(attribution), requestSeq, runId);
 		return attribution;
 	}
 
@@ -6337,9 +6326,7 @@ export class BotRuntime {
 			markToolDispatched: beforeMutation,
 			markToolReading: () => { if (toolCallId) this.markPendingToolReading(runId, toolCallId); },
 			recordMutationIdentity: (identity) => {
-				if (!identity || !toolCallId) return;
-				const pending = this.pendingToolForCall(runId, toolCallId);
-				if (pending) this.setRuntimeState('pending_tool_v3', { ...pending, mutationIdentity: identity });
+				if (identity) this.state.storage.sql.exec("UPDATE runtime_state SET value_json = json_set(value_json, '$.mutationIdentity', json(?)) WHERE key = 'pending_tool_v3' AND json_extract(value_json, '$.runId') = ? AND json_extract(value_json, '$.toolCall.id') = ?", JSON.stringify(identity), runId, toolCallId ?? null);
 			},
 			recentToolResultRows: () =>
 				this.state.storage.sql
@@ -7277,6 +7264,7 @@ export class BotRuntime {
 	): Promise<ProviderPromptBudgetCheck | null> {
 		let providerTools = options.reason === 'prompt_budget' ? options.providerTools : undefined;
 		let compactionAttempts = 0;
+		const operation = compactionOperationBudget();
 		const deferredSeqs = new Set<number>();
 		for (;;) {
 			// Both threshold and prompt-budget compaction mutate the authoritative
@@ -7381,6 +7369,8 @@ export class BotRuntime {
 				}
 				throw new PromptContextBudgetExceededError(estimate.promptTokens, allowedPromptTokens);
 			}
+			const startedBefore = operation.startedRequests;
+			compactionAttempts += 1;
 			const retired = await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', {
 				compactionMaxCharacters: limits.maxLength,
 				compactionMaxCompletionTokens: limits.maxCompletionTokens,
@@ -7389,16 +7379,16 @@ export class BotRuntime {
 				...(options.reason === 'threshold' && thresholdContextEstimate ? { estimatedContextTokens: thresholdContextEstimate.totalTokens } : {}),
 				...(options.reason === 'prompt_budget' ? { allowedPromptTokens, overBudgetTokens } : {}),
 				...(options.reason === 'prompt_budget' && compactionSelection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
-			});
+			}, undefined, operation);
 			if (retired?.length === 0) {
+				if (operation.startedRequests === startedBefore) compactionAttempts -= 1;
 				// A protected source group can occupy the whole budgeted prefix.
-				// Try the next groups without spending another provider call on it.
+				// Try the next groups and keep the attempt charged if it sent a request.
 				for (const row of rowsToCompact) deferredSeqs.add(row.seq);
 				continue;
 			}
 			// The retired rows can release a dependency that blocked an earlier group.
 			deferredSeqs.clear();
-			compactionAttempts += 1;
 			if (options.reason === 'threshold') {
 				return null;
 			}
@@ -7688,6 +7678,7 @@ export class BotRuntime {
 		context: ResultRenderContext, bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal, rows: LoopMessageRow[], mode: 'auto' | 'manual', metrics: CompactionMetrics, legacyCost?: LegacyHistoryCost,
 	): Promise<LoopMessageRow[]> {
 		const deferred = new Set<number>();
+		const operation = compactionOperationBudget();
 		const retired: LoopMessageRow[] = [];
 		let remaining = rows;
 		let batchIndex = 0;
@@ -7741,7 +7732,7 @@ export class BotRuntime {
 				...metrics,
 				...(rows.length !== selected.length ? { batchIndex } : {}),
 				...(selection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
-			}, legacyCost);
+			}, legacyCost, operation);
 			if (!compactedRows.length) {
 				for (const row of selected) deferred.add(row.seq);
 				continue;
@@ -7782,14 +7773,15 @@ export class BotRuntime {
 		mode: 'auto' | 'manual',
 		metrics: CompactionMetrics,
 		legacyCost?: LegacyHistoryCost,
+		operation = compactionOperationBudget(),
 	): Promise<LoopMessageRow[]> {
-		if (compactionSessionScope.getStore()) return this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost);
+		if (compactionSessionScope.getStore()) return this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost, operation);
 		const store = this.agentLogStore();
 		const trigger: AgentLogCompactionTrigger = { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : metrics.allowedPromptTokens !== undefined ? 'admission' : 'visit' };
 		const sessionId = store.startSession(runId, trigger);
 		return compactionSessionScope.run({ id: sessionId }, async () => {
 			try {
-				const result = await this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost);
+				const result = await this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost, operation);
 				const summary = this.state.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY seq DESC LIMIT 1", sessionId).toArray()[0];
 				if (summary) store.settleSession(sessionId, { kind: 'succeeded', summarySeq: summary.seq });
 				else if (result.length) throw new CompactionSummaryMissingError();
@@ -7804,6 +7796,7 @@ export class BotRuntime {
 
 	private async compactLoopMessageRowsForSession(
 		context: ResultRenderContext, bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal, compacted: LoopMessageRow[], mode: 'auto' | 'manual', metrics: CompactionMetrics, legacyCost?: LegacyHistoryCost,
+		operation = compactionOperationBudget(),
 	): Promise<LoopMessageRow[]> {
 		await this.renewProgressLease(bot.id, runId, signal);
 		const session = compactionSessionScope.getStore();
@@ -7828,7 +7821,6 @@ export class BotRuntime {
 		let providerRows: LoopMessageRow[];
 		let repairs: CompactionResultRow[];
 		let outputLimitShrinkAttempts = 0;
-		let historyRetries = 0;
 		let stalePlans = 0;
 		let successfulInput: unknown;
 		const calibration = this.textTokenCalibration(settings.model);
@@ -7847,6 +7839,13 @@ export class BotRuntime {
 			return error;
 		};
 
+		const discardResponse = () => {
+			// A deterministic summary costs nothing. Charge a provider response
+			// once, when the current plan can no longer use it.
+			if (response && providerActive && ++operation.invalidatedRequests >= maxInvalidatedCompactionRequests) throw historyChanged();
+			response = null;
+		};
+
 		for (;;) {
 			const active = this.activeLoopMessageRows();
 			const candidateSeqs = new Set(candidates.map(row => row.seq));
@@ -7863,6 +7862,7 @@ export class BotRuntime {
 			providerRows = plan.rows;
 			repairs = plan.repairs;
 			if (!providerRows.length) {
+				discardResponse();
 				if (summaryEvent) this.replaceEventPayload(summaryEvent, {
 					...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq), status: 'skipped',
 				});
@@ -7927,7 +7927,7 @@ export class BotRuntime {
 				maxCompletionTokens: compactionLimits.maxCompletionTokens,
 			};
 			if (!response || !sameCompactionInput(successfulInput, input)) {
-				if (response && ++historyRetries > maxCompactionHistoryRetries) throw historyChanged();
+				discardResponse();
 				if (!summaryEvent) {
 					summaryEvent = this.appendEvent(runId, 'compaction', {
 						...compactionEventPayload,
@@ -7942,6 +7942,7 @@ export class BotRuntime {
 				}
 
 				try {
+					if (providerActive) operation.startedRequests += 1;
 					response = providerActive
 						? await this.callProviderForCompaction(
 								settings,
@@ -7992,7 +7993,8 @@ export class BotRuntime {
 		if (!summaryEvent || !compactionEventPayload || !compactionLimits || !response) {
 			throw new Error('Context compaction did not produce a summary event.');
 		}
-		const summary = response.content ? storedCompactionSummary(response.content) : deterministicCompactionSummary('', recentActivity);
+		const finalResponse = response;
+		const summary = finalResponse.content ? storedCompactionSummary(finalResponse.content) : deterministicCompactionSummary('', recentActivity);
 		const summaryPosition = providerRows[providerRows.length - 1]?.position ?? this.nextLoopMessagePosition();
 		let summaryMessage!: BotLoopMessage;
 		const commit = () => {
@@ -8020,14 +8022,14 @@ export class BotRuntime {
 				);
 			}
 			this.recordLoopMessageLog(summaryMessage.seq, 'message', JSON.stringify(summaryMessage.message));
-			if (response.inferenceAttribution) this.recordLoopMessageLog(summaryMessage.seq, 'inference_attribution', JSON.stringify(response.inferenceAttribution));
-			if (response.rawResponse) {
-				this.recordLoopMessageLog(summaryMessage.seq, 'compaction_response', response.rawResponse);
+			if (finalResponse.inferenceAttribution) this.recordLoopMessageLog(summaryMessage.seq, 'inference_attribution', JSON.stringify(finalResponse.inferenceAttribution));
+			if (finalResponse.rawResponse) {
+				this.recordLoopMessageLog(summaryMessage.seq, 'compaction_response', finalResponse.rawResponse);
 			}
 			this.replaceEventPayloadWithoutBroadcast(summaryEvent, {
 				...compactionEventPayload,
 					inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
-				compactionReasoning: compactionReasoningDiagnostic(response.compactionReasoning),
+				compactionReasoning: compactionReasoningDiagnostic(finalResponse.compactionReasoning),
 				status: 'complete',
 				summary,
 				summaryMessageSeq: summaryMessage.seq,
@@ -8066,7 +8068,7 @@ export class BotRuntime {
 			if (repair.kind === 'typed') {
 				const { view } = repair;
 				if (jsonSize(view, storedReadViewByteLimit) === Infinity) continue;
-				const json = runtimeStoredJson(view);
+				const json = JSON.stringify(view);
 				if (json !== row.tool_result_view_json) {
 					const content = renderToolResultView(view, context);
 					this.state.storage.sql.exec('UPDATE loop_messages SET tool_result_view_json = ?, token_estimate = ? WHERE seq = ?', json, estimateTextTokens(content), row.seq);
@@ -8076,7 +8078,7 @@ export class BotRuntime {
 			const content = repair.projection.updatedContent();
 			if (content === undefined) continue;
 			const message = { ...repair.message, content };
-			const json = runtimeStoredJson(message);
+			const json = JSON.stringify(message);
 			this.state.storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', json, estimateLoopMessageTokens(message), row.seq);
 			this.recordLoopMessageLog(row.seq, 'message', json);
 			this.recordLoopMessageLog(row.seq, 'tool_result', content);

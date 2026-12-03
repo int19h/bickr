@@ -110,6 +110,53 @@ describe('provider response groups', () => {
 		expect(storage.database.prepare("SELECT value_json FROM runtime_state WHERE key = 'pending_tool_v3'").get()).toBeUndefined();
 	});
 
+	it.each(['staged here', 'base journal'] as const)('publishes a 400 KB response exactly once from a %s', (source) => {
+		const logs = new AgentLogStore(storage);
+		const requestId = logs.begin({ runId: 'run', eventSeq: 1, purpose: 'loop' });
+		const attemptId = logs.startAttempt(requestId, '{}');
+		const message: ChatMessage = { role: 'assistant', content: 'a'.repeat(200_000), reasoning: 'b'.repeat(200_000) };
+		const publication = {
+			kind: 'provider_response' as const, runId: 'run', requestId, eventSeq: 1, attemptId,
+			assistantSeq: null, pendingCallIds: [] as string[],
+		};
+		if (source === 'base journal') {
+			// This is the shape a completed base release used before a watchdog recovered it.
+			message.tool_calls = [call('pending')];
+			publication.pendingCallIds = ['pending'];
+			storage.sql.exec("INSERT INTO runtime_state (key, value_json) VALUES ('pending_response_v1', ?)", JSON.stringify(publication));
+			storage.sql.exec("INSERT INTO runtime_state (key, value_json) VALUES ('pending_tool_v3', ?)", JSON.stringify({
+				kind: 'provider_group', instructionLocale: 'en', stage: 'reading', runId: 'run',
+				toolCall: call('pending'), args: {}, assistant: message, assistantSeq: null, requestId, requestEventSeq: 1,
+			}));
+		} else {
+			logs.stageResponsePublication(publication);
+		}
+		const completed = JSON.stringify({ message });
+		logs.settle(attemptId, { kind: 'success', response: completed });
+		logs.finish(requestId, 'succeeded');
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage, getWebSockets: () => [] } });
+		storage.transactionSync(() => runtime.settlePendingTool(testResultContext, 'run'));
+		storage.transactionSync(() => runtime.settlePendingTool(testResultContext, 'run'));
+		const rows = store.activeLoopMessageRows();
+		expect(rows.map(row => row.role)).toEqual(source === 'base journal' ? ['assistant', 'tool'] : ['assistant']);
+		expect(JSON.parse(rows[0]!.message_json)).toEqual(message);
+		expect(logs.completedResponse(attemptId)).toBe(completed);
+		expect(logs.responsePublication('run')).toBeNull();
+		expect(storage.sql.exec("SELECT key FROM runtime_state WHERE key = 'pending_tool_v3'").toArray()).toEqual([]);
+	});
+
+	it('extends a large assistant row without changing its content or reasoning', () => {
+		const [assistant, result] = pair('first');
+		assistant.message.content = 'a'.repeat(200_000);
+		assistant.message.reasoning = 'b'.repeat(200_000);
+		const first = store.appendProviderToolResult(testResultContext, assistant, result, null);
+		store.appendProviderToolResult(testResultContext, ...pair('second'), first.seq);
+		expect(store.activeLoopMessageRows().map(row => row.role)).toEqual(['assistant', 'tool', 'tool']);
+		expect(JSON.parse(store.loopMessageRow(first.seq)!.message_json)).toMatchObject({
+			content: assistant.message.content, reasoning: assistant.message.reasoning, tool_calls: [call('first'), call('second')],
+		});
+	});
+
 	it('rolls back request linking with a failed recovery write', () => {
 		const logs = new AgentLogStore(storage);
 		const id = logs.begin({ runId: 'run', eventSeq: 1, purpose: 'loop' });

@@ -1,5 +1,3 @@
-import { runtimeStoredValueByteLimit } from '../constants';
-
 export { runtimeStoredValueByteLimit } from '../constants';
 
 type Mode = 'bytes' | 'units' | 'embedded';
@@ -64,40 +62,4 @@ export function jsonSize(value: unknown, allowance = Infinity, mode: Mode = 'byt
 export function embeddedJsonFits(message: object, content: unknown, byteLimit: number): boolean {
 	const fixed = jsonSize({ ...message, content: '' }, byteLimit);
 	return fixed <= byteLimit && jsonSize(content, byteLimit - fixed, 'embedded') !== Infinity;
-}
-
-export class RuntimeStoredValueTooLargeError extends Error {
-	readonly kind = 'runtime_stored_value_too_large';
-	constructor() {
-		super('The runtime record exceeds the storage allowance.');
-		this.name = 'RuntimeStoredValueTooLargeError';
-	}
-}
-
-export function assertRuntimeStoredValue(value: unknown): void {
-	if (jsonSize(value, runtimeStoredValueByteLimit) === Infinity) throw new RuntimeStoredValueTooLargeError();
-}
-
-function storedStringFits(text: string): boolean {
-	let bytes = 0;
-	for (let index = 0; index < text.length && bytes <= runtimeStoredValueByteLimit; index++) {
-		const unit = text.charCodeAt(index);
-		const next = text.charCodeAt(index + 1);
-		if (unit >= 0xd800 && unit <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-			bytes += 4;
-			index++;
-		} else {
-			bytes += unit < 0x80 ? 1 : unit < 0x800 ? 2 : 3;
-		}
-	}
-	return bytes <= runtimeStoredValueByteLimit;
-}
-
-export function runtimeStoredJson(value: unknown): string {
-	assertRuntimeStoredValue(value);
-	const json = JSON.stringify(value);
-	// The estimator accepts plain records. A future value with a custom JSON
-	// representation still has to pass the final SQL binding limit.
-	if (!storedStringFits(json)) throw new RuntimeStoredValueTooLargeError();
-	return json;
 }

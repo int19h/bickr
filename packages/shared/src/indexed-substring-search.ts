@@ -12,7 +12,7 @@ export type SubstringQueryInput =
 	| { kind: "invalid" }
 	| { kind: "accepted"; query: SubstringSearchQuery };
 
-export const maxSubstringQueryUtf16Units = 160;
+const maxSubstringQueryUtf16Units = 160;
 
 // Cloudflare D1 limits LIKE and GLOB patterns to 50 bytes.
 // Source: https://developers.cloudflare.com/d1/platform/limits/

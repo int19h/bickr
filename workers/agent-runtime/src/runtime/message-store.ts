@@ -1,4 +1,3 @@
-import { runtimeStoredJson } from './json-size';
 import { estimateLoopMessageTokens } from './loop-message-tokens';
 import { readableReasoningFormat } from '@bickr/shared/model';
 import { AgentLogStore } from './agent-log-store';
@@ -208,7 +207,7 @@ export class RuntimeMessageStore {
 			throw new Error('Provider response results must remain contiguous when extending their group.');
 		}
 		const updated = { ...message.message, tool_calls: [...calls, ...extension.calls] };
-		const json = runtimeStoredJson(updated);
+		const json = JSON.stringify(updated);
 		this.storage.sql.exec(`UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?`, json, estimateLoopMessageTokens(updated), row.seq);
 		this.recordLoopMessageLog(row.seq, 'message', json);
 		return { ...message, message: updated, tokenEstimate: estimateLoopMessageTokens(updated) };
@@ -231,8 +230,8 @@ export class RuntimeMessageStore {
 		if (input.origin === 'synthetic_context' && input.message.role === 'assistant' && !input.source) throw new Error('Synthetic assistant content requires a source.');
 		const now = input.createdAt ?? new Date().toISOString();
 		const view = toolResultViewForMessage(input.message);
-		const viewJson = view ? runtimeStoredJson(view) : null;
-		const messageJson = runtimeStoredJson(view ? { role: 'tool', tool_call_id: input.message.tool_call_id } : input.message);
+		const viewJson = view ? JSON.stringify(view) : null;
+		const messageJson = JSON.stringify(view ? { role: 'tool', tool_call_id: input.message.tool_call_id } : input.message);
 		const tokenEstimate = view ? estimateTextTokens(renderToolResultView(view, context)) : estimateLoopMessageTokens(input.message);
 		const position = input.position ?? this.nextLoopMessagePosition();
 		const displayEvent = this.loopMessageDisplayEventRow(input.displayEventSeq);

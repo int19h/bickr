@@ -1677,6 +1677,8 @@ describe("Compaction", () => {
 					estimatedPromptTokens: expectedLimits.nextCompactionTokens + 1,
 					threshold: expectedLimits.nextCompactionTokens,
 				}),
+				undefined,
+				{ startedRequests: 0, invalidatedRequests: 0 },
 			);
 		});
 
