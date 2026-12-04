@@ -26,6 +26,7 @@
 		"backup:kv": "node scripts/copy-cloudflare-kv.mjs",
 		"rehearse:do-transfer": "node scripts/rehearse-do-transfer.mjs",
 		"inference-graph:maintenance": "node scripts/inference-graph-maintenance.mjs",
+		"pretest": "node scripts/check-runtime-compatibility.mjs",
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"check:release": "node scripts/check-release.mjs",
@@ -34,7 +35,7 @@
 		"localization:check": "node scripts/generate-localization.ts --check"
 	},
 	"devDependencies": {
-		"@cloudflare/vitest-pool-workers": "^0.22.0",
+		"@cloudflare/vitest-plugin": "^1.10.3",
 		"@types/node": "^25.6.0",
 		"@types/proper-lockfile": "^4.1.4",
 		"@types/react": "^19.2.14",
@@ -46,7 +47,7 @@
 		"typescript": "~6.0.2",
 		"vite": "^8.0.10",
 		"vitest": "^4.1.5",
-		"wrangler": "4.147.0",
+		"wrangler": "4.171.0",
 		"yaml": "^2.9.1"
 	},
 	"overrides": {

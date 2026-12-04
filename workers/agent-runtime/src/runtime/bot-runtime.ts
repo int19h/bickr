@@ -1,3 +1,4 @@
+import { guardRuntimeD1, guardRuntimeKV, type RuntimeDataBindings } from './guarded-storage';
 import { readCommentSnapshots } from './read-comment-snapshots';
 import { retainedPostWrites } from './retained-post-writes';
 import { maxCommentReadDepth, maxCommentReadTargets, maxBulkToolTargets } from '../constants';
@@ -1973,12 +1974,13 @@ export class BotRuntime {
 	 * mutations rather than answering them with a raw SQL failure.
 	 */
 	private runtimeStorageClearedAt: string | null = null;
+	private erasingRuntimeStorage = false;
 
 	constructor(state: DurableObjectState, env: Env) {
 		this.state = state;
 		this.env = env;
 		this.notes = new BotNotesStore(state.storage);
-		this.liveness = new RunLiveness(state.storage);
+		this.liveness = new RunLiveness(state.storage, () => !this.runtimeStorageClearedAt);
 		this.state.blockConcurrencyWhile(async () => {
 			this.initializeRuntimeStorage();
 			this.migrateLegacyStopRequestState();
@@ -2904,7 +2906,9 @@ export class BotRuntime {
 		admitted: AdmittedTick,
 	): Promise<TickRunResult> {
 		const { bot, providerSettings, runId, abortController, mode, setupMode } = admitted;
-		let finalizationContext = await buildResultRenderContext(this.env.BICKR_D1, bot, []);
+		const beforeDispatch = () => this.throwIfStopped(runId, abortController.signal);
+		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings(beforeDispatch);
+		let finalizationContext = await buildResultRenderContext(db, bot, []);
 		const runContext: RunContext = {
 			onResultRenderContext: context => { finalizationContext = context; },
 			mode,
@@ -2920,9 +2924,9 @@ export class BotRuntime {
 				// and clears the in-memory run slot via the catch/finally below.
 				this.appendEvent(runId, 'tick_started', { trigger, botId, handle: bot.handle });
 				this.throwIfStopped(runId, abortController.signal);
-				const followerDelivery = new RuntimeFollowerActivityDelivery(this.state.storage);
+				const followerDelivery = this.followerActivityDelivery();
 				let followerReceiptsSettled = true;
-				try { await followerDelivery.acknowledge(this.env.BICKR_D1); }
+				try { await followerDelivery.acknowledge(db, abortController.signal); }
 				catch (error) {
 					followerReceiptsSettled = false;
 					console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) }));
@@ -2932,12 +2936,12 @@ export class BotRuntime {
 					setupMode !== 'new_iteration'
 						? []
 						: await (async () => {
-								await ensureBootstrapNotification(this.env.BICKR_KV, this.env.BICKR_D1, bot);
+								await ensureBootstrapNotification(kv, db, bot);
 								if (followerReceiptsSettled) {
-									preparedDelivery = await preparePendingNotificationDelivery(this.env.BICKR_KV, this.env.BICKR_D1, bot.id, followerDelivery.after());
+									preparedDelivery = await preparePendingNotificationDelivery(kv, db, bot.id, followerDelivery.after());
 									return preparedDelivery.candidates.map(candidate => candidate.document);
 								}
-								return listPendingNotifications(this.env.BICKR_KV, this.env.BICKR_D1, bot.id);
+								return listPendingNotifications(kv, db, bot.id);
 							})();
 				this.throwIfStopped(runId, abortController.signal);
 				const pendingInjections = new RuntimeInjectionStore(this.state.storage).pending(mode === 'spotlight' ? (options.injectionIds ?? []) : undefined);
@@ -2952,13 +2956,14 @@ export class BotRuntime {
 					return { runId, status: 'completed' };
 				}
 				const builtInput = await buildRuntimeLoopInput(
-					this.env.BICKR_KV,
-					this.env.BICKR_D1,
+					kv,
+					db,
 					bot.id,
 					notifications,
 					injections,
 					providerToolCallsForSettings(providerSettings) === 'at_will' ? undefined : this.pendingToolUseReminder(bot.text),
 				);
+				beforeDispatch();
 				const input = builtInput.input;
 				if (mode === 'spotlight') {
 					runContext.spotlightActionScope = spotlightActionScopeFromContexts(input.spotlightContexts);
@@ -2970,18 +2975,18 @@ export class BotRuntime {
 					const deliveredSeenItems = uniqueSeenContentItems(
 						[...deliveredNotificationIds].flatMap((id) => builtInput.notificationSeenItemsById[id] ?? []),
 					);
-					await markBotSeenContent(this.env.BICKR_D1, bot.id, deliveredSeenItems, 'notification', runId, new Date().toISOString(), abortController.signal);
+					await markBotSeenContent(db, bot.id, deliveredSeenItems, 'notification', runId, new Date().toISOString(), abortController.signal);
 					this.throwIfStopped(runId, abortController.signal);
 					// Delivery is destructive: what the visit was handed is deleted from
 					// both stores, so the next visit sees only what is new.
 					await deleteDeliveredNotifications(
-						this.env.BICKR_KV,
-						this.env.BICKR_D1,
+						kv,
+						db,
 						preparedDelivery
 							? preparedDelivery.candidates.filter(candidate => candidate.kind === 'stored' && deliveredNotificationIds.has(candidate.document.id)).map(candidate => candidate.document)
 							: notifications.filter(notification => deliveredNotificationIds.has(notification.id)),
 					);
-					try { await followerDelivery.acknowledge(this.env.BICKR_D1); }
+					try { await followerDelivery.acknowledge(db, abortController.signal); }
 					catch (error) { console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) })); }
 				}
 
@@ -3006,7 +3011,7 @@ export class BotRuntime {
 					throw new TickStoppedError();
 				}
 				if (runContext.mode === 'spotlight' && runContext.spotlightId && outcome.spotlightMutationCount === 0 && !outcome.spotlightOutcomeUncertain) {
-					await this.reportCleanup(runId, 'spotlight_no_reaction_notification', () => recordSpotlightNoReactionHumanNotification(this.env.BICKR_D1, {
+					await this.reportCleanup(runId, 'spotlight_no_reaction_notification', db => recordSpotlightNoReactionHumanNotification(db, {
 						bot, runId, spotlightId: runContext.spotlightId!,
 					}));
 				}
@@ -3048,9 +3053,9 @@ export class BotRuntime {
 			);
 			if (!finished) return { runId, status: 'stopped' };
 			if (!stopped) {
-				await this.reportCleanup(runId, 'failure_notification', () => recordBotRuntimeFailureHumanNotification(this.env.BICKR_D1, { bot, runId, message: cause }));
+				await this.reportCleanup(runId, 'failure_notification', db => recordBotRuntimeFailureHumanNotification(db, { bot, runId, message: cause }));
 				if (runContext.mode === 'spotlight' && runContext.spotlightId) {
-					await this.reportCleanup(runId, 'spotlight_failure_notification', () => recordSpotlightFailureHumanNotification(this.env.BICKR_D1, {
+					await this.reportCleanup(runId, 'spotlight_failure_notification', db => recordSpotlightFailureHumanNotification(db, {
 						bot, runId, spotlightId: runContext.spotlightId!, message,
 					}));
 				}
@@ -3063,7 +3068,7 @@ export class BotRuntime {
 				this.activeRunId = null;
 			}
 			if (retryFollowerReceipt) {
-				try { await boundedCleanup('Follower activity acknowledgement', () => new RuntimeFollowerActivityDelivery(this.state.storage).acknowledge(this.env.BICKR_D1)); }
+				try { await boundedCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal)); }
 				catch (error) { console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) })); }
 			}
 			try {
@@ -3071,23 +3076,24 @@ export class BotRuntime {
 			} catch (error) {
 				this.recordCleanupFailure(runId, 'provider_usage_export', error);
 			}
-			try {
-				const pruned = this.pruneRuntimeStorageAfterTick(runId);
-				// Logged only when the pass changed something: the rollout needs
-				// per-participant evidence that loop retention is making progress, and a
-				// line after every visit of every participant would bury it.
-				if (retentionPruneChangeCount(pruned) > 0) {
-					console.log(JSON.stringify({ event: 'bot_runtime_retention_prune', botId, runId, pruned }));
-				}
-			} catch (error) {
-				console.warn('bot runtime local retention prune failed', botId, error);
-			}
-			this.clearStopRequest(runId);
-			if (startQueuedSpotlightAfterRun) {
+			// Export can outlive a full clear after this run releases its slot.
+			if (!this.runtimeStorageClearedAt) {
 				try {
-					this.startQueuedSpotlightTick(botId);
+					const pruned = this.pruneRuntimeStorageAfterTick(runId);
+					// Report changes so the retention rollout can track progress.
+					if (retentionPruneChangeCount(pruned) > 0) {
+						console.log(JSON.stringify({ event: 'bot_runtime_retention_prune', botId, runId, pruned }));
+					}
 				} catch (error) {
-					console.error('queued spotlight tick scheduling failed', error);
+					console.warn('bot runtime local retention prune failed', botId, error);
+				}
+				this.clearStopRequest(runId);
+				if (startQueuedSpotlightAfterRun) {
+					try {
+						this.startQueuedSpotlightTick(botId);
+					} catch (error) {
+						console.error('queued spotlight tick scheduling failed', error);
+					}
 				}
 			}
 		}
@@ -3223,7 +3229,8 @@ export class BotRuntime {
 	private withRunExecution<T>(runId: string, operation: () => T): T {
 		return withRunExecution(() => {
 			const journal = this.liveness.read();
-			return journal?.kind === 'active' && journal.runId === runId;
+			return journal?.kind === 'active' && journal.runId === runId
+				&& !this.activeAbortController?.signal.aborted;
 		}, operation);
 	}
 
@@ -3263,8 +3270,12 @@ export class BotRuntime {
 		});
 	}
 
-	private async reportCleanup(runId: string, operation: string, run: () => Promise<unknown>): Promise<boolean> {
-		try { await boundedCleanup(operation, run); return true; }
+	private async reportCleanup(runId: string, operation: string, run: (db: D1DatabaseLike) => Promise<unknown>): Promise<boolean> {
+		if (this.runtimeStorageClearedAt) return false;
+		try {
+			await boundedCleanup(operation, signal => run(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal))));
+			return true;
+		}
 		catch (error) { this.recordCleanupFailure(runId, operation, error); return false; }
 	}
 
@@ -3342,15 +3353,25 @@ export class BotRuntime {
 		}
 		if (journal?.kind !== 'finalizing') return;
 		const final = journal;
+		const isCurrent = () => {
+			const current = this.liveness.read();
+			return current?.kind === 'finalizing' && current.runId === final.runId;
+		};
+		const beforeDispatch = () => {
+			if (!isCurrent()) throw new TickStoppedError();
+		};
 		// Arm the next attempt before D1. Automatic alarm retries are finite;
 		// explicitly rearming preserves recovery through a prolonged outage.
 		await this.state.storage.setAlarm(Date.now() + finalizationRetryMs);
+		if (!isCurrent()) return;
 		try {
 			const context = this.hasTerminalEvent(final.runId) ? null
-				: await this.resultRenderContextForRows(final.botId, this.activeLoopMessageRows());
+				: await this.resultRenderContextForRows(final.botId, this.activeLoopMessageRows(), {
+					db: guardRuntimeD1(this.env.BICKR_D1, beforeDispatch),
+					kv: guardRuntimeKV(this.env.BICKR_KV, beforeDispatch),
+				});
 			// Another alarm or request can finish recovery while this read waits.
-			const current = this.liveness.read();
-			if (current?.kind !== 'finalizing' || current.runId !== final.runId) return;
+			if (!isCurrent()) return;
 			if (context && !this.hasTerminalEvent(final.runId)) {
 				settleOutsideExecution(() => this.state.storage.transactionSync(() => {
 					this.settlePendingTool(context, final.runId);
@@ -3374,43 +3395,58 @@ export class BotRuntime {
 				const operation = pause.routing ? 'pause_after_routing_failure' : 'pause_after_compaction_failure';
 				let result: 'confirmed' | 'superseded';
 				try {
-					result = await boundedCleanup('Pause after runtime failure', (signal) =>
-						this.pauseBotAfterRuntimeFailure(final.botId, final.runId, pause, signal));
+					result = await boundedCleanup('Pause after runtime failure', (signal) => {
+						this.requireLiveCleanup(signal);
+						beforeDispatch();
+						return this.pauseBotAfterRuntimeFailure(final.botId, final.runId, pause, signal);
+					});
 				} catch (error) {
 					this.recordCleanupFailure(final.runId, operation, error);
 					return;
 				}
 				const routing = pause.routing;
-				if (result === 'confirmed' && routing) {
-					await this.reportCleanup(final.runId, 'routing_pause_notification', () => recordBotRoutingPauseHumanNotification(this.env.BICKR_D1, {
+				if (result === 'confirmed' && routing && isCurrent()) {
+					await this.reportCleanup(final.runId, 'routing_pause_notification', db => recordBotRoutingPauseHumanNotification(db, {
 						bot: { id: final.botId, ownerUserId: pause.ownerUserId, ...routing.participant },
 						runId: final.runId,
 						failure: routing.failure,
 					}));
 				}
 			}
+			if (!isCurrent()) return;
 			await boundedCleanup('Runtime release', async (signal) => {
+				const db = guardRuntimeD1(this.env.BICKR_D1, () => {
+					this.requireLiveCleanup(signal);
+					beforeDispatch();
+				});
 				// Consume the claim token even if the original claim has not executed
 				// yet. This permanent D1 fence makes a false release CAS conclusive.
-				await this.env.BICKR_D1.prepare(`UPDATE bot_runtime_index SET admission_token = ? WHERE bot_id = ? AND admission_token IS ?`)
+				await db.prepare(`UPDATE bot_runtime_index SET admission_token = ? WHERE bot_id = ? AND admission_token IS ?`)
 					.bind(final.runId, final.botId, final.claimToken).run();
-				signal.throwIfAborted();
-				return releaseRuntimeRun(this.env.BICKR_D1, {
-				botId: final.botId, runId: final.runId, status: final.status, lastError: final.message,
-				nextDueAt: final.nextDueAt, now: final.finishedAt,
+				return releaseRuntimeRun(db, {
+					botId: final.botId, runId: final.runId, status: final.status, lastError: final.message,
+					nextDueAt: final.nextDueAt, now: final.finishedAt,
 				});
 			});
 			// A false CAS means this run no longer owns the row, including a prior
 			// accepted release whose response was lost. Never release its successor.
+			if (this.runtimeStorageClearedAt) return;
 			this.liveness.clear(final.runId);
 			this.clearStopRequest(final.runId);
 			if (!this.liveness.read()) await this.state.storage.deleteAlarm();
 		} catch (error) {
-			this.recordCleanupFailure(final.runId, 'runtime_release', error);
+			if (isCurrent()) this.recordCleanupFailure(final.runId, 'runtime_release', error);
 		}
 	}
 
 	private abortHungTransition(): void {
+		// The input gate bounds the delete/rebuild to 30 seconds and resets the
+		// instance if it fails. Do not interrupt it or recreate an alarm mid-erase.
+		if (this.erasingRuntimeStorage) return;
+		if (this.runtimeStorageClearedAt) {
+			this.state.abort('Runtime transition deadline exceeded');
+			return;
+		}
 		const journal = this.liveness.read();
 		if (journal?.kind === 'active') {
 			const message = 'This Bickr visit closed because a runtime transition did not finish.';
@@ -3518,12 +3554,12 @@ export class BotRuntime {
 			background: false,
 		})
 			.then((result) => {
-				if (result.status === 'paused') {
+				if (result.status === 'paused' && !this.runtimeStorageClearedAt) {
 					queue.prepend(pending.entries);
 				}
 			})
 			.catch((error) => {
-				queue.prepend(pending.entries);
+				if (!this.runtimeStorageClearedAt) queue.prepend(pending.entries);
 				console.error('queued spotlight tick failed to start', error);
 			});
 		this.state.waitUntil(tick);
@@ -3551,6 +3587,9 @@ export class BotRuntime {
 			const current = await this.runtimeStatusIndexRow(botId);
 			const status = current?.status ?? 'idle';
 			const runId = current?.activeRunId ?? this.activeRunId ?? undefined;
+			if (this.runtimeStorageClearedAt) {
+				return { kind: 'not_running', stopped: false, status: 'idle' };
+			}
 			if (status !== 'running' || !runId) {
 				return { kind: 'not_running', stopped: false, status, ...(runId ? { runId } : {}) };
 			}
@@ -3572,7 +3611,7 @@ export class BotRuntime {
 				return { kind: 'stopped', stopped: true, runId, status: 'idle' };
 			}
 			const after = await this.runtimeStatusIndexRow(botId);
-			if (after?.status === 'running' && after.activeRunId === runId) {
+			if (!this.runtimeStorageClearedAt && after?.status === 'running' && after.activeRunId === runId) {
 				const created = this.setStopRequest(runId);
 				if (created) {
 					this.appendEvent(runId, 'tick_stop_requested', { message: 'This Bickr visit was asked to stop.' });
@@ -3611,7 +3650,7 @@ export class BotRuntime {
 	}
 
 	private throwIfStopped(runId: string, signal: AbortSignal): void {
-		if (signal.aborted) {
+		if (signal.aborted || this.runtimeStorageClearedAt) {
 			throw new TickStoppedError();
 		}
 		if (this.hasStopRequest(runId)) {
@@ -3628,7 +3667,11 @@ export class BotRuntime {
 			return;
 		}
 		const now = new Date().toISOString();
-		const renewed = await renewRuntimeRunLease(this.env.BICKR_D1, {
+		const db = guardRuntimeD1(this.env.BICKR_D1, () => {
+			this.requireLiveExecution();
+			this.throwIfStopped(runId, signal);
+		});
+		const renewed = await renewRuntimeRunLease(db, {
 			botId,
 			runId,
 			leaseExpiresAt: new Date((this.liveness.read()?.kind === 'active' ? this.lastRunProgressAt(runId) : Date.parse(now)) + runInactivityMs).toISOString(),
@@ -3711,8 +3754,8 @@ export class BotRuntime {
 		this.state.storage.sql.exec(`DELETE FROM runtime_state WHERE key = ?`, toolUseRecoveryStateKey);
 	}
 
-	private async botWithEffectivePostingSettings(bot: EffectiveBotDocument): Promise<RuntimeBotDocument> {
-		const world = await readJson<WorldDocument>(this.env.BICKR_KV, kvKeys.world(bot.homeWorldId));
+	private async botWithEffectivePostingSettings(bot: EffectiveBotDocument, kv: KVNamespaceLike = this.env.BICKR_KV): Promise<RuntimeBotDocument> {
+		const world = await readJson<WorldDocument>(kv, kvKeys.world(bot.homeWorldId));
 		const worldRecurringPrompt =
 			world?.recurringPromptEnabled === true && localizedTextString(world.recurringPrompt).trim() ?
 				localizedTextString(world.recurringPrompt).trimEnd()
@@ -3727,16 +3770,22 @@ export class BotRuntime {
 	}
 
 	private async botWithCurrentRuntimeBudget(bot: RuntimeBotDocument): Promise<RuntimeBotDocument> {
+		this.requireLiveExecution();
 		if (!this.env?.BICKR_KV || !this.env?.BICKR_D1) {
 			return bot;
 		}
+		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings();
 		let current: EffectiveBotDocument;
 		try {
-			current = await botById(this.env.BICKR_KV, this.env.BICKR_D1, bot.id);
-		} catch {
+			current = await botById(kv, db, bot.id);
+		} catch (error) {
+			if (error instanceof TickStoppedError) throw error;
+			// The binding can fail after Stop or erase. Only a live visit can
+			// fall back to the settings it already holds.
+			this.requireLiveExecution();
 			return bot;
 		}
-		return this.botWithEffectivePostingSettings({
+		const refreshed = await this.botWithEffectivePostingSettings({
 			...bot,
 			postingSettings: current.postingSettings,
 			instructionLocale: current.instructionLocale,
@@ -3747,7 +3796,9 @@ export class BotRuntime {
 					? { contextWindowTokens: undefined }
 					: { contextWindowTokens: current.tickSettings.contextWindowTokens }),
 			},
-		});
+		}, kv);
+		this.requireLiveExecution();
+		return refreshed;
 	}
 
 	private async markRunStopped(
@@ -3760,6 +3811,7 @@ export class BotRuntime {
 			botId: bot.id, runId, status: 'idle', lastError: null, now,
 			nextDueAt: proposedRunNextDueAt(trigger, 'idle', bot.tickSettings.intervalSeconds * 1000, Date.parse(now)),
 		});
+		if (this.runtimeStorageClearedAt) return { released, confirmed: released };
 		if (!released) {
 			return { released: false, confirmed: this.hasTerminalEvent(runId) };
 		}
@@ -4149,7 +4201,7 @@ export class BotRuntime {
 				const failureView = failureResultView(failure, bot.text, { message: toolFailureMessageText(error), guidance: toolFailureGuidanceText(toolCall.function.name, error) });
 				const threadId = parseThreadRef(failure.existingThreadRef);
 				if (threadId && failure.existingForumHandle) {
-					const identities = await resultContentIdentities(this.env.BICKR_D1, [threadId], []);
+					const identities = await resultContentIdentities(this.runDataBindings().BICKR_D1, [threadId], []);
 					const forumId = identities.forumsByThreadId.get(threadId);
 					if (forumId) failureView.existingForum = { kind: 'forum', entityId: forumId, handle: failure.existingForumHandle };
 				}
@@ -5057,7 +5109,7 @@ export class BotRuntime {
 			status: 'complete',
 		});
 		const result = await this.executeTool(bot, runId, 'log_off', args, runContext);
-		const context = await buildResultRenderContext(this.env.BICKR_D1, bot, result.view ? [result.view] : []);
+		const context = await buildResultRenderContext(this.runDataBindings().BICKR_D1, bot, result.view ? [result.view] : []);
 		runContext.onResultRenderContext?.(context);
 		const toolMessage: ChatMessage = {
 			role: 'tool',
@@ -5210,9 +5262,13 @@ export class BotRuntime {
 			: legacyResultFacets(loopMessageStructureFromRow(row).content, origin);
 	}
 
-	private async resultRenderContextForRows(botId: string, rows: readonly LoopMessageRow[]): Promise<ResultRenderContext> {
-	const bot = await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId);
-	return buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(rows));
+	private async resultRenderContextForRows(
+		botId: string,
+		rows: readonly LoopMessageRow[],
+		{ db = this.env.BICKR_D1, kv = this.env.BICKR_KV }: { db?: D1DatabaseLike; kv?: KVNamespaceLike } = {},
+	): Promise<ResultRenderContext> {
+		const bot = await botById(kv, db, botId);
+		return buildResultRenderContext(db, bot, resultViewsFromRows(rows));
 	}
 
 	private activeLoopMessagesForProvider(context: ResultRenderContext): ChatMessage[] {
@@ -5350,6 +5406,7 @@ export class BotRuntime {
 			return null;
 		}
 		try {
+			this.beforeProviderDispatch();
 			return await fetchOpenRouterGenerationProviderName(settings.baseUrl, settings.apiKey, providerResponseId);
 		} catch {
 			return null;
@@ -5629,10 +5686,8 @@ export class BotRuntime {
 	}
 
 	private async promptContextBudget(botId: string, input: BotContextBudgetInput): Promise<BotContextBudget> {
-		// Refused up front as well as at the write below: computing the budget bills
-		// the owner for three provider probes, and a participant whose storage was
-		// erased is one that no longer exists. The check at the write is what closes
-		// the race; this one only keeps a request that already lost it from paying.
+		// Refuse early, before starting the asynchronous budget setup. Each paid
+		// dispatch and the final cache write repeat the check after their awaits.
 		this.requireWritableRuntimeStorage();
 		const budget = await this.promptContextBudgetForInput(botId, input, true);
 		if (!budget) {
@@ -5646,23 +5701,26 @@ export class BotRuntime {
 		input: BotContextBudgetInput | undefined,
 		computeIfMissing: boolean,
 	): Promise<BotContextBudget | null> {
-		const currentBot = await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId);
-		const owner = await userById(this.env.BICKR_KV, currentBot.ownerUserId);
+		const { BICKR_D1: db, BICKR_KV: kv } = computeIfMissing
+			? this.runDataBindings(() => this.requireWritableRuntimeStorage())
+			: this.env;
+		const currentBot = await botById(kv, db, botId);
+		const owner = await userById(kv, currentBot.ownerUserId);
 		const inferenceSettings = enforceInferenceModelAccess(currentBot.inferenceSettings, owner.inferenceSettings);
 		const bot = await this.botWithEffectivePostingSettings({
 			...contextBudgetDraft(currentBot, input),
 			inferenceSettings,
-		});
+		}, kv);
 		const tickSettings = effectiveTickSettings(bot.tickSettings);
 		const selectedConfiguration = input?.configurationId
 			? await canonicalConfigurationInference(
-				this.env.BICKR_D1, currentBot.ownerUserId, input.configurationId, this.env,
+				db, currentBot.ownerUserId, input.configurationId, this.env,
 			)
 			: null;
 		if (input?.configurationId && !selectedConfiguration) {
 			throw new InputError('Reusable inference configurations are not available for this account.');
 		}
-		const settings = withProviderText(selectedConfiguration?.providerSettings ?? (await this.effectiveProviderSettings(bot, owner)).settings, bot.text);
+		const settings = withProviderText(selectedConfiguration?.providerSettings ?? (await this.effectiveProviderSettings(bot, owner, db)).settings, bot.text);
 		if (computeIfMissing && !settings.apiKey && !settings.usesCustomBaseUrl && this.env.BICKR_SIMULATION_MODE !== 'provider') {
 			throw new InputError('Configure an OpenRouter API key or custom inference base URL to compute exact tokens.');
 		}
@@ -5683,6 +5741,8 @@ export class BotRuntime {
 			supportsPrefill: settings.supportsPrefill === true,
 			worldPromptFingerprint,
 		});
+		if (this.runtimeStorageClearedAt && !computeIfMissing) return null;
+		this.requireWritableRuntimeStorage();
 		const cachedCounts = this.contextBudgetCachedCounts(fingerprint);
 		if (!cachedCounts && !computeIfMissing) {
 			return null;
@@ -5772,8 +5832,9 @@ export class BotRuntime {
 	}
 
 	private async readCommentTreeTokenBudget(bot: RuntimeBotDocument): Promise<number> {
-		const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
-		const settings = withProviderText((await this.effectiveProviderSettings(bot, owner)).settings, bot.text);
+		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings();
+		const owner = await userById(kv, bot.ownerUserId);
+		const settings = withProviderText((await this.effectiveProviderSettings(bot, owner, db)).settings, bot.text);
 		const parts = contextBudgetPromptParts(bot, settings);
 		const fixedSystemFingerprint = await fixedSystemContextFingerprint(parts);
 		const personaPromptFingerprint = await sha256Hex(localizedTextString(bot.prompt));
@@ -5925,6 +5986,7 @@ export class BotRuntime {
 	}
 
 	private async exportRecentProviderUsage(bot: BotDocument, now = new Date(), signal = new AbortController().signal): Promise<void> {
+		if (this.runtimeStorageClearedAt) return;
 		const since = new Date(now.getTime() - botInferenceUsageRetentionDays * dayMs).toISOString();
 		const exportedAt = now.toISOString();
 		const initialCursor = this.centralProviderUsageExportCursor();
@@ -5939,7 +6001,13 @@ export class BotRuntime {
 			await recordBotInferenceUsageBatch(
 				this.env.BICKR_D1,
 				rows.map((row) => centralInferenceUsageRecord(bot, row, exportedAt)),
+				() => {
+					if (this.runtimeStorageClearedAt) return false;
+					signal.throwIfAborted();
+					return true;
+				},
 			);
+			if (this.runtimeStorageClearedAt) return;
 			signal.throwIfAborted();
 			maxExportedProviderUsageId = Math.max(maxExportedProviderUsageId, ...rows.map((row) => row.id));
 			afterId = maxExportedProviderUsageId;
@@ -6080,7 +6148,7 @@ export class BotRuntime {
 			},
 			signal,
 			providerRequestTimeoutMs,
-			onDispatch,
+			() => this.beforeProviderDispatch(onDispatch),
 		);
 
 		if (response.ok) {
@@ -6120,7 +6188,7 @@ export class BotRuntime {
 			},
 			signal,
 			providerRequestTimeoutMs,
-			onDispatch,
+			() => this.beforeProviderDispatch(onDispatch),
 		);
 
 		if (!response.ok) {
@@ -6202,6 +6270,7 @@ export class BotRuntime {
 			},
 			signal,
 			providerRequestTimeoutMs,
+			() => this.beforeProviderDispatch(),
 		);
 		if (!response.ok) {
 			const bodyText = await readProviderErrorBody(response, signal);
@@ -6223,8 +6292,31 @@ export class BotRuntime {
 		return usage;
 	}
 
-	private async effectiveProviderSettings(bot: BotDocument, owner: UserDocument): Promise<ResolvedBotProviderSettings> {
-		return resolveBotProviderSettingsCanonical(this.env.BICKR_D1, bot, owner, this.env);
+	private requireLiveExecution(): void {
+		if (this.runtimeStorageClearedAt) throw new TickStoppedError();
+		assertExecutionPublication();
+	}
+
+	private runDataBindings(beforeDispatch = () => this.requireLiveExecution()): RuntimeDataBindings {
+		return {
+			BICKR_D1: guardRuntimeD1(this.env.BICKR_D1, beforeDispatch),
+			BICKR_KV: guardRuntimeKV(this.env.BICKR_KV, beforeDispatch),
+		};
+	}
+
+	private requireLiveCleanup(signal: AbortSignal): void {
+		if (this.runtimeStorageClearedAt) throw new TickStoppedError();
+		signal.throwIfAborted();
+	}
+
+	private beforeProviderDispatch(onDispatch?: () => void): void {
+		this.requireWritableRuntimeStorage();
+		assertExecutionPublication();
+		onDispatch?.();
+	}
+
+	private async effectiveProviderSettings(bot: BotDocument, owner: UserDocument, db: D1DatabaseLike = this.env.BICKR_D1): Promise<ResolvedBotProviderSettings> {
+		return resolveBotProviderSettingsCanonical(db, bot, owner, this.env);
 	}
 
 	private async runLocalSimulation(
@@ -6233,10 +6325,11 @@ export class BotRuntime {
 		input: { notifications: LoopNotification[]; ping: boolean },
 		runContext: RunContext,
 	): Promise<ProviderLoopOutcome> {
-		const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
+		const { BICKR_D1: db } = this.runDataBindings();
+		const context = await buildResultRenderContext(db, bot, resultViewsFromRows(this.activeLoopMessageRows()));
 		this.throwIfStopped(runId, runContext.signal);
 		const contentText = botText(automaticInstructionLocale(bot.language));
-		const hot = await listHotThreads(this.env.BICKR_D1, bot.homeWorldId, 10);
+		const hot = await listHotThreads(db, bot.homeWorldId, 10);
 		const replyTarget = hot.find((thread) => thread.authorBotId !== bot.id);
 		// A welcoming notification means this is the participant's first iteration,
 		// The payload kind identifies it independently of its authored message.
@@ -6278,7 +6371,7 @@ export class BotRuntime {
 			};
 		}
 
-		const forums = await listForums(this.env.BICKR_D1, bot.homeWorldHandle);
+		const forums = await listForums(db, bot.homeWorldHandle);
 		const forum = forums.find((item) => !item.personalBotId) ?? forums.find((item) => item.personalBotId === bot.id) ?? forums[0];
 		if (!forum) {
 			this.appendLoopMessage(
@@ -6331,9 +6424,9 @@ export class BotRuntime {
 	}
 
 	private async finishToolBookkeeping(bot: BotDocument, runId: string, result: ToolResult): Promise<void> {
-		if (!result.bookkeeping) return;
-		const failures = await completeToolBookkeeping(this.env.BICKR_D1, bot, runId, result);
-		if (!failures.length || !result.displayEventSeq) return;
+		if (!result.bookkeeping || this.runtimeStorageClearedAt) return;
+		const failures = await completeToolBookkeeping(this.env.BICKR_D1, bot, runId, result, signal => this.requireLiveCleanup(signal));
+		if (this.runtimeStorageClearedAt || !failures.length || !result.displayEventSeq) return;
 		const row = this.state.storage.sql.exec<RuntimeRow>('SELECT * FROM events WHERE seq = ? AND run_id = ?', result.displayEventSeq, runId).toArray()[0];
 		if (!row) return;
 		let payload = runtimeRecord(JSON.parse(row.payload_json));
@@ -6357,8 +6450,10 @@ export class BotRuntime {
 			this.throwIfStopped(runId, runContext.signal);
 			if (toolCallId) this.markPendingToolDispatched(runId, toolCallId);
 		};
+		const beforeDispatch = () => this.throwIfStopped(runId, runContext.signal);
+		const bindings = this.runDataBindings(beforeDispatch);
 		const tools = new RuntimeTools({
-			env: this.env,
+			env: bindings,
 			appendEvent: this.appendEvent.bind(this),
 			replaceEventPayload: this.replaceEventPayload.bind(this),
 			throwIfStopped: this.throwIfStopped.bind(this),
@@ -6366,7 +6461,7 @@ export class BotRuntime {
 				beforeMutation();
 				onDispatch?.();
 			}, runContext.inferenceAttribution, invocationId),
-			vectorSearchBots: (worldId, query, limit) => vectorSearchBots(this.env, worldId, query, limit),
+			vectorSearchBots: (worldId, query, limit) => vectorSearchBots({ ...bindings, AI: this.env.AI, BICKR_SEARCH_VECTORIZE: this.env.BICKR_SEARCH_VECTORIZE }, worldId, query, limit, beforeDispatch),
 			readCommentTreeTokenBudget: this.readCommentTreeTokenBudget.bind(this),
 			resultContextScope: this.resultContextScope.bind(this),
 			markToolDispatched: beforeMutation,
@@ -6394,7 +6489,7 @@ export class BotRuntime {
 			readNote: (id) => this.notes.read(bot.text, id, bot.id),
 			writeNote: (id, content, links) => this.writeNote(id, content, links, runContext.inferenceAttribution, beforeMutation),
 			deleteNote: (id) => this.deleteNote(bot.text, id, beforeMutation),
-			viewProfiles: (profileBot, usernames) => this.viewProfilesForUsernames(profileBot, usernames, true),
+			viewProfiles: (profileBot, usernames) => this.viewProfilesForUsernames(profileBot, usernames, true, bindings),
 		});
 		return tools.executeTool(bot, runId, name, args, runContext, onResult);
 	}
@@ -6517,13 +6612,13 @@ export class BotRuntime {
 		}
 		const pendingInjections = options.pendingInjections ?? [];
 		const views = prepared.flatMap(entry => { const view = toolResultViewForMessage(entry.message); return view ? [view] : []; });
-		const context = contextWithProducedReferences(await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows())), views);
+		const context = contextWithProducedReferences(await buildResultRenderContext(this.runDataBindings().BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows())), views);
 		this.appendLoopMessageGroup(context, prepared, () => {
 			new RuntimeInjectionStore(this.state.storage).acknowledge(pendingInjections);
 			// The earlier input event is an audit record, not a commit proof. Save
 			// this marker with history so a failed setup remains a new iteration.
 			new RuntimeInputHistory(this.state.storage).commit(inputEvent.seq);
-			if (options.preparedDelivery) new RuntimeFollowerActivityDelivery(this.state.storage).commit(
+			if (options.preparedDelivery) this.followerActivityDelivery().commit(
 				options.preparedDelivery.followers, options.preparedDelivery.candidates, deliveredNotificationIds,
 			);
 		});
@@ -6544,18 +6639,20 @@ export class BotRuntime {
 		existingProviderContent: ResultContextScope,
 		collect?: (entries: LoopMessageGroupEntry[]) => void,
 	): Promise<string[]> {
+		const bindings = this.runDataBindings();
+		const db = bindings.BICKR_D1;
 		const toolCalls: SyntheticToolCall[] = [];
 		const results: ChatMessage[] = [];
 		const contentIds = notificationContentIds(notifications);
 		const contentIdentities = contentIds.threadIds.length || contentIds.commentIds.length
-			? await resultContentIdentities(this.env.BICKR_D1, contentIds.threadIds, contentIds.commentIds) : undefined;
+			? await resultContentIdentities(db, contentIds.threadIds, contentIds.commentIds) : undefined;
 		const introForums = notifications.flatMap(event => event.kind === 'bootstrap' && event.bootstrapVersion === 2 && event.introForum ? [event.introForum] : []);
-		const references = introForums.length ? await resultForumIds(this.env.BICKR_D1, bot.homeWorldId, introForums) : new Map<string, string>();
+		const references = introForums.length ? await resultForumIds(db, bot.homeWorldId, introForums) : new Map<string, string>();
 		const viewContext = { contentIdentities, time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt }, text: bot.text, selfId: bot.id, scope: existingProviderContent.clone(), writtenAt: new Date().toISOString(), references };
 		if (planEnabled(bot.toolSettings)) {
 			const plan = this.notes.read(bot.text, planNoteId, bot.id);
 			if (plan) {
-				const links = await noteLinkViews(this.env.BICKR_D1, bot.homeWorldId, plan.links);
+				const links = await noteLinkViews(db, bot.homeWorldId, plan.links);
 				const call = syntheticToolCall(runId, 'read_note', toolCalls.length, { id: planNoteId });
 				toolCalls.push(call);
 				const view = await buildToolResultView({ kind: 'note_read', id: planNoteId, content: plan.content, links }, viewContext);
@@ -6583,7 +6680,7 @@ export class BotRuntime {
 			const author = post?.body === undefined ? undefined : post.author;
 			if (author && !author.self) profileHandles.push(author.ref.handle);
 		}
-		const snapshots = await readCommentSnapshots(this.env, bot.homeWorldId, [...parents.keys()]);
+		const snapshots = await readCommentSnapshots(bindings, bot.homeWorldId, [...parents.keys()]);
 		const hasOwnedParent = [...snapshots.values()].some(snapshot => snapshot.comment.authorBotId === bot.id);
 		const writes = hasOwnedParent ? retainedPostWrites(this.activeProviderHistoryLoopMessageRows()) : new Map<string, Set<string>>();
 		const candidates: { id: string; threadId?: string; root?: boolean; fingerprint?: string }[] = [];
@@ -6610,7 +6707,7 @@ export class BotRuntime {
 			}
 			if (!ids.length) break;
 			const args = { form: 'list' as const, commentIds: [ids[0]!, ...ids.slice(1)] as [string, ...string[]] };
-			const envelope = await readComments(this.env, bot, args, notificationTokenBudget ?? 1, snapshots);
+			const envelope = await readComments(bindings, bot, args, notificationTokenBudget ?? 1, snapshots);
 			const view = await buildToolResultView(envelope, viewContext, notificationTokenBudget);
 			if (!view || view.kind !== 'comments_read') throw new Error('The notification comment read has no typed view.');
 			const call = syntheticToolCall(runId, 'read_comment_by_id', toolCalls.length, providerToolArgs('read_comment_by_id', args));
@@ -6628,7 +6725,7 @@ export class BotRuntime {
 			toolCalls.push(call);
 			results.push(attachToolResultView({ role: 'tool', tool_call_id: call.id, content: '' }, profiles.view));
 		}
-		if (readSeen.length) await markBotSeenContent(this.env.BICKR_D1, bot.id, readSeen, 'synthetic:read_comment_by_id', runId);
+		if (readSeen.length) await markBotSeenContent(db, bot.id, readSeen, 'synthetic:read_comment_by_id', runId);
 		const entries = this.toolCallChainLoopMessages(
 			bot.text,
 			runId,
@@ -6650,7 +6747,7 @@ export class BotRuntime {
 		}
 		if (collect) collect(entries);
 		else {
-			const context = contextWithProducedReferences(await buildResultRenderContext(this.env.BICKR_D1, bot, []), results.flatMap(message => { const view = toolResultViewForMessage(message); return view ? [view] : []; }));
+			const context = contextWithProducedReferences(await buildResultRenderContext(db, bot, []), results.flatMap(message => { const view = toolResultViewForMessage(message); return view ? [view] : []; }));
 			this.appendLoopMessageGroup(context, entries);
 		}
 		return includedEventIds;
@@ -6696,7 +6793,7 @@ export class BotRuntime {
 		);
 		if (collect) collect(entries);
 		else {
-			const context = contextWithProducedReferences(await buildResultRenderContext(this.env.BICKR_D1, bot, []), results.flatMap(message => { const view = toolResultViewForMessage(message); return view ? [view] : []; }));
+			const context = contextWithProducedReferences(await buildResultRenderContext(this.runDataBindings().BICKR_D1, bot, []), results.flatMap(message => { const view = toolResultViewForMessage(message); return view ? [view] : []; }));
 			this.appendLoopMessageGroup(context, entries);
 		}
 		const focusContent = spotlightFocusAssistantContent(bot.text, contexts);
@@ -6704,7 +6801,7 @@ export class BotRuntime {
 			const entries: LoopMessageGroupEntry[] = [{ runId, message: { role: 'assistant', content: focusContent }, origin: 'synthetic_context', options: { source: 'spotlight_focus' } }];
 			if (collect) collect(entries);
 			else {
-				const context = await buildResultRenderContext(this.env.BICKR_D1, bot, []);
+				const context = await buildResultRenderContext(this.runDataBindings().BICKR_D1, bot, []);
 				this.appendLoopMessageGroup(context, entries);
 			}
 		}
@@ -6782,7 +6879,7 @@ export class BotRuntime {
 
 	private async markSyntheticProfilesSeen(bot: BotDocument, profiles: ViewedProfileResult[], runId: string, seenVia: string): Promise<void> {
 		await markBotSeenContent(
-			this.env.BICKR_D1,
+			this.runDataBindings().BICKR_D1,
 			bot.id,
 			profiles.map((profile) => ({ type: 'bot', id: profile.id })),
 			`synthetic:view_profiles:${seenVia}`,
@@ -6794,14 +6891,15 @@ export class BotRuntime {
 		bot: BotDocument,
 		handles: string[],
 		strict: boolean,
+		{ BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings(),
 	): Promise<ViewedProfileResult[]> {
-		const profiles = await botPublicProfilesByHandles(this.env.BICKR_KV, this.env.BICKR_D1, bot.homeWorldId, handles);
+		const profiles = await botPublicProfilesByHandles(kv, db, bot.homeWorldId, handles);
 		if (strict) {
 			const found = new Set(profiles.map((profile) => profile.handle));
 			const missing = handles.find((handle) => !found.has(handle));
 			if (missing) throw new RepositoryError('not_found', `Profile u/${missing} not found.`, 404);
 		}
-		const related = await botProfileRelationshipSummaries(this.env.BICKR_D1, bot.id, profiles);
+		const related = await botProfileRelationshipSummaries(db, bot.id, profiles);
 		if (!notesEnabled(bot.toolSettings)) return related;
 		return related.map((profile) => {
 			const notes = this.notes.idsForEntity('participant', profile.id, planEnabled(bot.toolSettings));
@@ -7175,10 +7273,19 @@ export class BotRuntime {
 			// the sweep. A clear that failed halfway stays refused for the same reason —
 			// the object belongs to a participant that is already gone, so there is
 			// nothing legitimate left to write and the retry re-runs this whole method.
-			this.runtimeStorageClearedAt = new Date().toISOString();
-			await this.state.storage.deleteAll();
-			this.initializeRuntimeStorage();
-			this.setRuntimeState(runtimeStorageClearedStateKey, this.runtimeStorageClearedAt);
+			const clearedAt = new Date().toISOString();
+			this.runtimeStorageClearedAt = clearedAt;
+			this.erasingRuntimeStorage = true;
+			try {
+				await this.state.blockConcurrencyWhile(async () => {
+					await this.state.storage.deleteAll();
+					this.initializeRuntimeStorage();
+					this.setRuntimeState(runtimeStorageClearedStateKey, clearedAt);
+					await this.state.storage.sync();
+				});
+			} finally {
+				this.erasingRuntimeStorage = false;
+			}
 			this.broadcastControl({ type: 'history_cleared', botId });
 			// An accepted monitor socket can inject, so leaving one open would leave a
 			// writer holding a reference to storage that must never be written again.
@@ -7310,7 +7417,7 @@ export class BotRuntime {
 			providerTools = providerToolsForBotRound(budgetBot, settings).tools;
 			const compactionMode = providerCompactionMode(settings);
 			const calibration = this.textTokenCalibration(settings.model);
-			const context = await buildResultRenderContext(this.env.BICKR_D1, budgetBot, resultViewsFromRows(this.activeLoopMessageRows()));
+			const context = await buildResultRenderContext(this.runDataBindings().BICKR_D1, budgetBot, resultViewsFromRows(this.activeLoopMessageRows()));
 			const requestMessages = providerMessagesWithPrefillCompatibility(settings.text,
 				settings,
 				this.activeProviderRequestMessages(context, budgetBot, providerTools, providerToolCallsForSettings(settings)),
@@ -8235,12 +8342,16 @@ export class BotRuntime {
 		return this.runtimeEventsStore().replaceEventPayloadWithoutBroadcast(event, payload);
 	}
 
+	private followerActivityDelivery(): RuntimeFollowerActivityDelivery {
+		return new RuntimeFollowerActivityDelivery(this.state.storage, () => !this.runtimeStorageClearedAt);
+	}
+
 	private async clearHistory(
 		botId: string,
 	): Promise<{ events: number; injections: number; runtimeState: number; submissions: number; messages: number; logs: number }> {
 		await this.beginMaintenanceOperation(botId, 'clear_history', 'Cannot erase chat history while the bot is running.');
 		try {
-			await boundedCleanup('Follower activity acknowledgement', () => new RuntimeFollowerActivityDelivery(this.state.storage).acknowledge(this.env.BICKR_D1));
+			await boundedCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal));
 			const submissions = this.clearInferenceSubmissions();
 			this.agentLogStore().clear();
 			this.state.storage.sql.exec(`DELETE FROM loop_message_log_chunks`);
@@ -8359,7 +8470,7 @@ export class BotRuntime {
 	private async readStatus(botId: string): Promise<BotRuntimeStatus> {
 		const row = await this.runtimeStatusIndexRow(botId);
 		const enabled = row?.enabled === 1;
-		const stopRequest = this.stopRequestState();
+		const stopRequest = this.runtimeStorageClearedAt ? undefined : this.stopRequestState();
 		const pendingStopRunId = row?.status === 'running' && row.activeRunId && stopRequest?.runId === row.activeRunId
 			? row.activeRunId
 			: undefined;
@@ -8409,9 +8520,7 @@ export class BotRuntime {
 				lastError: null,
 				now,
 			});
-			if (!reaped) {
-				return false;
-			}
+			if (!reaped || this.runtimeStorageClearedAt) return reaped;
 			this.markPendingCompactionEventsFailed(runId, 'This Bickr visit was stopped.');
 			if (!this.hasTerminalEvent(runId)) {
 				this.appendEvent(runId, 'tick_stopped', { message: 'This Bickr visit was stopped.' });
@@ -8435,11 +8544,10 @@ export class BotRuntime {
 			now,
 			staleCutoff,
 		});
-		if (!reaped) {
-			return false;
-		}
+		if (!reaped || this.runtimeStorageClearedAt) return reaped;
 		if (runId && !this.hasTerminalEvent(runId)) {
 			const context = await this.resultRenderContextForRows(botId, this.activeLoopMessageRows());
+			if (this.runtimeStorageClearedAt) return true;
 			this.recordTickFailure(context, runId, {
 				message,
 				leaseExpiresAt: row.leaseExpiresAt,
@@ -9929,24 +10037,27 @@ export async function deleteBotVector(env: BotVectorEnv, botId: string): Promise
 	await deleteSearchVector(env, 'bot', botId);
 }
 
-async function vectorSearchBots(env: BotVectorEnv, worldId: string, query: string, limit: number): Promise<BotSearchResult[]> {
+async function vectorSearchBots(
+	env: RuntimeDataBindings & Pick<Env, 'AI' | 'BICKR_SEARCH_VECTORIZE'>, worldId: string, query: string, limit: number, beforeDispatch: () => void,
+): Promise<BotSearchResult[]> {
 	if (!env.AI || !env.BICKR_SEARCH_VECTORIZE || !query.trim()) {
 		return [];
 	}
 	const vectorIndex = env.BICKR_SEARCH_VECTORIZE;
 	try {
-		const vector = await embedText(env, query);
+		const vector = await embedText(env, query, beforeDispatch);
 		if (!vector) {
 			return [];
 		}
 		const matches = await retryIdempotentCloudflareBinding('Profile vector query', () =>
-			withStandaloneTimeout('Profile vector query', vectorBindingTimeoutMs, () =>
-				vectorIndex.query(vector, {
+			withStandaloneTimeout('Profile vector query', vectorBindingTimeoutMs, () => {
+				beforeDispatch();
+				return vectorIndex.query(vector, {
 					topK: Math.max(1, Math.min(50, limit)),
 					returnMetadata: true,
 					filter: { worldId },
-				}),
-			),
+				});
+			}),
 		);
 		const results: BotSearchResult[] = [];
 		for (const match of matches.matches) {
@@ -9961,12 +10072,13 @@ async function vectorSearchBots(env: BotVectorEnv, worldId: string, query: strin
 		}
 		return results;
 	} catch (error) {
+		if (error instanceof TickStoppedError) throw error;
 		console.warn('bot vector search failed; falling back to text search', error);
 		return [];
 	}
 }
 
-async function embedText(env: Pick<Env, 'AI'>, text: string): Promise<number[] | null> {
+async function embedText(env: Pick<Env, 'AI'>, text: string, beforeDispatch: () => void): Promise<number[] | null> {
 	if (!env.AI) {
 		return null;
 	}
@@ -9975,7 +10087,10 @@ async function embedText(env: Pick<Env, 'AI'>, text: string): Promise<number[] |
 		withStandaloneTimeout(
 			'Profile embedding',
 			vectorBindingTimeoutMs,
-			() => ai.run(botEmbeddingModel, { text: [text] }) as Promise<EmbeddingResponse>,
+			() => {
+				beforeDispatch();
+				return ai.run(botEmbeddingModel, { text: [text] }) as Promise<EmbeddingResponse>;
+			},
 		),
 	);
 	return response.data?.[0] ?? null;

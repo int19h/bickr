@@ -4,16 +4,19 @@ import { renderStoredLoopMessage } from "../workers/agent-runtime/src/runtime/re
 import { env } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
-import { rawBotById } from '@bickr/shared/repository';
+import { botById, rawBotById } from '@bickr/shared/repository';
+import type { D1DatabaseLike } from '@bickr/shared/storage';
 import { RunLiveness, runInactivityMs } from '../workers/agent-runtime/src/runtime/run-liveness';
 import { botText, type BotText } from '../workers/agent-runtime/src/localization';
 import type { BotInferenceSubmissionMessage, BotRuntimeEvent, BotRuntimeEventType } from '@bickr/shared/model';
+import type { RuntimeBotDocument } from '../workers/agent-runtime/src/types';
+import { recordD1Calls } from './helpers/d1-call-boundary';
 import { authCookie, createBotForTest, seedWorld, testEnv } from './helpers/index-harness';
 
 const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
 type InspectRuntime = {
 	withRunExecution<T>(runId: string, operation: () => T): T;
-	env: { BICKR_D1: D1Database };
+	env: { BICKR_D1: D1DatabaseLike };
 	admitTick(botId: string, trigger: 'manual', options: object): Promise<{ admitted: boolean; result?: { status: string } }>;
 	effectiveProviderSettings: () => Promise<object>;
 	activeRunId: string | null;
@@ -22,6 +25,8 @@ type InspectRuntime = {
 	broadcastProviderDelta(runId: string, seq: number, payload: object): void;
 	finalizeRun(_context: typeof testResultContext, runId: string, type: 'tick_failed', payload: object): Promise<boolean>;
 	stopTick(botId: string): Promise<{ kind: string }>;
+	clearRuntimeStorage(botId: string): Promise<{ clearedAt: string }>;
+	botWithCurrentRuntimeBudget(bot: RuntimeBotDocument): Promise<RuntimeBotDocument>;
 	setPendingTool(text: BotText, runId: string, call: { id: string; type: 'function'; function: { name: string; arguments: string } }, args: Record<string, unknown>, assistant: BotInferenceSubmissionMessage, assistantSeq: number | null, request: { id: string; eventSeq: number }): void;
 	markPendingToolDispatched(runId: string, toolCallId: string): void;
 };
@@ -68,6 +73,63 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
 		await runInDurableObject(stub, (_, state) => {
 			expect(new RunLiveness(state.storage).read()?.kind).toBe('active');
+		});
+	});
+
+	it('stops the compaction budget refresh before a second read after erasure', async () => {
+		const { stub, bot, runId } = await running('budget-refresh-overlap');
+		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
+		const participant = { ...document, text: botText('en') };
+		await runInDurableObject(stub, async (instance, state) => {
+			const runtime = instance as unknown as InspectRuntime;
+			const original = runtime.env;
+			const firstRead = Promise.withResolvers<void>();
+			const resume = Promise.withResolvers<void>();
+			const { binding, calls } = recordD1Calls(original.BICKR_D1, async ({ method, queries }) => {
+				if (calls.length === 1 && method === 'first' && queries[0]?.sql.includes('SELECT bot_id AS id FROM bots_index WHERE bot_id = ? AND deleted_at IS NULL')) {
+					firstRead.resolve();
+					await resume.promise;
+				}
+			});
+			runtime.env = { ...original, BICKR_D1: binding };
+			const refresh = runtime.withRunExecution(runId, () => runtime.botWithCurrentRuntimeBudget(participant))
+				.catch((error: unknown) => error);
+			try {
+				await Promise.race([firstRead.promise, refresh]);
+				expect(calls).toHaveLength(1);
+				expect(await runtime.stopTick(bot.id)).toMatchObject({ kind: 'stopped' });
+				const { clearedAt } = await runtime.clearRuntimeStorage(bot.id);
+				expect(state.storage.sql.exec("SELECT key FROM runtime_state WHERE key = 'runtime_storage_cleared_at'").toArray()).toHaveLength(1);
+				await original.BICKR_D1.prepare('UPDATE bots_index SET deleted_at = ? WHERE bot_id = ?').bind(clearedAt, bot.id).run();
+				const beforeResume = calls.length;
+				resume.resolve();
+				const outcome = await refresh;
+				expect(calls.slice(beforeResume)).toEqual([]);
+				expect(outcome).toMatchObject({ name: 'TickStoppedError' });
+			} finally {
+				resume.resolve();
+				await refresh;
+				runtime.env = original;
+			}
+		});
+	});
+
+	it('keeps the cached compaction budget when the participant lookup fails during a live visit', async () => {
+		const { stub, bot, runId } = await running('budget-refresh-fallback');
+		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
+		const participant = { ...document, text: botText('en') };
+		await runInDurableObject(stub, async instance => {
+			const runtime = instance as unknown as InspectRuntime;
+			const original = runtime.env;
+			const { binding, calls } = recordD1Calls(original.BICKR_D1, async () => { throw new Error('temporary D1 failure'); });
+			runtime.env = { ...original, BICKR_D1: binding };
+			try {
+				const refreshed = await runtime.withRunExecution(runId, () => runtime.botWithCurrentRuntimeBudget(participant));
+				expect(refreshed).toBe(participant);
+				expect(calls).toHaveLength(1);
+			} finally {
+				runtime.env = original;
+			}
 		});
 	});
 

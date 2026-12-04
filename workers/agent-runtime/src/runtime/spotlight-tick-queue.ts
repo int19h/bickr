@@ -62,12 +62,14 @@ export class RuntimeSpotlightTickQueue {
 	}
 
 	prepend(entries: readonly QueuedSpotlightTick[]): void {
-		if (entries.length === 0) {
+		// History erase and retention can remove injections while admission waits.
+		const unconsumed = entries.filter((entry) => this.hasUnconsumedInjection(entry.injectionId));
+		if (unconsumed.length === 0) {
 			return;
 		}
 		const existing = this.entries();
-		const prependedInjectionIds = new Set(entries.map((entry) => entry.injectionId));
-		this.write([...entries, ...existing.filter((entry) => !prependedInjectionIds.has(entry.injectionId))]);
+		const prependedInjectionIds = new Set(unconsumed.map((entry) => entry.injectionId));
+		this.write([...unconsumed, ...existing.filter((entry) => !prependedInjectionIds.has(entry.injectionId))]);
 	}
 
 	/**

@@ -89,4 +89,17 @@ describe('durable follower receipt recovery', () => {
 		}));
 		expect(delivery.hasPending()).toBe(true);
 	});
+
+	it('finishes an acknowledgement without accessing storage that was erased during D1 I/O', async () => {
+		let storageAvailable = true;
+		const delivery = new RuntimeFollowerActivityDelivery(storage, () => storageAvailable);
+		commit(delivery);
+		const database = db(async () => {
+			storageAvailable = false;
+			storage.sql.exec('DROP TABLE runtime_state');
+			return [{ success: true }];
+		});
+		await expect(delivery.acknowledge(database)).resolves.toBeUndefined();
+		await expect(delivery.acknowledge(database)).resolves.toBeUndefined();
+	});
 });

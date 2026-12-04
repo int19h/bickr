@@ -6,8 +6,10 @@ import { addInternalServiceAuthHeader, internalServiceUrl } from '@bickr/shared/
 import type { BotDocument, UserDocument } from '@bickr/shared/model';
 import { kvKeys, type KVNamespaceLike } from '@bickr/shared/storage';
 import { loopMessageRetentionBatchSize, sweepRetentionTimeBudgetMs } from '../constants';
-import type { RuntimeStorageRetentionResult } from '../types';
+import type { RuntimeStorageRetentionResult, TickRunResult } from '../types';
 import { BotRuntime } from './bot-runtime';
+import { RuntimeSpotlightTickQueue } from './spotlight-tick-queue';
+import { transitionTimeoutMs } from './run-liveness';
 
 /**
  * The retention routes over a real Durable Object: the constructor's own schema
@@ -420,11 +422,7 @@ describe('BotRuntime storage retention', () => {
 		);
 	});
 
-	it('refuses a context-budget computation that was in flight when the clear ran', async () => {
-		// Unlike the injection above, this request parks on the provider itself:
-		// three token probes, each a network round trip, between its own guards and
-		// the write that caches their counts. The cache lives in `runtime_state`, so
-		// writing it after the clear recreates storage the sweep will never revisit.
+	it('refuses subsequent paid context-budget probes when the first probe overlaps the erase', async () => {
 		const reachedProbe = deferred<void>();
 		const releaseProbe = deferred<void>();
 		const probeCount = stubTokenProbes({
@@ -437,14 +435,14 @@ describe('BotRuntime storage retention', () => {
 
 		const budget = ownerContextBudget(runtime, 'Persona from before the clear');
 		await reachedProbe.promise;
-		expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
-		releaseProbe.resolve();
-
+		try {
+			expect(probeCount()).toBe(1);
+			expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
+		} finally {
+			releaseProbe.resolve();
+		}
 		const response = await budget;
-
-		// The probes did run: the refusal comes from the check at the write, which is
-		// the only one the clear can land behind.
-		expect(probeCount()).toBeGreaterThan(0);
+		expect(probeCount()).toBe(1);
 		expect(response.status).toBe(409);
 		expect(await response.json()).toMatchObject({
 			ok: false,
@@ -462,6 +460,31 @@ describe('BotRuntime storage retention', () => {
 		const response = await ownerContextBudget(runtime, 'Persona after the clear');
 
 		expect(response.status).toBe(409);
+		expect(probeCount()).toBe(0);
+	});
+
+	it('refuses the first paid context-budget probe if the erase completes during setup', async () => {
+		const reachedSetup = deferred<void>();
+		const releaseSetup = deferred<void>();
+		// The first lookup authorizes the request. The second loads the target
+		// after the budget entry point has already checked the erase marker.
+		let lookups = 0;
+		const runtime = construct({
+			onOwnerLookup: async () => {
+				if (++lookups !== 2) return;
+				reachedSetup.resolve();
+				await releaseSetup.promise;
+			},
+		});
+		const probeCount = stubTokenProbes();
+		const budget = ownerContextBudget(runtime, 'Persona with a suspended lookup');
+		await reachedSetup.promise;
+		try {
+			expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
+		} finally {
+			releaseSetup.resolve();
+		}
+		expect((await budget).status).toBe(409);
 		expect(probeCount()).toBe(0);
 	});
 
@@ -501,6 +524,76 @@ describe('BotRuntime storage retention', () => {
 		expect(rows<{ key: string }>(`SELECT key FROM runtime_state`).map((row) => row.key)).toEqual(['runtime_storage_cleared_at']);
 	});
 
+	it.each(['erase', 'abort'] as const)('stops between provider usage D1 batches after %s', async (interruption) => {
+		const state = runtimeState(database, sockets);
+		const env = runtimeEnv(botId);
+		const releaseBatch = deferred<void>();
+		const batch = vi.fn(async (_statements: unknown[]) => { await releaseBatch.promise; return []; });
+		const runtime = new BotRuntime(state, { ...env, BICKR_D1: { ...env.BICKR_D1, batch } } as never);
+		const exporter = runtime as unknown as { exportRecentProviderUsage(bot: BotDocument, at: Date, signal: AbortSignal): Promise<void> };
+		const bot = (await env.BICKR_KV.get(kvKeys.bot(botId), { type: 'json' })) as BotDocument;
+		const insertUsage = database.prepare(
+			`INSERT INTO provider_usage (
+				run_id, request_seq, requested_model, model, context_window_tokens, provider_base_url,
+				prompt_tokens, completion_tokens, total_tokens, usage_json, created_at
+			) VALUES ('run-1', ?, 'model', 'model', 1000, 'https://provider.invalid', 1, 1, 2, '{}', ?)`,
+		);
+		for (let requestSeq = 1; requestSeq <= 51; requestSeq += 1) {
+			insertUsage.run(requestSeq, daysAgo(1));
+		}
+
+		const controller = new AbortController();
+		const exportUsage = exporter.exportRecentProviderUsage(bot, now, controller.signal).catch((error: unknown) => error);
+		try {
+			expect(batch.mock.calls.map(([statements]) => statements.length)).toEqual([50]);
+			if (interruption === 'erase') {
+				expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
+			} else {
+				controller.abort();
+			}
+		} finally {
+			releaseBatch.resolve();
+		}
+		const outcome = await exportUsage;
+		expect(batch).toHaveBeenCalledOnce();
+		if (interruption === 'erase') {
+			expect(outcome).toBeUndefined();
+			expect(rows<{ key: string }>(`SELECT key FROM runtime_state`).map((row) => row.key)).toEqual(['runtime_storage_cleared_at']);
+		} else {
+			expect(outcome).toBe(controller.signal.reason);
+			expect(rows<{ key: string }>(`SELECT key FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'`)).toEqual([]);
+		}
+	});
+
+	it.each(['paused', 'rejected'] as const)('does not requeue a %s Spotlight visit after a full clear', async (outcome) => {
+		const state = runtimeState(database, sockets);
+		const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
+		state.waitUntil = waitUntil;
+		const runtime = new BotRuntime(state, runtimeEnv(botId) as never);
+		const drain = runtime as unknown as {
+			runTick(): Promise<TickRunResult>;
+			startQueuedSpotlightTick(bot: string): void;
+		};
+		const releaseTick = deferred<void>();
+		vi.spyOn(drain, 'runTick').mockImplementation(async () => {
+			await releaseTick.promise;
+			if (outcome === 'rejected') throw new Error('Injected rejected visit');
+			return { runId: 'paused', status: 'paused' };
+		});
+		insertInjection('pending', { kind: 'spotlight', createdAt: daysAgo(1) });
+		new RuntimeSpotlightTickQueue(state.storage).append('spotlight', ['pending'], daysAgo(1));
+
+		drain.startQueuedSpotlightTick(botId);
+		expect(waitUntil).toHaveBeenCalledOnce();
+		try {
+			expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
+		} finally {
+			releaseTick.resolve();
+			await waitUntil.mock.calls[0]?.[0];
+		}
+		expect(rows<{ key: string }>(`SELECT key FROM runtime_state`).map((row) => row.key)).toEqual(['runtime_storage_cleared_at']);
+	});
+
 	it('survives a restart of the object: the tombstone outlives the instance', async () => {
 		expect((await maintenanceRequest(construct(), 'DELETE', 'storage')).status).toBe(200);
 
@@ -525,6 +618,38 @@ describe('BotRuntime storage retention', () => {
 		expect(repeated.status).toBe(200);
 		expect(await repeated.json()).toMatchObject({ data: { cleared: { deletedRows: 1 } } });
 		expect(clearedTombstones()).toHaveLength(1);
+	});
+
+	it('resets at the transition deadline when a retry stalls after a completed erase', async () => {
+		const state = runtimeState(database, sockets);
+		const abort = vi.fn();
+		state.abort = abort as never;
+		const setAlarm = vi.fn(async () => {});
+		state.storage.setAlarm = setAlarm;
+		const runtime = new BotRuntime(state, runtimeEnv(botId) as never);
+		expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
+		vi.useFakeTimers();
+		const entered = deferred<void>();
+		const release = deferred<void>();
+		const internal = runtime as unknown as { runtimeStatusIndexRow(id: string): Promise<unknown> };
+		vi.spyOn(internal, 'runtimeStatusIndexRow').mockImplementationOnce(async () => {
+			entered.resolve();
+			await release.promise;
+			return null;
+		});
+		const retry = maintenanceRequest(runtime, 'DELETE', 'storage');
+		await entered.promise;
+		const queuedCompleted = vi.fn();
+		const queued = maintenanceRequest(runtime, 'DELETE', 'storage').then(queuedCompleted);
+		try {
+			await vi.advanceTimersByTimeAsync(transitionTimeoutMs + 1);
+			expect(abort).toHaveBeenCalledOnce();
+			expect(setAlarm).not.toHaveBeenCalled();
+			expect(queuedCompleted).not.toHaveBeenCalled();
+		} finally {
+			release.resolve();
+			await Promise.all([retry, queued]);
+		}
 	});
 
 	it('refuses the maintenance routes for a request made on an owner’s behalf', async () => {
@@ -768,6 +893,7 @@ function runtimeState(database: DatabaseSync, sockets: FakeSocket[] = []) {
 					database.exec(`DROP TABLE IF EXISTS ${object.name}`);
 				}
 			},
+			async sync(): Promise<void> {},
 		},
 		async blockConcurrencyWhile<T>(closure: () => Promise<T>): Promise<T> {
 			return await closure();

@@ -116,7 +116,10 @@ describe('explicit profile tool bookkeeping', () => {
 			expect(seen).toHaveLength(budget === 1 ? minimumShown : profiles.length);
 			expect(await completeToolBookkeeping(h.runtime.env.BICKR_D1, bot, 'run', result)).toEqual([]);
 			if (seen.length > 0) {
-				expect(markBotSeenContent).toHaveBeenCalledWith(h.runtime.env.BICKR_D1, bot.id, seen, `tool:${name}`, 'run', expect.any(String), expect.any(AbortSignal));
+				expect(markBotSeenContent).toHaveBeenCalledWith(
+					expect.objectContaining({ batch: expect.any(Function), prepare: expect.any(Function) }),
+					bot.id, seen, `tool:${name}`, 'run', expect.any(String), expect.any(AbortSignal),
+				);
 			} else {
 				expect(markBotSeenContent).not.toHaveBeenCalled();
 			}

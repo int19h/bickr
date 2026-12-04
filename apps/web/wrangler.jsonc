@@ -5,8 +5,7 @@
 {
 	"$schema": "../../node_modules/wrangler/config-schema.json",
 	"name": "bickr",
-	"compatibility_date": "2026-04-25",
-	"compatibility_flags": ["enable_request_signal"],
+	"compatibility_date": "2026-12-01",
 	"pages_build_output_dir": "./dist/client",
 	// INTERNAL_SERVICE_SECRET is a Pages secret set with `wrangler pages secret put`.
 	// Set the same secret on Pages and both Workers before deploying.
