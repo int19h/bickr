@@ -1,5 +1,15 @@
 {
-	"capturedAt": "2026-12-02T18:20:09.392Z",
+	"baselineCapturedAt": "2026-12-02T18:20:09.392Z",
+	"catalogUpdate": {
+		"date": "2026-12-04",
+		"added": ["qwen/qwen4-35b-a3b"],
+		"removed": [
+			"moonshotai/kimi-k2-0905",
+			"recursive/flint-v1.0:free",
+			"stepfun/step-5-preview",
+			"upstage/solar-mini4"
+		]
+	},
 	"models": [
 		{"id":"aion-labs/aion-2.0","mandatory":true,"providers":["aion-labs"]},
 		{"id":"aion-labs/aion-3.0","mandatory":true,"providers":["aion-labs"]},

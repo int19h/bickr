@@ -89,7 +89,9 @@ const compactionReasoningEfforts = new Set(compactionReasoningEffortOrder);
 const reasoningOff = { effort: "none", exclude: false };
 const providerMatrixCapabilities = ["requiredToolCalls", "prefill"];
 
-export async function main(argv = process.argv.slice(2)) {
+const defaultCatalogGuard = { assertCatalogEvidence };
+
+export async function main(argv = process.argv.slice(2), { assertCatalogEvidence } = defaultCatalogGuard) {
 	const args = parseArgs(argv);
 	if (booleanOption(args, "help")) {
 		console.log(usageText());
