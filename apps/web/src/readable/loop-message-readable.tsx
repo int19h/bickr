@@ -485,11 +485,21 @@ export function readableToolCallSummary(name: string, args: JsonRecord, result?:
 			const mode = stringValue(args.mode);
 			const limit = numberValue(args.limit);
 			const offset = numberValue(args.offset);
+			const sort = stringValue(args.sort);
+			const order = sort === "followers-ascending" ? "by follower count, fewest first"
+				: sort === "followers-descending" ? "by follower count, most first" : "by handle";
+			const minimum = numberValue(args.minFollowers);
+			const maximum = numberValue(args.maxFollowers);
+			const bounds = [
+				...(minimum === undefined ? [] : [`minFollowers: ${minimum}`]),
+				...(maximum === undefined ? [] : [`maxFollowers: ${maximum}`]),
+			];
 			return (
 				<div className="tool-text">
 					{mode === "random" ?
 						`Looking at ${limit ? `${limit} ` : ""}randomly selected profiles.`
-					:	`Looking at profiles by handle${limit ? `, up to ${limit}` : ""}${offset ? `, starting at offset ${offset}` : ""}.`}
+					:	`Looking at profiles ${order}${limit ? `, up to ${limit}` : ""}${offset ? `, starting at offset ${offset}` : ""}.`}
+					{bounds.length > 0 && ` Follower bounds (${bounds.join(", ")}).`}
 				</div>
 			);
 		}

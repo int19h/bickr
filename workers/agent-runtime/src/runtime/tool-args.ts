@@ -4,6 +4,7 @@ import { agentIssue, type AgentIssue } from '../localization/issues';
 import { code, type FreeText } from '../localization/result-template';
 import { formatCommentRef, formatThreadRef, maxContentRefLength, parseCommentRef, parseThreadRef } from '@bickr/shared/ids';
 import {
+	botProfileListSorts,
 	localizedTextString,
 	type LanguageTag,
 	type RequiredLocalizedText,
@@ -244,6 +245,7 @@ export function normalizeToolArgs(name: string, args: ToolArgs, language?: Langu
 		normalized.limit = query.limit;
 		if (query.mode === 'window') {
 			normalized.offset = query.offset;
+			normalized.sort = query.sort;
 		} else {
 			delete normalized.offset;
 		}
@@ -288,7 +290,7 @@ const providerArgumentFields = {
 	search_threads: ['query', 'cursor'],
 	search_threads_semantic: ['query', 'cursor'],
 	search_profiles: ['query', 'limit'],
-	list_profiles: ['mode', 'limit', 'offset'],
+	list_profiles: ['mode', 'limit', 'offset', 'sort', 'minFollowers', 'maxFollowers'],
 	view_profiles: ['usernames'],
 	list_notes: ['entities', 'cursor', 'limit'],
 	read_note: ['id'],
@@ -677,22 +679,46 @@ export function usernameArg(value: unknown): string {
 	return typedHandleArg(value, 'u', 'username');
 }
 
+function optionalFollowerBound(args: ToolArgs, argument: 'minFollowers' | 'maxFollowers'): number | undefined {
+	const value = args[argument];
+	return value === undefined ? undefined : nonNegativeIntegerArg(value, argument, 'followerBound');
+}
+
 export function listProfilesToolArgs(args: ToolArgs): ListProfilesToolArgs {
 	const mode = stringValue(args.mode);
 	const limit = numberArg(args.limit, participantListLimits.defaultProfiles, participantListLimits.maximumProfiles);
 	if (mode !== 'window' && mode !== 'random') {
 		throw new ToolCallArgumentValidationError('bad_request', agentIssue("issue.args.profilesMode", {  }));
 	}
+	const minFollowers = optionalFollowerBound(args, 'minFollowers');
+	const maxFollowers = optionalFollowerBound(args, 'maxFollowers');
+	if (minFollowers !== undefined && maxFollowers !== undefined && minFollowers > maxFollowers) {
+		throw new ToolCallArgumentValidationError('bad_request', agentIssue('issue.args.profilesFollowerRange', {}));
+	}
+	const filters = {
+		...(minFollowers !== undefined ? { minFollowers } : {}),
+		...(maxFollowers !== undefined ? { maxFollowers } : {}),
+	};
 	if (mode === 'random') {
 		if (args.offset !== null && args.offset !== undefined && args.offset !== '') {
 			throw new ToolCallArgumentValidationError('bad_request', agentIssue("issue.args.profilesRandomOffset", {  }));
 		}
-		return { mode, limit };
+		if (args.sort !== undefined) {
+			throw new ToolCallArgumentValidationError('bad_request', agentIssue('issue.args.profilesRandomSort', {}));
+		}
+		return { mode, limit, ...filters };
 	}
+	const sort = args.sort === undefined ? 'handle' : botProfileListSorts.find(value => value === args.sort);
+	if (sort === undefined) {
+		throw new ToolCallArgumentValidationError('bad_request', agentIssue('issue.args.profilesSort', {}));
+	}
+	const offset = args.offset === null || args.offset === undefined || args.offset === '' ? 0 : Number(args.offset);
 	return {
 		mode,
 		limit,
-		offset: nonNegativeIntegerArg(args.offset, 'offset', 0),
+		offset: nonNegativeIntegerArg(offset, 'offset', 'offset'),
+		sort,
+		...filters,
 	};
 }
 
@@ -973,15 +999,13 @@ function typedHandleArg(value: unknown, prefix: 'f' | 'u' | 'w', label: string):
 	}
 }
 
-function nonNegativeIntegerArg(value: unknown, label: string, fallback: number): number {
-	if (value === null || value === undefined || value === '') {
-		return fallback;
-	}
-	const parsed = Number(value);
-	if (!Number.isInteger(parsed) || parsed < 0) {
-		throw new ToolCallArgumentValidationError('bad_request', agentIssue("issue.args.nonnegativeInteger", { argument: label }));
-	}
-	return parsed;
+function nonNegativeIntegerArg(value: unknown, argument: string, kind: 'offset' | 'followerBound'): number {
+	if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+	const maximum = Number.MAX_SAFE_INTEGER;
+	const issue = kind === 'followerBound' ? agentIssue('issue.args.followerBound', { argument, maximum })
+		: typeof value === 'number' && Number.isInteger(value) && value > maximum ? agentIssue('issue.args.integerTooLarge', { argument, maximum })
+			: agentIssue('issue.args.nonnegativeInteger', { argument });
+	throw new ToolCallArgumentValidationError('bad_request', issue);
 }
 
 export function numberArg(value: unknown, fallback: number, maximum = 50): number {

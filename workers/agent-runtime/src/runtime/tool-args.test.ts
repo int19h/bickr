@@ -5,6 +5,7 @@ import { botText } from '../localization';
 import { bickrFunctionToolArgumentExamples, toolDefinitions } from '../prompt-and-tools';
 import {
 	localizedToolTextArg,
+	listProfilesToolArgs,
 	normalizeToolArgs,
 	providerToolArgs,
 	parseToolArgs,
@@ -15,6 +16,57 @@ import {
 } from './tool-args';
 
 const enLang = 'en' as LanguageTag;
+
+describe('list_profiles arguments', () => {
+	it('defaults to handle order in window mode and applies no bounds in either mode', () => {
+		expect(listProfilesToolArgs({ mode: 'window' })).toEqual({ mode: 'window', limit: 20, offset: 0, sort: 'handle' });
+		expect(listProfilesToolArgs({ mode: 'random' })).toEqual({ mode: 'random', limit: 20 });
+	});
+
+	it.each(['minFollowers', 'maxFollowers'])('requires a safe non-negative integer for %s in both modes', argument => {
+		for (const mode of ['window', 'random']) {
+			for (const invalid of [-1, 1.5, '2', null, true, [], {}, Number.MAX_SAFE_INTEGER + 1, 1e300]) {
+				const error = caughtError(() => listProfilesToolArgs({ mode, [argument]: invalid }));
+				expect(error).toMatchObject({ code: 'bad_request', issue: { key: 'issue.args.followerBound', parameters: { argument, maximum: Number.MAX_SAFE_INTEGER } } });
+			}
+			expect(listProfilesToolArgs({ mode, [argument]: Number.MAX_SAFE_INTEGER })).toMatchObject({ [argument]: Number.MAX_SAFE_INTEGER });
+		}
+	});
+
+	it.each(['handle', 'followers-ascending'])('rejects unsafe offsets for sort %s', sort => {
+		for (const offset of [Number.MAX_SAFE_INTEGER + 1, 1e20, '9007199254740992']) {
+			expect(caughtError(() => listProfilesToolArgs({ mode: 'window', sort, offset }))).toMatchObject({
+				code: 'bad_request', issue: { key: 'issue.args.integerTooLarge', parameters: { argument: 'offset', maximum: Number.MAX_SAFE_INTEGER } },
+			});
+		}
+		expect(listProfilesToolArgs({ mode: 'window', sort, offset: Number.MAX_SAFE_INTEGER })).toMatchObject({ offset: Number.MAX_SAFE_INTEGER });
+		expect(caughtError(() => listProfilesToolArgs({ mode: 'window', sort, offset: -1 }))).toMatchObject({ issue: { key: 'issue.args.nonnegativeInteger' } });
+	});
+
+	it('accepts equal bounds in both modes and refuses an inverted range', () => {
+		for (const mode of ['random', 'window']) {
+			expect(listProfilesToolArgs({ mode, minFollowers: 0, maxFollowers: 0 })).toMatchObject({ minFollowers: 0, maxFollowers: 0 });
+			expect(caughtError(() => listProfilesToolArgs({ mode, minFollowers: 3, maxFollowers: 2 })))
+				.toMatchObject({ code: 'bad_request', issue: { key: 'issue.args.profilesFollowerRange' } });
+		}
+	});
+
+	it.each(['handle', 'followers-ascending', 'followers-descending'])('accepts %s only in window mode', sort => {
+		expect(listProfilesToolArgs({ mode: 'window', sort })).toMatchObject({ sort });
+		expect(caughtError(() => listProfilesToolArgs({ mode: 'random', sort })))
+			.toMatchObject({ code: 'bad_request', issue: { key: 'issue.args.profilesRandomSort' } });
+	});
+
+	it('refuses an unknown sort', () => {
+		expect(caughtError(() => listProfilesToolArgs({ mode: 'window', sort: 'followed' })))
+			.toMatchObject({ code: 'bad_request', issue: { key: 'issue.args.profilesSort' } });
+	});
+
+	it('keeps only public filter and paging arguments through normalization', () => {
+		const args = { mode: 'window', sort: 'followers-ascending', minFollowers: 0, maxFollowers: 3, offset: 2, limit: 5 };
+		expect(providerToolArgs('list_profiles', normalizeToolArgs('list_profiles', { ...args, internal: 'private' }))).toEqual(args);
+	});
+});
 
 describe('tool argument validation', () => {
 	it('reports malformed tool-call JSON with the parser message', () => {

@@ -1,7 +1,7 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "sourceUnitCount": 547,
-  "catalogSourceHash": "20361be9cb6257ce49c1f8e1d4a08151f37a84f10a75872d9706552ea35de906",
+  "sourceUnitCount": 557,
+  "catalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
   "baseCommit": "cd3c3d2db56d1ab7281a11bfbfc37eafac2ea62a",
   "groups": [
     {
@@ -67,7 +67,7 @@
     {
       "group": "tools/list_profiles",
       "file": "tools/list_profiles.json",
-      "units": 4
+      "units": 7
     },
     {
       "group": "tools/view_profiles",
@@ -187,7 +187,7 @@
     {
       "group": "issues/arguments",
       "file": "issues/arguments.json",
-      "units": 44
+      "units": 49
     },
     {
       "group": "issues/tools",
@@ -212,7 +212,7 @@
     {
       "group": "results",
       "file": "results.json",
-      "units": 124
+      "units": 126
     },
     {
       "group": "reports",

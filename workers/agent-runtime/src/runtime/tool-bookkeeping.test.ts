@@ -2,7 +2,7 @@ import { ResultContextScope } from './result-context-scope';
 import { botText } from '../localization';
 const text = botText('en');
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { markBotSeenContent, recordSpotlightToolHumanNotification } from '@bickr/shared/social';
+import { botProfileRelationshipSummaries, listWorldPublicProfiles, markBotSeenContent, recordSpotlightToolHumanNotification, searchBots } from '@bickr/shared/social';
 import type { BotRuntimeEvent, ThreadDocument, CommentDocument, LanguageTag } from '@bickr/shared/model';
 import { RuntimeTools, completeToolBookkeeping, type RuntimeToolsRuntime } from './tools';
 import type { RuntimeBotDocument } from '../types';
@@ -11,6 +11,7 @@ import { TickStoppedError } from '../errors';
 
 vi.mock('@bickr/shared/social', async (original) => ({
 	...await original<object>(), markBotSeenContent: vi.fn(), recordSpotlightToolHumanNotification: vi.fn(),
+	botProfileRelationshipSummaries: vi.fn(), listWorldPublicProfiles: vi.fn(), searchBots: vi.fn(),
 }));
 beforeEach(() => { vi.mocked(markBotSeenContent).mockResolvedValue(); vi.mocked(recordSpotlightToolHumanNotification).mockResolvedValue(); });
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
@@ -82,6 +83,44 @@ describe('committed tool bookkeeping', () => {
 		expect(h.events).toHaveLength(2);
 		expect(h.service).toHaveBeenCalledTimes(1);
 		expect(h.pair).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('explicit profile tool bookkeeping', () => {
+	const profiles = ['alice', 'bob'].map(handle => ({
+		id: `bot_${handle}`, handle, homeWorldId: bot.homeWorldId, homeWorldHandle: bot.homeWorldHandle,
+		createdAt: bot.createdAt, updatedAt: bot.updatedAt, language,
+		displayName: { lang: language, text: handle }, shortBio: { lang: language, text: 'Profile details.' },
+		isFollowedByMe: false, isFollowingMe: false, followers: 0,
+	}));
+	it.each([
+		{ name: 'list_profiles', args: { mode: 'window' }, minimumShown: 1 },
+		{ name: 'list_profiles', args: { mode: 'random' }, minimumShown: 0 },
+		{ name: 'search_profiles', args: { query: 'profile' }, minimumShown: 0 },
+		{ name: 'view_profiles', args: { usernames: ['u/alice', 'u/bob'] }, minimumShown: 0 },
+	])('records the visible IDs for $name $args', async ({ name, args, minimumShown }) => {
+		const h = harness();
+		h.runtime.viewProfiles = async () => profiles;
+		vi.mocked(searchBots).mockResolvedValue(profiles);
+		vi.mocked(botProfileRelationshipSummaries).mockResolvedValue(profiles);
+		vi.mocked(listWorldPublicProfiles).mockImplementation(async (_db, _world, _viewer, options) => {
+			const page = { profiles, total: profiles.length, limit: options.limit };
+			return options.mode === 'random' ? { ...page, mode: 'random' } : { ...page, mode: 'window', offset: 0, hasMore: false };
+		});
+		for (const budget of [1, 10_000]) {
+			vi.mocked(markBotSeenContent).mockClear();
+			h.runtime.readCommentTreeTokenBudget = async () => budget;
+			const result = await new RuntimeTools(h.runtime).executeTool(bot, 'run', name, args, { mode: 'normal', setupMode: 'new_iteration', signal: h.signal.signal });
+			if (result.view?.kind !== 'profiles') throw new Error('Expected a profile view.');
+			const seen = result.view.profiles.map(({ ref }) => ({ type: 'bot', id: ref.entityId }));
+			expect(seen).toHaveLength(budget === 1 ? minimumShown : profiles.length);
+			expect(await completeToolBookkeeping(h.runtime.env.BICKR_D1, bot, 'run', result)).toEqual([]);
+			if (seen.length > 0) {
+				expect(markBotSeenContent).toHaveBeenCalledWith(h.runtime.env.BICKR_D1, bot.id, seen, `tool:${name}`, 'run', expect.any(String), expect.any(AbortSignal));
+			} else {
+				expect(markBotSeenContent).not.toHaveBeenCalled();
+			}
+		}
 	});
 });
 

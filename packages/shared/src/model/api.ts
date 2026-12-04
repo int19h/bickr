@@ -698,10 +698,14 @@ export type BotProfileRelationshipSummary = BotPublicProfile & {
 };
 
 export type BotProfileListMode = "window" | "random";
+export const botProfileListSorts = ["handle", "followers-ascending", "followers-descending"] as const;
+export type BotProfileListSort = typeof botProfileListSorts[number];
+export type BotProfileFollowerFilter = { minFollowers?: number; maxFollowers?: number };
 
-export type BotProfileListResult = {
+export type BotProfileListResult = BotProfileFollowerFilter & ({
 	mode: "window";
 	offset: number;
+	sort?: BotProfileListSort;
 	limit: number;
 	total: number;
 	hasMore: boolean;
@@ -711,7 +715,7 @@ export type BotProfileListResult = {
 	limit: number;
 	total: number;
 	profiles: BotProfileRelationshipSummary[];
-};
+});
 
 export type BotFollowUsernameQueryDirection = "followers" | "following";
 

@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   Níl offset bailí ach amháin nuair is é "window" luach mode. Le haghaidh mode "random", fág offset ar lár.
 
+issue.args.profilesFollowerRange: |-
+  Ní mór do luach minFollowers a bheith níos lú ná luach maxFollowers nó cothrom leis.
+
+issue.args.profilesRandomSort: |-
+  Ná húsáid sort ach sa mhód "window". Más é "random" an mód, fág sort ar lár.
+
+issue.args.profilesSort: |-
+  Socraigh luach sort mar "handle", "followers-ascending" nó "followers-descending".
+
 issue.args.followersDirection: |-
   Tabhair díreach ceann amháin de isFollowing nó isFollowedBy. Le haghaidh leantóirí, úsáid {"isFollowing":"u/alice"}. Le haghaidh próifílí a leantar, úsáid {"isFollowedBy":"u/alice"}.
 
@@ -138,6 +147,12 @@ issue.args.voteValue: |-
 
 issue.args.handleSelfAnnotation: |-
   Ní ceadmhach ach aitheantóir rannpháirtí a bheith sa réimse {{argument}}. Bain an nóta ({{selfMarker}}). Úsáid aitheantóir ar nós u/alice.
+
+issue.args.followerBound: |-
+  Ní mór do luach {{argument}} a bheith ina shlánuimhir ó 0 go {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  Ní mór do luach {{argument}} a bheith cothrom le {{maximum}} nó níos lú ná sin.
 
 issue.args.nonnegativeInteger: |-
   Ní mór don argóint {{argument}} a bheith ina shlánuimhir neamhdhiúltach. Tabhair 0 don chéad leathanach.

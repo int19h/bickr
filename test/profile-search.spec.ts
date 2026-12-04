@@ -16,6 +16,7 @@ import { queryBotFollowUsernamesByHandle } from "@bickr/shared/social";
 import { RepositoryError } from "@bickr/shared/repository";
 import { utf8ByteLength } from "@bickr/shared/indexed-substring-search";
 import { likePatternForSearchGlob } from "@bickr/shared/search";
+import { recordD1Calls } from "./helpers/d1-call-boundary";
 
 async function createProfileBot(
 	cookie: string,
@@ -44,6 +45,28 @@ async function createProfileBot(
 }
 
 describe("Profile and follow-username search (S7)", () => {
+	it("keeps the follower query total and usernames on the same side of a deletion", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const target = await createProfileBot(cookie, { handle: "target", displayName: "Target" });
+		const follower = await createProfileBot(cookie, { handle: "follower", displayName: "Follower" });
+		const db = testEnv.BICKR_D1;
+		await db.prepare("INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at) VALUES (?, ?, ?, ?)")
+			.bind(target.homeWorldId, follower.id, target.id, follower.createdAt).run();
+		const isCount = (sql: string) => sql.includes("SELECT COUNT(*) AS total") && sql.includes("FROM follows f");
+		const { binding, calls } = recordD1Calls(db, async call => {
+			if (call.queries.some(query => isCount(query.sql))) {
+				await db.prepare("UPDATE bots_index SET lifecycle_state = 'deleting' WHERE bot_id = ?").bind(follower.id).run();
+			}
+		});
+		const query = (database: typeof binding) => queryBotFollowUsernamesByHandle(testEnv.BICKR_KV, database, target.homeWorldId, target.handle, "followers");
+		expect(await query(binding)).toMatchObject({ total: 1, usernames: ["u/follower"] });
+		expect(calls.find(call => call.queries.some(query => isCount(query.sql)))).toMatchObject({
+			method: "batch", queries: [expect.objectContaining({ sql: expect.stringContaining("SELECT COUNT(*)") }), expect.anything()],
+		});
+		expect(await query(db)).toMatchObject({ total: 0, usernames: [] });
+	});
+
 	it("preserves literal matching, whitespace collapsing, and long queries in searchBots", async () => {
 		const cookie = await authCookie();
 		await seedWorld(cookie);

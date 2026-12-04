@@ -116,6 +116,9 @@ export const agentIssueManifest = {
 		"parameters": {},
 		"outcome": "refused"
 	},
+	"issue.args.profilesFollowerRange": { "parameters": {}, "outcome": "refused" },
+	"issue.args.profilesRandomSort": { "parameters": {}, "outcome": "refused" },
+	"issue.args.profilesSort": { "parameters": {}, "outcome": "refused" },
 	"issue.args.followersDirection": {
 		"parameters": {},
 		"outcome": "refused"
@@ -216,6 +219,8 @@ export const agentIssueManifest = {
 		},
 		"outcome": "refused"
 	},
+	"issue.args.followerBound": { "parameters": { "argument": "argumentPath", "maximum": "integer" }, "outcome": "refused" },
+	"issue.args.integerTooLarge": { "parameters": { "argument": "argumentPath", "maximum": "integer" }, "outcome": "refused" },
 	"issue.args.nonnegativeInteger": {
 		"parameters": {
 			"argument": "argumentPath"

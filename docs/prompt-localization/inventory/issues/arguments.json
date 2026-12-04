@@ -386,10 +386,70 @@
       "sourceTemplateHash": "6f573cee05fcc26659ef045f24984d492ce35337d983c5a057a201217ecd0860"
     },
     {
-      "id": "issue.args.followersDirection",
+      "id": "issue.args.profilesFollowerRange",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
         "line": 58
+      },
+      "protectedTokens": [
+        "minFollowers",
+        "maxFollowers"
+      ],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-args.ts",
+          "line": 700,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "11aa63d8828224114dbb0e3c423223cd31ce2c107478d440e012dcddd43ceed3"
+    },
+    {
+      "id": "issue.args.profilesRandomSort",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
+        "line": 61
+      },
+      "protectedTokens": [
+        "sort",
+        "\"window\"",
+        "\"random\""
+      ],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-args.ts",
+          "line": 711,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "0304796398664cb10ae50d361f4af82d16e6a29ecd03f770e1cda0912b43b477"
+    },
+    {
+      "id": "issue.args.profilesSort",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
+        "line": 64
+      },
+      "protectedTokens": [
+        "sort",
+        "\"handle\"",
+        "\"followers-ascending\"",
+        "\"followers-descending\""
+      ],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-args.ts",
+          "line": 717,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "9865a0f3b7902821a41fea3701ddd756b9e27db9e055ec78b1fb3e30de89ec86"
+    },
+    {
+      "id": "issue.args.followersDirection",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
+        "line": 67
       },
       "sinks": [
         {
@@ -411,7 +471,7 @@
       "id": "issue.args.optionalString",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 61
+        "line": 70
       },
       "sinks": [
         {
@@ -429,7 +489,7 @@
       "id": "issue.args.usernamesArray",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 64
+        "line": 73
       },
       "sinks": [
         {
@@ -449,7 +509,7 @@
       "id": "issue.args.usernamesEmpty",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 67
+        "line": 76
       },
       "sinks": [
         {
@@ -467,7 +527,7 @@
       "id": "issue.args.usernamesLimit",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 70
+        "line": 79
       },
       "sinks": [
         {
@@ -485,7 +545,7 @@
       "id": "issue.args.followTargetsArray",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 76
+        "line": 85
       },
       "sinks": [
         {
@@ -512,7 +572,7 @@
       "id": "issue.args.followTargetsEmpty",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 79
+        "line": 88
       },
       "sinks": [
         {
@@ -539,7 +599,7 @@
       "id": "issue.args.followTargetsLimit",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 82
+        "line": 91
       },
       "sinks": [
         {
@@ -557,7 +617,7 @@
       "id": "issue.args.followReasonsDuplicate",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 88
+        "line": 97
       },
       "sinks": [
         {
@@ -576,7 +636,7 @@
       "id": "issue.args.rangesRequired",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 91
+        "line": 100
       },
       "sinks": [
         {
@@ -597,7 +657,7 @@
       "id": "issue.args.rangesInvalidJson",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 94
+        "line": 103
       },
       "sinks": [
         {
@@ -619,7 +679,7 @@
       "id": "issue.args.rangeObject",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 97
+        "line": 106
       },
       "sinks": [
         {
@@ -639,7 +699,7 @@
       "id": "issue.args.rangeEndpoint",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 100
+        "line": 109
       },
       "sinks": [
         {
@@ -660,7 +720,7 @@
       "id": "issue.args.votesArray",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 103
+        "line": 112
       },
       "sinks": [
         {
@@ -680,7 +740,7 @@
       "id": "issue.args.votesEmpty",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 106
+        "line": 115
       },
       "sinks": [
         {
@@ -700,7 +760,7 @@
       "id": "issue.args.votesLimit",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 109
+        "line": 118
       },
       "sinks": [
         {
@@ -718,7 +778,7 @@
       "id": "issue.args.votesDuplicate",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 115
+        "line": 124
       },
       "sinks": [
         {
@@ -737,7 +797,7 @@
       "id": "issue.args.voteValue",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 118
+        "line": 127
       },
       "sinks": [
         {
@@ -753,7 +813,7 @@
       "id": "issue.args.handleSelfAnnotation",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 121
+        "line": 130
       },
       "sinks": [
         {
@@ -769,10 +829,44 @@
       "sourceTemplateHash": "9f4c9ff3943227d84f73b036bacfb5348fc82c63908615f80f08c51dbace9adf"
     },
     {
+      "id": "issue.args.followerBound",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
+        "line": 133
+      },
+      "protectedTokens": [
+        "0"
+      ],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-args.ts",
+          "line": 1005,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "b692f69c6785873b17e118c4a97710e2a3470a5ccc97ae974ed02588bd484547"
+    },
+    {
+      "id": "issue.args.integerTooLarge",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
+        "line": 136
+      },
+      "protectedTokens": [],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-args.ts",
+          "line": 1006,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "1da88e2845913781b23432c1ccbcb6bf88844adf8d488f01d7fc3f42ca790c0d"
+    },
+    {
       "id": "issue.args.nonnegativeInteger",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 124
+        "line": 139
       },
       "sinks": [
         {
@@ -788,7 +882,7 @@
       "id": "issue.args.rangesEmpty",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 127
+        "line": 142
       },
       "sinks": [
         {
@@ -809,7 +903,7 @@
       "id": "issue.args.rangesLimit",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 130
+        "line": 145
       },
       "sinks": [
         {
@@ -827,7 +921,7 @@
       "id": "issue.args.rangeOrder",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 136
+        "line": 151
       },
       "sinks": [
         {
@@ -846,7 +940,7 @@
       "id": "issue.args.commentReadRefChoice",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 139
+        "line": 154
       },
       "sinks": [
         {
@@ -865,7 +959,7 @@
       "id": "issue.args.commentReadRefList",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 142
+        "line": 157
       },
       "sinks": [
         {

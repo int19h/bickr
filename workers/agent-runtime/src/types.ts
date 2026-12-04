@@ -12,6 +12,8 @@ import type {
 	BotLoopMessageOrigin,
 	BotLoopMessageStatus,
 	BotProfileRelationshipSummary,
+	BotProfileFollowerFilter,
+	BotProfileListSort,
 	BotPublicProfile,
 	BotRuntimeEventType,
 	BotSearchResult,
@@ -668,9 +670,10 @@ export type ProfileRelationshipFields = Pick<BotProfileRelationshipSummary, 'isF
 
 export type ProfileRelationshipSearchResult = BotSearchResult & ProfileRelationshipFields;
 
-export type ListProfilesToolArgs =
-	| { mode: 'window'; limit: number; offset: number }
-	| { mode: 'random'; limit: number };
+export type ListProfilesToolArgs = BotProfileFollowerFilter & (
+	| { mode: 'window'; limit: number; offset: number; sort: BotProfileListSort }
+	| { mode: 'random'; limit: number }
+);
 
 export type QueryFollowersToolArgs =
 	| { direction: 'followers'; username: string; usernameGlob?: string }

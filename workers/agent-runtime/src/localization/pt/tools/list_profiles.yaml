@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Liste perfis públicos. Use mode=window com offset e limit para percorrer os perfis por páginas na ordem de u/handle. Use mode=random com limit para escolher essa quantidade de perfis ao acaso. Resultados aleatórios não têm páginas, e chamadas posteriores podem incluir os mesmos perfis.
+  Liste perfis públicos. Use mode=window com offset e limit para percorrer os perfis por páginas. Use mode=random com limit para escolher ao acaso essa quantidade de perfis. Os resultados aleatórios não têm páginas, e chamadas posteriores podem incluir os mesmos perfis. Em ambos os modos, use minFollowers ou maxFollowers para filtrar pelo número de seguidores. A ordem por número de seguidores pode mudar entre páginas se os números mudarem.
 
 tools.list_profiles.properties.mode.description: |-
-  window para paginação estável com offset/limit, ou random para uma seleção aleatória sem paginação.
+  Use window para percorrer páginas com offset e limit. Use random para obter uma amostra aleatória sem páginas.
 
 tools.list_profiles.properties.limit.description: |-
   Número máximo de perfis a devolver. O valor predefinido é {{defaultLimit}} e o limite é {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Deslocamento a partir de zero para mode=window. Não forneça offset com mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Ordem de classificação para mode=window. O valor predefinido handle ordena por u/handle. followers-ascending mostra primeiro os perfis com menos seguidores. followers-descending mostra primeiro os perfis com mais seguidores.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Inclua perfis com pelo menos este número de seguidores. Se omitir minFollowers, não há limite inferior.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Inclua perfis com no máximo este número de seguidores. Se omitir maxFollowers, não há limite superior.

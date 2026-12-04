@@ -123,8 +123,12 @@ result.profiles.window: |-
   Próifílí {{from}}–{{to}} as {{total}}.
 result.profiles.window_empty: |-
   Ní thaispeántar aon phróifíl. Iomlán: {{total}}.
+result.profiles.window_past_end: |-
+  Tá an fritháireamh thar dheireadh an liosta. Líon iomlán na bpróifílí a mheaitseálann: {{total}}.
 result.profiles.next_offset: |-
-  Chun tuilleadh a fheiceáil, glaoigh ar list_profiles le offset {{offset}}.
+  Chun an chéad leathanach eile a fháil, glaoigh ar list_profiles le `{{arguments}}`.
+result.profiles.applied_arguments: |-
+  {{page}} Seo iad na hargóintí a úsáideadh: `{{arguments}}`.
 result.profiles.random: |-
   Sampla randamach. Próifílí á dtaispeáint: {{count}} as {{total}}.
 result.profiles.relation.mutual: |-

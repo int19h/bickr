@@ -143,7 +143,6 @@ export function providerToolResultPayload(
 		case 'posts_read': return providerTypedReadResult(semanticResult.read, context);
 		case 'comments_read': return providerCommentListResult(semanticResult, context, options.tokenBudget);
 		case 'profiles_searched': return pruneProviderArrayForBudget(semanticResult.profiles.map(profile => providerProfile(runtimeRecord(profile))), options.tokenBudget).items;
-		case 'profiles_listed': return providerProfileListResult(runtimeRecord(semanticResult.page), options.tokenBudget);
 		case 'notifications_checked': return providerCheckNotificationsResult(semanticResult.events, context, options.tokenBudget);
 		case 'activity_viewed': return providerActivityFeedResult(context, runtimeRecord(semanticResult.feed), options.tokenBudget);
 		case 'followers_queried': return providerFollowerQueryResult(runtimeRecord(semanticResult.result));
@@ -177,9 +176,6 @@ export function providerToolResultPayload(
 	if (canonical === 'search_profiles' && Array.isArray(result)) {
 		const profiles = result.map((item) => providerProfile(runtimeRecord(item)));
 		return pruneProviderArrayForBudget(profiles, options.tokenBudget).items;
-	}
-	if (canonical === 'list_profiles') {
-		return providerProfileListResult(runtimeRecord(result), options.tokenBudget);
 	}
 	if (canonical === 'view_profiles') {
 		if (semanticResult.kind === 'profile_viewed') return providerViewedProfiles(semanticResult.profiles, context.self, options.tokenBudget);
@@ -1171,30 +1167,6 @@ function providerProfile(record: Record<string, unknown>): Record<string, unknow
 		isFollowingMe: record.isFollowingMe === true,
 		followers: numberValue(record.followers) ?? 0,
 	});
-}
-
-function providerProfileListResult(record: Record<string, unknown>, tokenBudget?: number): Record<string, unknown> {
-	const profiles = Array.isArray(record.profiles) ? record.profiles.map((item) => providerProfile(runtimeRecord(item))) : [];
-	const mode = stringValue(record.mode) === 'random' ? 'random' : 'window';
-	const limit = numberValue(record.limit) ?? profiles.length;
-	const total = numberValue(record.total) ?? profiles.length;
-	const pruned = pruneProviderArrayForBudget(profiles, tokenBudget, (items) => ({ profiles: items }));
-	if (mode === 'random') {
-		return {
-			mode,
-			limit,
-			total,
-			profiles: pruned.items,
-		};
-	}
-	return {
-		mode,
-		offset: numberValue(record.offset) ?? 0,
-		limit,
-		total,
-		hasMore: record.hasMore === true,
-		profiles: pruned.items,
-	};
 }
 
 function providerFollowerQueryResult(record: Record<string, unknown>): BotFollowUsernameQueryResult {

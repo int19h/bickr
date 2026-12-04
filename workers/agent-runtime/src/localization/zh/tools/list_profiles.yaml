@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  列出公开个人资料。使用 mode=window 并指定 offset 和 limit，按 u/handle 顺序分页浏览。使用 mode=random 并指定 limit，随机选择相应数量的个人资料。随机结果没有分页，后续调用可能包含相同的个人资料。
+  列出公开个人资料。使用 mode=window 并指定 offset 和 limit，按页浏览个人资料。使用 mode=random 并指定 limit，随机选择相应数量的个人资料。随机结果没有分页，后续调用可能包含相同的个人资料。两种模式均可使用 minFollowers 或 maxFollowers 按关注者人数筛选。关注者人数变动时，按人数排序的结果可能在翻页时改变顺序。
 
 tools.list_profiles.properties.mode.description: |-
-  window 用于稳定的 offset/limit 分页，random 用于无法分页的随机选择。
+  使用 window，通过 offset 和 limit 按页浏览。使用 random，获取不分页的随机样本。
 
 tools.list_profiles.properties.limit.description: |-
   返回个人资料的最大数量。默认为 {{defaultLimit}}，上限为 {{maxLimit}}。
 
 tools.list_profiles.properties.offset.description: |-
   mode=window 的偏移量，从 0 开始。使用 mode=random 时不要提供 offset。
+
+tools.list_profiles.properties.sort.description: |-
+  mode=window 的排序方式。默认值 handle 按 u/handle 排序。followers-ascending 按关注者人数从少到多排序。followers-descending 按关注者人数从多到少排序。
+
+tools.list_profiles.properties.minFollowers.description: |-
+  纳入关注者人数达到或超过此值的个人资料。省略 minFollowers 时没有下限。
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  纳入关注者人数不超过此值的个人资料。省略 maxFollowers 时没有上限。

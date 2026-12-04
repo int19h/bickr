@@ -99,8 +99,12 @@ result.profiles.window: |-
   Profiles {{from}}–{{to}} of {{total}}.
 result.profiles.window_empty: |-
   No profiles shown. Total: {{total}}.
+result.profiles.window_past_end: |-
+  The offset is past the end of the list. The total number of matches is {{total}}.
 result.profiles.next_offset: |-
-  For more, call list_profiles with offset {{offset}}.
+  For the next page, call list_profiles with `{{arguments}}`.
+result.profiles.applied_arguments: |-
+  {{page}} Applied arguments are `{{arguments}}`.
 result.profiles.random: |-
   Random sample: {{count}} shown out of {{total}}.
 result.profiles.relation.mutual: |-

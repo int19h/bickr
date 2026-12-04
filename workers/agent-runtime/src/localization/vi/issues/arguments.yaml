@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset chỉ hợp lệ khi mode là "window". Với mode "random", bỏ offset.
 
+issue.args.profilesFollowerRange: |-
+  minFollowers phải nhỏ hơn hoặc bằng maxFollowers.
+
+issue.args.profilesRandomSort: |-
+  Chỉ dùng sort ở chế độ "window". Nếu chế độ là "random", hãy bỏ sort.
+
+issue.args.profilesSort: |-
+  Đặt sort thành "handle", "followers-ascending" hoặc "followers-descending".
+
 issue.args.followersDirection: |-
   Cung cấp đúng một trong hai isFollowing hoặc isFollowedBy. Với người theo dõi, dùng {"isFollowing":"u/alice"}. Với các hồ sơ đang được theo dõi, dùng {"isFollowedBy":"u/alice"}.
 
@@ -114,6 +123,12 @@ issue.args.voteValue: |-
 
 issue.args.handleSelfAnnotation: |-
   {{argument}} chỉ được chứa định danh của người tham gia. Xóa chú thích ({{selfMarker}}). Dùng định danh như u/alice.
+
+issue.args.followerBound: |-
+  {{argument}} phải là số nguyên từ 0 đến {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  {{argument}} không được vượt quá {{maximum}}.
 
 issue.args.nonnegativeInteger: |-
   {{argument}} phải là một số nguyên không âm. Cung cấp 0 cho trang đầu tiên.

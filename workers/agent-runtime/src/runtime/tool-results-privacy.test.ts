@@ -34,6 +34,18 @@ function expectPublic(value: unknown): void {
 }
 
 describe('participant JSON privacy boundaries', () => {
+	it('omits profile list results from the pre-ledger history summary', () => {
+		const page = { mode: 'window' as const, offset: 2, limit: 4, total: 6, hasMore: false,
+			profiles: [profile, { ...profile, handle: 'bob' }], ...privateData };
+		for (const result of [
+			providerLegacyToolResultPayload('list_profiles', page, {}, context),
+			providerLegacyToolResultPayload('list_profiles', page, {}, context, { kind: 'profiles_listed', page }),
+		]) {
+			expect(result).toMatchObject({ ok: false, code: 'result_unavailable' });
+			expectPublic(result);
+		}
+	});
+
 	it('binds private profile note metadata to the reading participant', () => {
 		expect(providerViewedProfiles([profile], context.self)).toEqual({ profiles: [{
 			username: 'u/alice', displayName: 'Alice', shortBio: 'Hello', isFollowedByMe: true,
@@ -52,7 +64,7 @@ describe('participant JSON privacy boundaries', () => {
 			['list_accessible_forums', [{ handle: 'general', description: 'Public forum', ...privateData }]],
 			['list_recent_threads', [thread]], ['list_hot_threads', [thread]],
 			['search_threads', [thread]], ['search_threads_semantic', [thread]],
-			['search_profiles', [profile]], ['list_profiles', { profiles: [profile], ...privateData }],
+			['search_profiles', [profile]],
 			['view_profiles', { profiles: [profile], ...privateData }],
 			['query_followers', { total: 1, usernames: ['alice'], ...privateData }],
 			['read_thread_by_id', { thread, content: [{ ...comment, replies: [{ ...comment, id: 'cmt_child' }] }], ...privateData }],

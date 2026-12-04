@@ -357,4 +357,9 @@ describe('stored tool result views', () => {
 		expect(renderStoredLoopMessage(old, testResultContext)).toEqual(JSON.parse(old.message_json));
 		expect(() => renderStoredLoopMessage({ ...old, tool_result_view_json: '{}', tool_result_view_version: 2 }, testResultContext)).toThrow('schema version');
 	});
+	it.each([{ profiles: [] }, { profiles: [{ username: 'u/alice' }] }])('replays an older profile result as the participant saw it (%j)', ({ profiles }) => {
+		const content = JSON.stringify({ mode: 'window', offset: 2, limit: 3, total: 5, hasMore: false, profiles });
+		const row = { display_tool_name: 'list_profiles', message_json: JSON.stringify({ role: 'tool', tool_call_id: 'old-window', content }) };
+		expect(renderStoredLoopMessage(row, testResultContext).content).toBe(content);
+	});
 });

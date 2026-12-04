@@ -137,7 +137,7 @@ export type RuntimeToolsRuntime = {
 	readNote(id: string): BotNote | null;
 	writeNote(id: string, content: string, links: readonly NoteLink[]): { kind: 'created' | 'replaced'; note: BotNote };
 	deleteNote(id: string): { kind: 'deleted' | 'not_found' } | { kind: 'reset'; note: BotNote };
-	viewProfiles(bot: RuntimeBotDocument, usernames: string[], runId: string, seenVia: string): Promise<ViewedProfileResult[]>;
+	viewProfiles(bot: RuntimeBotDocument, usernames: string[]): Promise<ViewedProfileResult[]>;
 };
 
 export class RuntimeTools {
@@ -406,7 +406,6 @@ export class RuntimeTools {
 			case 'list_profiles': {
 				const query = listProfilesToolArgs(normalizedArgs);
 				const profileList = await this.listProfilesTool(bot, query);
-				extraSeenItems = profileList.profiles.map((profile) => ({ type: 'bot', id: profile.id }));
 				result = profileList;
 				envelope = { kind: 'profiles_listed', page: profileList };
 				break;
@@ -427,8 +426,7 @@ export class RuntimeTools {
 				break;
 			}
 			case 'view_profiles': {
-				const profiles = await this.runtime.viewProfiles(bot, usernamesArg(normalizedArgs.usernames), runId, 'tool:view_profiles');
-				extraSeenItems = profiles.map((profile) => ({ type: 'bot', id: profile.id }));
+				const profiles = await this.runtime.viewProfiles(bot, usernamesArg(normalizedArgs.usernames));
 				result = { profiles };
 				envelope = { kind: 'profile_viewed', profiles };
 				break;
@@ -555,6 +553,9 @@ export class RuntimeTools {
 			providerResultTokenBudget,
 		);
 		if (!view) throw new Error('The tool result has no typed view.');
+		if (view.kind === 'profiles') {
+			extraSeenItems = view.profiles.map(({ ref }) => ({ type: 'bot', id: ref.entityId }));
+		}
 		// Both output views and seen-content bookkeeping must use the exact visible
 		// hits after output-budget pruning, never pruned items (8.2).
 		if (envelope.kind === 'posts_searched' && view.kind === 'search_threads') {

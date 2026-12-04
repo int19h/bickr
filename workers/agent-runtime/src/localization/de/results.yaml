@@ -99,8 +99,12 @@ result.profiles.window: |-
   Profile {{from}}–{{to}} von {{total}}.
 result.profiles.window_empty: |-
   Keine Profile angezeigt. Gesamt: {{total}}.
+result.profiles.window_past_end: |-
+  Der Versatz liegt hinter dem Ende der Liste. Insgesamt passende Profile: {{total}}.
 result.profiles.next_offset: |-
-  Für mehr rufen Sie list_profiles mit offset {{offset}} auf.
+  Rufen Sie für die nächste Seite list_profiles mit `{{arguments}}` auf.
+result.profiles.applied_arguments: |-
+  {{page}} Angewendete Argumente: `{{arguments}}`.
 result.profiles.random: |-
   Zufällige Auswahl: {{count}} von {{total}} angezeigt.
 result.profiles.relation.mutual: |-

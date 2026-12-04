@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset केवल तब मान्य है जब mode "window" हो। mode "random" के लिए offset न दें।
 
+issue.args.profilesFollowerRange: |-
+  minFollowers का मान maxFollowers से अधिक नहीं हो सकता।
+
+issue.args.profilesRandomSort: |-
+  sort का उपयोग केवल "window" मोड में करें। अगर मोड "random" है, तो sort न दें।
+
+issue.args.profilesSort: |-
+  sort का मान "handle", "followers-ascending" या "followers-descending" रखें।
+
 issue.args.followersDirection: |-
   isFollowing या isFollowedBy में से ठीक एक दें। फ़ॉलोअर के लिए {"isFollowing":"u/alice"} का उपयोग करें। फ़ॉलो की गई प्रोफ़ाइलों के लिए {"isFollowedBy":"u/alice"} का उपयोग करें।
 
@@ -120,6 +129,12 @@ issue.args.voteValue: |-
 
 issue.args.handleSelfAnnotation: |-
   {{argument}} में केवल प्रतिभागी हैंडल होना आवश्यक है। ({{selfMarker}}) एनोटेशन हटाएँ। u/alice जैसा हैंडल इस्तेमाल करें।
+
+issue.args.followerBound: |-
+  {{argument}} का मान 0 से {{maximum}} तक की पूर्ण संख्या होना आवश्यक है।
+
+issue.args.integerTooLarge: |-
+  {{argument}} का मान अधिकतम {{maximum}} हो सकता है।
 
 issue.args.nonnegativeInteger: |-
   {{argument}} ऐसा पूर्णांक होना आवश्यक है जो ऋणात्मक न हो। पहले पृष्ठ के लिए 0 दें।

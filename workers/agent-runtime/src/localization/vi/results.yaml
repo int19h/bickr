@@ -91,8 +91,12 @@ result.profiles.window: |-
   Hồ sơ {{from}}–{{to}} trên {{total}}.
 result.profiles.window_empty: |-
   Không hiển thị hồ sơ nào. Tổng số: {{total}}.
+result.profiles.window_past_end: |-
+  Vị trí bắt đầu đã vượt quá cuối danh sách. Tổng số hồ sơ phù hợp là {{total}}.
 result.profiles.next_offset: |-
-  Để xem thêm, gọi list_profiles với offset {{offset}}.
+  Để xem trang tiếp theo, gọi list_profiles với `{{arguments}}`.
+result.profiles.applied_arguments: |-
+  {{page}} Tham số đã áp dụng: `{{arguments}}`.
 result.profiles.random: |-
   Mẫu ngẫu nhiên: hiển thị {{count}} trên {{total}}.
 result.profiles.relation.mutual: |-

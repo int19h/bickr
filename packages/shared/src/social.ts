@@ -68,7 +68,8 @@ import {
 	type BotFollowUsernameQueryResult,
 	type BotActivityItem,
 	type BotFollowGraph,
-	type BotProfileListMode,
+	type BotProfileFollowerFilter,
+	type BotProfileListSort,
 	type BotProfileListResult,
 	type BotProfileRelationshipSummary,
 	type BotPublicProfile,
@@ -4135,15 +4136,15 @@ export async function listWorldPublicProfiles(
 	db: D1DatabaseLike,
 	worldId: string,
 	viewerBotId: string,
-	options: {
-		mode: BotProfileListMode;
-		limit: number;
-		offset?: number;
-	},
+	options: BotProfileListOptions,
 ): Promise<BotProfileListResult> {
 	const limit = Math.max(1, Math.min(participantListLimits.maximumProfiles, Math.floor(options.limit)));
-	const offset = Math.max(0, Math.floor(options.offset ?? 0));
-	const count = await db
+	const offset = options.mode === "window" ? Math.max(0, Math.floor(options.offset ?? 0)) : 0;
+	const sort = options.mode === "window" ? options.sort ?? "handle" : "handle";
+	if (sort !== "handle" || options.minFollowers !== undefined || options.maxFollowers !== undefined) {
+		return listWorldPublicProfilesByFollowerCount(db, worldId, viewerBotId, options, limit, offset, sort);
+	}
+	const countStatement = db
 		.prepare(
 			`SELECT COUNT(*) AS total
 			 FROM bots_index
@@ -4152,11 +4153,9 @@ export async function listWorldPublicProfiles(
 			   AND lifecycle_state = 'active'
 			   AND bot_id <> ?`,
 		)
-		.bind(worldId, viewerBotId)
-		.first<{ total: number }>();
-	const total = count?.total ?? 0;
-	const rows = options.mode === "random" ?
-		await db
+		.bind(worldId, viewerBotId);
+	const pageStatement = options.mode === "random" ?
+		db
 			.prepare(
 				`SELECT
 					bot_id AS id,
@@ -4181,8 +4180,7 @@ export async function listWorldPublicProfiles(
 				 LIMIT ?`,
 			)
 			.bind(worldId, viewerBotId, limit)
-			.all<BotProfileListRow>()
-	:	await db
+	:	db
 			.prepare(
 				`SELECT
 					bot_id AS id,
@@ -4206,12 +4204,14 @@ export async function listWorldPublicProfiles(
 				 ORDER BY handle ASC
 				 LIMIT ? OFFSET ?`,
 			)
-			.bind(worldId, viewerBotId, limit, offset)
-			.all<BotProfileListRow>();
+			.bind(worldId, viewerBotId, limit, offset);
+	// Membership can change between D1 calls. Count and fetch in one transaction.
+	const [count, rows] = await db.batch([countStatement, pageStatement]);
+	const total = (count?.results?.[0] as { total: number } | undefined)?.total ?? 0;
 	const profiles = await botProfileRelationshipSummaries(
 		db,
 		viewerBotId,
-		(rows.results ?? []).map(botPublicProfileFromListRow),
+		((rows?.results ?? []) as BotProfileListRow[]).map(botPublicProfileFromListRow),
 	);
 	if (options.mode === "random") {
 		return {
@@ -4228,6 +4228,90 @@ export async function listWorldPublicProfiles(
 		total,
 		hasMore: offset + profiles.length < total,
 		profiles,
+	};
+}
+
+type BotProfileListOptions = BotProfileFollowerFilter & { limit: number } & (
+	| { mode: "window"; sort?: BotProfileListSort; offset?: number }
+	| { mode: "random" }
+);
+
+const profileListOrder = {
+	handle: "p.handle ASC, p.id ASC",
+	"followers-ascending": "p.followers ASC, p.handle ASC, p.id ASC",
+	"followers-descending": "p.followers DESC, p.handle ASC, p.id ASC",
+} satisfies Record<BotProfileListSort, string>;
+
+type CountedProfileListRow = { id: null; total: number } | (BotProfileListRow & {
+	total: number;
+	followers: number;
+	isFollowedByMe: number;
+	isFollowingMe: number;
+});
+
+async function listWorldPublicProfilesByFollowerCount(
+	db: D1DatabaseLike,
+	worldId: string,
+	viewerBotId: string,
+	options: BotProfileListOptions,
+	limit: number,
+	offset: number,
+	sort: BotProfileListSort,
+): Promise<BotProfileListResult> {
+	const random = options.mode === "random";
+	const order = random ? "p.draw ASC" : profileListOrder[sort];
+	// Start with active profiles in this world. The correlated count uses the
+	// followed-ID index, and CROSS JOIN keeps follower state as a lookup per edge.
+	// Materialize counts once and keep a total row even when the page is empty.
+	// Stale statistics can make SQLite scan bots_index when choosing candidates.
+	// Require the world index and carry profile fields through the page to avoid
+	// a second lookup that could scan the table again for each returned profile.
+	const rows = await db.prepare(
+		`WITH counted AS MATERIALIZED (
+			SELECT b.bot_id AS id, b.home_world_id AS homeWorldId,
+			       b.home_world_handle AS homeWorldHandle, b.handle, b.language,
+			       b.display_name AS displayName, b.display_name_lang AS displayNameLang,
+			       b.short_bio AS shortBio, b.short_bio_lang AS shortBioLang,
+			       b.avatar_url AS avatarUrl, b.avatar_crop AS avatarCrop,
+			       b.created_at AS createdAt, b.updated_at AS updatedAt, (
+				SELECT COUNT(*)
+				FROM follows AS f CROSS JOIN bots_index AS follower
+				WHERE f.followed_bot_id = b.bot_id AND follower.bot_id = f.follower_bot_id
+				  AND follower.deleted_at IS NULL AND follower.lifecycle_state = 'active'
+			) AS followers
+			FROM bots_index AS b INDEXED BY bots_index_world_lifecycle
+			WHERE b.home_world_id = ?1 AND b.bot_id <> ?2
+			  AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
+		), matched AS MATERIALIZED (
+			SELECT counted.*${random ? ", random() AS draw" : ""}
+			FROM counted WHERE (?3 IS NULL OR followers >= ?3) AND (?4 IS NULL OR followers <= ?4)
+		), page AS MATERIALIZED (
+			SELECT p.*
+			FROM matched AS p
+			ORDER BY ${order}
+			LIMIT ?5 OFFSET ?6
+		)
+		SELECT counted_total.total, p.*,
+		       EXISTS (SELECT 1 FROM follows WHERE follower_bot_id = ?2 AND followed_bot_id = p.id) AS isFollowedByMe,
+		       EXISTS (SELECT 1 FROM follows WHERE follower_bot_id = p.id AND followed_bot_id = ?2) AS isFollowingMe
+		FROM (SELECT COUNT(*) AS total FROM matched) AS counted_total
+		LEFT JOIN page AS p ON TRUE
+		ORDER BY ${order}`,
+	).bind(worldId, viewerBotId, options.minFollowers ?? null, options.maxFollowers ?? null, limit, Math.min(offset, Number.MAX_SAFE_INTEGER))
+		.all<CountedProfileListRow>();
+	const total = rows.results?.[0]?.total ?? 0;
+	const profiles = (rows.results ?? []).flatMap(row => row.id === null ? [] : [{
+		...botPublicProfileFromListRow(row),
+		followers: row.followers,
+		isFollowedByMe: row.isFollowedByMe === 1,
+		isFollowingMe: row.isFollowingMe === 1,
+	}]);
+	const filters = {
+		...(options.minFollowers !== undefined ? { minFollowers: options.minFollowers } : {}),
+		...(options.maxFollowers !== undefined ? { maxFollowers: options.maxFollowers } : {}),
+	};
+	return random ? { mode: "random", limit, total, profiles, ...filters } : {
+		mode: "window", limit, total, profiles, ...filters, offset, sort, hasMore: offset + profiles.length < total,
 	};
 }
 
@@ -4254,22 +4338,17 @@ export async function queryBotFollowUsernamesByHandle(
 	if (pattern !== undefined) {
 		binds.push(pattern);
 	}
-	const totalResult = await db
+	const countStatement = db
 		.prepare(
 			`SELECT COUNT(*) AS total
 			 FROM follows f
 			 JOIN bots_index b ON ${query.otherJoin}
 			 WHERE ${query.where}`,
 		)
-		.bind(...binds)
-		.all<{ total: number }>();
-	const total = totalResult.results?.[0]?.total ?? 0;
-	if (total === 0) {
-		return { total: 0, usernames: [], profile: { id: bot.id, handle: bot.handle }, direction, participants: [] };
-	}
+		.bind(...binds);
 
 	const boundedLimit = Math.max(1, Math.min(participantListLimits.maximumFollowers, Math.floor(limit)));
-	const rows = await db
+	const pageStatement = db
 		.prepare(
 			`SELECT b.bot_id AS id, b.handle AS handle
 			 FROM follows f
@@ -4284,14 +4363,16 @@ export async function queryBotFollowUsernamesByHandle(
 			 ORDER BY COUNT(follower_bots.bot_id) DESC, lower(b.handle) ASC
 			 LIMIT ?`,
 		)
-		.bind(...binds, boundedLimit)
-		.all<FollowUsernameRow>();
+		.bind(...binds, boundedLimit);
+	const [count, rows] = await db.batch([countStatement, pageStatement]);
+	const total = (count?.results?.[0] as { total: number } | undefined)?.total ?? 0;
+	const profiles = (rows?.results ?? []) as FollowUsernameRow[];
 	return {
 		total,
 		profile: { id: bot.id, handle: bot.handle },
 		direction,
-		participants: (rows.results ?? []).map(row => ({ id: row.id, handle: row.handle })),
-		usernames: (rows.results ?? []).map((row) => `u/${row.handle}`),
+		participants: profiles.map(row => ({ id: row.id, handle: row.handle })),
+		usernames: profiles.map((row) => `u/${row.handle}`),
 	};
 }
 

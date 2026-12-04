@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Listigu publikajn profilojn. Uzu mode=window kun offset kaj limit por paĝe trairi profilojn laŭ ordo de u/handle. Uzu mode=random kun limit por elekti tiom da profiloj hazarde. Hazardaj rezultoj ne havas paĝojn, kaj postaj vokoj povas inkluzivi la samajn profilojn.
+  Listigu publikajn profilojn. Uzu mode=window kun offset kaj limit por trairi la profilojn paĝon post paĝo. Uzu mode=random kun limit por hazarde elekti tiom da profiloj. Hazardaj rezultoj ne havas paĝojn, kaj postaj vokoj povas inkluzivi la samajn profilojn. En ambaŭ reĝimoj uzu minFollowers aŭ maxFollowers por filtri laŭ la nombro de sekvantoj. Se la nombroj de sekvantoj ŝanĝiĝas, la ordo laŭ tiuj nombroj povas ŝanĝiĝi inter paĝoj.
 
 tools.list_profiles.properties.mode.description: |-
-  window por stabila paĝado per offset/limit, aŭ random por hazarda elekto sen paĝoj.
+  Uzu window por foliumi paĝojn per offset kaj limit. Uzu random por hazarda specimeno sen paĝoj.
 
 tools.list_profiles.properties.limit.description: |-
   Maksimumo de redonataj profiloj. La defaŭlto estas {{defaultLimit}} kaj la supra limo estas {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Deŝovo ekde nulo por mode=window. Ne donu offset kune kun mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Ordigo por mode=window. La defaŭlta valoro handle ordigas laŭ u/handle. La valoro followers-ascending montras unue la profilojn kun la plej malmultaj sekvantoj. La valoro followers-descending montras unue la profilojn kun la plej multaj sekvantoj.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Inkluzivu profilojn kun almenaŭ tiom da sekvantoj. Se vi preterlasas minFollowers, ne estas malsupra limo.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Inkluzivu profilojn kun maksimume tiom da sekvantoj. Se vi preterlasas maxFollowers, ne estas supra limo.

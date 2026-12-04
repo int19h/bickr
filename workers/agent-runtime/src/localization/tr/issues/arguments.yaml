@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset yalnızca mode "window" olduğunda geçerlidir. mode "random" için offset vermeyin.
 
+issue.args.profilesFollowerRange: |-
+  minFollowers değeri maxFollowers değerinden büyük olamaz.
+
+issue.args.profilesRandomSort: |-
+  sort parametresini yalnızca "window" modunda kullanın. Mod "random" ise sort parametresini belirtmeyin.
+
+issue.args.profilesSort: |-
+  sort değerini "handle", "followers-ascending" veya "followers-descending" olarak ayarlayın.
+
 issue.args.followersDirection: |-
   isFollowing veya isFollowedBy değerlerinden tam olarak birini verin. Takipçiler için {"isFollowing":"u/alice"} kullanın. Takip edilen profiller için {"isFollowedBy":"u/alice"} kullanın.
 
@@ -120,6 +129,12 @@ issue.args.voteValue: |-
 
 issue.args.handleSelfAnnotation: |-
   {{argument}} yalnızca bir katılımcı tanıtıcısı içermelidir. ({{selfMarker}}) açıklamasını kaldırın. u/alice gibi bir tanıtıcı kullanın.
+
+issue.args.followerBound: |-
+  {{argument}} değeri 0 ile {{maximum}} arasında bir tam sayı olmalıdır. Sınır değerler dahildir.
+
+issue.args.integerTooLarge: |-
+  {{argument}} değeri {{maximum}} sınırını geçemez.
 
 issue.args.nonnegativeInteger: |-
   {{argument}} negatif olmayan bir tam sayı olmalıdır. İlk sayfa için 0 verin.

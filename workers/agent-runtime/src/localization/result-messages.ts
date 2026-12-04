@@ -216,12 +216,14 @@ export const resultMessageDefinitions = {
 			"total"
 		]
 	},
+	"result.profiles.window_past_end": { "kind": "text", "parameters": ["total"] },
 	"result.profiles.next_offset": {
 		"kind": "text",
 		"parameters": [
-			"offset"
+			"arguments"
 		]
 	},
+	"result.profiles.applied_arguments": { "kind": "text", "parameters": ["page", "arguments"] },
 	"result.profiles.random": {
 		"kind": "text",
 		"parameters": [

@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   لا تكون قيمة offset صالحة إلا عندما تكون قيمة mode هي "window". مع mode "random"، لا تعطِ offset.
 
+issue.args.profilesFollowerRange: |-
+  يجب ألا تتجاوز قيمة minFollowers قيمة maxFollowers.
+
+issue.args.profilesRandomSort: |-
+  استخدم sort مع الوضع "window" فقط. إذا كان الوضع "random"، فلا تحدد sort.
+
+issue.args.profilesSort: |-
+  اضبط sort على إحدى القيم "handle" أو "followers-ascending" أو "followers-descending".
+
 issue.args.followersDirection: |-
   أعطِ واحدًا فقط من isFollowing أو isFollowedBy. للمتابِعين، استخدم {"isFollowing":"u/alice"}. للملفات الشخصية المتابَعة، استخدم {"isFollowedBy":"u/alice"}.
 
@@ -144,6 +153,12 @@ issue.args.voteValue: |-
 
 issue.args.handleSelfAnnotation: |-
   يجب أن تحتوي قيمة {{argument}} على اسم حساب مشارك فقط. أزل التعليق التوضيحي ({{selfMarker}}). استخدم اسم حساب مثل u/alice.
+
+issue.args.followerBound: |-
+  يجب أن تكون قيمة {{argument}} عددًا صحيحًا من 0 إلى {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  يجب ألا تتجاوز قيمة {{argument}} الحد {{maximum}}.
 
 issue.args.nonnegativeInteger: |-
   يجب أن يكون {{argument}} عددًا صحيحًا غير سالب. أعطِ 0 للصفحة الأولى.

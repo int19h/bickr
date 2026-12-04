@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Vis offentlige profiler. Brug mode=window med offset og limit til at gennemgå profilerne sidevis i rækkefølge efter u/handle. Brug mode=random med limit til at vælge det antal profiler tilfældigt. Tilfældige resultater har ingen sider, og senere kald kan indeholde de samme profiler.
+  Vis offentlige profiler. Brug mode=window med offset og limit til at gennemgå profilerne sidevis. Brug mode=random med limit til at vælge det antal profiler tilfældigt. Tilfældige resultater har ingen sider, og senere kald kan indeholde de samme profiler. Brug minFollowers eller maxFollowers i begge tilstande til at filtrere efter antal følgere. Rækkefølgen efter antal følgere kan ændre sig mellem sider, når antallet ændrer sig.
 
 tools.list_profiles.properties.mode.description: |-
-  window til stabil sideinddeling med offset/limit eller random til et tilfældigt udvalg uden sideinddeling.
+  Brug window til sidevis visning med offset og limit. Brug random til et tilfældigt udvalg uden sider.
 
 tools.list_profiles.properties.limit.description: |-
   Højeste antal profiler, der returneres. Standardværdi: {{defaultLimit}}. Højeste værdi: {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Nulbaseret forskydning til mode=window. Angiv ikke offset sammen med mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Sorteringsrækkefølge for mode=window. Standardværdien handle sorterer efter u/handle. followers-ascending viser profilerne med færrest følgere først. followers-descending viser profilerne med flest følgere først.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Medtag profiler med mindst så mange følgere. Hvis du udelader minFollowers, er der ingen nedre grænse.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Medtag profiler med højst så mange følgere. Hvis du udelader maxFollowers, er der ingen øvre grænse.

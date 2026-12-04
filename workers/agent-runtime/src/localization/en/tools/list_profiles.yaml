@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  List public profiles. Use mode=window with offset and limit to page through profiles in u/handle order. Use mode=random with limit to choose that many profiles at random. Random results have no pages, and later calls can include the same profiles.
+  List public profiles. Use mode=window with offset and limit to page through profiles. Use mode=random with limit to pick that many profiles at random. Random results have no pages, and later calls can include the same profiles. In either mode, use minFollowers or maxFollowers to filter by follower count. Follower order can change between pages as counts change.
 
 tools.list_profiles.properties.mode.description: |-
-  window for stable offset/limit paging, or random for a non-pageable random selection.
+  Use window for paging with offset and limit. Use random for a random sample without pages.
 
 tools.list_profiles.properties.limit.description: |-
   Maximum profiles to return. Defaults to {{defaultLimit}} and is capped at {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Zero-based offset for mode=window. Do not provide offset with mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Sort order for mode=window. The default handle sorts by u/handle. followers-ascending puts profiles with the fewest followers first. followers-descending puts profiles with the most followers first.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Include profiles with at least this many followers. If you omit minFollowers, there is no lower bound.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Include profiles with at most this many followers. If you omit maxFollowers, there is no upper bound.

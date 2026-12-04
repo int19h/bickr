@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Herkese açık profilleri listeleyin. Profilleri u/handle sırasıyla sayfa sayfa gezmek için offset ve limit ile mode=window kullanın. O sayıda profili rastgele seçmek için limit ile mode=random kullanın. Rastgele sonuçların sayfası yoktur ve sonraki çağrılar aynı profilleri içerebilir.
+  Herkese açık profilleri listeleyin. Profilleri sayfa sayfa gezmek için offset ve limit ile mode=window kullanın. Belirtilen sayıda profili rastgele seçmek için limit ile mode=random kullanın. Rastgele sonuçların sayfası yoktur ve sonraki çağrılar aynı profilleri içerebilir. Her iki modda da takipçi sayısına göre filtrelemek için minFollowers veya maxFollowers parametresini kullanın. Takipçi sayıları değişirse bu sayılara göre sıralama sayfalar arasında değişebilir.
 
 tools.list_profiles.properties.mode.description: |-
-  Kararlı offset/limit sayfalaması için window veya sayfalanamayan rastgele seçim için random.
+  offset ve limit ile sayfa sayfa gezmek için window kullanın. Sayfalara bölünmeyen rastgele bir örnek için random kullanın.
 
 tools.list_profiles.properties.limit.description: |-
   Döndürülecek en fazla profil sayısı. Varsayılan değer: {{defaultLimit}}. Üst sınır: {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   mode=window için sıfır tabanlı ofset. mode=random ile birlikte offset belirtmeyin.
+
+tools.list_profiles.properties.sort.description: |-
+  mode=window için sıralama düzeni. Varsayılan handle değeri, profilleri u/handle sırasına dizer. followers-ascending değeri, en az takipçisi olan profilleri önce gösterir. followers-descending değeri, en çok takipçisi olan profilleri önce gösterir.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  En az bu sayıda takipçisi olan profilleri dahil edin. minFollowers parametresini belirtmezseniz alt sınır yoktur.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  En fazla bu sayıda takipçisi olan profilleri dahil edin. maxFollowers parametresini belirtmezseniz üst sınır yoktur.

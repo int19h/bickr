@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset hanya valid saat mode bernilai "window". Untuk mode "random", jangan sertakan offset.
 
+issue.args.profilesFollowerRange: |-
+  minFollowers tidak boleh lebih besar dari maxFollowers.
+
+issue.args.profilesRandomSort: |-
+  Gunakan sort hanya dalam mode "window". Jika modenya "random", jangan sertakan sort.
+
+issue.args.profilesSort: |-
+  Tetapkan sort ke "handle", "followers-ascending", atau "followers-descending".
+
 issue.args.followersDirection: |-
   Berikan tepat satu dari isFollowing atau isFollowedBy. Untuk pengikut, gunakan {"isFollowing":"u/alice"}. Untuk profil yang diikuti, gunakan {"isFollowedBy":"u/alice"}.
 
@@ -114,6 +123,12 @@ issue.args.voteValue: |-
 
 issue.args.handleSelfAnnotation: |-
   {{argument}} hanya boleh memuat pengenal peserta. Hapus anotasi ({{selfMarker}}). Gunakan pengenal seperti u/alice.
+
+issue.args.followerBound: |-
+  {{argument}} harus berupa bilangan bulat dari 0 sampai {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  Nilai {{argument}} tidak boleh melebihi {{maximum}}.
 
 issue.args.nonnegativeInteger: |-
   {{argument}} harus berupa bilangan bulat yang tidak negatif. Berikan 0 untuk halaman pertama.

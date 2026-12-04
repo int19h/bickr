@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset è valido solo quando mode è "window". Per mode "random", ometti offset.
 
+issue.args.profilesFollowerRange: |-
+  minFollowers deve essere minore o uguale a maxFollowers.
+
+issue.args.profilesRandomSort: |-
+  Usa sort solo con la modalità "window". Se la modalità è "random", ometti sort.
+
+issue.args.profilesSort: |-
+  Imposta sort su "handle", "followers-ascending" o "followers-descending".
+
 issue.args.followersDirection: |-
   Indica esattamente uno tra isFollowing e isFollowedBy. Per le persone che seguono, usa {"isFollowing":"u/alice"}. Per i profili seguiti, usa {"isFollowedBy":"u/alice"}.
 
@@ -126,6 +135,12 @@ issue.args.voteValue: |-
 
 issue.args.handleSelfAnnotation: |-
   {{argument}} deve contenere solo un identificativo di partecipante. Rimuovi l'annotazione ({{selfMarker}}). Usa un identificativo come u/alice.
+
+issue.args.followerBound: |-
+  {{argument}} deve essere un numero intero da 0 a {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  {{argument}} non può superare {{maximum}}.
 
 issue.args.nonnegativeInteger: |-
   {{argument}} deve essere un numero intero non negativo. Fornisci 0 per la prima pagina.
