@@ -506,7 +506,7 @@ describe('incremental probe evidence', () => {
 		const endpointRequests = [];
 		vi.stubEnv('OPENROUTER_API_KEY', 'fixture-key');
 		vi.spyOn(console, 'log').mockImplementation(() => {});
-		vi.stubGlobal('fetch', async (url, options) => {
+		const fetch = vi.fn(async (url, options) => {
 			if (url.endsWith('/chat/completions')) {
 				const request = JSON.parse(options.body);
 				requests.push(request);
@@ -533,17 +533,18 @@ describe('incremental probe evidence', () => {
 			}));
 			return Response.json({ data: { endpoints } });
 		});
+		vi.stubGlobal('fetch', fetch);
 		try {
 			await fs.writeFile(input, generatedTableText(legacyRows));
-			const run = async (name, args = [], seed = input) => {
+			const run = async (name, args = [], seed = input, options) => {
 				const output = path.join(directory, name + '.ts');
 				await main([
 					'--delay-ms', '0', '--checkpoint', path.join(directory, name + '.json'),
 					'--input', seed, '--output', output, ...args,
-				]);
+				], options);
 				return { output, rows: await readExistingEntries(output) };
 			};
-			await test({ run, requests, endpointRequests, directory, input });
+			await test({ run, requests, endpointRequests, directory, input, fetch });
 		} finally {
 			vi.unstubAllEnvs();
 			vi.unstubAllGlobals();
@@ -551,6 +552,164 @@ describe('incremental probe evidence', () => {
 			await fs.rm(directory, { recursive: true, force: true });
 		}
 	}
+
+	it.each([
+		[[], '--keep-unverified-rows requires --model MODEL.'],
+		[['--model'], '--keep-unverified-rows requires --model MODEL.'],
+		[['--model', modelId, '--capability', 'all'], '--keep-unverified-rows cannot be combined with --capability.'],
+		[['--model', modelId, '--only-affected'], '--keep-unverified-rows cannot be combined with --only-affected.'],
+		[['--model', modelId, '--backfill-reasoning-off'], '--keep-unverified-rows cannot be combined with --backfill-reasoning-off.'],
+	])('rejects incompatible arguments %j', async (args, message) => {
+		await fixture([], successful, async ({ run, fetch }) => {
+			await expect(run('invalid', ['--keep-unverified-rows', ...args])).rejects.toThrow(message);
+			expect(fetch).not.toHaveBeenCalled();
+		});
+	});
+
+	it('gives each named model the same requests, row and evidence as a full remeasurement', async () => {
+		const first = { id: 'anthropic/claude-refresh-fixture' };
+		const second = { id: '~vendor/new-default', providers: [], mandatory: true };
+		const models = [first, free];
+		let acceptsStructuredOutputs = true;
+		await fixture(models, (request) => !acceptsStructuredOutputs && request.response_format
+			? rejection() : successful(request), async ({ run, requests }) => {
+			const seed = await run('seed', ['--mode', 'full']);
+			expect(seed.rows.get(first.id).structuredOutputs).toBe(true);
+			acceptsStructuredOutputs = false;
+			models.push(second);
+			requests.length = 0;
+
+			const full = await run('full', ['--mode', 'full'], seed.output);
+			const fullRequests = requests.splice(0);
+			expect(fullRequests.some((request) => request.model === first.id && request.response_format)).toBe(true);
+			expect(full.rows.get(first.id).structuredOutputs).toBe(false);
+			const named = await run('named', ['--keep-unverified-rows', '--model', second.id, '--model', first.id], seed.output);
+			expect(requests).toEqual(fullRequests);
+			expect(named.rows).toEqual(full.rows);
+
+			const evidenceLines = async (output) => (await fs.readFile(output, 'utf8')).split('\n')
+				.filter((line) => line.startsWith('// OpenRouter probe evidence ['));
+			const expectedEvidence = await evidenceLines(full.output);
+			expect(expectedEvidence).toHaveLength(2);
+			expect(await evidenceLines(named.output)).toEqual(expectedEvidence);
+		});
+	});
+
+	it('rejects an absent target before measuring any of the named models', async () => {
+		await fixture([{ id: modelId }, free], successful, async ({ run, requests, endpointRequests, directory }) => {
+			await expect(run('absent', ['--keep-unverified-rows', '--model', modelId, '--model', 'vendor/missing']))
+				.rejects.toThrow('--keep-unverified-rows cannot measure models missing from the catalog: vendor/missing.');
+			expect(requests).toEqual([]);
+			expect(endpointRequests).toEqual([]);
+			await expect(fs.stat(path.join(directory, 'absent.ts'))).rejects.toMatchObject({ code: 'ENOENT' });
+		});
+	});
+
+	it('resumes its own checkpoint and rejects it in an ordinary partial run', async () => {
+		await fixture([{ id: modelId }, free], successful, async ({ run, requests, fetch }) => {
+			const seed = await run('seed', ['--mode', 'full']);
+			requests.length = 0;
+			const args = ['--keep-unverified-rows', '--model', modelId];
+			const first = await run('named', args, seed.output);
+			expect(requests.length).toBeGreaterThan(0);
+			const completed = await fs.readFile(first.output);
+			requests.length = 0;
+
+			const resumed = await run('named', args, first.output);
+			expect(requests).toEqual([]);
+			expect(await fs.readFile(resumed.output)).toEqual(completed);
+
+			fetch.mockClear();
+			await expect(run('named', ['--model', modelId], resumed.output)).rejects.toThrow('Use --reset-checkpoint.');
+			expect(fetch).not.toHaveBeenCalled();
+		});
+	});
+
+	it('carries exact JSON and warns about each unverified row that disagrees with the catalog', async () => {
+		const first = { id: 'vendor/new-a' };
+		const second = { id: 'vendor/new-b' };
+		const carried = { id: 'vendor/old', contextLength: 64_000 };
+		const removed = { id: 'vendor/retired' };
+		const alias = { id: '~vendor/default', providers: [] };
+		const aliasRow = {
+			...baseCapabilities,
+			compactionReasoning: { support: { kind: 'known', efforts: ['low'] },
+				modelDefault: { kind: 'provider_default', relativeOrder: 'unknown' } },
+			modelReasoningOff: { requiredToolCalls: 'supported', prefill: 'supported' },
+		};
+		await fixture([first, second, carried, alias, free], successful, async ({ run, requests, directory, input, fetch }) => {
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			const original = await fs.readFile(input, 'utf8');
+			const exactRow = original.split('\n').find((line) => line.startsWith(`\t["${carried.id}"`));
+			const formattedRow = exactRow.replace('",{"cacheControl":false,', '", {\n    "cacheControl" : false, ');
+			expect(formattedRow).not.toBe(exactRow);
+			await fs.writeFile(input, original.replace(exactRow, formattedRow));
+			const args = ['--keep-unverified-rows', '--model', first.id];
+			const planArtifact = path.join(directory, 'plan-artifact.json');
+			const dryRun = await run('plan', [...args, '--dry-run', '--artifact', planArtifact]);
+			const plan = JSON.parse(await fs.readFile(planArtifact, 'utf8'));
+			expect(plan).toMatchObject({ dryRun: true, requests: 0, capabilityProbeProjection: { models: 1 } });
+			expect(requests).toEqual([]);
+			await expect(fs.stat(dryRun.output)).rejects.toMatchObject({ code: 'ENOENT' });
+			await expect(fs.stat(path.join(directory, 'plan.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+			warn.mockClear();
+			const artifact = path.join(directory, 'artifact.json');
+			const guard = vi.fn(assertCatalogEvidence);
+			const measured = await run('measure-a', [...args, '--artifact', artifact],
+				input, { assertCatalogEvidence: guard });
+			expect(guard).toHaveBeenCalledTimes(1);
+			expect(new Map(guard.mock.calls[0][0])).toEqual(new Map([
+				[first.id, measured.rows.get(first.id)], [free.id, measured.rows.get(free.id)],
+			]));
+			expect(requests.length).toBeGreaterThan(0);
+			expect(new Set(requests.map(({ model }) => model))).toEqual(new Set([first.id]));
+			expect(measured.rows.has(removed.id)).toBe(false);
+			expect(measured.rows.get(free.id).disabledReasoning).toBe(false);
+			const firstText = await fs.readFile(measured.output, 'utf8');
+			expect(firstText).toContain(formattedRow);
+			const firstEvidence = firstText.split('\n').filter((line) => line.startsWith('// OpenRouter probe evidence ['));
+			expect(firstEvidence.map((line) => JSON.parse(line.slice('// OpenRouter probe evidence '.length))[0])).toEqual([first.id]);
+			const { unverifiedRowWarnings } = JSON.parse(await fs.readFile(artifact, 'utf8'));
+			expect(unverifiedRowWarnings).toEqual([{
+				model: carried.id,
+				problems: [
+					'requiredToolCalls provider rows differ from the endpoint list',
+					'prefill provider rows differ from the endpoint list',
+					'contextLength differs from the catalog',
+					'compactionReasoning differs from the catalog',
+				],
+			}]);
+			expect(warn.mock.calls).toEqual([[`Carried unverified row ${carried.id}: ${unverifiedRowWarnings[0].problems.join('; ')}`]]);
+			expect(plan.unverifiedRowWarnings).toEqual(unverifiedRowWarnings);
+
+			requests.length = 0;
+			fetch.mockClear();
+			await expect(run('normal', ['--model', second.id], measured.output)).rejects.toThrow(
+				/The input registry lacks current request evidence: .*Run --mode full --reset-checkpoint/,
+			);
+			expect(fetch).not.toHaveBeenCalled();
+			guard.mockClear();
+			const next = await run('measure-b', ['--keep-unverified-rows', '--model', second.id],
+				measured.output, { assertCatalogEvidence: guard });
+			expect(guard).toHaveBeenCalledTimes(1);
+			expect(new Map(guard.mock.calls[0][0])).toEqual(new Map([
+				[first.id, next.rows.get(first.id)], [second.id, next.rows.get(second.id)], [free.id, next.rows.get(free.id)],
+			]));
+			expect(new Set(requests.map(({ model }) => model))).toEqual(new Set([second.id]));
+			const nextText = await fs.readFile(next.output, 'utf8');
+			expect(nextText).toContain(formattedRow);
+			expect(nextText).toContain(firstEvidence[0]);
+			expect(nextText).toContain(`// OpenRouter probe evidence ["${second.id}"`);
+			expect(nextText).not.toContain(`// OpenRouter probe evidence ["${carried.id}"`);
+
+			first.providers = [providerB];
+			requests.length = 0;
+			await expect(run('stale-a', ['--keep-unverified-rows', '--model', second.id], next.output))
+				.rejects.toThrow(`Rows need current request evidence: ${first.id}`);
+			expect(new Set(requests.map(({ model }) => model))).toEqual(new Set([second.id]));
+		}, [[carried.id, baseCapabilities], [alias.id, aliasRow], [removed.id, baseCapabilities]]);
+	});
 
 	it.each([
 		['normal then backfill', ['--mode', 'new'], ['--backfill-reasoning-off']],
