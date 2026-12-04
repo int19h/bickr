@@ -9,7 +9,37 @@ export type ProviderErrorCause = {
 	message?: string;
 	errorType?: string;
 	providerName?: string;
+	providerErrorCode?: string;
+	routingStep?: {
+		kind: "allowed_providers" | "ignored_providers" | "unknown";
+		value: string;
+	};
+	requestedProviders?: string[];
+	availableProviders?: string[];
 	rawText?: string;
+};
+
+export type ProviderRoutingRetryProvenance =
+	| { kind: "owner" }
+	| { kind: "retry_added" | "restored"; addedProviders: string[]; triggerRetryKey: string };
+
+export type ProviderRoutingAttempt = {
+	requestedModel: string;
+	ownerOnly: string[];
+	ownerIgnore: string[];
+	retry: ProviderRoutingRetryProvenance;
+};
+
+export type RoutingFailureKey = { requestedModel: string; only: string[] } & (
+	| { step: "allowed_providers" }
+	| { step: "ignored_providers"; ignore: string[] }
+);
+
+export type RoutingConfigurationFailure = {
+	key: RoutingFailureKey;
+	retry: ProviderRoutingRetryProvenance;
+	requestedProviders?: string[];
+	availableProviders?: string[];
 };
 
 export type RuntimeErrorCause =
@@ -26,6 +56,7 @@ export type RuntimeErrorCause =
 			status: number;
 			body?: string;
 			providerError?: ProviderErrorCause;
+			routingAttempt?: ProviderRoutingAttempt;
 	  }
 	| {
 			kind: "provider_loop_request";

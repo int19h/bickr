@@ -55,7 +55,8 @@ import { ToolOutcomeUnknownError } from '../errors';
 import { completeToolBookkeeping } from './tools';
 import { BotNotesStore, factoryPlanTriggers, normalizeNoteId, normalizeNoteCursor, noteContent, noteFilterReferences, noteLinkViews, noteReferences, planNoteId, resolveNoteLinks, type BotNoteView } from './notes';
 import { notesEnabled, planEnabled } from '@bickr/shared/note-settings';
-import { type RuntimePauseIntent, proposedRunNextDueAt, runKeepsStandingSchedule, RunLiveness, untilRunStopped, boundedCleanup, runInactivityMs, finalizationRetryMs, transitionTimeoutMs, isRunProgressEvent } from './run-liveness';
+import { type FailureStreakIdentity, type RuntimePauseIntent, type RunFinishOptions, proposedRunNextDueAt, runKeepsStandingSchedule, RunLiveness, untilRunStopped, boundedCleanup, runInactivityMs, finalizationRetryMs, transitionTimeoutMs, isRunProgressEvent } from './run-liveness';
+import { routingConfigurationFailure } from './routing-failure';
 import { fail, ok, readJsonBody } from '@bickr/shared/api';
 import {
 	type R2BucketLike,
@@ -118,6 +119,7 @@ import {
 	preparePendingNotificationDelivery,
 	markBotSeenContent,
 	recordBotRuntimeFailureHumanNotification,
+	recordBotRoutingPauseHumanNotification,
 	recordSpotlightFailureHumanNotification,
 	recordSpotlightNoReactionHumanNotification,
 	ensureBootstrapNotification,
@@ -228,6 +230,8 @@ import { providerChatAffinity, providerRequestSessionId, type ProviderChatAffini
 import {
 	consumeProviderResponse as consumeProviderSseResponse,
 	isAbortError,
+	providerErrorExcerpt,
+	providerErrorRetryBody,
 	providerFetchWithHeaderTimeout,
 	providerResponseIsEmpty,
 	readJsonResponse,
@@ -237,15 +241,12 @@ import {
 	readSse,
 	withAbortableTimeout,
 	withStandaloneTimeout,
+	type ProviderErrorBody,
 } from '../provider/sse';
 import { providerOutputLimitReached } from '../provider/finish-reason';
 import {
-	providerIgnoreRetryReason,
-	providerRetryDelayMsForAttempt,
-	providerRetryKey,
-	providerRetryKeyForAttempt,
-	providerRoutingWithIgnoredProvider,
-	providerUpstreamRateLimitRetry,
+	ProviderRoutingRetry,
+	providerRouting404,
 } from '../provider/retry';
 import {
 	createProviderSanitize,
@@ -1531,14 +1532,30 @@ export function effectiveProviderSettingsForBot(
 	return resolveBotProviderSettings(bot, owner, providerEnvironmentSettingsFromBindings(env)).settings;
 }
 
+type ResolvedBotProviderSettings = {
+	settings: ProviderSettings;
+	fixedConfiguration?: FailureStreakIdentity['fixedConfiguration'];
+};
+
 export async function effectiveProviderSettingsForBotCanonical(
 	db: D1DatabaseLike,
 	bot: Pick<BotDocument, 'id' | 'ownerUserId' | 'inferenceSettings'>,
 	owner: Pick<UserDocument, 'inferenceSettings'>,
 	env: Pick<Env, 'OPENROUTER_API_KEY' | 'OPENROUTER_BASE_URL' | 'OPENROUTER_MODEL'>,
 ): Promise<ProviderSettings> {
+	return (await resolveBotProviderSettingsCanonical(db, bot, owner, env)).settings;
+}
+
+async function resolveBotProviderSettingsCanonical(
+	db: D1DatabaseLike,
+	bot: Pick<BotDocument, 'id' | 'ownerUserId' | 'inferenceSettings'>,
+	owner: Pick<UserDocument, 'inferenceSettings'>,
+	env: Pick<Env, 'OPENROUTER_API_KEY' | 'OPENROUTER_BASE_URL' | 'OPENROUTER_MODEL'>,
+): Promise<ResolvedBotProviderSettings> {
 	const canonical = await canonicalBotInference(db, bot.ownerUserId, bot.id, env);
-	return canonical?.providerSettings ?? effectiveProviderSettingsForBot(bot, owner, env);
+	if (!canonical) return { settings: effectiveProviderSettingsForBot(bot, owner, env) };
+	const fixed = canonical.resolution.path[0];
+	return { settings: canonical.providerSettings, fixedConfiguration: { id: fixed.id, revision: fixed.revision } };
 }
 
 export function effectiveProviderSettingsForTranslation(
@@ -2815,13 +2832,18 @@ export class BotRuntime {
 			const bot = await this.botWithEffectivePostingSettings(await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId));
 			const finalizationContext = await buildResultRenderContext(this.env.BICKR_D1, bot, []);
 			const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
-			const providerSettings = withProviderText(await this.effectiveProviderSettings(bot, owner), botTextFor(bot));
+			const resolved = await this.effectiveProviderSettings(bot, owner);
+			const providerSettings = withProviderText(resolved.settings, botTextFor(bot));
+			const failureIdentity: FailureStreakIdentity = {
+				participantRevision: bot.revision,
+				...(resolved.fixedConfiguration ? { fixedConfiguration: resolved.fixedConfiguration } : {}),
+			};
 			const runId = crypto.randomUUID();
 			const now = new Date().toISOString();
 			const leaseExpiresAt = new Date(Date.parse(now) + runInactivityMs).toISOString();
 			const index = await this.runtimeStatusIndexRow(botId);
 			if (!index) throw new RepositoryError('not_found', 'Runtime index not found.', 404);
-			await this.liveness.begin({ botId, runId, trigger, intervalMs: bot.tickSettings.intervalSeconds * 1000, claimToken: index.admissionToken });
+			await this.liveness.begin({ botId, runId, trigger, intervalMs: bot.tickSettings.intervalSeconds * 1000, claimToken: index.admissionToken, failureIdentity });
 			let claimed: boolean;
 			try {
 				claimed = await boundedCleanup('Runtime admission claim', () =>
@@ -2997,13 +3019,33 @@ export class BotRuntime {
 			const cause = runtimeErrorCause(error);
 			const message = stopped ? 'This Bickr visit was stopped.' : ownerFacingRuntimeErrorMessage(cause) ?? 'Unexpected Bickr visit error.';
 			const pause = stopped ? null : runFailurePause(error);
+			const routingFailure = stopped ? undefined : routingConfigurationFailure(cause);
+			const revisionGuard = { ownerUserId: bot.ownerUserId, revision: bot.revision };
 			const payload = {
 				message,
 				...(error instanceof PersistentToolFailureError ? { toolName: error.failure.toolName, failure: error.failure } : {}),
 				...(error instanceof PersistentMissingToolCallError ? { toolNames: error.toolNames } : {}),
 				...(pause ? { pauseRequested: true, ...pause } : {}),
 			};
-			const finished = await this.finalizeRun(finalizationContext, runId, stopped ? 'tick_stopped' : 'tick_failed', payload, cause, runtimeFailureLogs(error), pause ? { ownerUserId: bot.ownerUserId, revision: bot.revision } : undefined);
+			const finished = await this.finalizeRun(
+				finalizationContext, runId, stopped ? 'tick_stopped' : 'tick_failed', payload, cause, runtimeFailureLogs(error), {
+					...(pause ? { pause: revisionGuard } : {}),
+					...(routingFailure ? {
+						routingPause: {
+							...revisionGuard,
+							routing: {
+								failure: routingFailure,
+								participant: {
+									handle: bot.handle,
+									displayName: bot.displayName,
+									homeWorldId: bot.homeWorldId,
+									homeWorldHandle: bot.homeWorldHandle,
+								},
+							},
+						},
+					} : {}),
+				},
+			);
 			if (!finished) return { runId, status: 'stopped' };
 			if (!stopped) {
 				await this.reportCleanup(runId, 'failure_notification', () => recordBotRuntimeFailureHumanNotification(this.env.BICKR_D1, { bot, runId, message: cause }));
@@ -3192,6 +3234,10 @@ export class BotRuntime {
 		return journal.lastProgressAt;
 	}
 
+	private providerProgressCallback(runId: string): (() => void) | undefined {
+		if (this.activeRunId === runId) return () => this.liveness.progress(runId);
+	}
+
 	private recordCleanupFailure(runId: string, operation: string, error: unknown): void {
 		console.warn('runtime cleanup failed', { runId, operation, cause: runtimeErrorCause(error) });
 		if (this.runtimeStorageClearedAt) return;
@@ -3227,17 +3273,22 @@ export class BotRuntime {
 		runId: string,
 		type: 'tick_completed' | 'tick_failed' | 'tick_stopped', payload: Record<string, unknown>,
 		cause?: RuntimeErrorCause | string, logs: RuntimeFailureLog[] = [],
-		pause?: RuntimePauseIntent,
+		options: Omit<RunFinishOptions, 'now'> = {},
 	): Promise<boolean> {
 		const current = this.liveness.read();
 		if (!current || current.runId !== runId || current.kind !== 'active') return false;
 		settleOutsideExecution(() => this.state.storage.transactionSync(() => {
 			this.agentLogStore().failPending(runId, type === 'tick_stopped' ? { kind: 'interrupted' } : { kind: 'runtime_error', message: stringValue(payload.message) ?? 'This Bickr visit ended.' });
-			const finished = this.liveness.finish(runId, type === 'tick_failed' ? 'failed' : 'idle', stringValue(payload.message) ?? null, type);
-			if (finished?.kind === 'finalizing' && pause) this.liveness.write({ ...finished, pause });
+			const finished = this.liveness.finish(runId, type, stringValue(payload.message) ?? null, options);
+			const routingPause = options.routingPause?.routing;
 			if (!this.hasTerminalEvent(runId)) {
 				this.settlePendingTool(context, runId);
-				if (type === 'tick_failed') this.recordTickFailure(context, runId, payload, logs, { cause });
+				if (type === 'tick_failed') this.recordTickFailure(context, runId, {
+					...payload,
+					...(routingPause ? { routingFailure: routingPause.failure } : {}),
+					...(finished?.kind === 'finalizing' && finished.pause?.routing
+						? { pauseRequested: true, reason: 'persistent_routing_failure' } : {}),
+				}, logs, { cause });
 				else {
 					if (type === 'tick_stopped') this.markPendingCompactionEventsFailed(runId, stringValue(payload.message) ?? 'This Bickr visit was stopped.');
 					this.appendEvent(runId, type, {
@@ -3272,13 +3323,22 @@ export class BotRuntime {
 				await this.state.storage.setAlarm(deadline);
 				return;
 			}
-			const stopped = this.hasStopRequest(journal.runId);
-			const message = stopped ? 'This Bickr visit was stopped.' : 'This Bickr visit closed after five minutes without progress. I do not know whether a pending website action finished. I will read the page. If the outcome remains unknown, I will not repeat the action.';
 			const runId = journal.runId;
 			const context = await this.resultRenderContextForRows(journal.botId, this.activeLoopMessageRows());
+			// A dispatch or a terminal transition can happen during the context read.
+			this.liveness.flushStream();
+			const current = this.liveness.read();
+			if (current?.kind !== 'active' || current.runId !== runId) return;
+			const stopped = this.hasStopRequest(runId);
+			const currentDeadline = current.lastProgressAt + runInactivityMs;
+			if (!stopped && Date.now() < currentDeadline) {
+				await this.state.storage.setAlarm(currentDeadline);
+				return;
+			}
+			const message = stopped ? 'This Bickr visit was stopped.' : 'This Bickr visit closed after five minutes without progress. I do not know whether a pending website action finished. I will read the page. If the outcome remains unknown, I will not repeat the action.';
 			settleOutsideExecution(() => this.state.storage.transactionSync(() => {
 				this.agentLogStore().failPending(runId, stopped ? { kind: 'interrupted' } : { kind: 'timeout' });
-				journal = this.liveness.finish(runId, stopped ? 'idle' : 'failed', message, stopped ? 'tick_stopped' : 'tick_failed')!;
+				journal = this.liveness.finish(runId, stopped ? 'tick_stopped' : 'tick_failed', message)!;
 				if (!this.hasTerminalEvent(runId)) {
 					this.settlePendingTool(context, runId);
 					if (stopped) {
@@ -3311,12 +3371,22 @@ export class BotRuntime {
 			// settled it. Revision fencing makes retries and newer owner edits safe.
 			const pause = final.pause;
 			if (pause) {
+				const operation = pause.routing ? 'pause_after_routing_failure' : 'pause_after_compaction_failure';
+				let result: 'confirmed' | 'superseded';
 				try {
-					await boundedCleanup('Pause after compaction failure', (signal) =>
-						this.pauseBotAfterPersistentCompactionFailure(final.botId, final.runId, pause, signal));
+					result = await boundedCleanup('Pause after runtime failure', (signal) =>
+						this.pauseBotAfterRuntimeFailure(final.botId, final.runId, pause, signal));
 				} catch (error) {
-					this.recordCleanupFailure(final.runId, 'pause_after_compaction_failure', error);
+					this.recordCleanupFailure(final.runId, operation, error);
 					return;
+				}
+				const routing = pause.routing;
+				if (result === 'confirmed' && routing) {
+					await this.reportCleanup(final.runId, 'routing_pause_notification', () => recordBotRoutingPauseHumanNotification(this.env.BICKR_D1, {
+						bot: { id: final.botId, ownerUserId: pause.ownerUserId, ...routing.participant },
+						runId: final.runId,
+						failure: routing.failure,
+					}));
 				}
 			}
 			await boundedCleanup('Runtime release', async (signal) => {
@@ -3346,7 +3416,7 @@ export class BotRuntime {
 			const message = 'This Bickr visit closed because a runtime transition did not finish.';
 			settleOutsideExecution(() => this.state.storage.transactionSync(() => {
 				this.agentLogStore().failPending(journal.runId, { kind: 'timeout' });
-				this.liveness.finish(journal.runId, 'failed', message, 'tick_failed');
+				this.liveness.finish(journal.runId, 'tick_failed', message);
 				// Recovery loads a fresh render context before it publishes the pending result.
 			}));
 		}
@@ -3759,6 +3829,7 @@ export class BotRuntime {
 			let requestEvent: BotRuntimeEvent;
 			let allToolCallsDroppedRetried = false;
 			let logicalRequestId: string | undefined;
+			const routingRetry = new ProviderRoutingRetry(settings.providerRouting);
 			for (;;) {
 				const budgetCheck = await this.ensureProviderPromptWithinBudget(bot, settings, runId, runContext.signal, providerTools);
 				context = budgetCheck.renderContext;
@@ -3801,6 +3872,7 @@ export class BotRuntime {
 						providerBotSessionId(bot.id),
 						bot,
 						requestContextWindowTokens,
+						routingRetry,
 					);
 				} catch (error) {
 					if (error instanceof ProviderResponseInterruptedError) {
@@ -3923,6 +3995,7 @@ export class BotRuntime {
 					this.appendLoopMessage(context, runId, { role: 'assistant', content: correction }, 'self_correction');
 				}
 				allToolCallsDroppedRetried = true;
+				routingRetry.beginLoopReplay();
 			}
 			await this.appendProviderMessages(runId, response, responseStatus, requestEvent.seq);
 			const responseGeneratedTokens = Math.max(0, Math.floor(response.usage?.completionTokens ?? 0));
@@ -4430,13 +4503,13 @@ export class BotRuntime {
 		sessionId?: string,
 		bot?: BotDocument,
 		requestContextWindowTokens?: number,
+		routingRetry = new ProviderRoutingRetry(settings.providerRouting),
 	): Promise<ProviderResponse> {
 		sessionId ??= await providerRequestSessionId('loop', messages, providerBotSessionId(botId));
 		const endpoint = providerChatCompletionsUrl(settings.baseUrl);
-		let requestSettings = settings;
 		let lastBody = stringifyProviderRequest(
 			providerChatCompletionRequest(
-				requestSettings,
+				settings,
 				messages,
 				tools,
 				undefined,
@@ -4463,6 +4536,7 @@ export class BotRuntime {
 				}
 				await this.renewProgressLease(botId, runId, signal);
 			}
+			const requestSettings = routingRetry.settings(settings);
 			const request = providerChatCompletionRequest(
 				requestSettings,
 				messages,
@@ -4480,8 +4554,12 @@ export class BotRuntime {
 			const attemptId = this.agentLogStore().startAttempt(requestId, body);
 
 			try {
-				const streamResponse = providerStreamFetchResponse(await this.fetchProviderResponse(requestSettings, endpoint, body, signal));
-				const response = await this.consumeProviderResponse(runId, streamSeq, streamResponse.stream, signal, streamResponse.responseId);
+				const streamResponse = providerStreamFetchResponse(await this.fetchProviderResponse(
+					requestSettings, endpoint, body, signal, this.providerProgressCallback(runId),
+				));
+				const response = await this.consumeProviderResponse(
+					runId, streamSeq, streamResponse.stream, signal, streamResponse.responseId, streamResponse.transportStatus,
+				);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				if (response.usage) {
 					this.recordProviderTokenCalibrationSample({
@@ -4498,6 +4576,7 @@ export class BotRuntime {
 				}
 				return { ...response, requestBody: body, inferenceAttribution, inferenceAttemptId: attemptId };
 			} catch (error) {
+				routingRetry.recordFailure(error, request.model);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				this.agentLogStore().settle(attemptId, agentLogFailure(error));
 				this.recordProviderTokenCalibrationSampleFromError({
@@ -4516,25 +4595,11 @@ export class BotRuntime {
 				if (error instanceof TickStoppedError || isAbortError(error)) {
 					throw error;
 				}
-				const upstreamLimit = providerUpstreamRateLimitRetry(error);
-				if (upstreamLimit) {
-					const routing = providerRoutingWithIgnoredProvider(requestSettings.providerRouting, upstreamLimit.providerName);
-					if (!routing.changed) {
-						throw new ProviderLoopRequestError(error, body, attempt, providerFailureResponseText(error));
-					}
-					if (attempt < providerMaxAttempts) {
-						requestSettings = { ...requestSettings, providerRouting: routing.providerRouting };
-						retryDelayMs = 0;
-						retryReason = providerIgnoreRetryReason(upstreamLimit);
-						previousRetryKey = null;
-						continue;
-					}
-				}
-				const retryKey = providerRetryKeyForAttempt(error, previousRetryKey);
-				if (retryKey && attempt < providerMaxAttempts) {
-					previousRetryKey = retryKey;
-					retryDelayMs = providerRetryDelayMsForAttempt(attempt + 1);
-					retryReason = retryKey;
+				const retry = routingRetry.retry(error, attempt, previousRetryKey);
+				if (retry) {
+					previousRetryKey = retry.previousRetryKey;
+					retryDelayMs = retry.delayMs;
+					retryReason = retry.reason;
 					continue;
 				}
 				throw new ProviderLoopRequestError(error, body, attempt, providerFailureResponseText(error));
@@ -4550,12 +4615,15 @@ export class BotRuntime {
 		request: ProviderCompactionRequest;
 		requestMessages: ChatMessage[];
 		requestSettings: ProviderSettings;
+		routingRetry: ProviderRoutingRetry;
 	}): CompactionAttemptTransitionInput {
 		const cause = runtimeErrorCause(input.error);
 		if (input.error instanceof ProviderCompactionOutputLimitError) {
 			return { kind: 'output_limit', cause };
 		}
-		const reasoningFailure = input.attemptState.reasoning.selection.kind === 'reasoning_disabled' &&
+		// A routing error must reach the routing policy before the provider-prose
+		// fallback for unknown-model reasoning failures.
+		const reasoningFailure = !providerRouting404(input.error) && input.attemptState.reasoning.selection.kind === 'reasoning_disabled' &&
 			input.attemptState.reasoning.runtimeFallback.kind === 'unknown_model'
 			? this.unknownModelCompactionReasoningFailure(input.error, input.request)
 			: null;
@@ -4600,38 +4668,8 @@ export class BotRuntime {
 				repairMessages: structuredOutputRepairMessages(input.error),
 			};
 		}
-		const upstreamLimit = providerUpstreamRateLimitRetry(input.error);
-		if (upstreamLimit) {
-			const routing = providerRoutingWithIgnoredProvider(input.requestSettings.providerRouting, upstreamLimit.providerName);
-			return {
-				kind: 'transport_error',
-				cause,
-				...(routing.changed
-					? {
-							retry: {
-								kind: 'upstream_provider_ignored' as const,
-								providerRouting: routing.providerRouting,
-								reason: providerIgnoreRetryReason(upstreamLimit),
-							},
-						}
-					: {}),
-			};
-		}
-		const retryKey = providerRetryKey(input.error);
-		return {
-			kind: 'transport_error',
-			cause,
-			...(retryKey
-				? {
-						retry: {
-							kind: 'retry_key' as const,
-							retryKey,
-							delayMs: providerRetryDelayMsForAttempt(input.attemptState.providerAttempt + 1),
-							reason: retryKey,
-						},
-					}
-				: {}),
-		};
+		const retry = input.routingRetry.retry(input.error, input.attemptState.providerAttempt, input.attemptState.previousRetryKey);
+		return { kind: 'transport_error', cause, retry };
 	}
 
 	private unknownModelCompactionReasoningFailure(
@@ -4673,7 +4711,7 @@ export class BotRuntime {
 		const sessionId = await providerRequestSessionId('compaction', messages, bot ? providerBotSessionId(bot.id) : undefined);
 		const endpoint = providerChatCompletionsUrl(settings.baseUrl);
 		const effectiveProviderTools = providerTools ?? providerCompactionToolsForMode(settings.text, limits, undefined, mode);
-		let requestSettings = settings;
+		const routingRetry = new ProviderRoutingRetry(settings.providerRouting);
 		let plan = CompactionAttemptPlan.start({
 			initialReasoning: initialReasoning ?? this.compactionReasoningForSettings(settings),
 			maxProviderAttempts: providerMaxAttempts,
@@ -4685,9 +4723,6 @@ export class BotRuntime {
 				await this.renewProgressLease(bot.id, runId, signal);
 			} else {
 				this.throwIfStopped(runId, signal);
-			}
-			if (attemptState.settingsPatch) {
-				requestSettings = { ...requestSettings, ...attemptState.settingsPatch };
 			}
 			if (attemptState.retry) {
 				const retryReason = compactionAttemptRetryReasonEvent(attemptState.retry.reason);
@@ -4706,6 +4741,7 @@ export class BotRuntime {
 					await this.renewProgressLease(bot.id, runId, signal);
 				}
 			}
+			const requestSettings = routingRetry.settings(settings);
 			const requestProviderTools = providerCompactionToolsForAttempt(settings.text, limits, effectiveProviderTools, mode, attemptState.toolSet);
 			const requestMessages = providerCompactionMessagesForAttempt(settings.text,
 				bot,
@@ -4730,7 +4766,9 @@ export class BotRuntime {
 			const inferenceAttribution = bot ? this.recordInferenceAttribution(request, bot, runId, requestSeq, requestContextWindowTokens) : undefined;
 			try {
 				if (legacyCost) { legacyCost.providerCalls += 1; legacyCost.usageMissingCalls += 1; }
-				const response = await this.fetchProviderCompactionResponse(requestSettings, endpoint, body, signal, limits, mode);
+				const response = await this.fetchProviderCompactionResponse(
+					requestSettings, endpoint, body, signal, limits, mode, this.providerProgressCallback(runId),
+				);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				if (response.usage && legacyCost) {
 					legacyCost.usageMissingCalls -= 1;
@@ -4780,6 +4818,7 @@ export class BotRuntime {
 					inferenceAttribution,
 				};
 			} catch (error) {
+				routingRetry.recordFailure(error, request.model);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				this.agentLogStore().settle(attemptId, agentLogFailure(error));
 				this.agentLogStore().finish(requestId, 'failed');
@@ -4816,6 +4855,7 @@ export class BotRuntime {
 					request,
 					requestMessages,
 					requestSettings,
+					routingRetry,
 				});
 				plan = plan.transition(input);
 				if (plan.state.kind === 'terminal') {
@@ -4846,6 +4886,7 @@ export class BotRuntime {
 		stream: ReadableStream<Uint8Array>,
 		signal: AbortSignal,
 		generationResponseId?: string,
+		transportStatus?: number,
 	): Promise<ProviderResponse> {
 		return consumeProviderSseResponse(
 			runId,
@@ -4856,7 +4897,7 @@ export class BotRuntime {
 				stringValue,
 				usageFromValue: providerUsageFromValue,
 				metadataProviderName: openRouterMetadataProviderName,
-				streamErrorFromChunk: providerStreamErrorFromChunk,
+				streamErrorFromChunk: (chunk) => providerStreamErrorFromChunk(chunk, transportStatus),
 				normalizeReasoningDetails: normalizeReasoningDetailsForProviderHistory,
 				repairInvalidUnicodeText,
 				repairInvalidUnicodeValue,
@@ -5511,7 +5552,7 @@ export class BotRuntime {
 
 	private async tokenSpendSummary(bot: BotDocument, now = new Date()): Promise<BotTokenSpendSummary> {
 		const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
-		const currentModel = (await this.effectiveProviderSettings(bot, owner)).model;
+		const currentModel = (await this.effectiveProviderSettings(bot, owner)).settings.model;
 		const windowEndMs = now.getTime();
 		const windowStartMs = windowEndMs - 7 * dayMs;
 		const rows = this.providerUsageRows(new Date(windowStartMs).toISOString(), now.toISOString());
@@ -5621,7 +5662,7 @@ export class BotRuntime {
 		if (input?.configurationId && !selectedConfiguration) {
 			throw new InputError('Reusable inference configurations are not available for this account.');
 		}
-		const settings = withProviderText(selectedConfiguration?.providerSettings ?? await this.effectiveProviderSettings(bot, owner), bot.text);
+		const settings = withProviderText(selectedConfiguration?.providerSettings ?? (await this.effectiveProviderSettings(bot, owner)).settings, bot.text);
 		if (computeIfMissing && !settings.apiKey && !settings.usesCustomBaseUrl && this.env.BICKR_SIMULATION_MODE !== 'provider') {
 			throw new InputError('Configure an OpenRouter API key or custom inference base URL to compute exact tokens.');
 		}
@@ -5732,7 +5773,7 @@ export class BotRuntime {
 
 	private async readCommentTreeTokenBudget(bot: RuntimeBotDocument): Promise<number> {
 		const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
-		const settings = withProviderText(await this.effectiveProviderSettings(bot, owner), bot.text);
+		const settings = withProviderText((await this.effectiveProviderSettings(bot, owner)).settings, bot.text);
 		const parts = contextBudgetPromptParts(bot, settings);
 		const fixedSystemFingerprint = await fixedSystemContextFingerprint(parts);
 		const personaPromptFingerprint = await sha256Hex(localizedTextString(bot.prompt));
@@ -6027,6 +6068,7 @@ export class BotRuntime {
 		endpoint: string,
 		body: string,
 		signal: AbortSignal,
+		onDispatch?: () => void,
 	): Promise<ProviderStreamFetchResponse> {
 		const headers = providerJsonRequestHeaders(settings);
 		const response = await providerFetchWithHeaderTimeout(
@@ -6038,6 +6080,7 @@ export class BotRuntime {
 			},
 			signal,
 			providerRequestTimeoutMs,
+			onDispatch,
 		);
 
 		if (response.ok) {
@@ -6047,6 +6090,7 @@ export class BotRuntime {
 			const responseId = openRouterGenerationIdFromHeaders(response.headers);
 			return {
 				stream: response.body,
+				transportStatus: response.status,
 				...(responseId ? { responseId } : {}),
 			};
 		}
@@ -6062,6 +6106,7 @@ export class BotRuntime {
 		signal: AbortSignal,
 		limits: ProviderCompactionValidationLimits = defaultProviderCompactionSummaryLimits,
 		mode: ProviderCompactionMode = 'structured_output',
+		onDispatch?: () => void,
 	): Promise<
 		Pick<ProviderResponse, 'usage' | 'responseId' | 'responseModel' | 'responseProviderName' | 'rawResponse'> & { content: string }
 	> {
@@ -6075,12 +6120,13 @@ export class BotRuntime {
 			},
 			signal,
 			providerRequestTimeoutMs,
+			onDispatch,
 		);
 
 		if (!response.ok) {
 			const bodyText = await readProviderErrorBody(response, signal);
 			const error = providerRequestErrorFromBody(response.status, settings.model, endpoint, bodyText);
-			throw legacyHistoryRateLimit(error) ? new LegacyHistoryRateLimitError(error, legacyHistoryRetryDelay(response.headers, bodyText)) : error;
+			throw legacyHistoryRateLimit(error) ? new LegacyHistoryRateLimitError(error, legacyHistoryRetryDelay(response.headers, bodyText.text)) : error;
 		}
 
 		const headerResponseId = openRouterGenerationIdFromHeaders(response.headers);
@@ -6177,8 +6223,8 @@ export class BotRuntime {
 		return usage;
 	}
 
-	private async effectiveProviderSettings(bot: BotDocument, owner: UserDocument): Promise<ProviderSettings> {
-		return effectiveProviderSettingsForBotCanonical(this.env.BICKR_D1, bot, owner, this.env);
+	private async effectiveProviderSettings(bot: BotDocument, owner: UserDocument): Promise<ResolvedBotProviderSettings> {
+		return resolveBotProviderSettingsCanonical(this.env.BICKR_D1, bot, owner, this.env);
 	}
 
 	private async runLocalSimulation(
@@ -7591,7 +7637,7 @@ export class BotRuntime {
 		try {
 			const bot = await this.botWithEffectivePostingSettings(await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId));
 			const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
-			const settings = withProviderText(await this.effectiveProviderSettings(bot, owner), bot.text);
+			const settings = withProviderText((await this.effectiveProviderSettings(bot, owner)).settings, bot.text);
 			if (!settings.apiKey && !settings.usesCustomBaseUrl) {
 				return { kind: 'failed', errorKind: 'no_key', before, remaining: this.legacyToolRowCount(), ...cost };
 			}
@@ -7624,7 +7670,7 @@ export class BotRuntime {
 		try {
 			const bot = await this.botWithEffectivePostingSettings(await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId));
 			const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
-			const settings = withProviderText(await this.effectiveProviderSettings(bot, owner), bot.text);
+			const settings = withProviderText((await this.effectiveProviderSettings(bot, owner)).settings, bot.text);
 			const rows = this.compactionCandidateRows();
 			// A lone summary has no new history to combine. Automatic admission can
 			// still shorten it when a changed context budget requires that work.
@@ -8459,7 +8505,9 @@ export class BotRuntime {
 		return Boolean(row);
 	}
 
-	private async pauseBotAfterPersistentCompactionFailure(botId: string, runId: string, pause: RuntimePauseIntent, signal: AbortSignal): Promise<void> {
+	private async pauseBotAfterRuntimeFailure(
+		botId: string, runId: string, pause: RuntimePauseIntent, signal: AbortSignal,
+	): Promise<'confirmed' | 'superseded'> {
 		const headers = new Headers({
 			'content-type': 'application/json',
 			'idempotency-key': `runtime-pause:${botId}:${runId}`,
@@ -8480,10 +8528,11 @@ export class BotRuntime {
 		));
 		// A changed revision means either our earlier attempt committed or a newer
 		// owner edit supersedes it. Both retire the old pause intent.
-		if (response.status === 412) return;
+		if (response.status === 412) return 'superseded';
 		if (!response.ok) {
 			throw new RepositoryError('server_error', 'Participant pause coordinator request failed.', response.status || 500);
 		}
+		return 'confirmed';
 	}
 
 	/**
@@ -9312,6 +9361,7 @@ function providerJsonRequestHeaders(settings: Pick<ProviderSettings, 'apiKey' | 
 function providerStreamFetchResponse(response: ProviderStreamFetchResponse): Readonly<{
 	stream: ReadableStream<Uint8Array>;
 	responseId?: string;
+	transportStatus?: number;
 }> {
 	if (response && typeof response === 'object' && 'stream' in response) {
 		return response;
@@ -9416,12 +9466,12 @@ function normalizedProviderName(value: string | undefined): string | null {
 	return trimmed.slice(0, 120);
 }
 
-function providerStreamErrorFromChunk(chunk: {
+export function providerStreamErrorFromChunk(chunk: {
 	id?: unknown;
 	model?: unknown;
 	usage?: unknown;
 	error?: unknown;
-}): ProviderRequestError | null {
+}, transportStatus = 200): ProviderRequestError | null {
 	const error = runtimeRecord(chunk.error);
 	if (Object.keys(error).length === 0) {
 		return null;
@@ -9430,11 +9480,13 @@ function providerStreamErrorFromChunk(chunk: {
 	const providerError = providerErrorCauseFromPayload(error, status);
 	const message = providerError?.message ?? 'Provider returned error';
 	const errorType = providerError?.errorType;
-	const body = errorType ? `${message} (${errorType})` : message;
+	const body = providerErrorExcerpt(errorType ? `${message} (${errorType})` : message);
 	const responseId = stringValue(chunk.id);
 	const responseModel = stringValue(chunk.model);
 	const usage = providerUsageFromValue(chunk.usage);
 	return new ProviderRequestError(status, responseModel ?? 'unknown', 'stream', body, {
+		transportStatus,
+		retryBody: providerErrorRetryBody(JSON.stringify(error)),
 		...(providerError ? { providerError } : {}),
 		rawResponse: JSON.stringify(chunk),
 		...(responseId ? { responseId } : {}),
@@ -10106,18 +10158,26 @@ export function truncateForContext(text: string, maxLength: number): string {
 	return `${unicodeSafeSlice(repaired, Math.max(0, maxLength - 1))}…`;
 }
 
-function providerRequestErrorFromBody(
+export function providerRequestErrorFromBody(
 	status: number,
 	model: string,
 	endpoint: string,
-	bodyText: string,
-	options: { rawResponse?: string; responseId?: string; responseModel?: string; usage?: ProviderUsage } = {},
+	body: ProviderErrorBody,
 ): ProviderRequestError {
-	const providerError = providerErrorCauseFromPayload(parseJsonValue(bodyText), status);
-	return new ProviderRequestError(status, model, endpoint, bodyText, {
+	const providerError = body.truncated ? undefined : providerErrorCauseFromPayload(parseJsonValue(body.text), status);
+	return new ProviderRequestError(status, model, endpoint, body.excerpt, {
+		retryBody: providerErrorRetryBody(body.text, body.truncated),
 		...(providerError ? { providerError } : {}),
-		...options,
 	});
+}
+
+const openRouterRoutingSteps = new Map<string, 'allowed_providers' | 'ignored_providers'>([
+	['Filter by Allowed Providers', 'allowed_providers'],
+	['Filter by Ignored Providers', 'ignored_providers'],
+]);
+
+function providerErrorList(value: unknown): string[] | undefined {
+	return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
 }
 
 function providerErrorCauseFromPayload(payload: unknown, fallbackStatus: number): ProviderErrorCause | undefined {
@@ -10134,8 +10194,13 @@ function providerErrorCauseFromPayload(payload: unknown, fallbackStatus: number)
 	const providerName = normalizedProviderName(
 		stringValue(metadata.provider_name) ?? stringValue(metadata.provider) ?? stringValue(metadata.selected_provider),
 	);
+	const providerErrorCode = stringValue(metadata.provider_error_code);
+	const step = metadata.failed_routing_step;
+	const routingStep = typeof step === 'string' ? { kind: openRouterRoutingSteps.get(step) ?? 'unknown' as const, value: step } : undefined;
+	const requestedProviders = providerErrorList(metadata.requested_providers);
+	const availableProviders = providerErrorList(metadata.available_providers);
 	const rawText = stringValue(metadata.raw);
-	if (!message && !errorType && !providerName && !rawText && status === fallbackStatus) {
+	if (!message && !errorType && !providerName && !providerErrorCode && !routingStep && !requestedProviders && !availableProviders && !rawText && status === fallbackStatus) {
 		return undefined;
 	}
 	return {
@@ -10144,6 +10209,10 @@ function providerErrorCauseFromPayload(payload: unknown, fallbackStatus: number)
 		...(message ? { message } : {}),
 		...(errorType ? { errorType } : {}),
 		...(providerName ? { providerName } : {}),
+		...(providerErrorCode ? { providerErrorCode } : {}),
+		...(routingStep ? { routingStep } : {}),
+		...(requestedProviders ? { requestedProviders } : {}),
+		...(availableProviders ? { availableProviders } : {}),
 		...(rawText ? { rawText } : {}),
 	};
 }

@@ -326,6 +326,7 @@ export type ProviderStreamFetchResponse =
 	| Readonly<{
 			stream: ReadableStream<Uint8Array>;
 			responseId?: string;
+			transportStatus?: number;
 	  }>
 	| ReadableStream<Uint8Array>;
 

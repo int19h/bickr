@@ -18,6 +18,7 @@ import {
 	isRuntimeErrorCause,
 	ownerFacingRuntimeErrorMessage,
 	type ProviderErrorCause,
+	type ProviderRoutingAttempt,
 	type RuntimeErrorCause,
 } from '@bickr/shared/runtime-errors';
 import { ProviderAvatarDescriptionValidationError } from './avatar/provider';
@@ -173,7 +174,10 @@ export class ProviderRequestError extends Error {
 	readonly kind = 'provider_request';
 	readonly status: number;
 	readonly body: string;
+	readonly retryBody: string;
+	readonly transportStatus: number;
 	readonly providerError?: ProviderErrorCause;
+	routingAttempt?: ProviderRoutingAttempt;
 	readonly rawResponse?: string;
 	readonly responseId?: string;
 	readonly responseModel?: string;
@@ -184,13 +188,15 @@ export class ProviderRequestError extends Error {
 		_model: string,
 		_endpoint: string,
 		body: string,
-		options: { providerError?: ProviderErrorCause; rawResponse?: string; responseId?: string; responseModel?: string; usage?: ProviderUsage } = {},
+		options: { transportStatus?: number; retryBody?: string; providerError?: ProviderErrorCause; rawResponse?: string; responseId?: string; responseModel?: string; usage?: ProviderUsage } = {},
 	) {
 		const suffix = body ? ` Response: ${body}` : '';
 		super(`Inference request failed with status ${status}.${suffix}`);
 		this.name = 'ProviderRequestError';
 		this.status = status;
 		this.body = body;
+		this.retryBody = options.retryBody ?? body;
+		this.transportStatus = options.transportStatus ?? status;
 		this.providerError = options.providerError;
 		this.rawResponse = options.rawResponse;
 		this.responseId = options.responseId;
@@ -521,6 +527,7 @@ export function runtimeErrorCause(error: unknown): RuntimeErrorCause | string {
 			status: error.status,
 			...(error.body ? { body: error.body } : {}),
 			...(error.providerError ? { providerError: error.providerError } : {}),
+			...(error.routingAttempt ? { routingAttempt: error.routingAttempt } : {}),
 		};
 	}
 	if (error instanceof ProviderLoopRequestError) {

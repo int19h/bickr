@@ -1,4 +1,5 @@
-import type { BotRuntimeEventType } from '@bickr/shared/model';
+import type { BotDocument, BotRuntimeEventType } from '@bickr/shared/model';
+import type { RoutingConfigurationFailure, RoutingFailureKey } from '@bickr/shared/runtime-errors';
 import type { RuntimeRunTrigger } from '../types';
 import { RuntimeOperationTimeoutError, TickStoppedError } from '../errors';
 import { withAbortableTimeout } from '../provider/sse';
@@ -18,8 +19,15 @@ export function runKeepsStandingSchedule(trigger: RuntimeRunTrigger): boolean {
 	return trigger === 'spotlight';
 }
 
-export function proposedRunNextDueAt(trigger: RuntimeRunTrigger, status: 'idle' | 'failed', intervalMs: number, now: number): string | null {
-	return runKeepsStandingSchedule(trigger) ? null : new Date(now + (status === 'failed' ? runInactivityMs : intervalMs)).toISOString();
+const dayMs = 24 * 60 * 60 * 1000;
+
+export function proposedRunNextDueAt(
+	trigger: RuntimeRunTrigger, status: 'idle' | 'failed', intervalMs: number, now: number, failures = 1,
+): string | null {
+	if (runKeepsStandingSchedule(trigger)) return null;
+	const failureCap = Math.min(Math.max(intervalMs, runInactivityMs), dayMs);
+	const delay = status === 'failed' ? Math.min(failureCap, runInactivityMs * 2 ** (failures - 1)) : intervalMs;
+	return new Date(now + delay).toISOString();
 }
 
 export function boundedCleanup<T>(operation: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
@@ -42,17 +50,59 @@ export async function untilRunStopped<T>(signal: AbortSignal, run: () => Promise
 	finally { signal.removeEventListener('abort', abort); }
 }
 
-type RunIdentity = { botId: string; runId: string; trigger: RuntimeRunTrigger; intervalMs: number; claimToken: string | null };
-export type RuntimePauseIntent = { ownerUserId: string; revision: number };
+export type FailureStreakIdentity = {
+	participantRevision: number;
+	fixedConfiguration?: { id: string; revision: number };
+};
+
+type FailureState = {
+	identity: FailureStreakIdentity;
+	failures: number;
+	routing?: { key: RoutingFailureKey; firstFailedAt: number };
+};
+
+type RunIdentity = {
+	botId: string;
+	runId: string;
+	trigger: RuntimeRunTrigger;
+	intervalMs: number;
+	claimToken: string | null;
+	// Journals admitted by an older Worker version omit this field.
+	failureIdentity?: FailureStreakIdentity;
+};
+type RunTerminalType = 'tick_completed' | 'tick_failed' | 'tick_stopped';
+type PauseRevision = { ownerUserId: string; revision: number };
+export type RoutingPauseIntent = {
+	failure: RoutingConfigurationFailure;
+	participant: Pick<BotDocument, 'handle' | 'displayName' | 'homeWorldId' | 'homeWorldHandle'>;
+};
+export type RuntimePauseIntent = PauseRevision & { routing?: RoutingPauseIntent };
+
+export type RunFinishOptions = {
+	now?: number;
+	pause?: PauseRevision;
+	routingPause?: PauseRevision & { routing: RoutingPauseIntent };
+};
 export type RunJournal = RunIdentity & (
 	| { kind: 'active'; lastProgressAt: number }
-	| { kind: 'finalizing'; terminalType: 'tick_completed' | 'tick_failed' | 'tick_stopped'; status: 'idle' | 'failed'; message: string | null; nextDueAt: string | null; finishedAt: string; pause?: RuntimePauseIntent }
+	| { kind: 'finalizing'; terminalType: RunTerminalType; status: 'idle' | 'failed'; message: string | null; nextDueAt: string | null; finishedAt: string; pause?: RuntimePauseIntent }
 );
 
 /** One coordination row per object, retained only through its active run and
  * outstanding CAS release. Deleted after confirmed release/supersession; retries
  * overwrite it, so an unavailable D1 never produces an append-only backlog. */
 const journalKey = 'run_liveness_v1';
+
+// One fixed key per object needs no retention rule. A completed visit or a
+// history reset deletes it, and a failure replaces the previous state.
+const failureStateKey = 'run_failure_streak_v1';
+
+function sameFailureIdentity(left: FailureStreakIdentity, right: FailureStreakIdentity): boolean {
+	return left.participantRevision === right.participantRevision &&
+		left.fixedConfiguration?.id === right.fixedConfiguration?.id &&
+		left.fixedConfiguration?.revision === right.fixedConfiguration?.revision;
+}
+
 export class RunLiveness {
 	private readonly storage: Pick<DurableObjectStorage, 'sql' | 'setAlarm'>;
 	private streamProgress: { runId: string; at: number } | null = null;
@@ -71,7 +121,7 @@ export class RunLiveness {
 			journalKey, JSON.stringify(journal));
 	}
 
-	async begin(identity: RunIdentity, now = Date.now()): Promise<void> {
+	async begin(identity: RunIdentity & { failureIdentity: FailureStreakIdentity }, now = Date.now()): Promise<void> {
 		this.write({ ...identity, kind: 'active', lastProgressAt: now });
 		// Arm before any external claim or run work. A crash after the claim is
 		// therefore recoverable even if tick_started was never appended.
@@ -104,15 +154,54 @@ export class RunLiveness {
 		if (progress) this.progress(progress.runId, progress.at);
 	}
 
-	finish(runId: string, status: 'idle' | 'failed', message: string | null, terminalType: 'tick_completed' | 'tick_failed' | 'tick_stopped', now = Date.now()): RunJournal | null {
+	// The caller's SQLite transaction also records the terminal event or its
+	// recovery intent. Never count a finalizing journal a second time.
+	finish(runId: string, terminalType: RunTerminalType, message: string | null, options: RunFinishOptions = {}): RunJournal | null {
 		const current = this.read();
 		if (!current || current.runId !== runId) return null;
 		if (current.kind === 'finalizing') return current;
+		const now = options.now ?? Date.now();
+		const status = terminalType === 'tick_failed' ? 'failed' : 'idle';
+		const routingKey = options.routingPause?.routing.failure.key;
+		const failureState = current.failureIdentity
+			? this.updateFailureState(current.failureIdentity, terminalType, now, routingKey)
+			: undefined;
 		const finishedAt = new Date(now).toISOString();
-		const nextDueAt = proposedRunNextDueAt(current.trigger, status, current.intervalMs, now);
-		const journal: RunJournal = { ...current, kind: 'finalizing', terminalType, status, message, nextDueAt, finishedAt };
+		const nextDueAt = proposedRunNextDueAt(current.trigger, status, current.intervalMs, now, failureState?.failures);
+		const pause = failureState?.routing && now - failureState.routing.firstFailedAt >= dayMs
+			? options.routingPause : options.pause;
+		const journal: RunJournal = {
+			...current, kind: 'finalizing', terminalType, status, message, nextDueAt, finishedAt,
+			...(pause ? { pause } : {}),
+		};
 		this.write(journal);
 		return journal;
+	}
+
+	private updateFailureState(
+		identity: FailureStreakIdentity, terminalType: RunTerminalType, now: number, routingKey?: RoutingFailureKey,
+	): FailureState | undefined {
+		if (terminalType === 'tick_stopped') return;
+		if (terminalType === 'tick_completed') {
+			this.storage.sql.exec('DELETE FROM runtime_state WHERE key = ?', failureStateKey);
+			return;
+		}
+		const row = this.storage.sql.exec<{ value_json: string }>(
+			'SELECT value_json FROM runtime_state WHERE key = ?', failureStateKey,
+		).toArray()[0];
+		const saved = row ? JSON.parse(row.value_json) as FailureState : undefined;
+		const prior = saved && sameFailureIdentity(saved.identity, identity) ? saved : undefined;
+		const state: FailureState = { identity, failures: (prior?.failures ?? 0) + 1 };
+		if (routingKey) {
+			// The key builder sorts and deduplicates the sets before they reach storage.
+			state.routing = prior?.routing && JSON.stringify(prior.routing.key) === JSON.stringify(routingKey)
+				? prior.routing : { key: routingKey, firstFailedAt: now };
+		}
+		this.storage.sql.exec(
+			'INSERT INTO runtime_state (key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json',
+			failureStateKey, JSON.stringify(state),
+		);
+		return state;
 	}
 
 	clear(runId: string): void {

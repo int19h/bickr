@@ -127,6 +127,8 @@ export class LegacyHistoryRateLimitError extends ProviderRequestError {
 	readonly retryAfterMs?: number;
 	constructor(error: ProviderRequestError, retryAfterMs?: number) {
 		super(error.status, '', '', error.body, {
+			transportStatus: error.transportStatus,
+			retryBody: error.retryBody,
 			providerError: error.providerError, rawResponse: error.rawResponse, responseId: error.responseId,
 			responseModel: error.responseModel, usage: error.usage,
 		});

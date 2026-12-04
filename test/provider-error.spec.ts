@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { providerRequestErrorFromBody, providerStreamErrorFromChunk } from "../workers/agent-runtime/src/runtime/bot-runtime";
+import { readProviderErrorBody } from "../workers/agent-runtime/src/provider/sse";
+import { providerRetryKey } from "../workers/agent-runtime/src/provider/retry";
+import allowed from "./fixtures/openrouter-routing/allowed.json";
+import ignored from "./fixtures/openrouter-routing/ignored-single.json";
+
+async function httpError(status: number, body: unknown) {
+	const read = await readProviderErrorBody(Response.json(body, { status }), new AbortController().signal);
+	return providerRequestErrorFromBody(status, "requested-model", "endpoint", read);
+}
+
+describe("provider error boundary", () => {
+	it("parses routing metadata past the display limit", async () => {
+		const error = await httpError(404, { diagnostics: "界".repeat(1_000), ...allowed });
+		expect(error.body.endsWith("...")).toBe(true);
+		expect(new TextEncoder().encode(error.body).length).toBeLessThanOrEqual(1_203);
+		expect(error.providerError).toMatchObject({
+			routingStep: { kind: "allowed_providers", value: "Filter by Allowed Providers" },
+			requestedProviders: ["google-ai-studio/flex", "google-vertex/global/flex"],
+			availableProviders: ["meta"],
+		});
+		expect(providerRetryKey(error)).toBeNull();
+	});
+
+	it("bounds parsing of oversized HTTP bodies", async () => {
+		const error = await httpError(404, { diagnostics: "界".repeat(6_000), ...allowed });
+		expect(error.providerError).toBeUndefined();
+		expect(new TextEncoder().encode(error.body).length).toBeLessThanOrEqual(1_203);
+	});
+
+	it("keeps an unknown step verbatim and does not infer steps from the message", async () => {
+		const value = " Filter by New Providers ";
+		const error = await httpError(502, {
+			error: { ...ignored.error, metadata: { failed_routing_step: value } },
+		});
+		expect(error.providerError?.routingStep).toEqual({ kind: "unknown", value });
+		expect(providerRetryKey(error)).toBeNull();
+		const noStep = await httpError(404, { error: { message: ignored.error.message } });
+		expect(noStep.providerError?.routingStep).toBeUndefined();
+	});
+
+	it("uses stable typed 429 fields in both HTTP and stream errors", async () => {
+		const errorBody = (generationTime: number) => ({
+			error: {
+				code: 429,
+				message: "Provider returned error",
+				metadata: {
+					provider_name: "Baidu",
+					provider_error_code: "tpm_rate_limit_exceeded",
+					generation_time: generationTime,
+				},
+			},
+		});
+		const first = errorBody(191);
+		const second = errorBody(361);
+		const http = await httpError(429, first);
+		expect(http.providerError?.providerErrorCode).toBe("tpm_rate_limit_exceeded");
+		expect(providerRetryKey(http)).toBe(providerRetryKey(await httpError(429, second)));
+		const streamKey = providerRetryKey(providerStreamErrorFromChunk(first));
+		expect(streamKey).toBe(providerRetryKey(providerStreamErrorFromChunk(second)));
+		expect(streamKey).not.toBe(providerRetryKey(http));
+	});
+
+	it("uses the body for message-only HTTP and stream errors, even with a numeric code", async () => {
+		const first = { error: { message: "Internal Server Error" } };
+		const second = { error: { message: "Provider returned error", code: 500 } };
+		expect(providerRetryKey(await httpError(500, first))).not.toBe(providerRetryKey(await httpError(500, second)));
+		expect(providerRetryKey(providerStreamErrorFromChunk({ error: { ...first.error, code: 500 } })))
+			.not.toBe(providerRetryKey(providerStreamErrorFromChunk(second)));
+	});
+
+	it("distinguishes unstructured failures past the display excerpt", async () => {
+		const prefix = "x".repeat(2_000);
+		const first = await httpError(500, { error: { message: `${prefix}A` } });
+		const second = await httpError(500, { error: { message: `${prefix}B` } });
+		expect(first.body).toBe(second.body);
+		expect(providerRetryKey(first)).not.toBe(providerRetryKey(second));
+	});
+
+	it("reads the same routing fields from a streamed error", () => {
+		const error = providerStreamErrorFromChunk({ model: "response-model", ...allowed });
+		expect(error?.responseModel).toBe("response-model");
+		expect(error?.providerError?.routingStep?.kind).toBe("allowed_providers");
+		expect(providerRetryKey(error)).toBeNull();
+	});
+});

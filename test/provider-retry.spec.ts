@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProviderRequestError, ProviderRequestTimeoutError } from "../workers/agent-runtime/src/errors";
 import {
-	providerIgnoreRetryReason,
+	ProviderRoutingRetry,
 	providerRetryDelayMsForAttempt,
 	providerRetryKey,
-	providerRetryKeyForAttempt,
-	providerRoutingWithIgnoredProvider,
-	providerUpstreamRateLimitRetry,
 } from "../workers/agent-runtime/src/provider/retry";
 
 describe("provider retry policy", () => {
@@ -18,16 +15,17 @@ describe("provider retry policy", () => {
 		const firstError = new ProviderRequestError(502, "model", "endpoint", "first failure");
 		const repeatedError = new ProviderRequestError(502, "model", "endpoint", "first failure");
 		const differentError = new ProviderRequestError(503, "model", "endpoint", "second failure");
-		const firstKey = providerRetryKeyForAttempt(firstError, null);
+		const policy = new ProviderRoutingRetry(undefined);
+		const firstKey = policy.retry(firstError, 1, null)!.previousRetryKey;
 
-		expect(firstKey).toBe("502:first failure");
-		expect(providerRetryKeyForAttempt(repeatedError, firstKey)).toBe(firstKey);
-		expect(providerRetryKeyForAttempt(differentError, firstKey)).toBeNull();
+		expect(JSON.parse(firstKey!)).toEqual(["provider_body", { transportStatus: 502, providerStatus: 502, body: "first failure" }]);
+		expect(policy.retry(repeatedError, 2, firstKey)?.previousRetryKey).toBe(firstKey);
+		expect(policy.retry(differentError, 2, firstKey)).toBeUndefined();
 	});
 
 	it("classifies retryable request and timeout errors", () => {
-		expect(providerRetryKey(new ProviderRequestError(429, "model", "endpoint", "limited"))).toBe("429:limited");
-		expect(providerRetryKey(new ProviderRequestTimeoutError(60_000))).toBe("Inference request did not respond within 60 seconds.");
+		expect(providerRetryKey(new ProviderRequestError(429, "model", "endpoint", "limited"))).not.toBeNull();
+		expect(providerRetryKey(new ProviderRequestTimeoutError(60_000))).toBe('["provider_request_timeout",60000]');
 		expect(providerRetryKey(new ProviderRequestError(400, "model", "endpoint", "invalid"))).toBeNull();
 	});
 
@@ -47,38 +45,22 @@ describe("provider retry policy", () => {
 		expect(providerRetryDelayMsForAttempt(2)).toBe(4_000);
 	});
 
-	it("classifies structured upstream provider rate limits", () => {
-		const error = new ProviderRequestError(502, "model", "endpoint", "upstream limited", {
-			providerError: {
-				kind: "provider_error",
-				status: 429,
-				providerName: "DeepInfra",
-			},
+	it.each([[502, 429], [429, 502]])("ignores a named provider for transport %i and provider status %i", (status, providerStatus) => {
+		const error = new ProviderRequestError(status, "model", "endpoint", "upstream limited", {
+			providerError: { kind: "provider_error", status: providerStatus, providerName: "DeepInfra" },
 		});
-
-		expect(providerUpstreamRateLimitRetry(error)).toEqual({
-			providerName: "DeepInfra",
-			retryKey: "502:upstream limited",
+		const settings = { providerRouting: { order: ["openrouter/fallback"], ignore: ["A"] } };
+		const policy = new ProviderRoutingRetry(settings.providerRouting);
+		expect(policy.retry(error, 1, null)).toEqual({
+			previousRetryKey: null,
+			delayMs: 0,
+			reason: `${status}:upstream limited; ignoring upstream provider DeepInfra`,
 		});
-	});
-
-	it("composes provider routing ignores without dropping other routing fields", () => {
-		const first = providerRoutingWithIgnoredProvider(
-			{ order: ["openrouter/fallback"], ignore: ["A"] },
-			" DeepInfra ",
-		);
-		const repeated = providerRoutingWithIgnoredProvider(first.providerRouting, "deepinfra");
-
-		expect(first).toEqual({
-			providerRouting: { order: ["openrouter/fallback"], ignore: ["A", "DeepInfra"] },
-			changed: true,
+		expect(policy.settings(settings).providerRouting).toEqual({
+			order: ["openrouter/fallback"], ignore: ["A", "DeepInfra"],
 		});
-		expect(repeated).toEqual({
-			providerRouting: { order: ["openrouter/fallback"], ignore: ["A", "DeepInfra"] },
-			changed: false,
-		});
-		expect(providerIgnoreRetryReason({ providerName: "DeepInfra", retryKey: "429:limited" })).toBe(
-			"429:limited; ignoring upstream provider DeepInfra",
-		);
+		expect(policy.retry(error, 2, null)).toBeUndefined();
+		const ownerIgnored = new ProviderRoutingRetry({ ignore: [" DEEPINFRA "] });
+		expect(ownerIgnored.retry(error, 1, null)).toBeUndefined();
 	});
 });

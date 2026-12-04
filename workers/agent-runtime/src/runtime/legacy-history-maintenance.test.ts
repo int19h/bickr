@@ -31,7 +31,7 @@ function fixture() {
 		state: { storage }, env: {}, activeRunId: null, activeMaintenanceOperation: null,
 		liveness: { read: () => null },
 		readStatus: vi.fn(async () => ({ status: 'idle' })), runtimeMessageStore: () => store,
-		botWithEffectivePostingSettings: vi.fn(async value => value), effectiveProviderSettings: vi.fn(async () => settings),
+		botWithEffectivePostingSettings: vi.fn(async value => value), effectiveProviderSettings: vi.fn(async () => ({ settings })),
 		compactionPromptTokenLimit: () => 100, compactionRowsLeaveOutputBudget: () => true,
 		textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 		renderLoopMessageRow: (_context: unknown, row: { message_json: string }) => JSON.parse(row.message_json),
@@ -111,7 +111,7 @@ describe('legacy history runtime maintenance', () => {
 		const f = fixture(); f.old();
 		let release!: () => void;
 		const paused = new Promise<void>(resolve => { release = resolve; });
-		f.runtime.effectiveProviderSettings.mockImplementation(async () => { await paused; return settings; });
+		f.runtime.effectiveProviderSettings.mockImplementation(async () => { await paused; return { settings }; });
 		const first = f.runtime.compactLegacyHistory('a');
 		await vi.waitFor(() => expect(f.runtime.effectiveProviderSettings).toHaveBeenCalledOnce());
 		expect(await f.runtime.compactLegacyHistory('a')).toMatchObject({ kind: 'deferred', providerCalls: 0 });

@@ -1,4 +1,4 @@
-import type { JsonObject, BotInferenceSubmissionMessage } from '@bickr/shared/model';
+import type { BotInferenceSubmissionMessage } from '@bickr/shared/model';
 import type {
 	CompactionReasoningDecisionProvenance,
 	CompactionReasoningProvenance,
@@ -6,6 +6,7 @@ import type {
 	CompactionReasoningSelection,
 } from '@bickr/shared/openrouter-model-capabilities';
 import type { RuntimeErrorCause } from '@bickr/shared/runtime-errors';
+import type { ProviderRetryInstruction } from '../provider/retry';
 
 export type CompactionAttemptReasoningState = {
 	decision: CompactionReasoningDecisionProvenance;
@@ -44,17 +45,12 @@ export type CompactionAttemptRetryReason =
 			to: Exclude<CompactionReasoningSelection, { kind: 'reasoning_disabled' }>;
 	  };
 
-export type CompactionAttemptSettingsPatch = {
-	providerRouting: JsonObject;
-};
-
 export type CompactionAttemptRequestState = CompactionAttemptCounters & {
 	kind: 'requesting';
 	messageSet: CompactionAttemptMessageSet;
 	previousRetryKey: string | null;
 	reasoning: CompactionAttemptReasoningState;
 	retry?: CompactionAttemptRetryInstruction;
-	settingsPatch?: CompactionAttemptSettingsPatch;
 	toolSet: CompactionAttemptToolSet;
 };
 
@@ -103,9 +99,7 @@ export type CompactionAttemptTransitionInput =
 	| {
 			kind: 'transport_error';
 			cause: RuntimeErrorCause | string;
-			retry?:
-				| { kind: 'retry_key'; delayMs: number; reason: string; retryKey: string }
-				| { kind: 'upstream_provider_ignored'; providerRouting: JsonObject; reason: string };
+			retry?: ProviderRetryInstruction;
 	  };
 
 export type CompactionAttemptPlanConfig = {
@@ -119,7 +113,6 @@ type NextRequestInput = {
 	previousRetryKey?: string | null;
 	reasoning?: CompactionAttemptReasoningState;
 	retry?: CompactionAttemptRetryInstruction;
-	settingsPatch?: CompactionAttemptSettingsPatch;
 	toolSet?: CompactionAttemptToolSet;
 } & Partial<Pick<CompactionAttemptCounters, 'isolatedReductionRepairAttempts' | 'providerAttempt' | 'schemaAttempt'>>;
 
@@ -268,31 +261,15 @@ export class CompactionAttemptPlan {
 		if (this.state.kind !== 'requesting' || !input.retry || this.state.providerAttempt >= this.config.maxProviderAttempts) {
 			return this.failed({ kind: 'provider_failure', cause: input.cause });
 		}
-		if (input.retry.kind === 'retry_key') {
-			if (this.state.previousRetryKey !== null && this.state.previousRetryKey !== input.retry.retryKey) {
-				return this.failed({ kind: 'provider_failure', cause: input.cause });
-			}
-			return this.nextRequest({
-				previousRetryKey: input.retry.retryKey,
-				providerAttempt: this.state.providerAttempt + 1,
-				retry: {
-					attempt: this.state.providerAttempt + 1,
-					delayMs: input.retry.delayMs,
-					maxAttempts: this.config.maxProviderAttempts,
-					reason: { kind: 'provider', detail: input.retry.reason },
-				},
-			});
-		}
 		return this.nextRequest({
-			previousRetryKey: null,
+			previousRetryKey: input.retry.previousRetryKey,
 			providerAttempt: this.state.providerAttempt + 1,
 			retry: {
 				attempt: this.state.providerAttempt + 1,
-				delayMs: 0,
+				delayMs: input.retry.delayMs,
 				maxAttempts: this.config.maxProviderAttempts,
 				reason: { kind: 'provider', detail: input.retry.reason },
 			},
-			settingsPatch: { providerRouting: input.retry.providerRouting },
 		});
 	}
 
@@ -311,7 +288,6 @@ export class CompactionAttemptPlan {
 			schemaAttempt: input.schemaAttempt ?? this.state.schemaAttempt,
 			toolSet: input.toolSet ?? this.state.toolSet,
 			...(input.retry ? { retry: input.retry } : {}),
-			...(input.settingsPatch ? { settingsPatch: input.settingsPatch } : {}),
 		});
 	}
 

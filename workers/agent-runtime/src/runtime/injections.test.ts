@@ -87,7 +87,7 @@ describe('durable thought delivery', () => {
 			reconcileRunJournal: async () => {}, reapStaleRun: async () => {},
 			readStatus: async () => ({ status: 'idle', enabled: true }),
 			botWithEffectivePostingSettings: async (value: unknown) => value,
-			effectiveProviderSettings: async () => ({}), runtimeStatusIndexRow: async () => ({ admissionToken: null }),
+			effectiveProviderSettings: async () => ({ settings: {} }), runtimeStatusIndexRow: async () => ({ admissionToken: null }),
 			latestSuccessfulLogOffToolResultSeq: () => 0,
 		});
 		const admit = async () => {

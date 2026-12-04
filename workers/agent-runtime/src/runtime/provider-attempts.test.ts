@@ -1,0 +1,383 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { JsonObject } from '@bickr/shared/model';
+import { BotRuntime, runtimeSchema } from './bot-runtime';
+import { RunLiveness, runInactivityMs, untilRunStopped } from './run-liveness';
+import { createRuntimeTestStorage } from './sqlite-test-helper';
+import { testResultContext } from './result-render-context.test-support';
+import { botText } from '../localization';
+import { providerRequestTimeoutMs } from '../constants';
+import { providerCompactionSummaryProperty, toolDefinitionsForProviderRound } from '../prompt-and-tools';
+import { ProviderRoutingRetry } from '../provider/retry';
+import { runtimeErrorCause } from '../errors';
+import { routingConfigurationFailure } from './routing-failure';
+import ignoredSingle from '../../../../test/fixtures/openrouter-routing/ignored-single.json';
+import ignoredMultiple from '../../../../test/fixtures/openrouter-routing/ignored-multiple.json';
+
+const text = botText('en');
+const settings = {
+	text,
+	baseUrl: 'https://openrouter.ai/api/v1',
+	model: 'deepseek/deepseek-v4.1-flash',
+	temperature: 0.2,
+	providerRouting: { only: ['baidu/fp8'] },
+};
+const owner = settings.providerRouting;
+const messages = [{ role: 'user', content: 'Retain the important parts.' }];
+const limits = { minLength: 1, maxLength: 4_000, maxCompletionTokens: 1_000 };
+
+function streamReply(...chunks: object[]): Response {
+	return new Response(chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') + 'data: [DONE]\n\n');
+}
+
+function rateLimit(generationTime: number, provider = 'Baidu', stream = false): Response {
+	const payload = {
+		error: {
+			code: 429,
+			message: 'Provider returned error',
+			metadata: { provider_name: provider, provider_error_code: 'tpm_rate_limit_exceeded', generation_time: generationTime },
+		},
+	};
+	return stream ? streamReply(payload) : Response.json(payload, { status: 429 });
+}
+
+function loopSuccess(): Response {
+	return streamReply({ choices: [{ delta: { content: 'Recovered.' } }] });
+}
+
+function compactReply(valid: boolean): object {
+	return { choices: [{ message: { content: valid ? JSON.stringify({ [providerCompactionSummaryProperty]: 'Recovered.' }) : '{}' } }] };
+}
+
+async function harness(send: (attempt: number) => Response | Promise<Response>) {
+	vi.useFakeTimers();
+	vi.setSystemTime(0);
+	vi.spyOn(Math, 'random').mockReturnValue(0.5);
+	const sqlite = createRuntimeTestStorage();
+	sqlite.database.exec(runtimeSchema);
+	const dispatches: Array<{ at: number; provider?: JsonObject }> = [];
+	let signalDispatch!: () => void;
+	const firstDispatch = new Promise<void>(resolve => { signalDispatch = resolve; });
+	const controller = new AbortController();
+	const alarmErrors: unknown[] = [];
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const storage = {
+		...sqlite,
+		async setAlarm(at: number) {
+			clearTimeout(timer);
+			timer = setTimeout(() => { void runtime.alarm().catch((error: unknown) => alarmErrors.push(error)); }, Math.max(at - Date.now(), 0));
+		},
+		async deleteAlarm() { clearTimeout(timer); },
+	};
+	const liveness = new RunLiveness(storage);
+	const release = { bind: () => release, run: async () => ({ success: true, meta: { changes: 1 } }) };
+	const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+		state: { storage, getWebSockets: () => [] },
+		env: { BICKR_D1: { prepare: () => release } },
+		liveness,
+		activeRunId: 'run',
+		activeAbortController: controller,
+		resultRenderContextForRows: async () => testResultContext,
+		renewProgressLease: vi.fn(async () => {}),
+	});
+	vi.stubGlobal('fetch', vi.fn(async (_input, init: RequestInit) => {
+		const request = JSON.parse(String(init.body));
+		dispatches.push({ at: Date.now(), provider: request.provider });
+		signalDispatch();
+		return send(dispatches.length);
+	}));
+	await liveness.begin({
+		botId: 'bot', runId: 'run', trigger: 'manual', intervalMs: 86_400_000, claimToken: null,
+		failureIdentity: { participantRevision: 1 },
+	});
+	runtime.appendEvent('run', 'provider_request', {});
+	const run = (operation: () => Promise<unknown>) =>
+		runtime.withRunExecution('run', () => untilRunStopped(controller.signal, operation)).catch((error: unknown) => error);
+	return {
+		run,
+		runtime,
+		liveness,
+		dispatches,
+		firstDispatch,
+		controller,
+		alarmErrors,
+		loop: (routing?: JsonObject, retry?: ProviderRoutingRetry) => run(() =>
+			runtime.callProvider({ ...settings, providerRouting: routing }, messages, [], 'run', 1, controller.signal, 'bot',
+				undefined, undefined, undefined, 'test-session', undefined, undefined, retry)),
+		compact: () => run(() => runtime.callProviderForCompaction(
+			settings, messages, 'run', controller.signal, limits, undefined, 'structured_output', 1,
+		)),
+		events: (type: string) => sqlite.sql.exec<{ payload_json: string }>(
+			'SELECT payload_json FROM events WHERE type = ? ORDER BY seq', type,
+		).toArray().map(row => JSON.parse(row.payload_json)),
+		close() { clearTimeout(timer); sqlite.database.close(); },
+	};
+}
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+	vi.useRealTimers();
+});
+
+describe('routing across provider attempts', () => {
+	it.each([false, true])('restores the owner routing after an ignored-step 404 (streamed 429: %s)', async (stream) => {
+		const h = await harness(attempt => [
+			() => rateLimit(191, 'Baidu', stream),
+			() => Response.json(ignoredSingle, { status: 404 }),
+			() => rateLimit(361, 'Baidu', stream),
+			loopSuccess,
+		][attempt - 1]!());
+		try {
+			const result = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(36_000);
+			expect(await result).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches).toEqual([
+				{ at: 0, provider: owner },
+				{ at: 0, provider: { ...owner, ignore: ['Baidu'] } },
+				{ at: 9_000, provider: owner },
+				{ at: 36_000, provider: owner },
+			]);
+			expect(h.events('provider_retry').map(event => [event.attempt, event.delayMs])).toEqual([[2, 0], [3, 9_000], [4, 27_000]]);
+		} finally { h.close(); }
+	});
+
+	it('keeps added routing and its 429 key through schema repair, then keeps the restore lock on another repair', async () => {
+		const h = await harness(attempt => [
+			() => rateLimit(191),
+			() => Response.json(compactReply(false)),
+			() => Response.json(ignoredSingle, { status: 404 }),
+			() => rateLimit(361),
+			() => Response.json(compactReply(false)),
+			() => rateLimit(401),
+			() => Response.json(compactReply(true)),
+		][attempt - 1]!());
+		try {
+			const result = h.compact();
+			await h.firstDispatch;
+			await vi.advanceTimersByTimeAsync(15_000);
+			expect(await result).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches).toEqual([
+				{ at: 0, provider: owner },
+				{ at: 0, provider: { ...owner, ignore: ['Baidu'] } },
+				{ at: 0, provider: { ...owner, ignore: ['Baidu'] } },
+				{ at: 3_000, provider: owner },
+				{ at: 12_000, provider: owner },
+				{ at: 12_000, provider: owner },
+				{ at: 15_000, provider: owner },
+			]);
+		} finally { h.close(); }
+	});
+
+	it('unwraps a compaction routing failure and starts each outer compaction with owner routing', async () => {
+		const h = await harness(attempt => [
+			() => rateLimit(191),
+			() => Response.json(compactReply(true)),
+			() => Response.json(ignoredSingle, { status: 404 }),
+		][attempt - 1]!());
+		try {
+			expect(await h.compact()).toMatchObject({ content: 'Recovered.' });
+			const cause = runtimeErrorCause(await h.compact());
+			expect(cause).toMatchObject({ kind: 'provider_compaction_request' });
+			expect(routingConfigurationFailure(cause)).toMatchObject({
+				key: { requestedModel: settings.model, step: 'ignored_providers', only: owner.only, ignore: [] },
+				retry: { kind: 'owner' },
+			});
+			expect(h.dispatches.map(attempt => attempt.provider)).toEqual([owner, { ...owner, ignore: ['Baidu'] }, owner]);
+		} finally { h.close(); }
+	});
+
+	it('preserves owner ignores and restores the key from the most recently added ignore', async () => {
+		const routing = { only: ['baidu/fp8', 'another'], ignore: ['Owner Pin'] };
+		const h = await harness(attempt => [
+			() => rateLimit(191),
+			() => rateLimit(231, 'Another'),
+			() => Response.json(ignoredMultiple, { status: 404 }),
+			() => rateLimit(361, 'Another'),
+			loopSuccess,
+		][attempt - 1]!());
+		try {
+			const result = h.loop(routing);
+			await vi.advanceTimersByTimeAsync(108_000);
+			expect(await result).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches.map(attempt => attempt.provider)).toEqual([
+				routing, { ...routing, ignore: ['Owner Pin', 'Baidu'] },
+				{ ...routing, ignore: ['Owner Pin', 'Baidu', 'Another'] }, routing, routing,
+			]);
+		} finally { h.close(); }
+	});
+
+	it('leaves the routing field absent after restore and stops on a different retryable error', async () => {
+		const h = await harness(attempt => [
+			() => rateLimit(191),
+			() => Response.json(ignoredSingle, { status: 404 }),
+			() => new Response('Different failure', { status: 503 }),
+		][attempt - 1]!());
+		try {
+			const result = h.loop();
+			await vi.advanceTimersByTimeAsync(100_000);
+			expect(runtimeErrorCause(await result)).toMatchObject({ kind: 'provider_loop_request', attempts: 3, cause: { status: 503 } });
+			expect(h.dispatches.map(attempt => attempt.provider)).toEqual([undefined, { ignore: ['Baidu'] }, undefined]);
+		} finally { h.close(); }
+	});
+
+	it('does not exceed five attempts when another 429 follows each restored request', async () => {
+		const h = await harness(attempt => attempt === 2 ? Response.json(ignoredSingle, { status: 404 }) : rateLimit(attempt));
+		try {
+			const result = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(117_000);
+			expect(runtimeErrorCause(await result)).toMatchObject({ kind: 'provider_loop_request', attempts: 5, cause: { status: 429 } });
+			expect(h.dispatches.map(attempt => attempt.at)).toEqual([0, 0, 9_000, 36_000, 117_000]);
+		} finally { h.close(); }
+	});
+
+	it('keeps the ignored-step 404 and all retry provenance when it arrives on attempt five', async () => {
+		const h = await harness(attempt => attempt === 5 ? Response.json(ignoredMultiple, { status: 404 }) : rateLimit(attempt, `Provider ${attempt}`));
+		try {
+			expect(runtimeErrorCause(await h.loop(owner))).toMatchObject({
+				kind: 'provider_loop_request', attempts: 5, cause: {
+					status: 404,
+					providerError: { routingStep: { kind: 'ignored_providers' } },
+					routingAttempt: { retry: { kind: 'retry_added', addedProviders: ['Provider 1', 'Provider 2', 'Provider 3', 'Provider 4'] } },
+				},
+			});
+			expect(h.dispatches).toHaveLength(5);
+			expect(h.events('provider_retry')).toHaveLength(4);
+		} finally { h.close(); }
+	});
+
+	it('keeps the restore lock and starts a separate retry budget on malformed-output replay', async () => {
+		const h = await harness(attempt => [
+			() => rateLimit(191),
+			() => Response.json(ignoredSingle, { status: 404 }),
+			() => streamReply({ choices: [{ delta: { tool_calls: [
+				{ index: 0, id: 'malformed', type: 'function', function: { name: 'log_off', arguments: '{"reason":' } },
+			] } }] }),
+			() => rateLimit(361),
+			() => new Response('Invalid request', { status: 400 }),
+		][attempt - 1]!());
+		const bot = { id: 'bot', text, toolSettings: {}, tickSettings: { maxToolCallsPerTick: 1 } };
+		Object.assign(h.runtime, {
+			recordInferenceAttribution: () => undefined,
+			ensureProviderPromptWithinBudget: async () => ({
+				renderContext: testResultContext, allowedPromptTokens: 13_500, promptTokens: 100, requestMessages: messages,
+				providerTools: toolDefinitionsForProviderRound(text),
+			}),
+		});
+		try {
+			const result = h.run(() => h.runtime.runProviderLoop(bot, settings, 'run', [], { mode: 'normal', signal: h.controller.signal }));
+			await vi.advanceTimersByTimeAsync(12_000);
+			expect(runtimeErrorCause(await result)).toMatchObject({ kind: 'provider_loop_request', attempts: 2, cause: { status: 400 } });
+			expect(h.dispatches).toEqual([
+				{ at: 0, provider: owner },
+				{ at: 0, provider: { ...owner, ignore: ['Baidu'] } },
+				{ at: 9_000, provider: owner },
+				{ at: 9_000, provider: owner },
+				{ at: 12_000, provider: owner },
+			]);
+			expect(h.events('provider_tool_call_dropped')).toEqual([expect.objectContaining({ retrying: true })]);
+			expect(h.runtime.state.storage.sql.exec("SELECT id FROM inference_requests WHERE purpose = 'loop'").toArray()).toHaveLength(1);
+		} finally { h.close(); }
+	});
+
+	it('still retries immediately against a second allowed provider', async () => {
+		const h = await harness(attempt => attempt === 1 ? rateLimit(191) : loopSuccess());
+		const routing = { only: ['baidu/fp8', 'another'] };
+		try {
+			expect(await h.loop(routing)).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches).toEqual([{ at: 0, provider: routing }, { at: 0, provider: { ...routing, ignore: ['Baidu'] } }]);
+		} finally { h.close(); }
+	});
+});
+
+describe('watchdog with live dispatch progress', () => {
+	it('survives four header timeouts before the fifth loop dispatch', async () => {
+		const h = await harness(attempt => attempt < 5 ? new Promise(() => {}) : loopSuccess());
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(4 * providerRequestTimeoutMs + 120_000);
+			expect(await pending).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches.map(attempt => attempt.at)).toEqual([0, 63_000, 132_000, 219_000, 360_000]);
+			expect(h.runtime.activeRunId).toBe('run');
+			expect(h.events('provider_request')).toHaveLength(1);
+			expect(h.events('tick_failed')).toEqual([]);
+			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('survives three slow schema repairs with one logical request', async () => {
+		const h = await harness(async attempt => {
+			await new Promise(resolve => setTimeout(resolve, 50_000));
+			return new Response(new ReadableStream({
+				start(stream) {
+					setTimeout(() => {
+						stream.enqueue(new TextEncoder().encode(JSON.stringify(compactReply(attempt === 4))));
+						stream.close();
+					}, 50_000);
+				},
+			}));
+		});
+		try {
+			const pending = h.compact();
+			await h.firstDispatch;
+			await vi.advanceTimersByTimeAsync(400_000);
+			expect(await pending).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches.map(attempt => attempt.at)).toEqual([0, 100_000, 200_000, 300_000]);
+			expect(h.events('provider_request')).toHaveLength(1);
+			expect(h.events('tick_failed')).toEqual([]);
+			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('does not extend the deadline when the retry stalls in lease renewal after its wait', async () => {
+		const h = await harness(() => new Response('Overloaded', { status: 503 }));
+		h.runtime.renewProgressLease.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockImplementationOnce(() => new Promise(() => {}));
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(runInactivityMs - 1);
+			expect(h.liveness.read()).toMatchObject({ kind: 'active', lastProgressAt: 0 });
+			expect(h.events('provider_retry')).toHaveLength(1);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(await pending).toMatchObject({ name: 'TickStoppedError' });
+			expect(h.dispatches).toEqual([{ at: 0, provider: owner }]);
+			expect(h.events('tick_failed')).toEqual([expect.objectContaining({ reason: 'run_inactivity' })]);
+			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('sees a dispatch that occurs while an overdue alarm reads the render context', async () => {
+		const h = await harness(loopSuccess);
+		h.runtime.renewProgressLease.mockImplementationOnce(() =>
+			new Promise(resolve => setTimeout(resolve, runInactivityMs + 1_000)));
+		h.runtime.resultRenderContextForRows = () =>
+			new Promise(resolve => setTimeout(() => resolve(testResultContext), 2_000));
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(runInactivityMs + 2_000);
+			expect(await pending).toMatchObject({ content: 'Recovered.' });
+			expect(h.liveness.read()).toMatchObject({ kind: 'active', lastProgressAt: runInactivityMs + 1_000 });
+			expect(h.events('tick_failed')).toEqual([]);
+			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('closes a silent dispatched stream five minutes after dispatch despite heartbeats', async () => {
+		const h = await harness(() => {
+			let timer: ReturnType<typeof setInterval>;
+			return new Response(new ReadableStream<Uint8Array>({
+				start(stream) { timer = setInterval(() => stream.enqueue(new TextEncoder().encode(': heartbeat\n\n')), 30_000); },
+				cancel() { clearInterval(timer); },
+			}));
+		});
+		h.runtime.renewProgressLease.mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 20_000)));
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(runInactivityMs + 20_000 - 1);
+			expect(h.liveness.read()).toMatchObject({ kind: 'active', lastProgressAt: 20_000 });
+			await vi.advanceTimersByTimeAsync(1);
+			expect(await pending).toMatchObject({ name: 'TickStoppedError' });
+			expect(h.dispatches).toEqual([{ at: 20_000, provider: owner }]);
+			expect(h.events('tick_failed')).toEqual([expect.objectContaining({ reason: 'run_inactivity' })]);
+			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+});

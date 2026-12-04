@@ -282,6 +282,7 @@ describe("Tick flow", () => {
 				expect.anything(),
 			expect.anything(),
 			expect.any(Number),
+			expect.anything(),
 		);
 		const replyTool = refreshedProviderTools.find(
 			(tool) => tool.type === "function" && tool.function.name === "reply_to_comment",
@@ -3511,7 +3512,7 @@ async function terminalTransitionRaceHarness(suffix: string): Promise<TerminalTr
 		startQueuedSpotlightTick: () => {},
 	}));
 	const liveness = attachTestRunLiveness(runtime);
-	await liveness.begin({ botId: bot.id, runId, trigger: 'spotlight', intervalMs: bot.tickSettings.intervalSeconds * 1000, claimToken: null });
+	await liveness.begin({ botId: bot.id, runId, trigger: 'spotlight', intervalMs: bot.tickSettings.intervalSeconds * 1000, claimToken: null, failureIdentity: { participantRevision: bot.revision } });
 	const methods = BotRuntime.prototype as unknown as TerminalRaceMethods;
 	return {
 		bot,

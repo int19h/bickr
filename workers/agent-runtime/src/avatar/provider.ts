@@ -37,6 +37,7 @@ import { providerMessageTextContent, type ProviderSettings, type LocalizedProvid
 import { providerChatAffinity, providerImageAffinityHeaders, providerRequestSessionId } from '../provider-affinity';
 import type { AvatarGenerationDisplayMessage, AvatarGenerationStreamSink, AvatarProvider } from './service';
 import type { ImageGenerationProviderSettings } from './target';
+import type { ProviderErrorBody } from '../provider/sse';
 
 type ChatMessage = BotInferenceSubmissionMessage;
 
@@ -70,8 +71,8 @@ export type AvatarProviderRuntime = {
 	chatCompletionsUrl(baseUrl: string): string;
 	imagesUrl(baseUrl: string): string;
 	fetchWithHeaderTimeout(endpoint: string, init: RequestInit, signal: AbortSignal, timeoutMs: number): Promise<Response>;
-	readProviderErrorBody(response: Response, signal: AbortSignal): Promise<string>;
-	requestErrorFromBody(status: number, model: string, endpoint: string, body: string): Error;
+	readProviderErrorBody(response: Response, signal: AbortSignal): Promise<ProviderErrorBody>;
+	requestErrorFromBody(status: number, model: string, endpoint: string, body: ProviderErrorBody): Error;
 	readJsonResponseText(
 		response: Response,
 		maxBytes: number,

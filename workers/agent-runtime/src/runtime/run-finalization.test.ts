@@ -30,7 +30,7 @@ async function harness() {
 		exportRecentProviderUsage: vi.fn(async () => {}), startQueuedSpotlightTick: vi.fn(),
 		pruneRuntimeStorageAfterTick: () => ({ events: 0, providerUsage: 0, loopMessages: { deletedMessages: 0, deletedLogs: 0, stampedSummaries: 0 }, injections: { deletedInjections: 0, droppedQueueEntries: 0 } }),
 	});
-	await runtime.liveness.begin({ botId: 'bot', runId: 'run', trigger: 'spotlight', intervalMs: 60_000, claimToken: null });
+	await runtime.liveness.begin({ botId: 'bot', runId: 'run', trigger: 'spotlight', intervalMs: 60_000, claimToken: null, failureIdentity: { participantRevision: bot.revision } });
 	const admitted: AdmittedTick = { bot, runId: 'run', abortController: controller, mode: 'spotlight', setupMode: 'spotlight', providerSettings: {} as AdmittedTick['providerSettings'] };
 	return { runtime, storage, release, run: () => runtime.runAdmittedTick('bot', 'spotlight', {}, admitted) as Promise<{ status: string }> };
 }
@@ -352,7 +352,7 @@ it('retains required pause before release through timeout and retires a supersed
   requests.push(request);
   return requests.length === 1 ? new Promise<Response>((resolve) => { complete = resolve; }) : Promise.resolve(new Response(null, { status: 412 }));
  } }) };
-	const finalizing = h.runtime.finalizeRun(testResultContext, 'run', 'tick_failed', { message: 'Compaction failed', pauseRequested: true }, undefined, [], { ownerUserId: 'owner', revision: 1 });
+	const finalizing = h.runtime.finalizeRun(testResultContext, 'run', 'tick_failed', { message: 'Compaction failed', pauseRequested: true }, undefined, [], { pause: { ownerUserId: 'owner', revision: 1 } });
  await vi.advanceTimersByTimeAsync(1);
  expect(h.release).not.toHaveBeenCalled();
  expect(h.runtime.liveness.read()).toMatchObject({ kind: 'finalizing', pause: { revision: 1 } });
@@ -431,4 +431,86 @@ it('refuses duplicate admission locally without touching a suspended status serv
 	expect(readStatus).not.toHaveBeenCalled();
 	expect(h.runtime.liveness.read()).toMatchObject({ kind: 'active', runId: 'run' });
 	h.storage.database.close();
+});
+
+it.each(['timeout', 'superseded'] as const)('sends no routing pause notification when the coordinator is %s', async outcome => {
+	vi.useFakeTimers();
+	const h = await harness();
+	const initial = Date.now();
+	const routingPause = {
+		ownerUserId: bot.ownerUserId,
+		revision: bot.revision,
+		routing: {
+			failure: { key: { requestedModel: 'model', only: ['pin'], step: 'allowed_providers' as const }, retry: { kind: 'owner' as const } },
+			participant: { handle: bot.handle, displayName: bot.displayName, homeWorldId: bot.homeWorldId, homeWorldHandle: bot.homeWorldHandle },
+		},
+	};
+	let complete!: (response: Response) => void;
+	const patch = vi.fn(() => outcome === 'timeout'
+		? new Promise<Response>(resolve => { complete = resolve; })
+		: Promise.resolve(new Response(null, { status: 412 })));
+	h.runtime.env.USER_BOTS = { idFromName: () => 'owner', get: () => ({ fetch: patch }) };
+	h.runtime.env.BICKR_D1.batch = vi.fn();
+	try {
+		h.storage.transactionSync(() => h.runtime.liveness.finish('run', 'tick_failed', 'First routing failure', { now: initial, routingPause }));
+		h.runtime.liveness.clear('run');
+		vi.setSystemTime(initial + 86_400_000);
+		await h.runtime.liveness.begin({
+			botId: 'bot', runId: 'run', trigger: 'spotlight', intervalMs: 60_000, claimToken: null,
+			failureIdentity: { participantRevision: bot.revision },
+		});
+		const result = h.runtime.finalizeRun(testResultContext, 'run', 'tick_failed', { message: 'Repeated routing failure' }, undefined, [], { routingPause });
+		if (outcome === 'timeout') {
+			await vi.advanceTimersByTimeAsync(cleanupTimeoutMs + 1);
+			expect(h.release).not.toHaveBeenCalled();
+			expect(h.runtime.liveness.read()).toMatchObject({ kind: 'finalizing', pause: { routing: routingPause.routing } });
+			// A late success response from the timed-out attempt cannot notify.
+			complete(new Response(null, { status: 200 }));
+			patch.mockResolvedValue(new Response(null, { status: 412 }));
+			await h.runtime.alarm();
+		}
+		expect(await result).toBe(true);
+		expect(patch).toHaveBeenCalledTimes(outcome === 'timeout' ? 2 : 1);
+		expect(h.runtime.env.BICKR_D1.batch).not.toHaveBeenCalled();
+		expect(h.runtime.liveness.read()).toBeNull();
+	} finally { h.storage.database.close(); }
+});
+
+it('reuses the saved release after restart even if multiple alarm attempts fail', async () => {
+	vi.useFakeTimers();
+	const h = await harness();
+	const liveness: RunLiveness = h.runtime.liveness;
+	const current = liveness.read();
+	if (current?.kind !== 'active') throw new Error('Missing active visit');
+	liveness.write({ ...current, trigger: 'manual', intervalMs: 60 * 60_000 });
+	const dueTimes: unknown[] = [];
+	const write = vi.fn(async () => { throw new Error('Injected release outage'); });
+	h.runtime.env.BICKR_D1.prepare = (query: string) => ({
+		bind(...args: unknown[]) {
+			if (query.includes("SET status = ?")) dueTimes.push(args[2]);
+			return { run: query.includes("SET status = ?") ? write : async () => ({ success: true, meta: { changes: 1 } }) };
+		},
+	});
+	try {
+		const due = new Date(Date.now() + 5 * 60_000).toISOString();
+		await h.runtime.finalizeRun(testResultContext, 'run', 'tick_failed', { message: 'First failure' });
+		const saved = liveness.read();
+		expect(saved).toMatchObject({ kind: 'finalizing', nextDueAt: due });
+		const rebuilt = Object.assign(Object.create(BotRuntime.prototype), {
+			...h.runtime, liveness: new RunLiveness(h.storage), activeRunId: null, activeAbortController: null, agentLogs: undefined,
+		});
+		await vi.advanceTimersByTimeAsync(3 * 60_000);
+		await rebuilt.alarm();
+		expect(rebuilt.liveness.read()).toEqual(saved);
+		write.mockResolvedValue({ success: true, meta: { changes: 1 } } as never);
+		await rebuilt.alarm();
+		await rebuilt.alarm();
+		expect(rebuilt.liveness.read()).toBeNull();
+		expect(dueTimes).toEqual([due, due, due]);
+		expect(h.storage.sql.exec('SELECT seq FROM events WHERE type = ?', 'tick_failed').toArray()).toHaveLength(1);
+		const record = h.storage.sql.exec<{ value_json: string }>(
+			'SELECT value_json FROM runtime_state WHERE key = ?', 'run_failure_streak_v1',
+		).one();
+		expect(JSON.parse(record.value_json)).toMatchObject({ failures: 1 });
+	} finally { h.storage.database.close(); }
 });

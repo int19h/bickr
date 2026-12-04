@@ -1,5 +1,5 @@
 import { makeId } from "./ids";
-import { localizedTextFromStored, type BotDocument, type BotSummary, type HumanNotificationType, type LocalizedText } from "./model";
+import { localizedTextFromStored, type BotSummary, type HumanNotificationType, type LocalizedText } from "./model";
 import { chunks, d1MaxBoundParameters, type D1DatabaseLike } from "./storage";
 
 export type HumanNotificationInput = {
@@ -7,7 +7,7 @@ export type HumanNotificationInput = {
 	worldId: string;
 	eventKey: string;
 	notificationType: HumanNotificationType;
-	actor?: BotDocument | BotSummary;
+	actor?: Pick<BotSummary, "id" | "handle" | "displayName">;
 	sourceType?: string;
 	sourceId?: string;
 	targetType?: string;
