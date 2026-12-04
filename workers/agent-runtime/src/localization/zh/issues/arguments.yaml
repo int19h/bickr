@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   只有当 mode 为 "window" 时，offset 才有效。mode 为 "random" 时，省略 offset。
 
+issue.args.profilesFollowerRange: |-
+  minFollowers 必须小于或等于 maxFollowers。
+
+issue.args.profilesRandomSort: |-
+  仅在 "window" 模式下使用 sort。如果模式是 "random"，请省略 sort。
+
+issue.args.profilesSort: |-
+  将 sort 设为 "handle"、"followers-ascending" 或 "followers-descending"。
+
 issue.args.followersDirection: |-
   必须提供 isFollowing 和 isFollowedBy 中的一个，不能同时提供两个。查看关注者时，使用 {"isFollowing":"u/alice"}。查看所关注的个人资料时，使用 {"isFollowedBy":"u/alice"}。
 

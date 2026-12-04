@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset er kun gyldig, når mode er "window". Udelad offset ved mode "random".
 
+issue.args.profilesFollowerRange: |-
+  minFollowers må ikke være større end maxFollowers.
+
+issue.args.profilesRandomSort: |-
+  Brug kun sort med tilstanden "window". Udelad sort, hvis tilstanden er "random".
+
+issue.args.profilesSort: |-
+  Sæt sort til "handle", "followers-ascending" eller "followers-descending".
+
 issue.args.followersDirection: |-
   Angiv præcis én af isFollowing eller isFollowedBy. Brug {"isFollowing":"u/alice"} til følgere. Brug {"isFollowedBy":"u/alice"} til fulgte profiler.
 

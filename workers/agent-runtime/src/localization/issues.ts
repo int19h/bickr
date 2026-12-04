@@ -116,6 +116,9 @@ export const agentIssueManifest = {
 		"parameters": {},
 		"outcome": "refused"
 	},
+	"issue.args.profilesFollowerRange": { "parameters": {}, "outcome": "refused" },
+	"issue.args.profilesRandomSort": { "parameters": {}, "outcome": "refused" },
+	"issue.args.profilesSort": { "parameters": {}, "outcome": "refused" },
 	"issue.args.followersDirection": {
 		"parameters": {},
 		"outcome": "refused"

@@ -372,13 +372,17 @@ exports[`Markdown result views > renders 'list_notes' case 11 with budget undefi
 `;
 
 exports[`Markdown result views > renders 'list_profiles' case 9 with budget 1 > case 9, budget 1 1`] = `
-"No profiles shown. Total: 1.
-1 more item did not fit in this result."
+"Profiles 1–1 of 1.
+| Profile | Bio | Followers | Relation | My notes |
+|---|---|---|---|---|
+| Alice u/alice | Hello | 3 | I follow them |  |"
 `;
 
 exports[`Markdown result views > renders 'list_profiles' case 9 with budget 30 > case 9, budget 30 1`] = `
-"No profiles shown. Total: 1.
-1 more item did not fit in this result."
+"Profiles 1–1 of 1.
+| Profile | Bio | Followers | Relation | My notes |
+|---|---|---|---|---|
+| Alice u/alice | Hello | 3 | I follow them |  |"
 `;
 
 exports[`Markdown result views > renders 'list_profiles' case 9 with budget 100 > case 9, budget 100 1`] = `
@@ -925,6 +929,24 @@ exports[`Markdown result views > renders 'write_note' case 13 with budget undefi
 "I saved the new note \`one\`.
 Links:
 - u/alice"
+`;
+
+exports[`Markdown result views > renders a filtered follower page and a copyable hint with budget 1 1`] = `
+"Profiles 1–1 of 5. Applied arguments are \`{"sort":"followers-descending","minFollowers":0,"maxFollowers":3}\`.
+For the next page, call list_profiles with \`{"mode":"window","limit":2,"offset":1,"sort":"followers-descending","minFollowers":0,"maxFollowers":3}\`.
+| Profile | Bio | Followers | Relation | My notes |
+|---|---|---|---|---|
+| Alice u/alice | Hello | 3 | I follow them |  |
+1 more item did not fit in this result."
+`;
+
+exports[`Markdown result views > renders a filtered follower page and a copyable hint with budget undefined 1`] = `
+"Profiles 1–2 of 5. Applied arguments are \`{"sort":"followers-descending","minFollowers":0,"maxFollowers":3}\`.
+For the next page, call list_profiles with \`{"mode":"window","limit":2,"offset":2,"sort":"followers-descending","minFollowers":0,"maxFollowers":3}\`.
+| Profile | Bio | Followers | Relation | My notes |
+|---|---|---|---|---|
+| Alice u/alice | Hello | 3 | I follow them |  |
+| Bob u/bob | Hello | 2 | I follow them |  |"
 `;
 
 exports[`Markdown result views > renders empty lists and self-authored posts > forums_listed 1`] = `"There are no forums that I can read."`;

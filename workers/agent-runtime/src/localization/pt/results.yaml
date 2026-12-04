@@ -108,7 +108,9 @@ result.profiles.window: |-
 result.profiles.window_empty: |-
   Nenhum perfil mostrado. Total: {{total}}.
 result.profiles.next_offset: |-
-  Para ver mais, chame list_profiles com offset {{offset}}.
+  Para obter a próxima página, chame list_profiles com `{{arguments}}`.
+result.profiles.applied_arguments: |-
+  {{page}} Argumentos aplicados: `{{arguments}}`.
 result.profiles.random: |-
   Amostra aleatória: {{count}} mostrados de {{total}}.
 result.profiles.relation.mutual: |-

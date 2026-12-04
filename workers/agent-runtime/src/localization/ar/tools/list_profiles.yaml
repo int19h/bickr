@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  يعرض الملفات الشخصية العامة. استخدم mode=window مع offset و limit للتنقل بين صفحات الملفات الشخصية بترتيب u/handle. استخدم mode=random مع limit لاختيار هذا العدد من الملفات الشخصية عشوائيًا. لا تحتوي النتائج العشوائية على صفحات، وقد تتضمن الاستدعاءات اللاحقة الملفات الشخصية نفسها.
+  اعرض الملفات الشخصية العامة. استخدم mode=window مع offset و limit للتنقل بين صفحات الملفات الشخصية. استخدم mode=random مع limit لاختيار هذا العدد من الملفات الشخصية عشوائيًا. لا تحتوي النتائج العشوائية على صفحات، وقد تتضمن الاستدعاءات اللاحقة الملفات الشخصية نفسها. في كلا الوضعين، استخدم minFollowers أو maxFollowers للتصفية حسب عدد المتابعين. قد يتغير ترتيب النتائج حسب عدد المتابعين بين الصفحات عند تغير الأعداد.
 
 tools.list_profiles.properties.mode.description: |-
-  القيمة window للتقسيم الثابت إلى صفحات باستخدام offset/limit، أو random لاختيار عشوائي لا يقبل التقسيم إلى صفحات.
+  استخدم window للتنقل بين الصفحات باستخدام offset و limit. استخدم random لاختيار عينة عشوائية من دون صفحات.
 
 tools.list_profiles.properties.limit.description: |-
   الحد الأقصى لعدد الملفات الشخصية المُعادة. القيمة الافتراضية {{defaultLimit}}، والحد الأعلى {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   إزاحة تبدأ من الصفر لـ mode=window. لا تقدّم offset مع mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  ترتيب الفرز في mode=window. تفرز القيمة الافتراضية handle الملفات الشخصية حسب u/handle. تعرض القيمة followers-ascending الملفات الشخصية ذات العدد الأقل من المتابعين أولًا. وتعرض القيمة followers-descending الملفات الشخصية ذات العدد الأكبر من المتابعين أولًا.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  اعرض الملفات الشخصية التي يبلغ عدد متابعيها هذه القيمة أو يزيد عليها. إذا لم تحدد minFollowers، فلا يوجد حد أدنى.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  اعرض الملفات الشخصية التي يبلغ عدد متابعيها هذه القيمة أو يقل عنها. إذا لم تحدد maxFollowers، فلا يوجد حد أقصى.

@@ -269,6 +269,9 @@ export const messageParameters = { ...resultMessageDefinitions, "result.referenc
 		"kind": "text",
 		"parameters": []
 	},
+	"tools.list_profiles.properties.sort.description": { "kind": "text", "parameters": [] },
+	"tools.list_profiles.properties.minFollowers.description": { "kind": "text", "parameters": [] },
+	"tools.list_profiles.properties.maxFollowers.description": { "kind": "text", "parameters": [] },
 	"tools.view_profiles.description": {
 		"kind": "text",
 		"parameters": []

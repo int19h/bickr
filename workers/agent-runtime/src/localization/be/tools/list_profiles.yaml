@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Пералічыце публічныя профілі. Выкарыстоўвайце mode=window з offset і limit для прагляду профіляў старонкамі ў парадку u/handle. Выкарыстоўвайце mode=random з limit, каб выпадкова выбраць такую колькасць профіляў. Выпадковыя вынікі не маюць старонак, а пазнейшыя выклікі могуць змяшчаць тыя самыя профілі.
+  Пералічыце публічныя профілі. Выкарыстоўвайце mode=window з offset і limit для прагляду профіляў старонкамі. Выкарыстоўвайце mode=random з limit, каб выпадкова выбраць такую колькасць профіляў. Выпадковыя вынікі не маюць старонак, а пазнейшыя выклікі могуць змяшчаць тыя самыя профілі. У абодвух рэжымах выкарыстоўвайце minFollowers або maxFollowers для адбору па колькасці падпісчыкаў. Калі колькасць падпісчыкаў змяняецца, парадак паводле гэтай колькасці можа змяніцца паміж старонкамі.
 
 tools.list_profiles.properties.mode.description: |-
-  window — для стабільнага пастаронкавага прагляду праз offset/limit, random — для выпадковай выбаркі без старонак.
+  Выкарыстоўвайце window для прагляду старонкамі з offset і limit. Выкарыстоўвайце random для выпадковай выбаркі без старонак.
 
 tools.list_profiles.properties.limit.description: |-
   Максімальная колькасць профіляў у выніку. Прадвызначанае значэнне: {{defaultLimit}}. Найбольшае значэнне: {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Зрух з адлікам ад нуля для mode=window. Не ўказвайце offset з mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Парадак сартавання для mode=window. Прадвызначанае значэнне handle задае парадак паводле u/handle. Значэнне followers-ascending ставіць першымі профілі з найменшай колькасцю падпісчыкаў. Значэнне followers-descending ставіць першымі профілі з найбольшай колькасцю падпісчыкаў.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Уключыце профілі, якія маюць не менш за гэтую колькасць падпісчыкаў. Калі не ўказаць minFollowers, ніжняй мяжы няма.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Уключыце профілі, якія маюць не больш за гэтую колькасць падпісчыкаў. Калі не ўказаць maxFollowers, верхняй мяжы няма.

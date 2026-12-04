@@ -92,7 +92,9 @@ result.profiles.window: |-
 result.profiles.window_empty: |-
   Tidak ada profil yang ditampilkan. Total: {{total}}.
 result.profiles.next_offset: |-
-  Untuk melihat lebih banyak, panggil list_profiles dengan offset {{offset}}.
+  Untuk halaman berikutnya, panggil list_profiles dengan `{{arguments}}`.
+result.profiles.applied_arguments: |-
+  {{page}} Argumen yang diterapkan: `{{arguments}}`.
 result.profiles.random: |-
   Sampel acak: {{count}} ditampilkan dari {{total}}.
 result.profiles.relation.mutual: |-

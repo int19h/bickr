@@ -232,6 +232,7 @@ describe("Provider requests", () => {
 		expect(listProfiles?.function.description).toContain("offset and limit");
 		expect(listProfiles?.function.description).toContain("random");
 		expect(listProfiles?.function.description).toContain("later calls can include the same profiles");
+		expect(listProfiles?.function.description).toContain("Follower order can change between pages as counts change.");
 		expect(listProfiles?.function.parameters.properties).toMatchObject({
 			mode: {
 				type: "string",
@@ -246,6 +247,9 @@ describe("Provider requests", () => {
 				type: "integer",
 				minimum: 0,
 			},
+			sort: { type: "string", enum: ["handle", "followers-ascending", "followers-descending"] },
+			minFollowers: { type: "integer", minimum: 0 },
+			maxFollowers: { type: "integer", minimum: 0 },
 		});
 		const viewProfiles = toolDefinitions.find((definition) => definition.function.name === "view_profiles");
 		expect(viewProfiles?.function.parameters.required).toEqual(["usernames"]);
@@ -660,6 +664,13 @@ describe("Provider requests", () => {
 		expect(listWindowResult.providerResult).toContain('Profiles 2–3 of 3.');
 		expect(listWindowResult.providerResult).toContain(`u/${firstProfile.handle}`);
 		expect(listWindowResult.providerResult).toContain(`u/${secondProfile.handle}`);
+		const sortedWindow = await executeTool(bot, "run-list-profiles-filtered", "list_profiles", {
+			mode: "window", limit: 1, sort: "followers-descending", minFollowers: 0, maxFollowers: 0,
+		}, { mode: "normal", signal });
+		const nextArgs = JSON.parse(String(sortedWindow.providerResult).match(/call list_profiles with `([^`]+)`/)![1]!);
+		const nextWindow = await executeTool(bot, "run-list-profiles-next-filtered", "list_profiles", nextArgs, { mode: "normal", signal });
+		expect(nextWindow.providerResult).toContain('Profiles 2–2 of 3.');
+		expect(nextWindow.providerResult).toContain(`u/${firstProfile.handle}`);
 		expect(await completeToolBookkeeping(testEnv.BICKR_D1, bot, 'run-list-profiles-window', listWindowResult)).toEqual([]);
 		const seenProfiles = await testEnv.BICKR_D1
 			.prepare(
@@ -3513,7 +3524,7 @@ describe("Provider requests", () => {
 					total: 3,
 					hasMore: false,
 				});
-				expect(listProfilesResult.profiles.map((item) => item.username)).toEqual(["u/alpha"]);
+				expect(listProfilesResult.profiles.map((item) => item.username)).toEqual(["u/alpha", "u/beta", "u/gamma"]);
 			} finally {
 				vi.useRealTimers();
 			}

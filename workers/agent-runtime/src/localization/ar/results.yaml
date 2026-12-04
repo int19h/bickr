@@ -132,7 +132,9 @@ result.profiles.window: |-
 result.profiles.window_empty: |-
   لا توجد ملفات شخصية معروضة. المجموع: {{total}}.
 result.profiles.next_offset: |-
-  لعرض المزيد، استدعِ الأداة list_profiles مع offset {{offset}}.
+  للحصول على الصفحة التالية، استدعِ list_profiles بالوسيطات `{{arguments}}`.
+result.profiles.applied_arguments: |-
+  {{page}} الوسيطات المطبقة هي `{{arguments}}`.
 result.profiles.random: |-
   عينة عشوائية: المعروض {{count}} من {{total}}.
 result.profiles.relation.mutual: |-

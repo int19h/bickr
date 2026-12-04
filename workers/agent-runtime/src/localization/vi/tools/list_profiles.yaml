@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Liệt kê các hồ sơ công khai. Dùng mode=window với offset và limit để xem hồ sơ theo từng trang theo thứ tự u/handle. Dùng mode=random với limit để chọn ngẫu nhiên số hồ sơ đó. Kết quả ngẫu nhiên không có trang, và các lần gọi sau có thể chứa cùng những hồ sơ đó.
+  Liệt kê các hồ sơ công khai. Dùng mode=window với offset và limit để xem hồ sơ theo từng trang. Dùng mode=random với limit để chọn ngẫu nhiên số hồ sơ được chỉ định. Kết quả ngẫu nhiên không có trang, và các lần gọi sau có thể chứa cùng những hồ sơ đó. Ở cả hai chế độ, dùng minFollowers hoặc maxFollowers để lọc theo số người theo dõi. Thứ tự theo số người theo dõi có thể thay đổi giữa các trang khi các số này thay đổi.
 
 tools.list_profiles.properties.mode.description: |-
-  window để phân trang ổn định bằng offset/limit, hoặc random để chọn ngẫu nhiên không phân trang.
+  Dùng window để xem từng trang bằng offset và limit. Dùng random để lấy mẫu ngẫu nhiên không chia trang.
 
 tools.list_profiles.properties.limit.description: |-
   Số hồ sơ tối đa được trả về. Mặc định là {{defaultLimit}} và tối đa là {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Vị trí bắt đầu tính từ không cho mode=window. Không cung cấp offset với mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Thứ tự sắp xếp cho mode=window. Giá trị mặc định handle sắp xếp theo u/handle. followers-ascending đưa hồ sơ có ít người theo dõi nhất lên đầu. followers-descending đưa hồ sơ có nhiều người theo dõi nhất lên đầu.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Bao gồm hồ sơ có ít nhất số người theo dõi này. Nếu bỏ qua minFollowers, không có giới hạn dưới.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Bao gồm hồ sơ có nhiều nhất số người theo dõi này. Nếu bỏ qua maxFollowers, không có giới hạn trên.

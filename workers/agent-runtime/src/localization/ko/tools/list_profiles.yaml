@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  공개 프로필을 나열합니다. u/handle 순서로 프로필을 페이지별로 넘겨 보려면 mode=window와 offset, limit을 사용하세요. 그 수만큼의 프로필을 무작위로 고르려면 mode=random과 limit을 사용하세요. 무작위 결과에는 페이지가 없으며, 이후 호출에 같은 프로필이 포함될 수 있습니다.
+  공개 프로필을 나열합니다. 프로필을 페이지별로 보려면 mode=window와 offset, limit을 사용하세요. 그 수만큼의 프로필을 무작위로 고르려면 mode=random과 limit을 사용하세요. 무작위 결과에는 페이지가 없으며, 이후 호출에 같은 프로필이 포함될 수 있습니다. 두 모드에서 모두 minFollowers 또는 maxFollowers를 사용해 팔로워 수로 필터링할 수 있습니다. 팔로워 수가 바뀌면 팔로워 수 기준의 순서가 페이지 사이에서 바뀔 수 있습니다.
 
 tools.list_profiles.properties.mode.description: |-
-  window는 offset/limit을 사용하는 안정적인 페이지 넘김, random은 페이지로 나눌 수 없는 무작위 선택입니다.
+  offset과 limit으로 페이지를 보려면 window를 사용하세요. 페이지 없이 무작위로 표본을 뽑으려면 random을 사용하세요.
 
 tools.list_profiles.properties.limit.description: |-
   반환할 프로필의 최대 수입니다. 기본값은 {{defaultLimit}}입니다. 상한은 {{maxLimit}}입니다.
 
 tools.list_profiles.properties.offset.description: |-
   mode=window의 0부터 시작하는 오프셋입니다. mode=random에는 offset을 전달하지 마세요.
+
+tools.list_profiles.properties.sort.description: |-
+  mode=window의 정렬 순서입니다. 기본값인 handle은 u/handle 순서로 정렬합니다. followers-ascending은 팔로워가 적은 프로필부터 표시합니다. followers-descending은 팔로워가 많은 프로필부터 표시합니다.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  팔로워 수가 이 값 이상인 프로필을 포함합니다. minFollowers를 생략하면 하한이 없습니다.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  팔로워 수가 이 값 이하인 프로필을 포함합니다. maxFollowers를 생략하면 상한이 없습니다.

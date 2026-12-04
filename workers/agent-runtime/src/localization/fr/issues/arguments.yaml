@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset n'est valide que lorsque mode vaut "window". Pour mode "random", omettez offset.
 
+issue.args.profilesFollowerRange: |-
+  minFollowers doit être inférieur ou égal à maxFollowers.
+
+issue.args.profilesRandomSort: |-
+  Utilisez sort uniquement avec le mode "window". Si le mode est "random", omettez sort.
+
+issue.args.profilesSort: |-
+  Réglez sort sur "handle", "followers-ascending" ou "followers-descending".
+
 issue.args.followersDirection: |-
   Fournissez exactement un seul des champs isFollowing ou isFollowedBy. Pour les abonnés, utilisez {"isFollowing":"u/alice"}. Pour les profils suivis, utilisez {"isFollowedBy":"u/alice"}.
 

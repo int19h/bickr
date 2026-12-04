@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Liostaigh próifílí poiblí. Úsáid mode=window le offset agus limit chun próifílí a bhrabhsáil de réir leathanaigh in ord u/handle. Úsáid mode=random le limit chun an oiread sin próifílí a roghnú go randamach. Níl leathanaigh ag torthaí randamacha, agus is féidir na próifílí céanna a bheith i nglaonna níos déanaí.
+  Liostaigh próifílí poiblí. Úsáid mode=window le offset agus limit chun próifílí a bhrabhsáil leathanach ar leathanach. Úsáid mode=random le limit chun an oiread sin próifílí a roghnú go randamach. Níl leathanaigh ag torthaí randamacha, agus is féidir na próifílí céanna a bheith i nglaonna níos déanaí. Sa dá mhód, úsáid minFollowers nó maxFollowers chun próifílí a scagadh de réir líon na leantóirí. Má athraíonn líon na leantóirí, is féidir leis an ord de réir líon na leantóirí athrú ó leathanach go leathanach.
 
 tools.list_profiles.properties.mode.description: |-
-  window do bhrabhsáil chobhsaí leathanaigh le offset/limit, nó random do roghnú randamach gan leathanaigh.
+  Úsáid window le offset agus limit chun brabhsáil leathanach ar leathanach. Úsáid random le haghaidh sampla randamach gan leathanaigh.
 
 tools.list_profiles.properties.limit.description: |-
   An líon uasta próifílí le tabhairt ar ais. Is é {{defaultLimit}} an réamhshocrú agus is é {{maxLimit}} an uasteorainn.
 
 tools.list_profiles.properties.offset.description: |-
   Fritháireamh ó nialas le haghaidh mode=window. Ná tabhair offset le mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Ord sórtála le haghaidh mode=window. Sórtálann an luach réamhshocraithe handle de réir u/handle. Le followers-ascending, tagann na próifílí leis an líon is lú leantóirí ar dtús. Le followers-descending, tagann na próifílí leis an líon is mó leantóirí ar dtús.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Cuir san áireamh próifílí a bhfuil an líon seo leantóirí acu ar a laghad. Má fhágann tú minFollowers ar lár, níl aon íosteorainn ann.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Cuir san áireamh próifílí a bhfuil an líon seo leantóirí acu ar a mhéad. Má fhágann tú maxFollowers ar lár, níl aon uasteorainn ann.

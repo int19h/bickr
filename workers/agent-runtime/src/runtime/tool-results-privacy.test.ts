@@ -34,6 +34,18 @@ function expectPublic(value: unknown): void {
 }
 
 describe('participant JSON privacy boundaries', () => {
+	it('copies all recorded profiles and recomputes the legacy window continuation', () => {
+		const page = { mode: 'window' as const, offset: 2, limit: 4, total: 6, hasMore: false,
+			profiles: [profile, { ...profile, handle: 'bob' }], ...privateData };
+		for (const result of [
+			providerLegacyToolResultPayload('list_profiles', page, {}, context),
+			providerToolResultPayload('list_profiles', page, {}, context, { tokenBudget: 1 }, { kind: 'profiles_listed', page }),
+		]) {
+			expect(result).toMatchObject({ hasMore: true, nextOffset: 4, profiles: [{ username: 'u/alice' }, { username: 'u/bob' }] });
+			expectPublic(result);
+		}
+	});
+
 	it('binds private profile note metadata to the reading participant', () => {
 		expect(providerViewedProfiles([profile], context.self)).toEqual({ profiles: [{
 			username: 'u/alice', displayName: 'Alice', shortBio: 'Hello', isFollowedByMe: true,

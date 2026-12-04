@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset は mode が "window" の場合だけ有効です。mode が "random" の場合は offset を省略してください。
 
+issue.args.profilesFollowerRange: |-
+  minFollowers は maxFollowers 以下でなければなりません。
+
+issue.args.profilesRandomSort: |-
+  sort はモードが "window" のときだけ使ってください。モードが "random" のときは sort を省略してください。
+
+issue.args.profilesSort: |-
+  sort に "handle"、"followers-ascending"、"followers-descending" のいずれかを指定してください。
+
 issue.args.followersDirection: |-
   isFollowing または isFollowedBy のどちらか一方だけを渡してください。フォロワーには {"isFollowing":"u/alice"} を使ってください。フォロー先のプロフィールには {"isFollowedBy":"u/alice"} を使ってください。
 

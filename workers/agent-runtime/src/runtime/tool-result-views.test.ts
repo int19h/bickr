@@ -80,6 +80,59 @@ const activities: import('@bickr/shared/model').BotActivityItem[] = [
 for (const activity of activities) cases.push({ name: 'view_activity', raw: { bot: profile, activities: [activity] }, envelope: { kind: 'activity_viewed', feed: { bot: profile, activities: [activity] } } });
 function context(scope = new ResultContextScope()): ViewBuildContext { return { time, text, selfId: 'reader', scope, writtenAt, references: new Map([['f/general', forum.id], ['u/alice', profile.id]]), contentIdentities: { forumsByThreadId: new Map([[summary.id, forum.id]]), forumHandlesById: new Map([[forum.id, forum.handle]]), authorsByCommentId: new Map([[comment.id, profile.id]]), threadCreatedAtById: new Map([[summary.id, writtenAt]]), commentCreatedAtById: new Map([[comment.id, writtenAt]]) } }; }
 describe('Markdown result views', () => {
+	it.each([8, 20])('continues from the shown profile after cutting a window of %i total profiles', async (total) => {
+		const profiles = ['alice', 'bob', 'carol'].map(handle => ({ ...profile, id: `bot_${handle}`, handle }));
+		const page = { mode: 'window' as const, limit: 3, offset: 5, total, hasMore: total > 8, profiles };
+		const view = (await buildToolResultView({ kind: 'profiles_listed', page }, context(), 1))!;
+		expect(view).toMatchObject({ profiles: [{ ref: { handle: 'alice' } }], omittedCount: 2 });
+		const output = renderToolResultView(view, testViewRenderContext(view, text));
+		expect(output).toContain(`Profiles 6–6 of ${total}.`);
+		expect(output).toContain('2 more items did not fit in this result.');
+		expect(output).toContain('"offset":6');
+	});
+
+	it('continues after a window cut by the stored view byte limit', async () => {
+		const profiles = Array.from({ length: 50 }, (_, index) => ({ ...profile, id: `bot_${index}`, handle: `profile_${index}`, displayName: authored(`Profile ${index} ${'\u0001'.repeat(55)}`), shortBio: authored(`Bio ${index} ${'\u0001'.repeat(1190)}`) }));
+		const page = { mode: 'window' as const, limit: 50, offset: 0, total: 50, hasMore: false, profiles };
+		const view = (await buildToolResultView({ kind: 'profiles_listed', page }, context()))!;
+		if (view.kind !== 'profiles') throw new Error('Expected a profile view.');
+		const shown = view.profiles.length;
+		expect(shown).toBeGreaterThan(0);
+		expect(shown).toBeLessThan(profiles.length);
+		expect(view.omittedCount).toBe(profiles.length - shown);
+		expect(renderToolResultView(view, testViewRenderContext(view, text))).toContain(`"offset":${shown}`);
+	});
+
+	it.each([undefined, 1])('renders a filtered follower page and a copyable hint with budget %s', async budget => {
+		const profiles = [{ ...viewed, associatedNoteIds: ['SECRET'] }, { ...profile, id: 'bot_bob', handle: 'bob', displayName: authored('Bob'), followers: 2 }];
+		const page = { mode: 'window' as const, limit: 2, offset: 0, total: 5, hasMore: true,
+			sort: 'followers-descending' as const, minFollowers: 0, maxFollowers: 3, profiles, ...privateData };
+		const view = (await buildToolResultView({ kind: 'profiles_listed', page }, context(), budget))!;
+		expect(JSON.stringify(view)).not.toContain('SECRET');
+		const output = renderToolResultView(view, testViewRenderContext(view, text));
+		const next = JSON.parse(output.match(/call list_profiles with `([^`]+)`/)![1]!);
+		expect(next).toEqual({ mode: 'window', limit: 2, offset: budget === undefined ? 2 : 1,
+			sort: 'followers-descending', minFollowers: 0, maxFollowers: 3 });
+		expect(output).toMatchSnapshot();
+	});
+
+	it('renders old stored windows with handle order and no follower filters', async () => {
+		const page = { mode: 'window' as const, limit: 2, offset: 2, total: 5, hasMore: true, profiles: [profile] };
+		const view = (await buildToolResultView({ kind: 'profiles_listed', page }, context()))!;
+		const legacy = JSON.parse(JSON.stringify(view));
+		legacy.page.hasMore = false;
+		const output = renderToolResultView(legacy, testViewRenderContext(view, text));
+		expect(output).toContain('Profiles 3–3 of 5.\nFor the next page, call list_profiles with `{"mode":"window","limit":2,"offset":3}`.');
+	});
+
+	it('names the active bounds on a random sample without giving a next page', async () => {
+		const page = { mode: 'random' as const, limit: 1, total: 5, minFollowers: 2, profiles: [profile] };
+		const view = (await buildToolResultView({ kind: 'profiles_listed', page }, context()))!;
+		const output = renderToolResultView(view, testViewRenderContext(view, text));
+		expect(output).toContain('Random sample: 1 shown out of 5. Applied arguments are `{"minFollowers":2}`.');
+		expect(output).not.toContain('next page');
+	});
+
 	it.each(cases.flatMap((test, index) => [undefined, 1, 30, 100].map(budget => ({ ...test, index, budget }))))('renders $name case $index with budget $budget', async ({ envelope, index, budget }) => {
 		const view = await buildToolResultView(envelope, context(), budget);
 		expect(view).not.toBeNull();

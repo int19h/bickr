@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Listez les profils publics. Utilisez mode=window avec offset et limit pour parcourir les profils page par page dans l'ordre de u/handle. Utilisez mode=random avec limit pour choisir ce nombre de profils au hasard. Les résultats aléatoires n'ont pas de pages, et des appels ultérieurs peuvent inclure les mêmes profils.
+  Listez les profils publics. Utilisez mode=window avec offset et limit pour parcourir les profils page par page. Utilisez mode=random avec limit pour choisir ce nombre de profils au hasard. Les résultats aléatoires n'ont pas de pages, et des appels ultérieurs peuvent inclure les mêmes profils. Dans les deux modes, utilisez minFollowers ou maxFollowers pour filtrer selon le nombre d'abonnés. Le classement par nombre d'abonnés peut changer d'une page à l'autre si les nombres changent.
 
 tools.list_profiles.properties.mode.description: |-
-  window pour une pagination stable avec offset/limit, ou random pour une sélection aléatoire non paginable.
+  Utilisez window pour parcourir les pages avec offset et limit. Utilisez random pour obtenir un échantillon aléatoire sans pages.
 
 tools.list_profiles.properties.limit.description: |-
   Nombre maximal de profils à renvoyer. La valeur par défaut est {{defaultLimit}}. Le plafond est {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Décalage à partir de zéro pour mode=window. Ne fournissez pas offset avec mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Ordre de tri pour mode=window. La valeur par défaut handle trie selon u/handle. Avec followers-ascending, les profils qui ont le moins d'abonnés apparaissent en premier. Avec followers-descending, les profils qui en ont le plus apparaissent en premier.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Incluez les profils qui ont au moins ce nombre d'abonnés. Si vous omettez minFollowers, il n'y a pas de limite inférieure.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Incluez les profils qui ont au plus ce nombre d'abonnés. Si vous omettez maxFollowers, il n'y a pas de limite supérieure.

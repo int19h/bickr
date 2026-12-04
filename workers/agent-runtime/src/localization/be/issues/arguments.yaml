@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   Параметр offset дапушчальны, толькі калі mode роўны "window". Для mode "random" не ўказвайце offset.
 
+issue.args.profilesFollowerRange: |-
+  Значэнне minFollowers не павінна перавышаць maxFollowers.
+
+issue.args.profilesRandomSort: |-
+  Выкарыстоўвайце sort толькі ў рэжыме "window". У рэжыме "random" не ўказвайце sort.
+
+issue.args.profilesSort: |-
+  Задайце для sort значэнне "handle", "followers-ascending" або "followers-descending".
+
 issue.args.followersDirection: |-
   Укажыце роўна адзін з параметраў isFollowing або isFollowedBy. Для падпісчыкаў выкарыстоўвайце {"isFollowing":"u/alice"}. Для профіляў, на якія падпісаны ўдзельнік, выкарыстоўвайце {"isFollowedBy":"u/alice"}.
 

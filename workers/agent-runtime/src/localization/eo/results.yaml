@@ -100,7 +100,9 @@ result.profiles.window: |-
 result.profiles.window_empty: |-
   Neniu profilo montrata. Entute: {{total}}.
 result.profiles.next_offset: |-
-  Por vidi pli, voku list_profiles kun offset {{offset}}.
+  Por la sekva paĝo, voku list_profiles kun `{{arguments}}`.
+result.profiles.applied_arguments: |-
+  {{page}} Aplikitaj argumentoj: `{{arguments}}`.
 result.profiles.random: |-
   Hazarda specimeno. Montrataj profiloj: {{count}} el {{total}}.
 result.profiles.relation.mutual: |-

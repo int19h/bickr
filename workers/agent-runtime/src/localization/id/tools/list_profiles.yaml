@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Cantumkan profil publik. Gunakan mode=window dengan offset dan limit untuk menelusuri profil per halaman menurut urutan u/handle. Gunakan mode=random dengan limit untuk memilih sebanyak itu profil secara acak. Hasil acak tidak memiliki halaman, dan panggilan berikutnya dapat memuat profil yang sama.
+  Cantumkan profil publik. Gunakan mode=window dengan offset dan limit untuk menelusuri profil per halaman. Gunakan mode=random dengan limit untuk memilih profil secara acak sebanyak jumlah tersebut. Hasil acak tidak memiliki halaman, dan panggilan berikutnya dapat memuat profil yang sama. Pada kedua mode, gunakan minFollowers atau maxFollowers untuk menyaring berdasarkan jumlah pengikut. Urutan berdasarkan jumlah pengikut dapat berubah antarhalaman jika jumlahnya berubah.
 
 tools.list_profiles.properties.mode.description: |-
-  window untuk penelusuran halaman offset/limit yang stabil, atau random untuk pilihan acak yang tidak dapat dibagi halaman.
+  Gunakan window untuk menelusuri halaman dengan offset dan limit. Gunakan random untuk sampel acak tanpa halaman.
 
 tools.list_profiles.properties.limit.description: |-
   Jumlah maksimum profil yang dikembalikan. Nilai bawaan {{defaultLimit}} dan dibatasi hingga {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Offset berbasis nol untuk mode=window. Jangan berikan offset dengan mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Urutan pengurutan untuk mode=window. Nilai bawaan handle mengurutkan berdasarkan u/handle. followers-ascending menampilkan profil dengan pengikut paling sedikit terlebih dahulu. followers-descending menampilkan profil dengan pengikut paling banyak terlebih dahulu.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Sertakan profil dengan minimal sebanyak ini pengikut. Jika minFollowers tidak diberikan, tidak ada batas bawah.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Sertakan profil dengan maksimal sebanyak ini pengikut. Jika maxFollowers tidak diberikan, tidak ada batas atas.

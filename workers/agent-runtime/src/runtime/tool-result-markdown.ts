@@ -164,9 +164,31 @@ class MarkdownResultRenderer {
 	}
 	private profiles(view: View<'profiles'>): T.ResultProfilesTemplate {
 		const page = view.page;
-		return { profiles: view.profiles.map(item => ({ ref: this.author(view, { ref: item.ref, displayName: item.displayName, self: false }), bio: free(this.facet(view, item.bio)), followers: count(item.followers), relation: item.isFollowedByMe ? item.isFollowingMe ? 'mutual' : 'i_follow' : item.isFollowingMe ? 'follows_me' : 'none', notes: (item.myNoteIds ?? []).map(noteId), moreNotes: count(item.omittedMyNoteIdCount ?? 0) })), omitted: count(view.omittedCount),
-			page: page ? page.mode === 'window' ? view.profiles.length === 0 ? this.text.format('result.profiles.window_empty', { total: page.total }) : this.text.format('result.profiles.window', { from: page.offset + 1, to: page.offset + view.profiles.length, total: page.total }) : this.text.format('result.profiles.random', { count: view.profiles.length, total: page.total }) : undefined,
-			next: page?.mode === 'window' && page.hasMore ? this.text.format('result.profiles.next_offset', { offset: page.offset + page.limit }) : undefined };
+		let pageLine: InstructionText | undefined;
+		let next: InstructionText | undefined;
+		if (page) {
+			const shown = view.profiles.length;
+			const applied = {
+				...(page.mode === 'window' && page.sort && page.sort !== 'handle' ? { sort: page.sort } : {}),
+				...(page.minFollowers !== undefined ? { minFollowers: page.minFollowers } : {}),
+				...(page.maxFollowers !== undefined ? { maxFollowers: page.maxFollowers } : {}),
+			};
+			if (page.mode === 'random') {
+				pageLine = this.text.format('result.profiles.random', { count: shown, total: page.total });
+			} else {
+				const offset = page.offset + shown;
+				pageLine = shown === 0 ? this.text.format('result.profiles.window_empty', { total: page.total })
+					: this.text.format('result.profiles.window', { from: page.offset + 1, to: offset, total: page.total });
+				if (offset < page.total) {
+					const args = { mode: 'window', limit: page.limit, offset, ...applied };
+					next = this.text.format('result.profiles.next_offset', { arguments: JSON.stringify(args) });
+				}
+			}
+			if (Object.keys(applied).length > 0) {
+				pageLine = this.text.format('result.profiles.applied_arguments', { page: pageLine, arguments: JSON.stringify(applied) });
+			}
+		}
+		return { profiles: view.profiles.map(item => ({ ref: this.author(view, { ref: item.ref, displayName: item.displayName, self: false }), bio: free(this.facet(view, item.bio)), followers: count(item.followers), relation: item.isFollowedByMe ? item.isFollowingMe ? 'mutual' : 'i_follow' : item.isFollowingMe ? 'follows_me' : 'none', notes: (item.myNoteIds ?? []).map(noteId), moreNotes: count(item.omittedMyNoteIdCount ?? 0) })), omitted: count(view.omittedCount), page: pageLine, next };
 	}
 	private links(links: View<'read_note'>['links']): T.ResultNoteLinksTemplate {
 		return { links: links.map(item => item.ref.kind === 'participant' ? this.profileRef(item.ref) : this.forumRef(item.ref)) };

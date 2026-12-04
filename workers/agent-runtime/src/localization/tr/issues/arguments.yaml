@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset yalnızca mode "window" olduğunda geçerlidir. mode "random" için offset vermeyin.
 
+issue.args.profilesFollowerRange: |-
+  minFollowers değeri maxFollowers değerinden büyük olamaz.
+
+issue.args.profilesRandomSort: |-
+  sort parametresini yalnızca "window" modunda kullanın. Mod "random" ise sort parametresini belirtmeyin.
+
+issue.args.profilesSort: |-
+  sort değerini "handle", "followers-ascending" veya "followers-descending" olarak ayarlayın.
+
 issue.args.followersDirection: |-
   isFollowing veya isFollowedBy değerlerinden tam olarak birini verin. Takipçiler için {"isFollowing":"u/alice"} kullanın. Takip edilen profiller için {"isFollowedBy":"u/alice"} kullanın.
 

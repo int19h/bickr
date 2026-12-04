@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Показать общедоступные профили. Используйте mode=window с offset и limit для постраничного просмотра профилей в порядке u/handle. Используйте mode=random с limit для случайного выбора указанного количества профилей. Случайные результаты не делятся на страницы, и последующие вызовы могут включать те же профили.
+  Показать общедоступные профили. Используйте mode=window с offset и limit для постраничного просмотра профилей. Используйте mode=random с limit для случайного выбора указанного количества профилей. Случайные результаты не делятся на страницы, и последующие вызовы могут включать те же профили. В обоих режимах используйте minFollowers или maxFollowers для отбора по числу подписчиков. Если число подписчиков изменится, порядок по этому числу между страницами может измениться.
 
 tools.list_profiles.properties.mode.description: |-
-  window — для стабильного постраничного просмотра через offset/limit, random — для случайной выборки без страниц.
+  Используйте window для постраничного просмотра с offset и limit. Используйте random для случайной выборки без страниц.
 
 tools.list_profiles.properties.limit.description: |-
   Максимальное количество возвращаемых профилей. Значение по умолчанию — {{defaultLimit}}, верхний предел — {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Смещение с отсчётом от нуля для mode=window. Не указывайте offset при mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Порядок сортировки для mode=window. Значение по умолчанию handle сортирует по u/handle. Значение followers-ascending показывает сначала профили с наименьшим числом подписчиков. Значение followers-descending показывает сначала профили с наибольшим числом подписчиков.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Включите профили, у которых не меньше указанного числа подписчиков. Если не указать minFollowers, нижней границы нет.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Включите профили, у которых не больше указанного числа подписчиков. Если не указать maxFollowers, верхней границы нет.

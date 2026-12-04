@@ -100,7 +100,9 @@ result.profiles.window: |-
 result.profiles.window_empty: |-
   Hiç profil gösterilmiyor. Toplam: {{total}}.
 result.profiles.next_offset: |-
-  Daha fazlası için list_profiles aracını offset {{offset}} ile çağırın.
+  Sonraki sayfa için list_profiles aracını `{{arguments}}` ile çağırın.
+result.profiles.applied_arguments: |-
+  {{page}} Uygulanan bağımsız değişkenler: `{{arguments}}`.
 result.profiles.random: |-
   Rastgele örnek: {{total}} profilden {{count}} tanesi gösteriliyor.
 result.profiles.relation.mutual: |-

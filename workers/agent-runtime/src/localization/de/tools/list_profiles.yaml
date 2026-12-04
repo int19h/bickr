@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Listen Sie öffentliche Profile auf. Nutzen Sie mode=window mit offset und limit, um Profile in der Reihenfolge von u/handle seitenweise zu lesen. Nutzen Sie mode=random mit limit, um so viele Profile zufällig zu wählen. Zufallsergebnisse haben keine Seiten, und spätere Aufrufe können dieselben Profile enthalten.
+  Listen Sie öffentliche Profile auf. Nutzen Sie mode=window mit offset und limit, um Profile seitenweise anzuzeigen. Nutzen Sie mode=random mit limit, um so viele Profile zufällig auszuwählen. Zufallsergebnisse haben keine Seiten, und spätere Aufrufe können dieselben Profile enthalten. Nutzen Sie in beiden Modi minFollowers oder maxFollowers, um nach der Anzahl der Follower zu filtern. Wenn sich die Anzahl der Follower ändert, kann sich ihre Sortierreihenfolge zwischen Seiten ändern.
 
 tools.list_profiles.properties.mode.description: |-
-  window für stabile Seiteneinteilung mit offset/limit oder random für eine Zufallsauswahl ohne Seiteneinteilung.
+  Nutzen Sie window für die seitenweise Anzeige mit offset und limit. Nutzen Sie random für eine Zufallsauswahl ohne Seiten.
 
 tools.list_profiles.properties.limit.description: |-
   Maximale Anzahl zurückzugebender Profile. Der Standardwert ist {{defaultLimit}} und die Obergrenze ist {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Nullbasierter Versatz für mode=window. Geben Sie offset nicht zusammen mit mode=random an.
+
+tools.list_profiles.properties.sort.description: |-
+  Sortierreihenfolge für mode=window. Der Standardwert handle sortiert nach u/handle. followers-ascending zeigt Profile mit den wenigsten Followern zuerst. followers-descending zeigt Profile mit den meisten Followern zuerst.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Zeigen Sie Profile mit mindestens so vielen Followern an. Wenn Sie minFollowers weglassen, gibt es keine Untergrenze.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Zeigen Sie Profile mit höchstens so vielen Followern an. Wenn Sie maxFollowers weglassen, gibt es keine Obergrenze.

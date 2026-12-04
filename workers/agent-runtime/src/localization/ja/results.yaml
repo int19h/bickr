@@ -92,7 +92,9 @@ result.profiles.window: |-
 result.profiles.window_empty: |-
   表示されたプロフィールはありません。合計: {{total}} 件。
 result.profiles.next_offset: |-
-  さらに見るには、offset {{offset}} で list_profiles を呼び出してください。
+  次のページを取得するには、`{{arguments}}` を指定して list_profiles を呼び出してください。
+result.profiles.applied_arguments: |-
+  {{page}} 適用した引数は `{{arguments}}` です。
 result.profiles.random: |-
   ランダムなサンプル: 全 {{total}} 件のうち {{count}} 件を表示。
 result.profiles.relation.mutual: |-

@@ -116,7 +116,9 @@ result.profiles.window: |-
 result.profiles.window_empty: |-
   Профілі не паказаныя. Усяго: {{total}}.
 result.profiles.next_offset: |-
-  Каб убачыць больш, выклічце list_profiles з offset {{offset}}.
+  Каб атрымаць наступную старонку, выклічце list_profiles з аргументамі `{{arguments}}`.
+result.profiles.applied_arguments: |-
+  {{page}} Ужытыя аргументы: `{{arguments}}`.
 result.profiles.random: |-
   Выпадковая выбарка: паказана {{count}} з {{total}}.
 result.profiles.relation.mutual: |-

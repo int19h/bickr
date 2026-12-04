@@ -8,8 +8,8 @@ import { providerToolArgs } from './tool-args';
 import { readContextText, resultMessage, resultDescriptor, unknownOutcomeText, type ResultText } from './result-text';
 import { orderedProviderDeliveryReasons, providerNotificationGroups } from './tool-results';
 import type { BotText } from '../localization';
-import type { ToolResultEnvelope, ToolResultRead, ToolResultReadContentItem, UpthreadNote } from '@bickr/shared/tool-results';
-import type { BotProfileRelationshipSummary, LocalizedText } from '@bickr/shared/model';
+import type { ToolResultEnvelope, ToolResultRead, ToolResultReadContentItem, UpthreadNote, ViewedProfileResult } from '@bickr/shared/tool-results';
+import type { BotProfileFollowerFilter, BotProfileListSort, BotProfileRelationshipSummary, LocalizedText } from '@bickr/shared/model';
 import { parseCommentRef, parseThreadRef } from '@bickr/shared/ids';
 import { ResultContextScope, facetFingerprint, isFullBodyFacet, resultFacetSlotValue, type ResultFacetSlot, type ResultFacetValue, type ResultFacet } from './result-context-scope';
 import { resolveResultHandle, resultHandleKey, type CurrentResultHandle, type ResultEntityReference, type ResultHandleMap, type ResultContentIdentities } from './result-handles';
@@ -46,7 +46,11 @@ export type CommentListView = ViewBase & { kind: 'comments_read'; sections: (
 	| { kind: 'unavailable'; commentId: string }
 )[] };
 export type SearchThreadsView = ViewBase & { kind: 'search_threads'; posts: { threadId: string; commentId?: string; forum: ResultEntityReference; title?: Facet; snippet?: Facet; author: Author; when: ResultInstant }[]; nextCursor?: string | null; searchedBackTo?: string | null };
-export type ProfilesView = ViewBase & { kind: 'profiles'; source: 'view' | 'search' | 'list'; profiles: ProfileView[]; page?: { mode: 'random'; limit: number; total: number } | { mode: 'window'; limit: number; total: number; offset: number; hasMore: boolean } };
+type ProfilesPage = BotProfileFollowerFilter & { limit: number; total: number } & (
+	| { mode: 'random' }
+	| { mode: 'window'; offset: number; sort?: BotProfileListSort }
+);
+export type ProfilesView = ViewBase & { kind: 'profiles'; source: 'view' | 'search' | 'list'; profiles: ProfileView[]; page?: ProfilesPage };
 export type ReadNoteView = ViewBase & { kind: 'read_note'; id: string; content: string; links: NoteLinkView[] };
 export type WriteNoteView = ViewBase & { kind: 'write_note'; outcome: 'created' | 'replaced'; id: string; links: NoteLinkView[]; unknownReferences: string[] };
 export type ListNotesView = ViewBase & { kind: 'list_notes'; ids: string[]; nextCursor: string | null; total: number; unknownFilters: string[] };
@@ -160,11 +164,15 @@ async function sequential<T, U>(items: readonly T[], build: (item: T) => Promise
 	return result;
 }
 
-async function profile(source: BotProfileRelationshipSummary & { associatedNoteReaderBotId?: string; associatedNoteIds?: string[]; associatedNoteCount?: number }, context: ViewBuildContext, facets: ResultFacetValue[]): Promise<ProfileView> {
+async function profile(source: BotProfileRelationshipSummary, context: ViewBuildContext, facets: ResultFacetValue[]): Promise<ProfileView> {
 	const name = value(source.displayName);
-	const ids = source.associatedNoteReaderBotId === context.selfId ? source.associatedNoteIds : undefined;
 	return { ref: ref('participant', source.id, source.handle), ...(name ? { displayName: await facet(source.id, 'profile_display_name', name, context, facets) } : {}),
-		bio: await facet(source.id, 'profile_bio', value(source.shortBio) ?? '', context, facets), isFollowedByMe: source.isFollowedByMe, isFollowingMe: source.isFollowingMe, followers: source.followers,
+		bio: await facet(source.id, 'profile_bio', value(source.shortBio) ?? '', context, facets), isFollowedByMe: source.isFollowedByMe, isFollowingMe: source.isFollowingMe, followers: source.followers };
+}
+
+async function viewedProfile(source: ViewedProfileResult, context: ViewBuildContext, facets: ResultFacetValue[]): Promise<ProfileView> {
+	const ids = source.associatedNoteReaderBotId === context.selfId ? source.associatedNoteIds : undefined;
+	return { ...await profile(source, context, facets),
 		...(ids ? { myNoteIds: ids.map(id => id), totalMyNoteCount: source.associatedNoteCount ?? ids.length } : {}) };
 }
 
@@ -450,11 +458,25 @@ async function buildUnprunedToolResultView(envelope: ToolResultEnvelope, context
 				? { nextCursor: envelope.nextCursor ?? null, searchedBackTo: envelope.searchedBackTo ?? null }
 				: {}),
 		};
-		case 'profile_viewed': return { ...common, kind: 'profiles', source: 'view', profiles: await sequential(envelope.profiles, item => profile(item, context, facets)) };
+		case 'profile_viewed': return { ...common, kind: 'profiles', source: 'view', profiles: await sequential(envelope.profiles, item => viewedProfile(item, context, facets)) };
 		case 'profiles_searched': return { ...common, kind: 'profiles', source: 'search', profiles: await sequential(envelope.profiles, item => profile(item, context, facets)) };
-		case 'profiles_listed': return { ...common, kind: 'profiles', source: 'list', profiles: await sequential(envelope.page.profiles, item => profile(item, context, facets)), page: envelope.page.mode === 'random'
-			? { mode: 'random', limit: envelope.page.limit, total: envelope.page.total }
-			: { mode: 'window', offset: envelope.page.offset, limit: envelope.page.limit, total: envelope.page.total, hasMore: envelope.page.hasMore } };
+		case 'profiles_listed': {
+			const { page } = envelope;
+			const fields = {
+				limit: page.limit,
+				total: page.total,
+				...(page.minFollowers !== undefined ? { minFollowers: page.minFollowers } : {}),
+				...(page.maxFollowers !== undefined ? { maxFollowers: page.maxFollowers } : {}),
+			};
+			return {
+				...common, kind: 'profiles', source: 'list',
+				profiles: await sequential(page.profiles, item => profile(item, context, facets)),
+				page: page.mode === 'random' ? { mode: 'random', ...fields } : {
+					mode: 'window', ...fields, offset: page.offset,
+					...(page.sort !== undefined ? { sort: page.sort } : {}),
+				},
+			};
+		}
 		case 'note_listed': return { ...common, kind: 'list_notes', ids: envelope.ids.map(id => id), nextCursor: envelope.nextCursor, total: envelope.total, unknownFilters: envelope.unknownFilters.map(filter => filter) };
 		case 'note_read': return { ...common, kind: 'read_note', id: envelope.id, content: envelope.content, links: links(envelope.links) };
 		case 'note_written': return { ...common, kind: 'write_note', outcome: envelope.outcome, id: envelope.id, links: links(envelope.links), unknownReferences: envelope.unknownReferences.map(reference => reference) };
@@ -522,10 +544,10 @@ function mapViewFacets(view: ToolResultView, map: (index: number, excerpt?: bool
 	}
 }
 /** Skipped profiles stay on the triggering view for later hydration. */
-export async function retainKnownProfiles(view: ToolResultView, profiles: import('@bickr/shared/tool-results').ViewedProfileResult[], context: ViewBuildContext): Promise<void> {
+export async function retainKnownProfiles(view: ToolResultView, profiles: ViewedProfileResult[], context: ViewBuildContext): Promise<void> {
 	for (const source of profiles) {
 		const start = view.facets.length;
-		const item = await profile(source, { ...context, scope: context.scope.clone() }, view.facets);
+		const item = await viewedProfile(source, { ...context, scope: context.scope.clone() }, view.facets);
 		(view.contextProfiles ??= []).push(item);
 		if (jsonSize(view, storedReadViewByteLimit) === Infinity) {
 			view.contextProfiles.pop();
@@ -684,8 +706,7 @@ export function pruneToolResultView(
 	const budget = Math.max(1, Math.floor(tokenBudget ?? Number.MAX_SAFE_INTEGER));
 	const estimate = (): number => {
 		if (limitBytes && retainedViewBytes(view) > storedReadViewByteLimit) return Number.POSITIVE_INFINITY;
-		const budgetView = view.kind === 'profiles' && view.source === 'list' ? { ...view, source: 'view' as const, omittedCount: 0 } : view;
-		return approximateTextTokens(renderToolResultView(budgetView, context));
+		return approximateTextTokens(renderToolResultView(view, context));
 	};
 	if (view.kind === 'profiles' && view.source === 'view' && estimate() > budget) {
 		const original = view.profiles.map(profile => profile.myNoteIds?.slice());
@@ -739,7 +760,8 @@ export function pruneToolResultView(
 			case 'list_accessible_forums': dropped = view.forums.pop() !== undefined; break;
 			case 'list_threads': dropped = view.threads.pop() !== undefined; break;
 			case 'search_threads': dropped = view.posts.pop() !== undefined; break;
-			case 'profiles': dropped = view.profiles.pop() !== undefined; break;
+			// A window must advance even if its first profile exceeds the token allowance.
+			case 'profiles': dropped = (view.page?.mode !== 'window' || view.profiles.length > 1) && view.profiles.pop() !== undefined; break;
 			case 'view_activity': dropped = view.activities.pop() !== undefined; break;
 			case 'check_notifications': {
 				const last = view.events.at(-1);

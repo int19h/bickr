@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset은 mode가 "window"일 때만 유효합니다. mode가 "random"이면 offset을 생략하세요.
 
+issue.args.profilesFollowerRange: |-
+  minFollowers 값은 maxFollowers 값보다 클 수 없습니다.
+
+issue.args.profilesRandomSort: |-
+  모드가 "window"일 때만 sort를 사용하세요. 모드가 "random"이면 sort를 생략하세요.
+
+issue.args.profilesSort: |-
+  sort 값으로 "handle", "followers-ascending", "followers-descending" 중 하나를 지정하세요.
+
 issue.args.followersDirection: |-
   isFollowing과 isFollowedBy 중 정확히 하나만 지정하세요. 팔로워에는 {"isFollowing":"u/alice"}를 사용하세요. 팔로우 대상 프로필에는 {"isFollowedBy":"u/alice"}를 사용하세요.
 

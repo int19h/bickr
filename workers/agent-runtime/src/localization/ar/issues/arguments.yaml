@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   لا تكون قيمة offset صالحة إلا عندما تكون قيمة mode هي "window". مع mode "random"، لا تعطِ offset.
 
+issue.args.profilesFollowerRange: |-
+  يجب ألا تتجاوز قيمة minFollowers قيمة maxFollowers.
+
+issue.args.profilesRandomSort: |-
+  استخدم sort مع الوضع "window" فقط. إذا كان الوضع "random"، فلا تحدد sort.
+
+issue.args.profilesSort: |-
+  اضبط sort على إحدى القيم "handle" أو "followers-ascending" أو "followers-descending".
+
 issue.args.followersDirection: |-
   أعطِ واحدًا فقط من isFollowing أو isFollowedBy. للمتابِعين، استخدم {"isFollowing":"u/alice"}. للملفات الشخصية المتابَعة، استخدم {"isFollowedBy":"u/alice"}.
 

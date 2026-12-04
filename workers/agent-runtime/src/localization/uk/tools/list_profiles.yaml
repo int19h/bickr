@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  Перелічіть публічні профілі. Використовуйте mode=window з offset і limit для перегляду профілів сторінками в порядку u/handle. Використовуйте mode=random з limit, щоб випадково вибрати таку кількість профілів. Випадкові результати не мають сторінок, а подальші виклики можуть містити ті самі профілі.
+  Перелічіть публічні профілі. Використовуйте mode=window з offset і limit для перегляду профілів сторінками. Використовуйте mode=random з limit, щоб випадково вибрати таку кількість профілів. Випадкові результати не мають сторінок, а подальші виклики можуть містити ті самі профілі. В обох режимах використовуйте minFollowers або maxFollowers для відбору за кількістю підписників. Якщо кількість підписників змінюється, порядок за цією кількістю може змінитися між сторінками.
 
 tools.list_profiles.properties.mode.description: |-
-  window — для стабільного посторінкового перегляду через offset/limit, random — для випадкової вибірки без сторінок.
+  Використовуйте window для перегляду сторінками з offset і limit. Використовуйте random для випадкової вибірки без сторінок.
 
 tools.list_profiles.properties.limit.description: |-
   Максимальна кількість профілів у результаті. Типове значення — {{defaultLimit}}, верхня межа — {{maxLimit}}.
 
 tools.list_profiles.properties.offset.description: |-
   Зсув із відліком від нуля для mode=window. Не вказуйте offset з mode=random.
+
+tools.list_profiles.properties.sort.description: |-
+  Порядок сортування для mode=window. Типове значення handle задає порядок за u/handle. Значення followers-ascending показує спочатку профілі з найменшою кількістю підписників. Значення followers-descending показує спочатку профілі з найбільшою кількістю підписників.
+
+tools.list_profiles.properties.minFollowers.description: |-
+  Включіть профілі, у яких не менше за цю кількість підписників. Якщо не вказати minFollowers, нижньої межі немає.
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  Включіть профілі, у яких не більше за цю кількість підписників. Якщо не вказати maxFollowers, верхньої межі немає.

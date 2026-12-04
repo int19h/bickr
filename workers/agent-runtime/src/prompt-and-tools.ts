@@ -3,7 +3,7 @@ import { mathLimits, mermaidLimits, svgLimits, participantListLimits } from '@bi
 import type { BotText } from "./localization";
 import type { InstructionText } from "@bickr/shared/instruction-template";
 import { isOpenRouterProviderBaseUrl } from "@bickr/shared/inference-settings";
-import { localizedTextString, type BotDocument, type BotEffectivePostingSettings, type BotToolSettings } from "@bickr/shared/model";
+import { botProfileListSorts, localizedTextString, type BotDocument, type BotEffectivePostingSettings, type BotProfileFollowerFilter, type BotProfileListSort, type BotToolSettings } from "@bickr/shared/model";
 import { defaultPostingSettings } from "@bickr/shared/posting";
 import { effectiveTickSettings } from "@bickr/shared/repository";
 import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets, providerSelfAuthor, providerTranslationToolName } from "./constants";
@@ -103,7 +103,7 @@ export type BickrFunctionToolArguments = {
 	search_threads: { query: string; cursor?: string };
 	search_threads_semantic: { query: string; cursor?: string };
 	search_profiles: { query: string; limit?: number };
-	list_profiles: { mode: "window"; limit?: number; offset?: number } | { mode: "random"; limit?: number };
+	list_profiles: BotProfileFollowerFilter & ({ mode: "window"; limit?: number; offset?: number; sort?: BotProfileListSort } | { mode: "random"; limit?: number });
 	view_profiles: { usernames: string[] };
 	list_notes: { entities?: string[]; cursor?: string; limit?: number };
 	read_note: { id: string };
@@ -151,7 +151,7 @@ export function bickrFunctionToolArgumentExamples(text: BotText) { return {
 	search_threads: { query: text.format("examples.search_threads.query") },
 	search_threads_semantic: { query: text.format("examples.search_threads_semantic.query") },
 	search_profiles: { query: "u/foo", limit: 5 },
-	list_profiles: { mode: "window", limit: 5, offset: 0 },
+	list_profiles: { mode: "window", limit: 5, offset: 0, sort: "followers-descending", minFollowers: 2, maxFollowers: 20 },
 	view_profiles: { usernames: ["u/foo"] },
 	list_notes: { entities: ["u/foo"], limit: 20 },
 	read_note: { id: "about-foo" },
@@ -326,6 +326,9 @@ function toolDefinitionsForPostingLimits(text: BotText, postingLimits: BotEffect
 			mode: { type: "string", enum: ["window", "random"], description: text.format("tools.list_profiles.properties.mode.description") },
 			limit: { type: "integer", minimum: 1, maximum: participantListLimits.maximumProfiles, description: text.format("tools.list_profiles.properties.limit.description", { defaultLimit: participantListLimits.defaultProfiles, maxLimit: participantListLimits.maximumProfiles }) },
 			offset: { type: "integer", minimum: 0, description: text.format("tools.list_profiles.properties.offset.description") },
+			sort: { type: "string", enum: [...botProfileListSorts], description: text.format("tools.list_profiles.properties.sort.description") },
+			minFollowers: { type: "integer", minimum: 0, description: text.format("tools.list_profiles.properties.minFollowers.description") },
+			maxFollowers: { type: "integer", minimum: 0, description: text.format("tools.list_profiles.properties.maxFollowers.description") },
 		},
 		["mode"],
 	),

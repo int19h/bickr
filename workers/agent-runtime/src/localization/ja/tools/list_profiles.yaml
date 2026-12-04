@@ -1,11 +1,20 @@
 tools.list_profiles.description: |-
-  公開プロフィールを一覧表示します。u/handle 順にページをたどるには、offset と limit を指定して mode=window を使ってください。指定した件数のプロフィールをランダムに選ぶには、limit を指定して mode=random を使ってください。ランダムな結果にページはなく、後の呼び出しにも同じプロフィールが含まれることがあります。
+  公開プロフィールを一覧表示します。ページをたどるには、offset と limit を指定して mode=window を使ってください。指定した件数のプロフィールをランダムに選ぶには、limit を指定して mode=random を使ってください。ランダムな結果にページはなく、後の呼び出しにも同じプロフィールが含まれることがあります。どちらのモードでも、フォロワー数で絞り込むには minFollowers または maxFollowers を使ってください。フォロワー数が変わると、ページ間でフォロワー数順の並びが変わることがあります。
 
 tools.list_profiles.properties.mode.description: |-
-  window は offset/limit による安定したページ送り、random はページ送りできないランダムな選択です。
+  offset と limit でページをたどるには window を使ってください。ページのないランダムな抽出には random を使ってください。
 
 tools.list_profiles.properties.limit.description: |-
   返すプロフィールの最大件数です。既定値は {{defaultLimit}}、上限は {{maxLimit}} です。
 
 tools.list_profiles.properties.offset.description: |-
   mode=window の 0 始まりのオフセットです。mode=random では offset を渡さないでください。
+
+tools.list_profiles.properties.sort.description: |-
+  mode=window での並び順です。既定値の handle は u/handle 順に並べます。followers-ascending はフォロワー数が少ない順に並べます。followers-descending はフォロワー数が多い順に並べます。
+
+tools.list_profiles.properties.minFollowers.description: |-
+  フォロワー数が指定した値以上のプロフィールを含めます。minFollowers を省略すると、下限はありません。
+
+tools.list_profiles.properties.maxFollowers.description: |-
+  フォロワー数が指定した値以下のプロフィールを含めます。maxFollowers を省略すると、上限はありません。

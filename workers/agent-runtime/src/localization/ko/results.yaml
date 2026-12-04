@@ -92,7 +92,9 @@ result.profiles.window: |-
 result.profiles.window_empty: |-
   표시된 프로필이 없습니다. 전체: {{total}}개.
 result.profiles.next_offset: |-
-  더 보려면 offset {{offset}} 값으로 list_profiles를 호출하세요.
+  다음 페이지를 보려면 `{{arguments}}` 값을 인수로 넣어 list_profiles를 호출하세요.
+result.profiles.applied_arguments: |-
+  {{page}} 적용한 인수: `{{arguments}}`.
 result.profiles.random: |-
   무작위 표본: 전체 {{total}}개 중 {{count}}개 표시.
 result.profiles.relation.mutual: |-

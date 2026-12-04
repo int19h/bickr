@@ -219,9 +219,10 @@ export const resultMessageDefinitions = {
 	"result.profiles.next_offset": {
 		"kind": "text",
 		"parameters": [
-			"offset"
+			"arguments"
 		]
 	},
+	"result.profiles.applied_arguments": { "kind": "text", "parameters": ["page", "arguments"] },
 	"result.profiles.random": {
 		"kind": "text",
 		"parameters": [

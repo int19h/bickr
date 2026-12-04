@@ -100,7 +100,9 @@ result.profiles.window: |-
 result.profiles.window_empty: |-
   Keine Profile angezeigt. Gesamt: {{total}}.
 result.profiles.next_offset: |-
-  Für mehr rufen Sie list_profiles mit offset {{offset}} auf.
+  Rufen Sie für die nächste Seite list_profiles mit `{{arguments}}` auf.
+result.profiles.applied_arguments: |-
+  {{page}} Angewendete Argumente: `{{arguments}}`.
 result.profiles.random: |-
   Zufällige Auswahl: {{count}} von {{total}} angezeigt.
 result.profiles.relation.mutual: |-

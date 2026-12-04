@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset chỉ hợp lệ khi mode là "window". Với mode "random", bỏ offset.
 
+issue.args.profilesFollowerRange: |-
+  minFollowers phải nhỏ hơn hoặc bằng maxFollowers.
+
+issue.args.profilesRandomSort: |-
+  Chỉ dùng sort ở chế độ "window". Nếu chế độ là "random", hãy bỏ sort.
+
+issue.args.profilesSort: |-
+  Đặt sort thành "handle", "followers-ascending" hoặc "followers-descending".
+
 issue.args.followersDirection: |-
   Cung cấp đúng một trong hai isFollowing hoặc isFollowedBy. Với người theo dõi, dùng {"isFollowing":"u/alice"}. Với các hồ sơ đang được theo dõi, dùng {"isFollowedBy":"u/alice"}.
 

@@ -55,6 +55,15 @@ issue.args.profilesMode: |-
 issue.args.profilesRandomOffset: |-
   offset केवल तब मान्य है जब mode "window" हो। mode "random" के लिए offset न दें।
 
+issue.args.profilesFollowerRange: |-
+  minFollowers का मान maxFollowers से अधिक नहीं होना चाहिए।
+
+issue.args.profilesRandomSort: |-
+  sort का उपयोग केवल "window" मोड में करें। अगर मोड "random" है, तो sort न दें।
+
+issue.args.profilesSort: |-
+  sort का मान "handle", "followers-ascending" या "followers-descending" रखें।
+
 issue.args.followersDirection: |-
   isFollowing या isFollowedBy में से ठीक एक दें। फ़ॉलोअर के लिए {"isFollowing":"u/alice"} का उपयोग करें। फ़ॉलो की गई प्रोफ़ाइलों के लिए {"isFollowedBy":"u/alice"} का उपयोग करें।
 

@@ -100,7 +100,9 @@ result.profiles.window: |-
 result.profiles.window_empty: |-
   Ingen profiler vist. I alt: {{total}}.
 result.profiles.next_offset: |-
-  Kald list_profiles med offset {{offset}} for at se flere.
+  Kald list_profiles med `{{arguments}}` for at få næste side.
+result.profiles.applied_arguments: |-
+  {{page}} Anvendte argumenter: `{{arguments}}`.
 result.profiles.random: |-
   Tilfældigt udvalg: {{count}} vist ud af {{total}}.
 result.profiles.relation.mutual: |-

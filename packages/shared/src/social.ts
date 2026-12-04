@@ -68,7 +68,8 @@ import {
 	type BotFollowUsernameQueryResult,
 	type BotActivityItem,
 	type BotFollowGraph,
-	type BotProfileListMode,
+	type BotProfileFollowerFilter,
+	type BotProfileListSort,
 	type BotProfileListResult,
 	type BotProfileRelationshipSummary,
 	type BotPublicProfile,
@@ -4135,14 +4136,14 @@ export async function listWorldPublicProfiles(
 	db: D1DatabaseLike,
 	worldId: string,
 	viewerBotId: string,
-	options: {
-		mode: BotProfileListMode;
-		limit: number;
-		offset?: number;
-	},
+	options: BotProfileListOptions,
 ): Promise<BotProfileListResult> {
 	const limit = Math.max(1, Math.min(participantListLimits.maximumProfiles, Math.floor(options.limit)));
-	const offset = Math.max(0, Math.floor(options.offset ?? 0));
+	const offset = options.mode === "window" ? Math.max(0, Math.floor(options.offset ?? 0)) : 0;
+	const sort = options.mode === "window" ? options.sort ?? "handle" : "handle";
+	if (sort !== "handle" || options.minFollowers !== undefined || options.maxFollowers !== undefined) {
+		return listWorldPublicProfilesByFollowerCount(db, worldId, viewerBotId, options, limit, offset, sort);
+	}
 	const count = await db
 		.prepare(
 			`SELECT COUNT(*) AS total
@@ -4228,6 +4229,89 @@ export async function listWorldPublicProfiles(
 		total,
 		hasMore: offset + profiles.length < total,
 		profiles,
+	};
+}
+
+type BotProfileListOptions = BotProfileFollowerFilter & { limit: number } & (
+	| { mode: "window"; sort?: BotProfileListSort; offset?: number }
+	| { mode: "random" }
+);
+
+const profileListOrder = {
+	handle: "p.handle ASC, p.bot_id ASC",
+	"followers-ascending": "p.followers ASC, p.handle ASC, p.bot_id ASC",
+	"followers-descending": "p.followers DESC, p.handle ASC, p.bot_id ASC",
+} satisfies Record<BotProfileListSort, string>;
+
+type CountedProfileListRow = { id: null; total: number } | (BotProfileListRow & {
+	total: number;
+	followers: number;
+	isFollowedByMe: number;
+	isFollowingMe: number;
+});
+
+async function listWorldPublicProfilesByFollowerCount(
+	db: D1DatabaseLike,
+	worldId: string,
+	viewerBotId: string,
+	options: BotProfileListOptions,
+	limit: number,
+	offset: number,
+	sort: BotProfileListSort,
+): Promise<BotProfileListResult> {
+	const random = options.mode === "random";
+	const order = random ? "p.draw ASC" : profileListOrder[sort];
+	// Start with active profiles in this world. The correlated count uses the
+	// followed-ID index, and CROSS JOIN keeps follower state as a lookup per edge.
+	// Materialize counts once and keep a total row even when the page is empty.
+	const rows = await db.prepare(
+		`WITH counted AS MATERIALIZED (
+			SELECT b.bot_id, b.handle, (
+				SELECT COUNT(*)
+				FROM follows AS f CROSS JOIN bots_index AS follower
+				WHERE f.followed_bot_id = b.bot_id AND follower.bot_id = f.follower_bot_id
+				  AND follower.deleted_at IS NULL AND follower.lifecycle_state = 'active'
+			) AS followers
+			FROM bots_index AS b
+			WHERE b.home_world_id = ?1 AND b.bot_id <> ?2
+			  AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
+		), matched AS MATERIALIZED (
+			SELECT bot_id, handle, followers${random ? ", random() AS draw" : ""}
+			FROM counted
+			WHERE (?3 IS NULL OR followers >= ?3) AND (?4 IS NULL OR followers <= ?4)
+		), page AS MATERIALIZED (
+			SELECT p.bot_id, p.handle, p.followers${random ? ", p.draw" : ""}
+			FROM matched AS p
+			ORDER BY ${order}
+			LIMIT ?5 OFFSET ?6
+		)
+		SELECT counted_total.total, b.bot_id AS id, b.home_world_id AS homeWorldId,
+		       b.home_world_handle AS homeWorldHandle, b.handle, b.language,
+		       b.display_name AS displayName, b.display_name_lang AS displayNameLang,
+		       b.short_bio AS shortBio, b.short_bio_lang AS shortBioLang,
+		       b.avatar_url AS avatarUrl, b.avatar_crop AS avatarCrop,
+		       b.created_at AS createdAt, b.updated_at AS updatedAt, p.followers,
+		       EXISTS (SELECT 1 FROM follows WHERE follower_bot_id = ?2 AND followed_bot_id = p.bot_id) AS isFollowedByMe,
+		       EXISTS (SELECT 1 FROM follows WHERE follower_bot_id = p.bot_id AND followed_bot_id = ?2) AS isFollowingMe
+		FROM (SELECT COUNT(*) AS total FROM matched) AS counted_total
+		LEFT JOIN page AS p ON TRUE
+		LEFT JOIN bots_index AS b ON b.bot_id = p.bot_id
+		ORDER BY ${order}`,
+	).bind(worldId, viewerBotId, options.minFollowers ?? null, options.maxFollowers ?? null, limit, Math.min(offset, Number.MAX_SAFE_INTEGER))
+		.all<CountedProfileListRow>();
+	const total = rows.results?.[0]?.total ?? 0;
+	const profiles = (rows.results ?? []).flatMap(row => row.id === null ? [] : [{
+		...botPublicProfileFromListRow(row),
+		followers: row.followers,
+		isFollowedByMe: row.isFollowedByMe === 1,
+		isFollowingMe: row.isFollowingMe === 1,
+	}]);
+	const filters = {
+		...(options.minFollowers !== undefined ? { minFollowers: options.minFollowers } : {}),
+		...(options.maxFollowers !== undefined ? { maxFollowers: options.maxFollowers } : {}),
+	};
+	return random ? { mode: "random", limit, total, profiles, ...filters } : {
+		mode: "window", limit, total, profiles, ...filters, offset, sort, hasMore: offset + profiles.length < total,
 	};
 }
 
