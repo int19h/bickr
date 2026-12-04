@@ -3776,13 +3776,13 @@ describe("Forum coordinator", () => {
 				buildMessages: async () => messages,
 				clearStopRequest: () => {},
 				compactIfNeeded: async () => {},
-				effectiveProviderSettings: () => ({
+				effectiveProviderSettings: () => ({ settings: {
 					apiKey: "test-key",
 					baseUrl: "https://openrouter.ai/api/v1",
 					model: "test-model",
 					temperature: 0.2,
 					toolCalls: "at_will" as const,
-				}),
+				} }),
 				runProviderLoop: async () => outcome,
 				startQueuedSpotlightTick: () => {},
 				reapStaleRun: async () => false,

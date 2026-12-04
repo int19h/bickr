@@ -138,7 +138,7 @@ describe('CompactionAttemptPlan', () => {
 		const retried = CompactionAttemptPlan.start(config).transition({
 			kind: 'transport_error',
 			cause: { kind: 'provider_request', status: 503 },
-			retry: { kind: 'retry_key', retryKey: '503:overloaded', delayMs: 6000, reason: '503:overloaded' },
+			retry: { previousRetryKey: '503:overloaded', delayMs: 6000, reason: '503:overloaded' },
 		});
 
 		expect(retried.request()).toMatchObject({
@@ -156,7 +156,7 @@ describe('CompactionAttemptPlan', () => {
 		const retriedAgain = retried.transition({
 			kind: 'transport_error',
 			cause: { kind: 'provider_request', status: 503 },
-			retry: { kind: 'retry_key', retryKey: '503:overloaded', delayMs: 9000, reason: '503:overloaded' },
+			retry: { previousRetryKey: '503:overloaded', delayMs: 9000, reason: '503:overloaded' },
 		});
 
 		expect(retriedAgain.request()).toMatchObject({
@@ -166,17 +166,16 @@ describe('CompactionAttemptPlan', () => {
 		});
 	});
 
-	it('fails transport retry when the retry key changes', () => {
+	it('ends a transport failure when the policy gives no retry', () => {
 		const plan = CompactionAttemptPlan.start(config)
 			.transition({
 				kind: 'transport_error',
 				cause: { kind: 'provider_request', status: 503 },
-				retry: { kind: 'retry_key', retryKey: '503:overloaded', delayMs: 6000, reason: '503:overloaded' },
+				retry: { previousRetryKey: '503:overloaded', delayMs: 6000, reason: '503:overloaded' },
 			})
 			.transition({
 				kind: 'transport_error',
 				cause: { kind: 'provider_request', status: 429 },
-				retry: { kind: 'retry_key', retryKey: '429:rate_limit', delayMs: 9000, reason: '429:rate_limit' },
 			});
 
 		expect(plan.state).toMatchObject({
@@ -186,18 +185,16 @@ describe('CompactionAttemptPlan', () => {
 		});
 	});
 
-	it('retries transport errors with updated provider routing when an upstream provider is ignored', () => {
-		const providerRouting = { ignore: ['slow-provider'] };
+	it('starts an immediate transport retry with a fresh ordinary key after adding an ignore', () => {
 		const plan = CompactionAttemptPlan.start(config).transition({
 			kind: 'transport_error',
 			cause: { kind: 'provider_request', status: 429 },
-			retry: { kind: 'upstream_provider_ignored', providerRouting, reason: '429:rate_limit; ignoring upstream provider slow-provider' },
+			retry: { previousRetryKey: null, delayMs: 0, reason: '429:rate_limit; ignoring upstream provider slow-provider' },
 		});
 
 		expect(plan.request()).toMatchObject({
 			previousRetryKey: null,
 			providerAttempt: 2,
-			settingsPatch: { providerRouting },
 			retry: expect.objectContaining({
 				delayMs: 0,
 				reason: { kind: 'provider', detail: '429:rate_limit; ignoring upstream provider slow-provider' },
@@ -232,7 +229,7 @@ describe('CompactionAttemptPlan', () => {
 		plan = plan.transition({
 			kind: 'transport_error',
 			cause: { kind: 'provider_request', status: 429 },
-			retry: { kind: 'upstream_provider_ignored', providerRouting: { ignore: ['slow-provider'] }, reason: 'ignore route' },
+			retry: { previousRetryKey: null, delayMs: 0, reason: 'ignore route' },
 		});
 		expectExplicitReasoning();
 		plan = plan.transition({

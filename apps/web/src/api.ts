@@ -1,4 +1,5 @@
 import type { ApiErrorDetails } from "@bickr/shared/model";
+import { BodyReadTimeoutError, withBodyDeadline } from "@bickr/shared/bounded-body";
 
 export type ApiSuccess<T> = { ok: true; data: T };
 /** `details` carries typed causes; owner screens branch on it, never on `message`. */
@@ -18,30 +19,16 @@ export async function api<T = unknown>(
 	path: string,
 	options?: ApiRequestOptions,
 ): Promise<ApiResult<T>> {
-	// The caller's signal and the deadline are folded into one controller rather
-	// than `AbortSignal.any`, so the result can say which of the two fired: a
-	// request the caller cancelled is not the same failure as one that ran out.
-	const controller = new AbortController();
-	let timedOut = false;
-	const timeout =
-		options?.timeoutMs === undefined ? undefined : (
-			setTimeout(() => {
-				timedOut = true;
-				controller.abort();
-			}, options.timeoutMs)
-		);
-	const abortFromCaller = () => controller.abort();
-	options?.signal?.addEventListener("abort", abortFromCaller, { once: true });
-	if (options?.signal?.aborted) {
-		controller.abort();
-	}
 	try {
-		return await requestJson<T>(path, options, controller.signal, () => timedOut);
-	} finally {
-		if (timeout !== undefined) {
-			clearTimeout(timeout);
+		return await withBodyDeadline(options?.timeoutMs, options?.signal, (signal) => requestJson<T>(path, options, signal));
+	} catch (error) {
+		if (error instanceof BodyReadTimeoutError && error !== options?.signal?.reason) {
+			return { ok: false, error: "timeout", message: "The request took too long and was stopped." };
 		}
-		options?.signal?.removeEventListener("abort", abortFromCaller);
+		if (options?.signal?.aborted) {
+			return { ok: false, error: "aborted", message: "The request was cancelled." };
+		}
+		throw error;
 	}
 }
 
@@ -49,7 +36,6 @@ async function requestJson<T>(
 	path: string,
 	options: ApiRequestOptions | undefined,
 	signal: AbortSignal,
-	timedOut: () => boolean,
 ): Promise<ApiResult<T>> {
 	const hasBody = options ? Object.prototype.hasOwnProperty.call(options, "body") && options.body !== undefined : false;
 	const body =
@@ -66,13 +52,13 @@ async function requestJson<T>(
 			signal,
 		});
 	} catch {
-		return abortedOrNetworkFailure(timedOut(), signal, "Network request failed.");
+		return { ok: false, error: "network_error", message: "Network request failed." };
 	}
 	let text: string;
 	try {
 		text = await response.text();
 	} catch {
-		return abortedOrNetworkFailure(timedOut(), signal, "Failed to read the network response.");
+		return { ok: false, error: "network_error", message: "Failed to read the network response." };
 	}
 	let payload: unknown = null;
 	try {
@@ -91,16 +77,6 @@ async function requestJson<T>(
 		return { ok: true, data: payload as T };
 	}
 	return { ok: false, error: "server_error", message: response.statusText || "Request failed." };
-}
-
-function abortedOrNetworkFailure(timedOut: boolean, signal: AbortSignal, networkMessage: string): ApiFailure {
-	if (timedOut) {
-		return { ok: false, error: "timeout", message: "The request took too long and was stopped." };
-	}
-	if (signal.aborted) {
-		return { ok: false, error: "aborted", message: "The request was cancelled." };
-	}
-	return { ok: false, error: "network_error", message: networkMessage };
 }
 
 export async function apiResponseErrorMessage(response: Response): Promise<string> {

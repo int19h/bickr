@@ -164,7 +164,7 @@ import {
 	effectiveThreadSettings,
 	threadLock,
 } from "./thread-policy";
-import { ownerFacingRuntimeErrorMessage, type RuntimeErrorCause } from "./runtime-errors";
+import { ownerFacingRuntimeErrorMessage, type RoutingConfigurationFailure, type RuntimeErrorCause } from "./runtime-errors";
 import { likePatternForSearchGlob } from "./search";
 import {
 	type D1DatabaseLike,
@@ -3002,6 +3002,39 @@ export async function recordBotRuntimeFailureHumanNotification(
 		body: bodyLines.filter(Boolean).join(" "),
 		urlPath: `/w/${encodeURIComponent(input.bot.homeWorldHandle)}/u/${encodeURIComponent(input.bot.handle)}/loop`,
 		now,
+	});
+}
+
+export async function recordBotRoutingPauseHumanNotification(
+	db: D1DatabaseLike,
+	input: {
+		bot: Pick<BotDocument, "id" | "ownerUserId" | "handle" | "displayName" | "homeWorldId" | "homeWorldHandle">;
+		runId: string;
+		failure: RoutingConfigurationFailure;
+	},
+): Promise<void> {
+	const { bot, failure } = input;
+	const body = [
+		`Bickr paused u/${bot.handle} because its routing excluded every provider of ${failure.key.requestedModel} for a day.`,
+		...(failure.requestedProviders ? [failure.requestedProviders.length > 0
+			? `Requested providers were ${failure.requestedProviders.join(", ")}.` : "The request listed no providers."] : []),
+		...(failure.availableProviders ? [failure.availableProviders.length > 0
+			? `Available providers were ${failure.availableProviders.join(", ")}.` : "The response listed no available providers."] : []),
+	].join(" ");
+	await insertHumanNotification(db, {
+		userId: bot.ownerUserId,
+		worldId: bot.homeWorldId,
+		eventKey: `bot_routing_paused:${bot.id}:${input.runId}`,
+		notificationType: "bot_runtime_failed",
+		actor: { id: bot.id, handle: bot.handle, displayName: bot.displayName },
+		sourceType: "bot",
+		sourceId: bot.id,
+		targetType: "bot_loop",
+		targetId: bot.id,
+		title: `${localizedTextString(bot.displayName)} paused after a provider routing failure`,
+		body,
+		urlPath: `/w/${encodeURIComponent(bot.homeWorldHandle)}/u/${encodeURIComponent(bot.handle)}/loop`,
+		now: new Date().toISOString(),
 	});
 }
 

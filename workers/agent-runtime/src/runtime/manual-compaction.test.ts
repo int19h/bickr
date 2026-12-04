@@ -35,7 +35,7 @@ function runtime() {
 		state: { storage }, env: { INTERNAL_SERVICE_SECRET: 'test' }, agentLogs: logs,
 		requireOwnerOrInternal: vi.fn(), beginMaintenanceOperation: vi.fn(), finishMaintenanceOperation: vi.fn(),
 		botWithEffectivePostingSettings: async (bot: unknown) => bot,
-		effectiveProviderSettings: async () => ({ model: 'test', baseUrl: 'https://provider.test' }),
+		effectiveProviderSettings: async () => ({ settings: { model: 'test', baseUrl: 'https://provider.test' } }),
 		exportRecentProviderUsage: vi.fn(), compactLoopMessageBatchesForSession: vi.fn(async (..._args: unknown[]) => messages.activeLoopMessageRows()),
 	});
 }

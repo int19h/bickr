@@ -58,10 +58,11 @@ function providerResponseBody(body: ReadableStream<Uint8Array>, signal?: AbortSi
 	}, { highWaterMark: 0 });
 }
 
-export async function fetchProviderResponse(input: string | URL, init?: RequestInit): Promise<Response> {
+export async function fetchProviderResponse(input: string | URL, init?: RequestInit, onDispatch?: () => void): Promise<Response> {
 	// Workers forward Authorization on cross-origin redirects. Refuse redirects
 	// rather than let an endpoint send a provider credential to another origin.
 	const url = providerUrl(input);
+	onDispatch?.();
 	let response: Response;
 	try {
 		response = await fetch(url.href, { ...init, redirect: "manual" });

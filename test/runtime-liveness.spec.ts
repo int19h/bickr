@@ -4,6 +4,7 @@ import { renderStoredLoopMessage } from "../workers/agent-runtime/src/runtime/re
 import { env } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import { rawBotById } from '@bickr/shared/repository';
 import { RunLiveness, runInactivityMs } from '../workers/agent-runtime/src/runtime/run-liveness';
 import { botText, type BotText } from '../workers/agent-runtime/src/localization';
 import type { BotInferenceSubmissionMessage, BotRuntimeEvent, BotRuntimeEventType } from '@bickr/shared/model';
@@ -29,12 +30,13 @@ async function running(handle: string) {
 	const cookie = await authCookie();
 	await seedWorld(cookie);
 	const bot = await createBotForTest(cookie, handle, { enabled: true });
+	const { revision } = await rawBotById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
 	const runId = crypto.randomUUID();
 	await testEnv.BICKR_D1.prepare(`UPDATE bot_runtime_index SET status = 'running', active_run_id = ?, active_run_trigger = 'spotlight', lease_expires_at = ? WHERE bot_id = ?`)
 		.bind(runId, new Date(Date.now() + runInactivityMs).toISOString(), bot.id).run();
 	const stub = namespace.get(namespace.idFromName(bot.id));
 	await runInDurableObject(stub, async (instance, state) => {
-		await new RunLiveness(state.storage).begin({ botId: bot.id, runId, trigger: 'spotlight', intervalMs: 60_000, claimToken: null });
+		await new RunLiveness(state.storage).begin({ botId: bot.id, runId, trigger: 'spotlight', intervalMs: 60_000, claimToken: null, failureIdentity: { participantRevision: revision } });
 		const runtime = instance as unknown as InspectRuntime;
 		runtime.activeRunId = runId;
 		runtime.activeAbortController = new AbortController();
@@ -152,7 +154,7 @@ it('finalizes a rejected admission claim immediately with the original cause', a
 		await runtime.stopTick(bot.id);
 		const original = runtime.env;
 		const settings = runtime.effectiveProviderSettings;
-		runtime.effectiveProviderSettings = async () => ({});
+		runtime.effectiveProviderSettings = async () => ({ settings: {} });
 		runtime.env = { ...original, BICKR_D1: new Proxy(original.BICKR_D1, {
 			get(target, property) {
 				if (property === 'prepare') return (sql: string) => {
@@ -165,6 +167,10 @@ it('finalizes a rejected admission claim immediately with the original cause', a
 		try {
 			expect(await runtime.admitTick(bot.id, 'manual', {})).toMatchObject({ admitted: false, result: { status: 'failed' } });
 			expect(new RunLiveness(state.storage).read()).toBeNull();
+			const failure = state.storage.sql.exec<{ value_json: string }>(
+				"SELECT value_json FROM runtime_state WHERE key = 'run_failure_streak_v1'",
+			).one();
+			expect(JSON.parse(failure.value_json)).toMatchObject({ failures: 1 });
 			const event = state.storage.sql.exec<{ payload_json: string }>("SELECT payload_json FROM events WHERE type = 'tick_failed'").one();
 			expect(event.payload_json).toContain('Injected admission failure');
 			expect(event.payload_json).toContain('admission_failure');

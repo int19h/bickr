@@ -1,6 +1,6 @@
 # Runtime liveness and tool outcomes
 
-A `BotRuntime` object records the end of each visit in local SQLite storage. One transaction changes the `run_liveness_v1` record from active to finalizing and records one final event. A D1 compare-and-set operation then releases the runtime index. A D1 failure cannot erase the local outcome. An alarm retries the release every 30 seconds. Each attempt has a 15-second limit. A new visit waits until the record settles. The object deletes the record and clears its alarm after release or confirmed loss of ownership. If the object restarts, its constructor restores the alarm from the record.
+A `BotRuntime` object records the end of each visit in local SQLite storage. One transaction changes the `run_liveness_v1` record from active to finalizing. It saves either the final event or the reason that recovery must record. After the final event, a D1 compare-and-set operation releases the runtime index. A D1 failure cannot erase the local outcome. An alarm retries the release every 30 seconds. Each attempt has a 15-second limit. A new visit waits until the record settles. The object deletes the record and clears its alarm after release or confirmed loss of ownership. If the object restarts, its constructor restores the alarm from the record.
 
 D1 also guards admission. Migration `0056_runtime_admission_fence.sql` adds `admission_token`. This column keeps the UUID from the last admitted run after release. A new claim must consume the token that it read. Finalization consumes that token before release. Stop can then invalidate a claim before that claim starts work. An old claim cannot become valid after another run ends. A failed release compare-and-set is final only after the token guard succeeds. A claim waits for at most 15 seconds. If D1 rejects it, the object records its original failure and starts release reconciliation. `BotRuntime` does both writes. Cron continues to send recovery work to the object.
 
@@ -8,11 +8,23 @@ D1 also guards admission. Migration `0056_runtime_admission_fence.sql` adds `adm
 
 The object records progress for the active run in Durable Object storage. These events count as progress: `tick_started`, `input`, `provider_request`, `reasoning_message`, `assistant_message`, `tool_call`, `tool_result`, and `compaction`. Injected thoughts, monitoring, token estimates, repair messages, retry schedules, and lease renewals do not count.
 
+Every provider dispatch in a visit records progress after any retry wait and lease renewal. This includes loop attempts, compaction attempts, and compaction repairs. The dispatch updates the run timestamp without adding an event to inference history. A silent request gets five minutes from its dispatch unless the provider transport ends it sooner.
+
 Provider output counts when its callback receives meaningful content, reasoning, or tool-call changes. The object does not need a saved `provider_delta` event for each change. SSE heartbeat bytes do not count. The object saves a stream timestamp at most once per second. That timestamp records when output arrived, not when the object saved it. Before the alarm reads the deadline, it saves any pending sample. If the instance stops abruptly, it can lose less than one second of sampled progress. Recovery can then start slightly early. It cannot start later than the five-minute limit. The provider stream also has its own idle timeout.
 
 The alarm is due five minutes after the last progress. New progress can leave an earlier alarm in place. That alarm reads the current deadline and schedules itself again. This avoids an alarm write for every token and avoids a five-minute cron delay. D1 leases use the same five-minute period and the last saved progress time. Older running rows without a local record keep their earlier lease and sweep recovery. The new timing and token rules apply to runs admitted after the Worker versions converge.
 
+When the alarm observes expiry, it saves the timeout before it loads the context for the final event. The visit loses permission to dispatch requests or record progress at that point. Recovery records any pending tool outcome and the terminal event from the saved decision.
+
 A transition that waits for external setup has a 60-second total deadline across its sequential KV and D1 requests. A healthy admission conflict or maintenance refusal ends locally before an external request. On timeout, the object records the intent to end the run and starts recovery. It then calls `state.abort()` to reset the instance. It does not let the suspended request resume beside a new run. The normal alarm retry remains active. A Cloudflare failure can delay the action or its log. Durable alarms and the existing sweep resume recovery when Cloudflare is available.
+
+## Repeated visit failures
+
+The terminal transaction updates one local failure record and saves the next due time. The failure delay starts at five minutes and doubles after each consecutive failure. The delay stops at the visit interval, with a minimum cap of five minutes and a maximum cap of one day. The alarm uses the saved due time when it retries release.
+
+The record uses the participant revision and the revision of its own inference configuration. A visit admitted with a new revision starts a fresh streak. A successful visit clears it. Stop preserves it, and Reset Loop History deletes it. A Spotlight visit updates the streak and keeps the standing schedule.
+
+The same routing failure must recur across failed visits for at least 24 hours before Bickr asks the owner coordinator to pause the participant. The requested model, the failed routing step, and the relevant owner provider sets identify the failure. A different terminal failure clears the routing period. Bickr sends the pause notification only after the coordinator confirms the pause.
 
 ## Tool outcomes and cleanup
 

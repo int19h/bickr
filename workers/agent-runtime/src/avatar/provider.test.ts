@@ -25,7 +25,7 @@ describe('avatar request affinity', () => {
 		const runtime: AvatarProviderRuntime = {
 			chatCompletionsUrl: url => `${url}/chat/completions`, imagesUrl: url => `${url}/images`,
 			fetchWithHeaderTimeout: async (endpoint, init) => { captured.push({ endpoint, init }); throw new Error('captured request'); },
-			readProviderErrorBody: async () => '', requestErrorFromBody: () => new Error(), readJsonResponseText: async () => '',
+			readProviderErrorBody: async () => ({ text: '', excerpt: '', truncated: false }), requestErrorFromBody: () => new Error(), readJsonResponseText: async () => '',
 			responseBodyTimeoutError: () => new Error(), requestError: () => new Error(),
 			isResponseBodySizeLimitError: () => false, isRequestError: (_error): _error is never => false,
 			isStructuredOutputValidationError: (_error): _error is never => false, sanitizeMessages: messages => [...messages],

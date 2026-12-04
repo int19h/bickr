@@ -684,11 +684,11 @@ function testRuntimeHarness(): RuntimeHarness {
 			},
 			worldPrompt: "",
 		}),
-		effectiveProviderSettings: () => ({
+		effectiveProviderSettings: () => ({ settings: {
 			baseUrl: "https://provider.example.test/v1",
 			model: "test-model",
 			temperature: 0.2,
-		}),
+		} }),
 		currentIterationStartedSinceLastLogOff: () => false,
 		runAdmittedTick: async function (
 			this: RuntimeHarness["runtime"],

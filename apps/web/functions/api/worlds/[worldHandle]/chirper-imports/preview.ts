@@ -1,4 +1,5 @@
 import { fail, ok, readJsonBody } from "@bickr/shared/api";
+import { BodyReadTimeoutError, withBodyDeadline } from "@bickr/shared/bounded-body";
 import { localizedText, type ChirperImportPreview, type LanguageTag } from "@bickr/shared/model";
 import {
 	InputError,
@@ -40,32 +41,26 @@ type ChirperFetchResult =
 	| { ok: false; status: number };
 
 async function fetchChirperProfile(fetcher: typeof fetch, apiUrl: string): Promise<ChirperFetchResult> {
-	const controller = new AbortController();
-	let timedOut = false;
-	const timeout = setTimeout(() => {
-		timedOut = true;
-		controller.abort();
-	}, chirperFetchTimeoutMs);
 	try {
-		const response = await fetcher(apiUrl, {
-			signal: controller.signal,
-			headers: {
-				accept: "application/json",
-				"user-agent": "bickr-local-dev",
-			},
+		return await withBodyDeadline(chirperFetchTimeoutMs, undefined, async (signal) => {
+			const response = await fetcher(apiUrl, {
+				signal,
+				headers: {
+					accept: "application/json",
+					"user-agent": "bickr-local-dev",
+				},
+			});
+			if (!response.ok) {
+				void response.body?.cancel("Chirper profile fetch failed.").catch(() => {});
+				return { ok: false, status: response.status };
+			}
+			return { ok: true, payload: await readChirperJson(response, signal) };
 		});
-		if (!response.ok) {
-			void response.body?.cancel("Chirper profile fetch failed.").catch(() => {});
-			return { ok: false, status: response.status };
-		}
-		return { ok: true, payload: await readChirperJson(response, controller.signal) };
 	} catch (error) {
-		if (timedOut || isAbortError(error)) {
+		if (error instanceof BodyReadTimeoutError || isAbortError(error)) {
 			throw new InputError("Chirper profile fetch timed out.");
 		}
 		throw error;
-	} finally {
-		clearTimeout(timeout);
 	}
 }
 

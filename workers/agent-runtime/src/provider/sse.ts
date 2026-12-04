@@ -35,6 +35,25 @@ type ReadTextResult = {
 	truncated: boolean;
 };
 
+export type ProviderErrorBody = ReadTextResult & { excerpt: string };
+const providerErrorParseMaxBytes = 16 * 1024;
+const providerErrorExcerptMaxBytes = 1_200;
+
+export function providerErrorExcerpt(text: string, truncated = false): string {
+	return boundedProviderErrorText(text, providerErrorExcerptMaxBytes, truncated);
+}
+
+export function providerErrorRetryBody(text: string, truncated = false): string {
+	return boundedProviderErrorText(text, providerErrorParseMaxBytes, truncated);
+}
+
+function boundedProviderErrorText(text: string, maxBytes: number, truncated: boolean): string {
+	const bytes = new Uint8Array(Math.min(maxBytes, text.length * 3));
+	const { read, written } = new TextEncoder().encodeInto(text, bytes);
+	if (read < text.length) return `${new TextDecoder().decode(bytes.subarray(0, written)).trim()}...`;
+	return truncated ? `${text.trim()}...` : text.trim();
+}
+
 type SseEvent = { data: string; raw: string };
 
 type ProviderSseChunk = {
@@ -74,18 +93,20 @@ export type ProviderSseRuntime = {
 	broadcastProviderDelta(runId: string, streamSeq: number, payload: AgentLogStreamDelta): void;
 };
 
-export async function readProviderErrorBody(response: Response, signal: AbortSignal): Promise<string> {
+export async function readProviderErrorBody(response: Response, signal: AbortSignal): Promise<ProviderErrorBody> {
 	try {
-		return await readLimitedText(response.body, 1_200, {
+		const result = await readTextFromStream(response.body, providerErrorParseMaxBytes, {
 			signal,
 			timeoutMs: providerBodyReadTimeoutMs,
 			timeoutError: () => new ProviderResponseBodyTimeoutError(providerBodyReadTimeoutMs),
 		});
+		return { ...result, excerpt: providerErrorExcerpt(result.text, result.truncated) };
 	} catch (error) {
 		if (error instanceof TickStoppedError || isAbortError(error) || error instanceof ProviderTransportError || error instanceof ProviderResponseBodyTimeoutError) {
 			throw error;
 		}
-		return 'Failed to read the provider error response.';
+		const text = 'Failed to read the provider error response.';
+		return { text, excerpt: text, truncated: false };
 	}
 }
 
@@ -328,12 +349,13 @@ export async function providerFetchWithHeaderTimeout(
 	init: RequestInit,
 	signal: AbortSignal,
 	timeoutMs: number,
+	onDispatch?: () => void,
 ): Promise<Response> {
 	return withAbortableTimeout(
 		signal,
 		timeoutMs,
 		() => new ProviderRequestTimeoutError(timeoutMs),
-		(timeoutSignal) => fetchProviderResponse(endpoint, { ...init, signal: timeoutSignal }),
+		(timeoutSignal) => fetchProviderResponse(endpoint, { ...init, signal: timeoutSignal }, onDispatch),
 	);
 }
 
@@ -362,16 +384,17 @@ export async function withAbortableTimeout<T>(
 	let abortFromParent: (() => void) | undefined;
 	const abortPromise = new Promise<never>((_, reject) => {
 		abortFromParent = () => {
-			controller.abort();
 			reject(new TickStoppedError());
+			controller.abort();
 		};
 		signal.addEventListener('abort', abortFromParent, { once: true });
 	});
 	const timeoutPromise = new Promise<never>((_, reject) => {
 		timeout = setTimeout(() => {
 			timedOut = true;
-			controller.abort();
+			// An abort listener can settle the operation synchronously.
 			reject(timeoutError());
+			controller.abort();
 		}, timeoutMs);
 	});
 	try {
