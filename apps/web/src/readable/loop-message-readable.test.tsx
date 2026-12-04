@@ -4,6 +4,7 @@ import type { BotInferenceSubmissionMessage, BotLoopMessage, BotPublicProfile, C
 import type { ToolResultEnvelope } from "@bickr/shared/tool-results";
 import {
 	LoopMessageReadableView,
+	ReadableToolCall,
 	randomRangesFromArgs,
 	readableToolCallSummary,
 	readableToolCallTitle,
@@ -39,6 +40,19 @@ function loopMessage(
 }
 
 describe("LoopMessageReadableView", () => {
+	it.each([
+		[undefined, "by handle"],
+		["followers-ascending", "by follower count, fewest first"],
+		["followers-descending", "by follower count, most first"],
+	])("describes a profile window with sort %s", (sort, order) => {
+		const html = renderToStaticMarkup(<ReadableToolCall toolCall={{
+			id: "profiles", type: "function", function: {
+				name: "list_profiles", arguments: JSON.stringify({ mode: "window", sort, limit: 5, offset: 2 }),
+			},
+		}} />);
+		expect(html).toContain(`Looking at profiles ${order}, up to 5, starting at offset 2.`);
+	});
+
 	it("uses rich tool display payloads for author and comment links", () => {
 		const display: BotLoopMessage["display"] = {
 			kind: "tool_result",
