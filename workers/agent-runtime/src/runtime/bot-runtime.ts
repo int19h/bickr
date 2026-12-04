@@ -2906,7 +2906,9 @@ export class BotRuntime {
 		admitted: AdmittedTick,
 	): Promise<TickRunResult> {
 		const { bot, providerSettings, runId, abortController, mode, setupMode } = admitted;
-		let finalizationContext = await buildResultRenderContext(this.env.BICKR_D1, bot, []);
+		const beforeDispatch = () => this.throwIfStopped(runId, abortController.signal);
+		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings(beforeDispatch);
+		let finalizationContext = await buildResultRenderContext(db, bot, []);
 		const runContext: RunContext = {
 			onResultRenderContext: context => { finalizationContext = context; },
 			mode,
@@ -2922,8 +2924,6 @@ export class BotRuntime {
 				// and clears the in-memory run slot via the catch/finally below.
 				this.appendEvent(runId, 'tick_started', { trigger, botId, handle: bot.handle });
 				this.throwIfStopped(runId, abortController.signal);
-				const beforeDispatch = () => this.throwIfStopped(runId, abortController.signal);
-				const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings(beforeDispatch);
 				const followerDelivery = this.followerActivityDelivery();
 				let followerReceiptsSettled = true;
 				try { await followerDelivery.acknowledge(db, abortController.signal); }
@@ -3667,7 +3667,11 @@ export class BotRuntime {
 			return;
 		}
 		const now = new Date().toISOString();
-		const renewed = await renewRuntimeRunLease(this.env.BICKR_D1, {
+		const db = guardRuntimeD1(this.env.BICKR_D1, () => {
+			this.requireLiveExecution();
+			this.throwIfStopped(runId, signal);
+		});
+		const renewed = await renewRuntimeRunLease(db, {
 			botId,
 			runId,
 			leaseExpiresAt: new Date((this.liveness.read()?.kind === 'active' ? this.lastRunProgressAt(runId) : Date.parse(now)) + runInactivityMs).toISOString(),
@@ -3766,16 +3770,22 @@ export class BotRuntime {
 	}
 
 	private async botWithCurrentRuntimeBudget(bot: RuntimeBotDocument): Promise<RuntimeBotDocument> {
+		this.requireLiveExecution();
 		if (!this.env?.BICKR_KV || !this.env?.BICKR_D1) {
 			return bot;
 		}
+		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings();
 		let current: EffectiveBotDocument;
 		try {
-			current = await botById(this.env.BICKR_KV, this.env.BICKR_D1, bot.id);
-		} catch {
+			current = await botById(kv, db, bot.id);
+		} catch (error) {
+			if (error instanceof TickStoppedError) throw error;
+			// The binding can fail after Stop or erase. Only a live visit can
+			// fall back to the settings it already holds.
+			this.requireLiveExecution();
 			return bot;
 		}
-		return this.botWithEffectivePostingSettings({
+		const refreshed = await this.botWithEffectivePostingSettings({
 			...bot,
 			postingSettings: current.postingSettings,
 			instructionLocale: current.instructionLocale,
@@ -3786,7 +3796,9 @@ export class BotRuntime {
 					? { contextWindowTokens: undefined }
 					: { contextWindowTokens: current.tickSettings.contextWindowTokens }),
 			},
-		});
+		}, kv);
+		this.requireLiveExecution();
+		return refreshed;
 	}
 
 	private async markRunStopped(
@@ -6280,10 +6292,12 @@ export class BotRuntime {
 		return usage;
 	}
 
-	private runDataBindings(beforeDispatch = () => {
+	private requireLiveExecution(): void {
 		if (this.runtimeStorageClearedAt) throw new TickStoppedError();
 		assertExecutionPublication();
-	}): RuntimeDataBindings {
+	}
+
+	private runDataBindings(beforeDispatch = () => this.requireLiveExecution()): RuntimeDataBindings {
 		return {
 			BICKR_D1: guardRuntimeD1(this.env.BICKR_D1, beforeDispatch),
 			BICKR_KV: guardRuntimeKV(this.env.BICKR_KV, beforeDispatch),
