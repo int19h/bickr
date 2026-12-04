@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { listWorldPublicProfiles } from "@bickr/shared/social";
-import { testEnv } from "./helpers/index-harness";
+import { botText } from "../workers/agent-runtime/src/localization";
+import { ResultContextScope } from "../workers/agent-runtime/src/runtime/result-context-scope";
+import { RuntimeTools, type RuntimeToolsRuntime } from "../workers/agent-runtime/src/runtime/tools";
+import type { RuntimeBotDocument } from "../workers/agent-runtime/src/types";
+import { recordD1Calls } from "./helpers/d1-call-boundary";
+import { testEnv, testLanguage } from "./helpers/index-harness";
 
 const world = "profile-list-world";
 const viewer = "profile-list-viewer";
@@ -67,6 +72,126 @@ async function seedWorldForPlan(worldId: string, participants: number, follows: 
 	}
 }
 
+async function addSnapshotProfiles(first: number, last: number, large: boolean) {
+	const db = testEnv.BICKR_D1;
+	const sequence = `WITH RECURSIVE seq(i) AS (VALUES(CAST(?1 AS INTEGER)) UNION ALL SELECT i + 1 FROM seq WHERE i < ?2)`;
+	const name = large ? "m" + "\u0001".repeat(73) : "Member";
+	const bio = large ? "\u0001".repeat(1195) : "A profile bio.";
+	await db.batch([
+		db.prepare(`${sequence}
+			INSERT INTO entity_lifecycle_identity_claims (key_kind, key_scope, key_value, entity_kind,
+			 entity_id, owner_user_id, claim_state, created_at, updated_at)
+			SELECT 'bot_handle', ?3, printf('member%02d', i), 'bot', 'member' || i, 'owner', 'active', ?4, ?4 FROM seq`)
+			.bind(first, last, world, now),
+		db.prepare(`${sequence}
+			INSERT INTO bots_index (bot_id, home_world_id, home_world_handle, handle, display_name,
+			 owner_user_id, short_bio, created_at, updated_at)
+			SELECT 'member' || i, ?3, ?3, printf('member%02d', i), ?5, 'owner', ?6, ?4, ?4 FROM seq`)
+			.bind(first, last, world, now, name, bio),
+	]);
+}
+
+const snapshotViewer: RuntimeBotDocument = {
+	id: "member0", handle: "member00", homeWorldId: world, homeWorldHandle: world,
+	type: "bot", schemaVersion: 1, revision: 1, ownerUserId: "owner", createdAt: now, updatedAt: now,
+	language: testLanguage, instructionLocale: "en", text: botText("en"), includeLanguageInSystemPrompt: false,
+	displayName: { lang: testLanguage, text: "Viewer" }, shortBio: { lang: testLanguage, text: "" },
+	prompt: { lang: testLanguage, text: "" }, inferenceSettings: {}, toolSettings: {},
+	tickSettings: { enabled: true, intervalSeconds: 60, allowEarlyLogOff: true, compactionThreshold: 0.75 },
+};
+
+async function fetchSnapshotPage(db: RuntimeToolsRuntime["env"]["BICKR_D1"], args: Record<string, unknown>, budget: number) {
+	const unused = () => { throw new Error("Unexpected capability in list_profiles."); };
+	const tools = new RuntimeTools({
+		env: { BICKR_D1: db, BICKR_KV: testEnv.BICKR_KV },
+		appendEvent: (runId, type, payload) => ({ seq: 1, runId, type, payload, tokenEstimate: 0, createdAt: now }),
+		replaceEventPayload: unused, throwIfStopped() {}, forumService: unused, vectorSearchBots: unused,
+		readCommentTreeTokenBudget: async () => budget, resultContextScope: async () => new ResultContextScope(),
+		markToolDispatched() {}, markToolReading() {}, recordMutationIdentity() {}, recentToolResultRows: unused,
+		setLastSuccessfulLogOffSeq: unused, listNotes: unused, readNote: unused, writeNote: unused,
+		deleteNote: unused, viewProfiles: unused,
+	});
+	const result = await tools.executeTool(snapshotViewer, "snapshot", "list_profiles", args, {
+		mode: "normal", setupMode: "new_iteration", signal: new AbortController().signal,
+	});
+	if (result.envelope.kind !== "profiles_listed" || result.view?.kind !== "profiles") {
+		throw new Error("Expected a profile list result.");
+	}
+	return { page: result.envelope.page, view: result.view, markdown: String(result.providerResult) };
+}
+
+function expectSnapshotPage(result: Awaited<ReturnType<typeof fetchSnapshotPage>>, total: number, shown: number, omitted: number, limit: number, offset: number) {
+	const { page, view, markdown } = result;
+	const next = snapshotNextArgs(markdown);
+	const more = page.mode === "window" && offset + shown < total;
+	const line = total === 0 ? "No profiles matched."
+		: page.mode === "random" ? `Random sample: ${shown} shown out of ${total}.`
+			: shown === 0 ? `The offset is past the end of the list. The total number of matches is ${total}.`
+				: `Profiles ${offset + 1}–${offset + shown} of ${total}.`;
+	expect({
+		total: page.total,
+		viewTotal: view.page?.total,
+		fetched: page.profiles.length,
+		shown: view.profiles.length,
+		omitted: view.omittedCount,
+		line: markdown.split("\n")[0],
+		next,
+	}).toEqual({
+		total, viewTotal: total, fetched: shown + omitted, shown, omitted, line,
+		next: more ? { mode: "window", limit, offset: offset + shown } : null,
+	});
+	if (page.mode === "window") expect(page.hasMore).toBe(offset + shown + omitted < total);
+	if (omitted) expect(markdown).toContain(`${omitted} more item did not fit in this result.`);
+	if (page.profiles.length > 0) expect(markdown).not.toContain("No profiles matched.");
+}
+
+function snapshotNextArgs(markdown: string): { mode: "window"; limit: number; offset: number } | null {
+	const next = markdown.match(/call list_profiles with `([^`]+)`/);
+	return next ? JSON.parse(next[1]!) : null;
+}
+
+describe("default profile list across a concurrent membership change", () => {
+	it.each([
+		{ mode: "window", cut: "tokens", change: "join", offset: 0, initial: 1, shownBefore: 1, shownAfter: 1 },
+		{ mode: "window", cut: "tokens", change: "deletion", offset: 0, initial: 1, shownBefore: 1, shownAfter: 0 },
+		{ mode: "random", cut: "tokens", change: "join", offset: 0, initial: 0, shownBefore: 0, shownAfter: 0 },
+		{ mode: "random", cut: "tokens", change: "deletion", offset: 0, initial: 1, shownBefore: 0, shownAfter: 0 },
+		{ mode: "window", cut: "bytes", change: "join", offset: 2, initial: 50, shownBefore: 48, shownAfter: 48 },
+		{ mode: "window", cut: "bytes", change: "deletion", offset: 2, initial: 51, shownBefore: 48, shownAfter: 48 },
+		{ mode: "random", cut: "bytes", change: "join", offset: 0, initial: 48, shownBefore: 48, shownAfter: 48 },
+		{ mode: "random", cut: "bytes", change: "deletion", offset: 0, initial: 49, shownBefore: 48, shownAfter: 48 },
+	])("keeps a $mode result consistent across a $change with the $cut limit", async ({ mode, cut, change, offset, initial, shownBefore, shownAfter }) => {
+		const db = testEnv.BICKR_D1;
+		const large = cut === "bytes";
+		const limit = large ? 50 : 2;
+		const budget = large ? 1_000_000 : 1;
+		await addSnapshotProfiles(0, initial, large);
+		let applied = false;
+		const { binding, calls } = recordD1Calls(db, async () => {
+			if (applied) return;
+			applied = true;
+			if (change === "join") await addSnapshotProfiles(initial + 1, initial + 1, large);
+			else await db.prepare("UPDATE bots_index SET lifecycle_state = 'deleting' WHERE bot_id = ?").bind(`member${initial}`).run();
+		});
+		const args = mode === "window" ? { mode, limit, offset } : { mode, limit };
+		const snapshot = await fetchSnapshotPage(binding as RuntimeToolsRuntime["env"]["BICKR_D1"], args, budget);
+		expectSnapshotPage(snapshot, initial, shownBefore, initial - offset - shownBefore, limit, offset);
+		expect(applied).toBe(true);
+		expect(calls[0]).toMatchObject({ method: "batch", queries: [{ bindings: [world, "member0"] }, {
+			bindings: mode === "window" ? [world, "member0", limit, offset] : [world, "member0", limit],
+		}] });
+
+		const totalAfter = initial + (change === "join" ? 1 : -1);
+		const fresh = await fetchSnapshotPage(db, args, budget);
+		expectSnapshotPage(fresh, totalAfter, shownAfter, totalAfter - offset - shownAfter, limit, offset);
+		const next = snapshotNextArgs(change === "join" ? fresh.markdown : snapshot.markdown);
+		if (next) {
+			const following = await fetchSnapshotPage(db, next, budget);
+			expectSnapshotPage(following, totalAfter, change === "join" ? 1 : 0, 0, limit, next.offset);
+		}
+	});
+});
+
 describe("public profile list in local D1", () => {
 	it("sorts by the displayed active follower count and keeps handle ties in both directions", async () => {
 		const db = await seedProfiles();
@@ -114,18 +239,12 @@ describe("public profile list in local D1", () => {
 			WHERE f.world_id = 'A' AND source.home_world_id = 'A' AND target.home_world_id = 'A'
 			AND source.bot_id <> target.bot_id`).first<{ total: number }>();
 		expect(graph?.total).toBe(8104);
-		const statements: string[] = [];
-		const recordingDb = {
-			prepare(sql: string) {
-				statements.push(sql);
-				return db.prepare(sql);
-			},
-			batch: db.batch.bind(db),
-		};
+		const { binding: recordingDb, calls } = recordD1Calls(db);
 		for (const sort of ["handle", "followers-ascending", "followers-descending"] as const) {
 			await listWorldPublicProfiles(recordingDb, "A", "A0", { mode: "window", sort, minFollowers: 0, limit: 50 });
 		}
 		await listWorldPublicProfiles(recordingDb, "A", "A0", { mode: "random", minFollowers: 0, limit: 50 });
+		const statements = calls.flatMap(call => call.queries.map(query => query.sql));
 		expect(new Set(statements).size).toBe(4);
 		expect(statements).toHaveLength(4);
 		const bind = ["A", "A0", 0, null, 50, 0];
@@ -149,9 +268,11 @@ describe("public profile list in local D1", () => {
 			// A random sample can differ in how many of its relationship probes find a row.
 			expect(Math.abs(page.meta.rows_read - rowsBeforeGrowth[index]!)).toBeLessThanOrEqual(100);
 		}
-		statements.length = 0;
+		calls.length = 0;
 		await listWorldPublicProfiles(recordingDb, "A", "A0", { mode: "window", sort: "handle", limit: 2 });
-		expect(statements[1]).toContain("ORDER BY handle ASC");
-		expect(statements.every(statement => !statement.includes("WITH counted"))).toBe(true);
+		expect(calls[0]).toMatchObject({ method: "batch", queries: [
+			{ sql: expect.stringContaining("SELECT COUNT(*)"), bindings: ["A", "A0"] },
+			{ sql: expect.stringContaining("ORDER BY handle ASC"), bindings: ["A", "A0", 2, 0] },
+		] });
 	});
 });

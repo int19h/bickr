@@ -145,12 +145,16 @@ describe('Markdown result views', () => {
 		}
 	});
 
-	it('shows the returned profiles when the default count and fetch see different snapshots', async () => {
-		const page = { mode: 'window' as const, limit: 2, offset: 0, total: 0, hasMore: false, profiles: [profile] };
-		const view = (await buildToolResultView({ kind: 'profiles_listed', page }, context()))!;
+	it('keeps the query total and continues from the visible row after cutting a complete default window', async () => {
+		const profiles = [profile, { ...profile, id: 'bot_bob', handle: 'bob' }];
+		const page = { mode: 'window' as const, limit: 2, offset: 2, total: 4, hasMore: false, profiles };
+		const view = (await buildToolResultView({ kind: 'profiles_listed', page }, context(), 1))!;
 		const output = renderToolResultView(view, testViewRenderContext(view, text));
+		expect(view).toMatchObject({ page: { total: 4, offset: 2 }, omittedCount: 1 });
+		expect(output).toContain('Profiles 3–3 of 4.');
 		expect(output).toContain('u/alice');
 		expect(output).not.toContain('No profiles matched.');
+		expect(output).toContain('call list_profiles with `{"mode":"window","limit":2,"offset":3}`.');
 	});
 
 	it.each(cases.flatMap((test, index) => [undefined, 1, 30, 100].map(budget => ({ ...test, index, budget }))))('renders $name case $index with budget $budget', async ({ envelope, index, budget }) => {
