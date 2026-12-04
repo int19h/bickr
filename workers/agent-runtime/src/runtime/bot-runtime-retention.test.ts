@@ -6,8 +6,9 @@ import { addInternalServiceAuthHeader, internalServiceUrl } from '@bickr/shared/
 import type { BotDocument, UserDocument } from '@bickr/shared/model';
 import { kvKeys, type KVNamespaceLike } from '@bickr/shared/storage';
 import { loopMessageRetentionBatchSize, sweepRetentionTimeBudgetMs } from '../constants';
-import type { RuntimeStorageRetentionResult } from '../types';
+import type { RuntimeStorageRetentionResult, TickRunResult } from '../types';
 import { BotRuntime } from './bot-runtime';
+import { RuntimeSpotlightTickQueue } from './spotlight-tick-queue';
 
 /**
  * The retention routes over a real Durable Object: the constructor's own schema
@@ -498,6 +499,61 @@ describe('BotRuntime storage retention', () => {
 		}
 		// The spotlight queue lives in runtime_state, so a queued visit would be a
 		// repopulating write of its own.
+		expect(rows<{ key: string }>(`SELECT key FROM runtime_state`).map((row) => row.key)).toEqual(['runtime_storage_cleared_at']);
+	});
+
+	it('does not save the provider usage cursor when export completes after a full clear', async () => {
+		const state = runtimeState(database, sockets);
+		const env = runtimeEnv(botId);
+		const releaseBatch = deferred<void>();
+		const batch = vi.fn(async () => { await releaseBatch.promise; return []; });
+		const runtime = new BotRuntime(state, { ...env, BICKR_D1: { ...env.BICKR_D1, batch } } as never);
+		const exporter = runtime as unknown as { exportRecentProviderUsage(bot: BotDocument): Promise<void> };
+		const bot = (await env.BICKR_KV.get(kvKeys.bot(botId), { type: 'json' })) as BotDocument;
+		database.prepare(
+			`INSERT INTO provider_usage (
+				run_id, request_seq, requested_model, model, context_window_tokens, provider_base_url,
+				prompt_tokens, completion_tokens, total_tokens, usage_json, created_at
+			) VALUES ('run-1', 1, 'model', 'model', 1000, 'https://provider.invalid', 1, 1, 2, '{}', ?)`,
+		).run(daysAgo(1));
+
+		const exportUsage = exporter.exportRecentProviderUsage(bot);
+		try {
+			expect(batch).toHaveBeenCalledOnce();
+			expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
+		} finally {
+			releaseBatch.resolve();
+			await exportUsage;
+		}
+		expect(rows<{ key: string }>(`SELECT key FROM runtime_state`).map((row) => row.key)).toEqual(['runtime_storage_cleared_at']);
+	});
+
+	it.each(['paused', 'rejected'] as const)('does not requeue a %s Spotlight visit after a full clear', async (outcome) => {
+		const state = runtimeState(database, sockets);
+		const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
+		state.waitUntil = waitUntil;
+		const runtime = new BotRuntime(state, runtimeEnv(botId) as never);
+		const drain = runtime as unknown as {
+			runTick(): Promise<TickRunResult>;
+			startQueuedSpotlightTick(bot: string): void;
+		};
+		const releaseTick = deferred<void>();
+		vi.spyOn(drain, 'runTick').mockImplementation(async () => {
+			await releaseTick.promise;
+			if (outcome === 'rejected') throw new Error('Injected rejected visit');
+			return { runId: 'paused', status: 'paused' };
+		});
+		insertInjection('pending', { kind: 'spotlight', createdAt: daysAgo(1) });
+		new RuntimeSpotlightTickQueue(state.storage).append('spotlight', ['pending'], daysAgo(1));
+
+		drain.startQueuedSpotlightTick(botId);
+		expect(waitUntil).toHaveBeenCalledOnce();
+		try {
+			expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
+		} finally {
+			releaseTick.resolve();
+			await waitUntil.mock.calls[0]?.[0];
+		}
 		expect(rows<{ key: string }>(`SELECT key FROM runtime_state`).map((row) => row.key)).toEqual(['runtime_storage_cleared_at']);
 	});
 

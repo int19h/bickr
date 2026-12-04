@@ -9,7 +9,14 @@ const journalKey = 'follower_activity_receipts_v1';
 const scanKey = 'follower_activity_scan_after_v1';
 export class RuntimeFollowerActivityDelivery {
 	private readonly storage: Pick<RuntimeStorage, 'sql'>;
-	constructor(storage: Pick<RuntimeStorage, 'sql'>) { this.storage = storage; }
+	private readonly isStorageAvailable: () => boolean;
+	constructor(
+		storage: Pick<RuntimeStorage, 'sql'>,
+		isStorageAvailable: () => boolean = () => true,
+	) {
+		this.storage = storage;
+		this.isStorageAvailable = isStorageAvailable;
+	}
 	private value(key: string): string | undefined {
 		return this.storage.sql.exec<{ value_json: string }>('SELECT value_json FROM runtime_state WHERE key = ?', key).toArray()[0]?.value_json;
 	}
@@ -29,10 +36,12 @@ export class RuntimeFollowerActivityDelivery {
 	}
 	/** A D1 exception preserves the exact journal. Zero affected rows settle it. */
 	async acknowledge(db: D1DatabaseLike): Promise<void> {
+		if (!this.isStorageAvailable()) return;
 		const saved = this.value(journalKey);
 		if (saved === undefined) return;
 		const receipts = JSON.parse(saved) as FollowerActivityReceipt[];
 		await acknowledgeFollowerActivity(db, receipts);
+		if (!this.isStorageAvailable()) return;
 		// Input and D1 use different stores. A delayed retry must not clear a new
 		// journal that another admitted operation saved across the await.
 		this.storage.sql.exec('DELETE FROM runtime_state WHERE key = ? AND value_json = ?', journalKey, saved);

@@ -1295,7 +1295,7 @@ function parseThreadSearchIndexRepairOutcome(
 	};
 }
 
-export const maxSearchIndexRepairPostIds = 50;
+const maxSearchIndexRepairPostIds = 50;
 
 export type SearchIndexRepairTarget = {
 	id: string;

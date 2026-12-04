@@ -211,9 +211,9 @@ export function shortSubstringTokens(text: string): string {
 }
 
 export function substringIndexFields(text: string): Readonly<{ searchText: string; shortTokens: string }> {
-	// FTS5 trigram truncates input at NUL and SQLite replace() with char(0) is a
-	// no-op, so replace NUL with a space in derived search text while leaving
-	// visible post text untouched (spec section 3.9.1).
+	// Older FTS5 trigram tokenizers truncated input at NUL. Normalize the
+	// derived field consistently across SQLite versions without changing the
+	// visible post (spec section 3.9.1).
 	const searchText = text.replaceAll("\u0000", " ").toLowerCase();
 	return { searchText, shortTokens: shortSubstringTokens(searchText) };
 }

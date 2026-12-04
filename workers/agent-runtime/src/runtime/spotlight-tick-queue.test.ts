@@ -40,6 +40,19 @@ describe('RuntimeSpotlightTickQueue', () => {
 		expect(queueEntries(storage)).toHaveLength(1);
 	});
 
+	it('restores only unconsumed injections after delayed admission', () => {
+		for (const id of ['removed', 'consumed', 'pending']) {
+			insertInjection(storage, { id, spotlightId: 'spot-1', createdAt: daysAgo(0) });
+		}
+		queue.append('spot-1', ['removed', 'consumed', 'pending'], daysAgo(0));
+		const entries = queue.takeNext()?.entries ?? [];
+		expect(entries).toHaveLength(3);
+		storage.database.exec("DELETE FROM injections WHERE id = 'removed'");
+		storage.database.prepare("UPDATE injections SET consumed_at = ? WHERE id = 'consumed'").run(daysAgo(0));
+		queue.prepend(entries);
+		expect(queueEntries(storage).map((entry) => entry.injectionId)).toEqual(['pending']);
+	});
+
 	it('deletes expired spotlight and consumed injections and rewrites the queue in the same pass', () => {
 		insertInjection(storage, { id: 'stale-queued', spotlightId: 'spot-old', createdAt: daysAgo(20) });
 		insertInjection(storage, { id: 'stale-unqueued', spotlightId: 'spot-crashed', createdAt: daysAgo(20) });

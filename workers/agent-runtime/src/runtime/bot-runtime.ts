@@ -1978,7 +1978,7 @@ export class BotRuntime {
 		this.state = state;
 		this.env = env;
 		this.notes = new BotNotesStore(state.storage);
-		this.liveness = new RunLiveness(state.storage);
+		this.liveness = new RunLiveness(state.storage, () => !this.runtimeStorageClearedAt);
 		this.state.blockConcurrencyWhile(async () => {
 			this.initializeRuntimeStorage();
 			this.migrateLegacyStopRequestState();
@@ -2920,7 +2920,7 @@ export class BotRuntime {
 				// and clears the in-memory run slot via the catch/finally below.
 				this.appendEvent(runId, 'tick_started', { trigger, botId, handle: bot.handle });
 				this.throwIfStopped(runId, abortController.signal);
-				const followerDelivery = new RuntimeFollowerActivityDelivery(this.state.storage);
+				const followerDelivery = this.followerActivityDelivery();
 				let followerReceiptsSettled = true;
 				try { await followerDelivery.acknowledge(this.env.BICKR_D1); }
 				catch (error) {
@@ -3063,7 +3063,7 @@ export class BotRuntime {
 				this.activeRunId = null;
 			}
 			if (retryFollowerReceipt) {
-				try { await boundedCleanup('Follower activity acknowledgement', () => new RuntimeFollowerActivityDelivery(this.state.storage).acknowledge(this.env.BICKR_D1)); }
+				try { await boundedCleanup('Follower activity acknowledgement', () => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1)); }
 				catch (error) { console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) })); }
 			}
 			try {
@@ -3071,23 +3071,24 @@ export class BotRuntime {
 			} catch (error) {
 				this.recordCleanupFailure(runId, 'provider_usage_export', error);
 			}
-			try {
-				const pruned = this.pruneRuntimeStorageAfterTick(runId);
-				// Logged only when the pass changed something: the rollout needs
-				// per-participant evidence that loop retention is making progress, and a
-				// line after every visit of every participant would bury it.
-				if (retentionPruneChangeCount(pruned) > 0) {
-					console.log(JSON.stringify({ event: 'bot_runtime_retention_prune', botId, runId, pruned }));
-				}
-			} catch (error) {
-				console.warn('bot runtime local retention prune failed', botId, error);
-			}
-			this.clearStopRequest(runId);
-			if (startQueuedSpotlightAfterRun) {
+			// Export can outlive a full clear after this run releases its slot.
+			if (!this.runtimeStorageClearedAt) {
 				try {
-					this.startQueuedSpotlightTick(botId);
+					const pruned = this.pruneRuntimeStorageAfterTick(runId);
+					// Report changes so the retention rollout can track progress.
+					if (retentionPruneChangeCount(pruned) > 0) {
+						console.log(JSON.stringify({ event: 'bot_runtime_retention_prune', botId, runId, pruned }));
+					}
 				} catch (error) {
-					console.error('queued spotlight tick scheduling failed', error);
+					console.warn('bot runtime local retention prune failed', botId, error);
+				}
+				this.clearStopRequest(runId);
+				if (startQueuedSpotlightAfterRun) {
+					try {
+						this.startQueuedSpotlightTick(botId);
+					} catch (error) {
+						console.error('queued spotlight tick scheduling failed', error);
+					}
 				}
 			}
 		}
@@ -3402,6 +3403,7 @@ export class BotRuntime {
 			});
 			// A false CAS means this run no longer owns the row, including a prior
 			// accepted release whose response was lost. Never release its successor.
+			if (this.runtimeStorageClearedAt) return;
 			this.liveness.clear(final.runId);
 			this.clearStopRequest(final.runId);
 			if (!this.liveness.read()) await this.state.storage.deleteAlarm();
@@ -3411,6 +3413,7 @@ export class BotRuntime {
 	}
 
 	private abortHungTransition(): void {
+		if (this.runtimeStorageClearedAt) return;
 		const journal = this.liveness.read();
 		if (journal?.kind === 'active') {
 			const message = 'This Bickr visit closed because a runtime transition did not finish.';
@@ -3518,12 +3521,12 @@ export class BotRuntime {
 			background: false,
 		})
 			.then((result) => {
-				if (result.status === 'paused') {
+				if (result.status === 'paused' && !this.runtimeStorageClearedAt) {
 					queue.prepend(pending.entries);
 				}
 			})
 			.catch((error) => {
-				queue.prepend(pending.entries);
+				if (!this.runtimeStorageClearedAt) queue.prepend(pending.entries);
 				console.error('queued spotlight tick failed to start', error);
 			});
 		this.state.waitUntil(tick);
@@ -3551,6 +3554,9 @@ export class BotRuntime {
 			const current = await this.runtimeStatusIndexRow(botId);
 			const status = current?.status ?? 'idle';
 			const runId = current?.activeRunId ?? this.activeRunId ?? undefined;
+			if (this.runtimeStorageClearedAt) {
+				return { kind: 'not_running', stopped: false, status: 'idle' };
+			}
 			if (status !== 'running' || !runId) {
 				return { kind: 'not_running', stopped: false, status, ...(runId ? { runId } : {}) };
 			}
@@ -3572,7 +3578,7 @@ export class BotRuntime {
 				return { kind: 'stopped', stopped: true, runId, status: 'idle' };
 			}
 			const after = await this.runtimeStatusIndexRow(botId);
-			if (after?.status === 'running' && after.activeRunId === runId) {
+			if (!this.runtimeStorageClearedAt && after?.status === 'running' && after.activeRunId === runId) {
 				const created = this.setStopRequest(runId);
 				if (created) {
 					this.appendEvent(runId, 'tick_stop_requested', { message: 'This Bickr visit was asked to stop.' });
@@ -3760,6 +3766,7 @@ export class BotRuntime {
 			botId: bot.id, runId, status: 'idle', lastError: null, now,
 			nextDueAt: proposedRunNextDueAt(trigger, 'idle', bot.tickSettings.intervalSeconds * 1000, Date.parse(now)),
 		});
+		if (this.runtimeStorageClearedAt) return { released, confirmed: released };
 		if (!released) {
 			return { released: false, confirmed: this.hasTerminalEvent(runId) };
 		}
@@ -5925,6 +5932,7 @@ export class BotRuntime {
 	}
 
 	private async exportRecentProviderUsage(bot: BotDocument, now = new Date(), signal = new AbortController().signal): Promise<void> {
+		if (this.runtimeStorageClearedAt) return;
 		const since = new Date(now.getTime() - botInferenceUsageRetentionDays * dayMs).toISOString();
 		const exportedAt = now.toISOString();
 		const initialCursor = this.centralProviderUsageExportCursor();
@@ -5940,6 +5948,7 @@ export class BotRuntime {
 				this.env.BICKR_D1,
 				rows.map((row) => centralInferenceUsageRecord(bot, row, exportedAt)),
 			);
+			if (this.runtimeStorageClearedAt) return;
 			signal.throwIfAborted();
 			maxExportedProviderUsageId = Math.max(maxExportedProviderUsageId, ...rows.map((row) => row.id));
 			afterId = maxExportedProviderUsageId;
@@ -6523,7 +6532,7 @@ export class BotRuntime {
 			// The earlier input event is an audit record, not a commit proof. Save
 			// this marker with history so a failed setup remains a new iteration.
 			new RuntimeInputHistory(this.state.storage).commit(inputEvent.seq);
-			if (options.preparedDelivery) new RuntimeFollowerActivityDelivery(this.state.storage).commit(
+			if (options.preparedDelivery) this.followerActivityDelivery().commit(
 				options.preparedDelivery.followers, options.preparedDelivery.candidates, deliveredNotificationIds,
 			);
 		});
@@ -8235,12 +8244,16 @@ export class BotRuntime {
 		return this.runtimeEventsStore().replaceEventPayloadWithoutBroadcast(event, payload);
 	}
 
+	private followerActivityDelivery(): RuntimeFollowerActivityDelivery {
+		return new RuntimeFollowerActivityDelivery(this.state.storage, () => !this.runtimeStorageClearedAt);
+	}
+
 	private async clearHistory(
 		botId: string,
 	): Promise<{ events: number; injections: number; runtimeState: number; submissions: number; messages: number; logs: number }> {
 		await this.beginMaintenanceOperation(botId, 'clear_history', 'Cannot erase chat history while the bot is running.');
 		try {
-			await boundedCleanup('Follower activity acknowledgement', () => new RuntimeFollowerActivityDelivery(this.state.storage).acknowledge(this.env.BICKR_D1));
+			await boundedCleanup('Follower activity acknowledgement', () => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1));
 			const submissions = this.clearInferenceSubmissions();
 			this.agentLogStore().clear();
 			this.state.storage.sql.exec(`DELETE FROM loop_message_log_chunks`);
@@ -8359,7 +8372,7 @@ export class BotRuntime {
 	private async readStatus(botId: string): Promise<BotRuntimeStatus> {
 		const row = await this.runtimeStatusIndexRow(botId);
 		const enabled = row?.enabled === 1;
-		const stopRequest = this.stopRequestState();
+		const stopRequest = this.runtimeStorageClearedAt ? undefined : this.stopRequestState();
 		const pendingStopRunId = row?.status === 'running' && row.activeRunId && stopRequest?.runId === row.activeRunId
 			? row.activeRunId
 			: undefined;
@@ -8409,9 +8422,7 @@ export class BotRuntime {
 				lastError: null,
 				now,
 			});
-			if (!reaped) {
-				return false;
-			}
+			if (!reaped || this.runtimeStorageClearedAt) return reaped;
 			this.markPendingCompactionEventsFailed(runId, 'This Bickr visit was stopped.');
 			if (!this.hasTerminalEvent(runId)) {
 				this.appendEvent(runId, 'tick_stopped', { message: 'This Bickr visit was stopped.' });
@@ -8435,11 +8446,10 @@ export class BotRuntime {
 			now,
 			staleCutoff,
 		});
-		if (!reaped) {
-			return false;
-		}
+		if (!reaped || this.runtimeStorageClearedAt) return reaped;
 		if (runId && !this.hasTerminalEvent(runId)) {
 			const context = await this.resultRenderContextForRows(botId, this.activeLoopMessageRows());
+			if (this.runtimeStorageClearedAt) return true;
 			this.recordTickFailure(context, runId, {
 				message,
 				leaseExpiresAt: row.leaseExpiresAt,

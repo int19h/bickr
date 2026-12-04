@@ -1,5 +1,5 @@
 import { localizationPlugin } from './scripts/localization/vite-plugin.ts';
-import { cloudflareTest } from "@cloudflare/vitest-pool-workers";
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { configDefaults, defineConfig } from "vitest/config";
 
 // One glob, so a file can never be claimed by both the DOM and workerd projects.

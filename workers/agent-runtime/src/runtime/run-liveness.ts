@@ -107,11 +107,19 @@ function sameFailureIdentity(left: FailureStreakIdentity, right: FailureStreakId
 
 export class RunLiveness {
 	private readonly storage: Pick<DurableObjectStorage, 'sql' | 'setAlarm'>;
+	private readonly isStorageAvailable: () => boolean;
 	private streamProgress: { runId: string; at: number } | null = null;
 	private streamFlushTimer: ReturnType<typeof setTimeout> | undefined;
-	constructor(storage: Pick<DurableObjectStorage, 'sql' | 'setAlarm'>) { this.storage = storage; }
+	constructor(
+		storage: Pick<DurableObjectStorage, 'sql' | 'setAlarm'>,
+		isStorageAvailable: () => boolean = () => true,
+	) {
+		this.storage = storage;
+		this.isStorageAvailable = isStorageAvailable;
+	}
 
 	read(): RunJournal | null {
+		if (!this.isStorageAvailable()) return null;
 		const row = this.storage.sql.exec<{ value_json: string }>(
 			'SELECT value_json FROM runtime_state WHERE key = ?', journalKey,
 		).toArray()[0];
@@ -208,6 +216,7 @@ export class RunLiveness {
 	}
 
 	clear(runId: string): void {
+		if (!this.isStorageAvailable()) return;
 		this.storage.sql.exec(`DELETE FROM runtime_state WHERE key = ? AND json_extract(value_json, '$.runId') = ?`, journalKey, runId);
 	}
 }

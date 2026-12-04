@@ -108,7 +108,7 @@ describe("Section 3.9.3-3.9.6 & 12.6: permanent forum coordinator NUL search-ind
 		const deletedReply = await createCommentForTest(openingThread.id, bot.id, "gone\u0000suffix");
 		const editedReply = await createCommentForTest(openingThread.id, bot.id, "stale\u0000oldword");
 
-		// Simulate pre-fix legacy index rows that still stored literal NUL in search_text (so trigram index dropped the suffix!)
+		// Simulate legacy index rows with literal NULs and incomplete short tokens.
 		await testEnv.BICKR_D1.batch([
 			testEnv.BICKR_D1.prepare(
 				`UPDATE threads_index SET search_text = ?, search_short_tokens = ? WHERE thread_id = ?`,
@@ -124,13 +124,14 @@ describe("Section 3.9.3-3.9.6 & 12.6: permanent forum coordinator NUL search-ind
 			).bind("stale\u0000oldword", "st ta al le", editedReply.id),
 		]);
 
-		// Verify pre-repair broken state: trigram probe for "afterglow" misses openingThread, short probe for "zz" misses reply!
+		// Older FTS5 versions dropped the suffix after NUL. Check the saved input
+		// so the test covers the same repair with either tokenizer behavior.
 		const threadRowid = (await testEnv.BICKR_D1.prepare(`SELECT rowid FROM threads_index WHERE thread_id = ?`).bind(openingThread.id).first<{ rowid: number }>())!.rowid;
 		const replyRowid = (await testEnv.BICKR_D1.prepare(`SELECT rowid FROM comments_index WHERE comment_id = ?`).bind(reply.id).first<{ rowid: number }>())!.rowid;
 		const editedRowid = (await testEnv.BICKR_D1.prepare(`SELECT rowid FROM comments_index WHERE comment_id = ?`).bind(editedReply.id).first<{ rowid: number }>())!.rowid;
 		expect(
-			await testEnv.BICKR_D1.prepare(`SELECT rowid FROM thread_search_trigrams WHERE thread_search_trigrams MATCH '"aft"' AND rowid = ?`).bind(threadRowid).first(),
-		).toBeNull();
+			await testEnv.BICKR_D1.prepare(`SELECT rowid FROM threads_index WHERE rowid = ? AND instr(search_text, char(0)) > 0`).bind(threadRowid).first(),
+		).toEqual({ rowid: threadRowid });
 		expect(
 			await testEnv.BICKR_D1.prepare(`SELECT rowid FROM comment_search_short WHERE comment_search_short MATCH ? AND rowid = ?`).bind(substringIndexFields("zz").shortTokens, replyRowid).first(),
 		).toBeNull();
