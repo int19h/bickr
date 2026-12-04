@@ -22,11 +22,16 @@ export async function readCommentSnapshots(
 	const rows: { commentId: string; threadId: string }[] = [];
 	for (let offset = 0; offset < ids.length; offset += maxCommentReadTargets) {
 		const batch = ids.slice(offset, offset + maxCommentReadTargets);
+		// The unary `+` keeps world_id and deleted_at out of index selection. Without it,
+		// SQLite picks comments_index_world_activity (world_id, deleted_at, created_at) and
+		// scans every live comment in the world. In production that read 33k-125k rows and
+		// took up to 14 seconds per call, which overloaded D1. The primary key reads one
+		// row per requested id.
 		const { results } = await env.BICKR_D1.prepare(
 			`SELECT comment_id AS commentId, thread_id AS threadId
 			 FROM comments_index
 			 WHERE comment_id IN (${batch.map(() => '?').join(', ')})
-			   AND world_id = ? AND deleted_at IS NULL`,
+			   AND +world_id = ? AND +deleted_at IS NULL`,
 		).bind(...batch, worldId).all<{ commentId: string; threadId: string }>();
 		rows.push(...results);
 	}
