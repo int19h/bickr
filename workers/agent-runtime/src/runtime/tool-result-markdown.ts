@@ -173,7 +173,7 @@ class MarkdownResultRenderer {
 				...(page.minFollowers !== undefined ? { minFollowers: page.minFollowers } : {}),
 				...(page.maxFollowers !== undefined ? { maxFollowers: page.maxFollowers } : {}),
 			};
-			if (page.total === 0) {
+			if (shown === 0 && page.total === 0) {
 				pageLine = this.text.format('result.profiles.none');
 			} else if (page.mode === 'random') {
 				pageLine = this.text.format('result.profiles.random', { count: shown, total: page.total });

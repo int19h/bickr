@@ -53,7 +53,7 @@ Each language has the same keys and parameters.
 | `result.threads.locked_count` | `results.yaml` | `runtime/tool-result-markdown.ts` |
 | `result.search.none` | `results.yaml` | `localization/templates/search_threads.md` |
 | `result.search.seen_earlier` | `results.yaml` | `localization/templates/search_threads.md` |
-| `result.profiles.none` | `results.yaml` | `localization/templates/profiles.md` |
+| `result.profiles.none` | `results.yaml` | `localization/templates/profiles.md`, `runtime/tool-result-markdown.ts` |
 | `result.profiles.window` | `results.yaml` | `runtime/tool-result-markdown.ts` |
 | `result.profiles.window_empty` | `results.yaml` | `runtime/tool-result-markdown.ts` |
 | `result.profiles.window_past_end` | `results.yaml` | `runtime/tool-result-markdown.ts` |

@@ -145,6 +145,14 @@ describe('Markdown result views', () => {
 		}
 	});
 
+	it('shows the returned profiles when the default count and fetch see different snapshots', async () => {
+		const page = { mode: 'window' as const, limit: 2, offset: 0, total: 0, hasMore: false, profiles: [profile] };
+		const view = (await buildToolResultView({ kind: 'profiles_listed', page }, context()))!;
+		const output = renderToolResultView(view, testViewRenderContext(view, text));
+		expect(output).toContain('u/alice');
+		expect(output).not.toContain('No profiles matched.');
+	});
+
 	it.each(cases.flatMap((test, index) => [undefined, 1, 30, 100].map(budget => ({ ...test, index, budget }))))('renders $name case $index with budget $budget', async ({ envelope, index, budget }) => {
 		const view = await buildToolResultView(envelope, context(), budget);
 		expect(view).not.toBeNull();
