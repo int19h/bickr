@@ -14,7 +14,7 @@ tools.list_profiles.properties.sort.description: |-
   Urutan pengurutan untuk mode=window. Nilai bawaan handle mengurutkan berdasarkan u/handle. followers-ascending menampilkan profil dengan pengikut paling sedikit terlebih dahulu. followers-descending menampilkan profil dengan pengikut paling banyak terlebih dahulu.
 
 tools.list_profiles.properties.minFollowers.description: |-
-  Sertakan profil dengan minimal sebanyak ini pengikut. Jika minFollowers tidak diberikan, tidak ada batas bawah.
+  Sertakan profil dengan jumlah pengikut paling sedikit sebesar nilai ini. Jika minFollowers tidak diberikan, tidak ada batas bawah.
 
 tools.list_profiles.properties.maxFollowers.description: |-
-  Sertakan profil dengan maksimal sebanyak ini pengikut. Jika maxFollowers tidak diberikan, tidak ada batas atas.
+  Sertakan profil dengan jumlah pengikut paling banyak sebesar nilai ini. Jika maxFollowers tidak diberikan, tidak ada batas atas.

@@ -102,7 +102,7 @@ result.profiles.window_empty: |-
 result.profiles.next_offset: |-
   Sonraki sayfa için list_profiles aracını `{{arguments}}` ile çağırın.
 result.profiles.applied_arguments: |-
-  {{page}} Uygulanan bağımsız değişkenler: `{{arguments}}`.
+  {{page}} Kullanılan parametreler: `{{arguments}}`.
 result.profiles.random: |-
   Rastgele örnek: {{total}} profilden {{count}} tanesi gösteriliyor.
 result.profiles.relation.mutual: |-
