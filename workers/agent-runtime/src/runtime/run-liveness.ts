@@ -71,6 +71,7 @@ type RunIdentity = {
 	failureIdentity?: FailureStreakIdentity;
 };
 type RunTerminalType = 'tick_completed' | 'tick_failed' | 'tick_stopped';
+type RecoveryFailureReason = 'run_inactivity' | 'transition_timeout';
 type PauseRevision = { ownerUserId: string; revision: number };
 export type RoutingPauseIntent = {
 	failure: RoutingConfigurationFailure;
@@ -82,10 +83,11 @@ export type RunFinishOptions = {
 	now?: number;
 	pause?: PauseRevision;
 	routingPause?: PauseRevision & { routing: RoutingPauseIntent };
+	recoveryReason?: RecoveryFailureReason;
 };
 export type RunJournal = RunIdentity & (
 	| { kind: 'active'; lastProgressAt: number }
-	| { kind: 'finalizing'; terminalType: RunTerminalType; status: 'idle' | 'failed'; message: string | null; nextDueAt: string | null; finishedAt: string; pause?: RuntimePauseIntent }
+	| { kind: 'finalizing'; terminalType: RunTerminalType; status: 'idle' | 'failed'; message: string | null; nextDueAt: string | null; finishedAt: string; pause?: RuntimePauseIntent; recoveryReason?: RecoveryFailureReason }
 );
 
 /** One coordination row per object, retained only through its active run and
@@ -173,6 +175,7 @@ export class RunLiveness {
 		const journal: RunJournal = {
 			...current, kind: 'finalizing', terminalType, status, message, nextDueAt, finishedAt,
 			...(pause ? { pause } : {}),
+			...(options.recoveryReason ? { recoveryReason: options.recoveryReason } : {}),
 		};
 		this.write(journal);
 		return journal;

@@ -344,7 +344,7 @@ describe('watchdog with live dispatch progress', () => {
 		} finally { h.close(); }
 	});
 
-	it('sees a dispatch that occurs while an overdue alarm reads the render context', async () => {
+	it('commits a watchdog failure before loading render context and fences a late dispatch', async () => {
 		const h = await harness(loopSuccess);
 		h.runtime.renewProgressLease.mockImplementationOnce(() =>
 			new Promise(resolve => setTimeout(resolve, runInactivityMs + 1_000)));
@@ -352,10 +352,34 @@ describe('watchdog with live dispatch progress', () => {
 			new Promise(resolve => setTimeout(() => resolve(testResultContext), 2_000));
 		try {
 			const pending = h.loop(owner);
-			await vi.advanceTimersByTimeAsync(runInactivityMs + 2_000);
-			expect(await pending).toMatchObject({ content: 'Recovered.' });
-			expect(h.liveness.read()).toMatchObject({ kind: 'active', lastProgressAt: runInactivityMs + 1_000 });
+			await vi.advanceTimersByTimeAsync(runInactivityMs);
+			expect(h.liveness.read()).toMatchObject({
+				kind: 'finalizing', terminalType: 'tick_failed',
+				finishedAt: new Date(runInactivityMs).toISOString(),
+				nextDueAt: new Date(2 * runInactivityMs).toISOString(),
+			});
+			expect(await pending).toMatchObject({ name: 'TickStoppedError' });
 			expect(h.events('tick_failed')).toEqual([]);
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect(h.dispatches).toEqual([]);
+			expect(h.events('tick_failed')).toEqual([expect.objectContaining({ reason: 'run_inactivity', inactivityMs: runInactivityMs })]);
+			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('extends the deadline for a dispatch just before expiry', async () => {
+		let respond!: (response: Response) => void;
+		const h = await harness(() => new Promise(resolve => { respond = resolve; }));
+		h.runtime.renewProgressLease.mockImplementationOnce(() =>
+			new Promise(resolve => setTimeout(resolve, runInactivityMs - 1)));
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(runInactivityMs);
+			expect(h.dispatches).toEqual([{ at: runInactivityMs - 1, provider: owner }]);
+			expect(h.liveness.read()).toMatchObject({ kind: 'active', lastProgressAt: runInactivityMs - 1 });
+			expect(h.events('tick_failed')).toEqual([]);
+			respond(loopSuccess());
+			expect(await pending).toMatchObject({ content: 'Recovered.' });
 			expect(h.alarmErrors).toEqual([]);
 		} finally { h.close(); }
 	});

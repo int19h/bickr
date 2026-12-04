@@ -3273,7 +3273,7 @@ export class BotRuntime {
 		runId: string,
 		type: 'tick_completed' | 'tick_failed' | 'tick_stopped', payload: Record<string, unknown>,
 		cause?: RuntimeErrorCause | string, logs: RuntimeFailureLog[] = [],
-		options: Omit<RunFinishOptions, 'now'> = {},
+		options: Omit<RunFinishOptions, 'now' | 'recoveryReason'> = {},
 	): Promise<boolean> {
 		const current = this.liveness.read();
 		if (!current || current.runId !== runId || current.kind !== 'active') return false;
@@ -3318,35 +3318,21 @@ export class BotRuntime {
 		let journal = this.liveness.read();
 		if (!journal || this.runtimeStorageClearedAt) return;
 		if (journal.kind === 'active') {
+			const runId = journal.runId;
+			const now = Date.now();
+			const stopped = this.hasStopRequest(runId);
 			const deadline = journal.lastProgressAt + runInactivityMs;
-			if (Date.now() < deadline && !this.hasStopRequest(journal.runId)) {
+			if (now < deadline && !stopped) {
 				await this.state.storage.setAlarm(deadline);
 				return;
 			}
-			const runId = journal.runId;
-			const context = await this.resultRenderContextForRows(journal.botId, this.activeLoopMessageRows());
-			// A dispatch or a terminal transition can happen during the context read.
-			this.liveness.flushStream();
-			const current = this.liveness.read();
-			if (current?.kind !== 'active' || current.runId !== runId) return;
-			const stopped = this.hasStopRequest(runId);
-			const currentDeadline = current.lastProgressAt + runInactivityMs;
-			if (!stopped && Date.now() < currentDeadline) {
-				await this.state.storage.setAlarm(currentDeadline);
-				return;
-			}
 			const message = stopped ? 'This Bickr visit was stopped.' : 'This Bickr visit closed after five minutes without progress. I do not know whether a pending website action finished. I will read the page. If the outcome remains unknown, I will not repeat the action.';
-			settleOutsideExecution(() => this.state.storage.transactionSync(() => {
+			// Close the execution fence before rendering can yield to the old run.
+			journal = settleOutsideExecution(() => this.state.storage.transactionSync(() => {
 				this.agentLogStore().failPending(runId, stopped ? { kind: 'interrupted' } : { kind: 'timeout' });
-				journal = this.liveness.finish(runId, stopped ? 'tick_stopped' : 'tick_failed', message)!;
-				if (!this.hasTerminalEvent(runId)) {
-					this.settlePendingTool(context, runId);
-					if (stopped) {
-						this.markPendingCompactionEventsFailed(runId, message);
-						this.appendEvent(runId, 'tick_stopped', { message });
-					}
-					else this.recordTickFailure(context, runId, { message, reason: 'run_inactivity', inactivityMs: runInactivityMs });
-				}
+				return this.liveness.finish(runId, stopped ? 'tick_stopped' : 'tick_failed', message, {
+					now, ...(stopped ? {} : { recoveryReason: 'run_inactivity' }),
+				});
 			}));
 			if (this.activeRunId === runId) {
 				this.activeAbortController?.abort();
@@ -3354,17 +3340,31 @@ export class BotRuntime {
 				this.activeAbortController = null;
 			}
 		}
-		if (journal.kind !== 'finalizing') return;
+		if (journal?.kind !== 'finalizing') return;
 		const final = journal;
 		// Arm the next attempt before D1. Automatic alarm retries are finite;
 		// explicitly rearming preserves recovery through a prolonged outage.
 		await this.state.storage.setAlarm(Date.now() + finalizationRetryMs);
 		try {
-			if (!this.hasTerminalEvent(final.runId)) {
-				const context = await this.resultRenderContextForRows(final.botId, this.activeLoopMessageRows());
+			const context = this.hasTerminalEvent(final.runId) ? null
+				: await this.resultRenderContextForRows(final.botId, this.activeLoopMessageRows());
+			// Another alarm or request can finish recovery while this read waits.
+			const current = this.liveness.read();
+			if (current?.kind !== 'finalizing' || current.runId !== final.runId) return;
+			if (context && !this.hasTerminalEvent(final.runId)) {
 				settleOutsideExecution(() => this.state.storage.transactionSync(() => {
 					this.settlePendingTool(context, final.runId);
-					this.recordTickFailure(context, final.runId, { message: final.message, reason: 'transition_timeout' });
+					if (final.terminalType === 'tick_stopped') {
+						const message = final.message ?? 'This Bickr visit was stopped.';
+						this.markPendingCompactionEventsFailed(final.runId, message);
+						this.appendEvent(final.runId, 'tick_stopped', { message });
+					} else {
+						const reason = final.recoveryReason ?? 'transition_timeout';
+						this.recordTickFailure(context, final.runId, {
+							message: final.message, reason,
+							...(reason === 'run_inactivity' ? { inactivityMs: runInactivityMs } : {}),
+						});
+					}
 				}));
 			}
 			// Required account mutation remains journaled until the coordinator has
@@ -3416,7 +3416,7 @@ export class BotRuntime {
 			const message = 'This Bickr visit closed because a runtime transition did not finish.';
 			settleOutsideExecution(() => this.state.storage.transactionSync(() => {
 				this.agentLogStore().failPending(journal.runId, { kind: 'timeout' });
-				this.liveness.finish(journal.runId, 'tick_failed', message);
+				this.liveness.finish(journal.runId, 'tick_failed', message, { recoveryReason: 'transition_timeout' });
 				// Recovery loads a fresh render context before it publishes the pending result.
 			}));
 		}

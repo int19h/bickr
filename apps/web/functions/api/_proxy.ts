@@ -3,6 +3,7 @@ import {
 	type InternalServiceAuthEnv,
 	internalServiceUrl,
 } from "@bickr/shared/internal-service";
+import { BodyReadTimeoutError, withBodyDeadline } from "@bickr/shared/bounded-body";
 
 const forwardedServiceRequestHeaders = [
 	"accept",
@@ -140,27 +141,21 @@ export async function fetchServiceJson(
 	service: Fetcher,
 	request: Request,
 ): Promise<{ response: Response; payload: unknown }> {
-	const controller = new AbortController();
-	let timedOut = false;
-	const timeout = setTimeout(() => {
-		timedOut = true;
-		controller.abort();
-	}, serviceFetchTimeoutMs);
 	try {
-		const response = await service.fetch(new Request(request, { signal: controller.signal }));
-		const payload = await readServiceJson(response, controller.signal);
-		return { response, payload };
+		return await withBodyDeadline(serviceFetchTimeoutMs, undefined, async (signal) => {
+			const response = await service.fetch(new Request(request, { signal }));
+			const payload = await readServiceJson(response, signal);
+			return { response, payload };
+		});
 	} catch (error) {
 		// Only this call's own deadline is reported as a timeout. An abort that
 		// came from anywhere else — the caller hanging up, the invocation being
 		// torn down — is a different fact, and callers that classify per unit
 		// (spotlight batches) would otherwise record the wrong cause.
-		if (timedOut) {
+		if (error instanceof BodyReadTimeoutError) {
 			throw new ServiceRequestTimeoutError(serviceFetchTimeoutMs);
 		}
 		throw error;
-	} finally {
-		clearTimeout(timeout);
 	}
 }
 
@@ -208,8 +203,9 @@ export async function readLimitedResponseText(
 	}
 	const abortPromise = new Promise<never>((_, reject) => {
 		abortListener = () => {
-			void reader.cancel(options.timeoutCancelReason).catch(() => {});
+			// Cancellation can complete a pending read with EOF.
 			reject(makeError(options.timeoutMessage));
+			void reader.cancel(options.timeoutCancelReason).catch(() => {});
 		};
 		signal.addEventListener("abort", abortListener, { once: true });
 	});

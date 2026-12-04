@@ -35,6 +35,15 @@ describe('durable run journal and cleanup bounds', () => {
 		await Promise.resolve();
 		expect(await observed).toMatchObject({ kind: 'runtime_operation_timeout', operation: 'export' });
 	});
+
+	it('keeps an observed cleanup timeout when cancellation resolves the work', async () => {
+		vi.useFakeTimers();
+		const observed = boundedCleanup('export', signal => new Promise(resolve =>
+			signal.addEventListener('abort', () => resolve('late completion'), { once: true }),
+		)).catch((error: unknown) => error);
+		await vi.advanceTimersByTimeAsync(cleanupTimeoutMs);
+		expect(await observed).toBeInstanceOf(RuntimeOperationTimeoutError);
+	});
 	it('uses an explicit progress allowlist', () => {
 		for (const type of ['tool_result', 'tool_call', 'provider_request', 'compaction'] as const) expect(isRunProgressEvent(type)).toBe(true);
 		for (const type of ['thought_injected', 'provider_retry', 'provider_token_estimate', 'provider_history_repaired', 'tick_stop_requested'] as const) expect(isRunProgressEvent(type)).toBe(false);

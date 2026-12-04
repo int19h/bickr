@@ -384,16 +384,17 @@ export async function withAbortableTimeout<T>(
 	let abortFromParent: (() => void) | undefined;
 	const abortPromise = new Promise<never>((_, reject) => {
 		abortFromParent = () => {
-			controller.abort();
 			reject(new TickStoppedError());
+			controller.abort();
 		};
 		signal.addEventListener('abort', abortFromParent, { once: true });
 	});
 	const timeoutPromise = new Promise<never>((_, reject) => {
 		timeout = setTimeout(() => {
 			timedOut = true;
-			controller.abort();
+			// An abort listener can settle the operation synchronously.
 			reject(timeoutError());
+			controller.abort();
 		}, timeoutMs);
 	});
 	try {

@@ -3095,6 +3095,41 @@ describe("Avatar", () => {
 		expect(failure.status).toBe(400);
 	});
 
+	it("keeps a Chirper preview timeout when abort returns a late HTTP status", async () => {
+		const cookie = await authCookie();
+		vi.useFakeTimers();
+		try {
+			let started!: () => void;
+			const dispatch = new Promise<void>((resolve) => { started = resolve; });
+			const response = chirperPreview(
+				contextFor<typeof chirperPreview>(
+					jsonRequest(
+						"http://example.com/api/worlds/patch-notes/chirper-imports/preview",
+						"POST",
+						{ source: "example" },
+						cookie,
+					),
+					{ worldHandle: "patch-notes" },
+					{
+						CHIRPER_FETCH: (_input, init) => new Promise((resolve) => {
+							init?.signal?.addEventListener("abort", () => resolve(new Response(null, { status: 503 })), { once: true });
+							started();
+						}),
+					},
+				),
+			);
+			await dispatch;
+			await vi.advanceTimersByTimeAsync(15_000);
+			expect(await (await response).json()).toMatchObject({
+				error: "bad_request",
+				message: "Chirper profile fetch timed out.",
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+
 	it("imports Chirper avatars while retaining the original handle", async () => {
 		const cookie = await authCookie();
 		await seedWorld(cookie);

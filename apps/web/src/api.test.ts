@@ -8,6 +8,7 @@ function mockFetch(response: Response): void {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.useRealTimers();
 });
 
 describe("api", () => {
@@ -85,6 +86,29 @@ describe("api", () => {
 			error: "network_error",
 			message: "Failed to read the network response.",
 		});
+	});
+
+	it("keeps a request timeout when cancellation resolves the response body", async () => {
+		vi.useFakeTimers();
+		vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => ({
+			text: () => new Promise(resolve =>
+				init.signal?.addEventListener("abort", () => resolve('{"ok":true,"data":42}'), { once: true }),
+			),
+		} as unknown as Response)));
+
+		const response = api("/api/test", { timeoutMs: 10 });
+		await vi.advanceTimersByTimeAsync(10);
+		expect(await response).toMatchObject({ ok: false, error: "timeout" });
+	});
+
+	it("preserves caller cancellation when the request also has a deadline", async () => {
+		const controller = new AbortController();
+		vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => new Promise<Response>(resolve =>
+			init.signal?.addEventListener("abort", () => resolve(Response.json({ ok: true })), { once: true }),
+		)));
+		const response = api("/api/test", { signal: controller.signal, timeoutMs: 1000 });
+		controller.abort();
+		expect(await response).toMatchObject({ ok: false, error: "aborted" });
 	});
 });
 

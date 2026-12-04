@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentLogStore } from './agent-log-store';
 import { BotRuntime, runFailurePause } from './bot-runtime';
 import { createRuntimeTestStorage } from './sqlite-test-helper';
-import { RunLiveness, cleanupTimeoutMs, transitionTimeoutMs } from './run-liveness';
+import { RunLiveness, cleanupTimeoutMs, runInactivityMs, transitionTimeoutMs } from './run-liveness';
 import type { AdmittedTick, RuntimeBotDocument } from '../types';
 
 afterEach(() => vi.useRealTimers());
@@ -106,6 +106,52 @@ describe('run finalization fault injection', () => {
 		await h.runtime.alarm();
 		expect(h.storage.sql.exec("SELECT seq FROM events WHERE type = 'tick_failed'").toArray()).toHaveLength(1);
 		h.storage.database.close();
+	});
+
+	it('retries a journaled watchdog failure and keeps the known tool result and successor', async () => {
+		vi.useFakeTimers();
+		const h = await harness();
+		h.runtime.appendEvent('run', 'tool_result', { name: 'vote', result: { ok: true } });
+		const expiry = Date.now() + runInactivityMs;
+		vi.setSystemTime(expiry);
+		let finishRender!: (context: typeof testResultContext) => void;
+		h.runtime.resultRenderContextForRows = () => new Promise(resolve => { finishRender = resolve; });
+		const firstAlarm = h.runtime.alarm();
+		try {
+			await vi.advanceTimersByTimeAsync(1);
+			expect(h.runtime.liveness.read()).toMatchObject({
+				runId: 'run', kind: 'finalizing', terminalType: 'tick_failed',
+				recoveryReason: 'run_inactivity', finishedAt: new Date(expiry).toISOString(),
+			});
+			expect(h.runtime.activeRunId).toBeNull();
+			expect(await h.runtime.stopTick('bot')).toMatchObject({ kind: 'not_running', status: 'failed' });
+			const recovery = Object.assign(Object.create(BotRuntime.prototype), {
+				...h.runtime, liveness: new RunLiveness(h.storage), agentLogs: undefined,
+				resultRenderContextForRows: async () => testResultContext,
+			});
+			await recovery.alarm();
+			expect(recovery.liveness.read()).toBeNull();
+			await recovery.liveness.begin({
+				botId: 'bot', runId: 'successor', trigger: 'manual', intervalMs: 60_000, claimToken: 'run',
+				failureIdentity: { participantRevision: bot.revision },
+			});
+			const writes = h.release.mock.calls.length;
+			finishRender(testResultContext);
+			await firstAlarm;
+			expect(recovery.liveness.read()).toMatchObject({ kind: 'active', runId: 'successor' });
+			expect(h.release).toHaveBeenCalledTimes(writes);
+			const events = h.storage.sql.exec<{ type: string; payload_json: string }>(
+				"SELECT type, payload_json FROM events WHERE run_id = 'run' ORDER BY seq",
+			).toArray().map(row => ({ type: row.type, payload: JSON.parse(row.payload_json) }));
+			expect(events).toEqual([
+				{ type: 'tool_result', payload: { name: 'vote', result: { ok: true } } },
+				{ type: 'tick_failed', payload: expect.objectContaining({ reason: 'run_inactivity' }) },
+			]);
+			const streak = h.storage.sql.exec<{ value_json: string }>(
+				"SELECT value_json FROM runtime_state WHERE key = 'run_failure_streak_v1'",
+			).one();
+			expect(JSON.parse(streak.value_json)).toMatchObject({ failures: 1 });
+		} finally { h.storage.database.close(); }
 	});
 });
 
