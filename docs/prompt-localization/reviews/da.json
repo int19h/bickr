@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "8749fb9a0fe1e7f98830950178e6980c065dbcbe5129c21ab1796ec1fd399777",
+  "catalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
   "locale": "da",
   "status": "partially_pending_translation",
   "leadReason": "Accept the exact Danish proposal. Both reviewers accept all sixteen disputed units and find no additional defect. Native om/for ... siden fragments preserve the time value and direction without the ambiguous i år construction. Reference terminology, identification by u/username, and member-list headers preserve the source and use ordinary Danish.",
@@ -4692,7 +4692,7 @@
     },
     "issues/arguments": {
       "finalHash": "f247fc8faac1a4bb43b37c42323dd053371fb0b0b4be9c67507651f9203971f6",
-      "finalTemplateHash": "b7a9a50baf19dde41a38c33b590cff72af3b610c7267628cc112cd5f768364c3",
+      "finalTemplateHash": "4c7f28b7dcb118a3f5bf7b6320422943829bd1dbdc8f872085af2b140d386c7c",
       "draftHashes": {
         "codex": "b8af0dcf8fe6ee613a724e2fe266477a5730c1636f169ea295716472da70d2a6",
         "opus": "0a4db97747adfa72789131266ce71947acf8b6a91761522047ec59802c419b6a",
@@ -5305,6 +5305,34 @@
           "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
           "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
           "finalValueHash": "d5ec397000c5636cd6e03533d5a5eba63260c7ab4c94a11cea0eadbe11616d45"
+        },
+        "issue.args.followerBound": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24184-a8ac-77b3-a0c6-1dae3ea94b02"
+            }
+          ],
+          "reviewedCommit": "ca375337aff6eb256bec4be8c50a0eb70c801c13",
+          "leadReason": "Translate the range, integer maximum, and past-end page messages. Preserve the parameter names and inclusive range.",
+          "reviewerReason": "The reviewer accepted all 57 strings. They preserve the inclusive integer range, strict maximum, empty-page distinction, and all named parameters.",
+          "finalValueHash": "4773c266bf1eb0982db4a8206fbecf1f0b8c2ef02424cd53d9b4f24544dc2186"
+        },
+        "issue.args.integerTooLarge": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24184-a8ac-77b3-a0c6-1dae3ea94b02"
+            }
+          ],
+          "reviewedCommit": "ca375337aff6eb256bec4be8c50a0eb70c801c13",
+          "leadReason": "Translate the range, integer maximum, and past-end page messages. Preserve the parameter names and inclusive range.",
+          "reviewerReason": "The reviewer accepted all 57 strings. They preserve the inclusive integer range, strict maximum, empty-page distinction, and all named parameters.",
+          "finalValueHash": "17fa7135816ab69e2a800f06b91bfed7506fc7288085f8f335872443bf324de2"
         }
       }
     },
@@ -7813,9 +7841,23 @@
           "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
           "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
           "finalValueHash": "f6e5edb558a01dddbfd89229699a1c591faab14f16693ef8f261d01fb5566cc1"
+        },
+        "result.profiles.window_past_end": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24184-a8ac-77b3-a0c6-1dae3ea94b02"
+            }
+          ],
+          "reviewedCommit": "ca375337aff6eb256bec4be8c50a0eb70c801c13",
+          "leadReason": "Translate the range, integer maximum, and past-end page messages. Preserve the parameter names and inclusive range.",
+          "reviewerReason": "The reviewer accepted all 57 strings. They preserve the inclusive integer range, strict maximum, empty-page distinction, and all named parameters.",
+          "finalValueHash": "c95dd887d52eeb980b2eb4c8c1db4b5dfe90d336200186625a987ce33cacf1ef"
         }
       },
-      "finalTemplateHash": "473e270e42317929ce605b6fc63b8a638f591c7f50c30e229a1b754f8ecc9c15"
+      "finalTemplateHash": "c1c3a2f4b485f32d1ed6135fd4abd43d8cdf67f3914c16d73d826a39ff919d45"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -8697,6 +8739,33 @@
           "finalDiscussion": {}
         }
       }
+    },
+    {
+      "task": "list-profiles-review-fixes",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a24184-a8ac-77b3-a0c6-1dae3ea94b02"
+        }
+      ],
+      "reviewedCommit": "ca375337aff6eb256bec4be8c50a0eb70c801c13",
+      "leadReason": "Translate the range, integer maximum, and past-end page messages. Preserve the parameter names and inclusive range.",
+      "reviewerReason": "The reviewer accepted all 57 strings. They preserve the inclusive integer range, strict maximum, empty-page distinction, and all named parameters.",
+      "sourceCommit": "948b9cf35f7a9b8e3b1cdb1fbd93599e2dae2746",
+      "previousCatalogSourceHash": "8749fb9a0fe1e7f98830950178e6980c065dbcbe5129c21ab1796ec1fd399777",
+      "catalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+      "units": [
+        "issue.args.followerBound",
+        "issue.args.integerTooLarge",
+        "result.profiles.window_past_end"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "ca375337aff6eb256bec4be8c50a0eb70c801c13",
+      "reportHash": "3a15f4b81c1e0ae831266f05273e76b4e5316d8308b152a8f345d22dd484c5be",
+      "uncertainties": [],
+      "previousDecisions": {}
     }
   ],
   "followUpReviews": [

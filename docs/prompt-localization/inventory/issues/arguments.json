@@ -829,10 +829,44 @@
       "sourceTemplateHash": "9f4c9ff3943227d84f73b036bacfb5348fc82c63908615f80f08c51dbace9adf"
     },
     {
-      "id": "issue.args.nonnegativeInteger",
+      "id": "issue.args.followerBound",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
         "line": 133
+      },
+      "protectedTokens": [
+        "0"
+      ],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-args.ts",
+          "line": 1005,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "b692f69c6785873b17e118c4a97710e2a3470a5ccc97ae974ed02588bd484547"
+    },
+    {
+      "id": "issue.args.integerTooLarge",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
+        "line": 136
+      },
+      "protectedTokens": [],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-args.ts",
+          "line": 1006,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "1da88e2845913781b23432c1ccbcb6bf88844adf8d488f01d7fc3f42ca790c0d"
+    },
+    {
+      "id": "issue.args.nonnegativeInteger",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
+        "line": 139
       },
       "sinks": [
         {
@@ -848,7 +882,7 @@
       "id": "issue.args.rangesEmpty",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 136
+        "line": 142
       },
       "sinks": [
         {
@@ -869,7 +903,7 @@
       "id": "issue.args.rangesLimit",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 139
+        "line": 145
       },
       "sinks": [
         {
@@ -887,7 +921,7 @@
       "id": "issue.args.rangeOrder",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 145
+        "line": 151
       },
       "sinks": [
         {
@@ -906,7 +940,7 @@
       "id": "issue.args.commentReadRefChoice",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 148
+        "line": 154
       },
       "sinks": [
         {
@@ -925,7 +959,7 @@
       "id": "issue.args.commentReadRefList",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/issues/arguments.yaml",
-        "line": 151
+        "line": 157
       },
       "sinks": [
         {
