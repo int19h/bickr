@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "20361be9cb6257ce49c1f8e1d4a08151f37a84f10a75872d9706552ea35de906",
+  "catalogSourceHash": "8749fb9a0fe1e7f98830950178e6980c065dbcbe5129c21ab1796ec1fd399777",
   "locale": "da",
   "status": "partially_pending_translation",
   "leadReason": "Accept the exact Danish proposal. Both reviewers accept all sixteen disputed units and find no additional defect. Native om/for ... siden fragments preserve the time value and direction without the ambiguous i år construction. Reference terminology, identification by u/username, and member-list headers preserve the source and use ordinary Danish.",
@@ -974,7 +974,7 @@
     },
     "tools/list_profiles": {
       "finalHash": "1739d2d712a1a6d4f265cd96de1454b58b429f5bacbf0b1cf506688209b6dbc4",
-      "finalTemplateHash": "431ad3faea5eeab7bdfe3e7fe2d7a3da792a5a31992600b6b561cdadacf1f9f3",
+      "finalTemplateHash": "b1b7de13771b906e8b225de8ef98a3f1d4601a4183bc3023bc9efa87e32c9576",
       "draftHashes": {
         "codex": "a4df32dbcc74b3b78e3dbefef973945eb89b51316cd4a129280cdd4abe4e65c6",
         "opus": "c055fed212e739a67dd9519789c8a703e121e271f3023f98bdcd7af2be522aa8",
@@ -987,30 +987,32 @@
       },
       "decisions": {
         "tools.list_profiles.description": {
-          "finalValueHash": "0064abb87a0eb3907670a5d24439f942fb36d73c1ba69ac90fad269c1fc30fd4",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Explicit paging by handle order, random number from limit, no random pages and possible repeated profiles retained; Gemini blade typo and Opus infinitive differ.",
-          "opusDecision": "accept",
-          "opusReason": "Both modes, unpaged random results and repeats preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. can stays kan, or må kun when the source is an allow-list. English: List public profiles. Use mode=window with offset and limit to page through profiles in u/handle order. Use mode=random with limit to choose that many profiles ",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
+            }
+          ],
+          "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+          "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+          "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+          "finalValueHash": "9534d8c3c3fc593fe25866b1e3e27ea382b6eec7c57c88255a2e65ef2e403a33"
         },
         "tools.list_profiles.properties.mode.description": {
-          "finalValueHash": "4bcda31ef40f92e04e9f3f2dffe784efb86cc20dc5b88d91134f6077fd2b7d98",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Natural native sideinddeling retains stable offset/limit window versus random with no pagination; Gemini awkward English-style for compound.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: window for stable offset/limit paging, or random for a non-pageable random selection.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
+            }
+          ],
+          "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+          "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+          "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+          "finalValueHash": "30bbeceea9bf3d61476a1ae249b6d9b0f3307fc2f7e4db93e284b633aa5ed8c7"
         },
         "tools.list_profiles.properties.limit.description": {
           "finalValueHash": "727b32df4a448ec77a7ecf46bd1dd9ae14c04b24152ae6872efb623637c4603b",
@@ -1037,6 +1039,48 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "tools.list_profiles.properties.sort.description": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
+            }
+          ],
+          "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+          "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+          "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+          "finalValueHash": "169f40499580645998021197d06f7f6a725034ae6885260f4477e7dbd84ca132"
+        },
+        "tools.list_profiles.properties.minFollowers.description": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
+            }
+          ],
+          "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+          "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+          "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+          "finalValueHash": "c4927ada2dba5d6b63bf0aaeeec40f7d4ae2565f7382b942c7f0a58116f6bbd6"
+        },
+        "tools.list_profiles.properties.maxFollowers.description": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
+            }
+          ],
+          "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+          "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+          "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+          "finalValueHash": "41e92e1bdb0a925547678961276ac999ee9b113065cfeec0a11ae728391f775d"
         }
       }
     },
@@ -4648,7 +4692,7 @@
     },
     "issues/arguments": {
       "finalHash": "f247fc8faac1a4bb43b37c42323dd053371fb0b0b4be9c67507651f9203971f6",
-      "finalTemplateHash": "b33ff8eced24874da470adf38e89aa85f95952329274733d4d12a581ab7c9fda",
+      "finalTemplateHash": "b7a9a50baf19dde41a38c33b590cff72af3b610c7267628cc112cd5f768364c3",
       "draftHashes": {
         "codex": "b8af0dcf8fe6ee613a724e2fe266477a5730c1636f169ea295716472da70d2a6",
         "opus": "0a4db97747adfa72789131266ce71947acf8b6a91761522047ec59802c419b6a",
@@ -5219,6 +5263,48 @@
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
           "finalValueHash": "70211b47d9d0f00b48b1baa6bd91edde9a2cb2a88206f5a3bcc15bd1a9aed335"
+        },
+        "issue.args.profilesFollowerRange": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
+            }
+          ],
+          "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+          "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+          "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+          "finalValueHash": "d4302e544f7123331951a26161ab7e9d1a91ec31181508b7717b2f110de73342"
+        },
+        "issue.args.profilesRandomSort": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
+            }
+          ],
+          "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+          "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+          "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+          "finalValueHash": "391c385804c8ec86250b643a9540487ea5cf4090462f27a422a66bb5400271ef"
+        },
+        "issue.args.profilesSort": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
+            }
+          ],
+          "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+          "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+          "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+          "finalValueHash": "d5ec397000c5636cd6e03533d5a5eba63260c7ab4c94a11cea0eadbe11616d45"
         }
       }
     },
@@ -6605,17 +6691,17 @@
         },
         "result.profiles.next_offset": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
+          "lead": "codex-sol",
           "reviewerSessions": [
             {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+              "reviewer": "codex-reviewer",
+              "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
             }
           ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "78c8612553175fbf8be81624e83b4613328edb39646c0504644b6ee53741bfb5",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+          "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+          "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+          "finalValueHash": "6f6d1d3fabc4c02ceeac08cdac7a16e3918291a50f02bd4a1070e7199c79413b"
         },
         "result.profiles.random": {
           "provenance": "lead_translation",
@@ -7713,9 +7799,23 @@
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
           "finalValueHash": "a20930cd0ef189c82baeaed75495787a5927d9b31b26eeed2855f392e0500748"
+        },
+        "result.profiles.applied_arguments": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
+            }
+          ],
+          "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+          "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+          "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+          "finalValueHash": "f6e5edb558a01dddbfd89229699a1c591faab14f16693ef8f261d01fb5566cc1"
         }
       },
-      "finalTemplateHash": "0c8a8f0fd41e6b32946b17d6a874088a66d7efe79d9fc21f0ec2407b157a6926"
+      "finalTemplateHash": "473e270e42317929ce605b6fc63b8a638f591c7f50c30e229a1b754f8ecc9c15"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -8520,6 +8620,81 @@
           "reviewedCommit": null,
           "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, the clause with the svgElements element limit, and the sentence that forbids reference cycles. Keep every other word of both paragraphs.",
           "reviewerReason": null
+        }
+      }
+    },
+    {
+      "task": "list-profiles-followers",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a24146-4703-7393-a7d2-9e3a62b5c498"
+        }
+      ],
+      "reviewedCommit": "0149f0bfeefb41c1858e38b14ea84d6b57f168a6",
+      "leadReason": "Translate follower sort, bounds, argument errors, and page hints. Preserve the tool name, argument names, enum values, and JSON.",
+      "reviewerReason": "The review found that the 19 locales preserve sort direction, inclusive bounds, optional omission, and the paging handoff. The follow-up fixes Hindi obligation wording, Indonesian bound phrasing, and Turkish parameter terminology. The reviewer accepted all three fixes.",
+      "sourceCommit": "82326460d546f6072277869d9368e5b9f267dcf6",
+      "previousCatalogSourceHash": "20361be9cb6257ce49c1f8e1d4a08151f37a84f10a75872d9706552ea35de906",
+      "catalogSourceHash": "8749fb9a0fe1e7f98830950178e6980c065dbcbe5129c21ab1796ec1fd399777",
+      "units": [
+        "issue.args.profilesFollowerRange",
+        "issue.args.profilesRandomSort",
+        "issue.args.profilesSort",
+        "result.profiles.next_offset",
+        "result.profiles.applied_arguments",
+        "tools.list_profiles.description",
+        "tools.list_profiles.properties.mode.description",
+        "tools.list_profiles.properties.sort.description",
+        "tools.list_profiles.properties.minFollowers.description",
+        "tools.list_profiles.properties.maxFollowers.description"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "82326460d546f6072277869d9368e5b9f267dcf6",
+      "reportHash": "d3c68db56a8d489bde084fe64dd75806a9a3a24532fefc1ef1a4357cb6d2be01",
+      "uncertainties": [],
+      "previousDecisions": {
+        "result.profiles.next_offset": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "78c8612553175fbf8be81624e83b4613328edb39646c0504644b6ee53741bfb5",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "tools.list_profiles.description": {
+          "finalValueHash": "0064abb87a0eb3907670a5d24439f942fb36d73c1ba69ac90fad269c1fc30fd4",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Explicit paging by handle order, random number from limit, no random pages and possible repeated profiles retained; Gemini blade typo and Opus infinitive differ.",
+          "opusDecision": "accept",
+          "opusReason": "Both modes, unpaged random results and repeats preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. can stays kan, or må kun when the source is an allow-list. English: List public profiles. Use mode=window with offset and limit to page through profiles in u/handle order. Use mode=random with limit to choose that many profiles ",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.list_profiles.properties.mode.description": {
+          "finalValueHash": "4bcda31ef40f92e04e9f3f2dffe784efb86cc20dc5b88d91134f6077fd2b7d98",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Natural native sideinddeling retains stable offset/limit window versus random with no pagination; Gemini awkward English-style for compound.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: window for stable offset/limit paging, or random for a non-pageable random selection.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
         }
       }
     }

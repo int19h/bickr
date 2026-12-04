@@ -10,18 +10,19 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/prompt-and-tools.ts",
-          "line": 311,
+          "line": 324,
           "kind": "direct"
         }
       ],
       "protectedTokens": [
-        "limit",
-        "mode=random",
         "mode=window",
+        "mode=random",
         "offset",
-        "u/handle"
+        "limit",
+        "minFollowers",
+        "maxFollowers"
       ],
-      "sourceTemplateHash": "c796b4ee41b8c9bc851c1ebfe971365cd24f2e3021044d3a35166c5057fe2d6b"
+      "sourceTemplateHash": "e5214f3aaa7e40e3a13a7e07ee779a88d39836a78e1629734bba6251d21f4e3d"
     },
     {
       "id": "tools.list_profiles.properties.mode.description",
@@ -32,17 +33,17 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/prompt-and-tools.ts",
-          "line": 313,
+          "line": 326,
           "kind": "direct"
         }
       ],
       "protectedTokens": [
-        "limit",
-        "offset",
+        "window",
         "random",
-        "window"
+        "offset",
+        "limit"
       ],
-      "sourceTemplateHash": "653384537adbc55113747b14e90cbf842fb1f99e70a7c9fb276378478a39d4b0"
+      "sourceTemplateHash": "9376d44f7426cbb43cbea9fd81830b7bc2522ffcd8e54102bc38db278c38f247"
     },
     {
       "id": "tools.list_profiles.properties.limit.description",
@@ -83,6 +84,64 @@
         "window"
       ],
       "sourceTemplateHash": "41b83aa9d6be9f1d06a484a78c3db6ea0efead7677800bd603286c50ee042ee6"
+    },
+    {
+      "id": "tools.list_profiles.properties.sort.description",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/tools/list_profiles.yaml",
+        "line": 13
+      },
+      "protectedTokens": [
+        "mode=window",
+        "handle",
+        "u/handle",
+        "followers-ascending",
+        "followers-descending"
+      ],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/prompt-and-tools.ts",
+          "line": 329,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "da5b0ef1b87964334040e2407f2e673ca0fc1fdac07ac52c62d91a30590603ee"
+    },
+    {
+      "id": "tools.list_profiles.properties.minFollowers.description",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/tools/list_profiles.yaml",
+        "line": 16
+      },
+      "protectedTokens": [
+        "minFollowers"
+      ],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/prompt-and-tools.ts",
+          "line": 330,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "7185d28f8ac5e114f4a653fdabbfd053ff0c7a6f5ec28857b81ce570db865f7a"
+    },
+    {
+      "id": "tools.list_profiles.properties.maxFollowers.description",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/tools/list_profiles.yaml",
+        "line": 19
+      },
+      "protectedTokens": [
+        "maxFollowers"
+      ],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/prompt-and-tools.ts",
+          "line": 331,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "ed602800b39e16686266f44da7dd2af05b42cceb45c5ae23ae406ab061e2798b"
     }
   ]
 }

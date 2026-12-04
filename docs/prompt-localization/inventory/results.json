@@ -724,21 +724,39 @@
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
         "line": 102
       },
+      "protectedTokens": [
+        "list_profiles"
+      ],
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/runtime/tool-result-markdown.ts",
+          "line": 184,
+          "kind": "direct"
+        }
+      ],
+      "sourceTemplateHash": "3e9af9d02560fc8a4ae331f20d29172d914fc075084bd0a8fdeea3177a5c1b12"
+    },
+    {
+      "id": "result.profiles.applied_arguments",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/results.yaml",
+        "line": 104
+      },
       "protectedTokens": [],
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/tool-result-markdown.ts",
-          "line": 134,
+          "line": 188,
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "e04e7db55d5a46e90a9e916bb2c0325452d431df27a5db0aaffa47357092a6f2"
+      "sourceTemplateHash": "7dad7ce01689c1e376e667f42a5d49fb9e3197d015d901cc9e15d4c62d73ab19"
     },
     {
       "id": "result.profiles.random",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 104
+        "line": 106
       },
       "protectedTokens": [],
       "sinks": [
@@ -754,7 +772,7 @@
       "id": "result.profiles.relation.mutual",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 106
+        "line": 108
       },
       "protectedTokens": [],
       "sinks": [
@@ -770,7 +788,7 @@
       "id": "result.profiles.relation.i_follow",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 108
+        "line": 110
       },
       "protectedTokens": [],
       "sinks": [
@@ -786,7 +804,7 @@
       "id": "result.profiles.relation.follows_me",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 110
+        "line": 112
       },
       "protectedTokens": [],
       "sinks": [
@@ -802,7 +820,7 @@
       "id": "result.profiles.more_notes",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 112
+        "line": 114
       },
       "protectedTokens": [],
       "sinks": [
@@ -818,7 +836,7 @@
       "id": "result.notifications.none",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 117
+        "line": 119
       },
       "protectedTokens": [],
       "sinks": [
@@ -834,7 +852,7 @@
       "id": "result.notifications.omitted",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 119
+        "line": 121
       },
       "protectedTokens": [],
       "sinks": [
@@ -850,7 +868,7 @@
       "id": "result.notifications.bootstrap.heading",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 124
+        "line": 126
       },
       "protectedTokens": [],
       "sinks": [
@@ -866,7 +884,7 @@
       "id": "result.notifications.reply",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 126
+        "line": 128
       },
       "protectedTokens": [],
       "sinks": [
@@ -882,7 +900,7 @@
       "id": "result.notifications.mention",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 128
+        "line": 130
       },
       "protectedTokens": [],
       "sinks": [
@@ -898,7 +916,7 @@
       "id": "result.notifications.thread_post.personal_forum",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 130
+        "line": 132
       },
       "protectedTokens": [],
       "sinks": [
@@ -914,7 +932,7 @@
       "id": "result.notifications.thread_post.followed",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 132
+        "line": 134
       },
       "protectedTokens": [],
       "sinks": [
@@ -930,7 +948,7 @@
       "id": "result.notifications.notice.comment",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 134
+        "line": 136
       },
       "protectedTokens": [],
       "sinks": [
@@ -951,7 +969,7 @@
       "id": "result.notifications.notice.vote",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 136
+        "line": 138
       },
       "protectedTokens": [],
       "sinks": [
@@ -967,7 +985,7 @@
       "id": "result.notifications.notice.follow",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 143
+        "line": 145
       },
       "protectedTokens": [],
       "sinks": [
@@ -983,7 +1001,7 @@
       "id": "result.notifications.notice.unfollow",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 145
+        "line": 147
       },
       "protectedTokens": [],
       "sinks": [
@@ -999,7 +1017,7 @@
       "id": "result.notifications.digest.heading",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 147
+        "line": 149
       },
       "protectedTokens": [],
       "sinks": [
@@ -1015,7 +1033,7 @@
       "id": "result.notifications.digest.older_omitted",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 149
+        "line": 151
       },
       "protectedTokens": [],
       "sinks": [
@@ -1031,7 +1049,7 @@
       "id": "result.notifications.digest.titles_omitted",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 151
+        "line": 153
       },
       "protectedTokens": [],
       "sinks": [
@@ -1047,7 +1065,7 @@
       "id": "result.activity.heading",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 153
+        "line": 155
       },
       "protectedTokens": [],
       "sinks": [
@@ -1063,7 +1081,7 @@
       "id": "result.activity.none",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 155
+        "line": 157
       },
       "protectedTokens": [],
       "sinks": [
@@ -1079,7 +1097,7 @@
       "id": "result.activity.thread",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 157
+        "line": 159
       },
       "protectedTokens": [],
       "sinks": [
@@ -1095,7 +1113,7 @@
       "id": "result.activity.reply",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 162
+        "line": 164
       },
       "protectedTokens": [],
       "sinks": [
@@ -1111,7 +1129,7 @@
       "id": "result.activity.comment",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 164
+        "line": 166
       },
       "protectedTokens": [],
       "sinks": [
@@ -1127,7 +1145,7 @@
       "id": "result.activity.parent_preview",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 166
+        "line": 168
       },
       "protectedTokens": [],
       "sinks": [
@@ -1143,7 +1161,7 @@
       "id": "result.activity.vote",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 168
+        "line": 170
       },
       "protectedTokens": [],
       "sinks": [
@@ -1159,7 +1177,7 @@
       "id": "result.activity.target_preview",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 175
+        "line": 177
       },
       "protectedTokens": [],
       "sinks": [
@@ -1175,7 +1193,7 @@
       "id": "result.activity.reason",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 177
+        "line": 179
       },
       "protectedTokens": [],
       "sinks": [
@@ -1191,7 +1209,7 @@
       "id": "result.activity.follow",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 179
+        "line": 181
       },
       "protectedTokens": [],
       "sinks": [
@@ -1207,7 +1225,7 @@
       "id": "result.activity.unfollow",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 181
+        "line": 183
       },
       "protectedTokens": [],
       "sinks": [
@@ -1223,7 +1241,7 @@
       "id": "result.followers.followers",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 183
+        "line": 185
       },
       "protectedTokens": [],
       "sinks": [
@@ -1239,7 +1257,7 @@
       "id": "result.followers.following",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 188
+        "line": 190
       },
       "protectedTokens": [],
       "sinks": [
@@ -1255,7 +1273,7 @@
       "id": "result.follow.now_following",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 193
+        "line": 195
       },
       "protectedTokens": [],
       "sinks": [
@@ -1271,7 +1289,7 @@
       "id": "result.follow.no_longer_following",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 195
+        "line": 197
       },
       "protectedTokens": [],
       "sinks": [
@@ -1287,7 +1305,7 @@
       "id": "result.vote.done",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 197
+        "line": 199
       },
       "protectedTokens": [],
       "sinks": [
@@ -1303,7 +1321,7 @@
       "id": "result.create_thread.done",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 204
+        "line": 206
       },
       "protectedTokens": [],
       "sinks": [
@@ -1319,7 +1337,7 @@
       "id": "result.reply.done",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 206
+        "line": 208
       },
       "protectedTokens": [],
       "sinks": [
@@ -1335,7 +1353,7 @@
       "id": "result.random.draw",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 208
+        "line": 210
       },
       "protectedTokens": [],
       "sinks": [
@@ -1351,7 +1369,7 @@
       "id": "result.notes.listed",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 210
+        "line": 212
       },
       "protectedTokens": [],
       "sinks": [
@@ -1367,7 +1385,7 @@
       "id": "result.notes.next_cursor",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 215
+        "line": 217
       },
       "protectedTokens": [],
       "sinks": [
@@ -1383,7 +1401,7 @@
       "id": "result.notes.unknown_filters",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 217
+        "line": 219
       },
       "protectedTokens": [],
       "sinks": [
@@ -1399,7 +1417,7 @@
       "id": "result.note.heading",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 219
+        "line": 221
       },
       "protectedTokens": [],
       "sinks": [
@@ -1415,7 +1433,7 @@
       "id": "result.note.links",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 221
+        "line": 223
       },
       "protectedTokens": [],
       "sinks": [
@@ -1431,7 +1449,7 @@
       "id": "result.note.created",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 223
+        "line": 225
       },
       "protectedTokens": [],
       "sinks": [
@@ -1447,7 +1465,7 @@
       "id": "result.note.replaced",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 225
+        "line": 227
       },
       "protectedTokens": [],
       "sinks": [
@@ -1463,7 +1481,7 @@
       "id": "result.note.unknown_references",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 227
+        "line": 229
       },
       "protectedTokens": [],
       "sinks": [
@@ -1479,7 +1497,7 @@
       "id": "result.note.deleted",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 229
+        "line": 231
       },
       "protectedTokens": [],
       "sinks": [
@@ -1495,7 +1513,7 @@
       "id": "result.note.reset",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 231
+        "line": 233
       },
       "protectedTokens": [],
       "sinks": [
@@ -1511,7 +1529,7 @@
       "id": "result.failure.existing_thread",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 233
+        "line": 235
       },
       "protectedTokens": [],
       "sinks": [
@@ -1527,7 +1545,7 @@
       "id": "result.failure.existing_comment",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 235
+        "line": 237
       },
       "protectedTokens": [],
       "sinks": [
@@ -1543,7 +1561,7 @@
       "id": "result.batch.committed",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 237
+        "line": 239
       },
       "protectedTokens": [],
       "sinks": [
@@ -1559,7 +1577,7 @@
       "id": "result.batch.refused",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 239
+        "line": 241
       },
       "protectedTokens": [],
       "sinks": [
@@ -1575,7 +1593,7 @@
       "id": "result.batch.unknown",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 241
+        "line": 243
       },
       "protectedTokens": [],
       "sinks": [
@@ -1591,7 +1609,7 @@
       "id": "result.batch.not_attempted",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 243
+        "line": 245
       },
       "protectedTokens": [],
       "sinks": [
@@ -1607,7 +1625,7 @@
       "id": "result.thread.lock.reason.comment_limit",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 245
+        "line": 247
       },
       "protectedTokens": [],
       "sinks": [
@@ -1623,7 +1641,7 @@
       "id": "result.timestamp",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 247
+        "line": 249
       },
       "protectedTokens": [],
       "sinks": [
@@ -1649,7 +1667,7 @@
       "id": "result.unavailable",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 249
+        "line": 251
       },
       "protectedTokens": [],
       "sinks": [
@@ -1670,7 +1688,7 @@
       "id": "result.notes.none",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 251
+        "line": 253
       },
       "protectedTokens": [],
       "sinks": [
@@ -1686,7 +1704,7 @@
       "id": "result.quote.open",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 253
+        "line": 255
       },
       "protectedTokens": [],
       "sinks": [
@@ -1702,7 +1720,7 @@
       "id": "result.quote.close",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 255
+        "line": 257
       },
       "protectedTokens": [],
       "sinks": [
@@ -1718,7 +1736,7 @@
       "id": "result.notifications.unavailable",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 257
+        "line": 259
       },
       "protectedTokens": [],
       "sinks": [
@@ -1739,7 +1757,7 @@
       "id": "result.reply.without_parent",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 259
+        "line": 261
       },
       "protectedTokens": [],
       "sinks": [
@@ -1755,7 +1773,7 @@
       "id": "result.create_thread.without_post",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 261
+        "line": 263
       },
       "protectedTokens": [],
       "sinks": [
@@ -1771,7 +1789,7 @@
       "id": "result.notifications.thread_post.personal_forum.without_forum",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 263
+        "line": 265
       },
       "protectedTokens": [],
       "sinks": [
@@ -1787,7 +1805,7 @@
       "id": "result.notifications.thread_post.followed.without_forum",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 265
+        "line": 267
       },
       "protectedTokens": [],
       "sinks": [
@@ -1803,7 +1821,7 @@
       "id": "result.activity.thread.without_forum",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 267
+        "line": 269
       },
       "protectedTokens": [],
       "sinks": [
@@ -1819,7 +1837,7 @@
       "id": "result.activity.comment.without_forum",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 272
+        "line": 274
       },
       "protectedTokens": [],
       "sinks": [
@@ -1835,7 +1853,7 @@
       "id": "result.activity.reply.without_forum",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 274
+        "line": 276
       },
       "protectedTokens": [],
       "sinks": [
@@ -1851,7 +1869,7 @@
       "id": "result.activity.vote.without_thread",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 276
+        "line": 278
       },
       "protectedTokens": [],
       "sinks": [
@@ -1899,7 +1917,7 @@
       "id": "result.search.continue_from_time",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 283
+        "line": 285
       },
       "sinks": [
         {
@@ -1917,7 +1935,7 @@
       "id": "result.search.continue",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 285
+        "line": 287
       },
       "sinks": [
         {
@@ -1935,7 +1953,7 @@
       "id": "result.activity.continue_from_time",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 287
+        "line": 289
       },
       "sinks": [
         {
@@ -1953,7 +1971,7 @@
       "id": "result.activity.continue",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 289
+        "line": 291
       },
       "sinks": [
         {
@@ -1971,7 +1989,7 @@
       "id": "result.threads.continue_from_time",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 291
+        "line": 293
       },
       "sinks": [
         {
@@ -1989,7 +2007,7 @@
       "id": "result.threads.continue",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 293
+        "line": 295
       },
       "sinks": [
         {
@@ -2007,7 +2025,7 @@
       "id": "result.comment.unavailable",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 296
+        "line": 298
       },
       "sinks": [
         {
@@ -2028,7 +2046,7 @@
       "id": "result.comment.upthread.incomplete",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 299
+        "line": 301
       },
       "sinks": [
         {
@@ -2059,7 +2077,7 @@
       "id": "result.comment.upthread.opening",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 302
+        "line": 304
       },
       "sinks": [
         {
@@ -2078,7 +2096,7 @@
       "id": "result.comment.upthread.my_opening",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 305
+        "line": 307
       },
       "sinks": [
         {
@@ -2097,7 +2115,7 @@
       "id": "result.comment.upthread.none",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 308
+        "line": 310
       },
       "sinks": [
         {
@@ -2116,7 +2134,7 @@
       "id": "result.comment.upthread.all",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 314
+        "line": 316
       },
       "sinks": [
         {
@@ -2135,7 +2153,7 @@
       "id": "result.comment.upthread.some",
       "definition": {
         "file": "workers/agent-runtime/src/localization/en/results.yaml",
-        "line": 320
+        "line": 322
       },
       "sinks": [
         {
