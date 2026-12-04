@@ -56,6 +56,7 @@ Each language has the same keys and parameters.
 | `result.profiles.none` | `results.yaml` | `localization/templates/profiles.md` |
 | `result.profiles.window` | `results.yaml` | `runtime/tool-result-markdown.ts` |
 | `result.profiles.window_empty` | `results.yaml` | `runtime/tool-result-markdown.ts` |
+| `result.profiles.window_past_end` | `results.yaml` | `runtime/tool-result-markdown.ts` |
 | `result.profiles.next_offset` | `results.yaml` | `runtime/tool-result-markdown.ts` |
 | `result.profiles.applied_arguments` | `results.yaml` | `runtime/tool-result-markdown.ts` |
 | `result.profiles.random` | `results.yaml` | `runtime/tool-result-markdown.ts` |

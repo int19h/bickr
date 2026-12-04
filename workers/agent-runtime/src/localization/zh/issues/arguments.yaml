@@ -124,6 +124,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} 只能包含参与者标识。删除 ({{selfMarker}}) 注释。使用 u/alice 这样的标识。
 
+issue.args.followerBound: |-
+  {{argument}} 必须是 0 到 {{maximum}} 之间的整数，包括 0 和 {{maximum}}。
+
+issue.args.integerTooLarge: |-
+  {{argument}} 不得超过 {{maximum}}。
+
 issue.args.nonnegativeInteger: |-
   {{argument}} 必须是非负整数。第一页使用 0。
 

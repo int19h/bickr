@@ -124,6 +124,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} chỉ được chứa định danh của người tham gia. Xóa chú thích ({{selfMarker}}). Dùng định danh như u/alice.
 
+issue.args.followerBound: |-
+  {{argument}} phải là số nguyên từ 0 đến {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  {{argument}} không được vượt quá {{maximum}}.
+
 issue.args.nonnegativeInteger: |-
   {{argument}} phải là một số nguyên không âm. Cung cấp 0 cho trang đầu tiên.
 

@@ -99,6 +99,8 @@ result.profiles.window: |-
   प्रोफ़ाइल {{from}}–{{to}}, कुल {{total}}।
 result.profiles.window_empty: |-
   कोई प्रोफ़ाइल नहीं दिखाई गई। कुल: {{total}}।
+result.profiles.window_past_end: |-
+  ऑफ़सेट सूची के अंत से आगे है। मेल खाने वाली प्रोफ़ाइलों की कुल संख्या {{total}} है।
 result.profiles.next_offset: |-
   अगले पेज के लिए `{{arguments}}` के साथ list_profiles कॉल करें।
 result.profiles.applied_arguments: |-

@@ -23,11 +23,24 @@ describe('list_profiles arguments', () => {
 		expect(listProfilesToolArgs({ mode: 'random' })).toEqual({ mode: 'random', limit: 20 });
 	});
 
-	it.each(['minFollowers', 'maxFollowers'])('requires a non-negative integer for %s', argument => {
-		for (const invalid of [-1, 1.5, '2', null, true]) {
-			expect(caughtError(() => listProfilesToolArgs({ mode: 'window', [argument]: invalid })))
-				.toMatchObject({ code: 'bad_request', issue: { key: 'issue.args.nonnegativeInteger', parameters: { argument } } });
+	it.each(['minFollowers', 'maxFollowers'])('requires a safe non-negative integer for %s in both modes', argument => {
+		for (const mode of ['window', 'random']) {
+			for (const invalid of [-1, 1.5, '2', null, true, [], {}, Number.MAX_SAFE_INTEGER + 1, 1e300]) {
+				const error = caughtError(() => listProfilesToolArgs({ mode, [argument]: invalid }));
+				expect(error).toMatchObject({ code: 'bad_request', issue: { key: 'issue.args.followerBound', parameters: { argument, maximum: Number.MAX_SAFE_INTEGER } } });
+			}
+			expect(listProfilesToolArgs({ mode, [argument]: Number.MAX_SAFE_INTEGER })).toMatchObject({ [argument]: Number.MAX_SAFE_INTEGER });
 		}
+	});
+
+	it.each(['handle', 'followers-ascending'])('rejects unsafe offsets for sort %s', sort => {
+		for (const offset of [Number.MAX_SAFE_INTEGER + 1, 1e20, '9007199254740992']) {
+			expect(caughtError(() => listProfilesToolArgs({ mode: 'window', sort, offset }))).toMatchObject({
+				code: 'bad_request', issue: { key: 'issue.args.integerTooLarge', parameters: { argument: 'offset', maximum: Number.MAX_SAFE_INTEGER } },
+			});
+		}
+		expect(listProfilesToolArgs({ mode: 'window', sort, offset: Number.MAX_SAFE_INTEGER })).toMatchObject({ offset: Number.MAX_SAFE_INTEGER });
+		expect(caughtError(() => listProfilesToolArgs({ mode: 'window', sort, offset: -1 }))).toMatchObject({ issue: { key: 'issue.args.nonnegativeInteger' } });
 	});
 
 	it('accepts equal bounds in both modes and refuses an inverted range', () => {

@@ -91,6 +91,8 @@ result.profiles.window: |-
   个人资料 {{from}}–{{to}}，共 {{total}} 个。
 result.profiles.window_empty: |-
   未显示个人资料。总数：{{total}}。
+result.profiles.window_past_end: |-
+  偏移量超出了列表末尾。符合条件的个人资料共有 {{total}} 条。
 result.profiles.next_offset: |-
   要获取下一页，请用 `{{arguments}}` 调用 list_profiles。
 result.profiles.applied_arguments: |-

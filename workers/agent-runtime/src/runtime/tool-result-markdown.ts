@@ -173,12 +173,17 @@ class MarkdownResultRenderer {
 				...(page.minFollowers !== undefined ? { minFollowers: page.minFollowers } : {}),
 				...(page.maxFollowers !== undefined ? { maxFollowers: page.maxFollowers } : {}),
 			};
-			if (page.mode === 'random') {
+			if (page.total === 0) {
+				pageLine = this.text.format('result.profiles.none');
+			} else if (page.mode === 'random') {
 				pageLine = this.text.format('result.profiles.random', { count: shown, total: page.total });
 			} else {
 				const offset = page.offset + shown;
-				pageLine = shown === 0 ? this.text.format('result.profiles.window_empty', { total: page.total })
-					: this.text.format('result.profiles.window', { from: page.offset + 1, to: offset, total: page.total });
+				if (shown === 0) {
+					pageLine = this.text.format(page.offset >= page.total ? 'result.profiles.window_past_end' : 'result.profiles.window_empty', { total: page.total });
+				} else {
+					pageLine = this.text.format('result.profiles.window', { from: page.offset + 1, to: offset, total: page.total });
+				}
 				if (offset < page.total) {
 					const args = { mode: 'window', limit: page.limit, offset, ...applied };
 					next = this.text.format('result.profiles.next_offset', { arguments: JSON.stringify(args) });

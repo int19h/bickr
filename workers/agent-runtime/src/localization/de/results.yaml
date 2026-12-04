@@ -99,6 +99,8 @@ result.profiles.window: |-
   Profile {{from}}–{{to}} von {{total}}.
 result.profiles.window_empty: |-
   Keine Profile angezeigt. Gesamt: {{total}}.
+result.profiles.window_past_end: |-
+  Der Versatz liegt hinter dem Ende der Liste. Insgesamt passende Profile: {{total}}.
 result.profiles.next_offset: |-
   Rufen Sie für die nächste Seite list_profiles mit `{{arguments}}` auf.
 result.profiles.applied_arguments: |-

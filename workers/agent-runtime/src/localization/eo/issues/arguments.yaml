@@ -130,6 +130,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} devas enhavi nur partoprenantan identigilon. Forigu la kromnoton ({{selfMarker}}). Uzu identigilon kiel u/alice.
 
+issue.args.followerBound: |-
+  {{argument}} devas esti entjero de 0 ĝis {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  {{argument}} devas esti maksimume {{maximum}}.
+
 issue.args.nonnegativeInteger: |-
   {{argument}} devas esti nenegativa entjero. Donu 0 por la unua paĝo.
 

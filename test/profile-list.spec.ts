@@ -42,6 +42,31 @@ async function seedProfiles() {
 	return db;
 }
 
+async function seedWorldForPlan(worldId: string, participants: number, follows: number) {
+	const db = testEnv.BICKR_D1;
+	const sequence = `WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i + 1 FROM seq WHERE i + 1 < ?2)`;
+	await db.batch([
+		db.prepare(`${sequence}
+			INSERT INTO entity_lifecycle_identity_claims (key_kind, key_scope, key_value, entity_kind,
+			 entity_id, owner_user_id, claim_state, created_at, updated_at)
+			SELECT 'bot_handle', ?1, 'member' || i, 'bot', ?1 || i, 'owner', 'active', ?3, ?3 FROM seq`)
+			.bind(worldId, participants, now),
+		db.prepare(`${sequence}
+			INSERT INTO bots_index (bot_id, home_world_id, home_world_handle, handle, display_name,
+			 owner_user_id, short_bio, created_at, updated_at)
+			SELECT ?1 || i, ?1, ?1, 'member' || i, 'Member ' || i, 'owner', 'Bio ' || i, ?3, ?3 FROM seq`)
+			.bind(worldId, participants, now),
+	]);
+	if (follows > 0) {
+		// Each source follows distinct participants in the same world, excluding itself.
+		await db.prepare(`WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i + 1 FROM seq WHERE i + 1 < ?2)
+			INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at)
+			SELECT ?1, ?1 || CAST(i % ?3 AS INTEGER),
+			       ?1 || CAST((i % ?3 + 1 + i / CAST(?3 AS INTEGER)) % ?3 AS INTEGER), ?4 FROM seq`)
+			.bind(worldId, follows, participants, now).run();
+	}
+}
+
 describe("public profile list in local D1", () => {
 	it("sorts by the displayed active follower count and keeps handle ties in both directions", async () => {
 		const db = await seedProfiles();
@@ -70,13 +95,25 @@ describe("public profile list in local D1", () => {
 		expect(await list({ ...window, minFollowers: 2, maxFollowers: 3, offset: 10 }))
 			.toMatchObject({ total: 3, hasMore: false, profiles: [] });
 		expect(await list({ ...window, minFollowers: 4 })).toMatchObject({ total: 0, hasMore: false, profiles: [] });
+		for (const sort of ["handle", "followers-ascending"] as const) {
+			expect(await list({ ...window, sort, offset: Number.MAX_SAFE_INTEGER })).toMatchObject({ total: 4, hasMore: false, profiles: [] });
+		}
 		const sample = await list({ mode: "random", limit: 1, minFollowers: 2, maxFollowers: 2 });
 		expect(sample).toMatchObject({ total: 2, minFollowers: 2, maxFollowers: 2, profiles: [{ followers: 2 }] });
 		expect(["alpha", "beta"]).toContain(sample.profiles[0]?.handle);
 	});
 
-	it("looks up follows by followed ID and follower state by participant ID in each counted query", async () => {
-		const db = await seedProfiles();
+	it("bounds every counted page to one world with stale statistics and unrelated world growth", async () => {
+		const db = testEnv.BICKR_D1;
+		await seedWorldForPlan("seed", 2, 1);
+		await db.prepare("ANALYZE").run();
+		await seedWorldForPlan("A", 250, 8104);
+		const graph = await db.prepare(`SELECT COUNT(*) AS total FROM follows AS f
+			JOIN bots_index AS source ON source.bot_id = f.follower_bot_id
+			JOIN bots_index AS target ON target.bot_id = f.followed_bot_id
+			WHERE f.world_id = 'A' AND source.home_world_id = 'A' AND target.home_world_id = 'A'
+			AND source.bot_id <> target.bot_id`).first<{ total: number }>();
+		expect(graph?.total).toBe(8104);
 		const statements: string[] = [];
 		const recordingDb = {
 			prepare(sql: string) {
@@ -86,22 +123,34 @@ describe("public profile list in local D1", () => {
 			batch: db.batch.bind(db),
 		};
 		for (const sort of ["handle", "followers-ascending", "followers-descending"] as const) {
-			await listWorldPublicProfiles(recordingDb, world, viewer, { mode: "window", sort, minFollowers: 0, limit: 2 });
+			await listWorldPublicProfiles(recordingDb, "A", "A0", { mode: "window", sort, minFollowers: 0, limit: 50 });
 		}
-		await listWorldPublicProfiles(recordingDb, world, viewer, { mode: "random", minFollowers: 0, limit: 2 });
+		await listWorldPublicProfiles(recordingDb, "A", "A0", { mode: "random", minFollowers: 0, limit: 50 });
 		expect(new Set(statements).size).toBe(4);
 		expect(statements).toHaveLength(4);
-		for (const statement of statements) {
-			const plan = await db.prepare(`EXPLAIN QUERY PLAN ${statement}`).bind(world, viewer, 0, null, 2, 0).all<{ detail: string }>();
+		const bind = ["A", "A0", 0, null, 50, 0];
+		const rowsBeforeGrowth = await Promise.all(statements.map(async statement =>
+			(await db.prepare(statement).bind(...bind).all()).meta.rows_read));
+		await seedWorldForPlan("away", 2000, 0);
+		for (const [index, statement] of statements.entries()) {
+			const plan = await db.prepare(`EXPLAIN QUERY PLAN ${statement}`).bind(...bind).all<{ detail: string }>();
 			const steps = plan.results.map(row => row.detail);
 			expect(steps).toEqual(expect.arrayContaining([
 				expect.stringMatching(/SEARCH b USING INDEX \S+ \(home_world_id=\?/),
 				expect.stringMatching(/SEARCH f USING COVERING INDEX \S+ \(followed_bot_id=\?\)/),
 				expect.stringMatching(/SEARCH follower USING INDEX \S+ \(bot_id=\?\)/),
 			]));
+			expect(steps.filter(step => /^(SEARCH|SCAN) b\b/.test(step))).toEqual([
+				expect.stringMatching(/^SEARCH b USING INDEX \S+ \(home_world_id=\?/),
+			]);
+			const page = await db.prepare(statement).bind(...bind).all<{ total: number }>();
+			expect(page.results).toHaveLength(50);
+			expect(page.results[0]?.total).toBe(249);
+			// A random sample can differ in how many of its relationship probes find a row.
+			expect(Math.abs(page.meta.rows_read - rowsBeforeGrowth[index]!)).toBeLessThanOrEqual(100);
 		}
 		statements.length = 0;
-		await listWorldPublicProfiles(recordingDb, world, viewer, { mode: "window", sort: "handle", limit: 2 });
+		await listWorldPublicProfiles(recordingDb, "A", "A0", { mode: "window", sort: "handle", limit: 2 });
 		expect(statements[1]).toContain("ORDER BY handle ASC");
 		expect(statements.every(statement => !statement.includes("WITH counted"))).toBe(true);
 	});

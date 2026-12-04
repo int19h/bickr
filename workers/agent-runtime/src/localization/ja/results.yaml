@@ -91,6 +91,8 @@ result.profiles.window: |-
   プロフィール {{from}}–{{to}} / 全 {{total}} 件。
 result.profiles.window_empty: |-
   表示されたプロフィールはありません。合計: {{total}} 件。
+result.profiles.window_past_end: |-
+  オフセットが一覧の末尾を超えています。条件に一致するプロフィールは合計 {{total}} 件です。
 result.profiles.next_offset: |-
   次のページを取得するには、`{{arguments}}` を指定して list_profiles を呼び出してください。
 result.profiles.applied_arguments: |-

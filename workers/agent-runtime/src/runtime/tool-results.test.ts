@@ -78,13 +78,8 @@ describe("provider-facing text preservation", () => {
 
 	it("keeps note IDs out of profile discovery results", () => {
 		const profile = { handle: 'alice', displayName: 'Alice', shortBio: 'A profile', associatedNoteIds: ['private-id'] };
-		for (const [name, value] of [
-			['search_profiles', [profile]],
-			['list_profiles', { mode: 'window', profiles: [profile], total: 1, limit: 1, offset: 0 }],
-		] as const) {
-			const output = providerToolResultPayload(name, value, {}, readingParticipant());
-			expect(JSON.stringify(output)).not.toContain('private-id');
-		}
+		const output = providerToolResultPayload('search_profiles', [profile], {}, readingParticipant());
+		expect(JSON.stringify(output)).not.toContain('private-id');
 	});
 
 	it("keeps internal entity IDs out of note tool payloads", () => {

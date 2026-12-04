@@ -130,6 +130,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} muss ausschließlich eine Teilnehmerkennung enthalten. Entfernen Sie die Anmerkung ({{selfMarker}}). Nutzen Sie eine Kennung wie u/alice.
 
+issue.args.followerBound: |-
+  {{argument}} muss eine ganze Zahl von 0 bis {{maximum}} sein.
+
+issue.args.integerTooLarge: |-
+  {{argument}} darf höchstens {{maximum}} sein.
+
 issue.args.nonnegativeInteger: |-
   {{argument}} muss eine nichtnegative ganze Zahl sein. Geben Sie 0 für die erste Seite an.
 

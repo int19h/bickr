@@ -133,6 +133,18 @@ describe('Markdown result views', () => {
 		expect(output).not.toContain('next page');
 	});
 
+	it.each(instructionLocales)('distinguishes a past-end window from no matches in %s, including on replay', async locale => {
+		const localized = botText(locale);
+		for (const total of [0, 249]) {
+			const page = { mode: 'window' as const, limit: 2, offset: 1000, total, hasMore: false, minFollowers: 0, profiles: [] };
+			const view = (await buildToolResultView({ kind: 'profiles_listed', page }, { ...context(), text: localized }))!;
+			const stored = JSON.parse(JSON.stringify(view));
+			const line = total ? localized.format('result.profiles.window_past_end', { total }) : localized.format('result.profiles.none');
+			const expected = localized.format('result.profiles.applied_arguments', { page: line, arguments: '{"minFollowers":0}' });
+			expect(renderToolResultView(stored, testViewRenderContext(view, localized))).toBe(expected);
+		}
+	});
+
 	it.each(cases.flatMap((test, index) => [undefined, 1, 30, 100].map(budget => ({ ...test, index, budget }))))('renders $name case $index with budget $budget', async ({ envelope, index, budget }) => {
 		const view = await buildToolResultView(envelope, context(), budget);
 		expect(view).not.toBeNull();

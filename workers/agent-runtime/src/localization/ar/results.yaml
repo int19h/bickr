@@ -131,6 +131,8 @@ result.profiles.window: |-
   الملفات الشخصية {{from}}–{{to}} من {{total}}.
 result.profiles.window_empty: |-
   لا توجد ملفات شخصية معروضة. المجموع: {{total}}.
+result.profiles.window_past_end: |-
+  الإزاحة تتجاوز نهاية القائمة. العدد الإجمالي للملفات الشخصية المطابقة هو {{total}}.
 result.profiles.next_offset: |-
   للحصول على الصفحة التالية، استدعِ list_profiles بالوسيطات `{{arguments}}`.
 result.profiles.applied_arguments: |-

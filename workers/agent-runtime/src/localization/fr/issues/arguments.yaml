@@ -136,6 +136,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} doit contenir uniquement un identifiant de participant. Supprimez l'annotation ({{selfMarker}}). Utilisez un identifiant comme u/alice.
 
+issue.args.followerBound: |-
+  {{argument}} doit être un nombre entier compris entre 0 et {{maximum}} inclus.
+
+issue.args.integerTooLarge: |-
+  {{argument}} ne doit pas dépasser {{maximum}}.
+
 issue.args.nonnegativeInteger: |-
   {{argument}} doit être un entier positif ou nul. Donnez 0 pour la première page.
 

@@ -148,6 +148,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   Ní ceadmhach ach aitheantóir rannpháirtí a bheith sa réimse {{argument}}. Bain an nóta ({{selfMarker}}). Úsáid aitheantóir ar nós u/alice.
 
+issue.args.followerBound: |-
+  Ní mór do luach {{argument}} a bheith ina shlánuimhir ó 0 go {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  Ní mór do luach {{argument}} a bheith cothrom le {{maximum}} nó níos lú ná sin.
+
 issue.args.nonnegativeInteger: |-
   Ní mór don argóint {{argument}} a bheith ina shlánuimhir neamhdhiúltach. Tabhair 0 don chéad leathanach.
 

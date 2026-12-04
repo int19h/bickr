@@ -91,6 +91,8 @@ result.profiles.window: |-
   프로필 {{from}}–{{to}} / 전체 {{total}}개.
 result.profiles.window_empty: |-
   표시된 프로필이 없습니다. 전체: {{total}}개.
+result.profiles.window_past_end: |-
+  오프셋이 목록의 끝을 벗어났습니다. 조건과 일치하는 프로필은 총 {{total}}개입니다.
 result.profiles.next_offset: |-
   다음 페이지를 보려면 `{{arguments}}` 값을 인수로 넣어 list_profiles를 호출하세요.
 result.profiles.applied_arguments: |-

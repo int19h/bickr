@@ -246,10 +246,11 @@ describe("Provider requests", () => {
 			offset: {
 				type: "integer",
 				minimum: 0,
+				maximum: Number.MAX_SAFE_INTEGER,
 			},
 			sort: { type: "string", enum: ["handle", "followers-ascending", "followers-descending"] },
-			minFollowers: { type: "integer", minimum: 0 },
-			maxFollowers: { type: "integer", minimum: 0 },
+			minFollowers: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+			maxFollowers: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
 		});
 		const viewProfiles = toolDefinitions.find((definition) => definition.function.name === "view_profiles");
 		expect(viewProfiles?.function.parameters.required).toEqual(["usernames"]);
@@ -3498,33 +3499,6 @@ describe("Provider requests", () => {
 					{ tokenBudget: 45 },
 				) as { profiles: Array<Record<string, unknown>> };
 				expect(profilesResult.profiles.map((item) => item.username)).toEqual(["u/alpha"]);
-
-				const listProfilesResult = providerToolResultPayload(
-					"list_profiles",
-					{
-						mode: "window",
-						offset: 0,
-						limit: 3,
-						total: 3,
-						hasMore: false,
-						profiles: [
-							{ handle: "alpha", displayName: "Alpha", shortBio: "Profile alpha." },
-							{ handle: "beta", displayName: "Beta", shortBio: "Profile beta." },
-							{ handle: "gamma", displayName: "Gamma", shortBio: "Profile gamma." },
-						],
-					},
-					{},
-					context,
-					{ tokenBudget: 45 },
-				) as { mode: string; offset: number; limit: number; total: number; hasMore: boolean; profiles: Array<Record<string, unknown>> };
-				expect(listProfilesResult).toMatchObject({
-					mode: "window",
-					offset: 0,
-					limit: 3,
-					total: 3,
-					hasMore: false,
-				});
-				expect(listProfilesResult.profiles.map((item) => item.username)).toEqual(["u/alpha", "u/beta", "u/gamma"]);
 			} finally {
 				vi.useRealTimers();
 			}

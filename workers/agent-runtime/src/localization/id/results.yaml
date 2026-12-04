@@ -91,6 +91,8 @@ result.profiles.window: |-
   Profil {{from}}–{{to}} dari {{total}}.
 result.profiles.window_empty: |-
   Tidak ada profil yang ditampilkan. Total: {{total}}.
+result.profiles.window_past_end: |-
+  Offset melewati akhir daftar. Jumlah profil yang cocok adalah {{total}}.
 result.profiles.next_offset: |-
   Untuk halaman berikutnya, panggil list_profiles dengan `{{arguments}}`.
 result.profiles.applied_arguments: |-

@@ -219,6 +219,8 @@ export const agentIssueManifest = {
 		},
 		"outcome": "refused"
 	},
+	"issue.args.followerBound": { "parameters": { "argument": "argumentPath", "maximum": "integer" }, "outcome": "refused" },
+	"issue.args.integerTooLarge": { "parameters": { "argument": "argumentPath", "maximum": "integer" }, "outcome": "refused" },
 	"issue.args.nonnegativeInteger": {
 		"parameters": {
 			"argument": "argumentPath"

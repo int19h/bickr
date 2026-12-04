@@ -107,6 +107,8 @@ result.profiles.window: |-
   Profili {{from}}–{{to}} di {{total}}.
 result.profiles.window_empty: |-
   Nessun profilo mostrato. Totale: {{total}}.
+result.profiles.window_past_end: |-
+  L'offset supera la fine dell'elenco. Il numero totale di profili corrispondenti è {{total}}.
 result.profiles.next_offset: |-
   Per la pagina successiva, chiama list_profiles con `{{arguments}}`.
 result.profiles.applied_arguments: |-

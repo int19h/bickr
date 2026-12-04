@@ -5,7 +5,6 @@ import { formatCommentRef, formatThreadRef, parseCommentRef, parseThreadRef } fr
 import { isToolResultEnvelope, legacyToolResultEnvelope, storedReadAudit, storedVisitAudit } from '@bickr/shared/legacy-tool-result-adapter';
 import type { ToolResultEnvelope, ToolResultProfileAction, ToolResultVote, ViewedProfileResult } from '@bickr/shared/tool-results';
 import {
-	botProfileListSorts,
 	type BotFollowUsernameQueryResult,
 	type LegacyNotificationEvent,
 	type NotificationCommentPostRef,
@@ -144,7 +143,6 @@ export function providerToolResultPayload(
 		case 'posts_read': return providerTypedReadResult(semanticResult.read, context);
 		case 'comments_read': return providerCommentListResult(semanticResult, context, options.tokenBudget);
 		case 'profiles_searched': return pruneProviderArrayForBudget(semanticResult.profiles.map(profile => providerProfile(runtimeRecord(profile))), options.tokenBudget).items;
-		case 'profiles_listed': return providerProfileListResult(runtimeRecord(semanticResult.page));
 		case 'notifications_checked': return providerCheckNotificationsResult(semanticResult.events, context, options.tokenBudget);
 		case 'activity_viewed': return providerActivityFeedResult(context, runtimeRecord(semanticResult.feed), options.tokenBudget);
 		case 'followers_queried': return providerFollowerQueryResult(runtimeRecord(semanticResult.result));
@@ -178,9 +176,6 @@ export function providerToolResultPayload(
 	if (canonical === 'search_profiles' && Array.isArray(result)) {
 		const profiles = result.map((item) => providerProfile(runtimeRecord(item)));
 		return pruneProviderArrayForBudget(profiles, options.tokenBudget).items;
-	}
-	if (canonical === 'list_profiles') {
-		return providerProfileListResult(runtimeRecord(result));
 	}
 	if (canonical === 'view_profiles') {
 		if (semanticResult.kind === 'profile_viewed') return providerViewedProfiles(semanticResult.profiles, context.self, options.tokenBudget);
@@ -1172,43 +1167,6 @@ function providerProfile(record: Record<string, unknown>): Record<string, unknow
 		isFollowingMe: record.isFollowingMe === true,
 		followers: numberValue(record.followers) ?? 0,
 	});
-}
-
-// Legacy history copies the entire recorded page. Live pages use the typed view budget.
-function providerProfileListResult(record: Record<string, unknown>): Record<string, unknown> {
-	const profiles = Array.isArray(record.profiles) ? record.profiles.map((item) => providerProfile(runtimeRecord(item))) : [];
-	const mode = stringValue(record.mode) === 'random' ? 'random' : 'window';
-	const limit = numberValue(record.limit) ?? profiles.length;
-	const total = numberValue(record.total) ?? profiles.length;
-	const minFollowers = numberValue(record.minFollowers);
-	const maxFollowers = numberValue(record.maxFollowers);
-	const filters = {
-		...(minFollowers !== undefined ? { minFollowers } : {}),
-		...(maxFollowers !== undefined ? { maxFollowers } : {}),
-	};
-	if (mode === 'random') {
-		return {
-			mode,
-			limit,
-			total,
-			...filters,
-			profiles,
-		};
-	}
-	const offset = numberValue(record.offset) ?? 0;
-	const nextOffset = offset + profiles.length;
-	const sort = botProfileListSorts.find(value => value === record.sort);
-	return {
-		mode,
-		offset,
-		limit,
-		total,
-		...filters,
-		...(sort !== undefined ? { sort } : {}),
-		hasMore: nextOffset < total,
-		...(nextOffset < total ? { nextOffset } : {}),
-		profiles,
-	};
 }
 
 function providerFollowerQueryResult(record: Record<string, unknown>): BotFollowUsernameQueryResult {

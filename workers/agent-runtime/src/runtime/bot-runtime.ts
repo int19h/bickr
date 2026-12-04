@@ -6394,7 +6394,7 @@ export class BotRuntime {
 			readNote: (id) => this.notes.read(bot.text, id, bot.id),
 			writeNote: (id, content, links) => this.writeNote(id, content, links, runContext.inferenceAttribution, beforeMutation),
 			deleteNote: (id) => this.deleteNote(bot.text, id, beforeMutation),
-			viewProfiles: (profileBot, usernames, profileRunId, seenVia) => this.viewProfilesForUsernames(profileBot, usernames, profileRunId, seenVia, true, false),
+			viewProfiles: (profileBot, usernames) => this.viewProfilesForUsernames(profileBot, usernames, true),
 		});
 		return tools.executeTool(bot, runId, name, args, runContext, onResult);
 	}
@@ -6758,7 +6758,7 @@ export class BotRuntime {
 		const unknown: ViewedProfileResult[] = [];
 		for (let offset = 0; offset < candidates.length && unknown.length < maxBulkToolTargets; offset += maxBulkToolTargets) {
 			const batch = candidates.slice(offset, offset + maxBulkToolTargets);
-			const returned = await this.viewProfilesForUsernames(bot, batch, runId, 'synthetic:view_profiles', false, false);
+			const returned = await this.viewProfilesForUsernames(bot, batch, false);
 			const byHandle = new Map(returned.map(profile => [profile.handle, profile]));
 			for (const handle of batch) {
 				const profile = byHandle.get(handle);
@@ -6793,25 +6793,13 @@ export class BotRuntime {
 	private async viewProfilesForUsernames(
 		bot: BotDocument,
 		handles: string[],
-		runId: string,
-		seenVia: string,
 		strict: boolean,
-		markSeen: boolean,
 	): Promise<ViewedProfileResult[]> {
 		const profiles = await botPublicProfilesByHandles(this.env.BICKR_KV, this.env.BICKR_D1, bot.homeWorldId, handles);
 		if (strict) {
 			const found = new Set(profiles.map((profile) => profile.handle));
 			const missing = handles.find((handle) => !found.has(handle));
 			if (missing) throw new RepositoryError('not_found', `Profile u/${missing} not found.`, 404);
-		}
-		if (markSeen && profiles.length > 0) {
-			await markBotSeenContent(
-				this.env.BICKR_D1,
-				bot.id,
-				profiles.map((profile) => ({ type: 'bot', id: profile.id })),
-				seenVia,
-				runId,
-			);
 		}
 		const related = await botProfileRelationshipSummaries(this.env.BICKR_D1, bot.id, profiles);
 		if (!notesEnabled(bot.toolSettings)) return related;

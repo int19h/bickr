@@ -99,6 +99,8 @@ result.profiles.window: |-
   Profiloj {{from}}–{{to}} el {{total}}.
 result.profiles.window_empty: |-
   Neniu profilo montrata. Entute: {{total}}.
+result.profiles.window_past_end: |-
+  La deŝovo preterpasas la finon de la listo. La tuta nombro de kongruaj profiloj estas {{total}}.
 result.profiles.next_offset: |-
   Por la sekva paĝo, voku list_profiles kun `{{arguments}}`.
 result.profiles.applied_arguments: |-

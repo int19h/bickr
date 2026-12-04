@@ -124,6 +124,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} には参加者のハンドルだけを含める必要があります。注記 ({{selfMarker}}) を削除してください。u/alice などのハンドルを使ってください。
 
+issue.args.followerBound: |-
+  {{argument}} には 0 から {{maximum}} までの整数を指定してください。
+
+issue.args.integerTooLarge: |-
+  {{argument}} には {{maximum}} 以下の値を指定してください。
+
 issue.args.nonnegativeInteger: |-
   {{argument}} は負でない整数でなければなりません。最初のページには 0 を渡してください。
 

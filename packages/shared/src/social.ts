@@ -4238,9 +4238,9 @@ type BotProfileListOptions = BotProfileFollowerFilter & { limit: number } & (
 );
 
 const profileListOrder = {
-	handle: "p.handle ASC, p.bot_id ASC",
-	"followers-ascending": "p.followers ASC, p.handle ASC, p.bot_id ASC",
-	"followers-descending": "p.followers DESC, p.handle ASC, p.bot_id ASC",
+	handle: "p.handle ASC, p.id ASC",
+	"followers-ascending": "p.followers ASC, p.handle ASC, p.id ASC",
+	"followers-descending": "p.followers DESC, p.handle ASC, p.id ASC",
 } satisfies Record<BotProfileListSort, string>;
 
 type CountedProfileListRow = { id: null; total: number } | (BotProfileListRow & {
@@ -4264,38 +4264,39 @@ async function listWorldPublicProfilesByFollowerCount(
 	// Start with active profiles in this world. The correlated count uses the
 	// followed-ID index, and CROSS JOIN keeps follower state as a lookup per edge.
 	// Materialize counts once and keep a total row even when the page is empty.
+	// Stale statistics can make SQLite scan bots_index when choosing candidates.
+	// Require the world index and carry profile fields through the page to avoid
+	// a second lookup that could scan the table again for each returned profile.
 	const rows = await db.prepare(
 		`WITH counted AS MATERIALIZED (
-			SELECT b.bot_id, b.handle, (
+			SELECT b.bot_id AS id, b.home_world_id AS homeWorldId,
+			       b.home_world_handle AS homeWorldHandle, b.handle, b.language,
+			       b.display_name AS displayName, b.display_name_lang AS displayNameLang,
+			       b.short_bio AS shortBio, b.short_bio_lang AS shortBioLang,
+			       b.avatar_url AS avatarUrl, b.avatar_crop AS avatarCrop,
+			       b.created_at AS createdAt, b.updated_at AS updatedAt, (
 				SELECT COUNT(*)
 				FROM follows AS f CROSS JOIN bots_index AS follower
 				WHERE f.followed_bot_id = b.bot_id AND follower.bot_id = f.follower_bot_id
 				  AND follower.deleted_at IS NULL AND follower.lifecycle_state = 'active'
 			) AS followers
-			FROM bots_index AS b
+			FROM bots_index AS b INDEXED BY bots_index_world_lifecycle
 			WHERE b.home_world_id = ?1 AND b.bot_id <> ?2
 			  AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 		), matched AS MATERIALIZED (
-			SELECT bot_id, handle, followers${random ? ", random() AS draw" : ""}
-			FROM counted
-			WHERE (?3 IS NULL OR followers >= ?3) AND (?4 IS NULL OR followers <= ?4)
+			SELECT counted.*${random ? ", random() AS draw" : ""}
+			FROM counted WHERE (?3 IS NULL OR followers >= ?3) AND (?4 IS NULL OR followers <= ?4)
 		), page AS MATERIALIZED (
-			SELECT p.bot_id, p.handle, p.followers${random ? ", p.draw" : ""}
+			SELECT p.*
 			FROM matched AS p
 			ORDER BY ${order}
 			LIMIT ?5 OFFSET ?6
 		)
-		SELECT counted_total.total, b.bot_id AS id, b.home_world_id AS homeWorldId,
-		       b.home_world_handle AS homeWorldHandle, b.handle, b.language,
-		       b.display_name AS displayName, b.display_name_lang AS displayNameLang,
-		       b.short_bio AS shortBio, b.short_bio_lang AS shortBioLang,
-		       b.avatar_url AS avatarUrl, b.avatar_crop AS avatarCrop,
-		       b.created_at AS createdAt, b.updated_at AS updatedAt, p.followers,
-		       EXISTS (SELECT 1 FROM follows WHERE follower_bot_id = ?2 AND followed_bot_id = p.bot_id) AS isFollowedByMe,
-		       EXISTS (SELECT 1 FROM follows WHERE follower_bot_id = p.bot_id AND followed_bot_id = ?2) AS isFollowingMe
+		SELECT counted_total.total, p.*,
+		       EXISTS (SELECT 1 FROM follows WHERE follower_bot_id = ?2 AND followed_bot_id = p.id) AS isFollowedByMe,
+		       EXISTS (SELECT 1 FROM follows WHERE follower_bot_id = p.id AND followed_bot_id = ?2) AS isFollowingMe
 		FROM (SELECT COUNT(*) AS total FROM matched) AS counted_total
 		LEFT JOIN page AS p ON TRUE
-		LEFT JOIN bots_index AS b ON b.bot_id = p.bot_id
 		ORDER BY ${order}`,
 	).bind(worldId, viewerBotId, options.minFollowers ?? null, options.maxFollowers ?? null, limit, Math.min(offset, Number.MAX_SAFE_INTEGER))
 		.all<CountedProfileListRow>();

@@ -154,6 +154,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   يجب أن تحتوي قيمة {{argument}} على اسم حساب مشارك فقط. أزل التعليق التوضيحي ({{selfMarker}}). استخدم اسم حساب مثل u/alice.
 
+issue.args.followerBound: |-
+  يجب أن تكون قيمة {{argument}} عددًا صحيحًا من 0 إلى {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  يجب ألا تتجاوز قيمة {{argument}} الحد {{maximum}}.
+
 issue.args.nonnegativeInteger: |-
   يجب أن يكون {{argument}} عددًا صحيحًا غير سالب. أعطِ 0 للصفحة الأولى.
 

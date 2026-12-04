@@ -53,6 +53,17 @@ describe("LoopMessageReadableView", () => {
 		expect(html).toContain(`Looking at profiles ${order}, up to 5, starting at offset 2.`);
 	});
 
+	it.each([
+		[{ mode: "random", maxFollowers: 0 }, "Looking at randomly selected profiles. Follower bounds (maxFollowers: 0)."],
+		[{ mode: "window", sort: "followers-descending", minFollowers: 500 }, "Looking at profiles by follower count, most first. Follower bounds (minFollowers: 500)."],
+		[{ mode: "window", minFollowers: 0, maxFollowers: 10 }, "Looking at profiles by handle. Follower bounds (minFollowers: 0, maxFollowers: 10)."],
+	])("shows the active bounds in the owner call summary (%j)", (args, summary) => {
+		const html = renderToStaticMarkup(<ReadableToolCall toolCall={{
+			id: "profiles", type: "function", function: { name: "list_profiles", arguments: JSON.stringify(args) },
+		}} />);
+		expect(html).toContain(summary);
+	});
+
 	it("uses rich tool display payloads for author and comment links", () => {
 		const display: BotLoopMessage["display"] = {
 			kind: "tool_result",

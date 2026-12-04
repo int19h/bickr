@@ -107,6 +107,8 @@ result.profiles.window: |-
   Profils {{from}}–{{to}} sur {{total}}.
 result.profiles.window_empty: |-
   Aucun profil affiché. Total : {{total}}.
+result.profiles.window_past_end: |-
+  Le décalage dépasse la fin de la liste. Nombre total de profils correspondants : {{total}}.
 result.profiles.next_offset: |-
   Pour obtenir la page suivante, appelez list_profiles avec `{{arguments}}`.
 result.profiles.applied_arguments: |-

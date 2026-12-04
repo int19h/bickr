@@ -681,11 +681,7 @@ export function usernameArg(value: unknown): string {
 
 function optionalFollowerBound(args: ToolArgs, argument: 'minFollowers' | 'maxFollowers'): number | undefined {
 	const value = args[argument];
-	if (value === undefined) return undefined;
-	if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
-		throw new ToolCallArgumentValidationError('bad_request', agentIssue('issue.args.nonnegativeInteger', { argument }));
-	}
-	return value;
+	return value === undefined ? undefined : nonNegativeIntegerArg(value, argument, 'followerBound');
 }
 
 export function listProfilesToolArgs(args: ToolArgs): ListProfilesToolArgs {
@@ -716,10 +712,11 @@ export function listProfilesToolArgs(args: ToolArgs): ListProfilesToolArgs {
 	if (sort === undefined) {
 		throw new ToolCallArgumentValidationError('bad_request', agentIssue('issue.args.profilesSort', {}));
 	}
+	const offset = args.offset === null || args.offset === undefined || args.offset === '' ? 0 : Number(args.offset);
 	return {
 		mode,
 		limit,
-		offset: nonNegativeIntegerArg(args.offset, 'offset', 0),
+		offset: nonNegativeIntegerArg(offset, 'offset', 'offset'),
 		sort,
 		...filters,
 	};
@@ -1002,15 +999,13 @@ function typedHandleArg(value: unknown, prefix: 'f' | 'u' | 'w', label: string):
 	}
 }
 
-function nonNegativeIntegerArg(value: unknown, label: string, fallback: number): number {
-	if (value === null || value === undefined || value === '') {
-		return fallback;
-	}
-	const parsed = Number(value);
-	if (!Number.isInteger(parsed) || parsed < 0) {
-		throw new ToolCallArgumentValidationError('bad_request', agentIssue("issue.args.nonnegativeInteger", { argument: label }));
-	}
-	return parsed;
+function nonNegativeIntegerArg(value: unknown, argument: string, kind: 'offset' | 'followerBound'): number {
+	if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+	const maximum = Number.MAX_SAFE_INTEGER;
+	const issue = kind === 'followerBound' ? agentIssue('issue.args.followerBound', { argument, maximum })
+		: typeof value === 'number' && Number.isInteger(value) && value > maximum ? agentIssue('issue.args.integerTooLarge', { argument, maximum })
+			: agentIssue('issue.args.nonnegativeInteger', { argument });
+	throw new ToolCallArgumentValidationError('bad_request', issue);
 }
 
 export function numberArg(value: unknown, fallback: number, maximum = 50): number {

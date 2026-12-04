@@ -99,6 +99,8 @@ result.profiles.window: |-
   Profiller {{from}}–{{to}} / {{total}}.
 result.profiles.window_empty: |-
   Hiç profil gösterilmiyor. Toplam: {{total}}.
+result.profiles.window_past_end: |-
+  Ofset listenin sonunu aşıyor. Eşleşen toplam profil sayısı {{total}}.
 result.profiles.next_offset: |-
   Sonraki sayfa için list_profiles aracını `{{arguments}}` ile çağırın.
 result.profiles.applied_arguments: |-

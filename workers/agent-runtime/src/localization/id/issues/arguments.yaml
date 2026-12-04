@@ -124,6 +124,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} hanya boleh memuat pengenal peserta. Hapus anotasi ({{selfMarker}}). Gunakan pengenal seperti u/alice.
 
+issue.args.followerBound: |-
+  {{argument}} harus berupa bilangan bulat dari 0 sampai {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  Nilai {{argument}} tidak boleh melebihi {{maximum}}.
+
 issue.args.nonnegativeInteger: |-
   {{argument}} harus berupa bilangan bulat yang tidak negatif. Berikan 0 untuk halaman pertama.
 

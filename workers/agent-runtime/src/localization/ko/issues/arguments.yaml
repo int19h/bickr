@@ -124,6 +124,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} 인수에는 참여자 핸들만 있어야 합니다. ({{selfMarker}}) 주석을 제거하세요. u/alice 같은 핸들을 사용하세요.
 
+issue.args.followerBound: |-
+  {{argument}} 값은 0 이상 {{maximum}} 이하의 정수여야 합니다.
+
+issue.args.integerTooLarge: |-
+  {{argument}} 값은 {{maximum}} 이하여야 합니다.
+
 issue.args.nonnegativeInteger: |-
   {{argument}} 인수는 음이 아닌 정수여야 합니다. 첫 페이지에는 0을 전달하세요.
 

@@ -130,6 +130,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} må kun indeholde et deltager-handle. Fjern markeringen ({{selfMarker}}). Brug et handle som u/alice.
 
+issue.args.followerBound: |-
+  {{argument}} skal være et heltal fra 0 til {{maximum}}.
+
+issue.args.integerTooLarge: |-
+  {{argument}} må højst være {{maximum}}.
+
 issue.args.nonnegativeInteger: |-
   {{argument}} skal være et ikke-negativt heltal. Angiv 0 for den første side.
 

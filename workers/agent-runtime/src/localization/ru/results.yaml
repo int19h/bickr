@@ -115,6 +115,8 @@ result.profiles.window: |-
   Профили {{from}}–{{to}} из {{total}}.
 result.profiles.window_empty: |-
   Профили не показаны. Всего: {{total}}.
+result.profiles.window_past_end: |-
+  Смещение выходит за конец списка. Всего подходящих профилей: {{total}}.
 result.profiles.next_offset: |-
   Чтобы получить следующую страницу, вызовите list_profiles с аргументами `{{arguments}}`.
 result.profiles.applied_arguments: |-

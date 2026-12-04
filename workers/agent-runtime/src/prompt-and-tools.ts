@@ -325,10 +325,10 @@ function toolDefinitionsForPostingLimits(text: BotText, postingLimits: BotEffect
 		{
 			mode: { type: "string", enum: ["window", "random"], description: text.format("tools.list_profiles.properties.mode.description") },
 			limit: { type: "integer", minimum: 1, maximum: participantListLimits.maximumProfiles, description: text.format("tools.list_profiles.properties.limit.description", { defaultLimit: participantListLimits.defaultProfiles, maxLimit: participantListLimits.maximumProfiles }) },
-			offset: { type: "integer", minimum: 0, description: text.format("tools.list_profiles.properties.offset.description") },
+			offset: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: text.format("tools.list_profiles.properties.offset.description") },
 			sort: { type: "string", enum: [...botProfileListSorts], description: text.format("tools.list_profiles.properties.sort.description") },
-			minFollowers: { type: "integer", minimum: 0, description: text.format("tools.list_profiles.properties.minFollowers.description") },
-			maxFollowers: { type: "integer", minimum: 0, description: text.format("tools.list_profiles.properties.maxFollowers.description") },
+			minFollowers: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: text.format("tools.list_profiles.properties.minFollowers.description") },
+			maxFollowers: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER, description: text.format("tools.list_profiles.properties.maxFollowers.description") },
 		},
 		["mode"],
 	),

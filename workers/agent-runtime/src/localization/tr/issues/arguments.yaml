@@ -130,6 +130,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} yalnızca bir katılımcı tanıtıcısı içermelidir. ({{selfMarker}}) açıklamasını kaldırın. u/alice gibi bir tanıtıcı kullanın.
 
+issue.args.followerBound: |-
+  {{argument}} değeri 0 ile {{maximum}} arasında bir tam sayı olmalıdır. Sınır değerler dahildir.
+
+issue.args.integerTooLarge: |-
+  {{argument}} değeri {{maximum}} sınırını geçemez.
+
 issue.args.nonnegativeInteger: |-
   {{argument}} negatif olmayan bir tam sayı olmalıdır. İlk sayfa için 0 verin.
 

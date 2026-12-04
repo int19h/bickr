@@ -130,6 +130,12 @@ issue.args.voteValue: |-
 issue.args.handleSelfAnnotation: |-
   {{argument}} में केवल प्रतिभागी हैंडल होना आवश्यक है। ({{selfMarker}}) एनोटेशन हटाएँ। u/alice जैसा हैंडल इस्तेमाल करें।
 
+issue.args.followerBound: |-
+  {{argument}} का मान 0 से {{maximum}} तक की पूर्ण संख्या होना आवश्यक है।
+
+issue.args.integerTooLarge: |-
+  {{argument}} का मान अधिकतम {{maximum}} हो सकता है।
+
 issue.args.nonnegativeInteger: |-
   {{argument}} ऐसा पूर्णांक होना आवश्यक है जो ऋणात्मक न हो। पहले पृष्ठ के लिए 0 दें।
 
