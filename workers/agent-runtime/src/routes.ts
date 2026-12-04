@@ -183,6 +183,7 @@ import {
 	prefillAvatarPrompt,
 	streamAvatarGeneration,
 	streamAvatarPrompt,
+	type AvatarProviderDispatch,
 	worldAvatarPromptSettings as resolvedWorldAvatarPromptSettings,
 } from './avatar/service';
 import { runAvatarJanitor, type AvatarJanitorResult } from './avatar/janitor';
@@ -296,6 +297,29 @@ type AgentRuntimeRoute =
 	| AgentRuntimeHandlerRoute
 	| BotRuntimeDispatchRouteDeclaration
 	| AccountBootstrapDispatchRouteDeclaration;
+
+function botAvatarProviderDispatch(context: AgentRuntimeRouteContext, botId: string, userId: string): AvatarProviderDispatch {
+	return async (signal, send) => {
+		const dispatch = async () => {
+			signal.throwIfAborted();
+			const active = await context.env.BICKR_D1.prepare(
+				`SELECT 1 FROM bots_index b JOIN users_index u ON u.user_id = b.owner_user_id
+				 WHERE b.bot_id = ? AND b.owner_user_id = ? AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
+				 AND u.deleted_at IS NULL AND u.lifecycle_state = 'active'`,
+			).bind(botId, userId).first();
+			if (!active) {
+				throw new RepositoryError('not_found', 'Bot not found.', 404);
+			}
+			signal.throwIfAborted();
+			// Stream setup leaves the coordinator queue before reaching the
+			// provider. Reenter it for dispatch so deletion cannot pass the
+			// active-row check. Release the queue while the provider responds.
+			return { response: send() };
+		};
+		const queue = context.coordinator.queue;
+		return (queue ? await queue.run(dispatch) : await dispatch()).response;
+	};
+}
 
 async function worldForUpdateMutation(
 	context: AgentRuntimeRouteContext,
@@ -1484,6 +1508,7 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 					avatarProvider,
 					avatarPromptSettingsRuntime,
 					context.request.signal,
+					botAvatarProviderDispatch(context, botId, userId),
 				);
 			}
 			const prompt = await prefillAvatarPrompt(
@@ -1500,7 +1525,14 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 			const botId = decodeURIComponent(context.match[2] ?? '');
 			const input = parseAvatarGenerationRequest(await readJsonBody(context.request));
 			if (context.request.headers.get('accept')?.includes('text/event-stream')) {
-				return streamAvatarGeneration(context.env, { kind: 'bot', userId, botId }, input, avatarProvider, context.request.signal);
+				return streamAvatarGeneration(
+					context.env,
+					{ kind: 'bot', userId, botId },
+					input,
+					avatarProvider,
+					context.request.signal,
+					botAvatarProviderDispatch(context, botId, userId),
+				);
 			}
 			const candidate = await generateAvatar(context.env, { kind: 'bot', userId, botId }, input, avatarProvider);
 			return ok({ candidate, coordinator: context.objectId });

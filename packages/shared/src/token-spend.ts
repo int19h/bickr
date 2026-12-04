@@ -76,11 +76,10 @@ type SpendAccumulator = {
 export async function recordBotInferenceUsageBatch(
 	db: D1DatabaseLike,
 	records: readonly BotInferenceUsageRecord[],
+	shouldDispatch: () => boolean = () => true,
 ): Promise<void> {
-	if (records.length === 0) {
-		return;
-	}
 	for (let index = 0; index < records.length; index += 50) {
+		if (!shouldDispatch()) return;
 		const chunk = records.slice(index, index + 50);
 		await db.batch(chunk.map((record) =>
 			db

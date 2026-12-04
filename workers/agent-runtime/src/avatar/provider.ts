@@ -35,7 +35,7 @@ import {
 } from '../prompt-and-tools';
 import { providerMessageTextContent, type ProviderSettings, type LocalizedProviderSettings } from '../provider-requests';
 import { providerChatAffinity, providerImageAffinityHeaders, providerRequestSessionId } from '../provider-affinity';
-import type { AvatarGenerationDisplayMessage, AvatarGenerationStreamSink, AvatarProvider } from './service';
+import type { AvatarGenerationDisplayMessage, AvatarGenerationStreamSink, AvatarProvider, AvatarProviderDispatch, AvatarProviderOptions } from './service';
 import type { ImageGenerationProviderSettings } from './target';
 import type { ProviderErrorBody } from '../provider/sse';
 
@@ -172,6 +172,13 @@ function unreachableAvatarValue(value: never): never {
 }
 
 export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProvider {
+	function fetchAvatarResponse(
+		dispatch: AvatarProviderDispatch | undefined, endpoint: string, init: RequestInit, signal: AbortSignal, timeoutMs: number,
+	): Promise<Response> {
+		const send = () => runtime.fetchWithHeaderTimeout(endpoint, init, signal, timeoutMs);
+		return dispatch ? dispatch(signal, send) : send();
+	}
+
 	async function fetchProviderWorldAvatarMembersDescription(
 		settings: LocalizedProviderSettings,
 		world: WorldDocument,
@@ -249,7 +256,8 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 			...(settings.presencePenalty !== undefined ? { presence_penalty: settings.presencePenalty } : {}),
 			...(settings.repetitionPenalty !== undefined ? { repetition_penalty: settings.repetitionPenalty } : {}),
 		};
-		const response = await runtime.fetchWithHeaderTimeout(
+		const response = await fetchAvatarResponse(
+			options.dispatch,
 			endpoint,
 			{ method: 'POST', headers, body: JSON.stringify(requestBody) },
 			signal,
@@ -348,7 +356,7 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 	async function fetchProviderAvatarImage(
 		settings: ImageGenerationProviderSettings & { readonly text: BotText },
 		input: { prompt: string; currentAvatarUrl?: string },
-		options: { signal?: AbortSignal; stream?: AvatarGenerationStreamSink; target?: 'participant' | 'world' } = {},
+		options: AvatarProviderOptions & { target?: 'participant' | 'world' } = {},
 	): Promise<{ dataUrl: string; cost: number | null }> {
 		const openRouterImageApi = isOpenRouterProviderBaseUrl(settings.baseUrl);
 		const endpoint = openRouterImageApi ? runtime.imagesUrl(settings.baseUrl) : runtime.chatCompletionsUrl(settings.baseUrl);
@@ -368,7 +376,8 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 				await openRouterImageApiSupportsStreaming(settings, signal),
 			);
 			const requestBody = openRouterAvatarImageRequest(settings, requestMessages, input, upstreamStream);
-			const response = await runtime.fetchWithHeaderTimeout(
+			const response = await fetchAvatarResponse(
+				options.dispatch,
 				endpoint,
 				{ method: 'POST', headers, body: JSON.stringify(requestBody) },
 				signal,
@@ -435,7 +444,8 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 			...(settings.presencePenalty !== undefined ? { presence_penalty: settings.presencePenalty } : {}),
 			...(settings.repetitionPenalty !== undefined ? { repetition_penalty: settings.repetitionPenalty } : {}),
 		};
-		const response = await runtime.fetchWithHeaderTimeout(
+		const response = await fetchAvatarResponse(
+			options.dispatch,
 			endpoint,
 			{ method: 'POST', headers, body: JSON.stringify(requestBody) },
 			signal,
@@ -560,7 +570,7 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 	async function fetchProviderCurrentAvatarDescription(
 		settings: ImageGenerationProviderSettings & { readonly text: BotText },
 		currentAvatarUrl: string,
-		options: { signal?: AbortSignal; stream?: AvatarGenerationStreamSink; target?: 'participant' | 'world' } = {},
+		options: AvatarProviderOptions & { target?: 'participant' | 'world' } = {},
 	): Promise<string> {
 		const endpoint = runtime.chatCompletionsUrl(settings.baseUrl);
 		const signal = options.signal ?? new AbortController().signal;
@@ -594,7 +604,8 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 			...(settings.presencePenalty !== undefined ? { presence_penalty: settings.presencePenalty } : {}),
 			...(settings.repetitionPenalty !== undefined ? { repetition_penalty: settings.repetitionPenalty } : {}),
 		};
-		const response = await runtime.fetchWithHeaderTimeout(
+		const response = await fetchAvatarResponse(
+			options.dispatch,
 			endpoint,
 			{ method: 'POST', headers, body: JSON.stringify(requestBody) },
 			signal,
@@ -967,11 +978,9 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 		return providerSingleStringResponseFormat('avatar_description', providerAvatarDescriptionSpec(text), mode);
 	}
 
-	type ProviderAvatarDescriptionOptions = {
+	type ProviderAvatarDescriptionOptions = AvatarProviderOptions & {
 		sessionId?: string;
 		prefill?: string;
-		signal?: AbortSignal;
-		stream?: AvatarGenerationStreamSink;
 	};
 
 	async function fetchProviderAvatarDescription(
@@ -1070,7 +1079,8 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 				...(settings.presencePenalty !== undefined ? { presence_penalty: settings.presencePenalty } : {}),
 				...(settings.repetitionPenalty !== undefined ? { repetition_penalty: settings.repetitionPenalty } : {}),
 			};
-			const response = await runtime.fetchWithHeaderTimeout(
+			const response = await fetchAvatarResponse(
+				options.dispatch,
 				endpoint,
 				{ method: 'POST', headers, body: JSON.stringify(requestBody) },
 				signal,

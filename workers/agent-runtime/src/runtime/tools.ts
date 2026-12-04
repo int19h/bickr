@@ -15,6 +15,8 @@ import { AgentRepositoryError } from '../errors';
 import { agentIssue } from '../localization/issues';
 import type { BotText } from '../localization';
 import { boundedCleanup } from './run-liveness';
+import type { D1DatabaseLike } from '@bickr/shared/storage';
+import { guardRuntimeD1, type RuntimeDataBindings } from './guarded-storage';
 import { runtimeErrorCause } from '../errors';
 import { decodeKeyCursor, encodeKeyCursor, type KeyCursor } from '@bickr/shared/bounded-search';
 import {
@@ -74,7 +76,6 @@ import { normalizeNoteId, normalizeNoteCursor, noteContent, noteFilterReferences
 import type { ViewedProfileResult } from '@bickr/shared/tool-results';
 import type {
 	DuplicateReply,
-	Env,
 	FollowProfilesToolResult,
 	FollowToolSkipReason,
 	FollowToolTarget,
@@ -120,7 +121,7 @@ import {
 } from './tool-results';
 
 export type RuntimeToolsRuntime = {
-	env: Pick<Env, 'BICKR_D1' | 'BICKR_KV'>;
+	env: RuntimeDataBindings;
 	appendEvent(runId: string, type: 'tool_call' | 'tool_result', payload: unknown): BotRuntimeEvent;
 	replaceEventPayload(event: BotRuntimeEvent, payload: unknown): BotRuntimeEvent;
 	throwIfStopped(runId: string, signal: AbortSignal): void;
@@ -1461,16 +1462,17 @@ export function optionalKeyCursorArg(value: unknown): KeyCursor | undefined {
 
 export async function completeToolBookkeeping(
 	db: RuntimeToolsRuntime['env']['BICKR_D1'], bot: BotDocument, runId: string, result: ToolResult,
+	beforeDispatch: (signal: AbortSignal) => void = signal => signal.throwIfAborted(),
 ): Promise<{ operation: string; cause: ReturnType<typeof runtimeErrorCause> }[]> {
 	const failures: { operation: string; cause: ReturnType<typeof runtimeErrorCause> }[] = [];
 	const bookkeeping = result.bookkeeping;
 	if (!bookkeeping) return failures;
-	const attempt = async (operation: string, work: (signal: AbortSignal) => Promise<unknown>): Promise<void> => {
-		try { await boundedCleanup(operation, work); }
+	const attempt = async (operation: string, work: (db: D1DatabaseLike, signal: AbortSignal) => Promise<unknown>): Promise<void> => {
+		try { await boundedCleanup(operation, signal => work(guardRuntimeD1(db, () => beforeDispatch(signal)), signal)); }
 		catch (error) { failures.push({ operation, cause: runtimeErrorCause(error) }); }
 	};
-	await attempt('seen_content', (signal) => markBotSeenContent(db, bot.id, bookkeeping.seenItems, `tool:${result.name}`, runId, new Date().toISOString(), signal));
+	await attempt('seen_content', (db, signal) => markBotSeenContent(db, bot.id, bookkeeping.seenItems, `tool:${result.name}`, runId, new Date().toISOString(), signal));
 	const spotlightId = bookkeeping.spotlightId;
-	if (spotlightId) await attempt('spotlight_notification', () => recordSpotlightToolHumanNotification(db, { bot, runId, spotlightId, envelope: result.envelope }));
+	if (spotlightId) await attempt('spotlight_notification', db => recordSpotlightToolHumanNotification(db, { bot, runId, spotlightId, envelope: result.envelope }));
 	return failures;
 }

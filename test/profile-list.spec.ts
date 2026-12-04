@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { listWorldPublicProfiles } from "@bickr/shared/social";
+import type { D1DatabaseLike } from "@bickr/shared/storage";
 import { botText } from "../workers/agent-runtime/src/localization";
 import { ResultContextScope } from "../workers/agent-runtime/src/runtime/result-context-scope";
 import { RuntimeTools, type RuntimeToolsRuntime } from "../workers/agent-runtime/src/runtime/tools";
-import type { RuntimeBotDocument } from "../workers/agent-runtime/src/types";
+import type { RunContext, RuntimeBotDocument } from "../workers/agent-runtime/src/types";
 import { recordD1Calls } from "./helpers/d1-call-boundary";
 import { testEnv, testLanguage } from "./helpers/index-harness";
 
@@ -189,6 +192,46 @@ describe("default profile list across a concurrent membership change", () => {
 			const following = await fetchSnapshotPage(db, next, budget);
 			expectSnapshotPage(following, totalAfter, change === "join" ? 1 : 0, 0, limit, next.offset);
 		}
+	});
+});
+
+describe("profile list dispatch during a visit", () => {
+	it.each(["stop", "erase"] as const)("blocks relationship reads after %s during the count and page batch", async interruption => {
+		await addSnapshotProfiles(0, 1, false);
+		const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
+		const stub = namespace.get(namespace.idFromName(snapshotViewer.id));
+		await runInDurableObject(stub, async instance => {
+			const runtime = instance as unknown as {
+				env: { BICKR_D1: D1DatabaseLike };
+				runtimeStorageClearedAt: string | null;
+				readCommentTreeTokenBudget(bot: RuntimeBotDocument): Promise<number>;
+				executeTool(bot: RuntimeBotDocument, runId: string, name: string, args: object, context: RunContext): Promise<unknown>;
+			};
+			const original = runtime.env;
+			const originalBudget = runtime.readCommentTreeTokenBudget;
+			const signal = new AbortController();
+			const { binding, calls } = recordD1Calls(original.BICKR_D1, async call => {
+				if (call.method !== "batch") return;
+				if (interruption === "stop") signal.abort();
+				else runtime.runtimeStorageClearedAt = now;
+			});
+			runtime.env = { ...original, BICKR_D1: binding };
+			runtime.readCommentTreeTokenBudget = async () => 10_000;
+			try {
+				await expect(runtime.executeTool(snapshotViewer, "visit", "list_profiles", { mode: "window", limit: 2 }, {
+					mode: "normal", setupMode: "new_iteration", signal: signal.signal,
+				})).rejects.toMatchObject({ name: "TickStoppedError" });
+				expect(calls).toHaveLength(1);
+				expect(calls[0]).toMatchObject({ method: "batch", queries: [
+					{ bindings: [world, snapshotViewer.id] },
+					{ bindings: [world, snapshotViewer.id, 2, 0] },
+				] });
+			} finally {
+				runtime.env = original;
+				runtime.readCommentTreeTokenBudget = originalBudget;
+				runtime.runtimeStorageClearedAt = null;
+			}
+		});
 	});
 });
 

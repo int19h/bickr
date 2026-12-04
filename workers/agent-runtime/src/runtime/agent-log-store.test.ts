@@ -433,7 +433,11 @@ describe('agent log storage', () => {
 			for (const table of tables) storage.database.exec(`DROP TABLE ${table.name}`);
 		} });
 		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
-			state: { storage: deletingStorage, getWebSockets: () => [] }, env: {},
+			state: {
+				storage: Object.assign(deletingStorage, { sync: async () => {} }),
+				blockConcurrencyWhile: async (closure: () => Promise<unknown>) => closure(),
+				getWebSockets: () => [],
+			}, env: {},
 			renewProgressLease: vi.fn(), throwIfStopped: vi.fn(),
 			beginMaintenanceOperation: vi.fn(), finishMaintenanceOperation: vi.fn(), broadcastControl: vi.fn(),
 			fetchProviderResponse: vi.fn(async () => fetchGate),

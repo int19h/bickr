@@ -83,32 +83,40 @@ export type ProviderAvatarImageStreamChunk = {
 	responseProviderName?: string;
 };
 
+export type AvatarProviderDispatch = (signal: AbortSignal, send: () => Promise<Response>) => Promise<Response>;
+
+export type AvatarProviderOptions = {
+	signal?: AbortSignal;
+	stream?: AvatarGenerationStreamSink;
+	dispatch?: AvatarProviderDispatch;
+};
+
 export type AvatarProvider = {
 	generateImage(
 		settings: ImageGenerationProviderSettings & { readonly text: BotText },
 		input: { prompt: string; currentAvatarUrl?: string },
-		options?: { signal?: AbortSignal; stream?: AvatarGenerationStreamSink; target?: 'participant' | 'world' },
+		options?: AvatarProviderOptions & { target?: 'participant' | 'world' },
 	): Promise<{ dataUrl: string; cost: number | null }>;
 	describeCurrentAvatar(
 		settings: ImageGenerationProviderSettings & { readonly text: BotText },
 		currentAvatarUrl: string,
-		options?: { signal?: AbortSignal; stream?: AvatarGenerationStreamSink; target?: 'participant' | 'world' },
+		options?: AvatarProviderOptions & { target?: 'participant' | 'world' },
 	): Promise<string>;
 	describeParticipant(
 		settings: LocalizedProviderSettings,
 		bot: BotDocument,
-		options?: { prefill?: string; signal?: AbortSignal; stream?: AvatarGenerationStreamSink },
+		options?: AvatarProviderOptions & { prefill?: string },
 	): Promise<string>;
 	describeWorld(
 		settings: LocalizedProviderSettings,
 		world: WorldDocument,
-		options?: { prefill?: string; signal?: AbortSignal; stream?: AvatarGenerationStreamSink },
+		options?: AvatarProviderOptions & { prefill?: string },
 	): Promise<string>;
 	describeWorldMembers(
 		settings: LocalizedProviderSettings,
 		world: WorldDocument,
 		members: WorldAvatarMemberSelection,
-		options?: { prefill?: string; signal?: AbortSignal; stream?: AvatarGenerationStreamSink },
+		options?: AvatarProviderOptions & { prefill?: string },
 	): Promise<string>;
 	invalidGeneratedImage(settings: ImageGenerationProviderSettings & { readonly text: BotText }, error: InputError): Error;
 	streamChunk(chunk: unknown): ProviderAvatarImageStreamChunk;
@@ -232,7 +240,7 @@ export async function generateAvatar(
 	reference: AvatarTargetReference,
 	input: AvatarGenerationInput,
 	provider: AvatarProvider,
-	options: { signal?: AbortSignal; stream?: AvatarGenerationStreamSink } = {},
+	options: AvatarProviderOptions = {},
 ): Promise<AvatarImage> {
 	const target = await resolveAvatarTarget(env, reference, 'generate');
 	if (input.includeCurrentAvatar && !target.avatar?.url) {
@@ -282,9 +290,10 @@ export function streamAvatarGeneration(
 	input: AvatarGenerationInput,
 	provider: AvatarProvider,
 	requestSignal: AbortSignal,
+	dispatch?: AvatarProviderDispatch,
 ): Response {
 	return streamAvatarOperation(requestSignal, 'Avatar generation aborted.', async (signal, stream) => {
-		const candidate = await generateAvatar(env, reference, input, provider, { signal, stream });
+		const candidate = await generateAvatar(env, reference, input, provider, { signal, stream, dispatch });
 		return { type: 'done', candidate };
 	});
 }
@@ -295,7 +304,7 @@ export async function prefillAvatarPrompt(
 	input: AvatarPromptInput,
 	provider: AvatarProvider,
 	runtime: AvatarPromptSettingsRuntime,
-	options: { signal?: AbortSignal; stream?: AvatarGenerationStreamSink } = {},
+	options: AvatarProviderOptions = {},
 ): Promise<string> {
 	const target = await resolveAvatarTarget(env, reference, 'prepare');
 	if (input.mode === 'current_avatar') {
@@ -328,9 +337,10 @@ export function streamAvatarPrompt(
 	provider: AvatarProvider,
 	runtime: AvatarPromptSettingsRuntime,
 	requestSignal: AbortSignal,
+	dispatch?: AvatarProviderDispatch,
 ): Response {
 	return streamAvatarOperation(requestSignal, 'Prompt fill aborted.', async (signal, stream) => {
-		const prompt = await prefillAvatarPrompt(env, reference, input, provider, runtime, { signal, stream });
+		const prompt = await prefillAvatarPrompt(env, reference, input, provider, runtime, { signal, stream, dispatch });
 		return { type: 'done', prompt };
 	});
 }
@@ -481,7 +491,7 @@ async function prefillTextAvatarPrompt(
 	input: AvatarPromptInput,
 	provider: AvatarProvider,
 	runtime: AvatarPromptSettingsRuntime,
-	options: { signal?: AbortSignal; stream?: AvatarGenerationStreamSink },
+	options: AvatarProviderOptions,
 ): Promise<string> {
 	switch (target.kind) {
 		case 'bot':

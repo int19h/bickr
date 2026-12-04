@@ -35,13 +35,15 @@ export class RuntimeFollowerActivityDelivery {
 		if (receipts.length) this.storage.sql.exec('INSERT INTO runtime_state (key, value_json) VALUES (?, ?)', journalKey, JSON.stringify(receipts));
 	}
 	/** A D1 exception preserves the exact journal. Zero affected rows settle it. */
-	async acknowledge(db: D1DatabaseLike): Promise<void> {
+	async acknowledge(db: D1DatabaseLike, signal?: AbortSignal): Promise<void> {
 		if (!this.isStorageAvailable()) return;
+		signal?.throwIfAborted();
 		const saved = this.value(journalKey);
 		if (saved === undefined) return;
 		const receipts = JSON.parse(saved) as FollowerActivityReceipt[];
 		await acknowledgeFollowerActivity(db, receipts);
 		if (!this.isStorageAvailable()) return;
+		signal?.throwIfAborted();
 		// Input and D1 use different stores. A delayed retry must not clear a new
 		// journal that another admitted operation saved across the await.
 		this.storage.sql.exec('DELETE FROM runtime_state WHERE key = ? AND value_json = ?', journalKey, saved);

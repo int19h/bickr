@@ -1,4 +1,5 @@
 import { beforeEach } from "vitest";
+import { ExclusiveOperationQueue } from "@bickr/shared/exclusive-operation-queue";
 import { loadOpenRouterImageCatalog } from "@bickr/shared/openrouter-image-models";
 beforeEach(() => loadOpenRouterImageCatalog.clear());
 import {
@@ -2232,6 +2233,49 @@ describe("Avatar", () => {
 				prompt: "I face the viewer in a copper-lit study, wearing a dark green coat with precise gold trim.",
 			});
 		} finally {
+			vi.stubGlobal("fetch", originalFetch);
+		}
+	});
+
+	it("does not send a paid avatar prompt fallback after the participant enters deletion", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const bot = await createBotForTest(cookie, "avatar-deleting");
+		const userId = await userIdForHandle("octocat");
+		const coordinator = { objectId: "avatar-test", queue: new ExclusiveOperationQueue() };
+		const started = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const originalFetch = globalThis.fetch;
+		const fetchMock = vi.fn(async () => {
+			started.resolve();
+			await release.promise;
+			return new Response("structured output is unsupported", { status: 400 });
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		try {
+			const response = await handleAgentRuntimeRequest(
+				serviceStreamJsonRequest(`/users/${userId}/bots/${bot.id}/avatar/prompt`, userId, { mode: "persona" }),
+				{
+					BICKR_D1: testEnv.BICKR_D1,
+					BICKR_KV: testEnv.BICKR_KV,
+					OPENROUTER_API_KEY: "test-key",
+					OPENROUTER_BASE_URL: customProviderBaseUrl,
+					OPENROUTER_MODEL: "openai/text-one",
+				},
+				coordinator,
+			);
+			expect(response.status).toBe(200);
+			await started.promise;
+			// Take the same queue and lifecycle barrier as participant deletion.
+			// The first request can finish after the barrier, but no retry can start.
+			await coordinator.queue.run(() => testEnv.BICKR_D1
+				.prepare("UPDATE bots_index SET lifecycle_state = 'deleting' WHERE bot_id = ?").bind(bot.id).run());
+			release.resolve();
+			const events = parseJsonSseEvents(await response.text());
+			expect(fetchMock).toHaveBeenCalledOnce();
+			expect(events.at(-1)).toMatchObject({ type: "error", message: "Bot not found." });
+		} finally {
+			release.resolve();
 			vi.stubGlobal("fetch", originalFetch);
 		}
 	});

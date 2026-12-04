@@ -3,7 +3,7 @@ import { indexCommentLinks } from '@bickr/shared/comment-path';
 import type { CommentDocument, ThreadDocument } from '@bickr/shared/model';
 import { RepositoryError } from '@bickr/shared/repository';
 import { readThread } from '@bickr/shared/social';
-import type { Env } from '../types';
+import type { RuntimeDataBindings } from './guarded-storage';
 
 type LocatedComment = {
 	thread: ThreadDocument;
@@ -13,7 +13,7 @@ type LocatedComment = {
 
 /** Each requested comment and its relatives come from the same thread version. */
 export async function readCommentSnapshots(
-	env: Pick<Env, 'BICKR_D1' | 'BICKR_KV'>,
+	env: RuntimeDataBindings,
 	worldId: string,
 	ids: readonly string[],
 ): Promise<Map<string, LocatedComment>> {
@@ -33,7 +33,7 @@ export async function readCommentSnapshots(
 			 WHERE comment_id IN (${batch.map(() => '?').join(', ')})
 			   AND +world_id = ? AND +deleted_at IS NULL`,
 		).bind(...batch, worldId).all<{ commentId: string; threadId: string }>();
-		rows.push(...results);
+		rows.push(...(results ?? []));
 	}
 	const byThread = Map.groupBy(rows, row => row.threadId);
 	for (const [threadId, rows] of byThread) {
