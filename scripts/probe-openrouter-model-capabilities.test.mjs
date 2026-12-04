@@ -553,6 +553,82 @@ describe('incremental probe evidence', () => {
 	}
 
 	it.each([
+		[[], '--keep-unverified-rows requires --model MODEL.'],
+		[['--model'], '--keep-unverified-rows requires --model MODEL.'],
+		[['--model', modelId, '--capability', 'all'], '--keep-unverified-rows cannot be combined with --capability.'],
+		[['--model', modelId, '--only-affected'], '--keep-unverified-rows cannot be combined with --only-affected.'],
+		[['--model', modelId, '--backfill-reasoning-off'], '--keep-unverified-rows cannot be combined with --backfill-reasoning-off.'],
+	])('rejects incompatible arguments %j', async (args, message) => {
+		await expect(main(['--keep-unverified-rows', ...args])).rejects.toThrow(message);
+	});
+
+	it('carries exact JSON and warns about each unverified row that disagrees with the catalog', async () => {
+		const first = { id: 'vendor/new-a' };
+		const second = { id: 'vendor/new-b' };
+		const carried = { id: 'vendor/old', contextLength: 64_000 };
+		const removed = { id: 'vendor/retired' };
+		const alias = { id: '~vendor/default', providers: [] };
+		const aliasRow = {
+			...baseCapabilities,
+			compactionReasoning: { support: { kind: 'known', efforts: ['low'] },
+				modelDefault: { kind: 'provider_default', relativeOrder: 'unknown' } },
+			modelReasoningOff: { requiredToolCalls: 'supported', prefill: 'supported' },
+		};
+		await fixture([first, second, carried, alias, free], successful, async ({ run, requests, directory, input }) => {
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			const original = await fs.readFile(input, 'utf8');
+			const exactRow = original.split('\n').find((line) => line.startsWith(`\t["${carried.id}"`));
+			const formattedRow = exactRow.replace('",{"cacheControl":false,', '", {\n    "cacheControl" : false, ');
+			expect(formattedRow).not.toBe(exactRow);
+			await fs.writeFile(input, original.replace(exactRow, formattedRow));
+			const artifact = path.join(directory, 'artifact.json');
+			const measured = await run('measure-a', ['--keep-unverified-rows', '--model', first.id, '--artifact', artifact]);
+			expect(requests.length).toBeGreaterThan(0);
+			expect(new Set(requests.map(({ model }) => model))).toEqual(new Set([first.id]));
+			expect(measured.rows.has(removed.id)).toBe(false);
+			expect(measured.rows.get(free.id).disabledReasoning).toBe(false);
+			const firstText = await fs.readFile(measured.output, 'utf8');
+			expect(firstText).toContain(formattedRow);
+			const firstEvidence = firstText.split('\n').filter((line) => line.startsWith('// OpenRouter probe evidence ['));
+			expect(firstEvidence.map((line) => JSON.parse(line.slice('// OpenRouter probe evidence '.length))[0])).toEqual([first.id]);
+			const { unverifiedRowWarnings } = JSON.parse(await fs.readFile(artifact, 'utf8'));
+			expect(unverifiedRowWarnings).toEqual([{
+				model: carried.id,
+				problems: [
+					'requiredToolCalls provider rows differ from the endpoint list',
+					'prefill provider rows differ from the endpoint list',
+					'contextLength differs from the catalog',
+					'compactionReasoning differs from the catalog',
+				],
+			}]);
+			expect(warn.mock.calls).toEqual([[`Carried unverified row ${carried.id}: ${unverifiedRowWarnings[0].problems.join('; ')}`]]);
+
+			requests.length = 0;
+			await expect(run('normal', ['--model', second.id], measured.output)).rejects.toThrow(
+				/The input registry lacks current request evidence: .*Run --mode full --reset-checkpoint/,
+			);
+			expect(requests).toEqual([]);
+			const next = await run('measure-b', ['--keep-unverified-rows', '--model', second.id], measured.output);
+			expect(new Set(requests.map(({ model }) => model))).toEqual(new Set([second.id]));
+			const nextText = await fs.readFile(next.output, 'utf8');
+			expect(nextText).toContain(formattedRow);
+			expect(nextText).toContain(firstEvidence[0]);
+			expect(nextText).toContain(`// OpenRouter probe evidence ["${second.id}"`);
+			expect(nextText).not.toContain(`// OpenRouter probe evidence ["${carried.id}"`);
+
+			requests.length = 0;
+			await run('remeasure-a', ['--keep-unverified-rows', '--model', first.id], next.output);
+			expect(new Set(requests.map(({ model }) => model))).toEqual(new Set([first.id]));
+
+			first.providers = [providerB];
+			requests.length = 0;
+			await expect(run('stale-a', ['--keep-unverified-rows', '--model', second.id], next.output))
+				.rejects.toThrow(`Rows need current request evidence: ${first.id}`);
+			expect(new Set(requests.map(({ model }) => model))).toEqual(new Set([second.id]));
+		}, [[carried.id, baseCapabilities], [alias.id, aliasRow], [removed.id, baseCapabilities]]);
+	});
+
+	it.each([
 		['normal then backfill', ['--mode', 'new'], ['--backfill-reasoning-off']],
 		['backfill then normal', ['--backfill-reasoning-off'], ['--mode', 'new']],
 		['affected-only metadata then backfill', ['--only-affected', '--capability', 'context-length'], ['--backfill-reasoning-off']],

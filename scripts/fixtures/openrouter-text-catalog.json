@@ -339,6 +339,7 @@
 		{"id":"qwen/qwen3.8-max-0902:batch","mandatory":true,"providers":["alibaba"]},
 		{"id":"qwen/qwen3.8-max-prime","mandatory":true,"providers":["alibaba"]},
 		{"id":"qwen/qwen3.8-omni-flash","mandatory":false,"providers":["alibaba"]},
+		{"id":"qwen/qwen4-35b-a3b","mandatory":false,"providers":["akashml/fp8","alibaba","morph/fp8","primeintellect/fast","primeintellect/flex","primeintellect/fp8","venice/fp8"]},
 		{"id":"qwen/qwen4-max","mandatory":false,"providers":["alibaba"]},
 		{"id":"radixark/daisyrose-27b","mandatory":false,"providers":["deepinfra/fp8"]},
 		{"id":"recursive/flint-v1.0:free","mandatory":true,"providers":["recursive/bf16"]},

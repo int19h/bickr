@@ -64,7 +64,8 @@ const capabilityNameAliases = new Map([
 ]);
 const allowedOptionNames = new Set([
 	"allow-removals", "artifact", "backfill-reasoning-off", "batch-size", "capability", "checkpoint", "concurrency",
-	"delay-ms", "dry-run", "help", "input", "mode", "model", "only-affected", "output", "reset-checkpoint", "timeout-ms",
+	"delay-ms", "dry-run", "help", "input", "keep-unverified-rows", "mode", "model", "only-affected", "output",
+	"reset-checkpoint", "timeout-ms",
 ]);
 const pinnedCapabilityEntries = new Map([
 	[
@@ -111,21 +112,33 @@ export async function main(argv = process.argv.slice(2)) {
 	const artifactPath = stringOption(args, "artifact", "");
 	const reset = booleanOption(args, "reset-checkpoint");
 	const backfill = booleanOption(args, "backfill-reasoning-off");
-	const capabilityFilter = backfill ? new Set(["disabledReasoning"]) : capabilityFilterOption(args);
 	const modelFilter = stringArrayOption(args, "model");
+	// The PR that publishes the first full pass removes this option, its tests, and the carry path.
+	const keepUnverifiedRows = booleanOption(args, "keep-unverified-rows");
+	if (keepUnverifiedRows) {
+		if (modelFilter.length === 0 || modelFilter.some((id) => !id.trim() || id === "true")) {
+			throw new Error("--keep-unverified-rows requires --model MODEL.");
+		}
+		const conflicts = ["capability", "only-affected", "backfill-reasoning-off"].filter((name) => args.has(name));
+		if (conflicts.length > 0) {
+			throw new Error(`--keep-unverified-rows cannot be combined with ${conflicts.map((name) => `--${name}`).join(", ")}.`);
+		}
+	}
+	const capabilityFilter = backfill ? new Set(["disabledReasoning"]) : capabilityFilterOption(args);
 	if (backfill && (args.has("capability") || modelFilter.length > 0 || onlyAffected || mode !== "new")) {
 		throw new Error("--backfill-reasoning-off scans the whole catalog in new mode and selects its own capabilities.");
 	}
 	const fullCatalogPass = mode === "full" && !onlyAffected && modelFilter.length === 0 &&
 		capabilityNames.every((name) => capabilityFilter.has(name));
-	const selection = { mode, onlyAffected, capabilities: capabilityFilter };
+	const selection = { mode: keepUnverifiedRows ? "full" : mode, onlyAffected, capabilities: capabilityFilter };
 	const reconcileOnly = { mode: "new", onlyAffected: false, capabilities: new Set() };
 
-	const { entries: existing, evidence, fingerprint } = await readRegistry(inputPath);
-	const passKey = capabilityProbePassKey(mode, onlyAffected, capabilityFilter, modelFilter, backfill);
+	const { entries: existing, evidence, fingerprint, rowJson } = await readRegistry(inputPath, keepUnverifiedRows);
+	const passKey = capabilityProbePassKey(mode, onlyAffected, capabilityFilter, modelFilter, backfill, keepUnverifiedRows);
 	if (reset && !dryRun) await fs.rm(checkpointPath, { force: true });
 	const checkpoint = reset ? emptyCheckpoint(passKey) : await readCheckpoint(checkpointPath, passKey, fingerprint);
-	if (!evidence && !fullCatalogPass && [...existing.keys()].some((id) => !pinnedCapabilityEntries.has(id))) {
+	if (!keepUnverifiedRows && !fullCatalogPass &&
+		[...existing.keys()].some((id) => !pinnedCapabilityEntries.has(id) && !evidence?.has(id))) {
 		throw new Error(`The input registry lacks current request evidence: ${inputPath}. ${legacyEvidenceRecovery}`);
 	}
 	checkpoint.inputFingerprints = new Set([fingerprint]);
@@ -137,6 +150,12 @@ export async function main(argv = process.argv.slice(2)) {
 	assertCatalogRemovalIsSafe(existing, models, allowRemovals);
 	const catalogFingerprint = capabilityProbeCatalogFingerprint(models);
 	const currentIds = new Set(models.map(({ id }) => id));
+	if (keepUnverifiedRows) {
+		const missing = modelFilter.filter((id) => !currentIds.has(id));
+		if (missing.length > 0) {
+			throw new Error(`--keep-unverified-rows cannot measure models missing from the catalog: ${missing.join(", ")}.`);
+		}
+	}
 	for (const id of checkpoint.observations.keys()) {
 		if (!currentIds.has(id)) checkpoint.observations.delete(id);
 	}
@@ -164,6 +183,8 @@ export async function main(argv = process.argv.slice(2)) {
 	const plans = new Map();
 	const pending = [];
 	const unready = new Set();
+	const carried = new Map();
+	const unverifiedRowWarnings = keepUnverifiedRows ? [] : undefined;
 	const prepare = (model, rowSelection = selected.has(model.id) ? selection : reconcileOnly) => planModelProbes(
 		model, providerCatalogs.get(model.id), evidence?.get(model.id) ?? [],
 		checkpoint.observations.get(model.id) ?? [], rowSelection,
@@ -183,6 +204,17 @@ export async function main(argv = process.argv.slice(2)) {
 	for (const model of models) {
 		const { id } = model;
 		if (pinnedCapabilityEntries.has(id)) continue;
+		if (keepUnverifiedRows && existing.has(id) && !selected.has(id) && !evidence?.has(id)) {
+			const row = existing.get(id);
+			next.set(id, row);
+			carried.set(id, rowJson.get(id));
+			const problems = carriedRowCatalogProblems(model, providerCatalogs.get(id), row);
+			if (problems.length > 0) {
+				unverifiedRowWarnings.push({ model: id, problems });
+				console.warn(`Carried unverified row ${id}: ${problems.join("; ")}`);
+			}
+			continue;
+		}
 		if (existing.has(id)) unready.add(id);
 		if (providerCatalogs.has(id)) {
 			const plan = prepare(model);
@@ -232,6 +264,7 @@ export async function main(argv = process.argv.slice(2)) {
 				catalogModelCount: models.length,
 				catalogCoverage: capabilityProbeCatalogCoverage(models, [...next.keys(), ...batch.map(({ id }) => id)]),
 				capabilityProbeProjection: capabilityProjection,
+				unverifiedRowWarnings,
 				reasoningOffTargets,
 				requests: 0,
 				metadataRequests: totals.metadataRequests,
@@ -271,8 +304,8 @@ export async function main(argv = process.argv.slice(2)) {
 	}
 	applyPinnedCapabilityEntries(next);
 	const written = entriesForCurrentModels(next, currentIds);
-	assertCatalogEvidence(written, new Map(models.map((model) => [model.id, model])), providerCatalogs);
-	const output = generatedRegistryText(written, nextEvidence);
+	assertCatalogEvidence(written.filter(([id]) => !carried.has(id)), new Map(models.map((model) => [model.id, model])), providerCatalogs);
+	const output = generatedRegistryText(written, nextEvidence, carried);
 	checkpoint.inputFingerprints.add(sha256(output));
 	await saveCheckpoint();
 	await atomicWrite(outputPath, output);
@@ -289,6 +322,7 @@ export async function main(argv = process.argv.slice(2)) {
 			processedProbeCount: [...checkpoint.observations.values()].reduce((count, observations) => count + observations.length, 0),
 			catalogCoverage: capabilityProbeCatalogCoverage(models, next.keys()),
 			capabilityProbeProjection: capabilityProjection,
+			unverifiedRowWarnings,
 			reasoningOffTargets,
 			...totals,
 		});
@@ -323,6 +357,7 @@ function usageText() {
 	return [
 		"Usage: node scripts/probe-openrouter-model-capabilities.mjs [options]",
 		"  --mode new|full --capability NAME --model MODEL",
+		"  --keep-unverified-rows (requires --model and carries unverified rows unchanged)",
 		"  --backfill-reasoning-off (fill missing model and provider evidence across the catalog)",
 		"  --batch-size N --checkpoint PATH --reset-checkpoint",
 		"  A checkpoint resumes the same pass and input. Reset it to start a different pass.",
@@ -425,6 +460,17 @@ function catalogEvidenceProblems(model, providerCatalog, row) {
 	return problems;
 }
 
+function carriedRowCatalogProblems(model, providers, row) {
+	const problems = catalogEvidenceProblems(model, providers, row);
+	if (row.contextLength !== modelContextLengthForModel(model)) {
+		problems.push("contextLength differs from the catalog");
+	}
+	if (!isDeepStrictEqual(row.compactionReasoning, compactionReasoningCapabilitiesFromModelMetadata(model))) {
+		problems.push("compactionReasoning differs from the catalog");
+	}
+	return problems;
+}
+
 export function assertCatalogEvidence(entries, modelsById, providerCatalogs) {
 	const invalid = entries.flatMap(([id, row]) => {
 		if (pinnedCapabilityEntries.has(id)) return [];
@@ -491,7 +537,7 @@ export async function readExistingEntries(filePath) {
 	return (await readRegistry(filePath)).entries;
 }
 
-async function readRegistry(filePath) {
+async function readRegistry(filePath, preserveRows = false) {
 	let text;
 	try {
 		text = await fs.readFile(filePath, "utf8");
@@ -503,7 +549,8 @@ async function readRegistry(filePath) {
 	}
 	const match = /generatedOpenRouterModelCapabilityEntries(?:\s*:\s*readonly\s+GeneratedOpenRouterModelCapabilityEntry\[\])?\s*=\s*(\[[\s\S]*?\n\])(?:\s*as const)?/.exec(text);
 	if (!match) throw new Error(`Existing generated capability file is malformed: ${filePath}`);
-	const entries = JSON.parse(match[1].replace(/,\s*\]/g, "\n]"));
+	const arrayJson = match[1];
+	const entries = JSON.parse(preserveRows ? arrayJson.replace(/,\s*\]$/, "\n]") : arrayJson.replace(/,\s*\]/g, "\n]"));
 	validateCapabilityEntriesInput(entries, filePath);
 	const upgraded = entries.map(([model, capabilities]) => [model, upgradeLegacyModelCapabilities(capabilities)]);
 	validateCapabilityEntries(upgraded, filePath);
@@ -516,7 +563,33 @@ async function readRegistry(filePath) {
 			evidence = readObservationEntries(evidenceLines.map((line) => JSON.parse(line.slice(evidencePrefix.length))));
 		}
 	}
-	return { entries: new Map(upgraded), evidence, fingerprint: sha256(text) };
+	const rowJson = preserveRows ? registryRowJson(arrayJson, entries) : undefined;
+	return { entries: new Map(upgraded), evidence, fingerprint: sha256(text), rowJson };
+}
+
+function registryRowJson(arrayJson, entries) {
+	// The parsed table is an array of pairs. Preserve the source of each pair,
+	// skipping brackets inside strings, so an unverified row keeps its exact JSON.
+	const rows = new Map();
+	let depth = 0;
+	let quoted = false;
+	let start;
+	let entry = 0;
+	for (let index = 0; index < arrayJson.length; index += 1) {
+		const character = arrayJson[index];
+		if (quoted && character === "\\") {
+			index += 1;
+		} else if (character === '"') {
+			quoted = !quoted;
+		} else if (!quoted && character === "[") {
+			if (depth === 1) start = index;
+			depth += 1;
+		} else if (!quoted && character === "]") {
+			depth -= 1;
+			if (depth === 1) rows.set(entries[entry++][0], arrayJson.slice(start, index + 1));
+		}
+	}
+	return rows;
 }
 
 export function validateCapabilityEntries(entries, source = "capability entries") {
@@ -782,7 +855,7 @@ async function writeCheckpoint(filePath, checkpoint) {
 	})}\n`);
 }
 
-function capabilityProbePassKey(mode, onlyAffected, capabilityFilter, modelFilter, backfill) {
+function capabilityProbePassKey(mode, onlyAffected, capabilityFilter, modelFilter, backfill, keepUnverifiedRows) {
 	return sha256(canonicalGeneratedJson({
 		writerVersion: probeWriterVersion,
 		mode,
@@ -790,10 +863,11 @@ function capabilityProbePassKey(mode, onlyAffected, capabilityFilter, modelFilte
 		capabilities: [...capabilityFilter].sort(codeUnitCompare),
 		models: [...modelFilter].sort(codeUnitCompare),
 		backfill,
+		...(keepUnverifiedRows && { keepUnverifiedRows }),
 	}));
 }
 
-function generatedRegistryText(entries, evidence) {
+function generatedRegistryText(entries, evidence, carried) {
 	// Keep the runtime projection and its generator input in one atomic file.
 	// Line comments keep the evidence out of the runtime bundle.
 	const lines = [`${evidencePrefix}v${probeWriterVersion}`];
@@ -801,7 +875,7 @@ function generatedRegistryText(entries, evidence) {
 		const json = canonicalGeneratedJson(entry).replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
 		lines.push(evidencePrefix + json);
 	}
-	return `${generatedTableText(entries)}\n${lines.join("\n")}\n`;
+	return `${generatedTableText(entries, carried)}\n${lines.join("\n")}\n`;
 }
 
 function capabilityProbeCatalogFingerprint(models) {
@@ -1808,7 +1882,7 @@ export function entriesForCurrentModels(entries, currentIds) {
 	return [...entries.entries()].filter(([id]) => currentIds.has(id));
 }
 
-export function generatedTableText(entries) {
+export function generatedTableText(entries, carried = new Map()) {
 	validateCapabilityEntries(entries, "generated output");
 	const sorted = [...entries].sort(([left], [right]) => codeUnitCompare(left, right));
 	const lines = [
@@ -1883,7 +1957,10 @@ export function generatedTableText(entries) {
 		"export type GeneratedOpenRouterModelCapabilityEntry = readonly [string, GeneratedOpenRouterModelCapabilities];",
 		"",
 		"export const generatedOpenRouterModelCapabilityEntries: readonly GeneratedOpenRouterModelCapabilityEntry[] = [",
-		...sorted.map(([model, capabilities], index) => `\t${canonicalGeneratedJson([model, capabilities])}${index === sorted.length - 1 ? "" : ","}`),
+		...sorted.map(([model, capabilities], index) => {
+			const json = carried.get(model) ?? canonicalGeneratedJson([model, capabilities]);
+			return `\t${json}${index === sorted.length - 1 ? "" : ","}`;
+		}),
 		"];",
 		"",
 	];
