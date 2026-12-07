@@ -2550,7 +2550,8 @@ export async function handleAgentRuntimeWorkerRequest(request: Request, env: Env
  * Give every D1 call a typed overload error and read retries. The Worker
  * applies it once to the env it receives; `BotRuntime` does the same.
  */
-function withD1Boundary(env: Env): Env {
+/** The env with its D1 binding behind the overload boundary. Apply once at each entry point. */
+export function withD1Boundary(env: Env): Env {
 	return { ...env, BICKR_D1: withD1OverloadBoundary(env.BICKR_D1) };
 }
 
