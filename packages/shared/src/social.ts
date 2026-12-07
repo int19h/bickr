@@ -25,7 +25,7 @@ import {
 	type SourceRank,
 } from "./bounded-search";
 import { encodeOwnedNotificationCursor, parseOwnedNotificationCursor, selectFollowerActivity, parseFollowerActivityReceiptId,
-	followerActivityHighWater, followerActivityAcknowledgement, type NotificationDeliveryCandidate, type FollowerActivitySelection, type FollowerActivityNotice, type FollowerActivityReceipt } from "./follower-activity";
+	followerActivityHighWater, followerActivityAcknowledgement, followerActivityAcknowledgementCount, type NotificationDeliveryCandidate, type FollowerActivitySelection, type FollowerActivityNotice, type FollowerActivityReceipt } from "./follower-activity";
 import { hotThreadWindowDays, participantListLimits } from './content-limits';
 import { botServiceIssue } from './bot-service-issues';
 import { refreshDueThreadCommentCounts } from "./thread-hot-refresh";
@@ -7151,10 +7151,12 @@ export async function markOwnedBotNotificationsRead(
 	const results = await db.batch([
 		db.prepare(`DELETE FROM notifications WHERE bot_id = ? AND status = 'pending' AND notification_id IN (${placeholders}) RETURNING notification_id AS id`)
 			.bind(input.botId, ...ids),
-		...receipts.map(receipt => followerActivityAcknowledgement(db, receipt)),
+		// The count runs before the UPDATE in the same transaction, so it counts
+		// exactly the receipts that move a cursor forward.
+		...(receipts.length ? [followerActivityAcknowledgementCount(db, receipts), followerActivityAcknowledgement(db, receipts)] : []),
 	]);
 	const deletedIds = (results[0]?.results ?? []).map(row => (row as { id: string }).id);
-	const acknowledged = results.slice(1).reduce((count, result) => count + (result.meta?.changes ?? 0), 0);
+	const acknowledged = receipts.length ? ((results[1]?.results?.[0] as { count: number } | undefined)?.count ?? 0) : 0;
 	// Best effort, as on delivery: a document whose row is gone is invisible to
 	// every reader and expires on its TTL.
 	await deleteNotificationKvDocuments(

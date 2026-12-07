@@ -14,9 +14,11 @@ const receipt: FollowerActivityReceipt = { kind:'follower_activity', version:1, 
 function selection(receipts: FollowerActivityReceipt[] = [receipt]): FollowerActivitySelection {
 	return { notices:[],silentReceipts:receipts,nextAfter:'writer',hasMore:true };
 }
-function db(batch: D1DatabaseLike['batch']): D1DatabaseLike {
-	const statement: D1PreparedStatementLike = { bind: () => statement, first: async () => null, all: async () => ({success:true,results:[]}), run: async () => ({success:true}) };
-	return { prepare: () => statement, batch };
+/** Every D1 call, one statement or a batch, goes through `send`. */
+function db(send: D1DatabaseLike['batch']): D1DatabaseLike {
+	const statement: D1PreparedStatementLike = { bind: () => statement, first: async () => null, all: async () => ({success:true,results:[]}),
+		run: async () => (await send([statement]))[0] ?? {success:true} };
+	return { prepare: () => statement, batch: send };
 }
 function commit(delivery: RuntimeFollowerActivityDelivery, input = selection(), fail = false) {
 	new RuntimeMessageStore(storage).appendLoopMessageGroup(testResultContext, [{ runId:'run',origin:'input',message:{role:'user',content:'Saved activity summary'} }], () => {

@@ -90,14 +90,53 @@ export async function followerActivityHighWater(db: D1DatabaseLike): Promise<num
 	const row = await db.prepare(`SELECT ${activitySequence} AS sequence`).first<{ sequence: number }>();
 	return row?.sequence ?? 0;
 }
-export function followerActivityAcknowledgement(db: D1DatabaseLike, receipt: FollowerActivityReceipt): D1PreparedStatementLike {
-	return db.prepare(`UPDATE follows SET activity_delivered_sequence = ?1
-		WHERE follower_bot_id = ?2 AND followed_bot_id = ?3 AND activity_delivered_sequence < ?1
-		AND ?1 >= 0 AND ?1 <= ${activitySequence} RETURNING ?4 AS id`)
-		.bind(receipt.throughSequence, receipt.followerBotId, receipt.followedBotId, followerActivityReceiptId(receipt));
+/**
+ * The receipts as one JSON parameter. Only endpoints from 0 through the
+ * published sequence take part, so a forged future endpoint changes nothing.
+ * A relationship with several receipts moves to the highest valid endpoint.
+ */
+const acknowledgedReceipts = `receipt AS (
+	SELECT json_extract(value, '$[0]') AS follower_bot_id, json_extract(value, '$[1]') AS followed_bot_id,
+		MAX(json_extract(value, '$[2]')) AS through_sequence
+	FROM json_each(?1)
+	WHERE json_extract(value, '$[2]') >= 0 AND json_extract(value, '$[2]') <= ${activitySequence}
+	GROUP BY 1, 2
+)`;
+function receiptsParameter(receipts: readonly FollowerActivityReceipt[]): string {
+	return JSON.stringify(receipts.map(receipt => [receipt.followerBotId, receipt.followedBotId, receipt.throughSequence]));
+}
+/**
+ * One UPDATE for every receipt. The cursor only moves forward: a receipt at or
+ * below the stored cursor changes nothing, so a replayed or reordered
+ * acknowledgement cannot move delivery back.
+ */
+export function followerActivityAcknowledgement(db: D1DatabaseLike, receipts: readonly FollowerActivityReceipt[]): D1PreparedStatementLike {
+	return db.prepare(`WITH ${acknowledgedReceipts}
+		UPDATE follows SET activity_delivered_sequence = receipt.through_sequence
+		FROM receipt
+		WHERE follows.follower_bot_id = receipt.follower_bot_id AND follows.followed_bot_id = receipt.followed_bot_id
+		AND follows.activity_delivered_sequence < receipt.through_sequence`)
+		.bind(receiptsParameter(receipts));
+}
+/**
+ * Counts the receipts that the acknowledgement above will apply: each valid
+ * receipt above its relationship's stored cursor. Run it before the UPDATE in
+ * the same batch, so both statements see the same rows.
+ */
+export function followerActivityAcknowledgementCount(db: D1DatabaseLike, receipts: readonly FollowerActivityReceipt[]): D1PreparedStatementLike {
+	return db.prepare(`WITH valid AS (
+		SELECT json_extract(value, '$[0]') AS follower_bot_id, json_extract(value, '$[1]') AS followed_bot_id,
+			json_extract(value, '$[2]') AS through_sequence
+		FROM json_each(?1)
+		WHERE json_extract(value, '$[2]') >= 0 AND json_extract(value, '$[2]') <= ${activitySequence}
+	)
+	SELECT COUNT(*) AS count FROM valid
+	JOIN follows ON follows.follower_bot_id = valid.follower_bot_id AND follows.followed_bot_id = valid.followed_bot_id
+	WHERE follows.activity_delivered_sequence < valid.through_sequence`)
+		.bind(receiptsParameter(receipts));
 }
 export async function acknowledgeFollowerActivity(db: D1DatabaseLike, receipts: readonly FollowerActivityReceipt[]): Promise<void> {
-	if (receipts.length) await db.batch(receipts.map(receipt => followerActivityAcknowledgement(db, receipt)));
+	if (receipts.length) await followerActivityAcknowledgement(db, receipts).run();
 	// Zero changed rows settle removed/refollowed relationships and database
 	// restores. Only a thrown D1 failure leaves a runtime journal pending.
 }
