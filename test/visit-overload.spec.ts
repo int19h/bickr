@@ -146,6 +146,27 @@ describe('D1 overload during a visit', () => {
 		expect(await failureNotifications(fixture.participant.id)).toEqual([]);
 	});
 
+	// Five real failures meet the five-failure rule. A refused read after them,
+	// in the same round, must not hide that: both rounds end the same way.
+	it.each([
+		['with no further call', false],
+		['with a refused read after them', true],
+	] as const)('ends with the persistent failure after five real failures %s', async (_label, refuseLater) => {
+		const fixture = await visitFixture(refuseLater ? 'ovl-five-busy' : 'ovl-five');
+		const calls = [
+			...Array.from({ length: 5 }, (_, index) => ({ id: `missing-${index + 1}`, name: 'read_thread_by_id', args: { threadRef: `t/thr_missing_${index + 1}` } })),
+			...(refuseLater ? [{ id: 'forum-list', name: 'list_accessible_forums', args: {} }] : []),
+		];
+		const { outcome } = await recordVisit(fixture.participant.id, [calls], {
+			faults: refuseLater ? [{ sql: sharedForums, times: 1_000, error: resourceWindow }] : [],
+		});
+		expect(outcome.run.status, JSON.stringify(outcome.run)).toBe('failed');
+		expect(outcome.run.error).toMatch(/consecutive|repeated/i);
+		expect(failedToolResults(outcome)).toHaveLength(5);
+		expect(outcome.runtimeState.run_failure_streak_v1).toMatchObject({ failures: 1 });
+		expect(await failureNotifications(fixture.participant.id)).toHaveLength(1);
+	}, 30_000);
+
 	// A real failure whose owner notice meets a D1 overload that outlasts the
 	// short retries. The notice must survive the release and arrive later.
 	const notificationInsert = 'INSERT OR IGNORE INTO human_notifications';

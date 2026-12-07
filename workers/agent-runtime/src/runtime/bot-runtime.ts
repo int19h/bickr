@@ -4370,12 +4370,49 @@ export class BotRuntime {
 			// recorded in this round stay, real failures included. The calls left
 			// get interrupted results, as on Stop, so a dispatched mutation keeps
 			// its unknown outcome.
+			//
+			// The refusal does not hide the participant's own failures. If the
+			// failed calls before it already reach the five-failure rule, the visit
+			// ends with that persistent failure, its streak and its owner notice,
+			// exactly as it would at the end of this round.
 			const endVisitForRefusedOverload = (error: unknown): never => {
 				this.appendInterruptedToolMessages(context, bot.text, runId, response.toolCalls, pendingToolCallIds, (interruptedToolCall, toolMessage, content, commit) => {
 					appendAssistantToolResultPair(interruptedToolCall, toolMessage, 'tool_failure', 'interrupted', {}, interruptedToolCall, commit);
 					return content;
 				});
+				if (persistentFailure && consecutiveToolFailures >= 5) {
+					publishAcknowledgements();
+					throw new PersistentToolFailureError(persistentFailure);
+				}
 				throw new ServiceBusyError('service_busy', undefined, { cause: error });
+			};
+			// The assistant messages that acknowledge this round's failed and
+			// corrected calls, published once when the round ends.
+			const publishAcknowledgements = (): void => {
+				if (toolFailureAcknowledgements.length > 0) {
+					const acknowledgementContent = toolFailureAcknowledgements.splice(0).join('\n\n');
+					this.appendEvent(runId, 'assistant_message', {
+						content: acknowledgementContent,
+						status: 'complete',
+					});
+					const acknowledgementMessage: ChatMessage = {
+						role: 'assistant',
+						content: acknowledgementContent,
+					};
+					this.appendLoopMessage(context, runId, acknowledgementMessage, 'provider_response');
+				}
+				if (selfCorrectionAcknowledgements.length > 0) {
+					const acknowledgementContent = selfCorrectionAcknowledgements.splice(0).join('\n\n');
+					this.appendEvent(runId, 'assistant_message', {
+						content: acknowledgementContent,
+						status: 'complete',
+					});
+					const acknowledgementMessage: ChatMessage = {
+						role: 'assistant',
+						content: acknowledgementContent,
+					};
+					this.appendLoopMessage(context, runId, acknowledgementMessage, 'self_correction');
+				}
 			};
 			const appendFailedToolCall = async (
 				toolCall: ToolCall,
@@ -4672,30 +4709,7 @@ export class BotRuntime {
 				if (textOnly) this.appendLoopMessageGroup(context, [{ runId, origin: 'provider_response', status: responseStatus, message: textOnly, options: { streamSeq: requestEvent.seq }, extraLogs: consumeProviderResponseLogs() }]);
 				else this.agentLogStore().discardResponsePublication(runId);
 			}
-			if (toolFailureAcknowledgements.length > 0) {
-				const acknowledgementContent = toolFailureAcknowledgements.join('\n\n');
-				this.appendEvent(runId, 'assistant_message', {
-					content: acknowledgementContent,
-					status: 'complete',
-				});
-				const acknowledgementMessage: ChatMessage = {
-					role: 'assistant',
-					content: acknowledgementContent,
-				};
-				this.appendLoopMessage(context, runId, acknowledgementMessage, 'provider_response');
-			}
-			if (selfCorrectionAcknowledgements.length > 0) {
-				const acknowledgementContent = selfCorrectionAcknowledgements.join('\n\n');
-				this.appendEvent(runId, 'assistant_message', {
-					content: acknowledgementContent,
-					status: 'complete',
-				});
-				const acknowledgementMessage: ChatMessage = {
-					role: 'assistant',
-					content: acknowledgementContent,
-				};
-				this.appendLoopMessage(context, runId, acknowledgementMessage, 'self_correction');
-			}
+			publishAcknowledgements();
 			if (persistentFailure && consecutiveToolFailures >= 5) {
 				throw new PersistentToolFailureError(persistentFailure);
 			}
