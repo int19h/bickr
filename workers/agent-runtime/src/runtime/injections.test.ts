@@ -85,9 +85,9 @@ describe('durable thought delivery', () => {
 		Object.assign(f.runtime, {
 			env: { BICKR_D1: { prepare: () => statement } }, liveness,
 			reconcileRunJournal: async () => {}, reapStaleRun: async () => {},
-			readStatus: async () => ({ status: 'idle', enabled: true }),
 			botWithEffectivePostingSettings: async (value: unknown) => value,
-			effectiveProviderSettings: async () => ({ settings: {} }), runtimeStatusIndexRow: async () => ({ admissionToken: null }),
+			effectiveProviderSettings: async () => ({ settings: {} }), // Admission reads the index row once, for the status check and the claim token.
+			runtimeStatusIndexRow: async () => ({ enabled: 1, status: 'idle', activeRunId: null, admissionToken: null }),
 			latestSuccessfulLogOffToolResultSeq: () => 0,
 		});
 		const admit = async () => {

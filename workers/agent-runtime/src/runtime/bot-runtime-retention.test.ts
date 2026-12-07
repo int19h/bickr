@@ -562,7 +562,10 @@ describe('BotRuntime storage retention', () => {
 			expect(rows<{ key: string }>(`SELECT key FROM runtime_state`).map((row) => row.key)).toEqual(['runtime_storage_cleared_at']);
 		} else {
 			expect(outcome).toBe(controller.signal.reason);
-			expect(rows<{ key: string }>(`SELECT key FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'`)).toEqual([]);
+			// D1 committed the first batch, so the cursor records it and a later
+			// export does not send it again. No second batch starts.
+			const [cursor] = rows<{ value_json: string }>(`SELECT value_json FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'`);
+			expect(JSON.parse(cursor!.value_json)).toMatchObject({ lastExportedProviderUsageId: 50 });
 		}
 	});
 

@@ -44,7 +44,7 @@ One `pending_tool_v1` record stores the tool call in progress. A known success o
 
 Execution watches for cancellation outside external requests. A binding that ignores cancellation cannot leave the tick caller waiting forever. The object observes a late promise, but that promise cannot publish old messages.
 
-Usage export works in bounded batches and checks for cancellation between them. The object clears the active memory slot before export. If export times out, its late response cannot advance the cursor or start another batch. Event, message, and payload writers compare their `AsyncLocalStorage` execution scope with the active local record. Late asynchronous work keeps its old scope. Deleting or pruning final history cannot restore write access. Startup migrations and historical adapters have no live scope. The local final transaction leaves the scope only for that transaction. A bounded diagnostic update uses its own event-store path.
+Usage export works in bounded batches and checks for cancellation between them. The object clears the active memory slot before export. Each batch is one D1 batch, and the cursor moves after each committed batch. If export times out, its late response can record the batch that D1 committed, but it cannot start another batch. Event, message, and payload writers compare their `AsyncLocalStorage` execution scope with the active local record. Late asynchronous work keeps its old scope. Deleting or pruning final history cannot restore write access. Startup migrations and historical adapters have no live scope. The local final transaction leaves the scope only for that transaction. A bounded diagnostic update uses its own event-store path.
 
 ## Seen-content SQL
 
