@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import ts from 'typescript';
 import { supportedUiLocales } from '../../apps/web/src/components/ui-locales.ts';
 import { instructionLocales } from '../../packages/shared/src/instruction-language.ts';
 import { sharedMessageDefinitions } from '../../packages/shared/src/localization/messages.ts';
@@ -21,22 +22,78 @@ function digest(value: unknown): string {
 	return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
-async function readWebCatalog(file: string): Promise<CatalogDigests> {
-	const tree: unknown = (await import(pathToFileURL(file).href)).default;
+function webCatalogObject(source: ts.SourceFile): ts.ObjectLiteralExpression {
+	const statements = source.statements.filter(statement =>
+		!(ts.isImportDeclaration(statement) && statement.importClause?.isTypeOnly));
+	const exported = statements.at(-1);
+	const invalid = () => new Error(`${source.fileName}: Export a literal UI catalog, directly or through one local const.`);
+	if (!exported || !ts.isExportAssignment(exported) || exported.isExportEquals) throw invalid();
+
+	let expression = exported.expression;
+	if (ts.isIdentifier(expression) && statements.length === 2) {
+		const declaration = statements[0]!;
+		if (!ts.isVariableStatement(declaration) || !(declaration.declarationList.flags & ts.NodeFlags.Const)
+			|| declaration.declarationList.declarations.length !== 1) throw invalid();
+		const binding = declaration.declarationList.declarations[0]!;
+		if (!ts.isIdentifier(binding.name) || binding.name.text !== expression.text || !binding.initializer) throw invalid();
+		expression = binding.initializer;
+	} else if (statements.length !== 1) {
+		throw invalid();
+	}
+	while (ts.isSatisfiesExpression(expression) || ts.isAsExpression(expression) || ts.isParenthesizedExpression(expression)) {
+		expression = expression.expression;
+	}
+	if (!ts.isObjectLiteralExpression(expression)) throw invalid();
+	return expression;
+}
+
+function readWebCatalog(source: ts.SourceFile): CatalogDigests {
+	const file = source.fileName;
 	const messages: CatalogDigests = new Map();
-	function visit(value: unknown, key: string): void {
-		if (typeof value === 'string') {
+	function visit(value: ts.Expression, key: string): void {
+		if (ts.isStringLiteralLike(value)) {
 			if (messages.has(key)) throw new Error(`${file}: Duplicate UI unit ${key}.`);
-			messages.set(key, digest(value));
+			messages.set(key, digest(value.text));
 			return;
 		}
-		if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-			throw new Error(`${file}: Expected UI text or a group at ${key}.`);
+		if (!ts.isObjectLiteralExpression(value)) {
+			throw new Error(`${file}: Expected literal UI text or a group at ${key}.`);
 		}
-		for (const [name, child] of Object.entries(value)) visit(child, `${key}${key === 'web/' ? '' : '.'}${name}`);
+		const names = new Set<string>();
+		for (const property of value.properties) {
+			if (!ts.isPropertyAssignment(property)
+				|| !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))) {
+				throw new Error(`${file}: Expected a named UI property at ${key}.`);
+			}
+			const name = property.name.text;
+			const childKey = `${key}${key === 'web/' ? '' : '.'}${name}`;
+			if (name === '__proto__') throw new Error(`${file}: Invalid UI property ${childKey}.`);
+			if (names.has(name)) throw new Error(`${file}: Duplicate UI property ${childKey}.`);
+			names.add(name);
+			visit(property.initializer, childKey);
+		}
 	}
-	visit(tree, 'web/');
+	visit(webCatalogObject(source), 'web/');
 	return messages;
+}
+
+function readWebCatalogs(root: string): Catalogs {
+	const files = supportedUiLocales.map(locale => [locale, resolve(root, webCatalogDirectory, `${locale}.ts`)] as const);
+	// Parse the requested root as data. Loading locale modules would run their code.
+	const program = ts.createProgram({
+		rootNames: files.filter(([, file]) => existsSync(file)).map(([, file]) => file),
+		options: { noResolve: true, noLib: true, types: [] },
+	});
+	return new Map(files.map(([locale, file]) => {
+		const source = program.getSourceFile(file);
+		if (!source) {
+			if (locale === 'en' || existsSync(file)) throw new Error(`${file}: Cannot read the UI catalog.`);
+			return [locale, new Map()] as const;
+		}
+		const diagnostic = program.getSyntacticDiagnostics(source)[0];
+		if (diagnostic) throw new Error(`${file}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`);
+		return [locale, readWebCatalog(source)] as const;
+	}));
 }
 
 export async function collectTranslationStamps(root: string): Promise<Map<string, Map<string, Stamp | undefined>>> {
@@ -45,14 +102,10 @@ export async function collectTranslationStamps(root: string): Promise<Map<string
 			Object.entries(readLanguage(join(root, directory, locale), definitions))
 				.map(([key, value]) => [`${prefix}/${key}`, digest(value)]),
 		)]));
-	const web = new Map(await Promise.all(supportedUiLocales.map(async locale => {
-		const file = resolve(root, webCatalogDirectory, `${locale}.ts`);
-		return [locale, locale === 'en' || existsSync(file) ? await readWebCatalog(file) : new Map()] as const;
-	})));
 	const families = [
 		readInstructionCatalogs(catalogRoots[0], 'shared', sharedMessageDefinitions),
 		readInstructionCatalogs(catalogRoots[1], 'agent', messageParameters),
-		web,
+		readWebCatalogs(root),
 	];
 
 	const expected = new Map<string, Map<string, Stamp | undefined>>();

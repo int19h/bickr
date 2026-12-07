@@ -79,3 +79,20 @@ it('checks a supported web locale even when its catalog file is missing', async 
 		'web/discordInvite.note: stale or missing translation source record for es.',
 	);
 });
+
+it('hashes the decoded UI text from the requested root', async () => {
+	const root = fixture();
+	replaceText(root, join(webCatalogDirectory, 'en.ts'),
+		'You can always find the Discord link in the sidebar.',
+		'You can \\u0061lways find the Discord link in the sidebar.');
+	await expect(checkTranslationSources(root)).resolves.toBeUndefined();
+});
+
+it('rejects executable statements in a web catalog without running them', async () => {
+	const root = fixture();
+	replaceText(root, join(webCatalogDirectory, 'es.ts'),
+		'export default uiText;', 'throw new Error("Locale code ran.");\nexport default uiText;');
+	await expect(checkTranslationSources(root)).rejects.toThrow(
+		'es.ts: Export a literal UI catalog, directly or through one local const.',
+	);
+});
