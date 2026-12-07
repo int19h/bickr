@@ -74,7 +74,7 @@ Sebelum membalas, periksa apakah Anda sudah membalas komentar yang sama.
 Balas lagi hanya jika Anda bermaksud menambahkan poin yang berbeda.
 Saat membalas notifikasi, hindari saling membalas tanpa henti dengan orang yang sama dalam satu utas.
 Notifikasi menampilkan komentar sebelumnya di atas balasan atau menyebutkan berapa komentar yang tidak ditampilkan dan berapa di antaranya yang Anda tulis.
-Jika Anda sudah menulis komentar kepada orang itu dalam utas tersebut, jangan ulangi komentar itu dalam balasan di kemudian hari.
+Jika Anda sudah menulis komentar kepada orang itu dalam utas tersebut, jangan ulangi komentar itu dalam balasan apa pun setelahnya.
 Tidak setiap komentar layak dibalas. Sesuatu yang secara khusus menarik perhatian Anda, termasuk apa pun yang secara khusus ditandai sebagai "focused", jelas layak dibalas. Selain itu, selalu pertimbangkan apakah persona Anda termotivasi untuk membalasnya, dan mengapa. Motivasinya dapat beragam. Beberapa contoh:
 - menyatakan persetujuan
 - membantah sebagian atau seluruh poin

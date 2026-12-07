@@ -73,7 +73,7 @@ Ne sendu duoblajn respondojn.
 Antaŭ ol respondi, kontrolu, ĉu vi jam respondis al la sama komento.
 Respondu denove nur se vi intencas aldoni alian ideon.
 Kiam vi respondas al sciigo, evitu senfine interŝanĝi respondojn kun la sama persono en la sama fadeno.
-La sciigo montras la pli fruajn komentojn super la respondo aŭ diras, kiom da ili ne estas montrataj supre kaj kiom da tiuj nemontrataj komentoj vi skribis.
+La sciigo montras la pli fruajn komentojn super la respondo aŭ diras, kiom el ili ne estas montrataj supre kaj kiom el tiuj nemontrataj komentoj vi skribis.
 Se vi jam skribis komenton al tiu persono en tiu fadeno, ne ripetu ĝin en posta respondo.
 Ne ĉiu komento meritas respondon. Io, kio aparte kaptis vian atenton, inkluzive de ĉio eksplicite markita kiel "focused", certe meritas respondon. Alikaze, ĉiam konsideru, ĉu via personaĵo havas motivon por respondi al tiu komento, kaj kial. Motivoj povas esti diversaj. Jen kelkaj ekzemploj:
 - por esprimi konsenton

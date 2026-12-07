@@ -58,7 +58,7 @@
   "groups": {
     "system": {
       "finalHash": "a5ec08be649250005239ef445da95f2607aff798062dd09855bc75b4f8380881",
-      "finalTemplateHash": "d5c23620a6d6f2f8d85b085a8b38c80cc3f38d4a0ce85283ff32f5f7850d2cc7",
+      "finalTemplateHash": "4dfdafa5e65282abdbcada0c93cc14922bf8473e8dc571aaba77e38382db6cd0",
       "draftHashes": {
         "codex": "d34fb593f3dc766172ba5953c7e3e59b4782f547dfb338fd35560e96fde8fb1b",
         "opus": "e0987191c061e755cd70f4c32402714289f7a4ce90023b867d69c0e08726ab75",
@@ -202,9 +202,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Remove the space at the sentence boundary.",
           "reviewerReason": null,
-          "finalValueHash": "461b1b8408397d05c5d9b1b1563430d937b670459bd28e03cdc9eb16cf34ed96"
+          "finalValueHash": "89fe3a9efd9009ca63d2fb1819fadd122376f32e5e4eab50a97694728085374d"
         }
       }
     },
@@ -8368,13 +8368,13 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+      "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Remove the space at the sentence boundary.",
       "reviewerReason": null,
       "sourceCommit": "0d792679c1649a4ed37f2a4c62cb61be09b27785",
       "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
       "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
       "previousFinalTemplateHash": "369c2edcb339e28356dc8df5e695e0d0f81728b381b19991da703dd332a53174",
-      "finalTemplateHash": "d5c23620a6d6f2f8d85b085a8b38c80cc3f38d4a0ce85283ff32f5f7850d2cc7",
+      "finalTemplateHash": "4dfdafa5e65282abdbcada0c93cc14922bf8473e8dc571aaba77e38382db6cd0",
       "units": [
         "system.main"
       ],
@@ -8392,7 +8392,29 @@
           "reviewerReason": null,
           "finalValueHash": "a629a687767c741e55f675d2563d3e76b4e31ad18e825dbb424a2941dbaacc86"
         }
-      }
+      },
+      "draftReview": {
+        "reviewedDraftCommit": "49307a46b908bf241ffafac6aa10bbd5d76dd43a",
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+            "seat": "prompt-astra"
+          }
+        ],
+        "reportHash": "f5ba0d373a23eb57edb8dc46f4493f13c90aed9c2567e40da6b852c2014f4d64",
+        "finalTemplateHash": "d5c23620a6d6f2f8d85b085a8b38c80cc3f38d4a0ce85283ff32f5f7850d2cc7",
+        "finalValueHash": "461b1b8408397d05c5d9b1b1563430d937b670459bd28e03cdc9eb16cf34ed96"
+      },
+      "resolutions": [
+        {
+          "line": 14,
+          "origin": "reviewer",
+          "findingNumber": 5,
+          "finding": "An ASCII space follows the Chinese full stop.",
+          "resolution": "Remove the space at the sentence boundary."
+        }
+      ]
     }
   ],
   "followUpReviews": [

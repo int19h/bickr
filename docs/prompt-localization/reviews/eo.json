@@ -114,7 +114,7 @@
   "groups": {
     "system": {
       "finalHash": "2d2c661b1d2883cfb2e4b6085e33e8fe1f0989e2b0a5a4a07e08a20310d86bff",
-      "finalTemplateHash": "0945a070208395fbf453d9bb736289c55167fcf615d93cff507bbe039297702e",
+      "finalTemplateHash": "c3ff11495ef6394e3be07f70fe3ca2a10a135cc45a45f3e5be897c9a7537b7bc",
       "draftHashes": {
         "codex": "995ca32694b3ff869e1a5e8485e164132d8aadadf12cad6293ad4bb84724527b",
         "opus": "84c663306c6614f1448fd9bfc68e30878eb2a573f0bf235e777aa3372e41f1b4",
@@ -249,9 +249,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Use el for both counts. This matches the notification wording.",
           "reviewerReason": null,
-          "finalValueHash": "3ac322b1a9c51c149eed93b927b9dd54caf96e220810b1ec092a927648d6704f"
+          "finalValueHash": "aeea27734a23919af3214e08a173c388d2387fd8968a052becde7edb7309620a"
         }
       }
     },
@@ -9053,13 +9053,13 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+      "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Use el for both counts. This matches the notification wording.",
       "reviewerReason": null,
       "sourceCommit": "0d792679c1649a4ed37f2a4c62cb61be09b27785",
       "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
       "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
       "previousFinalTemplateHash": "a758d0039984629ecf00fce89b52630fc627bda1da1d4423629005c18e1e7058",
-      "finalTemplateHash": "0945a070208395fbf453d9bb736289c55167fcf615d93cff507bbe039297702e",
+      "finalTemplateHash": "c3ff11495ef6394e3be07f70fe3ca2a10a135cc45a45f3e5be897c9a7537b7bc",
       "units": [
         "system.main"
       ],
@@ -9077,7 +9077,29 @@
           "reviewerReason": null,
           "finalValueHash": "9c255a8b0a1c30c2781ce51329b2442c367bf171913c67032f8fba8f5c82aa60"
         }
-      }
+      },
+      "draftReview": {
+        "reviewedDraftCommit": "49307a46b908bf241ffafac6aa10bbd5d76dd43a",
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+            "seat": "prompt-astra"
+          }
+        ],
+        "reportHash": "f5ba0d373a23eb57edb8dc46f4493f13c90aed9c2567e40da6b852c2014f4d64",
+        "finalTemplateHash": "0945a070208395fbf453d9bb736289c55167fcf615d93cff507bbe039297702e",
+        "finalValueHash": "3ac322b1a9c51c149eed93b927b9dd54caf96e220810b1ec092a927648d6704f"
+      },
+      "resolutions": [
+        {
+          "line": 76,
+          "origin": "reviewer",
+          "findingNumber": 2,
+          "finding": "Both counts select members of a definite group.",
+          "resolution": "Use el for both counts. This matches the notification wording."
+        }
+      ]
     }
   ],
   "followUpReviews": [
