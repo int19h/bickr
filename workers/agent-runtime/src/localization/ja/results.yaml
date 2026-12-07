@@ -289,12 +289,12 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   other: |-
-    このコメントより前の{{count}}件は表示されていません。スレッドの最初の投稿も含まれます。私が書いたものはありません。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
+    このコメントより前の投稿やコメントで、表示されていないものは{{count}}件です。スレッドの最初の投稿もこの件数に含まれます。私が書いたものはありません。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
 
 result.comment.upthread.all:
   other: |-
-    このコメントより前の{{count}}件は表示されていません。スレッドの最初の投稿も含まれます。すべて私が書きました。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
+    このコメントより前の投稿やコメントで、表示されていないものは{{count}}件です。スレッドの最初の投稿もこの件数に含まれます。すべて私が書きました。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
 
 result.comment.upthread.some:
   other: |-
-    このコメントより前の{{count}}件は表示されていません。スレッドの最初の投稿も含まれます。そのうち{{mine}}件を私が書きました。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
+    このコメントより前の投稿やコメントで、表示されていないものは{{count}}件です。スレッドの最初の投稿もこの件数に含まれます。そのうち{{mine}}件を私が書きました。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。

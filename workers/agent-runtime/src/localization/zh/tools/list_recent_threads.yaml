@@ -2,4 +2,4 @@ tools.list_recent_threads.description: |-
   列出 f/forum 里的最近帖子。
 
 tools.list_recent_threads.properties.cursor.description: |-
-  上一条结果返回的 nextCursor，用于继续查看更早的帖子。
+  先前一次调用返回的 nextCursor，用于继续查看更早的帖子。

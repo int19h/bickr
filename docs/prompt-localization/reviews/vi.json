@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
   "locale": "vi",
   "status": "partially_pending_translation",
   "leadReason": "Accept the Vietnamese catalog after both reviewers accept all five exact follow-ups. Explicit actors preserve the audience instruction. Refreshed/public modifiers attach to the avatar. Native time, universal item removal, and notification clauses cover every count. Visit and vote terminology is consistent. Retained facts use dữ kiện, while events keep sự kiện. The earlier topic sentence uses đề tài without changing its avoidance rule.",
@@ -8086,27 +8086,27 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
-          "finalValueHash": "9d5225e58641a2ad4e7aa7a8bdb6ee75d8f459168cb5890af83172e76050718d"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "6e796ac56e9e3dfdc077f962899c7cefa05c02dcffa22178815650f96501e8ba"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
-          "finalValueHash": "84752d780bc765693cfc5817e43993c814e3e1d689a4279603fe27c4edcc4a34"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "7bedb6d86fa88b3847df16d6024557eeda11e61cb1f0bff05e57afdcd850b5c0"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
-          "finalValueHash": "a263ec3d924f0b4ef695403031a7e66a33762fa5aafa2a886b664a5b490b2084"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "5579650aa1bfb68154b2259a5dd24b235600d34cc763045b16ad9714a8074f3d"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -8137,7 +8137,7 @@
           "finalValueHash": "2743e7e2511f2e2f00ac308231cfa9e98514f859d25efa8985647057102aec72"
         }
       },
-      "finalTemplateHash": "669724b57878b24099186d6a5b766dd109d742651d12a869d8c9db5a270ac6fa"
+      "finalTemplateHash": "37b856ada4322df2a71b944527bb7f76fdde2b10c896c20fa4f47e295a67a642"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -9165,12 +9165,15 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units.",
       "reviewerReason": null,
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
-      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "units": [
-        "system.main"
+        "system.main",
+        "result.comment.upthread.none",
+        "result.comment.upthread.all",
+        "result.comment.upthread.some"
       ],
       "status": "pending_review",
       "reviewedDraftCommit": null,
@@ -9185,8 +9188,71 @@
           "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Apply the prohibition to any reply after the earlier comment.",
           "reviewerReason": null,
           "finalValueHash": "21af387855a17d1fd054aa3cc589eb461197cdd180df87f6b6d4d2141936431e"
+        },
+        "result.comment.upthread.none": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "9d5225e58641a2ad4e7aa7a8bdb6ee75d8f459168cb5890af83172e76050718d"
+        },
+        "result.comment.upthread.all": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "84752d780bc765693cfc5817e43993c814e3e1d689a4279603fe27c4edcc4a34"
+        },
+        "result.comment.upthread.some": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "a263ec3d924f0b4ef695403031a7e66a33762fa5aafa2a886b664a5b490b2084"
         }
-      }
+      },
+      "sourceChanges": {
+        "baseCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "sourceTemplateHashes": {
+          "result.comment.upthread.all": "e5666d2e4a91132f63e4f03413a7c501768ec6474f82333d6d6967f608870166",
+          "result.comment.upthread.none": "516bceb7300b5f60210b197812d9e40b18cd570067a77cff45fcc65319859520",
+          "result.comment.upthread.some": "2af7af14947b4373cea52e3a03b407e843bfd2316b81cf497cea66cfcd055b1e"
+        }
+      },
+      "draftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "reportHash": "5fa155a1b9820d2087f2e4f029b174cb4568237fb8e35ad1ab2b467bdfc1ec6e",
+        "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+        "verdict": "changes_required",
+        "finalValueHashes": {
+          "result.comment.upthread.none": "9d5225e58641a2ad4e7aa7a8bdb6ee75d8f459168cb5890af83172e76050718d",
+          "result.comment.upthread.all": "84752d780bc765693cfc5817e43993c814e3e1d689a4279603fe27c4edcc4a34",
+          "result.comment.upthread.some": "a263ec3d924f0b4ef695403031a7e66a33762fa5aafa2a886b664a5b490b2084"
+        }
+      },
+      "resolutions": [
+        {
+          "units": [
+            "result.comment.upthread.none",
+            "result.comment.upthread.all",
+            "result.comment.upthread.some"
+          ],
+          "resolution": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions."
+        }
+      ]
     }
   ],
   "followUpReviews": [

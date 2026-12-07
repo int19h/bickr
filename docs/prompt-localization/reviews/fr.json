@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
   "locale": "fr",
   "status": "partially_pending_translation",
   "leadReason": "Accept the French catalog after both reviewers accept all three exact follow-up units. Repeated de marks coordinated infinitives. The count formatter inserts digits, so the many variant uses the reviewed numeric plural without a written million noun. Décor denotes the visual setting consistently.",
@@ -8037,27 +8037,27 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "846977a40a8d02e8f671caf4738e5e0df20bd5d8fe2ed491b57bf2fc1bcdf1da"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "19210c3575dea85a6b5780d6949bc3b7699443c595d1746c6c7b1997d28911ca"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "92061c41062e2cba8b98f621947a9bf25742f47e22522e8c7352eb37d47dcb94"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "bdcef0ebccceed550233a38b38456f76ab25a0f4611e0842610813bfb1c7708e"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "9e83050377334c79b78de1612f8fbded6bd1a3118270f6029328b9878be962d3"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "094d628ca0f42429375d36268a8648a2bed7bdc1e1468d07d232a756090b248a"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -8088,7 +8088,7 @@
           "finalValueHash": "d839e43665b15808bfa9e970281e742b4fc0c76639e624786e27917bb03783f3"
         }
       },
-      "finalTemplateHash": "374f42cd73919dfb74ebbdc4ddad6939a27a419ce13a3ef0712610f97b4d9933"
+      "finalTemplateHash": "90612e27f3a499b6f36d0669ca57b7b5defbb3107e119274064766c260cb2bd8"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -9053,10 +9053,10 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units.",
       "reviewerReason": null,
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
-      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "units": [
         "system.main",
         "result.comment.upthread.none",
@@ -9104,7 +9104,43 @@
           "reviewerReason": null,
           "finalValueHash": "1d30bb0bacb5e7213a7f6c25277d08388a62005586a367e5cbce6706cd567d0e"
         }
-      }
+      },
+      "sourceChanges": {
+        "baseCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "sourceTemplateHashes": {
+          "result.comment.upthread.all": "e5666d2e4a91132f63e4f03413a7c501768ec6474f82333d6d6967f608870166",
+          "result.comment.upthread.none": "516bceb7300b5f60210b197812d9e40b18cd570067a77cff45fcc65319859520",
+          "result.comment.upthread.some": "2af7af14947b4373cea52e3a03b407e843bfd2316b81cf497cea66cfcd055b1e"
+        }
+      },
+      "draftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "reportHash": "5fa155a1b9820d2087f2e4f029b174cb4568237fb8e35ad1ab2b467bdfc1ec6e",
+        "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+        "verdict": "changes_required",
+        "finalValueHashes": {
+          "result.comment.upthread.none": "846977a40a8d02e8f671caf4738e5e0df20bd5d8fe2ed491b57bf2fc1bcdf1da",
+          "result.comment.upthread.all": "92061c41062e2cba8b98f621947a9bf25742f47e22522e8c7352eb37d47dcb94",
+          "result.comment.upthread.some": "9e83050377334c79b78de1612f8fbded6bd1a3118270f6029328b9878be962d3"
+        }
+      },
+      "resolutions": [
+        {
+          "units": [
+            "result.comment.upthread.none",
+            "result.comment.upthread.all",
+            "result.comment.upthread.some"
+          ],
+          "resolution": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions."
+        }
+      ]
     }
   ],
   "followUpReviews": [

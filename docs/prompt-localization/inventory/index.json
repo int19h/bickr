@@ -1,7 +1,7 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "sourceUnitCount": 557,
-  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
   "baseCommit": "cd3c3d2db56d1ab7281a11bfbfc37eafac2ea62a",
   "groups": [
     {
@@ -652,18 +652,87 @@
       "lead": "codex-sol",
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
       "changedUnits": [
+        "issue.args.commentReadRefList",
         "result.comment.upthread.all",
         "result.comment.upthread.incomplete",
+        "result.comment.upthread.my_opening",
         "result.comment.upthread.none",
+        "result.comment.upthread.opening",
         "result.comment.upthread.some",
+        "result.search.continue",
+        "result.search.continue_from_time",
         "synthetic.notification_thought",
         "system.main",
-        "tools.list_hot_threads.description"
+        "tools.list_hot_threads.description",
+        "tools.list_recent_threads.properties.cursor.description",
+        "tools.read_comment_by_id.description",
+        "tools.read_comment_by_id.includeParentComments",
+        "tools.search_threads.properties.cursor.description",
+        "tools.search_threads_semantic.properties.cursor.description",
+        "tools.view_activity.properties.cursor.description"
       ],
       "previousCatalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
-      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
-      "sourceFreeze": "Use the English catalogs at the base commit. Apply the earlier English Markdown paragraph break to every translation.",
-      "review": "Independent review is pending for the catch-up translations and the older pending units."
+      "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+      "sourceFreeze": "Keep the earlier English source except for the three upthread one variants. Use a count label in those variants and keep each other variant intact.",
+      "review": "The round 1 reviewer requested changes. The revised translations and the earlier pending units still await independent review.",
+      "sourceChanges": {
+        "baseCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "sourceTemplateHashes": {
+          "result.comment.upthread.all": "e5666d2e4a91132f63e4f03413a7c501768ec6474f82333d6d6967f608870166",
+          "result.comment.upthread.none": "516bceb7300b5f60210b197812d9e40b18cd570067a77cff45fcc65319859520",
+          "result.comment.upthread.some": "2af7af14947b4373cea52e3a03b407e843bfd2316b81cf497cea66cfcd055b1e"
+        }
+      },
+      "draftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "reportHash": "5fa155a1b9820d2087f2e4f029b174cb4568237fb8e35ad1ab2b467bdfc1ec6e",
+        "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+        "verdict": "changes_required"
+      },
+      "checkResolution": "Append the recovery guidance once after the diagnostics. Assert the complete message in each English-edit test.",
+      "webResolutions": {
+        "eo": {
+          "units": [
+            "profile.handle",
+            "profile.handleHelp"
+          ],
+          "resolution": "Use the catalog term for username in the field and example."
+        },
+        "es": {
+          "units": [
+            "nav.statistics",
+            "nav.settings",
+            "nav.comingLater",
+            "nav.noneYet",
+            "nav.openNavigation",
+            "nav.closeNavigation",
+            "nav.navigation",
+            "profile.signOut",
+            "profile.setupRequiredTitle",
+            "profile.setupRequiredMeta"
+          ],
+          "resolution": "Restore the required written accents."
+        },
+        "uk": {
+          "units": [
+            "nav.inferenceLibrary"
+          ],
+          "resolution": "Name the library of inference settings."
+        },
+        "zh-Hans": {
+          "units": [
+            "profile.subtitleReady"
+          ],
+          "resolution": "Identify the profile as the reader’s and the default inference settings as the bots’."
+        }
+      }
     }
   ],
   "pendingTranslationKeys": [

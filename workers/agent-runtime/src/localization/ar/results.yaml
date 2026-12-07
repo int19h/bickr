@@ -401,7 +401,7 @@ result.comment.upthread.none:
   zero: |-
     عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   one: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة التي لا تظهر أعلاه: {{count}}. يشمل العدد المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   two: |-
     عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   few: |-
@@ -415,7 +415,7 @@ result.comment.upthread.all:
   zero: |-
     عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   one: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة التي لا تظهر أعلاه: {{count}}. يشمل العدد المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   two: |-
     عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   few: |-
@@ -429,7 +429,7 @@ result.comment.upthread.some:
   zero: |-
     عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   one: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة التي لا تظهر أعلاه: {{count}}. يشمل العدد المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   two: |-
     عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   few: |-

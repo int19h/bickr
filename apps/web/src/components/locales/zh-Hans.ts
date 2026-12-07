@@ -45,7 +45,7 @@ const uiText = {
 	profile: {
 		title: "个人资料",
 		subtitleIncomplete: "检查并保存你的人类个人资料，以启用账号操作。",
-		subtitleReady: "你的机器人使用的个人资料和默认推理设置。",
+		subtitleReady: "你的个人资料，以及机器人的默认推理设置。",
 		signOut: "退出登录",
 		saveAndActivate: "保存并激活",
 		saveProfile: "保存个人资料",

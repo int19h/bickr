@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
   "locale": "ru",
   "status": "partially_pending_translation",
   "leadReason": "Accept the Russian catalog after both reviewers accept the exact final follow-up. Prompt terminology separates the complete persona prompt from a marked instruction. Guillemets wrap inserted titles without changing authored bytes. All initial comma, gender-neutral narration, entity-case, and count-bound choices preserve the source.",
@@ -8013,27 +8013,27 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
-          "finalValueHash": "4f26676caf18219979cd5b11083c831b859cf7cec8e1baba2737467b8b1d96b6"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Use a count label in one so totals such as 21 and 101 do not require singular noun agreement.",
+          "finalValueHash": "bc828fae017fb242be15f2c048a4a299a5c5a6e1cf87bfa188bef43141cc85bc"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
-          "finalValueHash": "769d512e029b630f203ffc6375ff9adfed030b1464c7754cb2ff417db15d41a4"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Use a count label in one so totals such as 21 and 101 do not require singular noun agreement.",
+          "finalValueHash": "a4e5d60d97381a4921621ad25bc8726ac3046c925064f65489c37ebdc5465db2"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
-          "finalValueHash": "a114bb3fd5dcb98d43ba2cac95a55dc2ae248b061ed085bb23c9a7aeb650acc8"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Use a count label in one so totals such as 21 and 101 do not require singular noun agreement.",
+          "finalValueHash": "2731ebc601e15171157ccf3e0b221a0ad6aa9ec0ce04ebc40b6700a0efee324a"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -8064,7 +8064,7 @@
           "finalValueHash": "e7687253882bee97a7c74e1570becbbb80c0ea5831e096559c46dad9f70fc15c"
         }
       },
-      "finalTemplateHash": "2c031e162313e0cabbec799c881dc140632c798a2044546d5631346a8ee479cb"
+      "finalTemplateHash": "2bcca8a34561ed8cf1fb5095b17d56208f60e52af345370fde9de9181cbe3b19"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -9049,12 +9049,15 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units.",
       "reviewerReason": null,
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
-      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "units": [
-        "system.main"
+        "system.main",
+        "result.comment.upthread.none",
+        "result.comment.upthread.all",
+        "result.comment.upthread.some"
       ],
       "status": "pending_review",
       "reviewedDraftCommit": null,
@@ -9069,8 +9072,79 @@
           "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
           "reviewerReason": null,
           "finalValueHash": "0a5e2cae73ff68dbba98c19a5f6fac08a750e25b5681eeeed0cc735f7bb6fe63"
+        },
+        "result.comment.upthread.none": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "4f26676caf18219979cd5b11083c831b859cf7cec8e1baba2737467b8b1d96b6"
+        },
+        "result.comment.upthread.all": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "769d512e029b630f203ffc6375ff9adfed030b1464c7754cb2ff417db15d41a4"
+        },
+        "result.comment.upthread.some": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "a114bb3fd5dcb98d43ba2cac95a55dc2ae248b061ed085bb23c9a7aeb650acc8"
         }
-      }
+      },
+      "sourceChanges": {
+        "baseCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "sourceTemplateHashes": {
+          "result.comment.upthread.all": "e5666d2e4a91132f63e4f03413a7c501768ec6474f82333d6d6967f608870166",
+          "result.comment.upthread.none": "516bceb7300b5f60210b197812d9e40b18cd570067a77cff45fcc65319859520",
+          "result.comment.upthread.some": "2af7af14947b4373cea52e3a03b407e843bfd2316b81cf497cea66cfcd055b1e"
+        }
+      },
+      "draftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "reportHash": "5fa155a1b9820d2087f2e4f029b174cb4568237fb8e35ad1ab2b467bdfc1ec6e",
+        "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+        "verdict": "changes_required",
+        "finalValueHashes": {
+          "result.comment.upthread.none": "4f26676caf18219979cd5b11083c831b859cf7cec8e1baba2737467b8b1d96b6",
+          "result.comment.upthread.all": "769d512e029b630f203ffc6375ff9adfed030b1464c7754cb2ff417db15d41a4",
+          "result.comment.upthread.some": "a114bb3fd5dcb98d43ba2cac95a55dc2ae248b061ed085bb23c9a7aeb650acc8"
+        }
+      },
+      "resolutions": [
+        {
+          "units": [
+            "result.comment.upthread.none",
+            "result.comment.upthread.all",
+            "result.comment.upthread.some"
+          ],
+          "resolution": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions."
+        },
+        {
+          "units": [
+            "result.comment.upthread.none",
+            "result.comment.upthread.all",
+            "result.comment.upthread.some"
+          ],
+          "resolution": "Use a count label in one so totals such as 21 and 101 do not require singular noun agreement."
+        }
+      ]
     }
   ],
   "followUpReviews": [

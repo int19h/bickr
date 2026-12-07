@@ -216,6 +216,17 @@ describe('reviewed instruction catalogs', () => {
 		expect(catalogSourceFingerprint()).toBe(inventory.catalogSourceHash);
 	});
 
+	it.each([
+		['hi', 'इनमें से मेरी लिखी टिप्पणियों की संख्या: '],
+		['it', 'Numero di questi commenti che ho scritto: '],
+	] as const)('states the %s authored count independently of the hidden count', (locale, label) => {
+		const text = botText(locale);
+		for (const mine of [1, 2]) {
+			const result = text.format('result.comment.upthread.some', { count: 3, mine, topRef: 'c/7', next: 3 });
+			expect(result).toContain(`${label}${mine}${locale === 'hi' ? '।' : '.'}`);
+		}
+	});
+
 	it.each(instructionLocales.filter((locale) => locale !== 'en'))('ties the %s translation reviews to the current source and catalog', (locale) => {
 		const sourceHash = catalogSourceFingerprint();
 		expect(sourceHash).toBe(inventory.catalogSourceHash);

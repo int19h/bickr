@@ -355,7 +355,7 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, не паказаных вышэй: {{count}}. У гэты лік уваходзіць пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   few: |-
     Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   many: |-
@@ -365,7 +365,7 @@ result.comment.upthread.none:
 
 result.comment.upthread.all:
   one: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, не паказаных вышэй: {{count}}. У гэты лік уваходзіць пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   few: |-
     Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   many: |-
@@ -375,7 +375,7 @@ result.comment.upthread.all:
 
 result.comment.upthread.some:
   one: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, не паказаных вышэй: {{count}}. У гэты лік уваходзіць пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   few: |-
     Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   many: |-

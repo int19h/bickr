@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
   "locale": "da",
   "status": "partially_pending_translation",
   "leadReason": "Accept the exact Danish proposal. Both reviewers accept all sixteen disputed units and find no additional defect. Native om/for ... siden fragments preserve the time value and direction without the ambiguous i år construction. Reference terminology, identification by u/username, and member-list headers preserve the source and use ordinary Danish.",
@@ -7806,27 +7806,27 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "cadd81be99338f3386cebeb3b0dafb34ba195fae16d1e355efc73f2b666cf0d8"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "1588937652d8cd3538f698ab989a7457b79ae06f55945326cb90480ff5aa9b73"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "bd0a73eb994b17bdc262dec14d4b3255a1d4585db84bb44293b49fdb9c051de3"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "1a47b7c82fe9d775e97831be4423392c1a8977aec5fcc036243d1044583d1aa1"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "ce9cd6a3bba5922a7d0e2d6317fd63e312ce0c216c0d571d3a2e2ee5429c23bc"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "15efe194e8b97de80c85da0431a05a56d8d9a7971cb8b5f1d108c05d5c999d13"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -7857,7 +7857,7 @@
           "finalValueHash": "c95dd887d52eeb980b2eb4c8c1db4b5dfe90d336200186625a987ce33cacf1ef"
         }
       },
-      "finalTemplateHash": "685914c835516035288d30c619909403ad9fc69b18425c7d708e2fc09ebebb7a"
+      "finalTemplateHash": "a40878781c0dc01b446f5341934062b04d32673f0325fba722dde3fc5f940170"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -8811,10 +8811,10 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units.",
       "reviewerReason": null,
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
-      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "units": [
         "system.main",
         "result.comment.upthread.none",
@@ -8862,7 +8862,43 @@
           "reviewerReason": null,
           "finalValueHash": "a20930cd0ef189c82baeaed75495787a5927d9b31b26eeed2855f392e0500748"
         }
-      }
+      },
+      "sourceChanges": {
+        "baseCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "sourceTemplateHashes": {
+          "result.comment.upthread.all": "e5666d2e4a91132f63e4f03413a7c501768ec6474f82333d6d6967f608870166",
+          "result.comment.upthread.none": "516bceb7300b5f60210b197812d9e40b18cd570067a77cff45fcc65319859520",
+          "result.comment.upthread.some": "2af7af14947b4373cea52e3a03b407e843bfd2316b81cf497cea66cfcd055b1e"
+        }
+      },
+      "draftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "reportHash": "5fa155a1b9820d2087f2e4f029b174cb4568237fb8e35ad1ab2b467bdfc1ec6e",
+        "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+        "verdict": "changes_required",
+        "finalValueHashes": {
+          "result.comment.upthread.none": "cadd81be99338f3386cebeb3b0dafb34ba195fae16d1e355efc73f2b666cf0d8",
+          "result.comment.upthread.all": "bd0a73eb994b17bdc262dec14d4b3255a1d4585db84bb44293b49fdb9c051de3",
+          "result.comment.upthread.some": "ce9cd6a3bba5922a7d0e2d6317fd63e312ce0c216c0d571d3a2e2ee5429c23bc"
+        }
+      },
+      "resolutions": [
+        {
+          "units": [
+            "result.comment.upthread.none",
+            "result.comment.upthread.all",
+            "result.comment.upthread.some"
+          ],
+          "resolution": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions."
+        }
+      ]
     }
   ],
   "followUpReviews": [

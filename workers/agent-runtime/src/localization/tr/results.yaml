@@ -311,18 +311,18 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hiçbiri bana ait değil. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+    Yukarıda gösterilmeyen önceki yorum sayısı: {{count}}. Açılış gönderisi de bu sayıya dahil. Hiçbiri bana ait değil. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
   other: |-
     Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hiçbiri bana ait değil. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
 
 result.comment.upthread.all:
   one: |-
-    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hepsini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+    Yukarıda gösterilmeyen önceki yorum sayısı: {{count}}. Açılış gönderisi de bu sayıya dahil. Hepsini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
   other: |-
     Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hepsini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
 
 result.comment.upthread.some:
   one: |-
-    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Bunların {{mine}} tanesini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+    Yukarıda gösterilmeyen önceki yorum sayısı: {{count}}. Açılış gönderisi de bu sayıya dahil. Bunların {{mine}} tanesini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
   other: |-
     Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Bunların {{mine}} tanesini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.

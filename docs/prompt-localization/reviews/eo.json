@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
   "locale": "eo",
   "status": "partially_pending_translation",
   "leadReason": "Accept the Esperanto catalog after both reviewers accept all five exact follow-up units. JSON-objekto and resumo de memoroj stay consistent. The explicit quotation-mark phrase states the repair precisely. Native list and time patterns do not depend on the platform’s unsupported list or relative-time formatters.",
@@ -8086,27 +8086,27 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "bc270f1d7f69756cf31c0b69c379761b8289a029ae67817d26d905dd047c743e"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "c7f04a40d5f297021bf519c840d9315e29dd333b2ab01e45ef1ecc101c90cfb4"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "eb692997e064ac32cdf6dde6d1d83dd13d4b8029e91c642e34a6db119cd89e9f"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "a8929b9e8293e895073406644a2b40a56b04c2f310a17e3c8daf22b17268b524"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "029ac42b45eccc77427c039659bf2943375f56aaab5dd74b85f8c87a5d471e92"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "7434d7ae4a50bb105bfeb007eeddbd01310c23952c754df23c17abee800f7515"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -8137,7 +8137,7 @@
           "finalValueHash": "ef3dd1ee890d544b712caf6833a4ed68e65c7e0b8da2df67a682411a1b7e4529"
         }
       },
-      "finalTemplateHash": "115db3fea1d74b9861665535eb325dc8252468a33268ea8142d30940304f1ffe"
+      "finalTemplateHash": "016610f98fe7cf00f4935138c4b6fe66f385afa9aa9ebfacc5456dd011f1d76a"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -9113,10 +9113,10 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units.",
       "reviewerReason": null,
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
-      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "units": [
         "system.main",
         "result.comment.upthread.none",
@@ -9164,7 +9164,50 @@
           "reviewerReason": null,
           "finalValueHash": "327e9aa6519454fa8d548c60d556398869c1829560a467e0de85226adca3031e"
         }
-      }
+      },
+      "sourceChanges": {
+        "baseCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "sourceTemplateHashes": {
+          "result.comment.upthread.all": "e5666d2e4a91132f63e4f03413a7c501768ec6474f82333d6d6967f608870166",
+          "result.comment.upthread.none": "516bceb7300b5f60210b197812d9e40b18cd570067a77cff45fcc65319859520",
+          "result.comment.upthread.some": "2af7af14947b4373cea52e3a03b407e843bfd2316b81cf497cea66cfcd055b1e"
+        }
+      },
+      "draftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "reportHash": "5fa155a1b9820d2087f2e4f029b174cb4568237fb8e35ad1ab2b467bdfc1ec6e",
+        "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+        "verdict": "changes_required",
+        "finalValueHashes": {
+          "result.comment.upthread.none": "bc270f1d7f69756cf31c0b69c379761b8289a029ae67817d26d905dd047c743e",
+          "result.comment.upthread.all": "eb692997e064ac32cdf6dde6d1d83dd13d4b8029e91c642e34a6db119cd89e9f",
+          "result.comment.upthread.some": "029ac42b45eccc77427c039659bf2943375f56aaab5dd74b85f8c87a5d471e92"
+        }
+      },
+      "resolutions": [
+        {
+          "units": [
+            "result.comment.upthread.none",
+            "result.comment.upthread.all",
+            "result.comment.upthread.some"
+          ],
+          "resolution": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions."
+        },
+        {
+          "units": [
+            "web/profile.handle",
+            "web/profile.handleHelp"
+          ],
+          "resolution": "Use the catalog term for username in the field and example."
+        }
+      ]
     }
   ],
   "followUpReviews": [

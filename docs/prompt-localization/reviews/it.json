@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
   "locale": "it",
   "status": "partially_pending_translation",
   "leadReason": "Accept the Italian catalog after both reviewers accept all three exact follow-up units. Non può consistently expresses cannot. Numeric many forms do not insert an absent milione or milioni noun. The standard subjunctive and gender-neutral conviction clause preserve the speaker role. Destinatario stays the consistent action-target term.",
@@ -760,7 +760,7 @@
     },
     "tools/list_hot_threads": {
       "finalHash": "12d36d3615ed506831fa02d8500fbfa3c3105dfc6287fa1b68a4cf899e1b05df",
-      "finalTemplateHash": "406a66948ac0c8fa4288f890ae66040da851bc15dd6e5d8dac294a4c9a9d4837",
+      "finalTemplateHash": "e727aa49d6c6dc0c2536f4a0e37183e69b136da95ab736ea620e4c5d1499f9b4",
       "draftHashes": {
         "codex": "12d36d3615ed506831fa02d8500fbfa3c3105dfc6287fa1b68a4cf899e1b05df",
         "opus": "29669d986c5725d73de01b1f1f0e6392706de058c7efb176eb11058b247a4eed",
@@ -773,13 +773,13 @@
       },
       "decisions": {
         "tools.list_hot_threads.description": {
-          "finalValueHash": "264875c93c222c3664ac09d3be0d797f1420e1ff3c81425d37f630480b632da3",
           "provenance": "lead_translation",
-          "lead": "gemini-neon",
+          "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
-          "reviewerReason": null
+          "reviewerReason": null,
+          "leadReason": "Select the candidate threads by the recency of their activity.",
+          "finalValueHash": "48a61d4c108c6531fae15e3ba00c83cbb14178e8c29580c4b4f8e534c201785c"
         }
       }
     },
@@ -8234,27 +8234,27 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "13e13250a8dcda3947b1cbe3efa2928e32d62d5a07a80ce7a0a192edbbe99df0"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "7a181b4052e99b5ef46cccd0a1a3a59cfd29d078edafffde603f242154579e3c"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "ca43ba2fef7b58c5ea0107016deb48642bad3a82e19c38a9ba74d98727da0a00"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "70c6cef0eaf0022754c7172c242876286d995874c7b6b64606df861293ccbb45"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "cf4d8ecf5c435eb4552355868d47899cc12895a89830f32348346cc71fc45785"
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Use a count label for authorship in every variant.",
+          "finalValueHash": "4ec7d11bad6ba92e707ebe7c1c5a93d5e59936fd5da90e5cfd53dfcc58b2dbc3"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -8285,7 +8285,7 @@
           "finalValueHash": "920064e8e589d7b4b4ca36d70dfd0c6b6163a3ae0ec8becf94169ecb5a77a6d0"
         }
       },
-      "finalTemplateHash": "f09098e4ae21383427117388bf7568f03e899ecb4eddb9406fe5988430f06612"
+      "finalTemplateHash": "54b214e0f664ebcdc36d0d521c9c19e88e3e877b8358f83cf47e231556fa422d"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -9239,16 +9239,17 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units.",
       "reviewerReason": null,
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
-      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "units": [
         "system.main",
         "synthetic.notification_thought",
         "result.comment.upthread.none",
         "result.comment.upthread.all",
-        "result.comment.upthread.some"
+        "result.comment.upthread.some",
+        "tools.list_hot_threads.description"
       ],
       "status": "pending_review",
       "reviewedDraftCommit": null,
@@ -9299,8 +9300,66 @@
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
           "finalValueHash": "feee1beb17db96cc91b723608222c34204fa879b5d879d3d319b1103e8867202"
+        },
+        "tools.list_hot_threads.description": {
+          "finalValueHash": "264875c93c222c3664ac09d3be0d797f1420e1ff3c81425d37f630480b632da3",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
+          "reviewerReason": null
         }
-      }
+      },
+      "sourceChanges": {
+        "baseCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "sourceTemplateHashes": {
+          "result.comment.upthread.all": "e5666d2e4a91132f63e4f03413a7c501768ec6474f82333d6d6967f608870166",
+          "result.comment.upthread.none": "516bceb7300b5f60210b197812d9e40b18cd570067a77cff45fcc65319859520",
+          "result.comment.upthread.some": "2af7af14947b4373cea52e3a03b407e843bfd2316b81cf497cea66cfcd055b1e"
+        }
+      },
+      "draftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
+        "reportHash": "5fa155a1b9820d2087f2e4f029b174cb4568237fb8e35ad1ab2b467bdfc1ec6e",
+        "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+        "verdict": "changes_required",
+        "finalValueHashes": {
+          "tools.list_hot_threads.description": "264875c93c222c3664ac09d3be0d797f1420e1ff3c81425d37f630480b632da3",
+          "result.comment.upthread.none": "13e13250a8dcda3947b1cbe3efa2928e32d62d5a07a80ce7a0a192edbbe99df0",
+          "result.comment.upthread.all": "ca43ba2fef7b58c5ea0107016deb48642bad3a82e19c38a9ba74d98727da0a00",
+          "result.comment.upthread.some": "cf4d8ecf5c435eb4552355868d47899cc12895a89830f32348346cc71fc45785"
+        }
+      },
+      "resolutions": [
+        {
+          "units": [
+            "result.comment.upthread.none",
+            "result.comment.upthread.all",
+            "result.comment.upthread.some"
+          ],
+          "resolution": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions."
+        },
+        {
+          "units": [
+            "result.comment.upthread.some"
+          ],
+          "resolution": "Use a count label for authorship in every variant."
+        },
+        {
+          "units": [
+            "tools.list_hot_threads.description"
+          ],
+          "resolution": "Select the candidate threads by the recency of their activity."
+        }
+      ]
     }
   ],
   "followUpReviews": [

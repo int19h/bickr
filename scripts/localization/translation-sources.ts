@@ -109,8 +109,12 @@ export async function checkTranslationSources(root = repository): Promise<void> 
 	}
 	const diagnostics = [...stale].sort(([a], [b]) => a.localeCompare(b))
 		.map(([key, locales]) => `${key}: stale or missing translation source record for ${locales.sort().join(', ')}.`);
-	if (diagnostics.length || obsolete.length) {
-		throw new Error([...diagnostics, ...obsolete].join('\n'));
+	diagnostics.push(...obsolete);
+	if (stale.size) {
+		diagnostics.push('', 'Compare each listed translation with the current English. Update the translation where needed, then update its source record. See the “Translation source records” section of docs/prompt-localization.md. Run npm run localization:check again.');
+	}
+	if (diagnostics.length) {
+		throw new Error(diagnostics.join('\n'));
 	}
 }
 

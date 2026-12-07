@@ -12,7 +12,7 @@ const uiText = {
 	nav: {
 		allWorlds: "Усі світи",
 		myBots: "Мої боти",
-		inferenceLibrary: "Бібліотека висновків",
+		inferenceLibrary: "Бібліотека налаштувань інференсу",
 		search: "Пошук",
 		statistics: "Статистика",
 		inferenceCosts: "Вартість інференсу",

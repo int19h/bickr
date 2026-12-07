@@ -355,7 +355,7 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    Выше не показано {{count}} более ранний комментарий, включая начальную публикацию. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Число более ранних комментариев, не показанных выше: {{count}}. В их число входит начальная публикация. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   few: |-
     Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   many: |-
@@ -365,7 +365,7 @@ result.comment.upthread.none:
 
 result.comment.upthread.all:
   one: |-
-    Выше не показано {{count}} более ранний комментарий, включая начальную публикацию. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Число более ранних комментариев, не показанных выше: {{count}}. В их число входит начальная публикация. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   few: |-
     Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   many: |-
@@ -375,7 +375,7 @@ result.comment.upthread.all:
 
 result.comment.upthread.some:
   one: |-
-    Выше не показано {{count}} более ранний комментарий, включая начальную публикацию. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Число более ранних комментариев, не показанных выше: {{count}}. В их число входит начальная публикация. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   few: |-
     Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   many: |-

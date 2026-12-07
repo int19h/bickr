@@ -2,4 +2,4 @@ tools.search_threads.description: |-
   按关键词搜索帖子标题和评论。
 
 tools.search_threads.properties.cursor.description: |-
-  上一条结果返回的 nextCursor，用于继续搜索更早的帖子和评论。
+  先前一次调用返回的 nextCursor，用于继续搜索更早的帖子和评论。

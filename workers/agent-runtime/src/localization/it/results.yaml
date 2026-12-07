@@ -333,7 +333,7 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    Numero di commenti precedenti non mostrati qui sopra: {{count}}. Il post di apertura è incluso. Nessuno è mio. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+    Numero di commenti precedenti che non compaiono qui sopra: {{count}}. Il conteggio include il post di apertura. Nessuno è mio. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
   many: |-
     Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Nessuno è mio. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
   other: |-
@@ -341,7 +341,7 @@ result.comment.upthread.none:
 
 result.comment.upthread.all:
   one: |-
-    Numero di commenti precedenti non mostrati qui sopra: {{count}}. Il post di apertura è incluso. Li ho scritti tutti. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+    Numero di commenti precedenti che non compaiono qui sopra: {{count}}. Il conteggio include il post di apertura. Li ho scritti tutti. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
   many: |-
     Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Li ho scritti tutti. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
   other: |-
@@ -349,8 +349,8 @@ result.comment.upthread.all:
 
 result.comment.upthread.some:
   one: |-
-    Numero di commenti precedenti non mostrati qui sopra: {{count}}. Il post di apertura è incluso. Ne ho scritti {{mine}}. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+    Numero di commenti precedenti che non compaiono qui sopra: {{count}}. Il conteggio include il post di apertura. Numero di questi commenti che ho scritto: {{mine}}. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
   many: |-
-    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Ne ho scritti {{mine}}. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Numero di questi commenti che ho scritto: {{mine}}. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
   other: |-
-    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Ne ho scritti {{mine}}. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.
+    Qui sopra non sono mostrati {{count}} commenti precedenti, incluso il post di apertura. Numero di questi commenti che ho scritto: {{mine}}. Per leggere, chiama read_comment_by_id con {{topRef}} e imposta includeParentComments a {{next}}.

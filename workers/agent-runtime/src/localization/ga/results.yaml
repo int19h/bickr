@@ -377,7 +377,7 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Ní liomsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Áirítear an chéad phostáil sa líon sin. Ní liomsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   two: |-
     Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Ní liomsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   few: |-
@@ -389,7 +389,7 @@ result.comment.upthread.none:
 
 result.comment.upthread.all:
   one: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Is mise a scríobh iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Áirítear an chéad phostáil sa líon sin. Is mise a scríobh iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   two: |-
     Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Is mise a scríobh iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   few: |-
@@ -401,7 +401,7 @@ result.comment.upthread.all:
 
 result.comment.upthread.some:
   one: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Seo líon na dtráchtanna díobh a scríobh mé: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Áirítear an chéad phostáil sa líon sin. Seo líon na dtráchtanna díobh a scríobh mé: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   two: |-
     Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Seo líon na dtráchtanna díobh a scríobh mé: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   few: |-

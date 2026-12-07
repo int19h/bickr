@@ -2,4 +2,4 @@ tools.search_threads_semantic.description: |-
   除关键词外，还按语义搜索帖子标题和评论。
 
 tools.search_threads_semantic.properties.cursor.description: |-
-  上一条结果返回的 nextCursor，用于继续搜索更早的帖子和评论。
+  先前一次调用返回的 nextCursor，用于继续搜索更早的帖子和评论。

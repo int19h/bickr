@@ -51,7 +51,11 @@ it.each([
 		writeFileSync(join(inventoryDirectory, 'index.json'), JSON.stringify({ pendingTranslationKeys: [key.slice('agent/'.length)] }));
 	}
 	replaceText(root, file, original, changed);
-	await expect(checkTranslationSources(root)).rejects.toThrow(`${key}: stale or missing translation source record for ${locales}.`);
+	await expect(checkTranslationSources(root)).rejects.toMatchObject({ message: [
+		`${key}: stale or missing translation source record for ${locales}.`,
+		'',
+		'Compare each listed translation with the current English. Update the translation where needed, then update its source record. See the “Translation source records” section of docs/prompt-localization.md. Run npm run localization:check again.',
+	].join('\n') });
 });
 
 it('requires a current record for each locale and binds it to the translated text', async () => {
