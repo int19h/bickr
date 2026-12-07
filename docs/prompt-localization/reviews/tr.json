@@ -8900,10 +8900,16 @@
       "task": "prompt-1207",
       "provenance": "lead_translation",
       "lead": "codex-sol",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "5a090a07d715375f87933d458f707347312c9e3d",
       "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
-      "reviewerReason": null,
+      "reviewerReason": "The translation preserves the meaning of the reviewed instructions.",
       "sourceCommit": "0d792679c1649a4ed37f2a4c62cb61be09b27785",
       "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
       "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
@@ -8912,9 +8918,9 @@
       "units": [
         "system.main"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "reportHash": "0cc18199347a50c0e33fb8a3f913e5d554949bdcf20d7571b99c248e74734bb5",
       "uncertainties": [],
       "previousDecisions": {
         "system.main": {

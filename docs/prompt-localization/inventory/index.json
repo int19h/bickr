@@ -633,7 +633,17 @@
       "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
       "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
       "sourceFreeze": "Specify the use of plausible fiction when the safety policy prohibits information. Include unusual personas in the in-character rule. Describe how reply notifications show or count earlier comments. Tell participants to avoid endless exchanges and to refrain from repeating an earlier comment.",
-      "review": "Independent translation review is pending."
+      "review": "The reviewer accepted the changes in this update across all 18 translations. Irish remains best effort. The earlier SVG and reply-context changes to system.main still await recorded translation approval.",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "reviewedDraftCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "reportHash": "0cc18199347a50c0e33fb8a3f913e5d554949bdcf20d7571b99c248e74734bb5"
     }
   ],
   "pendingTranslationKeys": [
