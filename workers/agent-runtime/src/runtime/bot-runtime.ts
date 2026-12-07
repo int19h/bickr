@@ -801,15 +801,18 @@ export async function releaseStaleRuntimeRun(
 
 export async function renewRuntimeRunLease(
 	db: D1DatabaseLike,
-	input: { botId: string; runId: string; leaseExpiresAt: string; now: string },
+	input: { botId: string; runId: string; leaseExpiresAt: string; now: string; requireMaintenanceOff?: boolean },
 ): Promise<boolean> {
+	// With `requireMaintenanceOff`, the same statement also refuses the renewal
+	// while maintenance is on, so one D1 call checks both kinds of authority.
 	const result = await db
 		.prepare(
 			`UPDATE bot_runtime_index
 			 SET lease_expires_at = ?, updated_at = ?
 			 WHERE bot_id = ?
 			   AND status = 'running'
-			   AND active_run_id = ?`,
+			   AND active_run_id = ?${input.requireMaintenanceOff ? `
+			   AND NOT EXISTS (SELECT 1 FROM maintenance_control WHERE id = 1 AND enabled = 1)` : ''}`,
 		)
 		.bind(input.leaseExpiresAt, input.now, input.botId, input.runId)
 		.run();
@@ -2947,7 +2950,15 @@ export class BotRuntime {
 				// Visits started together spread their D1-heavy setup over
 				// `visitStartSpreadMs`. The claim and `tick_started` are already
 				// done, so the owner sees a running visit, and Stop ends the wait.
-				if (startDelayMs > 0) await waitUnlessStopped(startDelayMs, abortController.signal);
+				if (startDelayMs > 0) {
+					await waitUnlessStopped(startDelayMs, abortController.signal);
+					// Admission checked the lease and maintenance before the wait. Both
+					// can change during it: deletion revokes the lease in D1 before it
+					// reaches this object, and maintenance does not abort this run. Check
+					// both again, in one statement, before any setup side effect. An
+					// owner pause keeps the lease, so an admitted visit still finishes.
+					await this.renewProgressLease(bot.id, runId, abortController.signal, { requireMaintenanceOff: true });
+				}
 				const followerDelivery = this.followerActivityDelivery();
 				let followerReceiptsSettled = true;
 				try { await followerDelivery.acknowledge(db, abortController.signal); }
@@ -3695,7 +3706,7 @@ export class BotRuntime {
 		}
 	}
 
-	private async renewProgressLease(botId: string, runId: string, signal: AbortSignal): Promise<void> {
+	private async renewProgressLease(botId: string, runId: string, signal: AbortSignal, options: { requireMaintenanceOff?: boolean } = {}): Promise<void> {
 		this.throwIfStopped(runId, signal);
 		// Manual compaction and focused subsystem tests may use these routines
 		// without owning a runtime-index lease. Only an execution admitted by
@@ -3713,10 +3724,13 @@ export class BotRuntime {
 			runId,
 			leaseExpiresAt: new Date((this.liveness.read()?.kind === 'active' ? this.lastRunProgressAt(runId) : Date.parse(now)) + runInactivityMs).toISOString(),
 			now,
+			...(options.requireMaintenanceOff ? { requireMaintenanceOff: true } : {}),
 		});
 		if (!renewed) {
 			// Ownership moved while this execution was suspended. Treat that exactly
-			// like cancellation so it cannot publish work for a newer visit.
+			// like cancellation so it cannot publish work for a newer visit. With
+			// `requireMaintenanceOff`, maintenance that started meanwhile also
+			// ends the visit as stopped.
 			throw new TickStoppedError();
 		}
 		this.throwIfStopped(runId, signal);
