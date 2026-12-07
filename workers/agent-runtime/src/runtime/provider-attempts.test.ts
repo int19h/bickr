@@ -91,7 +91,7 @@ async function harness(send: (attempt: number) => Response | Promise<Response>) 
 	});
 	runtime.appendEvent('run', 'provider_request', {});
 	const run = (operation: () => Promise<unknown>) =>
-		runtime.withRunExecution('run', () => untilRunStopped(controller.signal, operation)).catch((error: unknown) => error);
+		runtime.withRunExecution('run', controller.signal, () => untilRunStopped(controller.signal, operation)).catch((error: unknown) => error);
 	return {
 		run,
 		runtime,

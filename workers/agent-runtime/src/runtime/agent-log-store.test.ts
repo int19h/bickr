@@ -442,7 +442,7 @@ describe('agent log storage', () => {
 			beginMaintenanceOperation: vi.fn(), finishMaintenanceOperation: vi.fn(), broadcastControl: vi.fn(),
 			fetchProviderResponse: vi.fn(async () => fetchGate),
 		});
-		const pending = withRunExecution(() => active, () => runtime.callProvider({ text: botText('en'), model: 'test', baseUrl: 'https://example.test/v1' }, [], [], 'run', 1, new AbortController().signal, 'participant')).catch((error: unknown) => error);
+		const pending = withRunExecution(() => active, new AbortController().signal, () => runtime.callProvider({ text: botText('en'), model: 'test', baseUrl: 'https://example.test/v1' }, [], [], 'run', 1, new AbortController().signal, 'participant')).catch((error: unknown) => error);
 		await vi.waitFor(() => expect(runtime.fetchProviderResponse).toHaveBeenCalledOnce());
 		settleOutsideExecution(() => store.failPending('run', { kind: 'interrupted' }));
 		active = false;

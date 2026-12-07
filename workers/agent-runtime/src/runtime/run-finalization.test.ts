@@ -355,7 +355,7 @@ async function completedResponseWait(window: 'lease' | 'usage' | 'events', resta
 		renewProgressLease: async () => { if (window === 'lease' && logs.responsePublication('run')) await wait(); },
 		executeTool: vi.fn(),
 	});
-	const pending = h.runtime.withRunExecution('run', () => h.runtime.runProviderLoop(bot, { baseUrl: 'https://openrouter.ai/api/v1', model: 'test', temperature: 0.2, toolCalls: 'at_will' }, 'run', [], { mode: 'normal', signal: h.runtime.activeAbortController.signal })).catch((error: unknown) => error);
+	const pending = h.runtime.withRunExecution('run', h.runtime.activeAbortController.signal, () => h.runtime.runProviderLoop(bot, { baseUrl: 'https://openrouter.ai/api/v1', model: 'test', temperature: 0.2, toolCalls: 'at_will' }, 'run', [], { mode: 'normal', signal: h.runtime.activeAbortController.signal })).catch((error: unknown) => error);
 	await vi.waitFor(() => expect(reached).toBe(true));
 	const completed = logs.request(requestId);
 	expect(completed).toMatchObject({ state: 'succeeded', messageSeq: null, attempts: [{ usage: { promptTokens: 1, cachedInputTokens: 1, totalTokens: 2 } }] });

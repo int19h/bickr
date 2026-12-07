@@ -50,7 +50,7 @@ import { RuntimeInputHistory } from './input-history';
 import { inferenceAttributionForRequest, inferenceAttributionHeader } from '@bickr/shared/inference-attribution';
 import type { InferenceAttribution } from '@bickr/shared/model';
 import { syntheticToolCallMessage, type SyntheticToolCall } from './synthetic-tool-calls';
-import { withRunExecution, assertExecutionPublication, settleOutsideExecution } from './execution-scope';
+import { withRunExecution, assertExecutionPublication, executionSignal, settleOutsideExecution } from './execution-scope';
 import { runtimeDiagnostics, type RuntimeDiagnostic } from '@bickr/shared/runtime-diagnostics';
 import { eventFromRow } from './events';
 import { ToolOutcomeUnknownError } from '../errors';
@@ -2977,7 +2977,7 @@ export class BotRuntime {
 		let cleanupAllowed = true;
 
 		try {
-			return await this.withRunExecution(runId, () => untilRunStopped(abortController.signal, async (): Promise<TickRunResult> => {
+			return await this.withRunExecution(runId, abortController.signal, () => untilRunStopped(abortController.signal, async (): Promise<TickRunResult> => {
 				// Inside the try so an event-store failure still releases the claim
 				// and clears the in-memory run slot via the catch/finally below.
 				this.appendEvent(runId, 'tick_started', { trigger, botId, handle: bot.handle });
@@ -3314,12 +3314,12 @@ export class BotRuntime {
 		for (const event of events) this.broadcast(event);
 	}
 
-	private withRunExecution<T>(runId: string, operation: () => T): T {
+	private withRunExecution<T>(runId: string, signal: AbortSignal, operation: () => T): T {
 		return withRunExecution(() => {
 			const journal = this.liveness.read();
 			return journal?.kind === 'active' && journal.runId === runId
 				&& !this.activeAbortController?.signal.aborted;
-		}, operation);
+		}, signal, operation);
 	}
 
 
@@ -6537,7 +6537,11 @@ export class BotRuntime {
 		assertExecutionPublication();
 	}
 
-	private runDataBindings(beforeDispatch = () => this.requireLiveExecution(), signal?: AbortSignal): RuntimeDataBindings {
+	/** Without an explicit signal, the bindings take the signal of the run that
+	 * owns the current async context. Result rendering, input construction,
+	 * the budget read and local simulation then stop their overload backoff on
+	 * Stop. Outside a run there is no signal, and no run to stop. */
+	private runDataBindings(beforeDispatch = () => this.requireLiveExecution(), signal: AbortSignal | undefined = executionSignal()): RuntimeDataBindings {
 		return {
 			BICKR_D1: guardRuntimeD1(this.env.BICKR_D1, beforeDispatch, signal),
 			BICKR_KV: guardRuntimeKV(this.env.BICKR_KV, beforeDispatch),
