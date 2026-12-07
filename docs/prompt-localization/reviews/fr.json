@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
   "locale": "fr",
   "status": "partially_pending_translation",
   "leadReason": "Accept the French catalog after both reviewers accept all three exact follow-up units. Repeated de marks coordinated infinitives. The count formatter inserts digits, so the many variant uses the reviewed numeric plural without a written million noun. Décor denotes the visual setting consistently.",
@@ -115,7 +115,7 @@
   "groups": {
     "system": {
       "finalHash": "8c8ce340e75ccac5c38ec62e05e36052bb28faffdb1815943f0ea0d4f691a755",
-      "finalTemplateHash": "8f2763850c55830807a4827024ac6365456d67f212ca94e1e680abe9b3e20e6a",
+      "finalTemplateHash": "ad693a3863c79bc35569cd762b31f41faf212a6df58804201c12ebe9a74e498f",
       "draftHashes": {
         "codex": "70c9394a47234379fb5cb4d6dbbe67cbfb709b3c84bb26e96c9bb3b81d5bbebf",
         "opus": "38307d681d9a820d4b1e37bd6586e2c592ce3ee286a9d9785baee29b1792bb9b",
@@ -250,9 +250,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
           "reviewerReason": null,
-          "finalValueHash": "4f109ed790197100d1f4c4d69fbbd70823ac45f866e91b7e0c92faebde619a48"
+          "finalValueHash": "a629644655a44eb10fa9791e1fe8c9a5edd74c1b8a86b350656bb1e1f59a1e85"
         }
       }
     },
@@ -9008,6 +9008,44 @@
       "reportHash": "3a15f4b81c1e0ae831266f05273e76b4e5316d8308b152a8f345d22dd484c5be",
       "uncertainties": [],
       "previousDecisions": {}
+    },
+    {
+      "task": "prompt-1207",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+      "reviewerReason": "The translation preserves the meaning of the reviewed instructions.",
+      "sourceCommit": "0d792679c1649a4ed37f2a4c62cb61be09b27785",
+      "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "previousFinalTemplateHash": "8f2763850c55830807a4827024ac6365456d67f212ca94e1e680abe9b3e20e6a",
+      "finalTemplateHash": "ad693a3863c79bc35569cd762b31f41faf212a6df58804201c12ebe9a74e498f",
+      "units": [
+        "system.main"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "reportHash": "0cc18199347a50c0e33fb8a3f913e5d554949bdcf20d7571b99c248e74734bb5",
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "4f109ed790197100d1f4c4d69fbbd70823ac45f866e91b7e0c92faebde619a48"
+        }
+      }
     }
   ],
   "followUpReviews": [

@@ -1,7 +1,7 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "sourceUnitCount": 557,
-  "catalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
   "baseCommit": "cd3c3d2db56d1ab7281a11bfbfc37eafac2ea62a",
   "groups": [
     {
@@ -620,6 +620,30 @@
       "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
       "sourceFreeze": "In the drawing paragraph, remove filters and markers from the list of excluded SVG features, and remove the element limit and its svgElements parameter. The source size limit stays. In the next paragraph, remove the sentence that forbids reference cycles.",
       "review": "Independent translation review is pending. Each translation removes the same phrases and sentence as the English source and changes no other text."
+    },
+    {
+      "task": "prompt-1207",
+      "date": "2026-12-07",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "sourceCommit": "0d792679c1649a4ed37f2a4c62cb61be09b27785",
+      "changedUnits": [
+        "system.main"
+      ],
+      "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "sourceFreeze": "Specify the use of plausible fiction when the safety policy prohibits information. Include unusual personas in the in-character rule. Describe how reply notifications show or count earlier comments. Tell participants to avoid endless exchanges and to refrain from repeating an earlier comment.",
+      "review": "The reviewer accepted the changes in this update across all 18 translations. Irish remains best effort. The earlier SVG and reply-context changes to system.main still await recorded translation approval.",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "reviewedDraftCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "reportHash": "0cc18199347a50c0e33fb8a3f913e5d554949bdcf20d7571b99c248e74734bb5"
     }
   ],
   "pendingTranslationKeys": [

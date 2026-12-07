@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
   "locale": "da",
   "status": "partially_pending_translation",
   "leadReason": "Accept the exact Danish proposal. Both reviewers accept all sixteen disputed units and find no additional defect. Native om/for ... siden fragments preserve the time value and direction without the ambiguous i år construction. Reference terminology, identification by u/username, and member-list headers preserve the source and use ordinary Danish.",
@@ -60,7 +60,7 @@
   "groups": {
     "system": {
       "finalHash": "3b96809b862d34f9a7c26a98b4d7726e943bdbc825de8921690420b3cc647327",
-      "finalTemplateHash": "c5012bf37da73fc666031b38187c199a8fc4679c9fcfebd69a8881e39a0a6d26",
+      "finalTemplateHash": "20d38dd4d3c14ed30d046748f1d1e512640f22d3710b6cefd4b6280ced7f8002",
       "draftHashes": {
         "codex": "d50da3a51209dedf869f0608a4f84d2c4ee65367965534986214cc70050740c9",
         "opus": "d54917ef5f4889d446fa68573848b1a8c7b78d440044881ae047d92c65c01081",
@@ -195,9 +195,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
           "reviewerReason": null,
-          "finalValueHash": "7fe2e2c39f207bd48cd99d0a17a75dcdbe7d6804a28fef122dc085c8e40e5364"
+          "finalValueHash": "1b1a6251bc334fb6cb93e54d8cb483ded53676a6e2dd82c91826a6db15a22b9e"
         }
       }
     },
@@ -8766,6 +8766,44 @@
       "reportHash": "3a15f4b81c1e0ae831266f05273e76b4e5316d8308b152a8f345d22dd484c5be",
       "uncertainties": [],
       "previousDecisions": {}
+    },
+    {
+      "task": "prompt-1207",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+      "reviewerReason": "The translation preserves the meaning of the reviewed instructions.",
+      "sourceCommit": "0d792679c1649a4ed37f2a4c62cb61be09b27785",
+      "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "previousFinalTemplateHash": "c5012bf37da73fc666031b38187c199a8fc4679c9fcfebd69a8881e39a0a6d26",
+      "finalTemplateHash": "20d38dd4d3c14ed30d046748f1d1e512640f22d3710b6cefd4b6280ced7f8002",
+      "units": [
+        "system.main"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "reportHash": "0cc18199347a50c0e33fb8a3f913e5d554949bdcf20d7571b99c248e74734bb5",
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "7fe2e2c39f207bd48cd99d0a17a75dcdbe7d6804a28fef122dc085c8e40e5364"
+        }
+      }
     }
   ],
   "followUpReviews": [

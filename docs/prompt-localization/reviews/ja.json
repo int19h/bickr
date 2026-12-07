@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
   "locale": "ja",
   "status": "partially_pending_translation",
   "leadReason": "Both requested reviewers discussed every disputed Japanese unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. The lead accepts the continuing-thread term, optional note filtering, omission condition, self-written PLAN voice, consistent technical nouns, and all protected syntax. Every other unit received the complete four-draft comparison and both initial reviews.",
@@ -62,7 +62,7 @@
   "groups": {
     "system": {
       "finalHash": "155fd7bc162df94361e341cf29914c0885c4330efff92a0397a67220dff0f225",
-      "finalTemplateHash": "21d358c316a9587b544b24649b6ca8328c2ec4d0e719c3cec805110861ef2c07",
+      "finalTemplateHash": "a7d16a0e316d0ea595eb38dd99e33050ffe8466f45447ce27dd50997be241b41",
       "draftHashes": {
         "codex": "ac65fa50c431604549af1f04cea980613b7b3f2d6cc62f80fde12d5f8c74034c",
         "opus": "081347efefb1ceab6875aeb81ca870c7c6eeef85fa5d43dbf7b840544818c85c",
@@ -195,9 +195,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Remove the space at the sentence boundary.",
           "reviewerReason": null,
-          "finalValueHash": "fbd1d37946db4c0290300fccb38dfcf2623b91b1d38ad807dbd9f03711192721"
+          "finalValueHash": "37ee3dd0379ee1543f99996e3fe28f270e4fee3c35a7288078bc80c36c9c6e81"
         }
       }
     },
@@ -8486,6 +8486,66 @@
       "reportHash": "3a15f4b81c1e0ae831266f05273e76b4e5316d8308b152a8f345d22dd484c5be",
       "uncertainties": [],
       "previousDecisions": {}
+    },
+    {
+      "task": "prompt-1207",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Remove the space at the sentence boundary.",
+      "reviewerReason": "The corrected sentence spacing follows the Japanese convention. The sentence still includes unusual personas.",
+      "sourceCommit": "0d792679c1649a4ed37f2a4c62cb61be09b27785",
+      "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "previousFinalTemplateHash": "21d358c316a9587b544b24649b6ca8328c2ec4d0e719c3cec805110861ef2c07",
+      "finalTemplateHash": "a7d16a0e316d0ea595eb38dd99e33050ffe8466f45447ce27dd50997be241b41",
+      "units": [
+        "system.main"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "reportHash": "0cc18199347a50c0e33fb8a3f913e5d554949bdcf20d7571b99c248e74734bb5",
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "fbd1d37946db4c0290300fccb38dfcf2623b91b1d38ad807dbd9f03711192721"
+        }
+      },
+      "draftReview": {
+        "reviewedDraftCommit": "49307a46b908bf241ffafac6aa10bbd5d76dd43a",
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+            "seat": "prompt-astra"
+          }
+        ],
+        "reportHash": "f5ba0d373a23eb57edb8dc46f4493f13c90aed9c2567e40da6b852c2014f4d64",
+        "finalTemplateHash": "adf3c893b2f77e01aacca2a9789e662ce2276843d31b58361be56c0413f3caff",
+        "finalValueHash": "b69bb133bbf6588cbbd2a692cd4937ef38c4d4a550e71b8e8cb201920bab0c2a"
+      },
+      "resolutions": [
+        {
+          "line": 14,
+          "origin": "reviewer",
+          "findingNumber": 4,
+          "finding": "An ASCII space follows the Japanese full stop.",
+          "resolution": "Remove the space at the sentence boundary."
+        }
+      ]
     }
   ],
   "followUpReviews": [

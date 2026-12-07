@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
   "locale": "vi",
   "status": "partially_pending_translation",
   "leadReason": "Accept the Vietnamese catalog after both reviewers accept all five exact follow-ups. Explicit actors preserve the audience instruction. Refreshed/public modifiers attach to the avatar. Native time, universal item removal, and notification clauses cover every count. Visit and vote terminology is consistent. Retained facts use dữ kiện, while events keep sự kiện. The earlier topic sentence uses đề tài without changing its avoidance rule.",
@@ -118,7 +118,7 @@
   "groups": {
     "system": {
       "finalHash": "94c22b1ff5e83754474701761865cccb108b47a3f4aec1277b23f1066da46d6d",
-      "finalTemplateHash": "58f3438b649a301b9742c6b8b7f165466d0947dc97a05595c9e61208758b6d8b",
+      "finalTemplateHash": "4cac16493c0d7a27d6b13e045969c48fa0d10c1a1cbe684be6d302f61cd70b5e",
       "draftHashes": {
         "codex": "ddb8c752acbb08d6134e3d2466f80a725de0024ad287bdae82f7f306aa81a139",
         "opus": "223938bcfd01a847e721b8e0c3bbd10b4d61189bf29d68654f5892e14f01dfb4",
@@ -253,9 +253,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Apply the prohibition to any reply after the earlier comment.",
           "reviewerReason": null,
-          "finalValueHash": "b9777abf928dcaeb81f6f0cbc547d012f1316dfd3f97ce3feb0ac71bd807b6cc"
+          "finalValueHash": "21af387855a17d1fd054aa3cc589eb461197cdd180df87f6b6d4d2141936431e"
         }
       }
     },
@@ -9099,6 +9099,65 @@
       "reportHash": "3a15f4b81c1e0ae831266f05273e76b4e5316d8308b152a8f345d22dd484c5be",
       "uncertainties": [],
       "previousDecisions": {}
+    },
+    {
+      "task": "prompt-1207",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Apply the prohibition to any reply after the earlier comment.",
+      "reviewerReason": "The rule covers any reply after the earlier comment, including an immediate reply. It still specifies the same person and thread.",
+      "sourceCommit": "0d792679c1649a4ed37f2a4c62cb61be09b27785",
+      "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "previousFinalTemplateHash": "58f3438b649a301b9742c6b8b7f165466d0947dc97a05595c9e61208758b6d8b",
+      "finalTemplateHash": "4cac16493c0d7a27d6b13e045969c48fa0d10c1a1cbe684be6d302f61cd70b5e",
+      "units": [
+        "system.main"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "5a090a07d715375f87933d458f707347312c9e3d",
+      "reportHash": "0cc18199347a50c0e33fb8a3f913e5d554949bdcf20d7571b99c248e74734bb5",
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "b9777abf928dcaeb81f6f0cbc547d012f1316dfd3f97ce3feb0ac71bd807b6cc"
+        }
+      },
+      "draftReview": {
+        "reviewedDraftCommit": "49307a46b908bf241ffafac6aa10bbd5d76dd43a",
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+            "seat": "prompt-astra"
+          }
+        ],
+        "reportHash": "f5ba0d373a23eb57edb8dc46f4493f13c90aed9c2567e40da6b852c2014f4d64",
+        "finalTemplateHash": "2180724e3b0c9f2f0a30d5cdc92fd8b965ff313c8f7a65705f03a2c22fddb603",
+        "finalValueHash": "c18e39460ea064ba8e31fc9e96f6125d146060c1f999d38f693c2ab18e947590"
+      },
+      "resolutions": [
+        {
+          "line": 77,
+          "origin": "lead_class_search",
+          "finding": "The time phrase suggests a future reply.",
+          "resolution": "Apply the prohibition to any reply after the earlier comment."
+        }
+      ]
     }
   ],
   "followUpReviews": [
