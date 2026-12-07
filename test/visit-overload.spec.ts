@@ -1,3 +1,4 @@
+import { env, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { serviceBusyMessage } from '@bickr/shared/d1-errors';
 import { d1OverloadMessage, recordVisit, visitFixture } from './helpers/visit-recorder';
@@ -144,4 +145,78 @@ describe('D1 overload during a visit', () => {
 		expect(outcome.runtimeState.run_failure_streak_v1).toBeUndefined();
 		expect(await failureNotifications(fixture.participant.id)).toEqual([]);
 	});
+
+	// A real failure whose owner notice meets a D1 overload that outlasts the
+	// short retries. The notice must survive the release and arrive later.
+	const notificationInsert = 'INSERT OR IGNORE INTO human_notifications';
+	const brokenLease = () => new Error('D1_ERROR: no such column: lease_expires_at');
+	const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
+
+	async function pendingNotices(botId: string) {
+		return runInDurableObject(namespace.get(namespace.idFromName(botId)), async (_instance, state) => ({
+			rows: state.storage.sql.exec<{ event_key: string; attempts: number; next_attempt_at: number }>('SELECT event_key, attempts, next_attempt_at FROM pending_owner_notices').toArray(),
+			alarm: await state.storage.getAlarm(),
+		}));
+	}
+
+	async function runAlarm(botId: string): Promise<void> {
+		await runInDurableObject(namespace.get(namespace.idFromName(botId)), async (instance) => {
+			await (instance as unknown as { alarm(): Promise<void> }).alarm();
+		});
+	}
+
+	it('keeps a failure notice through a refusal that lasts the whole overload window and sends it from the alarm', async () => {
+		const fixture = await visitFixture('ovl-notice');
+		const botId = fixture.participant.id;
+		const finishedAt = Date.now();
+		const { outcome, calls } = await recordVisit(botId, [], {
+			faults: [
+				{ sql: leaseRenewal, times: 1_000, error: brokenLease },
+				// Every attempt in this visit is refused, as in one 10-second window.
+				{ sql: notificationInsert, times: 1_000, error: resourceWindow },
+			],
+		});
+		expect(outcome.run.status).toBe('failed');
+		expect(calls.filter(call => call.sql.includes(notificationInsert)).length).toBeGreaterThan(1);
+		// The visit is released, and the notice waits in this object's storage.
+		expect(outcome.runtimeState.run_liveness_v1).toBeUndefined();
+		expect(await runtimeRow(botId)).toMatchObject({ status: 'failed', activeRunId: null });
+		expect(await failureNotifications(botId)).toEqual([]);
+		const saved = await pendingNotices(botId);
+		expect(saved.rows).toEqual([expect.objectContaining({ event_key: `bot_runtime_failed:${botId}:${outcome.run.runId}`, attempts: 1 })]);
+		// The retry comes after the overload window, and the alarm is armed for it.
+		expect(saved.rows[0]!.next_attempt_at - finishedAt).toBeGreaterThan(10_000);
+		expect(saved.alarm).toBe(saved.rows[0]!.next_attempt_at);
+
+		// The window has passed. The alarm delivers the notice once.
+		await runInDurableObject(namespace.get(namespace.idFromName(botId)), async (_instance, state) => {
+			state.storage.sql.exec('UPDATE pending_owner_notices SET next_attempt_at = 0');
+		});
+		await runAlarm(botId);
+		expect(await failureNotifications(botId)).toEqual([{ eventKey: `bot_runtime_failed:${botId}:${outcome.run.runId}` }]);
+		expect(await pendingNotices(botId)).toEqual({ rows: [], alarm: null });
+	// The visit runs the real short retries of the notice, up to 7.5 s.
+	}, 30_000);
+
+	it('adds no second notice when D1 committed the insert but its acknowledgement was lost', async () => {
+		const fixture = await visitFixture('ovl-lost');
+		const botId = fixture.participant.id;
+		const { outcome } = await recordVisit(botId, [], {
+			faults: [
+				{ sql: leaseRenewal, times: 1_000, error: brokenLease },
+				{ sql: notificationInsert, times: 1_000, error: resourceWindow, afterCommit: true },
+			],
+		});
+		expect(outcome.run.status).toBe('failed');
+		// D1 has the notice, but the runtime could not know that.
+		expect(await failureNotifications(botId)).toHaveLength(1);
+		expect((await pendingNotices(botId)).rows).toHaveLength(1);
+		await runInDurableObject(namespace.get(namespace.idFromName(botId)), async (_instance, state) => {
+			state.storage.sql.exec('UPDATE pending_owner_notices SET next_attempt_at = 0');
+		});
+		await runAlarm(botId);
+		expect(await failureNotifications(botId)).toHaveLength(1);
+		expect(await pendingNotices(botId)).toEqual({ rows: [], alarm: null });
+	// The visit runs the real short retries of the notice, up to 7.5 s.
+	}, 30_000);
 });

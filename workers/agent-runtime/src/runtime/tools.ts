@@ -34,7 +34,6 @@ import {
 	type SeenContentItem,
 	queryBotFollowUsernamesByHandle,
 	readThread,
-	recordSpotlightToolHumanNotification,
 	rootCommentForThread,
 	searchBots,
 	searchThreadsWithKeys,
@@ -1470,8 +1469,8 @@ export async function completeToolBookkeeping(
 		try { await boundedCleanup(operation, signal => work(guardRuntimeD1(db, () => beforeDispatch(signal), signal), signal)); }
 		catch (error) { failures.push({ operation, cause: runtimeErrorCause(error) }); }
 	};
+	// The spotlight owner's notices for this result go through the runtime's
+	// pending owner notices (`BotRuntime.finishToolBookkeeping`), not here.
 	await attempt('seen_content', (db, signal) => markBotSeenContent(db, bot.id, bookkeeping.seenItems, `tool:${result.name}`, runId, new Date().toISOString(), signal));
-	const spotlightId = bookkeeping.spotlightId;
-	if (spotlightId) await attempt('spotlight_notification', db => recordSpotlightToolHumanNotification(db, { bot, runId, spotlightId, envelope: result.envelope }));
 	return failures;
 }

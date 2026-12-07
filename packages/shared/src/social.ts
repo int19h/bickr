@@ -2882,7 +2882,7 @@ async function notifyHumanFollowRemoved(
 export async function recordSpotlightToolHumanNotification(
 	db: D1DatabaseLike,
 	input: {
-		bot: BotDocument;
+		bot: RuntimeNoticeParticipant;
 		spotlightId: string;
 		runId: string;
 		now?: string;
@@ -2919,32 +2919,90 @@ export async function recordSpotlightToolHumanNotification(
 	}
 }
 
-export async function recordSpotlightNoReactionHumanNotification(
-	db: D1DatabaseLike,
-	input: {
-		bot: BotDocument;
-		spotlightId: string;
-		runId: string;
-		now?: string;
-	},
-): Promise<void> {
-	const now = input.now ?? new Date().toISOString();
-	const delivery = await db
+/** The participant fields that an owner notice about a visit needs. */
+export type RuntimeNoticeParticipant = Pick<BotDocument, "id" | "ownerUserId" | "handle" | "displayName" | "homeWorldId" | "homeWorldHandle">;
+
+/**
+ * An owner notice about a visit, with every value it needs. The runtime saves
+ * it before it releases the visit and retries it until D1 takes it, so each
+ * kind has a stable event key and `now` is the time of the first attempt.
+ */
+export type RuntimeOwnerNotice =
+	| { kind: "runtime_failure"; participant: RuntimeNoticeParticipant; runId: string; message: RuntimeErrorCause | string; now: string }
+	| { kind: "spotlight_failure"; participant: RuntimeNoticeParticipant; runId: string; spotlightId: string; message: string; now: string }
+	| { kind: "spotlight_no_reaction"; participant: RuntimeNoticeParticipant; runId: string; spotlightId: string; now: string }
+	| { kind: "routing_pause"; participant: RuntimeNoticeParticipant; runId: string; failure: RoutingConfigurationFailure; now: string }
+	// The owner notices for one spotlighted tool result. `resultKey` names that
+	// result within its run.
+	| { kind: "spotlight_reaction"; participant: RuntimeNoticeParticipant; runId: string; spotlightId: string; resultKey: string; envelope: ToolResultEnvelope; now: string };
+
+/**
+ * A stable key for a notice. For a kind that inserts one notification row, it
+ * is that row's `human_notifications.event_key`, so a repeat insert is
+ * ignored. A spotlight reaction inserts rows with their own event keys.
+ */
+export function runtimeOwnerNoticeEventKey(notice: RuntimeOwnerNotice): string {
+	switch (notice.kind) {
+		case "runtime_failure":
+			return `bot_runtime_failed:${notice.participant.id}:${notice.runId}`;
+		case "spotlight_failure":
+			return `spotlight_failed:${notice.spotlightId}:${notice.participant.id}:${notice.runId}`;
+		case "spotlight_no_reaction":
+			return `spotlight_no_reaction:${notice.spotlightId}:${notice.participant.id}:${notice.runId}`;
+		case "routing_pause":
+			return `bot_routing_paused:${notice.participant.id}:${notice.runId}`;
+		case "spotlight_reaction":
+			return `spotlight_reaction:${notice.spotlightId}:${notice.participant.id}:${notice.runId}:${notice.resultKey}`;
+	}
+}
+
+/** Send one owner notice. Safe to repeat: every insert is keyed by its event key. */
+export async function recordRuntimeOwnerNotice(db: D1DatabaseLike, notice: RuntimeOwnerNotice): Promise<void> {
+	switch (notice.kind) {
+		case "runtime_failure":
+			return recordBotRuntimeFailureHumanNotification(db, { bot: notice.participant, runId: notice.runId, message: notice.message, now: notice.now });
+		case "spotlight_failure":
+			return recordSpotlightFailureHumanNotification(db, { bot: notice.participant, runId: notice.runId, spotlightId: notice.spotlightId, message: notice.message, now: notice.now });
+		case "spotlight_no_reaction":
+			return recordSpotlightNoReactionHumanNotification(db, { bot: notice.participant, runId: notice.runId, spotlightId: notice.spotlightId, now: notice.now });
+		case "routing_pause":
+			return recordBotRoutingPauseHumanNotification(db, { bot: notice.participant, runId: notice.runId, failure: notice.failure, now: notice.now });
+		case "spotlight_reaction":
+			// Insert-or-annotate by event key, so a repeat changes nothing.
+			return recordSpotlightToolHumanNotification(db, { bot: notice.participant, runId: notice.runId, spotlightId: notice.spotlightId, envelope: notice.envelope, now: notice.now });
+	}
+}
+
+async function spotlightDelivery(db: D1DatabaseLike, spotlightId: string, botId: string): Promise<{ userId: string; worldId: string } | null> {
+	return db
 		.prepare(
 			`SELECT user_id AS userId, world_id AS worldId
 			 FROM spotlight_deliveries
 			 WHERE spotlight_id = ? AND bot_id = ?
 			 LIMIT 1`,
 		)
-		.bind(input.spotlightId, input.bot.id)
+		.bind(spotlightId, botId)
 		.first<{ userId: string; worldId: string }>();
+}
+
+export async function recordSpotlightNoReactionHumanNotification(
+	db: D1DatabaseLike,
+	input: {
+		bot: RuntimeNoticeParticipant;
+		spotlightId: string;
+		runId: string;
+		now?: string;
+	},
+): Promise<void> {
+	const now = input.now ?? new Date().toISOString();
+	const delivery = await spotlightDelivery(db, input.spotlightId, input.bot.id);
 	if (!delivery) {
 		return;
 	}
 	await insertHumanNotification(db, {
 		userId: delivery.userId,
 		worldId: delivery.worldId,
-		eventKey: `spotlight_no_reaction:${input.spotlightId}:${input.bot.id}:${input.runId}`,
+		eventKey: runtimeOwnerNoticeEventKey({ kind: "spotlight_no_reaction", participant: input.bot, runId: input.runId, spotlightId: input.spotlightId, now }),
 		notificationType: "spotlight_no_reaction",
 		actor: input.bot,
 		sourceType: "spotlight",
@@ -2963,7 +3021,7 @@ export async function recordSpotlightNoReactionHumanNotification(
 export async function recordBotRuntimeFailureHumanNotification(
 	db: D1DatabaseLike,
 	input: {
-		bot: BotDocument;
+		bot: RuntimeNoticeParticipant;
 		runId: string;
 		message: RuntimeErrorCause | string;
 		toolName?: string;
@@ -2992,7 +3050,7 @@ export async function recordBotRuntimeFailureHumanNotification(
 	await insertHumanNotification(db, {
 		userId: input.bot.ownerUserId,
 		worldId: input.bot.homeWorldId,
-		eventKey: `bot_runtime_failed:${input.bot.id}:${input.runId}`,
+		eventKey: runtimeOwnerNoticeEventKey({ kind: "runtime_failure", participant: input.bot, runId: input.runId, message: input.message, now }),
 		notificationType: "bot_runtime_failed",
 		actor: input.bot,
 		sourceType: "bot",
@@ -3009,12 +3067,14 @@ export async function recordBotRuntimeFailureHumanNotification(
 export async function recordBotRoutingPauseHumanNotification(
 	db: D1DatabaseLike,
 	input: {
-		bot: Pick<BotDocument, "id" | "ownerUserId" | "handle" | "displayName" | "homeWorldId" | "homeWorldHandle">;
+		bot: RuntimeNoticeParticipant;
 		runId: string;
 		failure: RoutingConfigurationFailure;
+		now?: string;
 	},
 ): Promise<void> {
 	const { bot, failure } = input;
+	const now = input.now ?? new Date().toISOString();
 	const body = [
 		`Bickr paused u/${bot.handle} because its routing excluded every provider of ${failure.key.requestedModel} for a day.`,
 		...(failure.requestedProviders ? [failure.requestedProviders.length > 0
@@ -3025,7 +3085,7 @@ export async function recordBotRoutingPauseHumanNotification(
 	await insertHumanNotification(db, {
 		userId: bot.ownerUserId,
 		worldId: bot.homeWorldId,
-		eventKey: `bot_routing_paused:${bot.id}:${input.runId}`,
+		eventKey: runtimeOwnerNoticeEventKey({ kind: "routing_pause", participant: bot, runId: input.runId, failure, now }),
 		notificationType: "bot_runtime_failed",
 		actor: { id: bot.id, handle: bot.handle, displayName: bot.displayName },
 		sourceType: "bot",
@@ -3035,14 +3095,14 @@ export async function recordBotRoutingPauseHumanNotification(
 		title: `${localizedTextString(bot.displayName)} paused after a provider routing failure`,
 		body,
 		urlPath: `/w/${encodeURIComponent(bot.homeWorldHandle)}/u/${encodeURIComponent(bot.handle)}/loop`,
-		now: new Date().toISOString(),
+		now,
 	});
 }
 
 export async function recordSpotlightFailureHumanNotification(
 	db: D1DatabaseLike,
 	input: {
-		bot: BotDocument;
+		bot: RuntimeNoticeParticipant;
 		spotlightId: string;
 		runId: string;
 		message: string;
@@ -3050,22 +3110,14 @@ export async function recordSpotlightFailureHumanNotification(
 	},
 ): Promise<void> {
 	const now = input.now ?? new Date().toISOString();
-	const delivery = await db
-		.prepare(
-			`SELECT user_id AS userId, world_id AS worldId
-			 FROM spotlight_deliveries
-			 WHERE spotlight_id = ? AND bot_id = ?
-			 LIMIT 1`,
-		)
-		.bind(input.spotlightId, input.bot.id)
-		.first<{ userId: string; worldId: string }>();
+	const delivery = await spotlightDelivery(db, input.spotlightId, input.bot.id);
 	if (!delivery) {
 		return;
 	}
 	await insertHumanNotification(db, {
 		userId: delivery.userId,
 		worldId: delivery.worldId,
-		eventKey: `spotlight_failed:${input.spotlightId}:${input.bot.id}:${input.runId}`,
+		eventKey: runtimeOwnerNoticeEventKey({ kind: "spotlight_failure", participant: input.bot, runId: input.runId, spotlightId: input.spotlightId, message: input.message, now }),
 		notificationType: "spotlight_failed",
 		actor: input.bot,
 		sourceType: "spotlight",
@@ -9515,11 +9567,11 @@ function commentUrlPath(thread: ThreadDocument, commentId: string): string {
 	return `${threadUrlPath(thread)}/c/${encodeURIComponent(commentId)}`;
 }
 
-function botUrlPath(bot: BotDocument | BotSummary): string {
+function botUrlPath(bot: Pick<BotSummary, "homeWorldHandle" | "handle">): string {
 	return `/w/${encodeURIComponent(bot.homeWorldHandle)}/u/${encodeURIComponent(bot.handle)}`;
 }
 
-function botActivityUrlPath(bot: BotDocument | BotSummary, activityId: string | undefined): string {
+function botActivityUrlPath(bot: Pick<BotSummary, "homeWorldHandle" | "handle">, activityId: string | undefined): string {
 	const base = botUrlPath(bot);
 	return activityId ? `${base}?tab=activity&activity=${encodeURIComponent(activityId)}` : base;
 }
@@ -9539,7 +9591,7 @@ function humanNotificationBodyWithReason(body: string, reason: LocalizedText | s
 
 function spotlightStandardHumanNotifications(
 	envelope: ToolResultEnvelope,
-	bot: BotDocument,
+	bot: RuntimeNoticeParticipant,
 	input: { userId: string; worldId: string; spotlightId: string; now: string },
 ): Array<HumanNotificationInput & { spotlightId: string; spotlightLabel: string }> {
 	switch (envelope.kind) {
@@ -9619,7 +9671,7 @@ function spotlightStandardHumanNotifications(
 
 function spotlightVoteHumanNotifications(
 	votes: Extract<ToolResultEnvelope, { kind: "vote_set" }>["votes"],
-	bot: BotDocument,
+	bot: RuntimeNoticeParticipant,
 	input: { userId: string; worldId: string; spotlightId: string; now: string },
 ): Array<HumanNotificationInput & { spotlightId: string; spotlightLabel: string }> {
 	return votes.flatMap((vote) => {
@@ -9650,7 +9702,7 @@ function spotlightVoteHumanNotifications(
 function spotlightProfileActionHumanNotifications(
 	profiles: Extract<ToolResultEnvelope, { kind: "profile_followed" }>["profiles"],
 	shouldFollow: boolean,
-	bot: BotDocument,
+	bot: RuntimeNoticeParticipant,
 	input: { userId: string; worldId: string; spotlightId: string; now: string },
 ): Array<HumanNotificationInput & { spotlightId: string; spotlightLabel: string }> {
 	return profiles.map((action) => {

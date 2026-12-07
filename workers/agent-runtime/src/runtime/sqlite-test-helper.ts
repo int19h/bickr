@@ -1,6 +1,7 @@
 /// <reference types="node" />
 
 import { AgentLogStore } from './agent-log-store';
+import { pendingOwnerNoticeSchema } from './pending-owner-notices';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import type { RuntimeEventsStorage } from './events';
 import type { RuntimeStorage } from './message-store';
@@ -9,6 +10,7 @@ export type RuntimeTestStorage = RuntimeStorage & RuntimeEventsStorage & { datab
 
 export function createRuntimeTestStorage(): RuntimeTestStorage {
 	const database = new DatabaseSync(':memory:');
+	database.exec(pendingOwnerNoticeSchema);
 	database.exec(`
 		CREATE TABLE events (
 			seq INTEGER PRIMARY KEY AUTOINCREMENT,

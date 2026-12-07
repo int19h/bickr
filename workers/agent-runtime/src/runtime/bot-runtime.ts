@@ -11,6 +11,7 @@ import { logStreamDelta } from './agent-log-codecs';
 import { manualCompactionError } from './manual-compaction-errors';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AgentLogStore, agentLogSchema, agentLogFailure } from './agent-log-store';
+import { PendingOwnerNotices, pendingOwnerNoticeSchema } from './pending-owner-notices';
 import type { AgentLogSource, AgentLogCompactionTrigger } from '@bickr/shared/model';
 import { legacyHistoryRateLimit, legacyHistoryRetryDelay, LegacyHistoryRateLimitError } from './legacy-history-maintenance';
 import type { LegacyHistoryCompactionResult, LegacyHistoryCost } from './legacy-history-maintenance';
@@ -124,10 +125,10 @@ import {
 	listPendingNotifications,
 	preparePendingNotificationDelivery,
 	markBotSeenContent,
-	recordBotRuntimeFailureHumanNotification,
-	recordBotRoutingPauseHumanNotification,
-	recordSpotlightFailureHumanNotification,
-	recordSpotlightNoReactionHumanNotification,
+	recordRuntimeOwnerNotice,
+	runtimeOwnerNoticeEventKey,
+	type RuntimeNoticeParticipant,
+	type RuntimeOwnerNotice,
 	ensureBootstrapNotification,
 	type ForumContextResult,
 	type SeenContentItem,
@@ -1407,6 +1408,19 @@ export function runFailurePause(
 	return null;
 }
 
+/** The cleanup operation that names each owner notice in diagnostics. */
+const ownerNoticeOperation: Record<RuntimeOwnerNotice['kind'], string> = {
+	runtime_failure: 'failure_notification',
+	spotlight_failure: 'spotlight_failure_notification',
+	spotlight_no_reaction: 'spotlight_no_reaction_notification',
+	routing_pause: 'routing_pause_notification',
+	spotlight_reaction: 'spotlight_notification',
+};
+
+function runtimeNoticeParticipant(bot: RuntimeNoticeParticipant): RuntimeNoticeParticipant {
+	return { id: bot.id, ownerUserId: bot.ownerUserId, handle: bot.handle, displayName: bot.displayName, homeWorldId: bot.homeWorldId, homeWorldHandle: bot.homeWorldHandle };
+}
+
 /** A failure that comes only from Bickr's own overloaded storage. */
 export function isTransientRuntimeFailure(cause: RuntimeErrorCause | string): boolean {
 	return typeof cause !== 'string' && cause.kind === 'service_busy';
@@ -1903,7 +1917,7 @@ CREATE TABLE IF NOT EXISTS note_links (
 	PRIMARY KEY (note_id, entity_kind, entity_id)
 );
 CREATE INDEX IF NOT EXISTS note_links_entity ON note_links (entity_kind, entity_id, note_id);
-`;
+${pendingOwnerNoticeSchema}`;
 
 /**
  * Every table in `runtimeSchema`, read out of the schema itself so a table added
@@ -2002,7 +2016,9 @@ export class BotRuntime {
 		// an overload arrives as a typed `D1OverloadError` and a read retries.
 		this.env = { ...env, BICKR_D1: withD1OverloadBoundary(env.BICKR_D1) };
 		this.notes = new BotNotesStore(state.storage);
-		this.liveness = new RunLiveness(state.storage, () => !this.runtimeStorageClearedAt);
+		// The run journal and the pending owner notices share this object's one
+		// alarm, so every journal alarm goes through `armAlarm`.
+		this.liveness = new RunLiveness({ sql: state.storage.sql, setAlarm: (time) => this.armAlarm(new Date(time).getTime()) }, () => !this.runtimeStorageClearedAt);
 		this.state.blockConcurrencyWhile(async () => {
 			this.initializeRuntimeStorage();
 			this.migrateLegacyStopRequestState();
@@ -2024,7 +2040,9 @@ export class BotRuntime {
 				this.migrateAgentLog();
 				this.agentLogStore().recoverInterrupted();
 				const journal = this.liveness.read();
-				if (journal) await this.state.storage.setAlarm(journal.kind === 'active' ? journal.lastProgressAt + runInactivityMs : Date.now());
+				if (journal || this.ownerNotices().nextAttemptAt() !== null) {
+					await this.armAlarm(journal ? (journal.kind === 'active' ? journal.lastProgressAt + runInactivityMs : Date.now()) : null);
+				}
 			}
 		});
 	}
@@ -3045,15 +3063,14 @@ export class BotRuntime {
 
 				await this.compactIfNeeded(bot, providerSettings, runId, abortController.signal);
 				await this.renewProgressLease(bot.id, runId, abortController.signal);
-				const release = await this.finalizeRun(finalizationContext, runId, 'tick_completed', { unknownOutcomeCount: outcome.unknownOutcomeCount ?? 0 });
+				const ownerNotices: RuntimeOwnerNotice[] = runContext.mode === 'spotlight' && runContext.spotlightId && outcome.spotlightMutationCount === 0 && !outcome.spotlightOutcomeUncertain
+					? [{ kind: 'spotlight_no_reaction', participant: runtimeNoticeParticipant(bot), runId, spotlightId: runContext.spotlightId, now: new Date().toISOString() }]
+					: [];
+				const release = await this.finalizeRun(finalizationContext, runId, 'tick_completed', { unknownOutcomeCount: outcome.unknownOutcomeCount ?? 0 }, undefined, [], { ownerNotices });
 				if (!release) {
 					throw new TickStoppedError();
 				}
-				if (runContext.mode === 'spotlight' && runContext.spotlightId && outcome.spotlightMutationCount === 0 && !outcome.spotlightOutcomeUncertain) {
-					await this.reportCleanup(runId, 'spotlight_no_reaction_notification', db => recordSpotlightNoReactionHumanNotification(db, {
-						bot, runId, spotlightId: runContext.spotlightId!,
-					}));
-				}
+				if (ownerNotices.length > 0) await this.deliverPendingOwnerNotices(ownerNotices.map(runtimeOwnerNoticeEventKey));
 				startQueuedSpotlightAfterRun = true;
 				return { runId, status: 'completed' };
 			}));
@@ -3068,6 +3085,15 @@ export class BotRuntime {
 			// keep its failure streak and send no "check your settings" notice.
 			const transient = !stopped && isTransientRuntimeFailure(cause);
 			const revisionGuard = { ownerUserId: bot.ownerUserId, revision: bot.revision };
+			// Saved with the visit's end, so a D1 overload after the release cannot
+			// lose them. An overload-only failure sends none.
+			const noticeTime = new Date().toISOString();
+			const ownerNotices: RuntimeOwnerNotice[] = stopped || transient ? [] : [
+				{ kind: 'runtime_failure', participant: runtimeNoticeParticipant(bot), runId, message: cause, now: noticeTime },
+				...(runContext.mode === 'spotlight' && runContext.spotlightId
+					? [{ kind: 'spotlight_failure' as const, participant: runtimeNoticeParticipant(bot), runId, spotlightId: runContext.spotlightId, message, now: noticeTime }]
+					: []),
+			];
 			const payload = {
 				message,
 				...(error instanceof PersistentToolFailureError ? { toolName: error.failure.toolName, failure: error.failure } : {}),
@@ -3078,6 +3104,7 @@ export class BotRuntime {
 				finalizationContext, runId, stopped ? 'tick_stopped' : 'tick_failed', payload, cause, runtimeFailureLogs(error), {
 					...(transient ? { transient: true } : {}),
 					...(pause ? { pause: revisionGuard } : {}),
+					ownerNotices,
 					...(routingFailure ? {
 						routingPause: {
 							...revisionGuard,
@@ -3095,14 +3122,7 @@ export class BotRuntime {
 				},
 			);
 			if (!finished) return { runId, status: 'stopped' };
-			if (!stopped && !transient) {
-				await this.reportCleanup(runId, 'failure_notification', db => recordBotRuntimeFailureHumanNotification(db, { bot, runId, message: cause }));
-				if (runContext.mode === 'spotlight' && runContext.spotlightId) {
-					await this.reportCleanup(runId, 'spotlight_failure_notification', db => recordSpotlightFailureHumanNotification(db, {
-						bot, runId, spotlightId: runContext.spotlightId!, message,
-					}));
-				}
-			}
+			if (ownerNotices.length > 0) await this.deliverPendingOwnerNotices(ownerNotices.map(runtimeOwnerNoticeEventKey));
 			return { runId, status: stopped ? 'stopped' : 'failed', ...(stopped ? {} : { error: message }) };
 		} finally {
 			const retryFollowerReceipt = (!this.activeRunId || this.activeRunId === runId) && !this.activeMaintenanceOperation && !this.runtimeStorageClearedAt;
@@ -3317,29 +3337,21 @@ export class BotRuntime {
 		});
 	}
 
-	private async reportCleanup(runId: string, operation: string, run: (db: D1DatabaseLike) => Promise<unknown>): Promise<boolean> {
-		if (this.runtimeStorageClearedAt) return false;
-		try {
-			// Every report inserts one human notification with `INSERT OR IGNORE`
-			// keyed by an event key that names the run, so a repeat adds nothing.
-			await idempotentCleanup(operation, signal => run(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal), signal)));
-			return true;
-		}
-		catch (error) { this.recordCleanupFailure(runId, operation, error); return false; }
-	}
-
 	private async finalizeRun(
 		context: ResultRenderContext,
 		runId: string,
 		type: 'tick_completed' | 'tick_failed' | 'tick_stopped', payload: Record<string, unknown>,
 		cause?: RuntimeErrorCause | string, logs: RuntimeFailureLog[] = [],
-		options: Omit<RunFinishOptions, 'now' | 'recoveryReason'> = {},
+		{ ownerNotices = [], ...options }: Omit<RunFinishOptions, 'now' | 'recoveryReason'> & { ownerNotices?: readonly RuntimeOwnerNotice[] } = {},
 	): Promise<boolean> {
 		const current = this.liveness.read();
 		if (!current || current.runId !== runId || current.kind !== 'active') return false;
 		settleOutsideExecution(() => this.state.storage.transactionSync(() => {
 			this.agentLogStore().failPending(runId, type === 'tick_stopped' ? { kind: 'interrupted' } : { kind: 'runtime_error', message: stringValue(payload.message) ?? 'This Bickr visit ended.' });
 			const finished = this.liveness.finish(runId, type, stringValue(payload.message) ?? null, options);
+			// The notices are saved in the same transaction that finishes the run,
+			// before the journal can be released, and delivered after it.
+			if (finished?.runId === runId) this.ownerNotices().save(ownerNotices, Date.now());
 			const routingPause = options.routingPause?.routing;
 			if (!this.hasTerminalEvent(runId)) {
 				this.settlePendingTool(context, runId);
@@ -3371,6 +3383,50 @@ export class BotRuntime {
 		// Deliberately outside transitionQueue: the watchdog must run even when
 		// that queue is waiting on a suspended external operation.
 		await this.reconcileRunJournal();
+		await this.deliverPendingOwnerNotices();
+	}
+
+	private ownerNotices(): PendingOwnerNotices {
+		return new PendingOwnerNotices(this.state.storage);
+	}
+
+	/**
+	 * Arm this object's one alarm for the earlier of `at`, the time the run
+	 * journal needs, and the next pending owner notice. With a null `at` and no
+	 * notice, the alarm is removed.
+	 */
+	private async armAlarm(at: number | null): Promise<void> {
+		const notice = this.runtimeStorageClearedAt ? null : this.ownerNotices().nextAttemptAt();
+		const next = at === null ? notice : notice === null ? at : Math.min(at, notice);
+		if (next === null) await this.state.storage.deleteAlarm();
+		else await this.state.storage.setAlarm(next);
+	}
+
+	/**
+	 * Send saved owner notices: the ones with `eventKeys`, which were just
+	 * saved, or else the ones that are due. Each attempt has the cleanup
+	 * deadline and its short overload retries. A notice that still fails stays
+	 * saved, and the alarm tries it again after the overload window.
+	 */
+	private async deliverPendingOwnerNotices(eventKeys?: readonly string[]): Promise<void> {
+		if (this.runtimeStorageClearedAt) return;
+		const notices = this.ownerNotices();
+		for (const pending of eventKeys ? notices.saved(eventKeys) : notices.due(Date.now())) {
+			try {
+				await idempotentCleanup(ownerNoticeOperation[pending.notice.kind], signal =>
+					recordRuntimeOwnerNotice(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal), signal), pending.notice));
+				if (this.runtimeStorageClearedAt) return;
+				notices.delivered(pending.eventKey);
+			} catch (error) {
+				if (this.runtimeStorageClearedAt) return;
+				notices.failed(pending, Date.now());
+				this.recordCleanupFailure(pending.notice.runId, ownerNoticeOperation[pending.notice.kind], error);
+			}
+		}
+		// Re-arm for the journal too: the time below is the one that
+		// `reconcileRunJournal` itself arms for each journal kind.
+		const journal = this.liveness.read();
+		await this.armAlarm(journal ? (journal.kind === 'active' ? journal.lastProgressAt + runInactivityMs : Date.now() + finalizationRetryMs) : null);
 	}
 
 	private async reconcileRunJournal(): Promise<void> {
@@ -3383,7 +3439,7 @@ export class BotRuntime {
 			const stopped = this.hasStopRequest(runId);
 			const deadline = journal.lastProgressAt + runInactivityMs;
 			if (now < deadline && !stopped) {
-				await this.state.storage.setAlarm(deadline);
+				await this.armAlarm(deadline);
 				return;
 			}
 			const message = stopped ? 'This Bickr visit was stopped.' : 'This Bickr visit closed after five minutes without progress. I do not know whether a pending website action finished. I will read the page. If the outcome remains unknown, I will not repeat the action.';
@@ -3411,7 +3467,7 @@ export class BotRuntime {
 		};
 		// Arm the next attempt before D1. Automatic alarm retries are finite;
 		// explicitly rearming preserves recovery through a prolonged outage.
-		await this.state.storage.setAlarm(Date.now() + finalizationRetryMs);
+		await this.armAlarm(Date.now() + finalizationRetryMs);
 		if (!isCurrent()) return;
 		try {
 			const context = this.hasTerminalEvent(final.runId) ? null
@@ -3455,11 +3511,15 @@ export class BotRuntime {
 				}
 				const routing = pause.routing;
 				if (result === 'confirmed' && routing && isCurrent()) {
-					await this.reportCleanup(final.runId, 'routing_pause_notification', db => recordBotRoutingPauseHumanNotification(db, {
-						bot: { id: final.botId, ownerUserId: pause.ownerUserId, ...routing.participant },
+					// Saved before the journal below is released, so the notice
+					// survives a D1 overload that outlasts this attempt.
+					await this.deliverPendingOwnerNotices(this.ownerNotices().save([{
+						kind: 'routing_pause',
+						participant: { id: final.botId, ownerUserId: pause.ownerUserId, ...routing.participant },
 						runId: final.runId,
 						failure: routing.failure,
-					}));
+						now: new Date().toISOString(),
+					}], Date.now()));
 				}
 			}
 			if (!isCurrent()) return;
@@ -3485,7 +3545,7 @@ export class BotRuntime {
 			if (this.runtimeStorageClearedAt) return;
 			this.liveness.clear(final.runId);
 			this.clearStopRequest(final.runId);
-			if (!this.liveness.read()) await this.state.storage.deleteAlarm();
+			if (!this.liveness.read()) await this.armAlarm(null);
 		} catch (error) {
 			if (isCurrent()) this.recordCleanupFailure(final.runId, 'runtime_release', error);
 		}
@@ -6518,6 +6578,16 @@ export class BotRuntime {
 
 	private async finishToolBookkeeping(bot: BotDocument, runId: string, result: ToolResult): Promise<void> {
 		if (!result.bookkeeping || this.runtimeStorageClearedAt) return;
+		const spotlightId = result.bookkeeping.spotlightId;
+		if (spotlightId) {
+			// The spotlight owner's notices go through the pending store, so a D1
+			// overload delays them instead of losing them.
+			await this.deliverPendingOwnerNotices(this.ownerNotices().save([{
+				kind: 'spotlight_reaction', participant: runtimeNoticeParticipant(bot), runId, spotlightId,
+				resultKey: result.displayEventSeq !== undefined ? String(result.displayEventSeq) : crypto.randomUUID(),
+				envelope: result.envelope, now: new Date().toISOString(),
+			}], Date.now()));
+		}
 		const failures = await completeToolBookkeeping(this.env.BICKR_D1, bot, runId, result, signal => this.requireLiveCleanup(signal));
 		if (this.runtimeStorageClearedAt || !failures.length || !result.displayEventSeq) return;
 		const row = this.state.storage.sql.exec<RuntimeRow>('SELECT * FROM events WHERE seq = ? AND run_id = ?', result.displayEventSeq, runId).toArray()[0];

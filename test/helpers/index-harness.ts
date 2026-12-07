@@ -1444,9 +1444,34 @@ export type MemoryInjectionRow = {
 export function memoryRuntimeSql(options: { unconsumedInjections?: ReadonlySet<string> } = {}) {
 	const values = new Map<string, string>();
 	const injections: MemoryInjectionRow[] = [];
+	// The statements of `PendingOwnerNotices`, which the runtime uses at the end of a visit.
+	const notices = new Map<string, { event_key: string; notice_json: string; created_at: number; attempts: number; next_attempt_at: number }>();
 	return {
 		injections: (): readonly MemoryInjectionRow[] => injections,
 		exec<T>(sql: string, ...params: unknown[]) {
+			if (/pending_owner_notices/.test(sql)) {
+				const rows = (list: unknown[]) => ({ toArray: () => list as T[], one: () => list[0] as T });
+				if (/^INSERT OR IGNORE INTO pending_owner_notices/.test(sql)) {
+					const key = String(params[0]);
+					if (!notices.has(key)) notices.set(key, { event_key: key, notice_json: String(params[1]), created_at: Number(params[2]), attempts: 0, next_attempt_at: Number(params[3]) });
+					return rows([]);
+				}
+				if (/WHERE event_key = \?$/.test(sql) && /^SELECT/.test(sql)) return rows(notices.has(String(params[0])) ? [notices.get(String(params[0]))] : []);
+				if (/WHERE next_attempt_at <= \?/.test(sql)) {
+					return rows([...notices.values()].filter(row => row.next_attempt_at <= Number(params[0])).sort((a, b) => a.next_attempt_at - b.next_attempt_at).slice(0, Number(params[1])));
+				}
+				if (/^DELETE FROM pending_owner_notices/.test(sql)) { notices.delete(String(params[0])); return rows([]); }
+				if (/^UPDATE pending_owner_notices/.test(sql)) {
+					const row = notices.get(String(params[1]));
+					if (row) { row.attempts += 1; row.next_attempt_at = Number(params[0]); }
+					return rows([]);
+				}
+				if (/MIN\(next_attempt_at\)/.test(sql)) {
+					const times = [...notices.values()].map(row => row.next_attempt_at);
+					return rows([{ next: times.length ? Math.min(...times) : null }]);
+				}
+				throw new Error(`Unexpected pending notice statement: ${sql}`);
+			}
 			if (/SELECT value_json FROM runtime_state WHERE key = \?/.test(sql)) {
 				const value = values.get(String(params[0]));
 				return {

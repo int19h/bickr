@@ -43,15 +43,22 @@ function normalizedSql(sql: string): string {
 
 /**
  * Wrap a binding so that `onDispatch` sees every statement (a batch counts
- * once) before it reaches D1. `onDispatch` may throw to inject a failure.
+ * once) before it reaches D1. `onDispatch` may throw to refuse the call, or
+ * return an error to throw after D1 ran it: a lost acknowledgement.
  */
-function interceptD1(base: D1Database, onDispatch: (sqls: string[]) => void): D1Database {
+function interceptD1(base: D1Database, onDispatch: (sqls: string[]) => Error | void): D1Database {
 	const originals = new WeakMap<object, D1PreparedStatement>();
 	const sqlOf = new WeakMap<object, string>();
+	const afterRun = async <T>(lost: Error | void, run: () => Promise<T>): Promise<T> => {
+		const result = await run();
+		if (lost) throw lost;
+		return result;
+	};
 	const wrap = (statement: D1PreparedStatement, sql: string): D1PreparedStatement => {
 		const dispatch = <T>(run: () => Promise<T>) => {
-			try { onDispatch([sql]); } catch (error) { return Promise.reject(error); }
-			return run();
+			let lost: Error | void;
+			try { lost = onDispatch([sql]); } catch (error) { return Promise.reject(error); }
+			return afterRun(lost, run);
 		};
 		const wrapped = {
 			bind: (...values: unknown[]) => wrap(statement.bind(...values), sql),
@@ -67,8 +74,9 @@ function interceptD1(base: D1Database, onDispatch: (sqls: string[]) => void): D1
 	return {
 		prepare: (sql: string) => wrap(base.prepare(sql), normalizedSql(sql)),
 		batch: (statements: D1PreparedStatement[]) => {
-			try { onDispatch(statements.map(statement => sqlOf.get(statement) ?? '?')); } catch (error) { return Promise.reject(error); }
-			return base.batch(statements.map(statement => originals.get(statement) ?? statement));
+			let lost: Error | void;
+			try { lost = onDispatch(statements.map(statement => sqlOf.get(statement) ?? '?')); } catch (error) { return Promise.reject(error); }
+			return afterRun(lost, () => base.batch(statements.map(statement => originals.get(statement) ?? statement)));
 		},
 		exec: (query: string) => base.exec(query),
 		withSession: (constraint?: string) => base.withSession(constraint as D1SessionBookmark),
@@ -89,9 +97,10 @@ export const d1OverloadMessage = 'D1_ERROR: D1 DB is overloaded. Requests queued
 
 /**
  * A fault plan: each entry throws `error` for the next `times` dispatches whose
- * SQL contains `sql` (a batch matches when any statement does).
+ * SQL contains `sql` (a batch matches when any statement does). With
+ * `afterCommit`, D1 runs the statement first and the error replaces its result.
  */
-export type D1Fault = { sql: string; times: number; error: () => Error };
+export type D1Fault = { sql: string; times: number; error: () => Error; afterCommit?: boolean };
 
 function toolCallStream(calls: ScriptedToolCall[]): Response {
 	return new Response(sseStream([
@@ -185,6 +194,7 @@ export async function recordVisit(
 			const fault = faults.find(entry => entry.times > 0 && sqls.some(sql => sql.includes(entry.sql)));
 			if (fault) {
 				fault.times -= 1;
+				if (fault.afterCommit) return fault.error();
 				throw fault.error();
 			}
 		});
