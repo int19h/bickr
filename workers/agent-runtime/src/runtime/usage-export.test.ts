@@ -1,0 +1,83 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { D1OverloadError } from '@bickr/shared/d1-errors';
+import { botInferenceUsageRowsPerBatch } from '@bickr/shared/token-spend';
+import { BotRuntime, runtimeSchema } from './bot-runtime';
+import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
+
+const bot = { id: 'bot', ownerUserId: 'owner', homeWorldId: 'world', homeWorldHandle: 'w' };
+
+describe('provider usage export under overload', () => {
+	let storage: RuntimeTestStorage;
+	afterEach(() => storage.database.close());
+
+	it('retries only the refused batch, keeps one export time, and moves the cursor per batch', async () => {
+		storage = createRuntimeTestStorage();
+		storage.database.exec(runtimeSchema);
+		const created = new Date().toISOString();
+		// Three D1 batches of usage rows.
+		const rows = botInferenceUsageRowsPerBatch * 2 + 5;
+		for (let index = 0; index < rows; index += 1) {
+			storage.sql.exec(
+				"INSERT INTO provider_usage (run_id, request_seq, requested_model, model, context_window_tokens, provider_base_url, prompt_tokens, completion_tokens, total_tokens, usage_json, created_at) VALUES ('run', ?, 'm', 'm', 1000, 'https://p', 1, 1, 2, '{}', ?)",
+				index + 1, created,
+			);
+		}
+		const batches: { firstSeq: unknown; size: number; exportedAt: unknown }[] = [];
+		let refusals = 1;
+		const statement = (values: unknown[] = []) => ({ bind: (...bound: unknown[]) => statement(bound), values });
+		const db = {
+			prepare: () => statement(),
+			batch: async (statements: { values: unknown[] }[]) => {
+				const firstSeq = statements[0]!.values[6];
+				// The second batch meets one overload refusal before it is sent.
+				if (firstSeq === botInferenceUsageRowsPerBatch + 1 && refusals > 0) {
+					refusals -= 1;
+					throw new D1OverloadError('queue_full', new Error('D1 DB is overloaded. Too many requests queued.'));
+				}
+				batches.push({ firstSeq, size: statements.length, exportedAt: statements[0]!.values[20] });
+				return statements.map(() => ({ success: true, meta: {} }));
+			},
+		};
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+			state: { storage }, env: { BICKR_D1: db }, runtimeStorageClearedAt: null,
+		}) as unknown as { exportRecentProviderUsage(bot: unknown, now: Date, signal: AbortSignal): Promise<void> };
+		const now = new Date();
+		await runtime.exportRecentProviderUsage(bot, now, new AbortController().signal);
+
+		// Each batch is written once, the refused one after its retry.
+		expect(batches.map(batch => [batch.firstSeq, batch.size])).toEqual([
+			[1, botInferenceUsageRowsPerBatch], [botInferenceUsageRowsPerBatch + 1, botInferenceUsageRowsPerBatch], [botInferenceUsageRowsPerBatch * 2 + 1, 5],
+		]);
+		expect(new Set(batches.map(batch => batch.exportedAt))).toEqual(new Set([now.toISOString()]));
+		const cursor = JSON.parse(storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'").one().value_json);
+		expect(cursor).toMatchObject({ lastExportedProviderUsageId: rows });
+	});
+
+	it('keeps the cursor of the committed batches when a later batch fails', async () => {
+		storage = createRuntimeTestStorage();
+		storage.database.exec(runtimeSchema);
+		const created = new Date().toISOString();
+		for (let index = 0; index < botInferenceUsageRowsPerBatch + 1; index += 1) {
+			storage.sql.exec(
+				"INSERT INTO provider_usage (run_id, request_seq, requested_model, model, context_window_tokens, provider_base_url, prompt_tokens, completion_tokens, total_tokens, usage_json, created_at) VALUES ('run', ?, 'm', 'm', 1000, 'https://p', 1, 1, 2, '{}', ?)",
+				index + 1, created,
+			);
+		}
+		let calls = 0;
+		const statement = (values: unknown[] = []) => ({ bind: (...bound: unknown[]) => statement(bound), values });
+		const db = {
+			prepare: () => statement(),
+			batch: async (statements: unknown[]) => {
+				calls += 1;
+				if (calls > 1) throw new Error('D1_ERROR: no such table: bot_inference_usage');
+				return statements.map(() => ({ success: true, meta: {} }));
+			},
+		};
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+			state: { storage }, env: { BICKR_D1: db }, runtimeStorageClearedAt: null,
+		}) as unknown as { exportRecentProviderUsage(bot: unknown, now: Date, signal: AbortSignal): Promise<void> };
+		await expect(runtime.exportRecentProviderUsage(bot, new Date(), new AbortController().signal)).rejects.toThrow('no such table');
+		const cursor = JSON.parse(storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'").one().value_json);
+		expect(cursor).toMatchObject({ lastExportedProviderUsageId: botInferenceUsageRowsPerBatch });
+	});
+});

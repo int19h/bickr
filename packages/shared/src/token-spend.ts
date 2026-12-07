@@ -73,14 +73,17 @@ type SpendAccumulator = {
 	unknownCost: boolean;
 };
 
+/** Usage rows in one D1 batch of `recordBotInferenceUsageBatch`. */
+export const botInferenceUsageRowsPerBatch = 50;
+
 export async function recordBotInferenceUsageBatch(
 	db: D1DatabaseLike,
 	records: readonly BotInferenceUsageRecord[],
 	shouldDispatch: () => boolean = () => true,
 ): Promise<void> {
-	for (let index = 0; index < records.length; index += 50) {
+	for (let index = 0; index < records.length; index += botInferenceUsageRowsPerBatch) {
 		if (!shouldDispatch()) return;
-		const chunk = records.slice(index, index + 50);
+		const chunk = records.slice(index, index + botInferenceUsageRowsPerBatch);
 		await db.batch(chunk.map((record) =>
 			db
 				.prepare(

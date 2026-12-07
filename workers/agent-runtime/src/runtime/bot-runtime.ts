@@ -76,7 +76,7 @@ import {
 	serviceBusyRetryAfterSeconds,
 	serviceBusyUnknownOutcomeMessage,
 } from '@bickr/shared/d1-errors';
-import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
+import { retryIdempotentD1Write, withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import {
 	canonicalBotInference,
 	canonicalConfigurationInference,
@@ -137,6 +137,7 @@ import { type D1DatabaseLike, type KVNamespaceLike, kvKeys, readJson } from '@bi
 import {
 	botInferenceUsageRetentionDays,
 	botTokenSpendSummaryFromUsageRows,
+	botInferenceUsageRowsPerBatch,
 	recordBotInferenceUsageBatch,
 	type BotInferenceUsageRecord,
 } from '@bickr/shared/token-spend';
@@ -3137,9 +3138,10 @@ export class BotRuntime {
 				catch (error) { console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) })); }
 			}
 			try {
-				// The export upserts by (bot_id, run_id, request_seq) and moves its local
-				// cursor only after a batch commits, so a repeat writes the same rows.
-				await idempotentCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, new Date(), signal));
+				// One export time for every attempt. The export retries only a refused
+				// batch, so an earlier batch is not written again.
+				const exportStartedAt = new Date();
+				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
 			} catch (error) {
 				this.recordCleanupFailure(runId, 'provider_usage_export', error);
 			}
@@ -6142,34 +6144,40 @@ export class BotRuntime {
 		if (this.runtimeStorageClearedAt) return;
 		const since = new Date(now.getTime() - botInferenceUsageRetentionDays * dayMs).toISOString();
 		const exportedAt = now.toISOString();
-		const initialCursor = this.centralProviderUsageExportCursor();
-		let afterId = initialCursor;
-		let maxExportedProviderUsageId = initialCursor;
+		let afterId = this.centralProviderUsageExportCursor();
+		let maxExportedProviderUsageId = afterId;
 		for (;;) {
 			signal.throwIfAborted();
 			const rows = this.providerUsageExportRows(since, afterId, providerUsageExportBatchSize);
 			if (rows.length === 0) {
 				break;
 			}
-			await recordBotInferenceUsageBatch(
-				this.env.BICKR_D1,
-				rows.map((row) => centralInferenceUsageRecord(bot, row, exportedAt)),
-				() => {
-					if (this.runtimeStorageClearedAt) return false;
-					signal.throwIfAborted();
-					return true;
-				},
-			);
-			if (this.runtimeStorageClearedAt) return;
-			signal.throwIfAborted();
-			maxExportedProviderUsageId = Math.max(maxExportedProviderUsageId, ...rows.map((row) => row.id));
+			for (let index = 0; index < rows.length; index += botInferenceUsageRowsPerBatch) {
+				const batch = rows.slice(index, index + botInferenceUsageRowsPerBatch);
+				// One D1 batch. It upserts by (bot_id, run_id, request_seq) with the
+				// same values and export time, so a repeat after an overload changes
+				// nothing. Only this batch is retried: the cursor already covers the
+				// batches before it.
+				await retryIdempotentD1Write(() => recordBotInferenceUsageBatch(
+					this.env.BICKR_D1,
+					batch.map((row) => centralInferenceUsageRecord(bot, row, exportedAt)),
+					() => {
+						if (this.runtimeStorageClearedAt) return false;
+						signal.throwIfAborted();
+						return true;
+					},
+				), signal);
+				if (this.runtimeStorageClearedAt) return;
+				maxExportedProviderUsageId = Math.max(maxExportedProviderUsageId, ...batch.map((row) => row.id));
+				// Move the cursor after each committed batch, so a later failure
+				// does not export this batch again.
+				this.setCentralProviderUsageExportCursor(maxExportedProviderUsageId, exportedAt);
+				signal.throwIfAborted();
+			}
 			afterId = maxExportedProviderUsageId;
 			if (rows.length < providerUsageExportBatchSize) {
 				break;
 			}
-		}
-		if (maxExportedProviderUsageId > initialCursor) {
-			this.setCentralProviderUsageExportCursor(maxExportedProviderUsageId, exportedAt);
 		}
 	}
 
@@ -7942,9 +7950,10 @@ export class BotRuntime {
 			const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
 			const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
 			try {
-				// The export upserts by (bot_id, run_id, request_seq) and moves its local
-				// cursor only after a batch commits, so a repeat writes the same rows.
-				await idempotentCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, new Date(), signal));
+				// One export time for every attempt. The export retries only a refused
+				// batch, so an earlier batch is not written again.
+				const exportStartedAt = new Date();
+				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
 			} catch (error) {
 				this.recordCleanupFailure(runId, 'provider_usage_export', error);
 			}
