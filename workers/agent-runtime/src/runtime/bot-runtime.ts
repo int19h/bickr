@@ -1961,6 +1961,13 @@ export class BotRuntime {
 	private readonly notes: BotNotesStore;
 	private activeAbortController: AbortController | null = null;
 	private activeRunId: string | null = null;
+	/**
+	 * The provider settings admission resolved for a run. Every provider request
+	 * of that run uses them, so the per-read context budget uses them too rather
+	 * than resolving the inference configuration from D1 again on each read.
+	 * An entry whose run is no longer `activeRunId` is never used.
+	 */
+	private admittedRunSettings: { runId: string; settings: LocalizedProviderSettings } | null = null;
 	private activeMaintenanceOperation: ActiveMaintenanceOperation | null = null;
 	private ephemeralStreamSeq = 0;
 	private transitionQueue = new ExclusiveOperationQueue();
@@ -2877,6 +2884,7 @@ export class BotRuntime {
 			const abortController = new AbortController();
 			this.activeAbortController = abortController;
 			this.activeRunId = runId;
+			this.admittedRunSettings = { runId, settings: providerSettings };
 			this.clearStopRequest();
 			// The trigger the claim recorded is the single source of truth for whether
 			// this is a spotlight visit. Deriving the mode from it rather than reading
@@ -3870,11 +3878,15 @@ export class BotRuntime {
 			return { logOffCalled: finishedByLogOff, spotlightMutationCount, toolCallCount, unknownOutcomeCount, spotlightOutcomeUncertain };
 		};
 		while (toolRequestTurns < tickSettings.maxToolCallsPerTick) {
-			await this.renewProgressLease(bot.id, runId, runContext.signal);
 			let { tools: providerTools, serverTools } = providerToolsForBotRound(bot, settings);
 			if (providerTools.length === 0) {
+				await this.renewProgressLease(bot.id, runId, runContext.signal);
 				return finishProviderLoop();
 			}
+			// No lease renewal here: the first await of a round is the renewal at
+			// the top of `maybeCompact` (through `ensureProviderPromptWithinBudget`),
+			// and only local work comes before it. A stopped or deleted participant
+			// therefore stops at the same point, with one D1 write less per round.
 			let response: ProviderResponse;
 			let responseStatus: ProviderMessageStatus = 'complete';
 			let interruptedError: ProviderResponseInterruptedError | null = null;
@@ -5832,9 +5844,7 @@ export class BotRuntime {
 	}
 
 	private async readCommentTreeTokenBudget(bot: RuntimeBotDocument): Promise<number> {
-		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings();
-		const owner = await userById(kv, bot.ownerUserId);
-		const settings = withProviderText((await this.effectiveProviderSettings(bot, owner, db)).settings, bot.text);
+		const settings = await this.readBudgetProviderSettings(bot);
 		const parts = contextBudgetPromptParts(bot, settings);
 		const fixedSystemFingerprint = await fixedSystemContextFingerprint(parts);
 		const personaPromptFingerprint = await sha256Hex(localizedTextString(bot.prompt));
@@ -5862,6 +5872,15 @@ export class BotRuntime {
 				responseReserveTokens: providerResponseReserveTokens(tickSettings, requestContextWindowTokens),
 			}).remainingLoopTokens,
 		);
+	}
+
+	private async readBudgetProviderSettings(bot: RuntimeBotDocument): Promise<LocalizedProviderSettings> {
+		const admitted = this.admittedRunSettings;
+		if (admitted && admitted.runId === this.activeRunId) return admitted.settings;
+		// Outside an admitted run there are no fixed settings to reuse.
+		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings();
+		const owner = await userById(kv, bot.ownerUserId);
+		return withProviderText((await this.effectiveProviderSettings(bot, owner, db)).settings, bot.text);
 	}
 
 	private estimatedContextBudgetCounts(

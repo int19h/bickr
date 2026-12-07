@@ -5936,7 +5936,7 @@ export async function markBotSeenContent(
 	for (const item of items) {
 		unique.set(`${item.type}:${item.id}`, item);
 	}
-	// Fixed SQL and five bindings regardless of row count. Bound both rows and UTF-8
+	// Fixed SQL and six bindings regardless of row count. Bound both rows and UTF-8
 	// bytes below D1's 2 MB value limit; large reads still use set-oriented writes.
 	// Preserve whole-envelope seen semantics (including all returned thread nodes).
 	const encoder = new TextEncoder();
@@ -5945,6 +5945,15 @@ export async function markBotSeenContent(
 	let bytes = 2;
 	// An accepted D1 write can finish after its caller times out and a newer
 	// visit writes these rows. Merge timestamps and keep the newest provenance.
+	//
+	// A row seen again within the refresh interval is left as it is. Readers use
+	// only the row's existence (the seen set) and `last_seen_at` (retention), and
+	// a participant sees the same threads and comments again and again, so
+	// rewriting the row and its indexes on every sight was most of this table's
+	// write cost. The cost is that retention can drop a row up to one refresh
+	// interval before its last sight is 90 days old, and the provenance columns,
+	// which nothing reads, can lag by as much.
+	const refreshBefore = new Date(Date.parse(now) - botSeenContentRefreshIntervalMs).toISOString();
 	const flush = async (): Promise<void> => {
 		signal?.throwIfAborted();
 		if (batch.length === 0) return;
@@ -5957,8 +5966,9 @@ export async function markBotSeenContent(
 				first_seen_at = min(bot_seen_content.first_seen_at, excluded.first_seen_at),
 				seen_via = CASE WHEN excluded.last_seen_at >= bot_seen_content.last_seen_at THEN excluded.seen_via ELSE bot_seen_content.seen_via END,
 				last_seen_at = max(bot_seen_content.last_seen_at, excluded.last_seen_at),
-				source_id = CASE WHEN excluded.last_seen_at >= bot_seen_content.last_seen_at THEN excluded.source_id ELSE bot_seen_content.source_id END`,
-		).bind(botId, seenVia, now, sourceId ?? null, `[${batch.join(',')}]`).run();
+				source_id = CASE WHEN excluded.last_seen_at >= bot_seen_content.last_seen_at THEN excluded.source_id ELSE bot_seen_content.source_id END
+			WHERE bot_seen_content.last_seen_at < ?6`,
+		).bind(botId, seenVia, now, sourceId ?? null, `[${batch.join(',')}]`, refreshBefore).run();
 		batch = [];
 		bytes = 2;
 	};
@@ -8589,6 +8599,8 @@ function voteActionText(value: -1 | 0 | 1): string {
 // Pruning this D1-only table means spotlight may re-show content a bot last saw
 // before this retention window; fresher seen rows keep their current behavior.
 export const botSeenContentRetentionDays = 90;
+/** How long a seen row stays as written before another sight rewrites it. */
+export const botSeenContentRefreshIntervalMs = 24 * 60 * 60 * 1000;
 
 /**
  * Matches `injectionRetentionDays` in agent-runtime: a spotlight's delivery rows

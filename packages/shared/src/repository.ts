@@ -1114,6 +1114,54 @@ export async function listForums(db: D1DatabaseLike, worldHandle: string): Promi
 	return (result.results ?? []).map(forumSummaryFromIndexRow);
 }
 
+type WorldForumRow = { liveWorldId: string } & ({ id: null } | ForumSummaryIndexRow);
+
+/** Every row carries the live world, so no row means the world is not live. */
+function worldForumRows(rows: WorldForumRow[]): ForumSummary[] {
+	if (rows.length === 0) {
+		throw new RepositoryError("not_found", "World not found.", 404);
+	}
+	return rows.flatMap(({ liveWorldId: _world, ...row }) => row.id === null ? [] : [forumSummaryFromIndexRow(row as ForumSummaryIndexRow)]);
+}
+
+/**
+ * The shared forums of a world, without the personal forum of each participant.
+ * A participant's forum list never shows personal forums, and a world has one
+ * per participant, so filtering them in SQL instead of after the read keeps the
+ * response to the forums the participant can see. The partial index
+ * `forums_index_world_shared` serves this order directly.
+ */
+export async function listSharedForums(db: D1DatabaseLike, worldHandle: string): Promise<ForumSummary[]> {
+	const result = await db
+		.prepare(
+			`SELECT w.world_id AS liveWorldId, ${forumSummarySelectColumns("f")}
+			 FROM worlds_index w
+			 LEFT JOIN forums_index f
+			   ON f.world_id = w.world_id AND f.personal_bot_id IS NULL AND f.deleted_at IS NULL
+			 WHERE w.handle = ? AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
+			 ORDER BY f.handle ASC`,
+		)
+		.bind(worldHandle)
+		.all<WorldForumRow>();
+	return worldForumRows(result.results ?? []);
+}
+
+/** One live forum of a live world by ID, or null when the world has no such forum. */
+export async function forumInWorld(db: D1DatabaseLike, worldHandle: string, forumId: string): Promise<ForumSummary | null> {
+	const result = await db
+		.prepare(
+			`SELECT w.world_id AS liveWorldId, ${forumSummarySelectColumns("f")}
+			 FROM worlds_index w
+			 LEFT JOIN forums_index f
+			   ON f.world_id = w.world_id AND f.forum_id = ? AND f.deleted_at IS NULL
+			 WHERE w.handle = ? AND w.deleted_at IS NULL AND w.lifecycle_state = 'active'
+			 LIMIT 1`,
+		)
+		.bind(forumId, worldHandle)
+		.all<WorldForumRow>();
+	return worldForumRows(result.results ?? [])[0] ?? null;
+}
+
 async function createForum(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
@@ -2075,6 +2123,15 @@ export async function rawBotById(kv: KVNamespaceLike, db: D1DatabaseLike, botId:
 		.prepare(`SELECT deleted_at AS deletedAt, owner_user_id AS ownerUserId FROM bots_index WHERE bot_id = ?`)
 		.bind(botId)
 		.first<{ deletedAt: string | null; ownerUserId: string }>();
+	return rawBotFromIndexRow(kv, botId, row, creationRecovery);
+}
+
+async function rawBotFromIndexRow(
+	kv: KVNamespaceLike,
+	botId: string,
+	row: Pick<BotIndexChainEntry, "deletedAt" | "ownerUserId"> | null,
+	creationRecovery = false,
+): Promise<BotDocument> {
 	if (!row || row.deletedAt) {
 		throw new RepositoryError("not_found", "Bot not found.", 404, { botIssue: botServiceIssue("issue.service.participantMissing", {}) });
 	}
@@ -2087,15 +2144,93 @@ export async function rawBotById(kv: KVNamespaceLike, db: D1DatabaseLike, botId:
 	return normalizeBotDefaults(bot);
 }
 
+/**
+ * One participant's index row and clone source, for the participant and every
+ * clone source above it. `index` is null when the participant has no index row
+ * and `cloneSource` is null when it is not a clone.
+ */
+type BotIndexChainEntry = {
+	deletedAt: string | null;
+	lifecycleState: string;
+	ownerUserId: string;
+	present: boolean;
+	cloneSource: BotCloneSource | null;
+};
+type BotIndexChain = ReadonlyMap<string, BotIndexChainEntry>;
+
+type BotIndexChainRow = Partial<BotCloneSourceRow> & {
+	chainBotId: string;
+	deletedAt: string | null;
+	lifecycleState: string | null;
+	ownerUserId: string | null;
+};
+
+/**
+ * Read in one statement everything that resolving a participant reads from
+ * D1: its active state and owner, its clone source, and the same two facts for
+ * each clone source up the chain. Resolution used to issue these as separate
+ * point reads (three per participant, five for a linked clone), and a visit
+ * resolves its participant on every provider round, so this statement is the
+ * main reduction in D1 statements per visit. The recursion follows every clone
+ * source, linked or not, because effective resolution reads an unlinked
+ * source too (for its summary). It stops at the chain depth limit, and
+ * resolution still applies its own depth and cycle checks, so a cycle only
+ * repeats rows here.
+ */
+async function loadBotIndexChain(db: D1DatabaseLike, botId: string): Promise<BotIndexChain> {
+	const result = await db
+		.prepare(
+			`WITH RECURSIVE chain(bot_id, depth) AS (
+				SELECT ?1, 0
+				UNION ALL
+				SELECT clone.source_bot_id, chain.depth + 1
+				  FROM chain
+				  JOIN bot_clone_sources AS clone ON clone.bot_id = chain.bot_id
+				 WHERE chain.depth < ?2
+			)
+			SELECT
+				chain.bot_id AS chainBotId,
+				bot.deleted_at AS deletedAt,
+				bot.lifecycle_state AS lifecycleState,
+				bot.owner_user_id AS ownerUserId,
+				clone.bot_id AS botId,
+				clone.source_bot_id AS sourceBotId,
+				clone.source_world_id AS sourceWorldId,
+				clone.source_world_handle AS sourceWorldHandle,
+				clone.source_handle AS sourceHandle,
+				clone.cloned_at AS clonedAt,
+				clone.linked,
+				clone.unlinked_at AS unlinkedAt,
+				clone.relinked_at AS relinkedAt
+			 FROM chain
+			 LEFT JOIN bots_index AS bot ON bot.bot_id = chain.bot_id
+			 LEFT JOIN bot_clone_sources AS clone ON clone.bot_id = chain.bot_id
+			 ORDER BY chain.depth
+			 LIMIT ?3`,
+		)
+		.bind(botId, maxCloneChainDepth + 1, maxCloneChainDepth + 2)
+		.all<BotIndexChainRow>();
+	const chain = new Map<string, BotIndexChainEntry>();
+	for (const row of result.results ?? []) {
+		if (chain.has(row.chainBotId)) continue;
+		chain.set(row.chainBotId, {
+			present: row.ownerUserId !== null,
+			deletedAt: row.deletedAt,
+			lifecycleState: row.lifecycleState ?? "",
+			ownerUserId: row.ownerUserId ?? "",
+			cloneSource: row.botId ? cloneSourceFromRow(row as BotCloneSourceRow) : null,
+		});
+	}
+	return chain;
+}
+
 export async function botById(kv: KVNamespaceLike, db: D1DatabaseLike, botId: string): Promise<EffectiveBotDocument> {
-	const active = await db
-		.prepare(`SELECT bot_id AS id FROM bots_index WHERE bot_id = ? AND deleted_at IS NULL AND lifecycle_state = 'active'`)
-		.bind(botId)
-		.first<{ id: string }>();
-	if (!active) {
+	const chain = await loadBotIndexChain(db, botId);
+	const entry = chain.get(botId);
+	if (!entry?.present || entry.deletedAt !== null || entry.lifecycleState !== "active") {
 		throw new RepositoryError("not_found", "Bot not found.", 404, { botIssue: botServiceIssue("issue.service.participantMissing", {}) });
 	}
-	return effectiveBotDocument(kv, db, await rawBotById(kv, db, botId));
+	return effectiveBotDocument(kv, db, await rawBotFromIndexRow(kv, botId, entry), { ...emptyEffectiveBotContext(), chain });
 }
 
 export async function botSummaryById(
@@ -3287,6 +3422,8 @@ type EffectiveBotContext = {
 	cache: Map<string, EffectiveBotDocument>;
 	visiting: Set<string>;
 	creationRecovery?: boolean;
+	/** Index rows read up front by {@link loadBotIndexChain}; absent ids are read one at a time. */
+	chain?: BotIndexChain;
 };
 
 function emptyEffectiveBotContext(): EffectiveBotContext {
@@ -3329,7 +3466,8 @@ async function effectiveBotDocument(
 		throw new RepositoryError("conflict", "Clone source cycle detected.", 409);
 	}
 
-	const cloneSource = await cloneSourceByBotId(db, normalized.id);
+	const chained = context.chain?.get(normalized.id);
+	const cloneSource = chained ? chained.cloneSource : await cloneSourceByBotId(db, normalized.id);
 	const localOverrides = cloneSource ? botLocalOverrides(normalized) : undefined;
 	if (!cloneSource?.linked) {
 		const sourceSummary = cloneSource && cloneSource.sourceBotId !== normalized.id ?
@@ -3350,7 +3488,7 @@ async function effectiveBotDocument(
 
 	context.visiting.add(normalized.id);
 	try {
-		const sourceRaw = await sourceRawBotForLinkedClone(kv, db, cloneSource, normalized.ownerUserId, context.creationRecovery);
+		const sourceRaw = await sourceRawBotForLinkedClone(kv, db, cloneSource, normalized.ownerUserId, context.creationRecovery, context.chain);
 		const sourceEffective = await effectiveBotDocument(kv, db, sourceRaw, context, depth + 1);
 		const effectiveLanguage = normalized.language ?? sourceEffective.language;
 		const effectiveIncludeLanguageInSystemPrompt =
@@ -3390,11 +3528,14 @@ async function sourceRawBotForLinkedClone(
 	cloneSource: BotCloneSource,
 	ownerUserId: string,
 	creationRecovery = false,
+	chain?: BotIndexChain,
 ): Promise<BotDocument> {
 	// Account deletion can hide a source before its clones. Retained source data
 	// still supplies those clones, but it never becomes a public active profile.
-	const row = await db.prepare("SELECT owner_user_id AS ownerUserId FROM bots_index WHERE bot_id = ?")
-		.bind(cloneSource.sourceBotId).first<{ ownerUserId: string }>();
+	const chained = chain?.get(cloneSource.sourceBotId);
+	const row = chained ? (chained.present ? { ownerUserId: chained.ownerUserId } : null)
+	:	await db.prepare("SELECT owner_user_id AS ownerUserId FROM bots_index WHERE bot_id = ?")
+			.bind(cloneSource.sourceBotId).first<{ ownerUserId: string }>();
 	const source = await readJson<BotDocument>(kv, kvKeys.bot(cloneSource.sourceBotId));
 	if (creationRecovery && row?.ownerUserId === ownerUserId && (!source || source.id !== cloneSource.sourceBotId || source.ownerUserId !== ownerUserId)) throw new LifecycleKvReadError('clone_source_document');
 	if (!row || !source || source.id !== cloneSource.sourceBotId) {
@@ -3414,7 +3555,11 @@ async function cloneSourceSummary(
 	depth: number,
 ): Promise<BotCloneSourceSummary> {
 	try {
-		const source = await effectiveBotDocument(kv, db, await rawBotById(kv, db, cloneSource.sourceBotId), context, depth + 1);
+		const chained = context.chain?.get(cloneSource.sourceBotId);
+		const sourceRaw = chained ?
+			await rawBotFromIndexRow(kv, cloneSource.sourceBotId, chained.present ? chained : null)
+		:	await rawBotById(kv, db, cloneSource.sourceBotId);
+		const source = await effectiveBotDocument(kv, db, sourceRaw, context, depth + 1);
 		return { ...cloneSource, sourceBot: cloneSourceBotProfile(source) };
 	} catch (error) {
 		if (error instanceof RepositoryError && error.code === "not_found") {

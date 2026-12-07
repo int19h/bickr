@@ -86,7 +86,7 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 			const firstRead = Promise.withResolvers<void>();
 			const resume = Promise.withResolvers<void>();
 			const { binding, calls } = recordD1Calls(original.BICKR_D1, async ({ method, queries }) => {
-				if (calls.length === 1 && method === 'first' && queries[0]?.sql.includes('SELECT bot_id AS id FROM bots_index WHERE bot_id = ? AND deleted_at IS NULL')) {
+				if (calls.length === 1 && method === 'all' && queries[0]?.sql.includes('WITH RECURSIVE chain(bot_id, depth)')) {
 					firstRead.resolve();
 					await resume.promise;
 				}
