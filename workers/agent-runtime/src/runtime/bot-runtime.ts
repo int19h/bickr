@@ -2927,7 +2927,7 @@ export class BotRuntime {
 	): Promise<TickRunResult> {
 		const { bot, providerSettings, runId, abortController, mode, setupMode } = admitted;
 		const beforeDispatch = () => this.throwIfStopped(runId, abortController.signal);
-		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings(beforeDispatch);
+		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings(beforeDispatch, abortController.signal);
 		let finalizationContext = await buildResultRenderContext(db, bot, []);
 		const runContext: RunContext = {
 			onResultRenderContext: context => { finalizationContext = context; },
@@ -3307,7 +3307,7 @@ export class BotRuntime {
 		try {
 			// Every report inserts one human notification with `INSERT OR IGNORE`
 			// keyed by an event key that names the run, so a repeat adds nothing.
-			await idempotentCleanup(operation, signal => run(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal))));
+			await idempotentCleanup(operation, signal => run(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal), signal)));
 			return true;
 		}
 		catch (error) { this.recordCleanupFailure(runId, operation, error); return false; }
@@ -3455,7 +3455,7 @@ export class BotRuntime {
 				const db = guardRuntimeD1(this.env.BICKR_D1, () => {
 					this.requireLiveCleanup(signal);
 					beforeDispatch();
-				});
+				}, signal);
 				// Consume the claim token even if the original claim has not executed
 				// yet. This permanent D1 fence makes a false release CAS conclusive.
 				await db.prepare(`UPDATE bot_runtime_index SET admission_token = ? WHERE bot_id = ? AND admission_token IS ?`)
@@ -3707,7 +3707,7 @@ export class BotRuntime {
 		const db = guardRuntimeD1(this.env.BICKR_D1, () => {
 			this.requireLiveExecution();
 			this.throwIfStopped(runId, signal);
-		});
+		}, signal);
 		const renewed = await renewRuntimeRunLease(db, {
 			botId,
 			runId,
@@ -6345,9 +6345,9 @@ export class BotRuntime {
 		assertExecutionPublication();
 	}
 
-	private runDataBindings(beforeDispatch = () => this.requireLiveExecution()): RuntimeDataBindings {
+	private runDataBindings(beforeDispatch = () => this.requireLiveExecution(), signal?: AbortSignal): RuntimeDataBindings {
 		return {
-			BICKR_D1: guardRuntimeD1(this.env.BICKR_D1, beforeDispatch),
+			BICKR_D1: guardRuntimeD1(this.env.BICKR_D1, beforeDispatch, signal),
 			BICKR_KV: guardRuntimeKV(this.env.BICKR_KV, beforeDispatch),
 		};
 	}
@@ -6499,7 +6499,7 @@ export class BotRuntime {
 			if (toolCallId) this.markPendingToolDispatched(runId, toolCallId);
 		};
 		const beforeDispatch = () => this.throwIfStopped(runId, runContext.signal);
-		const bindings = this.runDataBindings(beforeDispatch);
+		const bindings = this.runDataBindings(beforeDispatch, runContext.signal);
 		const tools = new RuntimeTools({
 			env: bindings,
 			appendEvent: this.appendEvent.bind(this),

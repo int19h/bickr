@@ -10,13 +10,36 @@ import { D1OverloadError, d1OverloadKind } from "./d1-errors";
 export const d1OverloadReadRetry = { retries: 3, baseMs: 200, capMs: 2_000 } as const;
 
 export type D1OverloadRetryOptions = {
-	/** Test hook. Production waits with `setTimeout`. */
-	sleep?: (ms: number) => Promise<void>;
+	/** Test hook. Production waits with `setTimeout`. The wait ends early when `signal` aborts. */
+	sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 	/** Test hook. Production uses `Math.random`. */
 	random?: () => number;
+	/**
+	 * Ends a retry wait. After an abort the boundary sends no further attempt
+	 * and throws the abort reason.
+	 */
+	signal?: AbortSignal;
 };
 
-const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
+	return new Promise<void>((resolve) => {
+		if (signal?.aborted) {
+			resolve();
+			return;
+		}
+		const done = () => {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", done);
+			resolve();
+		};
+		const timer = setTimeout(done, ms);
+		signal?.addEventListener("abort", done, { once: true });
+	});
+}
+
+function abortReason(signal: AbortSignal): unknown {
+	return signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
 
 /** Full-jitter delay before retry number `attempt` (0-based). */
 export function d1OverloadRetryDelayMs(attempt: number, random: () => number = Math.random, policy: { baseMs: number; capMs: number } = d1OverloadReadRetry): number {
@@ -44,6 +67,7 @@ function typedOverload(error: unknown): unknown {
 async function dispatch<T>(readOnly: boolean, run: () => Promise<T>, options: D1OverloadRetryOptions): Promise<T> {
 	const sleep = options.sleep ?? defaultSleep;
 	const random = options.random ?? Math.random;
+	const signal = options.signal;
 	for (let attempt = 0; ; attempt += 1) {
 		try {
 			return await run();
@@ -53,9 +77,28 @@ async function dispatch<T>(readOnly: boolean, run: () => Promise<T>, options: D1
 			// prove that it did not commit. Callers that know a write is
 			// idempotent retry it themselves (see `retryIdempotentD1Write`).
 			if (!(typed instanceof D1OverloadError) || !readOnly || attempt >= d1OverloadReadRetry.retries) throw typed;
-			await sleep(d1OverloadRetryDelayMs(attempt, random));
+			if (signal?.aborted) throw abortReason(signal);
+			await sleep(d1OverloadRetryDelayMs(attempt, random), signal);
+			// Cancellation ends the wait, and no further attempt is sent. Each
+			// attempt goes through the wrapped binding again, so a guard that
+			// `guardRuntimeD1` placed below this boundary runs before it.
+			if (signal?.aborted) throw abortReason(signal);
 		}
 	}
+}
+
+type BoundaryParts = { inner: D1Database; options: D1OverloadRetryOptions };
+const boundaries = new WeakMap<object, BoundaryParts>();
+
+/**
+ * The raw binding and options under a binding that `withD1OverloadBoundary`
+ * returned, or null for any other binding. A caller that adds a per-attempt
+ * check (an authority guard) wraps `inner` with it and then applies the
+ * boundary again, so that the check runs before every physical attempt,
+ * retries included.
+ */
+export function d1OverloadBoundaryParts(db: object): BoundaryParts | null {
+	return boundaries.get(db) ?? null;
 }
 
 /**
@@ -79,7 +122,7 @@ export function withD1OverloadBoundary(db: D1Database, options: D1OverloadRetryO
 		readOnly.set(wrapped, read);
 		return wrapped;
 	};
-	return {
+	const boundary = {
 		prepare: (query: string) => wrap(db.prepare(query), isReadOnlySql(query)),
 		batch: (statements: D1PreparedStatement[]) => dispatch(
 			statements.every((statement) => readOnly.get(statement) === true),
@@ -91,6 +134,8 @@ export function withD1OverloadBoundary(db: D1Database, options: D1OverloadRetryO
 		withSession: (constraint?: string) => db.withSession(constraint as D1SessionBookmark),
 		dump: () => db.dump(),
 	} as unknown as D1Database;
+	boundaries.set(boundary, { inner: db, options });
+	return boundary;
 }
 
 /**
@@ -116,7 +161,7 @@ export async function retryIdempotentD1Write<T>(
 			return await run();
 		} catch (error) {
 			if (!(error instanceof D1OverloadError) || attempt >= retries || signal.aborted) throw error;
-			await sleep(d1OverloadRetryDelayMs(attempt, random, policy));
+			await sleep(d1OverloadRetryDelayMs(attempt, random, policy), signal);
 			if (signal.aborted) throw error;
 		}
 	}

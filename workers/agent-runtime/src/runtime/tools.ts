@@ -1467,7 +1467,7 @@ export async function completeToolBookkeeping(
 	const bookkeeping = result.bookkeeping;
 	if (!bookkeeping) return failures;
 	const attempt = async (operation: string, work: (db: D1DatabaseLike, signal: AbortSignal) => Promise<unknown>): Promise<void> => {
-		try { await boundedCleanup(operation, signal => work(guardRuntimeD1(db, () => beforeDispatch(signal)), signal)); }
+		try { await boundedCleanup(operation, signal => work(guardRuntimeD1(db, () => beforeDispatch(signal), signal), signal)); }
 		catch (error) { failures.push({ operation, cause: runtimeErrorCause(error) }); }
 	};
 	await attempt('seen_content', (db, signal) => markBotSeenContent(db, bot.id, bookkeeping.seenItems, `tool:${result.name}`, runId, new Date().toISOString(), signal));
