@@ -407,14 +407,63 @@ export function isD1PreExecutionError(error: unknown): boolean {
 	);
 }
 
+/**
+ * Which documented D1 overload a failure is. `queue_timeout` and `queue_full`
+ * are refused before execution. `resource_window` is a rate limit that D1 does
+ * not document as pre-execution, so a write that fails with it has an unknown
+ * outcome.
+ */
+export type D1OverloadKind = "queue_timeout" | "queue_full" | "resource_window";
+
+/**
+ * A D1 overload that the binding boundary (`withD1OverloadBoundary`) recognized.
+ * The rest of the code matches on this class, never on the D1 text. The message
+ * stays the original D1 message so that logs keep the provider's own words.
+ */
+export class D1OverloadError extends Error {
+	readonly kind: D1OverloadKind;
+
+	constructor(kind: D1OverloadKind, cause: unknown) {
+		super(cause instanceof Error ? cause.message : String(cause), { cause });
+		this.name = "D1OverloadError";
+		this.kind = kind;
+	}
+}
+
+/**
+ * The single place that reads D1 overload text. The D1 binding reports an
+ * overload only as an `Error` whose message holds one of the documented
+ * strings: it has no error code, status, or subclass. So text is the only
+ * signal. Each documented message is matched with or without its final period,
+ * across the cause chain.
+ */
+export function d1OverloadKind(error: unknown): D1OverloadKind | null {
+	for (const entry of errorChain(error)) {
+		if (entry instanceof D1OverloadError) return entry.kind;
+		const message = entry.message;
+		if (message.includes(d1OverloadErrorMessages[0])) return "resource_window";
+		if (message.includes(d1OverloadErrorMessages[1])) return "queue_timeout";
+		if (message.includes(d1OverloadErrorMessages[2])) return "queue_full";
+	}
+	return null;
+}
+
+/**
+ * True for a D1 overload. Code behind `withD1OverloadBoundary` gets a typed
+ * `D1OverloadError`. Pages Functions do not wrap their binding yet, so their
+ * errors still reach the text classifier through this function.
+ */
 export function isD1OverloadError(error: unknown): boolean {
-	// Classify all three documented Cloudflare D1 overload messages, with and
-	// without a final period, across the error cause chain. Write-outcome safety
-	// remains separate from availability: callers decide retry advice based on
-	// whether the whole route or tool is a pure read.
-	return errorMessages(error).some((message) =>
-		d1OverloadErrorMessages.some((fragment) => message.includes(fragment)),
-	);
+	return d1OverloadKind(error) !== null;
+}
+
+/**
+ * True when the error chain holds a typed overload: a `D1OverloadError` from the
+ * binding boundary, or a `ServiceBusyError` from an internal service. Code that
+ * runs behind `withD1OverloadBoundary` uses this and never reads D1 text.
+ */
+export function isTypedOverloadError(error: unknown): boolean {
+	return errorChain(error).some((entry) => entry instanceof D1OverloadError || entry instanceof ServiceBusyError);
 }
 
 /**

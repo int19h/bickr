@@ -56,7 +56,7 @@ import { ToolOutcomeUnknownError } from '../errors';
 import { completeToolBookkeeping } from './tools';
 import { BotNotesStore, factoryPlanTriggers, normalizeNoteId, normalizeNoteCursor, noteContent, noteFilterReferences, noteLinkViews, noteReferences, planNoteId, resolveNoteLinks, type BotNoteView } from './notes';
 import { notesEnabled, planEnabled } from '@bickr/shared/note-settings';
-import { type FailureStreakIdentity, type RuntimePauseIntent, type RunFinishOptions, proposedRunNextDueAt, runKeepsStandingSchedule, RunLiveness, untilRunStopped, boundedCleanup, runInactivityMs, finalizationRetryMs, transitionTimeoutMs, isRunProgressEvent } from './run-liveness';
+import { type FailureStreakIdentity, type RuntimePauseIntent, type RunFinishOptions, proposedRunNextDueAt, runKeepsStandingSchedule, RunLiveness, untilRunStopped, waitUnlessStopped, boundedCleanup, idempotentCleanup, runInactivityMs, finalizationRetryMs, transitionTimeoutMs, isRunProgressEvent } from './run-liveness';
 import { routingConfigurationFailure } from './routing-failure';
 import { fail, ok, readJsonBody } from '@bickr/shared/api';
 import {
@@ -71,6 +71,7 @@ import {
 	serviceBusyRetryAfterSeconds,
 	serviceBusyUnknownOutcomeMessage,
 } from '@bickr/shared/d1-errors';
+import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import {
 	canonicalBotInference,
 	canonicalConfigurationInference,
@@ -1399,6 +1400,11 @@ export function runFailurePause(
 	return null;
 }
 
+/** A failure that comes only from Bickr's own overloaded storage. */
+export function isTransientRuntimeFailure(cause: RuntimeErrorCause | string): boolean {
+	return typeof cause !== 'string' && cause.kind === 'service_busy';
+}
+
 export function runtimeErrorLoopMessageContent(message: unknown): string {
 	return safeContextText(
 		botFacingRuntimeErrorMessage(runtimeErrorCause(message)) ?? 'The Bickr app reported an error during this visit.',
@@ -1985,7 +1991,9 @@ export class BotRuntime {
 
 	constructor(state: DurableObjectState, env: Env) {
 		this.state = state;
-		this.env = env;
+		// Every D1 call from this object goes through the overload boundary, so
+		// an overload arrives as a typed `D1OverloadError` and a read retries.
+		this.env = { ...env, BICKR_D1: withD1OverloadBoundary(env.BICKR_D1) };
 		this.notes = new BotNotesStore(state.storage);
 		this.liveness = new RunLiveness(state.storage, () => !this.runtimeStorageClearedAt);
 		this.state.blockConcurrencyWhile(async () => {
@@ -2860,7 +2868,8 @@ export class BotRuntime {
 			} catch (error) {
 				const cause = runtimeErrorCause(error);
 				const message = ownerFacingRuntimeErrorMessage(cause) ?? 'Runtime admission failed.';
-				const finalized = await this.finalizeRun(finalizationContext, runId, 'tick_failed', { message, reason: 'admission_failure' }, cause);
+				const finalized = await this.finalizeRun(finalizationContext, runId, 'tick_failed', { message, reason: 'admission_failure' }, cause,
+					[], isTransientRuntimeFailure(cause) ? { transient: true } : {});
 				return { admitted: false, result: { runId, status: finalized ? 'failed' : 'stopped', error: message } };
 			}
 			if (!claimed) {
@@ -3033,6 +3042,9 @@ export class BotRuntime {
 			const message = stopped ? 'This Bickr visit was stopped.' : ownerFacingRuntimeErrorMessage(cause) ?? 'Unexpected Bickr visit error.';
 			const pause = stopped ? null : runFailurePause(error);
 			const routingFailure = stopped ? undefined : routingConfigurationFailure(cause);
+			// An overload of Bickr's own storage is not the participant's fault:
+			// keep its failure streak and send no "check your settings" notice.
+			const transient = !stopped && isTransientRuntimeFailure(cause);
 			const revisionGuard = { ownerUserId: bot.ownerUserId, revision: bot.revision };
 			const payload = {
 				message,
@@ -3042,6 +3054,7 @@ export class BotRuntime {
 			};
 			const finished = await this.finalizeRun(
 				finalizationContext, runId, stopped ? 'tick_stopped' : 'tick_failed', payload, cause, runtimeFailureLogs(error), {
+					...(transient ? { transient: true } : {}),
 					...(pause ? { pause: revisionGuard } : {}),
 					...(routingFailure ? {
 						routingPause: {
@@ -3060,7 +3073,7 @@ export class BotRuntime {
 				},
 			);
 			if (!finished) return { runId, status: 'stopped' };
-			if (!stopped) {
+			if (!stopped && !transient) {
 				await this.reportCleanup(runId, 'failure_notification', db => recordBotRuntimeFailureHumanNotification(db, { bot, runId, message: cause }));
 				if (runContext.mode === 'spotlight' && runContext.spotlightId) {
 					await this.reportCleanup(runId, 'spotlight_failure_notification', db => recordSpotlightFailureHumanNotification(db, {
@@ -3076,11 +3089,15 @@ export class BotRuntime {
 				this.activeRunId = null;
 			}
 			if (retryFollowerReceipt) {
-				try { await boundedCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal)); }
+				// The acknowledgement only raises each follow's delivered sequence
+				// (`WHERE activity_delivered_sequence < ?`), so a repeat is a no-op.
+				try { await idempotentCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal)); }
 				catch (error) { console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) })); }
 			}
 			try {
-				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, new Date(), signal));
+				// The export upserts by (bot_id, run_id, request_seq) and moves its local
+				// cursor only after a batch commits, so a repeat writes the same rows.
+				await idempotentCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, new Date(), signal));
 			} catch (error) {
 				this.recordCleanupFailure(runId, 'provider_usage_export', error);
 			}
@@ -3281,7 +3298,9 @@ export class BotRuntime {
 	private async reportCleanup(runId: string, operation: string, run: (db: D1DatabaseLike) => Promise<unknown>): Promise<boolean> {
 		if (this.runtimeStorageClearedAt) return false;
 		try {
-			await boundedCleanup(operation, signal => run(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal))));
+			// Every report inserts one human notification with `INSERT OR IGNORE`
+			// keyed by an event key that names the run, so a repeat adds nothing.
+			await idempotentCleanup(operation, signal => run(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal))));
 			return true;
 		}
 		catch (error) { this.recordCleanupFailure(runId, operation, error); return false; }
@@ -3422,7 +3441,10 @@ export class BotRuntime {
 				}
 			}
 			if (!isCurrent()) return;
-			await boundedCleanup('Runtime release', async (signal) => {
+			// Both statements are compare-and-set writes. After the first commit the
+			// token update matches nothing and the release CAS returns false, which
+			// the code below already treats as "no longer owned".
+			await idempotentCleanup('Runtime release', async (signal) => {
 				const db = guardRuntimeD1(this.env.BICKR_D1, () => {
 					this.requireLiveCleanup(signal);
 					beforeDispatch();
@@ -7793,7 +7815,9 @@ export class BotRuntime {
 			const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
 			const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
 			try {
-				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, new Date(), signal));
+				// The export upserts by (bot_id, run_id, request_seq) and moves its local
+				// cursor only after a batch commits, so a repeat writes the same rows.
+				await idempotentCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, new Date(), signal));
 			} catch (error) {
 				this.recordCleanupFailure(runId, 'provider_usage_export', error);
 			}

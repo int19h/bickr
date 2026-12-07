@@ -3,6 +3,7 @@ import type { RoutingConfigurationFailure, RoutingFailureKey } from '@bickr/shar
 import type { RuntimeRunTrigger } from '../types';
 import { RuntimeOperationTimeoutError, TickStoppedError } from '../errors';
 import { withAbortableTimeout } from '../provider/sse';
+import { retryIdempotentD1Write } from '@bickr/shared/d1-boundary';
 
 import { runInactivityMs } from '../constants';
 export { runInactivityMs } from '../constants';
@@ -35,6 +36,35 @@ export function boundedCleanup<T>(operation: string, run: (signal: AbortSignal) 
 	// not prevent release or reporting. D1 cannot cancel an accepted write.
 	return withAbortableTimeout(new AbortController().signal, cleanupTimeoutMs,
 		() => new RuntimeOperationTimeoutError(operation, cleanupTimeoutMs), run);
+}
+
+/**
+ * Cleanup for work that is safe to repeat. A short D1 overload is retried with
+ * backoff inside the same cleanup deadline, so a burst does not leave a visit
+ * unreleased, unreported, or unexported. Each caller states why its write is
+ * idempotent.
+ */
+export function idempotentCleanup<T>(operation: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+	return boundedCleanup(operation, signal => retryIdempotentD1Write(() => run(signal), signal));
+}
+
+/** Wait `ms`, or end with `TickStoppedError` as soon as the run is stopped. */
+export function waitUnlessStopped(ms: number, signal: AbortSignal): Promise<void> {
+	return new Promise((resolve, reject) => {
+		if (signal.aborted) {
+			reject(new TickStoppedError());
+			return;
+		}
+		const stop = () => {
+			clearTimeout(timer);
+			reject(new TickStoppedError());
+		};
+		const timer = setTimeout(() => {
+			signal.removeEventListener('abort', stop);
+			resolve();
+		}, ms);
+		signal.addEventListener('abort', stop, { once: true });
+	});
 }
 
 /** Settle the caller on cancellation even when an external binding ignores it.
@@ -84,6 +114,13 @@ export type RunFinishOptions = {
 	pause?: PauseRevision;
 	routingPause?: PauseRevision & { routing: RoutingPauseIntent };
 	recoveryReason?: RecoveryFailureReason;
+	/**
+	 * The visit failed only because Bickr's storage was overloaded. The failure
+	 * says nothing about the participant, so it neither grows nor resets the
+	 * failure streak: the next visit is due after the base failure delay, and an
+	 * earlier streak keeps its count and its routing start time.
+	 */
+	transient?: boolean;
 };
 export type RunJournal = RunIdentity & (
 	| { kind: 'active'; lastProgressAt: number }
@@ -173,7 +210,7 @@ export class RunLiveness {
 		const now = options.now ?? Date.now();
 		const status = terminalType === 'tick_failed' ? 'failed' : 'idle';
 		const routingKey = options.routingPause?.routing.failure.key;
-		const failureState = current.failureIdentity
+		const failureState = current.failureIdentity && !(options.transient && terminalType === 'tick_failed')
 			? this.updateFailureState(current.failureIdentity, terminalType, now, routingKey)
 			: undefined;
 		const finishedAt = new Date(now).toISOString();

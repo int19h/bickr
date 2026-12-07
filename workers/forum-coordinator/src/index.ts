@@ -10,6 +10,7 @@ import { commitThreadMutation, nextThreadMutationAlarm, pruneThreadMutationRecei
 import { projectGovernanceDeletionIntent, readGovernanceDeletionIntent, type GovernanceDeletionIntent } from "@bickr/shared/governance-deletion-intents";
 import { parseInferenceAttribution } from "@bickr/shared/inference-attribution";
 import { fail, ok, readJsonBody } from "@bickr/shared/api";
+import { withD1OverloadBoundary } from "@bickr/shared/d1-boundary";
 import {
 	enforceForwardedServiceBusyPolicy,
 	internalServiceOverloadHeader,
@@ -204,7 +205,7 @@ export class WorldCoordinator {
 
 	constructor(state: DurableObjectState, env: Env) {
 		this.state = state;
-		this.env = env;
+		this.env = withD1Boundary(env);
 	}
 
 	async fetch(request: Request): Promise<Response> {
@@ -238,7 +239,7 @@ export class ForumCoordinator {
 
 	constructor(state: DurableObjectState, env: Env) {
 		this.state = state;
-		this.env = env;
+		this.env = withD1Boundary(env);
 	}
 
 	async fetch(request: Request): Promise<Response> {
@@ -264,6 +265,14 @@ export class ForumCoordinator {
 			storage: this.state.storage,
 		}, alarmInfo);
 	}
+}
+
+/**
+ * Give every D1 call a typed overload error and read retries. The Worker entry
+ * and both Durable Objects apply it once to the env they receive.
+ */
+function withD1Boundary(env: Env): Env {
+	return { ...env, BICKR_D1: withD1OverloadBoundary(env.BICKR_D1) };
 }
 
 export async function handleForumCoordinatorRequest(
@@ -996,7 +1005,7 @@ export default {
 	async fetch(request, env) {
 		const pureRead = isPureReadCoordinatorRequest(request);
 		try {
-			const response = await handleForumWorkerFetch(request, env);
+			const response = await handleForumWorkerFetch(request, withD1Boundary(env));
 			return await enforceForwardedServiceBusyPolicy(response, {
 				pureRead,
 				makeBusyResponse: (error, isPureRead) => errorResponse(error, { pureRead: isPureRead }),
@@ -1007,7 +1016,7 @@ export default {
 	},
 
 	async scheduled(event, env, ctx) {
-		ctx.waitUntil(runScheduledForumCoordinatorTasks(env, event.scheduledTime, event.cron));
+		ctx.waitUntil(runScheduledForumCoordinatorTasks(withD1Boundary(env), event.scheduledTime, event.cron));
 	},
 } satisfies ExportedHandler<Env>;
 

@@ -7,6 +7,7 @@ import { InputError } from '@bickr/shared/validation';
 import type { InstructionText } from '@bickr/shared/instruction-template';
 import { RepositoryError } from '@bickr/shared/repository';
 import type { BotInferenceSubmissionToolCall } from '@bickr/shared/model';
+import { isTypedOverloadError } from '@bickr/shared/d1-errors';
 import type {
 	CompactionReasoningDecisionProvenance,
 	CompactionReasoningProvenance,
@@ -608,6 +609,11 @@ export function runtimeErrorCause(error: unknown): RuntimeErrorCause | string {
 	}
 	if (error instanceof PersistentCompactionReductionFailureError) {
 		return { kind: error.kind, attempts: error.attempts };
+	}
+	// The binding boundary types every D1 overload, and internal services
+	// forward theirs as `ServiceBusyError`.
+	if (isTypedOverloadError(error)) {
+		return { kind: 'service_busy' };
 	}
 	if (isRuntimeErrorCause(error)) {
 		return error;

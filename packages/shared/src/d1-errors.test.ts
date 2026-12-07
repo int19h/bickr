@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	D1OverloadError,
+	d1OverloadKind,
 	d1OverloadErrorMessages,
 	d1PreExecutionErrorMessages,
 	isD1KnownNonCommitError,
@@ -7,6 +9,8 @@ import {
 	isD1PreExecutionError,
 	isD1RollbackError,
 	isD1UniqueConstraintError,
+	isTypedOverloadError,
+	ServiceBusyError,
 } from "./d1-errors";
 
 describe("isD1UniqueConstraintError", () => {
@@ -109,5 +113,56 @@ describe("isD1OverloadError (10.1, 10.6)", () => {
 
 		expect(isD1OverloadError(new Error("D1_ERROR: Network connection lost."))).toBe(false);
 		expect(isD1OverloadError("D1 DB is overloaded. Too many requests queued.")).toBe(false);
+	});
+});
+
+describe("d1OverloadKind", () => {
+	it("names each documented overload, with or without the final period, and across causes", () => {
+		const cases = [
+			["D1 DB is overloaded. Requests queued for too long", "queue_timeout"],
+			["D1 DB is overloaded. Too many requests queued", "queue_full"],
+			["D1 DB is overloaded. Too many resources consumed within a 10 second window", "resource_window"],
+		] as const;
+		for (const [message, kind] of cases) {
+			for (const suffix of ["", "."]) {
+				const raw = new Error(`D1_ERROR: ${message}${suffix}`);
+				expect(d1OverloadKind(raw), message).toBe(kind);
+				expect(d1OverloadKind(new Error("outer", { cause: raw })), message).toBe(kind);
+				expect(d1OverloadKind(new D1OverloadError(kind, raw))).toBe(kind);
+			}
+		}
+	});
+
+	it("recognizes nothing else", () => {
+		for (const message of [
+			...d1PreExecutionErrorMessages.filter((message) => !message.startsWith("D1 DB is overloaded")),
+			"D1_ERROR: Network connection lost.",
+			"D1 DB reset because its code was updated.",
+			"D1_ERROR: UNIQUE constraint failed: bots_index.handle",
+			"LIKE or GLOB pattern too complex",
+			"D1 DB is overloaded",
+			"Bickr is busy. Try again in a few seconds.",
+		]) {
+			expect(d1OverloadKind(new Error(message)), message).toBeNull();
+		}
+		expect(d1OverloadKind("D1 DB is overloaded. Too many requests queued.")).toBeNull();
+		expect(d1OverloadKind(null)).toBeNull();
+	});
+
+	it("keeps the D1 message and cause on the typed error", () => {
+		const raw = new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long.");
+		const typed = new D1OverloadError("queue_timeout", raw);
+		expect(typed.message).toBe(raw.message);
+		expect(typed.cause).toBe(raw);
+		expect(isD1KnownNonCommitError(typed)).toBe(true);
+	});
+});
+
+describe("isTypedOverloadError", () => {
+	it("matches the typed errors and not raw D1 text", () => {
+		const raw = new Error("D1 DB is overloaded. Too many requests queued.");
+		expect(isTypedOverloadError(new D1OverloadError("queue_full", raw))).toBe(true);
+		expect(isTypedOverloadError(new Error("outer", { cause: new ServiceBusyError() }))).toBe(true);
+		expect(isTypedOverloadError(raw)).toBe(false);
 	});
 });

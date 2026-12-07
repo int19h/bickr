@@ -18,6 +18,7 @@
 		"./comment-path": "./src/comment-path.ts",
 		"./discord-invite": "./src/discord-invite.ts",
 		"./d1-errors": "./src/d1-errors.ts",
+		"./d1-boundary": "./src/d1-boundary.ts",
 		"./exclusive-operation-queue": "./src/exclusive-operation-queue.ts",
 		"./entity-lifecycle": "./src/entity-lifecycle.ts",
 		"./forum-creation": "./src/forum-creation.ts",

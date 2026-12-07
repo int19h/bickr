@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRuntimeTestStorage } from './sqlite-test-helper';
-import { RunLiveness, boundedCleanup, cleanupTimeoutMs, isRunProgressEvent, proposedRunNextDueAt, runInactivityMs } from './run-liveness';
-import { RuntimeOperationTimeoutError } from '../errors';
+import { RunLiveness, boundedCleanup, cleanupTimeoutMs, idempotentCleanup, isRunProgressEvent, proposedRunNextDueAt, runInactivityMs, waitUnlessStopped } from './run-liveness';
+import { D1OverloadError } from '@bickr/shared/d1-errors';
+import { RuntimeOperationTimeoutError, TickStoppedError } from '../errors';
 
 afterEach(() => vi.useRealTimers());
 
@@ -44,6 +45,38 @@ describe('durable run journal and cleanup bounds', () => {
 		await vi.advanceTimersByTimeAsync(cleanupTimeoutMs);
 		expect(await observed).toBeInstanceOf(RuntimeOperationTimeoutError);
 	});
+	it('retries an idempotent cleanup after one overload and stops at the cleanup deadline', async () => {
+		vi.useFakeTimers();
+		let attempts = 0;
+		const cleanup = idempotentCleanup('release', async () => {
+			attempts += 1;
+			if (attempts === 1) throw new D1OverloadError('queue_full', new Error('D1 DB is overloaded. Too many requests queued.'));
+			return 'released';
+		});
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(await cleanup).toBe('released');
+		expect(attempts).toBe(2);
+
+		const hopeless = idempotentCleanup('release', async () => {
+			throw new D1OverloadError('queue_full', new Error('D1 DB is overloaded. Too many requests queued.'));
+		}).catch((error: unknown) => error);
+		await vi.advanceTimersByTimeAsync(cleanupTimeoutMs);
+		expect(await hopeless).toBeInstanceOf(Error);
+	});
+
+	it('ends a start-spread wait as soon as the run stops', async () => {
+		vi.useFakeTimers();
+		const stop = new AbortController();
+		const waiting = waitUnlessStopped(20_000, stop.signal).catch((error: unknown) => error);
+		await vi.advanceTimersByTimeAsync(1_000);
+		stop.abort();
+		expect(await waiting).toBeInstanceOf(TickStoppedError);
+		const done = new AbortController();
+		const finished = waitUnlessStopped(10, done.signal);
+		await vi.advanceTimersByTimeAsync(10);
+		await expect(finished).resolves.toBeUndefined();
+	});
+
 	it('uses an explicit progress allowlist', () => {
 		for (const type of ['tool_result', 'tool_call', 'provider_request', 'compaction'] as const) expect(isRunProgressEvent(type)).toBe(true);
 		for (const type of ['thought_injected', 'provider_retry', 'provider_token_estimate', 'provider_history_repaired', 'tick_stop_requested'] as const) expect(isRunProgressEvent(type)).toBe(false);
@@ -73,8 +106,8 @@ function streakFixture() {
 			await journal.begin({ ...active, runId, trigger, failureIdentity: identity }, 0);
 			return runId;
 		},
-		finish(runId: string, terminal: 'tick_completed' | 'tick_failed' | 'tick_stopped' = 'tick_failed', now = 1_000) {
-			return storage.transactionSync(() => journal.finish(runId, terminal, null, { now }));
+		finish(runId: string, terminal: 'tick_completed' | 'tick_failed' | 'tick_stopped' = 'tick_failed', now = 1_000, transient = false) {
+			return storage.transactionSync(() => journal.finish(runId, terminal, null, { now, ...(transient ? { transient } : {}) }));
 		},
 		close() { storage.database.close(); },
 	};
@@ -119,6 +152,18 @@ describe('repeated failed visits', () => {
 			expect(f.readState()).toEqual({ identity: originalIdentity, failures: 2 });
 			expect(f.finish(await f.admit(revised))).toMatchObject({ nextDueAt: new Date(1_000 + 5 * minute).toISOString() });
 			expect(f.readState()).toEqual({ identity: revised, failures: 1 });
+		} finally { f.close(); }
+	});
+
+	it('leaves the streak unchanged and retries after the base delay when only storage was overloaded', async () => {
+		const f = streakFixture();
+		try {
+			f.finish(await f.admit());
+			f.finish(await f.admit());
+			expect(f.readState()).toEqual({ identity: originalIdentity, failures: 2 });
+			expect(f.finish(await f.admit(), 'tick_failed', 1_000, true)).toMatchObject({ status: 'failed', nextDueAt: new Date(1_000 + 5 * minute).toISOString() });
+			expect(f.readState()).toEqual({ identity: originalIdentity, failures: 2 });
+			expect(f.finish(await f.admit())).toMatchObject({ nextDueAt: new Date(1_000 + 20 * minute).toISOString() });
 		} finally { f.close(); }
 	});
 

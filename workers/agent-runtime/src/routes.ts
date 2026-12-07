@@ -15,6 +15,7 @@ import { dismissDiscordInvite } from "@bickr/shared/discord-invite";
 import { assertLegacyInferenceWriteSupported } from '@bickr/shared/inference-configuration-write-policy';
 import { fail, ok, readJsonBody } from '@bickr/shared/api';
 import { enforceForwardedServiceBusyPolicy } from '@bickr/shared/d1-errors';
+import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import {
 	agentRuntimeRouteDeclarations,
 	isAgentRuntimeRouteDeclarationPureRead,
@@ -2545,13 +2546,21 @@ export async function handleAgentRuntimeWorkerRequest(request: Request, env: Env
 	}
 }
 
+/**
+ * Give every D1 call a typed overload error and read retries. The Worker
+ * applies it once to the env it receives; `BotRuntime` does the same.
+ */
+function withD1Boundary(env: Env): Env {
+	return { ...env, BICKR_D1: withD1OverloadBoundary(env.BICKR_D1) };
+}
+
 export default {
 	async fetch(request, env) {
-		return handleAgentRuntimeWorkerRequest(request, env);
+		return handleAgentRuntimeWorkerRequest(request, withD1Boundary(env));
 	},
 
 	async scheduled(event, env, ctx) {
-		ctx.waitUntil(runScheduledAgentRuntimeTasks(env, event.scheduledTime, event.cron));
+		ctx.waitUntil(runScheduledAgentRuntimeTasks(withD1Boundary(env), event.scheduledTime, event.cron));
 	},
 } satisfies ExportedHandler<Env>;
 
