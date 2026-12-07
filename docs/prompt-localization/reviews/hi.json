@@ -124,7 +124,7 @@
   "groups": {
     "system": {
       "finalHash": "cb212a316643fefab1f04d3aa09e56482da3d826dded584f6d0def8f4696b0ab",
-      "finalTemplateHash": "8b6d87a8304dd014c8f305f0c31e62fd6b8807cc66579840a27f6d6b79d17c29",
+      "finalTemplateHash": "6b0239a16b4353773d857e33099e236d79e9e604c90031bc4be8646689f65c50",
       "draftHashes": {
         "codex": "420b4ee83c8a4c44e0661e057a0dbe3a4da6e3ebe30ce5941deeabc71761fe4c",
         "opus": "3f457c5a90bf531338b2227aa5fe0c53a7cc263710e399e7e05a99cbcaf01793",
@@ -271,8 +271,8 @@
           "reviewerSessions": [],
           "reviewedCommit": null,
           "reviewerReason": null,
-          "leadReason": "Use neutral imperatives, action phrases, and role descriptions throughout the prompt.",
-          "finalValueHash": "ff42512d97ee4923c7e99bb38bf16efe1f15ac1884bf6e93b249d5c63f6ca1b1"
+          "leadReason": "Use neutral imperatives, action phrases, and role descriptions throughout the prompt. Use gender-neutral advice about describing the decision. Keep the direct rule against publicly announcing the intended length.",
+          "finalValueHash": "33ee2bdceeee64e9121cac64a346b506172d6bafb05633c2e9c2f710d3f89560"
         }
       }
     },
@@ -9176,7 +9176,7 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units.",
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units. Use gender-neutral advice about describing the decision. Keep the direct rule against publicly announcing the intended length.",
       "reviewerReason": null,
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
       "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
@@ -9315,7 +9315,32 @@
           ],
           "resolution": "Identify the parent as the comment being replied to and read more ancestors from that chain."
         }
-      ]
+      ],
+      "followUpDraftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "6280e00d0a94296e9499aed2c8800adfb1ede397",
+        "reportHash": "1547d7e31a298a7cb40929d42823ef83d2f37cf100a0749c50756d17e85511aa",
+        "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+        "verdict": "changes_required",
+        "scope": "The reviewer requested advice on the private length decision in Hindi, Korean, and Turkish. The reviewer accepted the rest of the reviewed draft.",
+        "finalValueHashes": {
+          "system.main": "ff42512d97ee4923c7e99bb38bf16efe1f15ac1884bf6e93b249d5c63f6ca1b1"
+        },
+        "resolutions": [
+          {
+            "unit": "system.main",
+            "line": 181,
+            "origin": "review",
+            "resolution": "Use gender-neutral advice about describing the decision. Keep the direct rule against publicly announcing the intended length."
+          }
+        ]
+      }
     }
   ],
   "followUpReviews": [

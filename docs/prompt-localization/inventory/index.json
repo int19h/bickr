@@ -674,7 +674,7 @@
       "previousCatalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
       "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "sourceFreeze": "Keep the earlier English source except for the three upthread one variants. Use a count label in those variants and keep each other variant intact.",
-      "review": "The round 1 reviewer requested changes. The revised translations and the earlier pending units still await independent review.",
+      "review": "The round 2 reviewer requested changes. The revised translations and the earlier pending units still await independent review.",
       "sourceChanges": {
         "baseCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
         "sourceTemplateHashes": {
@@ -731,6 +731,28 @@
             "profile.subtitleReady"
           ],
           "resolution": "Identify the profile as the reader’s and the default inference settings as the bots’."
+        }
+      },
+      "followUpDraftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "6280e00d0a94296e9499aed2c8800adfb1ede397",
+        "reportHash": "1547d7e31a298a7cb40929d42823ef83d2f37cf100a0749c50756d17e85511aa",
+        "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+        "verdict": "changes_required",
+        "scope": "The reviewer requested advice on the private length decision in Hindi, Korean, and Turkish. The reviewer accepted the rest of the reviewed draft.",
+        "revisedUnits": {
+          "system.main": [
+            "hi",
+            "ko",
+            "pt",
+            "tr"
+          ]
         }
       }
     }

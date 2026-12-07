@@ -9233,7 +9233,25 @@
           ],
           "resolution": "Use independent action, role, obligation, and readiness phrases without gendered forms about the participant."
         }
-      ]
+      ],
+      "followUpDraftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "6280e00d0a94296e9499aed2c8800adfb1ede397",
+        "reportHash": "1547d7e31a298a7cb40929d42823ef83d2f37cf100a0749c50756d17e85511aa",
+        "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+        "verdict": "changes_required",
+        "scope": "The reviewer requested advice on the private length decision in Hindi, Korean, and Turkish. The reviewer accepted the rest of the reviewed draft.",
+        "finalValueHashes": {
+          "system.main": "2382de887431439504c30801b0f6d1d9fd1789efce13e3baa135660b4cbab046"
+        },
+        "resolutions": []
+      }
     }
   ],
   "followUpReviews": [

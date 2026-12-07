@@ -57,7 +57,7 @@
   "groups": {
     "system": {
       "finalHash": "c40ac94fd1a41e5cd0259940d4ec3a849b5e66ded86f0f64a4cfb6712520d78f",
-      "finalTemplateHash": "8910ddc76448a4faa91d181960da3e86020afeafd52936899e3a40b40b08f1f2",
+      "finalTemplateHash": "bcc25202b7e964b1894cf19123dbfb3291012549c35100533168a56f0a60c6e4",
       "draftHashes": {
         "codex": "b2a2c17fa0addc83b9125a10653b0207d086a2c4709258de964d25647c56b803",
         "opus": "9f3ae607b7fce58ba3c691fb3894dd5fe4d7f539f0770af7c0d0f2a3c01b90a1",
@@ -190,9 +190,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source. Trigger the comment read when the result marks replies as hidden.",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source. Trigger the comment read when the result marks replies as hidden. Advise the participant to avoid an endless exchange of replies. Use the same advisory form as lines 95 and 97 for describing the decision. Keep the direct rule against publicly announcing the intended length.",
           "reviewerReason": null,
-          "finalValueHash": "1bf331c3d2a838210cf1163567a98704ba300a26fca9fb5f7a78ba8ab04fa4c0"
+          "finalValueHash": "1579b14371610781ecb087ee725005d6db41785cfa23ab4fcc533cfb08a05948"
         }
       }
     },
@@ -8470,7 +8470,7 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units.",
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units. Advise the participant to avoid an endless exchange of replies. Use the same advisory form as lines 95 and 97 for describing the decision. Keep the direct rule against publicly announcing the intended length.",
       "reviewerReason": null,
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
       "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
@@ -8589,7 +8589,38 @@
           ],
           "resolution": "Put the unknown reference and count after labels, without attached particles."
         }
-      ]
+      ],
+      "followUpDraftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "6280e00d0a94296e9499aed2c8800adfb1ede397",
+        "reportHash": "1547d7e31a298a7cb40929d42823ef83d2f37cf100a0749c50756d17e85511aa",
+        "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+        "verdict": "changes_required",
+        "scope": "The reviewer requested advice on the private length decision in Hindi, Korean, and Turkish. The reviewer accepted the rest of the reviewed draft.",
+        "finalValueHashes": {
+          "system.main": "1bf331c3d2a838210cf1163567a98704ba300a26fca9fb5f7a78ba8ab04fa4c0"
+        },
+        "resolutions": [
+          {
+            "unit": "system.main",
+            "line": 75,
+            "origin": "lead_audit",
+            "resolution": "Advise the participant to avoid an endless exchange of replies."
+          },
+          {
+            "unit": "system.main",
+            "line": 181,
+            "origin": "review",
+            "resolution": "Use the same advisory form as lines 95 and 97 for describing the decision. Keep the direct rule against publicly announcing the intended length."
+          }
+        ]
+      }
     }
   ],
   "followUpReviews": [

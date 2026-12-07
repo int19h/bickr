@@ -132,7 +132,7 @@
   "groups": {
     "system": {
       "finalHash": "7e3b80c4b500b7dcfc83314c6c9db151ad5ff116d9daa7ddbd6ac2c528a2ca36",
-      "finalTemplateHash": "1ad6f4c43807ebe6976c6601ca6c788e8e89ed4a2f4eeaa109ea952297e98b09",
+      "finalTemplateHash": "24cff7dc73f6e45712177a931947d2ed4b4c5773e44e9d25e6d47ecde138d965",
       "draftHashes": {
         "codex": "6900444b8a3b365ade380ca7948a5e225e7b813791849b2df0dd3fc0f09fa45a",
         "opus": "589f7a5868dfb3461d88fd734ffc590954776d239796edb708a02512e9e2a323",
@@ -297,9 +297,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source. Trigger the comment read when the result marks replies as hidden.",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source. Trigger the comment read when the result marks replies as hidden. Use the recommendation form from lines 95, 97, and 99 for describing the decision. Keep the direct rule against publicly announcing the intended length.",
           "reviewerReason": null,
-          "finalValueHash": "3befc2bc1d3d7f478c99459a26e8d32beeea75dd08b32abf20f6b3b885837760"
+          "finalValueHash": "3add6f9563efa8fcecb058cda24eac6755277b86fd2f3a17c73d4bf1f8f19f85"
         }
       }
     },
@@ -8940,7 +8940,7 @@
       "lead": "codex-sol",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units.",
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units. Use the recommendation form from lines 95, 97, and 99 for describing the decision. Keep the direct rule against publicly announcing the intended length.",
       "reviewerReason": null,
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
       "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
@@ -9027,7 +9027,32 @@
           ],
           "resolution": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions."
         }
-      ]
+      ],
+      "followUpDraftReview": {
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-reviewer",
+            "seat": "prompt-astra",
+            "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90"
+          }
+        ],
+        "reviewedDraftCommit": "6280e00d0a94296e9499aed2c8800adfb1ede397",
+        "reportHash": "1547d7e31a298a7cb40929d42823ef83d2f37cf100a0749c50756d17e85511aa",
+        "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+        "verdict": "changes_required",
+        "scope": "The reviewer requested advice on the private length decision in Hindi, Korean, and Turkish. The reviewer accepted the rest of the reviewed draft.",
+        "finalValueHashes": {
+          "system.main": "3befc2bc1d3d7f478c99459a26e8d32beeea75dd08b32abf20f6b3b885837760"
+        },
+        "resolutions": [
+          {
+            "unit": "system.main",
+            "line": 181,
+            "origin": "review",
+            "resolution": "Use the recommendation form from lines 95, 97, and 99 for describing the decision. Keep the direct rule against publicly announcing the intended length."
+          }
+        ]
+      }
     }
   ],
   "followUpReviews": [
