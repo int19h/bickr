@@ -177,6 +177,17 @@ export const scheduledDispatchSelectLimit = 20;
 
 export const scheduledDispatchBudget = 2_000;
 
+/**
+ * Window over which visits started together spread their setup. A background
+ * visit that asks for `spreadStart` is admitted at once (the participant shows
+ * as running and the loop log shows the start), then waits a uniform random
+ * part of this window before its D1-heavy setup. N visits started together
+ * then begin setup at about N / 20 per second instead of all at once. The
+ * window stays far below `runInactivityMs`, so a waiting visit is never taken
+ * for a stalled one, and Stop ends the wait at once.
+ */
+export const visitStartSpreadMs = 20_000;
+
 export const vectorBindingTimeoutMs = 10_000;
 
 export const cloudflareBindingRetryMaxAttempts = 3;

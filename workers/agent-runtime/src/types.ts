@@ -506,6 +506,11 @@ export type TickOptions = {
 	 * ordinary visits deliberately skip spotlight injections.
 	 */
 	deferred?: boolean;
+	/**
+	 * This background visit is one of many started together, so it waits a
+	 * random part of `visitStartSpreadMs` after admission before its setup.
+	 */
+	spreadStart?: boolean;
 };
 
 export type AdmittedTick = {

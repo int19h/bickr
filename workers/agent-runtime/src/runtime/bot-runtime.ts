@@ -1,7 +1,7 @@
 import { guardRuntimeD1, guardRuntimeKV, type RuntimeDataBindings } from './guarded-storage';
 import { readCommentSnapshots } from './read-comment-snapshots';
 import { retainedPostWrites } from './retained-post-writes';
-import { maxCommentReadDepth, maxCommentReadTargets, maxBulkToolTargets } from '../constants';
+import { maxCommentReadDepth, maxCommentReadTargets, maxBulkToolTargets, visitStartSpreadMs } from '../constants';
 import { commentForest, commentParentPath, indexCommentLinks } from '@bickr/shared/comment-path';
 import { estimateLoopMessageTokens } from './loop-message-tokens';
 import { readableReasoningFormat } from '@bickr/shared/model';
@@ -2807,7 +2807,9 @@ export class BotRuntime {
 		if (!admission.admitted) {
 			return admission.result;
 		}
-		const tick = this.runAdmittedTick(botId, trigger, { ...options, background: false }, admission.tick).catch((error) => {
+		// Only a background visit can wait: its caller already has its answer.
+		const startDelayMs = options.spreadStart ? Math.floor(Math.random() * visitStartSpreadMs) : 0;
+		const tick = this.runAdmittedTick(botId, trigger, { ...options, background: false }, admission.tick, startDelayMs).catch((error) => {
 			console.error('background bot tick failed', error);
 		});
 		this.state.waitUntil(tick);
@@ -2921,6 +2923,7 @@ export class BotRuntime {
 		trigger: RuntimeRunTrigger,
 		options: TickOptions,
 		admitted: AdmittedTick,
+		startDelayMs = 0,
 	): Promise<TickRunResult> {
 		const { bot, providerSettings, runId, abortController, mode, setupMode } = admitted;
 		const beforeDispatch = () => this.throwIfStopped(runId, abortController.signal);
@@ -2941,6 +2944,10 @@ export class BotRuntime {
 				// and clears the in-memory run slot via the catch/finally below.
 				this.appendEvent(runId, 'tick_started', { trigger, botId, handle: bot.handle });
 				this.throwIfStopped(runId, abortController.signal);
+				// Visits started together spread their D1-heavy setup over
+				// `visitStartSpreadMs`. The claim and `tick_started` are already
+				// done, so the owner sees a running visit, and Stop ends the wait.
+				if (startDelayMs > 0) await waitUnlessStopped(startDelayMs, abortController.signal);
 				const followerDelivery = this.followerActivityDelivery();
 				let followerReceiptsSettled = true;
 				try { await followerDelivery.acknowledge(db, abortController.signal); }
@@ -10482,12 +10489,14 @@ async function readTickOptions(request: Request): Promise<TickOptions> {
 	const spotlightId = stringValue(record.spotlightId);
 	const background = record.background === true;
 	const deferred = record.deferred === true;
+	const spreadStart = record.spreadStart === true;
 	return {
 		mode,
 		...(injectionIds ? { injectionIds } : {}),
 		...(spotlightId ? { spotlightId } : {}),
 		...(background ? { background } : {}),
 		...(deferred ? { deferred } : {}),
+		...(spreadStart ? { spreadStart } : {}),
 	};
 }
 
