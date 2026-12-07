@@ -47,7 +47,7 @@ import {
 import type { ActivityRequest } from "./activity-kinds";
 import { enqueueBotNotificationFanout, type BotNotificationTemplate } from "./bot-notification-fanout";
 import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "./human-notification-fanout";
-import { insertHumanNotification, type HumanNotificationInput } from "./human-notifications";
+import { annotateSpotlightHumanNotificationWhileLive, insertHumanNotificationWhileLive, type HumanNotificationInput, type HumanNotificationSource } from "./human-notifications";
 import { storedInferenceAttribution } from "./inference-attribution";
 import type { InferenceAttribution } from "./model";
 import { isD1KnownNonCommitError, isD1UniqueConstraintError } from "./d1-errors";
@@ -2892,30 +2892,19 @@ export async function recordSpotlightToolHumanNotification(
 	),
 ): Promise<void> {
 	const now = input.now ?? new Date().toISOString();
-	const delivery = await db
-		.prepare(
-			`SELECT user_id AS userId, world_id AS worldId
-			 FROM spotlight_deliveries
-			 WHERE spotlight_id = ? AND bot_id = ?
-			 LIMIT 1`,
-		)
-		.bind(input.spotlightId, input.bot.id)
-		.first<{ userId: string; worldId: string }>();
+	const delivery = await spotlightDelivery(db, input.spotlightId, input.bot.id);
 	if (!delivery) {
 		return;
 	}
 	const envelope = input.envelope ?? legacyToolResultEnvelope(input.toolName ?? "", input.result, input.args);
-	const standardNotifications = spotlightStandardHumanNotifications(envelope, input.bot, {
+	const notifications = spotlightStandardHumanNotifications(envelope, input.bot, {
 		userId: delivery.userId,
 		worldId: delivery.worldId,
 		spotlightId: input.spotlightId,
 		now,
 	});
-	if (standardNotifications.length > 0) {
-		for (const notification of standardNotifications) {
-			await insertOrAnnotateSpotlightHumanNotification(db, notification);
-		}
-		return;
+	for (const notification of notifications) {
+		await insertOrAnnotateSpotlightHumanNotification(db, notification);
 	}
 }
 
@@ -2999,7 +2988,7 @@ export async function recordSpotlightNoReactionHumanNotification(
 	if (!delivery) {
 		return;
 	}
-	await insertHumanNotification(db, {
+	await insertHumanNotificationWhileLive(db, {
 		userId: delivery.userId,
 		worldId: delivery.worldId,
 		eventKey: runtimeOwnerNoticeEventKey({ kind: "spotlight_no_reaction", participant: input.bot, runId: input.runId, spotlightId: input.spotlightId, now }),
@@ -3015,7 +3004,7 @@ export async function recordSpotlightNoReactionHumanNotification(
 		spotlightId: input.spotlightId,
 		spotlightLabel: "no public reaction",
 		now,
-	});
+	}, [{ kind: "participant", id: input.bot.id }]);
 }
 
 export async function recordBotRuntimeFailureHumanNotification(
@@ -3047,7 +3036,7 @@ export async function recordBotRuntimeFailureHumanNotification(
 				ownerFacingRuntimeErrorMessage(input.message),
 				"Check the loop log and inference settings.",
 			];
-	await insertHumanNotification(db, {
+	await insertHumanNotificationWhileLive(db, {
 		userId: input.bot.ownerUserId,
 		worldId: input.bot.homeWorldId,
 		eventKey: runtimeOwnerNoticeEventKey({ kind: "runtime_failure", participant: input.bot, runId: input.runId, message: input.message, now }),
@@ -3061,7 +3050,7 @@ export async function recordBotRuntimeFailureHumanNotification(
 		body: bodyLines.filter(Boolean).join(" "),
 		urlPath: `/w/${encodeURIComponent(input.bot.homeWorldHandle)}/u/${encodeURIComponent(input.bot.handle)}/loop`,
 		now,
-	});
+	}, [{ kind: "participant", id: input.bot.id }]);
 }
 
 export async function recordBotRoutingPauseHumanNotification(
@@ -3082,7 +3071,7 @@ export async function recordBotRoutingPauseHumanNotification(
 		...(failure.availableProviders ? [failure.availableProviders.length > 0
 			? `Available providers were ${failure.availableProviders.join(", ")}.` : "The response listed no available providers."] : []),
 	].join(" ");
-	await insertHumanNotification(db, {
+	await insertHumanNotificationWhileLive(db, {
 		userId: bot.ownerUserId,
 		worldId: bot.homeWorldId,
 		eventKey: runtimeOwnerNoticeEventKey({ kind: "routing_pause", participant: bot, runId: input.runId, failure, now }),
@@ -3096,7 +3085,7 @@ export async function recordBotRoutingPauseHumanNotification(
 		body,
 		urlPath: `/w/${encodeURIComponent(bot.homeWorldHandle)}/u/${encodeURIComponent(bot.handle)}/loop`,
 		now,
-	});
+	}, [{ kind: "participant", id: bot.id }]);
 }
 
 export async function recordSpotlightFailureHumanNotification(
@@ -3114,7 +3103,7 @@ export async function recordSpotlightFailureHumanNotification(
 	if (!delivery) {
 		return;
 	}
-	await insertHumanNotification(db, {
+	await insertHumanNotificationWhileLive(db, {
 		userId: delivery.userId,
 		worldId: delivery.worldId,
 		eventKey: runtimeOwnerNoticeEventKey({ kind: "spotlight_failure", participant: input.bot, runId: input.runId, spotlightId: input.spotlightId, message: input.message, now }),
@@ -3130,7 +3119,7 @@ export async function recordSpotlightFailureHumanNotification(
 		spotlightId: input.spotlightId,
 		spotlightLabel: "spotlight failed",
 		now,
-	});
+	}, [{ kind: "participant", id: input.bot.id }]);
 }
 
 export async function recordWorldSettingsChangedHumanNotifications(
@@ -3221,38 +3210,18 @@ async function insertBotActivityEvent(
 	return activityId;
 }
 
+/**
+ * Insert a spotlight notice, or label the notice that already has its event
+ * key. Both writes require the notice's sources to be live, so neither can
+ * restore or relabel a notice whose content was deleted.
+ */
 async function insertOrAnnotateSpotlightHumanNotification(
 	db: D1DatabaseLike,
-	input: HumanNotificationInput & { spotlightId: string; spotlightLabel: string },
+	input: SpotlightHumanNotification,
 ): Promise<void> {
-	const existing = await db
-		.prepare(
-			`SELECT notification_id AS id
-			 FROM human_notifications
-			 WHERE user_id = ? AND event_key = ?
-			 LIMIT 1`,
-		)
-		.bind(input.userId, input.eventKey)
-		.first<{ id: string }>();
-	if (!existing) {
-		await insertHumanNotification(db, input);
-	}
-	const title = localizedTextFromStored(input.title);
-	const body = localizedTextFromStored(input.body);
-	await db
-		.prepare(
-			`UPDATE human_notifications
-			 SET spotlight_id = ?,
-			     spotlight_label = ?,
-			     title = ?,
-			     title_lang = ?,
-			     body = ?,
-			     body_lang = ?,
-			     url_path = ?
-			 WHERE user_id = ? AND event_key = ?`,
-		)
-		.bind(input.spotlightId, input.spotlightLabel, title.text, title.lang, body.text, body.lang, input.urlPath, input.userId, input.eventKey)
-		.run();
+	const { sources, ...notification } = input;
+	await insertHumanNotificationWhileLive(db, notification, sources);
+	await annotateSpotlightHumanNotificationWhileLive(db, notification, sources);
 }
 
 export async function createThread(
@@ -9591,11 +9560,17 @@ function humanNotificationBodyWithReason(body: string, reason: LocalizedText | s
 	return trimmed ? `${body}\n${trimmed}` : body;
 }
 
+/**
+ * One owner notice about a spotlighted tool result, with the records it is
+ * about. The insert happens only while those records are live.
+ */
+type SpotlightHumanNotification = HumanNotificationInput & { spotlightId: string; spotlightLabel: string; sources: HumanNotificationSource[] };
+
 function spotlightStandardHumanNotifications(
 	envelope: ToolResultEnvelope,
 	bot: RuntimeNoticeParticipant,
 	input: { userId: string; worldId: string; spotlightId: string; now: string },
-): Array<HumanNotificationInput & { spotlightId: string; spotlightLabel: string }> {
+): SpotlightHumanNotification[] {
 	switch (envelope.kind) {
 		case "thread_created": {
 			const { thread } = envelope;
@@ -9615,6 +9590,7 @@ function spotlightStandardHumanNotifications(
 			spotlightId: input.spotlightId,
 			spotlightLabel: "spotlight",
 			now: input.now,
+			sources: [{ kind: "participant", id: bot.id }, { kind: "thread", id: thread.id }],
 			}];
 		}
 		case "comment_created": {
@@ -9635,6 +9611,7 @@ function spotlightStandardHumanNotifications(
 			spotlightId: input.spotlightId,
 			spotlightLabel: "spotlight",
 			now: input.now,
+			sources: [{ kind: "participant", id: bot.id }, { kind: "comment", id: comment.id }],
 			}];
 		}
 		case "vote_set":
@@ -9675,7 +9652,7 @@ function spotlightVoteHumanNotifications(
 	votes: Extract<ToolResultEnvelope, { kind: "vote_set" }>["votes"],
 	bot: RuntimeNoticeParticipant,
 	input: { userId: string; worldId: string; spotlightId: string; now: string },
-): Array<HumanNotificationInput & { spotlightId: string; spotlightLabel: string }> {
+): SpotlightHumanNotification[] {
 	return votes.flatMap((vote) => {
 		if (vote.value !== 1 && vote.value !== -1) {
 			return [];
@@ -9697,6 +9674,7 @@ function spotlightVoteHumanNotifications(
 			spotlightId: input.spotlightId,
 			spotlightLabel: "spotlight",
 			now: input.now,
+			sources: [{ kind: "participant", id: bot.id }, { kind: "comment", id: vote.commentId }],
 		}];
 	});
 }
@@ -9706,7 +9684,7 @@ function spotlightProfileActionHumanNotifications(
 	shouldFollow: boolean,
 	bot: RuntimeNoticeParticipant,
 	input: { userId: string; worldId: string; spotlightId: string; now: string },
-): Array<HumanNotificationInput & { spotlightId: string; spotlightLabel: string }> {
+): SpotlightHumanNotification[] {
 	return profiles.map((action) => {
 		const followedId = action.profile.id;
 		const handle = action.profile.handle;
@@ -9728,6 +9706,9 @@ function spotlightProfileActionHumanNotifications(
 			spotlightId: input.spotlightId,
 			spotlightLabel: "spotlight",
 			now: input.now,
+			// Deleting a profile does not retract follow notices, so only the
+			// acting participant must be live.
+			sources: [{ kind: "participant", id: bot.id }],
 		};
 	});
 }

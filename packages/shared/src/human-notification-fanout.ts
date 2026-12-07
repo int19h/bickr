@@ -1,5 +1,5 @@
 import { deterministicId } from "./ids";
-import { humanNotificationInsertRow, type HumanNotificationInput, type HumanNotificationInsertRow } from "./human-notifications";
+import { humanNotificationInsertRow, liveCommentSql, liveParticipantSql, liveThreadSql, type HumanNotificationInput, type HumanNotificationInsertRow } from "./human-notifications";
 import type { HumanSubscriptionScope } from "./model";
 import type { D1DatabaseLike } from "./storage";
 
@@ -118,23 +118,12 @@ async function audiencePage(db: D1DatabaseLike, event: Event, job: Job): Promise
 	return (rows.results ?? []).map(row => row.userId);
 }
 
-function activeBotSql(parameter: string): string {
-	return `EXISTS (SELECT 1 FROM bots_index AS actor JOIN users_index AS owner ON owner.user_id = actor.owner_user_id
-		JOIN worlds_index AS home ON home.world_id = actor.home_world_id
-		WHERE actor.bot_id = ${parameter} AND actor.deleted_at IS NULL AND actor.lifecycle_state = 'active'
-		AND owner.deleted_at IS NULL AND owner.lifecycle_state = 'active'
-		AND home.deleted_at IS NULL AND home.lifecycle_state = 'active')`;
-}
-
 function sourceSql(source: Source): string {
 	switch (source.kind) {
 		case "world": return "EXISTS (SELECT 1 FROM worlds_index WHERE world_id = ? AND deleted_at IS NULL AND lifecycle_state = 'active')";
-		case "bot": return activeBotSql("?");
-		case "thread": return `EXISTS (SELECT 1 FROM threads_index AS thread JOIN forums_index AS forum ON forum.forum_id = thread.forum_id
-			WHERE thread.thread_id = ? AND thread.deleted_at IS NULL AND forum.deleted_at IS NULL)`;
-		case "comment": return `EXISTS (SELECT 1 FROM comments_index AS comment JOIN threads_index AS thread ON thread.thread_id = comment.thread_id
-			JOIN forums_index AS forum ON forum.forum_id = thread.forum_id
-			WHERE comment.comment_id = ? AND comment.deleted_at IS NULL AND thread.deleted_at IS NULL AND forum.deleted_at IS NULL)`;
+		case "bot": return liveParticipantSql("?");
+		case "thread": return liveThreadSql("?");
+		case "comment": return liveCommentSql("?");
 	}
 }
 
@@ -171,7 +160,7 @@ function notificationPageStatement(db: D1DatabaseLike, event: Event, job: Job, d
 			AND phase = 'pending' AND scope_index = ? AND user_cursor = ? AND expires_at > ?)
 		AND EXISTS (SELECT 1 FROM users_index WHERE user_id = recipients.value AND deleted_at IS NULL AND lifecycle_state = 'active')
 		AND EXISTS (SELECT 1 FROM worlds_index WHERE world_id = data.world_id AND deleted_at IS NULL AND lifecycle_state = 'active')
-		AND (data.actor_bot_id IS NULL OR ${activeBotSql("data.actor_bot_id")})
+		AND (data.actor_bot_id IS NULL OR ${liveParticipantSql("data.actor_bot_id")})
 		AND ${sourceSql(event.source)}
 		AND ${audienceWhere}
 		ON CONFLICT(notification_id) ${coalesce ? `DO UPDATE SET title = excluded.title, title_lang = excluded.title_lang,
