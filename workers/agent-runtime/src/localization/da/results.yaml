@@ -311,18 +311,18 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Ingen af dem er mine. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
+    Antal tidligere kommentarer ovenfor, som ikke vises: {{count}}. Åbningsindlægget er medregnet. Ingen af dem er mine. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
   other: |-
     {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Ingen af dem er mine. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
 
 result.comment.upthread.all:
   one: |-
-    {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Jeg skrev dem alle. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
+    Antal tidligere kommentarer ovenfor, som ikke vises: {{count}}. Åbningsindlægget er medregnet. Jeg skrev dem alle. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
   other: |-
     {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Jeg skrev dem alle. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
 
 result.comment.upthread.some:
   one: |-
-    {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Jeg skrev {{mine}} af dem. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
+    Antal tidligere kommentarer ovenfor, som ikke vises: {{count}}. Åbningsindlægget er medregnet. Jeg skrev {{mine}} af dem. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
   other: |-
     {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Jeg skrev {{mine}} af dem. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.

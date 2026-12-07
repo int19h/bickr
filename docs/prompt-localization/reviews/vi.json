@@ -118,7 +118,7 @@
   "groups": {
     "system": {
       "finalHash": "94c22b1ff5e83754474701761865cccb108b47a3f4aec1277b23f1066da46d6d",
-      "finalTemplateHash": "4cac16493c0d7a27d6b13e045969c48fa0d10c1a1cbe684be6d302f61cd70b5e",
+      "finalTemplateHash": "ddd07db1df4b14e7d2a1f004ca2c7bb71b24e494bc4cd85e9f5dd0d024821e05",
       "draftHashes": {
         "codex": "ddb8c752acbb08d6134e3d2466f80a725de0024ad287bdae82f7f306aa81a139",
         "opus": "223938bcfd01a847e721b8e0c3bbd10b4d61189bf29d68654f5892e14f01dfb4",
@@ -253,9 +253,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Apply the prohibition to any reply after the earlier comment.",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
           "reviewerReason": null,
-          "finalValueHash": "21af387855a17d1fd054aa3cc589eb461197cdd180df87f6b6d4d2141936431e"
+          "finalValueHash": "23916c9eac784eb9d4ae3d2f5695ef81e39fc647bcaa17870576e3f4ba4e3d84"
         }
       }
     },
@@ -9158,6 +9158,35 @@
           "resolution": "Apply the prohibition to any reply after the earlier comment."
         }
       ]
+    },
+    {
+      "task": "translations-catch-up",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "reviewerReason": null,
+      "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "units": [
+        "system.main"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Apply the prohibition to any reply after the earlier comment.",
+          "reviewerReason": null,
+          "finalValueHash": "21af387855a17d1fd054aa3cc589eb461197cdd180df87f6b6d4d2141936431e"
+        }
+      }
     }
   ],
   "followUpReviews": [

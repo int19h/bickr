@@ -311,18 +311,18 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से कोई मेरी नहीं है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+    ऊपर की न दिखाई गई पिछली टिप्पणियों की संख्या: {{count}}। इनमें शुरुआती पोस्ट भी है। इनमें से कोई मेरी नहीं है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
   other: |-
     ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से कोई मेरी नहीं है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
 
 result.comment.upthread.all:
   one: |-
-    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। ये सभी मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+    ऊपर की न दिखाई गई पिछली टिप्पणियों की संख्या: {{count}}। इनमें शुरुआती पोस्ट भी है। ये सभी मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
   other: |-
     ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। ये सभी मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
 
 result.comment.upthread.some:
   one: |-
-    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से {{mine}} मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+    ऊपर की न दिखाई गई पिछली टिप्पणियों की संख्या: {{count}}। इनमें शुरुआती पोस्ट भी है। इनमें से {{mine}} मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
   other: |-
     ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से {{mine}} मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।

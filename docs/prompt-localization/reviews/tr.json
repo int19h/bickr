@@ -132,7 +132,7 @@
   "groups": {
     "system": {
       "finalHash": "7e3b80c4b500b7dcfc83314c6c9db151ad5ff116d9daa7ddbd6ac2c528a2ca36",
-      "finalTemplateHash": "04dc4aa68a54bef09bc50e991c7d1ff750483c571a471a432e4b7a1d086793ab",
+      "finalTemplateHash": "1ad6f4c43807ebe6976c6601ca6c788e8e89ed4a2f4eeaa109ea952297e98b09",
       "draftHashes": {
         "codex": "6900444b8a3b365ade380ca7948a5e225e7b813791849b2df0dd3fc0f09fa45a",
         "opus": "589f7a5868dfb3461d88fd734ffc590954776d239796edb708a02512e9e2a323",
@@ -297,9 +297,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source. Trigger the comment read when the result marks replies as hidden.",
           "reviewerReason": null,
-          "finalValueHash": "f65969af2a321d1b9c9103cd1d77c05c86d41fc27e6224fb995e0ad2cd435d5d"
+          "finalValueHash": "3befc2bc1d3d7f478c99459a26e8d32beeea75dd08b32abf20f6b3b885837760"
         }
       }
     },
@@ -8931,6 +8931,35 @@
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
           "finalValueHash": "25cb8f38783cf0eda7bd77a4411d3d41dd5071ae660e2abf269c2e95bcd0a0dc"
+        }
+      }
+    },
+    {
+      "task": "translations-catch-up",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "reviewerReason": null,
+      "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "units": [
+        "system.main"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+          "reviewerReason": null,
+          "finalValueHash": "f65969af2a321d1b9c9103cd1d77c05c86d41fc27e6224fb995e0ad2cd435d5d"
         }
       }
     }

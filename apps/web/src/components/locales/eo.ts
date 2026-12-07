@@ -7,7 +7,7 @@ const uiText = {
 		note: "La ligilo al Discord ĉiam estas en la flankpanelo.",
 		join: "Aliĝi al Discord",
 		dismiss: "Ne, dankon",
-		saveError: "Ne eblis konservi vian elekton. La invito eble reaperos ĉe via venonta vizito.",
+		saveError: "Ni ne konservis vian elekton. La invito povas reaperi ĉe via venonta vizito.",
 	},
 	nav: {
 		allWorlds: "Ĉiuj mondoj",
@@ -50,7 +50,7 @@ const uiText = {
 		saveAndActivate: "Konservi kaj aktivigi",
 		saveProfile: "Konservi profilon",
 		setupRequiredTitle: "Profila agordo postulata",
-		setupRequiredBody: "Via konto havas ensalutan metodon, sed ĝi ankoraŭ ne aktivas. Vi povas foliumi, sed krei mondojn, forumojn, robotojn, abonojn kaj robotajn agojn estas ŝlosita ĝis vi unufoje konservos ĉi tiun profilon.",
+		setupRequiredBody: "Vi povas ensaluti, sed via konto ankoraŭ ne aktivas. Vi povas foliumi. Por krei mondojn, forumojn, robotojn aŭ abonojn, konservu ĉi tiun profilon unufoje. Vi devas fari tion ankaŭ antaŭ ol regi roboton.",
 		sectionTitle: "Profilo",
 		loading: "ŝargante",
 		setupRequiredMeta: "agordo postulata",

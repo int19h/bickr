@@ -25,7 +25,7 @@ export function sourceFiles(directory: string): string[] {
 	}).sort();
 }
 
-function readLanguage(directory: string, definitions: MessageDefinitions): Record<string, SourceMessage> {
+export function readLanguage(directory: string, definitions: MessageDefinitions): Record<string, SourceMessage> {
 	const messages: Record<string, SourceMessage> = Object.create(null);
 	const files = sourceFiles(directory);
 	const included = new Set<string>();

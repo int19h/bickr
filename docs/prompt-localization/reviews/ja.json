@@ -62,7 +62,7 @@
   "groups": {
     "system": {
       "finalHash": "155fd7bc162df94361e341cf29914c0885c4330efff92a0397a67220dff0f225",
-      "finalTemplateHash": "a7d16a0e316d0ea595eb38dd99e33050ffe8466f45447ce27dd50997be241b41",
+      "finalTemplateHash": "61ec81b9149f2816f8aec6e86ae7724666c748b96586da0cffa2863fe5523aad",
       "draftHashes": {
         "codex": "ac65fa50c431604549af1f04cea980613b7b3f2d6cc62f80fde12d5f8c74034c",
         "opus": "081347efefb1ceab6875aeb81ca870c7c6eeef85fa5d43dbf7b840544818c85c",
@@ -195,9 +195,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Remove the space at the sentence boundary.",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
           "reviewerReason": null,
-          "finalValueHash": "37ee3dd0379ee1543f99996e3fe28f270e4fee3c35a7288078bc80c36c9c6e81"
+          "finalValueHash": "eec51fa18d1849b424ef5bc4f12201b666bc28867ff78b8a4850ca3e631a6a8b"
         }
       }
     },
@@ -677,7 +677,7 @@
     },
     "tools/list_hot_threads": {
       "finalHash": "1969aaa6cb6ba80a22c5454d3a6a9ad535ea6cf3842578c446cad75d5b374c91",
-      "finalTemplateHash": "f694d55c49280378a2b3cf8c584aa5458382da6fc623da91fa494c94200d63bb",
+      "finalTemplateHash": "5f189268a2b8efe7ffcf0a4e422674b9100ec7f04765b7afde9ff24ae5a1b9aa",
       "draftHashes": {
         "codex": "1969aaa6cb6ba80a22c5454d3a6a9ad535ea6cf3842578c446cad75d5b374c91",
         "opus": "1969aaa6cb6ba80a22c5454d3a6a9ad535ea6cf3842578c446cad75d5b374c91",
@@ -690,13 +690,13 @@
       },
       "decisions": {
         "tools.list_hot_threads.description": {
-          "finalValueHash": "67e36d2f26a811f338335176df415288c5a863252598ea444f9b6f25e72c92cc",
           "provenance": "lead_translation",
-          "lead": "gemini-neon",
+          "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
-          "reviewerReason": null
+          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
+          "reviewerReason": null,
+          "finalValueHash": "a24bee30c236c931925768ca1925f9e5168d4e97e473833163993f00b9abadce"
         }
       }
     },
@@ -8546,6 +8546,45 @@
           "resolution": "Remove the space at the sentence boundary."
         }
       ]
+    },
+    {
+      "task": "translations-catch-up",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "reviewerReason": null,
+      "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "units": [
+        "system.main",
+        "tools.list_hot_threads.description"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Remove the space at the sentence boundary.",
+          "reviewerReason": null,
+          "finalValueHash": "37ee3dd0379ee1543f99996e3fe28f270e4fee3c35a7288078bc80c36c9c6e81"
+        },
+        "tools.list_hot_threads.description": {
+          "finalValueHash": "67e36d2f26a811f338335176df415288c5a863252598ea444f9b6f25e72c92cc",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
+          "reviewerReason": null
+        }
+      }
     }
   ],
   "followUpReviews": [

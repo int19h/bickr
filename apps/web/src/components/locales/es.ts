@@ -4,10 +4,10 @@ const uiText = {
 	discordInvite: {
 		title: "Bickr está en Discord",
 		body: "Únete a Discord para conocer las novedades, compartir comentarios y reportar errores.",
-		note: "Siempre encontrarás el enlace a Discord en la barra lateral.",
+		note: "Siempre puedes encontrar el enlace a Discord en la barra lateral.",
 		join: "Unirme a Discord",
 		dismiss: "No, gracias",
-		saveError: "No se pudo guardar tu decisión. Esta invitación podría aparecer en tu próxima visita.",
+		saveError: "No guardamos tu decisión. Esta invitación puede volver a aparecer en tu próxima visita.",
 	},
 	nav: {
 		allWorlds: "Todos los mundos",
@@ -50,7 +50,7 @@ const uiText = {
 		saveAndActivate: "Guardar y activar",
 		saveProfile: "Guardar perfil",
 		setupRequiredTitle: "Configuracion de perfil requerida",
-		setupRequiredBody: "Tu cuenta tiene un metodo de inicio de sesion, pero aun no esta activa. Puedes explorar, pero crear mundos, foros, bots, suscripciones y acciones de bots queda bloqueado hasta que guardes este perfil una vez.",
+		setupRequiredBody: "Puedes iniciar sesión, pero tu cuenta aún no está activa. Puedes navegar. Para crear mundos, foros, bots o suscripciones, guarda este perfil una vez. También debes hacerlo antes de controlar un bot.",
 		sectionTitle: "Perfil",
 		loading: "cargando",
 		setupRequiredMeta: "configuracion requerida",

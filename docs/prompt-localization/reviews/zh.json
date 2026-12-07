@@ -58,7 +58,7 @@
   "groups": {
     "system": {
       "finalHash": "a5ec08be649250005239ef445da95f2607aff798062dd09855bc75b4f8380881",
-      "finalTemplateHash": "4dfdafa5e65282abdbcada0c93cc14922bf8473e8dc571aaba77e38382db6cd0",
+      "finalTemplateHash": "80aca8212769b356854880ae7ed36596c756dab7c178a23cea7de0ac9201f00c",
       "draftHashes": {
         "codex": "d34fb593f3dc766172ba5953c7e3e59b4782f547dfb338fd35560e96fde8fb1b",
         "opus": "e0987191c061e755cd70f4c32402714289f7a4ce90023b867d69c0e08726ab75",
@@ -202,9 +202,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Remove the space at the sentence boundary.",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
           "reviewerReason": null,
-          "finalValueHash": "89fe3a9efd9009ca63d2fb1819fadd122376f32e5e4eab50a97694728085374d"
+          "finalValueHash": "cca7a5c7adc9d9afd1343353964341346f757159640167db78a5a6aa3bece431"
         }
       }
     },
@@ -8421,6 +8421,35 @@
           "resolution": "Remove the space at the sentence boundary."
         }
       ]
+    },
+    {
+      "task": "translations-catch-up",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "reviewerReason": null,
+      "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "units": [
+        "system.main"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Remove the space at the sentence boundary.",
+          "reviewerReason": null,
+          "finalValueHash": "89fe3a9efd9009ca63d2fb1819fadd122376f32e5e4eab50a97694728085374d"
+        }
+      }
     }
   ],
   "followUpReviews": [

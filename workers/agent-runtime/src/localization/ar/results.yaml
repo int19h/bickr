@@ -389,7 +389,7 @@ result.comment.unavailable: |-
   التعليق {{ref}} غير متاح.
 
 result.comment.upthread.incomplete: |-
-  بعض التعليقات السابقة في هذا الفرع غير متاحة.
+  بعض التعليقات السابقة أعلاه غير متاحة.
 
 result.comment.upthread.opening: |-
   المنشور الافتتاحي أعلاه غير معروض. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.

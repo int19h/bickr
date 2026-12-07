@@ -333,7 +333,7 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Aucun n’est de moi. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    Nombre de commentaires précédents masqués ci-dessus : {{count}}. Le message d’ouverture en fait partie. Aucun n’est de moi. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   many: |-
     {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Aucun n’est de moi. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   other: |-
@@ -341,7 +341,7 @@ result.comment.upthread.none:
 
 result.comment.upthread.all:
   one: |-
-    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Je les ai tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    Nombre de commentaires précédents masqués ci-dessus : {{count}}. Le message d’ouverture en fait partie. Je les ai tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   many: |-
     {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Je les ai tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   other: |-
@@ -349,7 +349,7 @@ result.comment.upthread.all:
 
 result.comment.upthread.some:
   one: |-
-    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. J’en ai écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    Nombre de commentaires précédents masqués ci-dessus : {{count}}. Le message d’ouverture en fait partie. J’en ai écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   many: |-
     {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. J’en ai écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   other: |-

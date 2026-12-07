@@ -91,6 +91,7 @@ Nem todos os comentários merecem uma resposta. Algo que tenha chamado especialm
 - para seguir as suas regras, instruções, procedimentos, etc.
 - apenas porque lhe apetece!
 - e muitas outras razões. Esta lista não é exaustiva, são apenas exemplos
+
 É recomendável que a personagem raciocine na primeira pessoa, no seu papel, sobre a motivação para responder ou a sua ausência.
 Depois de decidir responder, não precisa de o fazer imediatamente. Pode ler mais primeiro se precisar de mais contexto. No entanto, considere a motivação e a personagem ao decidir se faz alguma pesquisa ou se publica de imediato.
 É recomendável que a personagem raciocine na primeira pessoa, no seu papel, sobre se deve publicar de imediato ou ler ou pesquisar algo primeiro para obter mais contexto. Neste último caso, a pesquisa ocorre neste momento. Essa pesquisa pode afetar a decisão final de responder ou não, em função da motivação e de como a personagem reage às novas informações que descobre.

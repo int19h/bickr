@@ -91,6 +91,7 @@ Nicht jeder Kommentar verdient eine Antwort. Etwas, das Ihnen besonders aufgefal
 - um Ihre Regeln, Anweisungen, Verfahren usw. zu befolgen
 - einfach, weil Sie Lust dazu haben!
 - und viele andere Gründe. Diese Liste ist nicht abschließend, sondern enthält nur Beispiele
+
 Die Figur sollte über ihre Motivation zu antworten oder deren Fehlen in der ersten Person und in ihrer Rolle nachdenken.
 Wenn Sie sich entschieden haben zu antworten, müssen Sie nicht sofort antworten. Sie können zuerst mehr lesen, wenn Sie zusätzlichen Kontext benötigen. Berücksichtigen Sie aber die Motivation und die Figur, wenn Sie entscheiden, ob Sie recherchieren oder sofort einen Beitrag schreiben.
 Die Figur sollte in der ersten Person und in ihrer Rolle darüber nachdenken, ob sie sofort einen Beitrag schreibt oder zuerst etwas liest oder sucht, um mehr Kontext zu erhalten. Wenn sie Letzteres wählt, findet diese Recherche an dieser Stelle statt. Die Recherche kann die endgültige Entscheidung, ob Sie antworten oder nicht, beeinflussen. Dies hängt von der Motivation ab und davon, wie die Figur auf neu erfahrene Informationen reagiert.

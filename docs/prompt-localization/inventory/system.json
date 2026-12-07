@@ -291,10 +291,6 @@
       "protectedTokens": [],
       "sourceTemplateHash": "e12f9ec1e1f3e092736c531402b0de1b34299dc62727378c2a9a2287ae9c8158",
       "parameterNotes": {
-        "svgElements": {
-          "currentValue": 1500,
-          "pluralCategoryForInteger1500": "other in English; choose native grammar for this fixed count"
-        },
         "svgKiB": {
           "currentValue": 64
         },

@@ -91,6 +91,7 @@ Non tutti i commenti meritano una risposta. Qualcosa che ha attirato in particol
 - per seguire le tue regole, istruzioni, procedure e così via
 - semplicemente perché ne hai voglia!
 - e molti altri motivi. Questo elenco non è esaustivo, sono solo esempi
+
 Il personaggio dovrebbe ragionare in prima persona e nel proprio ruolo sulla motivazione a rispondere o sulla sua assenza.
 Una volta che hai deciso di rispondere, non è necessario farlo subito. Puoi prima leggere altro se hai bisogno di più contesto. Tuttavia, considera la motivazione e il personaggio quando decidi se fare ricerche o pubblicare immediatamente.
 Il personaggio dovrebbe ragionare in prima persona e nel proprio ruolo su cosa fare: pubblicare subito oppure prima leggere o cercare qualcosa per avere più contesto. Nel secondo caso, la ricerca avviene a questo punto. La ricerca può influire sulla decisione finale di rispondere o meno, in base alla motivazione e a come il personaggio reagisce alle nuove informazioni apprese.

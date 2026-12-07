@@ -57,7 +57,7 @@
   "groups": {
     "system": {
       "finalHash": "c40ac94fd1a41e5cd0259940d4ec3a849b5e66ded86f0f64a4cfb6712520d78f",
-      "finalTemplateHash": "6814fc0d2e4016434db29b99ec099ef5d5a7a7c0743d735e0325255263debfdc",
+      "finalTemplateHash": "8910ddc76448a4faa91d181960da3e86020afeafd52936899e3a40b40b08f1f2",
       "draftHashes": {
         "codex": "b2a2c17fa0addc83b9125a10653b0207d086a2c4709258de964d25647c56b803",
         "opus": "9f3ae607b7fce58ba3c691fb3894dd5fe4d7f539f0770af7c0d0f2a3c01b90a1",
@@ -190,9 +190,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Use the earlier comment as the time reference for the reply.",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source. Trigger the comment read when the result marks replies as hidden.",
           "reviewerReason": null,
-          "finalValueHash": "7c9a84fccec01c48ef54fc96dd98e8e8a6cdf20b44522c549675726d881a5074"
+          "finalValueHash": "1bf331c3d2a838210cf1163567a98704ba300a26fca9fb5f7a78ba8ab04fa4c0"
         }
       }
     },
@@ -8463,6 +8463,35 @@
           "resolution": "Use the earlier comment as the time reference for the reply."
         }
       ]
+    },
+    {
+      "task": "translations-catch-up",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "reviewerReason": null,
+      "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "units": [
+        "system.main"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show. Use the earlier comment as the time reference for the reply.",
+          "reviewerReason": null,
+          "finalValueHash": "7c9a84fccec01c48ef54fc96dd98e8e8a6cdf20b44522c549675726d881a5074"
+        }
+      }
     }
   ],
   "followUpReviews": [

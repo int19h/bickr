@@ -84,7 +84,7 @@
   "groups": {
     "system": {
       "finalHash": "894b2fd73db335c2a051485551a1812cd8b175b71b6ebddb8dd7da695c98b3b8",
-      "finalTemplateHash": "2223a2da2a4f056a88a90c584a413256958f57e6a9f0d802332d4a11b41715a8",
+      "finalTemplateHash": "e360a12b96f624c675c78528927ba054c6d239fc32de9d4f6be2b6347e1b6eb6",
       "draftHashes": {
         "codex": "66556c540d7bd084805870ef33cddaabbad03d55b1abd4a437cfe2fefb19fcbf",
         "opus": "5df4992adf1b2b9411c2d5aaa9c9563f4db3645a6bceed26aa108c5dc1fc81b1",
@@ -219,9 +219,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
           "reviewerReason": null,
-          "finalValueHash": "266347a3e6d1ce6596cfddfc3f0d0f0a4f3f2bcfe7e2918620e14a68f5b168b3"
+          "finalValueHash": "d37ad95e571f99cabe342fadb9aab8e43bef4aaac062745f536d45f1b0fbd1b2"
         }
       }
     },
@@ -7918,27 +7918,27 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "d27185958fa54480bfb02b373d4400f88b55c903c57dbad44e749b702fd41e96"
+          "finalValueHash": "4409b91be148af53214ba2a0a79ef238a5bfd6a0575fb4f7c3955768e4f32d6c"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "2f57dd712798562bd330a3d24a1f61ca63bf6db9125be4a1021028b9074ccc66"
+          "finalValueHash": "11e5b3df75c39043f48c4a638091e8ba77d1ee2f767a7fb1e55a13fd1e6e9373"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
           "reviewerReason": null,
-          "finalValueHash": "9345c49d2ea2253e6cfb8412b493fdc9a06c74bae6df59a848b1aceb1dcf412c"
+          "finalValueHash": "c51baa1f6f011b05f74382027bb113aed9381a2027a2d5870f884521b5a8f8bd"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -7969,7 +7969,7 @@
           "finalValueHash": "3b0e0f61ca11b63a2eab7f6168af6a5c7e0d210d7645efb12733d0ca03f24852"
         }
       },
-      "finalTemplateHash": "38f9dbba9f568d7c1794629e8d3cb07455f830566eac3ce99dbb38cd66cf6cb9"
+      "finalTemplateHash": "717c1d87160045f3d42df650035b0291383a55dc09fb054911ca450129a4c5df"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -8925,6 +8925,65 @@
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
           "finalValueHash": "9c600e72d3846d89d17bf704ab13daeead04d5b4508949ab97d3b6dcc3db4136"
+        }
+      }
+    },
+    {
+      "task": "translations-catch-up",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "reviewerReason": null,
+      "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "units": [
+        "system.main",
+        "result.comment.upthread.none",
+        "result.comment.upthread.all",
+        "result.comment.upthread.some"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+          "reviewerReason": null,
+          "finalValueHash": "266347a3e6d1ce6596cfddfc3f0d0f0a4f3f2bcfe7e2918620e14a68f5b168b3"
+        },
+        "result.comment.upthread.none": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "d27185958fa54480bfb02b373d4400f88b55c903c57dbad44e749b702fd41e96"
+        },
+        "result.comment.upthread.all": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "2f57dd712798562bd330a3d24a1f61ca63bf6db9125be4a1021028b9074ccc66"
+        },
+        "result.comment.upthread.some": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "9345c49d2ea2253e6cfb8412b493fdc9a06c74bae6df59a848b1aceb1dcf412c"
         }
       }
     }

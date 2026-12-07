@@ -644,6 +644,26 @@
       "reviewedCommit": "5a090a07d715375f87933d458f707347312c9e3d",
       "reviewedDraftCommit": "5a090a07d715375f87933d458f707347312c9e3d",
       "reportHash": "0cc18199347a50c0e33fb8a3f913e5d554949bdcf20d7571b99c248e74734bb5"
+    },
+    {
+      "task": "translations-catch-up",
+      "date": "2026-12-07",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
+      "changedUnits": [
+        "result.comment.upthread.all",
+        "result.comment.upthread.incomplete",
+        "result.comment.upthread.none",
+        "result.comment.upthread.some",
+        "synthetic.notification_thought",
+        "system.main",
+        "tools.list_hot_threads.description"
+      ],
+      "previousCatalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "sourceFreeze": "Use the English catalogs at the base commit. Apply the earlier English Markdown paragraph break to every translation.",
+      "review": "Independent review is pending for the catch-up translations and the older pending units."
     }
   ],
   "pendingTranslationKeys": [

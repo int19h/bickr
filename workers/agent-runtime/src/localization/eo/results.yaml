@@ -311,18 +311,18 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Neniu el ili estas mia. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+    Supre ne estas montrata {{count}} pli frua komento, nome la komenca afiŝo. Mi ne skribis ĝin. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
   other: |-
     {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Neniu el ili estas mia. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
 
 result.comment.upthread.all:
   one: |-
-    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Mi skribis ilin ĉiujn. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+    Supre ne estas montrata {{count}} pli frua komento, nome la komenca afiŝo. Mi skribis ĝin. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
   other: |-
     {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Mi skribis ilin ĉiujn. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
 
 result.comment.upthread.some:
   one: |-
-    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Mi skribis {{mine}} el ili. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+    Supre ne estas montrata {{count}} pli frua komento, nome la komenca afiŝo. El la nemontrataj komentoj mi skribis {{mine}}. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
   other: |-
     {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Mi skribis {{mine}} el ili. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.

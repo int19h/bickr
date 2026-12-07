@@ -3,9 +3,9 @@ import { type LanguageTag, type UiLocalePreference } from "@bickr/shared/model";
 import { defaultLanguageTag } from "../language";
 import { retryDynamicImport } from "../dynamic-import";
 import enUiText from "./locales/en";
+import { supportedUiLocales, type SupportedUiLocale } from "./ui-locales";
 
-export const supportedUiLocales = ["en", "es", "zh-Hans", "ja", "ru", "uk", "eo"] as const;
-export type SupportedUiLocale = (typeof supportedUiLocales)[number];
+export { supportedUiLocales, type SupportedUiLocale } from "./ui-locales";
 export const defaultUiLocale: SupportedUiLocale = "en";
 
 export type UiText = {

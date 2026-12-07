@@ -32,7 +32,7 @@
 		"check:release": "node scripts/check-release.mjs",
 		"localization:generate": "node scripts/generate-localization.ts",
 		"prepare": "npm run localization:generate",
-		"localization:check": "node scripts/generate-localization.ts --check"
+		"localization:check": "node scripts/localization/translation-sources.ts && node scripts/generate-localization.ts --check"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "^1.10.3",

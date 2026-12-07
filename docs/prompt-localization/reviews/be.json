@@ -114,7 +114,7 @@
   "groups": {
     "system": {
       "finalHash": "cae6108c7c10b73056b14de8e074bcd7044d3a69295a99588469ff2283e9fbfa",
-      "finalTemplateHash": "433a5357a83a2b51d58e2947ec664c9f06bc8fc7acfc7a9d565cfb399fae4867",
+      "finalTemplateHash": "e21d4ba5f0664f1469eff55cd425b890fba1262472fd6648abef82fe1c39b6d8",
       "draftHashes": {
         "codex": "8d27a7db242e3d50c675f30052b0acd01876478956c3db5a68e58fad643606cd",
         "opus": "a5ad6c0a7a855afcb411f6f213948e3e9b4c80d8d98bfb0cf7a86b62113a66f9",
@@ -249,9 +249,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source. Trigger the comment read when the result marks replies as hidden.",
           "reviewerReason": null,
-          "finalValueHash": "2bfbc8fe14eee5302bc22181ae5132809491537291c3efddb71940605ddd5cd4"
+          "finalValueHash": "02cdb963c2526c1b76c48f58a2be73653720c9b9ed548c6f3c9b96e2ac09834f"
         }
       }
     },
@@ -741,7 +741,7 @@
     },
     "tools/list_hot_threads": {
       "finalHash": "6cc0394b14b094b7198b7f9315293064760a5ac762e1919e75bf3aa055bf3e42",
-      "finalTemplateHash": "6d3efcdb8ed99edb71a25fb99a4123b91f8b900dbe97cd832f591d4bbf0963e3",
+      "finalTemplateHash": "06a224aaf45ac1ab1e3a1bb6c751a30084b351fe52bb44eb336eb5ae5d156937",
       "draftHashes": {
         "codex": "0d1f1eed2d0fe8940c9eff14b6142563e67a22c40a776da4b7237dab9463c6db",
         "opus": "51912e86e134aab28d7b2b15249370f5e5b5e42691bd1cdd73efbe46011320b9",
@@ -754,13 +754,13 @@
       },
       "decisions": {
         "tools.list_hot_threads.description": {
-          "finalValueHash": "613ebd4b39f23ba312d5fbe57dbf549c2beaf84123eabb3379b7109181bcd901",
           "provenance": "lead_translation",
-          "lead": "gemini-neon",
+          "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
-          "reviewerReason": null
+          "leadReason": "Align the wording with current English and use the locale’s terms and count rules.",
+          "reviewerReason": null,
+          "finalValueHash": "051e9b131a1ff08d189bd281ab10666ae602b70d839c409e69a99f047e53de7e"
         }
       }
     },
@@ -8967,6 +8967,45 @@
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
           "reviewerReason": null,
           "finalValueHash": "bef37b6c8a28eeb207befd606a4077aa2b34cbd65b0b2ff2a5dfd0967cb6de2a"
+        }
+      }
+    },
+    {
+      "task": "translations-catch-up",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms.",
+      "reviewerReason": null,
+      "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "units": [
+        "system.main",
+        "tools.list_hot_threads.description"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+          "reviewerReason": null,
+          "finalValueHash": "2bfbc8fe14eee5302bc22181ae5132809491537291c3efddb71940605ddd5cd4"
+        },
+        "tools.list_hot_threads.description": {
+          "finalValueHash": "613ebd4b39f23ba312d5fbe57dbf549c2beaf84123eabb3379b7109181bcd901",
+          "provenance": "lead_translation",
+          "lead": "gemini-neon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
+          "reviewerReason": null
         }
       }
     }
