@@ -67,6 +67,10 @@ import {
 	internalServiceOverloadHeader,
 	isD1UniqueConstraintError,
 	isOverloadError,
+	isRefusedOverload,
+	isServiceBusyCode,
+	isTypedOverloadError,
+	ServiceBusyError,
 	serviceBusyMessage,
 	serviceBusyRetryAfterSeconds,
 	serviceBusyUnknownOutcomeMessage,
@@ -4231,6 +4235,21 @@ export class BotRuntime {
 			const pendingToolCallIds = new Set(response.toolCalls.map((toolCall) => toolCall.id));
 			let persistentFailure: ToolFailurePayload | null = null;
 			let spotlightTickTerminated = false;
+			// Bickr's own storage refused a read, or refused a write before it ran.
+			// That says nothing about the participant, so it is not a tool failure:
+			// it adds no failed call and does not grow the failure streak. The
+			// visit ends as a transient failure, which sends no owner notice, and
+			// the next visit comes after the base failure delay. Results already
+			// recorded in this round stay, real failures included. The calls left
+			// get interrupted results, as on Stop, so a dispatched mutation keeps
+			// its unknown outcome.
+			const endVisitForRefusedOverload = (error: unknown): never => {
+				this.appendInterruptedToolMessages(context, bot.text, runId, response.toolCalls, pendingToolCallIds, (interruptedToolCall, toolMessage, content, commit) => {
+					appendAssistantToolResultPair(interruptedToolCall, toolMessage, 'tool_failure', 'interrupted', {}, interruptedToolCall, commit);
+					return content;
+				});
+				throw new ServiceBusyError('service_busy', undefined, { cause: error });
+			};
 			const appendFailedToolCall = async (
 				toolCall: ToolCall,
 				args: Record<string, unknown>,
@@ -4332,8 +4351,10 @@ export class BotRuntime {
 					continue;
 				}
 				let result: ToolResult;
+				let leaseRenewed = false;
 				try {
 					await this.renewProgressLease(bot.id, runId, runContext.signal);
+					leaseRenewed = true;
 					this.setPendingTool(bot.text, runId, toolCall, args, assistantMessage!, providerResponseGroup.current?.seq ?? null, { id: logicalRequestId!, eventSeq: requestEvent.seq });
 					result = await this.executeTool(bot, runId, toolCall.function.name, args, { ...runContext, inferenceAttribution: response.inferenceAttribution, toolInvocationId: `${runId}:${requestEvent.seq}:${toolCall.id}`, toolCallId: toolCall.id }, (success) => {
 						const recordedToolCall = toolCallForHistory(toolCall, success);
@@ -4359,6 +4380,9 @@ export class BotRuntime {
 						const outcome = renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView]));
 						const committed = error.items.filter((item) => item.kind === 'recorded' || item.kind === 'committed');
 						const unknown = error.items.some((item) => item.kind === 'unknown');
+						// A batch that stopped on a refused overload keeps what it did, but
+						// the refusal is not the participant's failure.
+						const refusedOverload = !unknown && isRefusedOverload(error.cause);
 						spotlightOutcomeUncertain ||= error.items.some((item) => item.kind === 'unknown' && item.scope.related);
 						const related = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.related);
 						const unrelated = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.unrelated);
@@ -4373,7 +4397,7 @@ export class BotRuntime {
 							successfulToolCallsThisIteration += 1;
 							mutatingToolUsedThisIteration = true;
 							if (related) spotlightMutationCount += 1;
-						} else {
+						} else if (!refusedOverload) {
 							consecutiveToolFailures += 1;
 							const failure: ToolFailurePayload = { ok: false, code: 'batch_refused', message: bot.text.format('recovery.batch.failed'), toolName: canonicalName, args: providerToolArgs(canonicalName, args) };
 							const acknowledgement = toolFailureAssistantContent(bot.text, failure);
@@ -4392,6 +4416,7 @@ export class BotRuntime {
 							this.appendInterruptedToolMessages(context, bot.text, runId, response.toolCalls, pendingToolCallIds, (remaining, message, _content, commit) => appendAssistantToolResultPair(remaining, message, 'tool_failure', 'interrupted', {}, remaining, commit));
 							throw error.cause;
 						}
+						if (refusedOverload) endVisitForRefusedOverload(error.cause);
 						if (unrelated) {
 							spotlightTickTerminated = true;
 							await this.dropPendingGeneratedProviderToolCalls(runId, requestEvent.seq, response.toolCalls, pendingToolCallIds, 'spotlight_tick_ended');
@@ -4445,6 +4470,12 @@ export class BotRuntime {
 							return content;
 						});
 						throw error;
+					}
+					// The lease renewal before the tool is Bickr's own write. An overload
+					// there, whatever its outcome, is not the participant's failure, and
+					// no tool was sent yet.
+					if (isRefusedOverload(error) || (!leaseRenewed && isTypedOverloadError(error))) {
+						endVisitForRefusedOverload(error);
 					}
 					if (error instanceof SelfCorrectingToolCallError) {
 						this.clearPendingTool(runId);
@@ -6609,6 +6640,10 @@ export class BotRuntime {
 					if (apiError) {
 						const issue = apiError.details?.botIssue;
 						if (issue && isCommittedBotServiceIssue(issue)) throw new ToolCommittedOutcomeError(issue, apiError.message);
+						// Keep the overload typed. `service_busy` is the forum's pure-read
+						// refusal: nothing changed. `service_busy_unknown_outcome` becomes an
+						// unknown outcome below, with this error as its cause.
+						if (isServiceBusyCode(apiError.error)) throw new ServiceBusyError(apiError.error, apiError.message);
 						throw new RepositoryError(repositoryErrorCode(apiError.error), apiError.message, response.status || 500, apiError.details);
 					}
 					throw new ToolOutcomeUnknownError(new RepositoryError('server_error', `Bickr page request failed with status ${response.status}.`, response.status));
@@ -6624,6 +6659,7 @@ export class BotRuntime {
 			// Structured refusals are known outcomes; a lost response, timeout or
 			// server failure after dispatch cannot establish whether a write committed.
 			if (error instanceof ToolOutcomeUnknownError || error instanceof ToolCommittedOutcomeError || (error instanceof RepositoryError && (error.details?.botIssue || error.status < 500))) throw error;
+			if (error instanceof ServiceBusyError && error.code === 'service_busy') throw error;
 			throw new ToolOutcomeUnknownError(error);
 		}
 	}

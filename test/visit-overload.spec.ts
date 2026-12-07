@@ -83,4 +83,65 @@ describe('D1 overload during a visit', () => {
 		expect(outcome.run, JSON.stringify(outcome.run)).toMatchObject({ status: 'completed' });
 		expect(calls.filter(call => call.sql.includes('WITH RECURSIVE chain(bot_id, depth)')).length).toBeGreaterThanOrEqual(3);
 	});
+
+	// A read that D1 refuses for overload is Bickr's failure, not the participant's.
+	const resourceWindow = () => new Error('D1_ERROR: D1 DB is overloaded. Too many resources consumed within a 10 second window');
+	const commentSnapshot = 'SELECT comment_id AS commentId, thread_id AS threadId FROM comments_index';
+	const sharedForums = 'f.personal_bot_id IS NULL AND f.deleted_at IS NULL';
+
+	// Tool results that report a failed call, not a call that the visit's end interrupted.
+	function failedToolResults(outcome: Awaited<ReturnType<typeof recordVisit>>['outcome']) {
+		return outcome.events.filter(event => event.type === 'tool_result'
+			&& (event.payload.result as { ok?: boolean } | undefined)?.ok === false
+			&& event.payload.outcome !== 'interrupted' && event.payload.outcome !== 'not_dispatched');
+	}
+
+	async function expectTransientToolOverload(botId: string, outcome: Awaited<ReturnType<typeof recordVisit>>['outcome']): Promise<void> {
+		expect(outcome.run, JSON.stringify(outcome.run)).toMatchObject({ status: 'failed', error: serviceBusyMessage });
+		expect(outcome.events.at(-1)).toMatchObject({ type: 'tick_failed', payload: expect.objectContaining({ message: serviceBusyMessage }) });
+		// The refused reads are not failed tool calls. Like on Stop, each call
+		// gets an interrupted or not-started result, so the history stays whole.
+		expect(failedToolResults(outcome)).toEqual([]);
+		expect(outcome.events.filter(event => event.type === 'tool_result').map(event => event.payload.outcome))
+			.toEqual(expect.arrayContaining(['interrupted']));
+		expect(outcome.runtimeState.run_failure_streak_v1).toBeUndefined();
+		expect(await failureNotifications(botId)).toEqual([]);
+	}
+
+	it('ends the visit as temporary when D1 refuses the comment reads of five distinct comments', async () => {
+		const fixture = await visitFixture('ovl-cmt');
+		const script = [fixture.comments.slice(0, 5).map((comment, index) => ({
+			id: `comment-read-${index + 1}`, name: 'read_comment_by_id', args: { commentRef: `c/${comment.id}` },
+		}))];
+		const { outcome, calls } = await recordVisit(fixture.participant.id, script, {
+			faults: [{ sql: commentSnapshot, times: 1_000, error: resourceWindow }],
+		});
+		await expectTransientToolOverload(fixture.participant.id, outcome);
+		// The first refused read ends the visit: four attempts of one read, no more.
+		expect(calls.filter(call => call.sql.includes(commentSnapshot))).toHaveLength(4);
+	});
+
+	it('ends the visit as temporary when D1 refuses the forum list', async () => {
+		const fixture = await visitFixture('ovl-forum');
+		const script = [Array.from({ length: 5 }, (_, index) => ({ id: `forum-call-${index + 1}`, name: 'list_accessible_forums', args: {} }))];
+		const { outcome } = await recordVisit(fixture.participant.id, script, {
+			faults: [{ sql: sharedForums, times: 1_000, error: resourceWindow }],
+		});
+		await expectTransientToolOverload(fixture.participant.id, outcome);
+	});
+
+	it('keeps a real tool failure from the same round when a later read is refused', async () => {
+		const fixture = await visitFixture('ovl-mix');
+		const script = [[
+			{ id: 'missing-thread', name: 'read_thread_by_id', args: { threadRef: 't/thr_missing_for_test' } },
+			{ id: 'forum-list', name: 'list_accessible_forums', args: {} },
+		]];
+		const { outcome } = await recordVisit(fixture.participant.id, script, {
+			faults: [{ sql: sharedForums, times: 1_000, error: resourceWindow }],
+		});
+		expect(outcome.run).toMatchObject({ status: 'failed', error: serviceBusyMessage });
+		expect(failedToolResults(outcome).map(event => event.payload.name)).toEqual(['read_thread_by_id']);
+		expect(outcome.runtimeState.run_failure_streak_v1).toBeUndefined();
+		expect(await failureNotifications(fixture.participant.id)).toEqual([]);
+	});
 });

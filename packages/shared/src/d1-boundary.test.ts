@@ -48,6 +48,7 @@ describe("withD1OverloadBoundary", () => {
 		const error = await bounded.prepare("WITH x AS (SELECT 1) SELECT * FROM x").all().catch((caught: unknown) => caught);
 		expect(error).toBeInstanceOf(D1OverloadError);
 		expect((error as D1OverloadError).kind).toBe("queue_timeout");
+		expect((error as D1OverloadError).readOnly).toBe(true);
 		expect(calls).toHaveLength(d1OverloadReadRetry.retries + 1);
 	});
 
@@ -56,6 +57,7 @@ describe("withD1OverloadBoundary", () => {
 		const bounded = withD1OverloadBoundary(db, noWait);
 		const error = await bounded.prepare("UPDATE t SET value = 1").run().catch((caught: unknown) => caught);
 		expect(error).toBeInstanceOf(D1OverloadError);
+		expect((error as D1OverloadError).readOnly).toBe(false);
 		expect(calls).toHaveLength(1);
 	});
 

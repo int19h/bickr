@@ -430,12 +430,32 @@ export type D1OverloadKind = "queue_timeout" | "queue_full" | "resource_window";
  */
 export class D1OverloadError extends Error {
 	readonly kind: D1OverloadKind;
+	/**
+	 * True when the refused call was a read (every statement read-only), so it
+	 * changed nothing whatever its kind. The binding boundary knows this from
+	 * Bickr's own SQL. False means a write, or a caller that did not say.
+	 */
+	readonly readOnly: boolean;
 
-	constructor(kind: D1OverloadKind, cause: unknown) {
+	constructor(kind: D1OverloadKind, cause: unknown, options: { readOnly?: boolean } = {}) {
 		super(cause instanceof Error ? cause.message : String(cause), { cause });
 		this.name = "D1OverloadError";
 		this.kind = kind;
+		this.readOnly = options.readOnly === true;
 	}
+}
+
+/**
+ * True when Bickr's storage refused the work for overload and nothing changed:
+ * a refused read, a queue refusal before execution, or an internal service
+ * that answered `service_busy` (its pure-read refusal). The cause of a
+ * possibly committed write (`resource_window` on a write, or
+ * `service_busy_unknown_outcome`) is not a refusal.
+ */
+export function isRefusedOverload(error: unknown): boolean {
+	return errorChain(error).some((entry) =>
+		(entry instanceof D1OverloadError && (entry.readOnly || entry.kind !== "resource_window"))
+		|| (entry instanceof ServiceBusyError && entry.code === "service_busy"));
 }
 
 /**

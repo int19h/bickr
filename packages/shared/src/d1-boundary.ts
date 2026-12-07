@@ -58,10 +58,10 @@ export function isReadOnlySql(sql: string): boolean {
 	return /^WITH\b/i.test(text) && !/\b(?:INSERT|UPDATE|DELETE|REPLACE|UPSERT|CREATE|DROP|ALTER)\b/i.test(text);
 }
 
-function typedOverload(error: unknown): unknown {
+function typedOverload(error: unknown, readOnly: boolean): unknown {
 	if (error instanceof D1OverloadError) return error;
 	const kind = d1OverloadKind(error);
-	return kind ? new D1OverloadError(kind, error) : error;
+	return kind ? new D1OverloadError(kind, error, { readOnly }) : error;
 }
 
 async function dispatch<T>(readOnly: boolean, run: () => Promise<T>, options: D1OverloadRetryOptions): Promise<T> {
@@ -72,7 +72,7 @@ async function dispatch<T>(readOnly: boolean, run: () => Promise<T>, options: D1
 		try {
 			return await run();
 		} catch (error) {
-			const typed = typedOverload(error);
+			const typed = typedOverload(error, readOnly);
 			// A write is never retried here: a `resource_window` refusal does not
 			// prove that it did not commit. Callers that know a write is
 			// idempotent retry it themselves (see `retryIdempotentD1Write`).

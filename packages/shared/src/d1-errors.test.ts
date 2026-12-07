@@ -9,6 +9,7 @@ import {
 	isD1PreExecutionError,
 	isD1RollbackError,
 	isD1UniqueConstraintError,
+	isRefusedOverload,
 	isTypedOverloadError,
 	ServiceBusyError,
 } from "./d1-errors";
@@ -172,5 +173,21 @@ describe("isTypedOverloadError", () => {
 		expect(isTypedOverloadError(new D1OverloadError("queue_full", raw))).toBe(true);
 		expect(isTypedOverloadError(new Error("outer", { cause: new ServiceBusyError() }))).toBe(true);
 		expect(isTypedOverloadError(raw)).toBe(false);
+	});
+});
+
+describe("isRefusedOverload", () => {
+	it("is true only when the overload proves that nothing changed", () => {
+		const raw = new Error("refused");
+		expect(isRefusedOverload(new D1OverloadError("resource_window", raw, { readOnly: true }))).toBe(true);
+		expect(isRefusedOverload(new D1OverloadError("queue_full", raw))).toBe(true);
+		expect(isRefusedOverload(new D1OverloadError("queue_timeout", raw))).toBe(true);
+		expect(isRefusedOverload(new Error("tool", { cause: new D1OverloadError("resource_window", raw, { readOnly: true }) }))).toBe(true);
+		expect(isRefusedOverload(new ServiceBusyError("service_busy"))).toBe(true);
+		// A write in the resource window, or a service write, can have committed.
+		expect(isRefusedOverload(new D1OverloadError("resource_window", raw))).toBe(false);
+		expect(isRefusedOverload(new ServiceBusyError("service_busy_unknown_outcome"))).toBe(false);
+		// Raw D1 text is not typed: only the binding boundary knows read from write.
+		expect(isRefusedOverload(new Error("D1 DB is overloaded. Requests queued for too long."))).toBe(false);
 	});
 });
