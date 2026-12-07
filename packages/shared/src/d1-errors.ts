@@ -14,6 +14,11 @@ const d1RollbackErrorPattern = /\b(?:SQLITE_[A-Z_]+|(?:UNIQUE|FOREIGN KEY|NOT NU
  * Source: https://developers.cloudflare.com/d1/observability/debug-d1/#list-of-d1_errors
  * Reviewed: 2026-11-29 (page dateModified: 2026-11-20).
  *
+ * The two queue overloads ("Requests queued for too long" and "Too many
+ * requests queued") are also pre-execution. They are not in this table:
+ * `d1OverloadKind` is the one place that reads overload text, and
+ * `isD1PreExecutionError` asks it for the kind.
+ *
  * Documented errors that can happen mid-execution or after commit — including
  * "D1 DB reset because its code was updated.", "Network connection lost.",
  * "Replica disconnected from primary.", "Internal error in D1 DB storage caused
@@ -36,8 +41,6 @@ export const d1PreExecutionErrorMessages = [
 	"Your account has exceeded D1's free tier daily row write limit.",
 	"Internal error while starting up D1 DB storage caused object to be reset.",
 	"Cannot resolve D1 DB due to transient issue on remote node.",
-	"D1 DB is overloaded. Requests queued for too long.",
-	"D1 DB is overloaded. Too many requests queued.",
 ] as const;
 
 export const d1OverloadErrorMessages = [
@@ -395,10 +398,15 @@ export function isD1RollbackError(error: unknown): boolean {
 }
 
 export function isD1PreExecutionError(error: unknown): boolean {
-	// Keep D1 pre-execution refusal matching centralized in one table tied to
-	// Cloudflare's documented D1_ERROR list above. Allow an optional trailing
-	// period on the queue-overload messages while keeping the 10-second
-	// resource-window overload as an unknown outcome.
+	// The two queue overloads are refused before execution. The 10-second
+	// resource-window overload is not documented as pre-execution, so a write
+	// that fails with it keeps an unknown outcome. The overload kind comes from
+	// the typed `D1OverloadError` that the binding boundary attaches, or from
+	// `d1OverloadKind`'s text fallback for an unwrapped binding.
+	const overload = d1OverloadKind(error);
+	if (overload === "queue_timeout" || overload === "queue_full") return true;
+	// The remaining pre-execution refusals have only text at the D1 boundary.
+	// Allow an optional trailing period on each documented message.
 	return errorMessages(error).some((message) =>
 		d1PreExecutionErrorMessages.some((fragment) => {
 			const normalized = fragment.endsWith(".") ? fragment.slice(0, -1) : fragment;

@@ -37,7 +37,7 @@ describe("isD1RollbackError and isD1KnownNonCommitError", () => {
 	});
 
 	it("classifies documented D1 pre-execution errors as known non-commits and leaves mid-execution/transport errors unknown", () => {
-		expect(d1PreExecutionErrorMessages).toHaveLength(9);
+		expect(d1PreExecutionErrorMessages).toHaveLength(7);
 		for (const documented of d1PreExecutionErrorMessages) {
 			expect(isD1PreExecutionError(new Error(`D1_ERROR: ${documented}`)), documented).toBe(true);
 			expect(isD1KnownNonCommitError(new Error(`D1_ERROR: ${documented}`)), documented).toBe(true);
@@ -135,7 +135,7 @@ describe("d1OverloadKind", () => {
 
 	it("recognizes nothing else", () => {
 		for (const message of [
-			...d1PreExecutionErrorMessages.filter((message) => !message.startsWith("D1 DB is overloaded")),
+			...d1PreExecutionErrorMessages,
 			"D1_ERROR: Network connection lost.",
 			"D1 DB reset because its code was updated.",
 			"D1_ERROR: UNIQUE constraint failed: bots_index.handle",
@@ -155,6 +155,14 @@ describe("d1OverloadKind", () => {
 		expect(typed.message).toBe(raw.message);
 		expect(typed.cause).toBe(raw);
 		expect(isD1KnownNonCommitError(typed)).toBe(true);
+	});
+
+	it("decides pre-execution from the overload kind, not from a second text table", () => {
+		// The kind alone decides: these causes carry no D1 overload text.
+		expect(isD1PreExecutionError(new D1OverloadError("queue_timeout", new Error("refused")))).toBe(true);
+		expect(isD1PreExecutionError(new D1OverloadError("queue_full", new Error("refused")))).toBe(true);
+		expect(isD1PreExecutionError(new D1OverloadError("resource_window", new Error("refused")))).toBe(false);
+		expect(isD1KnownNonCommitError(new Error("outer", { cause: new D1OverloadError("resource_window", new Error("refused")) }))).toBe(false);
 	});
 });
 
