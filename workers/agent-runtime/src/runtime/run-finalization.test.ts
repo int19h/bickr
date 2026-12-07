@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentLogStore } from './agent-log-store';
 import { BotRuntime, runFailurePause } from './bot-runtime';
 import { createRuntimeTestStorage } from './sqlite-test-helper';
+import { PendingOwnerNotices } from './pending-owner-notices';
 import { RunLiveness, cleanupTimeoutMs, runInactivityMs, transitionTimeoutMs } from './run-liveness';
 import type { AdmittedTick, RuntimeBotDocument } from '../types';
 
@@ -52,6 +53,24 @@ describe('run finalization fault injection', () => {
 		expect(h.storage.database.prepare("SELECT payload_json FROM events WHERE type = 'tick_completed'").get()).toMatchObject({ payload_json: expect.stringContaining('provider_usage_export') });
 		h.storage.database.close();
 	});
+	it('keeps the watchdog deadline when notice delivery re-arms the shared alarm', async () => {
+		vi.useFakeTimers();
+		const h = await harness();
+		const journal = h.runtime.liveness.read();
+		expect(journal).toMatchObject({ kind: 'active' });
+		const watchdog = journal.lastProgressAt + runInactivityMs;
+		// A notice due long after the watchdog, and one due before it.
+		const notices = new PendingOwnerNotices(h.storage);
+		const [late] = notices.save([{ kind: 'runtime_failure', participant: bot, runId: 'older', message: 'boom', now: new Date().toISOString() }], Date.now());
+		notices.defer([late!], watchdog + 3_600_000);
+		await h.runtime.deliverPendingOwnerNotices();
+		expect(h.storage.setAlarm).toHaveBeenLastCalledWith(watchdog);
+		notices.defer([late!], watchdog - 1_000);
+		await h.runtime.deliverPendingOwnerNotices();
+		expect(h.storage.setAlarm).toHaveBeenLastCalledWith(watchdog - 1_000);
+		h.storage.database.close();
+	});
+
 	it('releases the active slot and bounds a stalled follower acknowledgement', async () => {
 		vi.useFakeTimers();
 		const h = await harness();

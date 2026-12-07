@@ -11,7 +11,7 @@ import { logStreamDelta } from './agent-log-codecs';
 import { manualCompactionError } from './manual-compaction-errors';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AgentLogStore, agentLogSchema, agentLogFailure } from './agent-log-store';
-import { PendingOwnerNotices, pendingOwnerNoticeSchema } from './pending-owner-notices';
+import { ownerNoticeMaintenanceRetryMs, PendingOwnerNotices, pendingOwnerNoticeSchema, type PendingOwnerNotice } from './pending-owner-notices';
 import type { AgentLogSource, AgentLogCompactionTrigger } from '@bickr/shared/model';
 import { legacyHistoryRateLimit, legacyHistoryRetryDelay, LegacyHistoryRateLimitError } from './legacy-history-maintenance';
 import type { LegacyHistoryCompactionResult, LegacyHistoryCost } from './legacy-history-maintenance';
@@ -100,7 +100,7 @@ import {
 	internalServiceUrl,
 	isTrustedInternalServiceRequest,
 } from '@bickr/shared/internal-service';
-import { isExplicitMaintenanceRequest, maintenanceFailureResponse, mutationMaintenanceResponse, requireMaintenanceDisabled, MaintenanceModeEnabledError, MaintenanceControlUnavailableError } from '@bickr/shared/maintenance';
+import { isExplicitMaintenanceRequest, maintenanceFailureResponse, mutationMaintenanceResponse, readMaintenanceState, requireMaintenanceDisabled, MaintenanceModeEnabledError, MaintenanceControlUnavailableError } from '@bickr/shared/maintenance';
 import {
 	botById,
 	botPublicProfile,
@@ -398,6 +398,7 @@ import {
 	CompactionSummaryMissingError,
 	PersistentCompactionReductionFailureError,
 	TickStoppedError,
+	RunAuthorityLostError,
 	ProviderResponseInterruptedError,
 	runtimeErrorCause,
 	runtimeErrorText,
@@ -2000,6 +2001,8 @@ export class BotRuntime {
 	private ephemeralStreamSeq = 0;
 	private transitionQueue = new ExclusiveOperationQueue();
 	private readonly liveness: RunLiveness;
+	/** The last journal time that `armAlarm` received. See `journalAlarmTime`. */
+	private journalAlarmAt: number | null = null;
 	/**
 	 * When this object's storage was fully cleared, or null while it is live.
 	 *
@@ -2968,6 +2971,10 @@ export class BotRuntime {
 			signal: abortController.signal,
 		};
 		let startQueuedSpotlightAfterRun = false;
+		// False when D1 refused this visit the run after the start wait. Its
+		// cleanup then leaves the earlier follower receipts and usage rows saved
+		// for a later visit that D1 allows, since maintenance can be on.
+		let cleanupAllowed = true;
 
 		try {
 			return await this.withRunExecution(runId, () => untilRunStopped(abortController.signal, async (): Promise<TickRunResult> => {
@@ -2985,7 +2992,12 @@ export class BotRuntime {
 					// reaches this object, and maintenance does not abort this run. Check
 					// both again, in one statement, before any setup side effect. An
 					// owner pause keeps the lease, so an admitted visit still finishes.
-					await this.renewProgressLease(bot.id, runId, abortController.signal, { requireMaintenanceOff: true });
+					try {
+						await this.renewProgressLease(bot.id, runId, abortController.signal, { requireMaintenanceOff: true });
+					} catch (error) {
+						if (error instanceof RunAuthorityLostError) cleanupAllowed = false;
+						throw error;
+					}
 				}
 				const followerDelivery = this.followerActivityDelivery();
 				let followerReceiptsSettled = true;
@@ -3131,7 +3143,7 @@ export class BotRuntime {
 			if (ownerNotices.length > 0) await this.deliverPendingOwnerNotices(ownerNotices.map(runtimeOwnerNoticeEventKey));
 			return { runId, status: stopped ? 'stopped' : 'failed', ...(stopped ? {} : { error: message }) };
 		} finally {
-			const retryFollowerReceipt = (!this.activeRunId || this.activeRunId === runId) && !this.activeMaintenanceOperation && !this.runtimeStorageClearedAt;
+			const retryFollowerReceipt = cleanupAllowed && (!this.activeRunId || this.activeRunId === runId) && !this.activeMaintenanceOperation && !this.runtimeStorageClearedAt;
 			if (this.activeRunId === runId) {
 				this.activeAbortController = null;
 				this.activeRunId = null;
@@ -3142,13 +3154,15 @@ export class BotRuntime {
 				try { await idempotentCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal)); }
 				catch (error) { console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) })); }
 			}
-			try {
-				// One export time for every attempt. The export retries only a refused
-				// batch, so an earlier batch is not written again.
-				const exportStartedAt = new Date();
-				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
-			} catch (error) {
-				this.recordCleanupFailure(runId, 'provider_usage_export', error);
+			if (cleanupAllowed) {
+				try {
+					// One export time for every attempt. The export retries only a refused
+					// batch, so an earlier batch is not written again.
+					const exportStartedAt = new Date();
+					await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
+				} catch (error) {
+					this.recordCleanupFailure(runId, 'provider_usage_export', error);
+				}
 			}
 			// Export can outlive a full clear after this run releases its slot.
 			if (!this.runtimeStorageClearedAt) {
@@ -3393,6 +3407,21 @@ export class BotRuntime {
 		await this.deliverPendingOwnerNotices();
 	}
 
+	/**
+	 * The time the run journal needs the alarm: the watchdog deadline of an
+	 * active run, or the release retry that `reconcileRunJournal` last armed
+	 * for a finalizing one. Null without a journal. Notice delivery re-arms
+	 * with it, so a notice never moves the watchdog or the release retry.
+	 */
+	private journalAlarmTime(): number | null {
+		const journal = this.liveness.read();
+		if (!journal) return null;
+		if (journal.kind === 'active') return journal.lastProgressAt + runInactivityMs;
+		// After a restart no retry time is known yet, so the release retry is
+		// due now, as the constructor arms it.
+		return this.journalAlarmAt ?? Date.now();
+	}
+
 	private ownerNotices(): PendingOwnerNotices {
 		return new PendingOwnerNotices(this.state.storage);
 	}
@@ -3403,6 +3432,7 @@ export class BotRuntime {
 	 * notice, the alarm is removed.
 	 */
 	private async armAlarm(at: number | null): Promise<void> {
+		this.journalAlarmAt = at;
 		const notice = this.runtimeStorageClearedAt ? null : this.ownerNotices().nextAttemptAt();
 		const next = at === null ? notice : notice === null ? at : Math.min(at, notice);
 		if (next === null) await this.state.storage.deleteAlarm();
@@ -3418,22 +3448,52 @@ export class BotRuntime {
 	private async deliverPendingOwnerNotices(eventKeys?: readonly string[]): Promise<void> {
 		if (this.runtimeStorageClearedAt) return;
 		const notices = this.ownerNotices();
-		for (const pending of eventKeys ? notices.saved(eventKeys) : notices.due(Date.now())) {
+		const now = Date.now();
+		const pending = eventKeys ? notices.saved(eventKeys, now) : notices.due(now);
+		// Maintenance stops writes to D1. Delivery reads its state only when a
+		// notice is ready to send, so an idle object makes no read. A notice
+		// held by maintenance keeps its attempt count and its expiry.
+		const gate = pending.length > 0 ? await this.ownerNoticeGate(pending) : 'open';
+		if (gate !== 'open') {
+			if (gate === 'maintenance') notices.defer(pending.map(item => item.eventKey), Date.now() + ownerNoticeMaintenanceRetryMs);
+			if (!this.runtimeStorageClearedAt) await this.armAlarm(this.journalAlarmTime());
+			return;
+		}
+		for (const item of pending) {
 			try {
-				await idempotentCleanup(ownerNoticeOperation[pending.notice.kind], signal =>
-					recordRuntimeOwnerNotice(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal), signal), pending.notice));
+				await idempotentCleanup(ownerNoticeOperation[item.notice.kind], signal =>
+					recordRuntimeOwnerNotice(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal), signal), item.notice));
 				if (this.runtimeStorageClearedAt) return;
-				notices.delivered(pending.eventKey);
+				notices.delivered(item.eventKey);
 			} catch (error) {
 				if (this.runtimeStorageClearedAt) return;
-				notices.failed(pending, Date.now());
-				this.recordCleanupFailure(pending.notice.runId, ownerNoticeOperation[pending.notice.kind], error);
+				notices.failed(item, Date.now());
+				this.recordCleanupFailure(item.notice.runId, ownerNoticeOperation[item.notice.kind], error);
 			}
 		}
-		// Re-arm for the journal too: the time below is the one that
-		// `reconcileRunJournal` itself arms for each journal kind.
-		const journal = this.liveness.read();
-		await this.armAlarm(journal ? (journal.kind === 'active' ? journal.lastProgressAt + runInactivityMs : Date.now() + finalizationRetryMs) : null);
+		await this.armAlarm(this.journalAlarmTime());
+	}
+
+	/**
+	 * Whether notices can be sent now: `open`, `maintenance` while maintenance
+	 * is on, or `unknown` when the maintenance state could not be read. An
+	 * unknown state counts as a failed attempt for each notice, so the notices
+	 * back off as they do after a refused insert.
+	 */
+	private async ownerNoticeGate(pending: readonly PendingOwnerNotice[]): Promise<'open' | 'maintenance' | 'unknown'> {
+		try {
+			const state = await idempotentCleanup('Owner notice maintenance check', signal =>
+				readMaintenanceState(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal), signal)));
+			return state.enabled ? 'maintenance' : 'open';
+		} catch (error) {
+			if (this.runtimeStorageClearedAt) return 'unknown';
+			const notices = this.ownerNotices();
+			for (const item of pending) {
+				notices.failed(item, Date.now());
+				this.recordCleanupFailure(item.notice.runId, ownerNoticeOperation[item.notice.kind], error);
+			}
+			return 'unknown';
+		}
 	}
 
 	private async reconcileRunJournal(): Promise<void> {
@@ -3802,7 +3862,7 @@ export class BotRuntime {
 			// like cancellation so it cannot publish work for a newer visit. With
 			// `requireMaintenanceOff`, maintenance that started meanwhile also
 			// ends the visit as stopped.
-			throw new TickStoppedError();
+			throw new RunAuthorityLostError();
 		}
 		this.throwIfStopped(runId, signal);
 	}

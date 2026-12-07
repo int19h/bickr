@@ -496,6 +496,18 @@ export class TickStoppedError extends Error {
 	}
 }
 
+/**
+ * The visit stopped because D1 no longer grants it the run: its lease moved,
+ * or maintenance started. The visit ends as stopped, and it writes nothing to
+ * D1 after that except its own release.
+ */
+export class RunAuthorityLostError extends TickStoppedError {
+	constructor() {
+		super();
+		this.name = 'RunAuthorityLostError';
+	}
+}
+
 export class ProviderResponseInterruptedError extends Error {
 	readonly response: ProviderResponse;
 	readonly originalError: unknown;

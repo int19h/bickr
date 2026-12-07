@@ -55,7 +55,7 @@ describe('spread start of visits started together', () => {
 	// Admission checked the lease and maintenance before the wait. These cases
 	// change one of them during the wait. A wait of 2 s leaves time to do that.
 	type Probe = { types: () => string[]; bootstrap: () => Promise<string | null>; providerCalls: () => number };
-	async function duringSpreadWait(prefix: string, change: (botId: string) => Promise<void>, check: (probe: Probe) => Promise<void>): Promise<void> {
+	async function duringSpreadWait(prefix: string, change: (botId: string) => Promise<void>, check: (probe: Probe, state: DurableObjectState) => Promise<void>, before?: (botId: string, state: DurableObjectState) => Promise<void>): Promise<void> {
 		const fixture = await visitFixture(prefix);
 		const botId = fixture.participant.id;
 		let streams = 0;
@@ -69,6 +69,7 @@ describe('spread start of visits started together', () => {
 		const stub = namespace.get(namespace.idFromName(botId));
 		await runInDurableObject(stub, async (instance, state) => {
 			const runtime = instance as unknown as { fetch(request: Request): Promise<Response> };
+			await before?.(botId, state);
 			const started = await runtime.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { background: true, spreadStart: true }));
 			expect(await started.json()).toMatchObject({ ok: true, data: { run: { status: 'started' } } });
 			const types = () => state.storage.sql.exec<{ type: string }>('SELECT type FROM events ORDER BY seq').toArray().map(event => event.type);
@@ -79,7 +80,7 @@ describe('spread start of visits started together', () => {
 			for (let attempt = 0; attempt < 250 && !types().some(type => ['tick_failed', 'tick_stopped', 'tick_completed'].includes(type)); attempt += 1) {
 				await new Promise(resolve => setTimeout(resolve, 20));
 			}
-			await check({ types, bootstrap, providerCalls: () => streams + provider.mock.calls.length });
+			await check({ types, bootstrap, providerCalls: () => streams + provider.mock.calls.length }, state);
 		});
 	}
 
@@ -110,6 +111,58 @@ describe('spread start of visits started together', () => {
 				const now = new Date().toISOString();
 				await db.prepare('UPDATE maintenance_control SET enabled = 1, activated_at = ?, updated_at = ? WHERE id = 1').bind(now, now).run();
 			}, expectNoSetup);
+		} finally {
+			await db.prepare('UPDATE maintenance_control SET enabled = ?, activated_at = ?, updated_at = ? WHERE id = 1')
+				.bind(prior!.enabled, prior!.activated_at, prior!.updated_at).run();
+		}
+	});
+
+	it('keeps an earlier follower receipt and pending usage when maintenance starts during the wait', async () => {
+		const db = testEnv.BICKR_D1;
+		const prior = await db.prepare('SELECT enabled, activated_at, updated_at FROM maintenance_control WHERE id = 1')
+			.first<{ enabled: number; activated_at: string | null; updated_at: string }>();
+		let followedBotId = '';
+		let followerOf = '';
+		let followedAt = -1;
+		const cursor = async (botId: string) => (await db.prepare('SELECT activity_delivered_sequence AS value FROM follows WHERE follower_bot_id = ? AND followed_bot_id = ?')
+			.bind(botId, followedBotId).first<{ value: number }>())?.value;
+		try {
+			await duringSpreadWait('spread-keep', async () => {
+				const now = new Date().toISOString();
+				await db.prepare('UPDATE maintenance_control SET enabled = 1, activated_at = ?, updated_at = ? WHERE id = 1').bind(now, now).run();
+			}, async (probe, state) => {
+				await expectNoSetup(probe);
+				const botId = followerOf;
+				// The receipt that an earlier visit could not acknowledge stays saved,
+				// and its relationship cursor does not move during maintenance.
+				expect(state.storage.sql.exec("SELECT key FROM runtime_state WHERE key = 'follower_activity_receipts_v1'").toArray()).toHaveLength(1);
+				expect(await cursor(botId)).toBe(followedAt);
+				// Usage export did not start: no export cursor and no D1 usage rows.
+				expect(state.storage.sql.exec("SELECT key FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'").toArray()).toEqual([]);
+				const exported = await db.prepare('SELECT COUNT(*) AS count FROM bot_inference_usage WHERE bot_id = ?').bind(botId).first<{ count: number }>();
+				expect(exported?.count).toBe(0);
+			}, async (botId, state) => {
+				followerOf = botId;
+				// A follow whose activity an earlier visit delivered but could not
+				// acknowledge, and one provider usage row that it did not export.
+				const author = await db.prepare("SELECT bot_id AS id FROM bots_index WHERE bot_id != ? AND deleted_at IS NULL ORDER BY bot_id LIMIT 1").bind(botId).first<{ id: string }>();
+				followedBotId = author!.id;
+				await db.prepare(`INSERT INTO follows (world_id, follower_bot_id, followed_bot_id, created_at)
+					SELECT home_world_id, bot_id, ?, ? FROM bots_index WHERE bot_id = ?`).bind(followedBotId, new Date().toISOString(), botId).run();
+				// A follow starts at the published sequence. One later action by the
+				// followed participant is the activity the earlier visit delivered.
+				followedAt = (await cursor(botId))!;
+				await db.prepare(`INSERT INTO follower_activity_events (source_ref, actor_bot_id, world_id, created_at, direct_recipient_ids_json)
+					SELECT 't/spread-keep', bot_id, home_world_id, ?, '[]' FROM bots_index WHERE bot_id = ?`).bind(new Date().toISOString(), followedBotId).run();
+				const sequence = (await db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'follower_activity_events'").first<{ seq: number }>())!.seq;
+				expect(sequence).toBeGreaterThan(followedAt);
+				state.storage.sql.exec("INSERT INTO runtime_state (key, value_json) VALUES ('follower_activity_receipts_v1', ?)", JSON.stringify([
+					{ kind: 'follower_activity', version: 1, followerBotId: botId, followedBotId, fromSequence: 0, throughSequence: sequence },
+				]));
+				state.storage.sql.exec(`INSERT INTO provider_usage (run_id, request_seq, requested_model, model, context_window_tokens, provider_base_url,
+					prompt_tokens, completion_tokens, total_tokens, usage_json, created_at) VALUES ('earlier', 1, 'model', 'model', 1000, 'https://provider.invalid', 1, 1, 2, '{}', ?)`,
+					new Date().toISOString());
+			});
 		} finally {
 			await db.prepare('UPDATE maintenance_control SET enabled = ?, activated_at = ?, updated_at = ? WHERE id = 1')
 				.bind(prior!.enabled, prior!.activated_at, prior!.updated_at).run();

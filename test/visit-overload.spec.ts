@@ -198,6 +198,75 @@ describe('D1 overload during a visit', () => {
 	// The visit runs the real short retries of the notice, up to 7.5 s.
 	}, 30_000);
 
+	/** A failed visit whose failure notice D1 refused, so the notice waits in storage. */
+	async function savedFailureNotice(prefix: string) {
+		const fixture = await visitFixture(prefix);
+		const botId = fixture.participant.id;
+		const { outcome } = await recordVisit(botId, [], {
+			faults: [
+				{ sql: leaseRenewal, times: 1_000, error: brokenLease },
+				{ sql: notificationInsert, times: 1_000, error: resourceWindow },
+			],
+		});
+		expect(outcome.run.status).toBe('failed');
+		expect((await pendingNotices(botId)).rows).toHaveLength(1);
+		return { fixture, botId };
+	}
+
+	async function makeDue(botId: string, createdAt?: number) {
+		await runInDurableObject(namespace.get(namespace.idFromName(botId)), async (_instance, state) => {
+			state.storage.sql.exec('UPDATE pending_owner_notices SET next_attempt_at = 0');
+			if (createdAt !== undefined) state.storage.sql.exec('UPDATE pending_owner_notices SET created_at = ?', createdAt);
+		});
+	}
+
+	it('holds a saved notice while maintenance is on and sends it once maintenance ends', async () => {
+		const { botId } = await savedFailureNotice('ovl-mnt');
+		const db = testEnv.BICKR_D1;
+		const prior = await db.prepare('SELECT enabled, activated_at, updated_at FROM maintenance_control WHERE id = 1')
+			.first<{ enabled: number; activated_at: string | null; updated_at: string }>();
+		try {
+			const now = new Date().toISOString();
+			await db.prepare('UPDATE maintenance_control SET enabled = 1, activated_at = ?, updated_at = ? WHERE id = 1').bind(now, now).run();
+			await makeDue(botId);
+			const before = (await pendingNotices(botId)).rows[0]!;
+			await runAlarm(botId);
+			// The participant is idle, and the alarm still writes nothing to D1.
+			expect(await failureNotifications(botId)).toEqual([]);
+			const held = await pendingNotices(botId);
+			expect(held.rows).toEqual([expect.objectContaining({ event_key: before.event_key, attempts: before.attempts })]);
+			expect(held.rows[0]!.next_attempt_at).toBeGreaterThan(Date.now());
+			expect(held.alarm).toBe(held.rows[0]!.next_attempt_at);
+		} finally {
+			await db.prepare('UPDATE maintenance_control SET enabled = ?, activated_at = ?, updated_at = ? WHERE id = 1')
+				.bind(prior!.enabled, prior!.activated_at, prior!.updated_at).run();
+		}
+		await makeDue(botId);
+		await runAlarm(botId);
+		expect(await failureNotifications(botId)).toHaveLength(1);
+		expect(await pendingNotices(botId)).toEqual({ rows: [], alarm: null });
+	}, 30_000);
+
+	it('retires a saved notice for a participant that deletion tombstoned', async () => {
+		const { botId } = await savedFailureNotice('ovl-del');
+		// The D1 half of deletion, before the runtime object hears of it.
+		await testEnv.BICKR_D1.prepare("UPDATE bots_index SET deleted_at = ?, lifecycle_state = 'deleting' WHERE bot_id = ?").bind(new Date().toISOString(), botId).run();
+		await makeDue(botId);
+		await runAlarm(botId);
+		expect(await failureNotifications(botId)).toEqual([]);
+		expect(await pendingNotices(botId)).toEqual({ rows: [], alarm: null });
+	}, 30_000);
+
+	it('drops a due notice older than 24 hours without sending it', async () => {
+		const { botId } = await savedFailureNotice('ovl-old');
+		const log = vi.spyOn(console, 'error');
+		await makeDue(botId, Date.now() - 24 * 60 * 60 * 1000 - 60_000);
+		await runAlarm(botId);
+		expect(await failureNotifications(botId)).toEqual([]);
+		expect(await pendingNotices(botId)).toEqual({ rows: [], alarm: null });
+		expect(log.mock.calls.some(call => String(call[0]).includes('"reason":"max_age"'))).toBe(true);
+	}, 30_000);
+
 	it('adds no second notice when D1 committed the insert but its acknowledgement was lost', async () => {
 		const fixture = await visitFixture('ovl-lost');
 		const botId = fixture.participant.id;
