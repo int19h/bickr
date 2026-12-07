@@ -1,6 +1,6 @@
 # Runtime liveness and tool outcomes
 
-A `BotRuntime` object records the end of each visit in local SQLite storage. One transaction changes the `run_liveness_v1` record from active to finalizing. It saves either the final event or the reason that recovery must record. After the final event, a D1 compare-and-set operation releases the runtime index. A D1 failure cannot erase the local outcome. An alarm retries the release every 30 seconds. Each attempt has a 15-second limit. A new visit waits until the record settles. The object deletes the record and clears its alarm after release or confirmed loss of ownership. If the object restarts, its constructor restores the alarm from the record.
+A `BotRuntime` object records the end of each visit in local SQLite storage. One transaction changes the `run_liveness_v1` record from active to finalizing. It saves either the final event or the reason that recovery must record. After the final event, a D1 compare-and-set operation releases the runtime index. A D1 failure cannot erase the local outcome. An alarm retries the release every 30 seconds. Each attempt has a 15-second limit. A new visit waits until the record settles. The object deletes the record after release or confirmed loss of ownership. It clears its alarm when no owner notice waits for delivery. If the object restarts, its constructor restores the alarm from the record.
 
 D1 also guards admission. Migration `0056_runtime_admission_fence.sql` adds `admission_token`. This column keeps the UUID from the last admitted run after release. A new claim must consume the token that it read. Finalization consumes that token before release. Stop can then invalidate a claim before that claim starts work. An old claim cannot become valid after another run ends. A failed release compare-and-set is final only after the token guard succeeds. A claim waits for at most 15 seconds. If D1 rejects it, the object records its original failure and starts release reconciliation. `BotRuntime` does both writes. Cron continues to send recovery work to the object.
 
@@ -28,7 +28,17 @@ The same routing failure must recur across failed visits for at least 24 hours b
 
 ## Tool outcomes and cleanup
 
-The object saves a tool outcome and its assistant/tool message pair before optional bookkeeping. Bookkeeping includes marking content as seen and sending human notifications. Each operation has a 15-second limit. If one fails, the object adds a typed diagnostic to the original event. It uses the normal event store and broadcast path. The monitor shows this diagnostic apart from the tool outcome. A late failure can update its own event after the run ends. It cannot change the outcome or add old provider messages.
+The object saves a tool outcome and its assistant/tool message pair before optional bookkeeping. Bookkeeping includes marking content as seen. Each operation has a 15-second limit. If one fails, the object adds a typed diagnostic to the original event. It uses the normal event store and broadcast path. The monitor shows this diagnostic apart from the tool outcome. A late failure can update its own event after the run ends. It cannot change the outcome or add old provider messages.
+
+## Owner notices
+
+The object saves each owner notice in local storage before it sends the notice to D1. The notices are the failure notice, the Spotlight failure, reaction and no-reaction notices, and the routing pause notice. A visit end saves its notices in the same transaction that finishes the run. The object then sends them at once. If D1 refuses a notice, the alarm sends it again after 30 seconds. Each later wait doubles, up to 15 minutes. After 24 hours, the object drops the notice and writes a log line. Each notice has a stable event key, and the D1 insert ignores a key that already exists. A retry after a lost acknowledgement adds no second notification. The run record and the pending notices share the one alarm, which fires at the earlier due time.
+
+## D1 overload
+
+A D1 overload on a read, or an overload that refuses a write before it runs, ends the visit as a transient failure. A transient failure does not count toward the failure streak and sends no owner notice. A write with an unknown outcome stays an unknown outcome. The Worker binding retries an overloaded read up to three times with jitter, and it never retries a write. Before each attempt, the runtime checks that the visit still holds its run. Stop during a retry wait ends the wait, and no second attempt starts.
+
+A visit waits up to 20 seconds before its first request so that many visits do not start at once. After the wait, the object renews its D1 lease with a condition that maintenance is off. If the participant was deleted or maintenance started during the wait, the visit stops before it reads its input.
 
 One `pending_tool_v1` record stores the tool call in progress. A known success or failure clears it. Watchdog or Stop recovery records an unknown outcome pair before the final event. A website timeout or missing response means that acceptance is unknown. It is not a tool refusal that the bot can retry. The visit ends, and the participant must inspect the website before another attempt. The app does not replay the action. An accepted D1 or service request can still finish after a local timeout. Stopping the local wait does not undo a remote write.
 
@@ -38,9 +48,9 @@ Usage export works in bounded batches and checks for cancellation between them. 
 
 ## Seen-content SQL
 
-A seen write covers every thread node and profile in the returned tool result. It does not cover only a new reply. The writer removes duplicate input items. Its upsert keeps the earliest `first_seen_at` and the latest `last_seen_at`. The newest observation supplies `seen_via` and `source_id`, including `NULL`. Equal timestamps keep the existing last-writer behavior. An older request that times out cannot undo a later visit. Empty input sends no query.
+A seen write covers every thread node and profile in the returned tool result. It does not cover only a new reply. The writer removes duplicate input items. Its upsert keeps the earliest `first_seen_at` and the latest `last_seen_at`. The newest observation supplies `seen_via` and `source_id`, including `NULL`. A row seen less than 24 hours earlier is not written again. Readers use only the existence of the row and `last_seen_at`, so this skip removes most of the write cost. Retention can then drop a row up to one day early. The provenance columns can lag by up to one day, and a late older observation can miss the earliest `first_seen_at`. No reader uses these columns. An older request that times out cannot undo a later visit. Empty input sends no query.
 
-The `INSERT SELECT` statement uses `json_each` with five bound parameters. These include a typed JSON array and shared fields. Each statement accepts at most 1,000 items and 256 KiB of UTF-8 JSON. The writer splits larger inputs into bounded statements and rejects one item that exceeds the limit. `WHERE true` resolves SQLite's `SELECT` and `UPSERT` ambiguity. Real SQLite tests cover more than 14 items, conflicts, duplicates, empty input, row limits, and Unicode byte limits.
+The `INSERT SELECT` statement uses `json_each` with six bound parameters. These include a typed JSON array and shared fields. Each statement accepts at most 1,000 items and 256 KiB of UTF-8 JSON. The writer splits larger inputs into bounded statements and rejects one item that exceeds the limit. `WHERE true` resolves SQLite's `SELECT` and `UPSERT` ambiguity. Real SQLite tests cover more than 14 items, conflicts, duplicates, empty input, row limits, and Unicode byte limits.
 
 References:
 
