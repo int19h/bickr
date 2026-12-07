@@ -12,7 +12,8 @@ import type { InferenceConfigurationOverridePatch } from '@bickr/shared/inferenc
 import { addInternalServiceAuthHeader, internalServiceUrl } from '@bickr/shared/internal-service';
 import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import { handleAgentRuntimeRequest } from '../../workers/agent-runtime/src/routes';
-import { handleForumCoordinatorRequest } from '../../workers/forum-coordinator/src/index';
+import forumWorker, { ForumCoordinator, WorldCoordinator, type Env as ForumWorkerEnv } from '../../workers/forum-coordinator/src/index';
+import { memoryDurableStorage } from './durable-storage';
 import {
 	authCookie,
 	createBotForTest,
@@ -26,8 +27,12 @@ import {
 	userIdForHandle,
 } from './index-harness';
 
-/** One D1 statement that a visit dispatched, with the application frames that sent it. */
-export type RecordedStatement = { phase: string; sql: string; site: string };
+/**
+ * One D1 binding call that a visit dispatched, with the application frames
+ * that sent it. A batch is one call that holds `statements` SQL statements.
+ * D1 analytics counts statements, and the binding counts calls.
+ */
+export type RecordedStatement = { phase: string; sql: string; site: string; statements: number };
 export type ScriptedToolCall = { id: string; name: string; args: Record<string, unknown> };
 
 type LocalRuntime = {
@@ -82,6 +87,41 @@ function interceptD1(base: D1Database, onDispatch: (sqls: string[]) => Error | v
 		withSession: (constraint?: string) => base.withSession(constraint as D1SessionBookmark),
 		dump: () => base.dump(),
 	} as unknown as D1Database;
+}
+
+type CoordinatorObject = { fetch(request: Request): Promise<Response>; alarm(): Promise<void> };
+
+/**
+ * A Durable Object namespace whose objects run in this isolate with in-memory
+ * storage. The forum Worker routes thread mutations to these objects, so the
+ * coordinator's storage-backed paths (mutation receipts, wake rows and
+ * projections) run as they do in production.
+ */
+function localNamespace(make: (state: DurableObjectState) => CoordinatorObject) {
+	const objects = new Map<string, { object: CoordinatorObject; storage: DurableObjectStorage }>();
+	const namespace = {
+		idFromName: (name: string) => ({ name, toString: () => name, equals: (other: { toString(): string }) => other.toString() === name }),
+		get: (id: { toString(): string }) => {
+			const key = id.toString();
+			let entry = objects.get(key);
+			if (!entry) {
+				const { storage } = memoryDurableStorage();
+				entry = { object: make({ id, storage } as unknown as DurableObjectState), storage };
+				objects.set(key, entry);
+			}
+			const { object } = entry;
+			return { fetch: (input: RequestInfo, init?: RequestInit) => object.fetch(input instanceof Request ? input : new Request(input, init)) };
+		},
+	};
+	/** Run each alarm that an object set, once. */
+	const runAlarms = async () => {
+		for (const { object, storage } of objects.values()) {
+			if (await storage.getAlarm() === null) continue;
+			await storage.deleteAlarm();
+			await object.alarm();
+		}
+	};
+	return { namespace: namespace as unknown as DurableObjectNamespace, runAlarms };
 }
 
 /** The first `depth` application frames of the current stack. */
@@ -190,7 +230,7 @@ export async function recordVisit(
 		const originalEnv = runtime.env;
 		const intercepted = interceptD1(originalEnv.BICKR_D1, (sqls) => {
 			// D1 counts a batch as one query, so record it once.
-			calls.push({ phase, sql: sqls.length === 1 ? sqls[0]! : `BATCH(${sqls.length}) ${sqls.join('; ')}`, site: applicationSite(4) });
+			calls.push({ phase, sql: sqls.length === 1 ? sqls[0]! : `BATCH(${sqls.length}) ${sqls.join('; ')}`, site: applicationSite(4), statements: sqls.length });
 			const fault = faults.find(entry => entry.times > 0 && sqls.some(sql => sql.includes(entry.sql)));
 			if (fault) {
 				fault.times -= 1;
@@ -212,11 +252,25 @@ export async function recordVisit(
 			round += 1;
 			return toolCallStream(next);
 		}));
+		// The forum Worker as production deploys it: its entry and each
+		// coordinator apply the overload boundary to the raw binding themselves.
+		const forumEnv = {
+			BICKR_D1: intercepted,
+			BICKR_KV: testEnv.BICKR_KV,
+			INTERNAL_SERVICE_SECRET: 'test-internal-service-secret',
+			// The forum calls the runtime service only for index repair, which a
+			// normal visit does not reach. A call fails the visit loudly.
+			AGENT_RUNTIME_SERVICE: { fetch: async (request: Request) => { throw new Error(`Unexpected runtime service call: ${request.url}`); } },
+		} as unknown as ForumWorkerEnv;
+		const forums = localNamespace(state => new ForumCoordinator(state, forumEnv));
+		const worlds = localNamespace(state => new WorldCoordinator(state, forumEnv));
+		forumEnv.FORUM_COORDINATOR = forums.namespace;
+		forumEnv.WORLD_COORDINATOR = worlds.namespace;
 		runtime.env = {
 			...originalEnv,
 			BICKR_D1: bounded,
 			FORUM_COORDINATOR_SERVICE: {
-				fetch: (request: Request) => handleForumCoordinatorRequest(request, { BICKR_D1: bounded, BICKR_KV: testEnv.BICKR_KV } as Parameters<typeof handleForumCoordinatorRequest>[1]),
+				fetch: (request: Request) => forumWorker.fetch(request as Parameters<typeof forumWorker.fetch>[0], forumEnv),
 			},
 		};
 		try {
@@ -227,6 +281,11 @@ export async function recordVisit(
 			}));
 			const body = await response.json() as { ok: boolean; data: { run: VisitOutcome['run'] } };
 			expect(body.ok, JSON.stringify(body)).toBe(true);
+			// Coordinator alarms that the visit's writes scheduled, such as a
+			// thread mutation's projection, count as part of the visit.
+			phase = 'after';
+			await forums.runAlarms();
+			await worlds.runAlarms();
 			const events = state.storage.sql.exec<{ type: string; payload_json: string }>("SELECT type, payload_json FROM events WHERE type != 'provider_request' ORDER BY seq").toArray()
 				.map(row => ({ type: row.type, payload: JSON.parse(row.payload_json) as Record<string, unknown> }));
 			const runtimeState = Object.fromEntries(state.storage.sql.exec<{ key: string; value_json: string }>('SELECT key, value_json FROM runtime_state').toArray()
@@ -238,6 +297,16 @@ export async function recordVisit(
 		}
 	});
 	return { outcome, calls };
+}
+
+/** Binding calls in one phase. A batch is one call. */
+export function bindingCalls(calls: RecordedStatement[], phase: string): number {
+	return calls.filter(call => call.phase === phase).length;
+}
+
+/** SQL statements in one phase. Each statement in a batch counts. */
+export function sqlStatements(calls: RecordedStatement[], phase: string): number {
+	return calls.filter(call => call.phase === phase).reduce((total, call) => total + call.statements, 0);
 }
 
 /** Statement counts per site and SQL prefix, most frequent first. */

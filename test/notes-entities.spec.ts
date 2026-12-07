@@ -10,7 +10,7 @@ function countingD1(): { db: D1DatabaseLike; statements: () => number } {
 	let statements = 0;
 	const db: D1DatabaseLike = {
 		prepare: (query) => { statements++; return testEnv.BICKR_D1.prepare(query); },
-		batch: (list) => testEnv.BICKR_D1.batch(list),
+		batch: (list) => testEnv.BICKR_D1.batch(list as D1PreparedStatement[]),
 	};
 	return { db, statements: () => statements };
 }

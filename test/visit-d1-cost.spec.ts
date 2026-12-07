@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { recordVisit, statementCounts, visitFixture, type RecordedStatement, type ScriptedToolCall } from './helpers/visit-recorder';
+import { bindingCalls, recordVisit, sqlStatements, statementCounts, visitFixture, type RecordedStatement, type ScriptedToolCall } from './helpers/visit-recorder';
 import { testEnv } from './helpers/index-harness';
 
 afterEach(() => vi.restoreAllMocks());
@@ -23,11 +23,12 @@ describe('D1 cost of one visit', () => {
 		const { outcome, calls } = await recordVisit(fixture.participant.id, readingScript(fixture));
 		expect(outcome.run, JSON.stringify(outcome)).toMatchObject({ status: 'completed' });
 		// Set to true to print the per-site counts used in the D1 cost report.
+		// Run vitest with --disableConsoleIntercept to see the output.
 		const printReport = false;
 		if (printReport) {
 			console.log(JSON.stringify({
-				startTotal: calls.filter(call => call.phase === 'start').length,
-				loopTotal: calls.filter(call => call.phase === 'loop').length,
+				calls: { start: bindingCalls(calls, 'start'), loop: bindingCalls(calls, 'loop'), after: bindingCalls(calls, 'after') },
+				statements: { start: sqlStatements(calls, 'start'), loop: sqlStatements(calls, 'loop'), after: sqlStatements(calls, 'after') },
 				start: statementCounts(calls, 'start'),
 				loop: statementCounts(calls, 'loop'),
 			}, null, 1));
@@ -35,7 +36,7 @@ describe('D1 cost of one visit', () => {
 		// Inference settings are resolved once at admission. Comment reads reuse
 		// them instead of reading the graph version and configuration path again.
 		expect(count(calls, 'FROM inference_graph_users')).toBe(1);
-		expect(count(calls, 'WITH RECURSIVE path')).toBeLessThanOrEqual(1);
+		expect(count(calls, 'WITH RECURSIVE configuration_path')).toBeLessThanOrEqual(1);
 		// The participant row, its clone source and the source's owner come from
 		// one statement; no separate clone-source lookup remains.
 		expect(calls.filter(call => /^SELECT .* FROM bot_clone_sources WHERE bot_id = \?/.test(call.sql))).toEqual([]);
@@ -51,9 +52,16 @@ describe('D1 cost of one visit', () => {
 		expect(calls.filter(call => call.phase === 'start' && call.sql.includes('admission_token AS admissionToken'))).toHaveLength(1);
 		// The shared-forum list is filtered in SQL.
 		expect(count(calls, 'f.personal_bot_id IS NULL')).toBeGreaterThan(0);
-		// Baseline on 719f7b5b with this fixture: 27 start and 111 loop statements.
-		expect(calls.filter(call => call.phase === 'start').length).toBeLessThanOrEqual(20);
-		expect(calls.filter(call => call.phase === 'loop').length).toBeLessThanOrEqual(78);
+		// Replies and votes run through the forum Worker and its storage-backed
+		// coordinator, so the durable mutation path is part of the count.
+		expect(count(calls, 'INSERT INTO thread_mutation_wakes')).toBeGreaterThan(0);
+		// Binding calls count a batch once. D1 analytics counts each statement in
+		// a batch, so both are bounded. Baseline on 719f7b5b with this fixture:
+		// 27 start and 108 loop calls, 28 start and 128 loop statements.
+		expect(bindingCalls(calls, 'start')).toBeLessThanOrEqual(18);
+		expect(bindingCalls(calls, 'loop')).toBeLessThanOrEqual(75);
+		expect(sqlStatements(calls, 'start')).toBeLessThanOrEqual(19);
+		expect(sqlStatements(calls, 'loop')).toBeLessThanOrEqual(95);
 	});
 
 	it('stops a visit whose participant is deleted between rounds before its next tool runs', async () => {
