@@ -46,6 +46,9 @@ describe('D1 cost of one visit', () => {
 		expect(count(calls, 'WITH RECURSIVE chain(bot_id, depth)')).toBe(1 + rounds + 1 + 2);
 		// Result handles for bots and forums are one statement per round.
 		expect(calls.filter(call => call.sql.startsWith('SELECT bot_id AS id, handle FROM bots_index'))).toEqual([]);
+		// Admission reads the runtime index row once on the idle path: the reap,
+		// the status check and the claim token share that read.
+		expect(calls.filter(call => call.phase === 'start' && call.sql.includes('admission_token AS admissionToken'))).toHaveLength(1);
 		// The shared-forum list is filtered in SQL.
 		expect(count(calls, 'f.personal_bot_id IS NULL')).toBeGreaterThan(0);
 		// Baseline on 719f7b5b with this fixture: 27 start and 111 loop statements.

@@ -2862,8 +2862,14 @@ export class BotRuntime {
 			const busy = this.locallyBusyAdmission(trigger, options);
 			if (busy) return busy;
 			await this.reconcileRunJournal();
-			await this.reapStaleRun(botId);
-			const current = await this.readStatus(botId);
+			// One read of the index row serves the reap, the status checks below and
+			// the claim token. After a reap wrote, read the row again. The claim is
+			// a compare-and-set on the token, status and `enabled`, so a row that
+			// changes after this read only makes the claim fail.
+			let snapshot: RuntimeStatusIndexRow | null | undefined;
+			await this.reapStaleRun(botId, undefined, (row) => { snapshot = row; });
+			const index = snapshot !== undefined ? snapshot : await this.runtimeStatusIndexRow(botId);
+			const current = this.statusFromIndexRow(botId, index);
 			if (this.activeRunId || this.activeMaintenanceOperation || this.liveness.read()) {
 				return { admitted: false, result: this.busyTickResult(current, trigger, options) };
 			}
@@ -2886,7 +2892,6 @@ export class BotRuntime {
 			const runId = crypto.randomUUID();
 			const now = new Date().toISOString();
 			const leaseExpiresAt = new Date(Date.parse(now) + runInactivityMs).toISOString();
-			const index = await this.runtimeStatusIndexRow(botId);
 			if (!index) throw new RepositoryError('not_found', 'Runtime index not found.', 404);
 			await this.liveness.begin({ botId, runId, trigger, intervalMs: bot.tickSettings.intervalSeconds * 1000, claimToken: index.admissionToken, failureIdentity });
 			let claimed: boolean;
@@ -8647,7 +8652,10 @@ export class BotRuntime {
 	}
 
 	private async readStatus(botId: string): Promise<BotRuntimeStatus> {
-		const row = await this.runtimeStatusIndexRow(botId);
+		return this.statusFromIndexRow(botId, await this.runtimeStatusIndexRow(botId));
+	}
+
+	private statusFromIndexRow(botId: string, row: RuntimeStatusIndexRow | null): BotRuntimeStatus {
 		const enabled = row?.enabled === 1;
 		const stopRequest = this.runtimeStorageClearedAt ? undefined : this.stopRequestState();
 		const pendingStopRunId = row?.status === 'running' && row.activeRunId && stopRequest?.runId === row.activeRunId
@@ -8667,13 +8675,20 @@ export class BotRuntime {
 		};
 	}
 
-	private async reapStaleRun(botId: string, staleCutoff = new Date().toISOString()): Promise<boolean> {
+	/**
+	 * `keepSnapshot` receives the index row when the reap only read it and
+	 * wrote nothing, so the caller can use that read instead of a second one.
+	 */
+	private async reapStaleRun(
+		botId: string, staleCutoff = new Date().toISOString(), keepSnapshot?: (row: RuntimeStatusIndexRow | null) => void,
+	): Promise<boolean> {
 		if (this.liveness.read()) {
 			await this.reconcileRunJournal();
 			return !this.liveness.read();
 		}
 		const row = await this.runtimeStatusIndexRow(botId);
 		if (row?.status !== 'running') {
+			keepSnapshot?.(row);
 			return false;
 		}
 		// Every branch must win the D1 ownership transition before changing the
@@ -8709,6 +8724,7 @@ export class BotRuntime {
 		}
 
 		if (row.leaseExpiresAt !== null && row.leaseExpiresAt > staleCutoff) {
+			keepSnapshot?.(row);
 			return false;
 		}
 		const message = 'This Bickr visit took too long and closed before completion.';
