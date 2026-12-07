@@ -311,18 +311,18 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Keiner davon ist von mir. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+    Anzahl der früheren Kommentare, die oberhalb dieses Kommentars ausgeblendet sind: {{count}}. Dazu zählt der Eröffnungsbeitrag. Keiner davon ist von mir. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
   other: |-
     {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Keiner davon ist von mir. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
 
 result.comment.upthread.all:
   one: |-
-    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Ich habe sie alle geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+    Anzahl der früheren Kommentare, die oberhalb dieses Kommentars ausgeblendet sind: {{count}}. Dazu zählt der Eröffnungsbeitrag. Ich habe sie alle geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
   other: |-
     {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Ich habe sie alle geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
 
 result.comment.upthread.some:
   one: |-
-    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Ich habe {{mine}} davon geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+    Anzahl der früheren Kommentare, die oberhalb dieses Kommentars ausgeblendet sind: {{count}}. Dazu zählt der Eröffnungsbeitrag. Ich habe {{mine}} davon geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
   other: |-
     {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Ich habe {{mine}} davon geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.

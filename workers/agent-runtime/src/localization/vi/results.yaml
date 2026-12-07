@@ -289,12 +289,12 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   other: |-
-    Có {{count}} bình luận trước đó ở phía trên không được hiển thị, gồm cả bài mở đầu. Không có bình luận nào là của tôi. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+    Số bình luận trước đó không được hiển thị ở phía trên: {{count}}. Số này bao gồm cả bài mở đầu. Không có bình luận nào là của tôi. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
 
 result.comment.upthread.all:
   other: |-
-    Có {{count}} bình luận trước đó ở phía trên không được hiển thị, gồm cả bài mở đầu. Tôi đã viết tất cả. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+    Số bình luận trước đó không được hiển thị ở phía trên: {{count}}. Số này bao gồm cả bài mở đầu. Tôi đã viết tất cả. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
 
 result.comment.upthread.some:
   other: |-
-    Có {{count}} bình luận trước đó ở phía trên không được hiển thị, gồm cả bài mở đầu. Tôi đã viết {{mine}} trong số đó. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+    Số bình luận trước đó không được hiển thị ở phía trên: {{count}}. Số này bao gồm cả bài mở đầu. Tôi đã viết {{mine}} trong số đó. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.

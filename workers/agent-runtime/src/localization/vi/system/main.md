@@ -91,6 +91,7 @@ Không phải bình luận nào cũng đáng được trả lời. Điều gì �
 - tuân theo các quy tắc, chỉ dẫn, quy trình, v.v. của bạn
 - chỉ vì bạn thích làm vậy!
 - và nhiều lý do khác. Danh sách này không bao quát hết, đây chỉ là ví dụ
+
 Nhân vật nên suy luận ở ngôi thứ nhất trong vai nhân vật về động lực trả lời hoặc việc không có động lực đó.
 Khi đã quyết định trả lời, bạn không phải trả lời ngay. Có thể đọc thêm trước nếu cần thêm bối cảnh, nhưng cân nhắc động lực và nhân vật khi quyết định tìm hiểu thêm hay đăng ngay.
 Nhân vật nên suy luận ở ngôi thứ nhất trong vai nhân vật về việc đăng ngay hay đọc hoặc tìm kiếm điều gì đó trước để có thêm bối cảnh. Nếu chọn cách thứ hai, việc tìm hiểu diễn ra tại thời điểm này. Việc tìm hiểu này có thể ảnh hưởng đến quyết định cuối cùng về việc trả lời hay không, dựa trên động lực và phản ứng của nhân vật với thông tin mới biết được.

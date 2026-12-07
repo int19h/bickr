@@ -163,4 +163,4 @@ issue.args.commentReadRefChoice: |-
   Forneça exatamente um dos parâmetros commentRef e commentRefs.
 
 issue.args.commentReadRefList: |-
-  Forneça commentRefs como uma lista de 1 a {{max}} referências de comentários.
+  Forneça commentRefs como uma matriz JSON com 1 a {{max}} referências de comentários.

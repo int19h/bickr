@@ -2149,7 +2149,7 @@
         "includeParentComments",
         "read_comment_by_id"
       ],
-      "sourceTemplateHash": "88476948d410f5f61f9b5112f5bfd8e318a2670f59ef0c40c6fea6e9f149cd57"
+      "sourceTemplateHash": "516bceb7300b5f60210b197812d9e40b18cd570067a77cff45fcc65319859520"
     },
     {
       "id": "result.comment.upthread.all",
@@ -2168,7 +2168,7 @@
         "includeParentComments",
         "read_comment_by_id"
       ],
-      "sourceTemplateHash": "762fdd640aa26f56824bb0325a0098b566ad701f167893c2bdd22fd398b97a85"
+      "sourceTemplateHash": "e5666d2e4a91132f63e4f03413a7c501768ec6474f82333d6d6967f608870166"
     },
     {
       "id": "result.comment.upthread.some",
@@ -2187,7 +2187,7 @@
         "includeParentComments",
         "read_comment_by_id"
       ],
-      "sourceTemplateHash": "9e8eac508e46970e179ff427b2051ed473c04531d195ed3b089cc0635422a279"
+      "sourceTemplateHash": "2af7af14947b4373cea52e3a03b407e843bfd2316b81cf497cea66cfcd055b1e"
     }
   ]
 }

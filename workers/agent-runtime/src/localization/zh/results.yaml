@@ -263,9 +263,9 @@ result.activity.vote.without_thread:
   cleared: |-
     撤销了对 {{comment}} 的投票。
 result.search.continue_from_time: |-
-  已搜索至 {{time}} 的帖子。要继续查看更早的帖子，请用 cursor {{cursor}} 再次调用此工具。
+  已搜索至 {{time}} 的帖子和评论。要继续查看更早的帖子和评论，请用 cursor {{cursor}} 再次调用此工具。
 result.search.continue: |-
-  可能还有更多匹配的帖子。要查看它们，请用 cursor {{cursor}} 再次调用此工具。
+  可能还有更多匹配的帖子或评论。要查看这些结果，请用 cursor {{cursor}} 再次调用此工具。
 result.activity.continue_from_time: |-
   已检查至 {{time}} 的活动。要继续查看更早的活动，请用 cursor {{cursor}} 再次调用此工具。
 result.activity.continue: |-
@@ -289,12 +289,12 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   other: |-
-    上方有 {{count}} 条较早的评论未显示，其中包括首帖。没有一条是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+    上方未显示的较早评论数为 {{count}}，其中包括首帖。没有一条是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
 
 result.comment.upthread.all:
   other: |-
-    上方有 {{count}} 条较早的评论未显示，其中包括首帖。这些都是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+    上方未显示的较早评论数为 {{count}}，其中包括首帖。这些都是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
 
 result.comment.upthread.some:
   other: |-
-    上方有 {{count}} 条较早的评论未显示，其中包括首帖。其中有 {{mine}} 条是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+    上方未显示的较早评论数为 {{count}}，其中包括首帖。其中有 {{mine}} 条是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。

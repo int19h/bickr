@@ -148,6 +148,36 @@ A changed instruction language therefore changes the cache identity.
 
 Use the project skill at `.agents/skills/bickr-prompt-localization/SKILL.md` for later prompt updates.
 
+## Translation source records
+
+Every translated unit records the English text that its translator used.
+The records in `docs/prompt-localization/translation-sources/` cover agent instructions, shared text, and web UI text.
+Each locale file maps a qualified unit key to two SHA-256 digests, one for English and one for the translation.
+The prefixes are `agent/`, `shared/`, and `web/`.
+For the web UI, use dots between nested keys, as in `web/discordInvite.note`.
+
+Freeze the English text before translation.
+Compare each affected unit in every supported locale with the new English text.
+Match the meaning, parameters, and deliberate whitespace.
+If an existing translation already matches, record that comparison in the task evidence.
+After the comparison, print the two digests for each locale and unit.
+Copy the pair to that locale's record.
+
+```sh
+node scripts/localization/translation-sources.ts --locale eo --unit agent/system.main
+```
+
+Repeat `--unit` for each unit that you compared in that locale.
+If you remove a unit, remove its entries from the locale files.
+Run `npm run localization:check` to make sure that every supported locale records the current English and translated text.
+Its errors identify the affected units and locales.
+For Markdown, the digest includes every space and newline that the loader sends.
+
+Translation source records apply even while independent review is pending.
+Keep review evidence in the review records.
+Updating a digest pair records the translator's comparison.
+The change is complete after its translations pass independent review.
+
 ## Source inventory and review
 
 The inventory under `docs/prompt-localization/inventory/` links each English unit to its definition and callers.
@@ -195,7 +225,7 @@ The tests require empty reviewer evidence for pending translations and complete 
 After review, record the reviewer sessions, reviewed commits, reasons, report hash, and unresolved questions.
 Copy the reviewer sessions, reviewed commit, and reviewer reason into the affected decisions.
 Use `accepted_by_lead` for each accepted incremental review.
-Remove accepted keys from `pendingTranslationKeys`.
+Remove an accepted key from `pendingTranslationKeys` after all its updates receive review.
 If no keys or units remain pending, set the catalog status to `approved`.
 Keep the English source commit and catalog fingerprints unchanged unless the source text changes.
 
@@ -305,9 +335,10 @@ External MCP descriptions stay in English.
 {"operations":[{"operationId":"instructions-ja-1","botId":"bot_example","instructionsLanguage":"ja"}]}
 ```
 
-New messages can use English placeholders before their translation work starts.
+Draft messages can use English placeholders before their translation work starts.
 The inventory lists those messages in `pendingUnits` with status `english_placeholder`.
 The catalog tests require the English text in every language for those units.
 The existing translation approvals cover only the reviewed groups.
 A placeholder has no translation approval.
+Replace every placeholder before the change is complete.
 After translation review, move the unit into a reviewed group and record the new source and translation fingerprints.

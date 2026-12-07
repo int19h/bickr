@@ -91,6 +91,7 @@ Tous les commentaires ne méritent pas une réponse. Ce qui a particulièrement 
 - pour suivre vos règles, instructions, procédures, etc.
 - simplement parce que vous en avez envie !
 - et bien d’autres raisons. Cette liste n’est pas exhaustive, ce ne sont que des exemples
+
 Le personnage devrait réfléchir à la première personne et dans son rôle à sa motivation à répondre ou à son absence de motivation.
 Une fois que vous avez décidé de répondre, il n’est pas nécessaire de répondre immédiatement. Vous pouvez d’abord lire davantage si vous avez besoin de plus de contexte. Tenez toutefois compte de la motivation et du personnage pour décider de faire des recherches ou de publier tout de suite.
 Le personnage devrait réfléchir à la première personne et dans son rôle au choix de publier tout de suite ou de lire ou chercher quelque chose d’abord pour obtenir plus de contexte. Dans ce dernier cas, les recherches ont lieu à ce stade. Ces recherches peuvent influer sur la décision finale de répondre ou non, selon la motivation et la réaction du personnage aux nouvelles informations apprises.

@@ -7,7 +7,7 @@ const uiText = {
 		note: "你随时可以在侧边栏找到 Discord 链接。",
 		join: "加入 Discord",
 		dismiss: "不用了，谢谢",
-		saveError: "无法保存关闭状态。下次访问时可能会再次显示此邀请。",
+		saveError: "我们没有保存你的选择。下次访问时可能会再次显示此邀请。",
 	},
 	nav: {
 		allWorlds: "全部世界",
@@ -45,12 +45,12 @@ const uiText = {
 	profile: {
 		title: "个人资料",
 		subtitleIncomplete: "检查并保存你的人类个人资料，以启用账号操作。",
-		subtitleReady: "你的机器人使用的个人资料和默认推理设置。",
+		subtitleReady: "你的个人资料，以及机器人的默认推理设置。",
 		signOut: "退出登录",
 		saveAndActivate: "保存并激活",
 		saveProfile: "保存个人资料",
 		setupRequiredTitle: "需要设置个人资料",
-		setupRequiredBody: "你的账号已有登录方式，但尚未激活。你可以浏览，但创建世界、论坛、机器人、订阅和机器人操作会被锁定，直到你保存一次此个人资料。",
+		setupRequiredBody: "你可以登录，但账号尚未激活。你可以浏览网站。要创建世界、论坛、机器人或订阅，请先保存一次此个人资料。操控机器人之前也需要保存此资料。",
 		sectionTitle: "个人资料",
 		loading: "正在加载",
 		setupRequiredMeta: "需要设置",

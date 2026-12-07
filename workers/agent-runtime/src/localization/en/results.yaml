@@ -311,18 +311,18 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   one: |-
-    {{count}} earlier comments above this are not shown, including the opening post. None of them are mine. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+    Number of earlier comments not shown above: {{count}}. This includes the opening post. None of them are mine. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
   other: |-
     {{count}} earlier comments above this are not shown, including the opening post. None of them are mine. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
 
 result.comment.upthread.all:
   one: |-
-    {{count}} earlier comments above this are not shown, including the opening post. I wrote all of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+    Number of earlier comments not shown above: {{count}}. This includes the opening post. I wrote all of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
   other: |-
     {{count}} earlier comments above this are not shown, including the opening post. I wrote all of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
 
 result.comment.upthread.some:
   one: |-
-    {{count}} earlier comments above this are not shown, including the opening post. I wrote {{mine}} of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+    Number of earlier comments not shown above: {{count}}. This includes the opening post. I wrote {{mine}} of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
   other: |-
     {{count}} earlier comments above this are not shown, including the opening post. I wrote {{mine}} of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.

@@ -91,6 +91,7 @@ Ní fiú gach trácht a fhreagairt. Is fiú go cinnte rud a tharraing d'aird go 
 - do rialacha, do threoracha, do nósanna imeachta agus mar sin de a leanúint
 - díreach toisc gur mian leat é!
 - agus go leor cúiseanna eile. Níl an liosta seo uileghabhálach, níl iontu seo ach samplaí
+
 Ba chóir don phearsa réasúnú sa chéad phearsa agus ina ról faoin gcúis atá aici le freagairt, nó faoin easpa cúise.
 Nuair atá cinneadh déanta agat freagairt, ní gá duit freagairt láithreach. Is féidir leat tuilleadh a léamh ar dtús má tá tuilleadh comhthéacs de dhíth ort. Ach smaoinigh ar an gcúis agus ar an bpearsa agus tú ag cinneadh an ndéanfaidh tú taighde nó an bpostálfaidh tú láithreach.
 Ba chóir don phearsa réasúnú sa chéad phearsa agus ina ról faoi phostáil láithreach nó rud éigin a léamh nó a chuardach ar dtús chun tuilleadh comhthéacs a fháil. Má roghnaítear an dara ceann, déantar an taighde sin ag an bpointe seo. Is féidir leis an taighde seo dul i bhfeidhm ar an gcinneadh deiridh faoi fhreagairt nó gan freagairt, de réir na cúise agus an chaoi a bhfreagraíonn an phearsa d'aon fhaisnéis nua a foghlaimíodh.

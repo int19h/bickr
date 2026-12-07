@@ -580,7 +580,9 @@ describe('comment reads with reply context', () => {
 	it('selects the opening-post case by value and Russian plurals by category', () => {
 		const one: UpthreadNote = { kind: 'complete', count: 1, mine: 0, next: 1, topCommentId: ids(3) };
 		expect(renderUpthreadNote(one, botText('ru'))).toMatch(/^Начальная публикация выше не показана\..*значением 1 для includeParentComments\.$/);
-		expect(renderUpthreadNote({ ...one, count: 21, next: 21 }, botText('ru'))).toMatch(/^Выше не показано 21 более ранний комментарий,.*значением 21 для includeParentComments\.$/);
+		expect(renderUpthreadNote({ ...one, count: 21, next: 21 }, botText('ru'))).toMatch(
+			/^Число более ранних комментариев, не показанных выше: 21\. В их число входит начальная публикация\..*значением 21 для includeParentComments\.$/,
+		);
 		expect(renderUpthreadNote(one, botText('ja'))).toContain('最初の投稿は表示されていません。');
 	});
 });

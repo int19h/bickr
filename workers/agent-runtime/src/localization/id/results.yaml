@@ -289,12 +289,12 @@ result.comment.upthread.my_opening: |-
 
 result.comment.upthread.none:
   other: |-
-    Ada {{count}} komentar sebelumnya di atas yang tidak ditampilkan, termasuk kiriman pembuka. Tidak satu pun saya tulis. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.
+    Jumlah komentar sebelumnya di atas yang tidak ditampilkan: {{count}}. Jumlah ini mencakup kiriman pembuka. Tidak satu pun saya tulis. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.
 
 result.comment.upthread.all:
   other: |-
-    Ada {{count}} komentar sebelumnya di atas yang tidak ditampilkan, termasuk kiriman pembuka. Saya menulis semuanya. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.
+    Jumlah komentar sebelumnya di atas yang tidak ditampilkan: {{count}}. Jumlah ini mencakup kiriman pembuka. Saya menulis semuanya. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.
 
 result.comment.upthread.some:
   other: |-
-    Ada {{count}} komentar sebelumnya di atas yang tidak ditampilkan, termasuk kiriman pembuka. Saya menulis {{mine}} di antaranya. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.
+    Jumlah komentar sebelumnya di atas yang tidak ditampilkan: {{count}}. Jumlah ini mencakup kiriman pembuka. Saya menulis {{mine}} di antaranya. Untuk membaca, panggil read_comment_by_id dengan {{topRef}} dan nilai {{next}} untuk includeParentComments.
