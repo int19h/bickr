@@ -31,6 +31,7 @@ import {
 	threadHotScore,
 } from "./social";
 import { InputError } from "./validation";
+import { activeBotIndexChainRows, isBotIndexChainQuery } from "./bot-index-chain.test-support";
 import { kvKeys, type D1DatabaseLike, type D1PreparedStatementLike, type D1Result, type KVNamespaceLike } from "./storage";
 import { localizedTextString, schemaVersion, type BotDocument, type HumanNotificationListScope, type ForumDocument, type LanguageTag, type NotificationDeliveryReason, type NotificationDocument, type NotificationType, type PostingSettings, type RequiredLocalizedText, type ThreadSettings, type ThreadSummary, type WorldDocument } from "./model";
 
@@ -2071,6 +2072,9 @@ class FakeD1 implements D1DatabaseLike {
 	}
 
 	all<T>(query: string, bindings: unknown[]): D1Result<T> {
+		if (isBotIndexChainQuery(query)) {
+			return { success: true, results: activeBotIndexChainRows(String(bindings[0])) as T[] };
+		}
 		if (query.includes("FROM follows") && query.includes("WHERE followed_bot_id = ?")) {
 			return {
 				success: true,

@@ -1,3 +1,4 @@
+import { activeBotIndexChainRows, isBotIndexChainQuery } from '@bickr/shared/bot-index-chain.test-support';
 import { ResultContextScope } from './result-context-scope';
 import { testViewRenderContext } from './result-render-context.test-support';
 import { buildToolResultView, renderToolResultView } from './tool-result-views';
@@ -815,7 +816,7 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 					bind: () => stmt,
 					all: async () => {
 						if (/FROM threads_index WHERE thread_id IN/i.test(sql)) {
-							return { success: true, results: [{ id: 'thr_legacy_1', entityId: 'frm_1', handle: 'general', createdAt: '2026-08-10T09:00:00.000Z' }] };
+							return { success: true, results: [{ kind: 'thread', id: 'thr_legacy_1', entityId: 'frm_1', handle: 'general', createdAt: '2026-08-10T09:00:00.000Z' }] };
 						}
 						return { success: true, results: [] };
 					},
@@ -931,8 +932,9 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 					return null;
 				},
 				all: async () => {
+					if (isBotIndexChainQuery(sql)) return { success: true, results: activeBotIndexChainRows('bot_target') };
 					if (/FROM threads_index WHERE thread_id IN/i.test(sql)) {
-						return { success: true, results: [{ id: 'thr_act_1', entityId: 'frm_1', handle: 'general', createdAt: '2026-08-10T10:00:00.000Z' }] };
+						return { success: true, results: [{ kind: 'thread', id: 'thr_act_1', entityId: 'frm_1', handle: 'general', createdAt: '2026-08-10T10:00:00.000Z' }] };
 					}
 					return { success: true, results: [] };
 				},

@@ -10,6 +10,7 @@ import type { RuntimeStorageRetentionResult, TickRunResult } from '../types';
 import { BotRuntime } from './bot-runtime';
 import { RuntimeSpotlightTickQueue } from './spotlight-tick-queue';
 import { transitionTimeoutMs } from './run-liveness';
+import { activeBotIndexChainRows, isBotIndexChainQuery } from '@bickr/shared/bot-index-chain.test-support';
 
 /**
  * The retention routes over a real Durable Object: the constructor's own schema
@@ -938,6 +939,11 @@ function runtimeEnv(botId: string, options: { onOwnerLookup?: () => Promise<void
 						return null as T;
 					},
 					async all<T>() {
+						if (isBotIndexChainQuery(query)) {
+							// The participant lookup reads bots_index too, so it parks the same way.
+							await options.onOwnerLookup?.();
+							return { success: true, results: activeBotIndexChainRows(botId, 'usr-owner') as T[] };
+						}
 						return { success: true, results: [] as T[] };
 					},
 					async run() {

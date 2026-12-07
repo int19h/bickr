@@ -94,6 +94,7 @@
 		"./localization/*": "./src/.generated/localization/*.ts",
 		"./instruction-issues": "./src/instruction-issues.ts",
 		"./bot-service-issues": "./src/bot-service-issues.ts",
+		"./bot-index-chain.test-support": "./src/bot-index-chain.test-support.ts",
 		"./content-limits": "./src/content-limits.ts",
 		"./text-token-estimate": "./src/text-token-estimate.ts",
 		"./instruction-localization-migration": "./src/instruction-localization-migration.ts",

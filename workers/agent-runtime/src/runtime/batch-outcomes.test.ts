@@ -1,3 +1,4 @@
+import { activeBotIndexChainRows, isBotIndexChainQuery } from '@bickr/shared/bot-index-chain.test-support';
 import { describe, expect, it } from 'vitest';
 import { botText } from '../localization';
 import { RuntimeTools, type RuntimeToolsRuntime } from './tools';
@@ -129,6 +130,9 @@ describe('per-target batch outcomes', () => {
 			};
 			const db = {
 				prepare: (sql: string) => {
+					if (isBotIndexChainQuery(sql)) {
+						return { bind: (id: string) => ({ all: async () => ({ success: true, results: activeBotIndexChainRows(id) }) }) };
+					}
 					if (sql.includes('FROM bots_index') && sql.includes('WHERE bot_id = ?')) {
 						return {
 							bind: (id: string) => ({
