@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
   "locale": "ru",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Russian catalog after both reviewers accept the exact final follow-up. Prompt terminology separates the complete persona prompt from a marked instruction. Guillemets wrap inserted titles without changing authored bytes. All initial comma, gender-neutral narration, entity-case, and count-bound choices preserve the source.",
   "terminologyDecisions": {
     "prompt": "Use промпт for the technical instruction document. Do not confuse it with a provider request or the character description.",
@@ -245,10 +245,16 @@
         "system.main": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
           "finalValueHash": "bb41b48debea71c4b96b3e0b00da66a5316355fbe487e21f239e4e3e12f905e1"
         }
       }
@@ -741,10 +747,16 @@
           "finalValueHash": "c34ec1d77fa4755f638f6cfc49e601a1d583d05af8df8e9e62cd3d9938b75a61",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         }
       }
     },
@@ -766,10 +778,16 @@
           "finalValueHash": "34175a5ffe47955e7ccbac82c6adce53aa72fbc00ff21d1d137bfd3d3229eedf",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Document the 1,000-thread / 7-day Hot window and hidden-forum truncation behavior in list_hot_threads across all locales (spec 8.3.3).",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         }
       }
     },
@@ -972,10 +990,16 @@
           "finalValueHash": "488a3a328f0108ea98067a089cf1d08185a51dbac7714f45e8587b722a04119b",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         }
       }
     },
@@ -1010,10 +1034,16 @@
           "finalValueHash": "488a3a328f0108ea98067a089cf1d08185a51dbac7714f45e8587b722a04119b",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         }
       }
     },
@@ -1475,10 +1505,16 @@
           "finalValueHash": "03341964074a8d3377f61889bba8991555fa5b780825692e01a69e47bf74210b",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         }
       }
     },
@@ -3798,28 +3834,46 @@
         "synthetic.reasoning.notification_read.one": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "062f2ff47096765223d7c2b564ed4dc9c257caa720e761a1f22b9b7227b7898e"
         },
         "synthetic.reasoning.notification_read.many": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "53cb4be44ff30417c43e608011715343a8e258b84422ce4e947695afa1a91608"
         },
         "synthetic.notification_thought": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "df65cdb472efec96353986753dfb9566c925e49fbdd3880ff726af718ae69d47"
         }
       }
@@ -4982,10 +5036,16 @@
           "finalValueHash": "489586dd8e7c2906e8de92230afcda80a4b8aaf1451fd9f6b035433e62fc992d",
           "provenance": "lead_translation",
           "lead": "claude-opus",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the owner-approved English source. Keep the quoted JSON members in the provided and expected parameters, and keep the argument path in a code span.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the instruction to send a JSON object and the direction to use the expected member. Round 3 includes this unit in the approval of the current catalog."
         },
         "issue.args.languageSpecific": {
           "finalValueHash": "b7d59c887aeb672ac9110dde666e93d1f99585912d22d564dc477e6805e32f41",
@@ -5411,19 +5471,31 @@
         "issue.args.commentReadRefChoice": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "f4208ea2ec606cd5d761126b3e368834efeb3bade4354fe5f5745d958395bc4a"
         },
         "issue.args.commentReadRefList": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "3117b1da1d527d174f6e12dcb7ecfd806609404651f392d5b224ac28fb91ff27"
         },
         "issue.args.profilesFollowerRange": {
@@ -7922,116 +7994,194 @@
           "finalValueHash": "29bde1f0d15c8e6efbbb55102784d1483fadd13daec82cee29f1e2f3092e70ab",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         },
         "result.search.continue": {
           "finalValueHash": "f51e05e8c268c1b6c2f33f33d8a59eede0895a7dbf0f3ac0d5b26fd571470ade",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         },
         "result.activity.continue_from_time": {
           "finalValueHash": "cbeca3688eb231ae84572d871f1ef016b13a81c2782e45933642dd65f72038b7",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         },
         "result.activity.continue": {
           "finalValueHash": "88a647286f1956a621183c704d4d7743c7f92f7cc55a9b338e3a6dc5cd6841fd",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         },
         "result.threads.continue_from_time": {
           "finalValueHash": "d1941df07af2f3a0ee8d56f6d058df6b38e192446eccd31f1e9387ae5bd104d4",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         },
         "result.threads.continue": {
           "finalValueHash": "368e247a537b64809f4cccb27c7f3cbd3aab6d5683c626628623390b7680af1a",
           "provenance": "lead_translation",
           "lead": "gemini-neon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-          "reviewerReason": null
+          "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head."
         },
         "result.comment.unavailable": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "822e1f540f031a27125facec3640651eceda2814728f7a7b43a97f5f448ca126"
         },
         "result.comment.upthread.incomplete": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "f3feba4ca2cc23122e34f354d81c9f1f260b86d91af6f3a9704dde996f71cf31"
         },
         "result.comment.upthread.opening": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "a125e1b110b3af933e6863df8f8879df9201573950c078895fd5c2001033ed97"
         },
         "result.comment.upthread.my_opening": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "69924f95d34ce3d6f36a366160ea57887e1b60876001adc96b69038ad2e0af73"
         },
         "result.comment.upthread.none": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
-          "reviewerReason": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
           "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Use a count label in one so totals such as 21 and 101 do not require singular noun agreement.",
           "finalValueHash": "bc828fae017fb242be15f2c048a4a299a5c5a6e1cf87bfa188bef43141cc85bc"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
-          "reviewerReason": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
           "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Use a count label in one so totals such as 21 and 101 do not require singular noun agreement.",
           "finalValueHash": "a4e5d60d97381a4921621ad25bc8726ac3046c925064f65489c37ebdc5465db2"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
-          "reviewerReason": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
           "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Use a count label in one so totals such as 21 and 101 do not require singular noun agreement.",
           "finalValueHash": "2731ebc601e15171157ccf3e0b221a0ad6aa9ec0ce04ebc40b6700a0efee324a"
         },
@@ -8216,37 +8366,61 @@
         "tools.read_comment_by_id.description": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "19aa0e7a646f7f8d9893385408c652935bf811e19749e2ac80816b8e05aec86e"
         },
         "tools.read_comment_by_id.commentRef": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "87968652aec2bdf1141bb401caf9e76bec8fe0d8cefea1089b8e2e1ec2ccb278"
         },
         "tools.read_comment_by_id.commentRefs": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "d9cd2a6da1dff4ff5c29830676b23c9164745609848d395c2a6d889a0963ff2e"
         },
         "tools.read_comment_by_id.includeParentComments": {
           "provenance": "lead_translation",
           "lead": "codex-sol",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
           "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
           "finalValueHash": "878d6baabe562ad76a342f9a5a08ad1438fff729fefd5a97ad8b6f2459aded62"
         }
       },
@@ -8757,10 +8931,16 @@
       "task": "localized-text-string-member",
       "provenance": "lead_translation",
       "lead": "claude-opus",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
       "leadReason": "Translate the owner-approved English source. Keep the quoted JSON members in the provided and expected parameters, and keep the argument path in a code span.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 1 accepted the instruction to send a JSON object and the direction to use the expected member. Round 3 includes this unit in the approval of the current catalog.",
       "sourceCommit": "30ad2866be1dda0721bb1c1bcf3aa756829bb971",
       "previousCatalogSourceHash": "dc0b823a0529b7992b6c9310b8e3e6d94e67163276f802b612ea958457d8f995",
       "catalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
@@ -8769,9 +8949,9 @@
       "units": [
         "issue.args.localizedObjectSentAsString"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd",
       "uncertainties": [],
       "previousDecisions": {
         "issue.args.localizedObjectSentAsString": {
@@ -8793,10 +8973,16 @@
       "task": "bounded-search-cursor-continuation",
       "provenance": "lead_translation",
       "lead": "gemini-neon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
       "leadReason": "Translate the cursor argument description and bounded continuation messages while preserving protected cursor/nextCursor tokens and existing locale terminology.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head.",
       "sourceCommit": "1c6f2573caf2c6ab5c51ad8a9331b61683e4316f",
       "previousCatalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
       "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
@@ -8813,19 +8999,25 @@
         "result.threads.continue",
         "tools.list_hot_threads.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd",
       "uncertainties": []
     },
     {
       "task": "svg-security-only",
       "provenance": "lead_translation",
       "lead": "claude-opus",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
       "leadReason": "Remove the translated names of filters and markers from the list of excluded SVG features, the clause with the svgElements element limit, and the sentence that forbids reference cycles. Keep every other word of both paragraphs.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 1 accepted the SVG features, restrictions, size limit, and local references in all 18 prompts. Round 3 completes approval of the current prompt.",
       "sourceCommit": "fd0c580c26cc7b31da5cfb98ba56808edb47b9d7",
       "previousCatalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
       "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
@@ -8834,9 +9026,9 @@
       "units": [
         "system.main"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd",
       "uncertainties": [],
       "previousDecisions": {
         "system.main": {
@@ -8859,10 +9051,16 @@
       "task": "reply-context",
       "provenance": "lead_translation",
       "lead": "codex-sol",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
       "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
       "sourceCommit": "0267528d658e0b5aa7236b9bab4fa5ee051aeba9",
       "previousCatalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
       "catalogSourceHash": "20361be9cb6257ce49c1f8e1d4a08151f37a84f10a75872d9706552ea35de906",
@@ -8885,9 +9083,9 @@
         "synthetic.reasoning.notification_read.many",
         "synthetic.notification_thought"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd",
       "uncertainties": [],
       "previousFinalTemplateHash": "2b719113c3b656848693d0ef486d5f71581aa6f50b805117c4ff03233c9675d3",
       "finalTemplateHash": "18e62de6802820242664fb7f17cd861cc1ef75ffab99a954357e7d102004955b",
@@ -9047,10 +9245,16 @@
       "task": "translations-catch-up",
       "provenance": "lead_translation",
       "lead": "codex-sol",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
       "leadReason": "Compare the older pending instructions with the current English. Restore the Markdown paragraph break and record any corrections to wording or count forms. Apply the round 1 findings and check the same classes across the pending units.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
       "sourceCommit": "0396e272ce5de3c985eb6044f484252f9843237c",
       "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "units": [
@@ -9059,9 +9263,9 @@
         "result.comment.upthread.all",
         "result.comment.upthread.some"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd",
       "uncertainties": [],
       "previousDecisions": {
         "system.main": {

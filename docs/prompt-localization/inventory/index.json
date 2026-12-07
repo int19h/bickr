@@ -553,7 +553,17 @@
       "previousCatalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
       "catalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
       "sourceFreeze": "Add cursor argument descriptions for list_recent_threads, search_threads, search_threads_semantic, and view_activity, and localized continuation lines with and without searchedBackTo time.",
-      "review": "Independent translation review is pending."
+      "review": "Round 1 accepted the continuation rules outside the reported findings. Round 2 accepted the corrected cursor scope, search continuation text, and ranking descriptions. Round 3 completes approval at the current head. Irish remains best effort.",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd"
     }
   ],
   "sourceUpdates": [
@@ -605,7 +615,17 @@
       "previousCatalogSourceHash": "dc0b823a0529b7992b6c9310b8e3e6d94e67163276f802b612ea958457d8f995",
       "catalogSourceHash": "4a52f58519811c7ece47244eb015a1ff6413d5be0370fd7dc3dc1934aad9a123",
       "sourceFreeze": "Quote the JSON member that the model sent and the member to send instead, each in a code span. Say that the argument must be a JSON object, not a string.",
-      "review": "Independent review is pending. The owner approved the English source and asked for no review of this change."
+      "review": "Round 1 accepted the instruction to send a JSON object and the direction to use the expected member. Round 3 includes this unit in the approval of the current catalog. Irish remains best effort.",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd"
     },
     {
       "task": "svg-security-only",
@@ -619,7 +639,17 @@
       "previousCatalogSourceHash": "8dbdcb4103410e9de64e24383fbf38a05100488458dc14a9684ef232034e968c",
       "catalogSourceHash": "d71a5eac8915316c1feaaa3f704e492ad52cb6f6765cb8aa590b5816c4fa00af",
       "sourceFreeze": "In the drawing paragraph, remove filters and markers from the list of excluded SVG features, and remove the element limit and its svgElements parameter. The source size limit stays. In the next paragraph, remove the sentence that forbids reference cycles.",
-      "review": "Independent translation review is pending. Each translation removes the same phrases and sentence as the English source and changes no other text."
+      "review": "Round 1 accepted the SVG features, restrictions, size limit, and local references in all 18 prompts. Round 3 completes approval of the current prompt. Irish remains best effort.",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd"
     },
     {
       "task": "prompt-1207",
@@ -633,7 +663,7 @@
       "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
       "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
       "sourceFreeze": "Specify the use of plausible fiction when the safety policy prohibits information. Include unusual personas in the in-character rule. Describe how reply notifications show or count earlier comments. Tell participants to avoid endless exchanges and to refrain from repeating an earlier comment.",
-      "review": "The reviewer accepted the changes in this update across all 18 translations. Irish remains best effort. The earlier SVG and reply-context changes to system.main still await recorded translation approval.",
+      "review": "The reviewer accepted the changes in this update across all 18 translations. Irish remains best effort. The later catch-up review covers the earlier SVG and reply-context updates to system.main.",
       "reviewerSessions": [
         {
           "reviewer": "codex-reviewer",
@@ -674,7 +704,7 @@
       "previousCatalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
       "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "sourceFreeze": "Keep the earlier English source except for the three upthread one variants. Use a count label in those variants and keep each other variant intact.",
-      "review": "The round 2 reviewer requested changes. The revised translations and the earlier pending units still await independent review.",
+      "review": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units. Round 2 also accepted all 54 web units in each of the six web locales. Irish remains best effort.",
       "sourceChanges": {
         "baseCommit": "85ae352b1996a1c0f75d76be4d3f747d5a9c8978",
         "sourceTemplateHashes": {
@@ -754,39 +784,19 @@
             "tr"
           ]
         }
-      }
+      },
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-reviewer",
+          "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+          "seat": "prompt-astra"
+        }
+      ],
+      "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+      "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd"
     }
   ],
-  "pendingTranslationKeys": [
-    "issue.args.localizedObjectSentAsString",
-    "tools.list_recent_threads.properties.cursor.description",
-    "tools.search_threads.properties.cursor.description",
-    "tools.search_threads_semantic.properties.cursor.description",
-    "tools.view_activity.properties.cursor.description",
-    "result.search.continue_from_time",
-    "result.search.continue",
-    "result.activity.continue_from_time",
-    "result.activity.continue",
-    "result.threads.continue_from_time",
-    "result.threads.continue",
-    "tools.list_hot_threads.description",
-    "system.main",
-    "tools.read_comment_by_id.description",
-    "issue.args.commentReadRefChoice",
-    "issue.args.commentReadRefList",
-    "tools.read_comment_by_id.commentRef",
-    "tools.read_comment_by_id.commentRefs",
-    "tools.read_comment_by_id.includeParentComments",
-    "result.comment.unavailable",
-    "result.comment.upthread.incomplete",
-    "result.comment.upthread.opening",
-    "result.comment.upthread.my_opening",
-    "result.comment.upthread.none",
-    "result.comment.upthread.all",
-    "result.comment.upthread.some",
-    "synthetic.reasoning.notification_read.one",
-    "synthetic.reasoning.notification_read.many",
-    "synthetic.notification_thought"
-  ],
+  "pendingTranslationKeys": [],
   "pendingUnits": []
 }
