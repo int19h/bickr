@@ -8,6 +8,8 @@ export const ownerNoticeRetryBaseMs = 30_000;
 export const ownerNoticeRetryCapMs = 15 * 60 * 1000;
 /** A notice that D1 has not taken after this long is dropped with a log. */
 export const ownerNoticeMaxAgeMs = 24 * 60 * 60 * 1000;
+/** While maintenance is on, delivery waits this long before it reads the maintenance state again. */
+export const ownerNoticeMaintenanceRetryMs = 60_000;
 /** Notices one delivery pass sends at most. */
 const deliveryBatchLimit = 10;
 
@@ -60,25 +62,40 @@ export class PendingOwnerNotices {
 		});
 	}
 
-	/** The saved notices with these keys, whatever their retry time. */
-	saved(eventKeys: readonly string[]): PendingOwnerNotice[] {
+	/**
+	 * The saved notices with these keys, whatever their retry time. An expired
+	 * notice is dropped instead.
+	 */
+	saved(eventKeys: readonly string[], now: number): PendingOwnerNotice[] {
 		return this.parse(eventKeys.flatMap((eventKey) => this.storage.sql.exec<StoredRow>(
 			'SELECT event_key, notice_json, created_at, attempts FROM pending_owner_notices WHERE event_key = ?', eventKey,
-		).toArray()));
+		).toArray()), now);
 	}
 
-	/** Notices due at `now`, oldest first. */
+	/**
+	 * Notices due at `now`, oldest first. An expired notice is due, because no
+	 * retry time is later than its expiry, and it is dropped instead.
+	 */
 	due(now: number): PendingOwnerNotice[] {
 		return this.parse(this.storage.sql.exec<StoredRow>(
 			'SELECT event_key, notice_json, created_at, attempts FROM pending_owner_notices WHERE next_attempt_at <= ? ORDER BY next_attempt_at LIMIT ?',
 			now, deliveryBatchLimit,
-		).toArray());
+		).toArray(), now);
 	}
 
-	/** An unreadable row is dropped with a log. */
-	private parse(rows: readonly StoredRow[]): PendingOwnerNotice[] {
+	/**
+	 * The rows that can still be sent. An unreadable row, and a row past its
+	 * maximum age, are dropped with a log before any attempt, so neither a late
+	 * alarm nor a healthy retry sends an expired notice.
+	 */
+	private parse(rows: readonly StoredRow[], now: number): PendingOwnerNotice[] {
 		const due: PendingOwnerNotice[] = [];
 		for (const row of rows) {
+			if (now - row.created_at >= ownerNoticeMaxAgeMs) {
+				console.error(JSON.stringify({ event: 'owner_notice_dropped', reason: 'max_age', eventKey: row.event_key, attempts: row.attempts }));
+				this.delivered(row.event_key);
+				continue;
+			}
 			const notice = JSON.parse(row.notice_json) as RuntimeOwnerNotice;
 			// The writer above stores only these kinds. A row of another kind
 			// cannot be sent, so it is dropped rather than retried forever.
@@ -107,10 +124,25 @@ export class PendingOwnerNotices {
 			return;
 		}
 		const delay = Math.min(ownerNoticeRetryCapMs, ownerNoticeRetryBaseMs * 2 ** pending.attempts);
+		// The next attempt is never later than the expiry, so the alarm wakes in
+		// time to drop the notice.
 		this.storage.sql.exec(
-			'UPDATE pending_owner_notices SET attempts = attempts + 1, next_attempt_at = ? WHERE event_key = ?',
-			now + delay, pending.eventKey,
+			'UPDATE pending_owner_notices SET attempts = attempts + 1, next_attempt_at = min(?, created_at + ?) WHERE event_key = ?',
+			now + delay, ownerNoticeMaxAgeMs, pending.eventKey,
 		);
+	}
+
+	/**
+	 * Move notices to a later attempt without counting a failed attempt, for
+	 * example while maintenance is on. The time is capped at each expiry.
+	 */
+	defer(eventKeys: readonly string[], at: number): void {
+		for (const eventKey of eventKeys) {
+			this.storage.sql.exec(
+				'UPDATE pending_owner_notices SET next_attempt_at = min(?, created_at + ?) WHERE event_key = ?',
+				at, ownerNoticeMaxAgeMs, eventKey,
+			);
+		}
 	}
 
 	/** When the earliest saved notice is due, or null when none is saved. */
