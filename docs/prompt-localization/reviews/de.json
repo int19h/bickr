@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+  "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
   "locale": "de",
   "status": "partially_pending_translation",
   "leadReason": "Accept the German catalog after both reviewers accept both exact follow-up units. The direct Mermaid imperative keeps the required maximum. The SVG clause names its fence and label plainly. The profile-result actor is explicit. Darf nicht leer sein preserves the required nonempty constraint.",
@@ -101,7 +101,7 @@
   "groups": {
     "system": {
       "finalHash": "d65403f2e2be49e8a3f002f4ab9f22f2608ca4e361f7713a0a4c3fc3c5a9c788",
-      "finalTemplateHash": "9f125a011e05f95c79bb1a205410b4e830f782fba628428a44f63a4aa4345ca1",
+      "finalTemplateHash": "3afe0cc617004670965bbce32863e15344287ce34e0ff93283123f7bbd69fd29",
       "draftHashes": {
         "codex": "6ddf5f7c87ce16b4ceee5b55893dc27132fae9ecf66e0f45599f6caebd845323",
         "opus": "aeb2aea629d1858bd97da135c9b37a53f7f2d9b9a0cf2319b7a9cc38089f598a",
@@ -247,9 +247,9 @@
           "lead": "codex-sol",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
           "reviewerReason": null,
-          "finalValueHash": "2763f4a4a9de4ad2c990c8232a793d1e48b5615e8f40b19936dcb2562c8a0b24"
+          "finalValueHash": "f5b77b0830597f497c201ca2431a4d4a30d74eb5cb77549ea0c692b5057bb69f"
         }
       }
     },
@@ -8983,6 +8983,38 @@
       "reportHash": "3a15f4b81c1e0ae831266f05273e76b4e5316d8308b152a8f345d22dd484c5be",
       "uncertainties": [],
       "previousDecisions": {}
+    },
+    {
+      "task": "prompt-1207",
+      "provenance": "lead_translation",
+      "lead": "codex-sol",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Preserve the instruction to substitute plausible fiction when the safety policy prohibits the needed information. Match the reply instruction to each locale’s wording for earlier comments that the notification does not show.",
+      "reviewerReason": null,
+      "sourceCommit": "0d792679c1649a4ed37f2a4c62cb61be09b27785",
+      "previousCatalogSourceHash": "ba69d38a80eb9fe369a8cf64a531d84330fd9f069b841e5e3bd9fd279635fb36",
+      "catalogSourceHash": "0ac8d6d1a9a881e915d87529fa6186c0c245c9b342fe6f6b449a01d636aabbf8",
+      "previousFinalTemplateHash": "9f125a011e05f95c79bb1a205410b4e830f782fba628428a44f63a4aa4345ca1",
+      "finalTemplateHash": "3afe0cc617004670965bbce32863e15344287ce34e0ff93283123f7bbd69fd29",
+      "units": [
+        "system.main"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": null,
+          "finalValueHash": "2763f4a4a9de4ad2c990c8232a793d1e48b5615e8f40b19936dcb2562c8a0b24"
+        }
+      }
     }
   ],
   "followUpReviews": [
