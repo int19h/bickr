@@ -3201,6 +3201,15 @@ export class BotRuntime {
 					console.warn('bot runtime local retention prune failed', botId, error);
 				}
 				this.clearStopRequest(runId);
+				// A Spotlight stays owed until a visit reads it. A direct or queued
+				// Spotlight visit that ended before it read its injection, after a D1
+				// overload, a failure or Stop, puts the unread injections at the front
+				// of the queue. `prepend` skips a read or deleted injection, so a
+				// visit that read its Spotlight puts nothing back.
+				if (mode === 'spotlight' && options.spotlightId && options.injectionIds?.length) {
+					const createdAt = new Date().toISOString();
+					this.spotlightTickQueue().prepend(options.injectionIds.map(injectionId => ({ injectionId, spotlightId: options.spotlightId!, createdAt })));
+				}
 				if (startQueuedSpotlightAfterRun) {
 					try {
 						this.startQueuedSpotlightTick(botId);
@@ -3729,7 +3738,7 @@ export class BotRuntime {
 
 	private startQueuedSpotlightTick(botId: string): void {
 		// The drain both reads and rewrites the queue, and prepends its entries back
-		// when the visit does not start. On erased storage there is nothing left to
+		// when the visit does not read them. On erased storage there is nothing left to
 		// drain and nothing that may be written back, so it stops before touching
 		// either — rather than letting `admitTick` refuse and the catch re-queue.
 		if (this.runtimeStorageClearedAt) {
@@ -3746,10 +3755,18 @@ export class BotRuntime {
 			spotlightId: pending.spotlightId,
 			background: false,
 		})
-			.then((result) => {
-				if (result.status === 'paused' && !this.runtimeStorageClearedAt) {
-					queue.prepend(pending.entries);
-				}
+			.then(() => {
+				// The entries leave the queue only when a visit reads their injections.
+				// Whatever the result, `prepend` puts back each entry whose injection
+				// is still unread: a pause, a busy or refused claim, a D1 overload
+				// before the read, or a failed visit. It skips read injections.
+				//
+				// This cannot loop. The queue drains only after a completed visit, and
+				// a completed Spotlight visit has read its injections. A Spotlight that
+				// keeps failing therefore gets one attempt per completed ordinary
+				// visit, and injection retention removes it with its entry after
+				// `injectionRetentionDays`.
+				if (!this.runtimeStorageClearedAt) queue.prepend(pending.entries);
 			})
 			.catch((error) => {
 				// The entries go back to the front of the queue. Their injections stay

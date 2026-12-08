@@ -48,6 +48,10 @@ A visit waits up to 20 seconds before its first request so that many visits do n
 
 A delayed visit runs its optional cleanup, the follower acknowledgement and the usage export, only after that renewal succeeds. If Stop ends the wait, or D1 refuses the renewal, or the renewal changes no row, the visit keeps the earlier follower receipts and the unexported usage rows. A later visit that D1 allows sends them. Each of these cleanup writes also requires maintenance to be off in its own statement, because maintenance can start after the visit is admitted. A write that maintenance holds keeps its receipts or usage rows. Maintenance is a write freeze, and the runbook allows only runtime stop and release during it.
 
+## Spotlight queue
+
+A Spotlight stays owed until a visit reads its injection. The queue drains one Spotlight after each completed visit. If the Spotlight visit does not read the injection, the entry goes back to the front of the queue. Causes include a pause, a busy or refused claim, maintenance, a D1 overload during setup, a failure, or Stop. A direct Spotlight visit that fails before the read also adds its injection to the front of the queue. A visit that read the injection puts nothing back. This cannot loop, because only a completed visit drains the queue, and a completed Spotlight visit has read its injection. Injection retention removes an old Spotlight and its entry together.
+
 ## Maintenance
 
 Maintenance is a write freeze. After the runbook counts zero runs that hold a D1 claim, no runtime write can land. These rules apply:
