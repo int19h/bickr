@@ -808,25 +808,30 @@ export type SpotlightTickPendingReason =
 	/** The owner asked for no immediate tick; the bot's next visit drains it. */
 	| "deferred"
 	/** The bot was mid-run, so the injection is queued behind that run. */
-	| "queued_behind_run";
+	| "queued_behind_run"
+	/**
+	 * The database refused the visit's start, but the participant holds the
+	 * Spotlight in its durable queue and starts it on its next attempt. The
+	 * owner has nothing to resend.
+	 */
+	| "retry_after_busy";
 
 /**
  * One participant's outcome inside a spotlight batch, keyed by how far the
  * delivery got. The phases are separate members because they differ in what a
- * client may do next: only `tick_started`, `tick_pending`, `already_read`,
- * and `already_delivered` are terminal successes. `already_read` means that
- * the participant's runtime reports the injection as read by an earlier visit,
- * so no new visit started for it. `injected_tick_failed` in
- * particular must stay selected for retry — the injection landed but nothing
- * will ever read it, which is the silent failure this contract exists to
- * surface.
+ * client may do next: only `tick_started`, `tick_pending`, and
+ * `already_delivered` are terminal successes. `already_delivered` also answers
+ * a retry whose participant reports that an earlier visit already read the
+ * Spotlight, so no new visit started for it. `injected_tick_failed` in
+ * particular must stay selected for retry — the injection landed but no visit
+ * is confirmed to read it, which is the silent failure this contract exists to
+ * surface. A retry asks the participant what became of it.
  */
 export type SpotlightDeliveryResult =
 	| { status: "not_injected"; botId: string; cause: SpotlightNotInjectedCause; message: string }
 	| { status: "injected_tick_failed"; botId: string; injectionId: string; message: string }
 	| { status: "tick_started"; botId: string; injectionId: string }
 	| { status: "tick_pending"; botId: string; injectionId: string; reason: SpotlightTickPendingReason }
-	| { status: "already_read"; botId: string; injectionId: string }
 	| { status: "already_delivered"; botId: string };
 
 export type SpotlightSendResult = {
@@ -850,7 +855,6 @@ export function spotlightDeliveryFailureMessage(delivery: SpotlightDeliveryResul
 			return delivery.message;
 		case "tick_started":
 		case "tick_pending":
-		case "already_read":
 		case "already_delivered":
 			return null;
 		default:
@@ -874,7 +878,7 @@ function assertNeverSpotlightDelivery(delivery: never): never {
  * on purpose, so replaying such an id re-runs the (idempotent) unit rather than
  * teaching this vocabulary a second, legacy spelling.
  */
-export const spotlightDeliveryCompletedStatuses = ["tick_started", "tick_pending", "already_read"] as const;
+export const spotlightDeliveryCompletedStatuses = ["tick_started", "tick_pending"] as const;
 
 export type ChirperImportPreview = {
 	handle: string;
@@ -1078,7 +1082,11 @@ export type SpotlightErrorCause =
 	| "bot_outside_world"
 	| "continuation_mismatch"
 	| "invalid_spotlight_id"
-	| "delivery_conflict";
+	| "delivery_conflict"
+	// History erase removed this Spotlight before a visit read it. A retry with
+	// the same Spotlight ID must not recreate it, so the sender reports it as
+	// not delivered and the owner sends a new Spotlight.
+	| "spotlight_erased";
 
 const spotlightStaleReadCauses: ReadonlySet<SpotlightErrorCause> = new Set([
 	"thread_not_found",

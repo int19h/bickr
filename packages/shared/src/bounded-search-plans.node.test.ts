@@ -1434,7 +1434,8 @@ describe("Milestone 1 completeness, forum list, handle lookup, capped counts, sp
 					},
 					{ targetType: "threads", threadIds: fortyOneIds, botIds: ["b1"] },
 					{
-						inject: async () => ({ kind: "injected", injectionId: "inj_1" }),
+						inject: async () => ({ kind: "created", injectionId: "inj_1" }),
+						lookup: async () => ({ kind: "receipt", receipt: { kind: "absent" } }),
 						startTick: async () => ({ kind: "started" }),
 					},
 				),

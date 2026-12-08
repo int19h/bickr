@@ -1497,9 +1497,9 @@ export function memoryRuntimeSql(options: { unconsumedInjections?: ReadonlySet<s
 				});
 				return { toArray: () => rows };
 			}
-			if (/SELECT id FROM injections WHERE spotlight_id = \? LIMIT 1/.test(sql)) {
+			if (/SELECT id, consumed_at IS NOT NULL AS consumed FROM injections WHERE spotlight_id = \?/.test(sql)) {
 				const existing = injections.find((row) => row.spotlightId === String(params[0]));
-				return { toArray: () => (existing ? [{ id: existing.id } as T] : []) };
+				return { toArray: () => (existing ? [{ id: existing.id, consumed: existing.consumedAt === null ? 0 : 1 } as T] : []) };
 			}
 			if (/FROM injections\s+WHERE consumed_at IS NULL AND id = \?/.test(sql)) {
 				const row = injections.find((item) => item.id === String(params[0]) && item.consumedAt === null);

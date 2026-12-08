@@ -1,12 +1,19 @@
 import { chunks } from '@bickr/shared/storage';
+import type { SeenContentItem } from '@bickr/shared/social';
 import { dayMs, injectionRetentionDays, pendingSpotlightTicksStateKey } from '../constants';
 import type { InjectionRetentionResult, PendingSpotlightTick, QueuedSpotlightTick } from '../types';
+import { RuntimeInjectionStore } from './injections';
 
 export type SpotlightTickQueueStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 
 /**
- * The durable queue of spotlight visits a participant owes, and the injections
- * those entries point at.
+ * The durable queue of spotlight visits a participant owes, the injections
+ * those entries point at, and the identities that history erase removed.
+ *
+ * It is also the one resolver of a Spotlight's delivery state, by Spotlight ID
+ * (`receipt`) or by injection ID (`injectionState`). A live injection row is
+ * the authority until history erase. Erase moves its identity and terminal
+ * disposition to `erased_spotlights`.
  *
  * The two are one unit of state: a queue entry is only meaningful while its
  * injection row is still there, and nothing outside this class may write either
@@ -53,8 +60,8 @@ export class RuntimeSpotlightTickQueue {
 	 * says which case applies, so the caller can answer the request without a
 	 * visit. A replayed batch adds no entry and still returns `queued`.
 	 */
-	append(spotlightId: string, injectionIds: readonly string[], now: string): SpotlightAppendResult {
-		const state = this.injectionState(injectionIds);
+	append(spotlightId: string, injectionIds: readonly string[], now: string, at = new Date(now)): SpotlightAppendResult {
+		const state = this.injectionState(injectionIds, at);
 		if (state.kind !== 'unread') return state;
 		const existing = this.entries();
 		const existingInjectionIds = new Set(existing.map((entry) => entry.injectionId));
@@ -70,9 +77,15 @@ export class RuntimeSpotlightTickQueue {
 	/**
 	 * Whether a visit still has to read any of these injections. The answer
 	 * comes from the injection rows, which only the transaction that reads an
-	 * injection into history changes, so it is exact at the moment of the call.
+	 * injection into history changes, and from the identities that history
+	 * erase kept. So it is exact at the moment of the call.
+	 *
+	 * A group with any unread injection is `unread`, with only those IDs. A
+	 * group with no unread injection and any cancelled one is `cancelled`: part
+	 * of it never reached a visit. Otherwise a group with any read injection is
+	 * `already_read`, and a group that names nothing known is `missing`.
 	 */
-	injectionState(injectionIds: readonly string[]): SpotlightInjectionState {
+	injectionState(injectionIds: readonly string[], now = new Date()): SpotlightInjectionState {
 		const requested = [...new Set(injectionIds)];
 		const rows = chunks(requested, injectionLookupStatementWidth).flatMap((chunk) =>
 			this.storage.sql
@@ -84,7 +97,87 @@ export class RuntimeSpotlightTickQueue {
 		);
 		const unread = new Set(rows.filter((row) => row.unread).map((row) => row.id));
 		if (unread.size > 0) return { kind: 'unread', injectionIds: requested.filter((id) => unread.has(id)) };
-		return rows.length > 0 ? { kind: 'already_read' } : { kind: 'missing' };
+		const live = new Set(rows.map((row) => row.id));
+		const erased = this.erasedByInjection(requested.filter((id) => !live.has(id)), now);
+		if (erased.some((row) => row.disposition === 'cancelled')) return { kind: 'cancelled' };
+		return rows.length > 0 || erased.length > 0 ? { kind: 'already_read' } : { kind: 'missing' };
+	}
+
+	/**
+	 * The delivery state of one Spotlight in this participant. `injected` carries
+	 * the seen keys of the stored snapshot, which `seenKeysOf` reads from its
+	 * text. A legacy plain-text snapshot has none.
+	 */
+	receipt(spotlightId: string, seenKeysOf: (text: string) => readonly SeenContentItem[], now = new Date()): SpotlightReceipt {
+		const live = this.storage.sql
+			.exec<{ id: string; consumed: number }>(
+				`SELECT id, consumed_at IS NOT NULL AS consumed FROM injections WHERE spotlight_id = ? ORDER BY created_at ASC, id ASC LIMIT 1`,
+				spotlightId,
+			)
+			.toArray()[0];
+		if (live) {
+			if (live.consumed) return { kind: 'read', injectionId: live.id };
+			if (this.entries().some((entry) => entry.injectionId === live.id)) return { kind: 'queued', injectionId: live.id };
+			const text = new RuntimeInjectionStore(this.storage).pending([live.id])[0]?.text ?? '';
+			return { kind: 'injected', injectionId: live.id, seenKeys: seenKeysOf(text) };
+		}
+		const erased = this.storage.sql
+			.exec<{ injection_id: string; disposition: ErasedSpotlightDisposition }>(
+				`SELECT injection_id, disposition FROM erased_spotlights WHERE spotlight_id = ? AND created_at >= ?`,
+				spotlightId,
+				injectionCutoff(now),
+			)
+			.toArray()[0];
+		if (!erased) return { kind: 'absent' };
+		return erased.disposition === 'read'
+			? { kind: 'read', injectionId: erased.injection_id }
+			: { kind: 'cancelled', injectionId: erased.injection_id };
+	}
+
+	/**
+	 * Keep the identity of each unexpired Spotlight injection that history erase
+	 * is about to delete. Call it in the erase transaction, before the delete.
+	 * A read injection stays read, and an unread one is cancelled. An existing
+	 * unexpired marker keeps its disposition and original time, and an expired
+	 * one is replaced.
+	 */
+	recordErasedSpotlights(now = new Date()): void {
+		const cutoff = injectionCutoff(now);
+		this.storage.sql.exec(
+			`INSERT INTO erased_spotlights (spotlight_id, injection_id, created_at, disposition)
+			 SELECT spotlight_id, id, created_at, CASE WHEN consumed_at IS NULL THEN 'cancelled' ELSE 'read' END
+			 FROM injections
+			 WHERE kind = 'spotlight' AND spotlight_id IS NOT NULL AND created_at >= ?
+			 ON CONFLICT(spotlight_id) DO UPDATE SET
+			   injection_id = excluded.injection_id,
+			   created_at = excluded.created_at,
+			   disposition = excluded.disposition
+			 WHERE erased_spotlights.created_at < ?`,
+			cutoff,
+			cutoff,
+		);
+	}
+
+	/**
+	 * Remove an expired marker for this Spotlight. Call it in the write that
+	 * creates a new injection for the Spotlight ID, which retention allows once
+	 * the marker expired.
+	 */
+	releaseExpiredErasedSpotlight(spotlightId: string, now = new Date()): void {
+		this.storage.sql.exec(`DELETE FROM erased_spotlights WHERE spotlight_id = ? AND created_at < ?`, spotlightId, injectionCutoff(now));
+	}
+
+	private erasedByInjection(injectionIds: readonly string[], now: Date): Array<{ disposition: ErasedSpotlightDisposition }> {
+		const cutoff = injectionCutoff(now);
+		return chunks([...injectionIds], injectionLookupStatementWidth).flatMap((chunk) =>
+			this.storage.sql
+				.exec<{ disposition: ErasedSpotlightDisposition }>(
+					`SELECT disposition FROM erased_spotlights WHERE injection_id IN (${chunk.map(() => '?').join(', ')}) AND created_at >= ?`,
+					...chunk,
+					cutoff,
+				)
+				.toArray(),
+		);
 	}
 
 	/**
@@ -145,6 +238,8 @@ export class RuntimeSpotlightTickQueue {
 		const retentionDays = options.retentionDays ?? injectionRetentionDays;
 		const cutoff = new Date(now.getTime() - retentionDays * dayMs).toISOString();
 		const prune = (): InjectionRetentionResult => {
+			// Erased identities expire with the injections they stand for.
+			this.storage.sql.exec(`DELETE FROM erased_spotlights WHERE created_at < ?`, cutoff);
 			// Consumed rows are pruned by creation time like everything else here:
 			// their only remaining reader is spotlight injection idempotency, whose
 			// retries happen within one delivery attempt, not across two weeks.
@@ -211,12 +306,36 @@ const injectionLookupStatementWidth = 100;
 export type SpotlightInjectionState =
 	| { kind: 'unread'; injectionIds: string[] }
 	| { kind: 'already_read' }
+	| { kind: 'cancelled' }
 	| { kind: 'missing' };
 
 export type SpotlightAppendResult =
 	| { kind: 'queued'; added: QueuedSpotlightTick[] }
 	| { kind: 'already_read' }
+	| { kind: 'cancelled' }
 	| { kind: 'missing' };
+
+/**
+ * The delivery state of one Spotlight in this participant. `injected`: the
+ * snapshot is stored, and no tick was accepted for it. `queued`: a visit is
+ * owed, including an admitted visit up to the history transaction. `read`
+ * stays read through provider failure, Stop and history erase. `cancelled`:
+ * history erase removed the snapshot before a visit read it, and the key
+ * accepts no new work until it expires.
+ */
+export type SpotlightReceipt =
+	| { kind: 'absent' }
+	| { kind: 'injected'; injectionId: string; seenKeys: readonly SeenContentItem[] }
+	| { kind: 'queued'; injectionId: string }
+	| { kind: 'read'; injectionId: string }
+	| { kind: 'cancelled'; injectionId: string };
+
+type ErasedSpotlightDisposition = 'read' | 'cancelled';
+
+/** The creation-time cutoff of injection retention, which erased identities share. */
+function injectionCutoff(now: Date): string {
+	return new Date(now.getTime() - injectionRetentionDays * dayMs).toISOString();
+}
 
 function runtimeRecord(value: unknown): Record<string, unknown> {
 	return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};

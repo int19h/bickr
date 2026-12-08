@@ -157,6 +157,19 @@ describe("bickr spotlight send", () => {
 		expect(result.stderr).toContain("The runtime refused it.");
 	}, 30_000);
 
+	it("counts a visit that the runtime will retry after a refused start as delivered", async () => {
+		const running = await startStub({
+			bots: [{ id: "bot_1", handle: "alpha", enabled: true }],
+			deliver: (call) => call.botIds.map((botId): SpotlightDeliveryResult => ({ status: "tick_pending", botId, injectionId: "inj_1", reason: "retry_after_busy" })),
+		});
+		const result = await runCli(running.port, ["spotlight", "send", "t/abc", "--all", "--json"]);
+
+		expect(result.code).toBe(0);
+		expect(running.sends).toHaveLength(1);
+		const document = JSON.parse(result.stdout) as { deliveries: SpotlightDeliveryResult[] };
+		expect(document.deliveries).toEqual([{ status: "tick_pending", botId: "bot_1", injectionId: "inj_1", reason: "retry_after_busy" }]);
+	}, 30_000);
+
 	it("still writes the document when every matched participant is paused", async () => {
 		const running = await startStub({
 			bots: [

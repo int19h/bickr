@@ -19,7 +19,7 @@ const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BO
 type InspectRuntime = {
 	withRunExecution<T>(runId: string, signal: AbortSignal, operation: () => T): T;
 	env: { BICKR_D1: D1DatabaseLike };
-	admitTick(botId: string, trigger: 'manual', options: object): Promise<{ admitted: boolean; result?: { status: string } }>;
+	admitTick(botId: string, trigger: 'manual', options: object): Promise<{ admitted: boolean; result?: { kind: string; run?: { status: string } } }>;
 	effectiveProviderSettings: () => Promise<object>;
 	activeRunId: string | null;
 	activeAbortController: AbortController | null;
@@ -272,7 +272,7 @@ it('finalizes a rejected admission claim immediately with the original cause', a
 			},
 		}) };
 		try {
-			expect(await runtime.admitTick(bot.id, 'manual', {})).toMatchObject({ admitted: false, result: { status: 'failed' } });
+			expect(await runtime.admitTick(bot.id, 'manual', {})).toMatchObject({ admitted: false, result: { kind: 'run', run: { status: 'failed' } } });
 			expect(new RunLiveness(state.storage).read()).toBeNull();
 			const failure = state.storage.sql.exec<{ value_json: string }>(
 				"SELECT value_json FROM runtime_state WHERE key = 'run_failure_streak_v1'",

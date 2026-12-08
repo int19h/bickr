@@ -283,7 +283,7 @@ describe("Spotlight visits and the tick timer", () => {
 		const replay = await runPayload(await harness.fetch(runtimeRequest(participant.id, "tick", body)));
 		await harness.settle();
 
-		expect(replay.status).toBe("already_read");
+		expect(replay).toEqual({ status: "completed", spotlightDelivery: { kind: "already_read" } });
 		expect(harness.runs).toHaveLength(1);
 		await expect(standingSchedule(participant.id)).resolves.toBe(standingDueAt);
 
@@ -461,7 +461,9 @@ describe("Deferred spotlight visits", () => {
 		// already read, so the runtime answers without a claim or a visit.
 		const retry = await runPayload(await harness.fetch(runtimeRequest(participant.id, "tick", body)));
 
-		expect(retry.status).toBe("already_read");
+		// The outer status is the one older senders understand. The detail tells
+		// a newer sender that no visit started, and no run ID is reported.
+		expect(retry).toEqual({ status: "completed", spotlightDelivery: { kind: "already_read" } });
 		expect(harness.runs).toHaveLength(1);
 	});
 

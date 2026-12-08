@@ -494,7 +494,7 @@ it('refuses duplicate admission locally without touching a suspended status serv
 	const h = await harness();
 	const readStatus = vi.fn(() => new Promise(() => {}));
 	h.runtime.readStatus = readStatus;
-	expect(await h.runtime.admitTick('bot', 'manual', {})).toMatchObject({ admitted: false, result: { status: 'already_running', runId: 'run' } });
+	expect(await h.runtime.admitTick('bot', 'manual', {})).toMatchObject({ admitted: false, result: { kind: 'run', run: { status: 'already_running', runId: 'run' } } });
 	expect(readStatus).not.toHaveBeenCalled();
 	expect(h.runtime.liveness.read()).toMatchObject({ kind: 'active', runId: 'run' });
 	h.storage.database.close();

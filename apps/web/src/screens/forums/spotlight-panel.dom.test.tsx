@@ -354,6 +354,22 @@ describe("Spotlight panel", () => {
 		expect(cleared).toBe(1);
 	});
 
+	it("clears a participant whose visit the runtime will retry after a refused start", async () => {
+		const harness = stubFetch((call) => ({
+			spotlightId: "spt_run",
+			deliveries: call.botIds.map((botId) => ({ status: "tick_pending" as const, botId, injectionId: `inj_${botId}`, reason: "retry_after_busy" as const })),
+		}));
+		mountPanel([bot(1)]);
+		clickText("Select all (1)");
+		clickText("Send");
+		await settle();
+
+		// The runtime owns the next attempt, so there is nothing to resend.
+		expect(harness.calls).toHaveLength(1);
+		expect(cleared).toBe(1);
+		expect(container().querySelector(".spot-failures")).toBeNull();
+	});
+
 	it("reports a batch that never answered and leaves its participants selected", async () => {
 		stubFetch(() => "error");
 		mountPanel([bot(1)]);

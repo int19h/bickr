@@ -67,6 +67,7 @@
 		"./search": "./src/search.ts",
 		"./service-route-policy": "./src/service-route-policy.ts",
 		"./social": "./src/social.ts",
+		"./spotlight-delivery-protocol": "./src/spotlight-delivery-protocol.ts",
 		"./storage": "./src/storage.ts",
 		"./sweep": "./src/sweep.ts",
 		"./tick-spread": "./src/tick-spread.ts",

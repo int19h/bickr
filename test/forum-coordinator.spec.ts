@@ -3807,7 +3807,7 @@ describe("Forum coordinator", () => {
 					botId: string,
 					trigger: "spotlight",
 					options: { mode: "spotlight"; spotlightId: string; injectionIds: string[] },
-				) => Promise<{ status: string }>;
+				) => Promise<{ kind: string; run?: { status: string } }>;
 			}).runTick.bind(runtime);
 			await expect(
 				runTick(bot.id, "spotlight", {
@@ -3815,7 +3815,7 @@ describe("Forum coordinator", () => {
 					spotlightId,
 					injectionIds: [`inj-${spotlightId}`],
 				}),
-			).resolves.toMatchObject({ status: "completed" });
+			).resolves.toMatchObject({ kind: "run", run: { status: "completed" } });
 		};
 
 		await runSpotlightTick("spt_tick_no_reaction", {

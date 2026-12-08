@@ -5,10 +5,10 @@ import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import { D1OverloadError } from '@bickr/shared/d1-errors';
 import { RunLiveness } from '../workers/agent-runtime/src/runtime/run-liveness';
 import { d1OverloadMessage, interceptD1, visitFixture } from './helpers/visit-recorder';
-import { authCookie, contextFor, jsonRequest, spotlightSend, sseStream, testEnv } from './helpers/index-harness';
+import { authCookie, contextFor, createBotForTest, createCommentForTest, deleteCommentRoute, jsonRequest, patchBot, spotlightSend, sseStream, testEnv } from './helpers/index-harness';
 import { buildSpotlightPlan } from '@bickr/shared/social';
 import { kvKeys } from '@bickr/shared/storage';
-import type { ForumDocument, SpotlightSendResult } from '@bickr/shared/model';
+import { spotlightDeliverySucceeded, type ForumDocument, type SpotlightSendResult } from '@bickr/shared/model';
 
 /**
  * A Spotlight stays owed until a visit reads its injection. The stored queue
@@ -356,6 +356,64 @@ describe('a Spotlight across a restart', () => {
 		});
 	}, 30_000);
 
+	it('publishes no second input when the object restarts after the history commit', async () => {
+		const { botId, stub, spotlightId, injectionId } = await spotlightFixture('rs-after-read');
+		const entered = Promise.withResolvers<void>();
+		// The provider call comes after the transaction that reads the injection
+		// into history. It never answers here.
+		vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+			const request = JSON.parse(String(init?.body ?? '{}')) as { stream?: boolean };
+			if (request.stream !== true) return Response.json({ usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
+			entered.resolve();
+			return new Promise<Response>(() => {});
+		}));
+		await runInDurableObject(stub, async (instance, state) => {
+			const response = await (instance as unknown as LocalRuntime).fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId, background: true }));
+			expect(((await response.json()) as { data: { run: { status: string } } }).data.run.status).toBe('started');
+			await entered.promise;
+			const current = storedVisitState(state, injectionId);
+			expect(current.consumedAt).not.toBeNull();
+			expect(current.queued).toBeNull();
+		});
+		await restart(stub);
+		const fresh = namespace.get(namespace.idFromName(botId));
+		expect((await fresh.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/stop`, {}))).status).toBe(200);
+
+		// The read stays read: a retry asks for no visit, and no entry returns.
+		const retry = await fresh.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId, background: true }));
+		expect(((await retry.json()) as { data: { run: unknown } }).data.run).toEqual({ status: 'completed', spotlightDelivery: { kind: 'already_read' } });
+		const after = await visitState(fresh, injectionId);
+		expect(after.queued).toBeNull();
+		expect(after.journal).toBeNull();
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toHaveLength(1);
+	}, 60_000);
+
+	it('ends a visit whose Spotlight expired during setup, without reinjection or another drain', async () => {
+		const { botId, stub, spotlightId, injectionId } = await spotlightFixture('expire-setup');
+		const provider = stubProvider({ current: 'log_off' });
+		await runInDurableObject(stub, async (instance, state) => {
+			const runtime = instance as unknown as LocalRuntime & { readCommentTreeTokenBudget(bot: unknown): Promise<number> };
+			const budget = runtime.readCommentTreeTokenBudget.bind(runtime);
+			const entered = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			runtime.readCommentTreeTokenBudget = async (bot) => { entered.resolve(); await release.promise; return budget(bot); };
+			const response = await runtime.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId, background: true }));
+			expect(((await response.json()) as { data: { run: { status: string } } }).data.run.status).toBe('started');
+			await entered.promise;
+			// Retention removes the injection and its queue entry while setup waits.
+			state.storage.sql.exec('DELETE FROM injections WHERE id = ?', injectionId);
+			state.storage.sql.exec("DELETE FROM runtime_state WHERE key = 'pending_spotlight_ticks'");
+			release.resolve();
+			await vi.waitFor(() => expect(new RunLiveness(state.storage).read()).toBeNull(), { timeout: 10_000 });
+			// Let a drain after the visit run, if one started.
+			await new Promise(resolve => setTimeout(resolve, 200));
+			expect(state.storage.sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM injections').one().count).toBe(0);
+			expect(state.storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM runtime_state WHERE key = 'pending_spotlight_ticks'").one().count).toBe(0);
+			expect(state.storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM events WHERE type = 'tick_started'").one().count).toBe(1);
+		});
+		expect(provider).not.toHaveBeenCalled();
+	}, 30_000);
+
 	it.each(['history erase', 'storage clear'] as const)('leaves no queued Spotlight after %s', async (operation) => {
 		const { botId, stub, spotlightId, injectionId } = await spotlightFixture(operation === 'history erase' ? 'erase' : 'clear');
 		await stub.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId, deferred: true }));
@@ -371,25 +429,39 @@ describe('a Spotlight across a restart', () => {
 	});
 });
 
+type SpotlightRouteFixture = { cookie: string; forumHandle: string; threadId: string; botId: string; spotlightId: string };
+
 /**
  * The owner sends a Spotlight through the production send route. The route
- * reaches this participant's real runtime object through `answer`, which can
- * change how one tick request is served.
+ * reaches each participant's real runtime object, and `answer` can change how
+ * one tick request is served. `selection` replaces the default selection: the
+ * fixture thread for the fixture participant.
  */
 async function sendThroughRoute(
-	fixture: { cookie: string; forumHandle: string; threadId: string; botId: string; spotlightId: string },
+	fixture: SpotlightRouteFixture,
 	answer: (request: Request) => Promise<Response>,
+	selection: Record<string, unknown> = { targetType: 'threads', threadIds: [fixture.threadId], botIds: [fixture.botId] },
 ): Promise<SpotlightSendResult> {
-	const runtime = { fetch: async (request: Request) => new URL(request.url).pathname.endsWith('/tick') ? answer(request) : namespace.get(namespace.idFromName(fixture.botId)).fetch(request) } as unknown as Fetcher;
+	const requests: string[] = [];
+	const runtime = { fetch: async (request: Request) => {
+		const path = new URL(request.url).pathname;
+		requests.push(`${request.method} ${path}`);
+		const botId = decodeURIComponent(path.split('/')[2] ?? '');
+		return path.endsWith('/tick') ? answer(request) : namespace.get(namespace.idFromName(botId)).fetch(request);
+	} } as unknown as Fetcher;
 	const response = await spotlightSend(contextFor<typeof spotlightSend>(
 		jsonRequest(`http://example.com/api/worlds/patch-notes/forums/${fixture.forumHandle}/spotlight/send`, 'POST',
-			{ targetType: 'threads', threadIds: [fixture.threadId], botIds: [fixture.botId], spotlightId: fixture.spotlightId }, fixture.cookie),
+			{ ...selection, spotlightId: fixture.spotlightId }, fixture.cookie),
 		{ worldHandle: 'patch-notes', forumHandle: fixture.forumHandle },
 		{ AGENT_RUNTIME: runtime },
 	));
 	expect(response.status).toBe(200);
+	lastRouteRequests = requests;
 	return ((await response.json()) as { data: SpotlightSendResult }).data;
 }
+
+/** The runtime requests of the last `sendThroughRoute`, as `METHOD path`. */
+let lastRouteRequests: string[] = [];
 
 async function routeFixture(name: string) {
 	// The sign-in comes first: the fixture then moves the owner to the
@@ -399,6 +471,7 @@ async function routeFixture(name: string) {
 	const botId = fixture.participant.id;
 	return {
 		botId,
+		fixture,
 		stub: namespace.get(namespace.idFromName(botId)),
 		route: { cookie, forumHandle: fixture.forum.handle, threadId: fixture.thread.id, botId, spotlightId: `spt_${crypto.randomUUID()}` },
 	};
@@ -425,55 +498,95 @@ async function countingClaims(stub: DurableObjectStub, request: Request, claims:
 	});
 }
 
+/** Serve one tick request while D1 refuses every run claim. */
+async function refusingClaims(stub: DurableObjectStub, request: Request): Promise<Response> {
+	const local = await portable(request);
+	let answer: { status: number; body: string } | undefined;
+	await withRefusals(stub, isClaim, async (runtime) => {
+		const response = await runtime.fetch(local());
+		answer = { status: response.status, body: await response.text() };
+	});
+	return new Response(answer!.body, { status: answer!.status, headers: { 'content-type': 'application/json' } });
+}
+
+/** Lose the answer after the runtime served the tick request. */
+async function losingAnswer(serve: Promise<Response>): Promise<Response> {
+	await serve;
+	throw new Error('The answer was lost.');
+}
+
+const unexpectedTick = async (): Promise<Response> => { throw new Error('This retry must not ask for a visit.'); };
+
 async function deliveryStatus(spotlightId: string, botId: string) {
 	return (await testEnv.BICKR_D1.prepare('SELECT status FROM spotlight_deliveries WHERE spotlight_id = ? AND bot_id = ?')
 		.bind(spotlightId, botId).first<{ status: string }>())?.status;
 }
 
+async function seenRows(botId: string) {
+	return (await testEnv.BICKR_D1.prepare('SELECT object_type, object_id, first_seen_at, last_seen_at FROM bot_seen_content WHERE bot_id = ? ORDER BY object_type, object_id')
+		.bind(botId).all()).results;
+}
+
+async function setPaused(cookie: string, botId: string, paused: boolean) {
+	const response = await patchBot(contextFor<typeof patchBot>(
+		jsonRequest(`http://example.com/api/me/bots/${botId}`, 'PATCH', { tickSettings: { enabled: !paused } }, cookie),
+		{ botId },
+	));
+	expect(response.status).toBe(200);
+}
+
+async function botEnabled(botId: string) {
+	return (await testEnv.BICKR_D1.prepare('SELECT enabled FROM bot_runtime_index WHERE bot_id = ?').bind(botId).first<{ enabled: number }>())?.enabled;
+}
+
+async function storedInjections(stub: DurableObjectStub) {
+	return runInDurableObject(stub, async (_instance, state) => ({
+		injections: state.storage.sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM injections').one().count,
+		chunks: state.storage.sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM injection_text_chunks').one().count,
+		queue: state.storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM runtime_state WHERE key = 'pending_spotlight_ticks'").one().count,
+		erased: state.storage.sql.exec<{ spotlight_id: string; disposition: string }>('SELECT spotlight_id, disposition FROM erased_spotlights ORDER BY spotlight_id').toArray(),
+	}));
+}
+
+async function eraseHistory(stub: DurableObjectStub, botId: string) {
+	const response = await stub.fetch(internalRequest('DELETE', `/bots/${encodeURIComponent(botId)}/events`));
+	expect(response.status).toBe(200);
+}
+
 describe('a Spotlight that a visit already read', () => {
-	it('answers an owner retry after the queue delivered it, with no claim and no second visit', async () => {
+	it('hands a refused direct claim to the queue, and answers a later retry as delivered', async () => {
 		const { botId, stub, route } = await routeFixture('retry-drained');
 		stubProvider({ current: 'log_off' });
 
-		// The first send: D1 refuses the claim, so the route reports a failure
-		// and the stored queue entry keeps the Spotlight owed.
-		const first = await sendThroughRoute(route, async (request) => {
-			const local = await portable(request);
-			let answer: { status: number; body: string } | undefined;
-			await withRefusals(stub, isClaim, async (runtime) => {
-				const response = await runtime.fetch(local());
-				answer = { status: response.status, body: await response.text() };
-			});
-			return new Response(answer!.body, { status: answer!.status, headers: { 'content-type': 'application/json' } });
-		});
-		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId })]);
+		// The first send: D1 refuses the claim. The runtime still holds the queue
+		// entry, so it owns the next attempt, and the owner has nothing to resend.
+		const first = await sendThroughRoute(route, request => refusingClaims(stub, request));
+		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'tick_pending', botId, reason: 'retry_after_busy' })]);
+		expect(first.deliveries.every(spotlightDeliverySucceeded)).toBe(true);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('tick_pending');
 		const injectionId = (first.deliveries[0] as { injectionId: string }).injectionId;
-		expect((await visitState(stub, injectionId)).queued).toContain(injectionId);
+		const refused = await visitState(stub, injectionId);
+		expect(refused.queued).toContain(injectionId);
+		// The refused claim keeps its failed event.
+		expect(refused.visits.at(-1)?.end).toBe('tick_failed');
 
 		// A scheduled visit completes and drains the Spotlight.
 		const drained = await completeOrdinaryVisit(botId, stub, injectionId);
 		expect(drained.queued).toBeNull();
 
-		// The owner retries the same Spotlight. The runtime answers from the
-		// stored injection: no claim, no queue entry, no visit.
-		const claims = { count: 0 };
-		const retry = await sendThroughRoute(route, request => countingClaims(stub, request, claims));
-		expect(retry.deliveries).toEqual([{ status: 'already_read', botId, injectionId }]);
-		expect(claims.count).toBe(0);
-		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('already_read');
-		const after = await visitState(stub, injectionId);
-		expect(after.queued).toBeNull();
-		expect(after.journal).toBeNull();
-		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+		// The stored receipt is terminal, so a retry reaches no runtime at all.
+		const again = await sendThroughRoute(route, unexpectedTick);
+		expect(again.deliveries).toEqual([{ status: 'already_delivered', botId }]);
+		expect(lastRouteRequests).toEqual([]);
 
-		// The deferred route gives the same answer and writes no entry either.
+		// The deferred route answers without a visit and writes no entry either.
 		const deferred = await stub.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId: route.spotlightId, deferred: true }));
-		expect(((await deferred.json()) as { data: { run: unknown } }).data.run).toEqual({ runId: 'already_read', status: 'already_read' });
+		expect(((await deferred.json()) as { data: { run: unknown } }).data.run).toEqual({ status: 'completed', spotlightDelivery: { kind: 'already_read' } });
 		expect((await visitState(stub, injectionId)).queued).toBeNull();
 
 		// Admission and the busy path decide the same way when they are reached
 		// directly, as a retry that passed the route's decision just before a
-		// visit read the injection would reach them.
+		// visit read the injection would reach them. The answer has no run ID.
 		await runInDurableObject(stub, async (instance, state) => {
 			const runtime = instance as unknown as LocalRuntime & {
 				env: { BICKR_D1: D1Database } & Record<string, unknown>;
@@ -485,17 +598,46 @@ describe('a Spotlight that a visit already read', () => {
 			const sqls: string[] = [];
 			runtime.env = { ...original, BICKR_D1: interceptD1(original.BICKR_D1, batch => { sqls.push(...batch); }) };
 			try {
-				await expect(runtime.admitTick(botId, 'spotlight', options)).resolves.toEqual({ admitted: false, result: { runId: 'already_read', status: 'already_read' } });
+				await expect(runtime.admitTick(botId, 'spotlight', options)).resolves.toEqual({ admitted: false, result: { kind: 'spotlight_no_visit', disposition: 'already_read' } });
 			} finally { runtime.env = original; }
 			// No D1 statement at all, and so no claim.
 			expect(sqls).toEqual([]);
-			expect(runtime.busyTickResult({ activeRunId: 'run-busy' }, 'spotlight', options)).toEqual({ runId: 'already_read', status: 'already_read' });
+			expect(runtime.busyTickResult({ activeRunId: 'run-busy' }, 'spotlight', options)).toEqual({ kind: 'spotlight_no_visit', disposition: 'already_read' });
 			expect(storedVisitState(state, injectionId).queued).toBeNull();
 		});
+		// The refused claim never started a visit, so one Spotlight visit ran.
+		const after = await visitState(stub, injectionId);
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+	}, 30_000);
 
-		// A later send of the same Spotlight skips the participant as delivered.
-		const again = await sendThroughRoute(route, async () => { throw new Error('A delivered Spotlight must not reach the runtime.'); });
-		expect(again.deliveries).toEqual([{ status: 'already_delivered', botId }]);
+	it('asks the runtime after a lost handoff answer, and keeps a later pause in force', async () => {
+		const { botId, stub, route } = await routeFixture('retry-handoff-lost');
+		stubProvider({ current: 'log_off' });
+
+		// D1 refuses the claim, and then the answer is lost. The sender keeps its
+		// genuine `injected_tick_failed` receipt.
+		let injectionId = '';
+		const first = await sendThroughRoute(route, async (request) => {
+			injectionId = ((await request.clone().json()) as { injectionIds: string[] }).injectionIds[0]!;
+			return losingAnswer(refusingClaims(stub, request));
+		});
+		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId, injectionId })]);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('injected_tick_failed');
+		const drained = await completeOrdinaryVisit(botId, stub, injectionId);
+		expect(drained.queued).toBeNull();
+		const seenBefore = await seenRows(botId);
+
+		// The owner pauses the participant, then retries. The read receipt
+		// answers without a visit, a seen write or a claim, and the pause stays.
+		await setPaused(route.cookie, botId, true);
+		const retry = await sendThroughRoute(route, unexpectedTick);
+		expect(retry.deliveries).toEqual([{ status: 'already_delivered', botId }]);
+		expect(lastRouteRequests).toEqual([`GET /bots/${botId}/spotlights/${route.spotlightId}/delivery`]);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('tick_started');
+		await expect(seenRows(botId)).resolves.toEqual(seenBefore);
+		await expect(botEnabled(botId)).resolves.toBe(0);
+		const after = await visitState(stub, injectionId);
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight' && visit.end === 'tick_completed')).toHaveLength(1);
 	}, 30_000);
 
 	it('answers a retry after a lost answer to a start that succeeded, with no second visit', async () => {
@@ -518,12 +660,140 @@ describe('a Spotlight that a visit already read', () => {
 		});
 		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId, injectionId })]);
 
-		const claims = { count: 0 };
-		const retry = await sendThroughRoute(route, request => countingClaims(stub, request, claims));
-		expect(retry.deliveries).toEqual([{ status: 'already_read', botId, injectionId }]);
-		expect(claims.count).toBe(0);
+		const retry = await sendThroughRoute(route, unexpectedTick);
+		expect(retry.deliveries).toEqual([{ status: 'already_delivered', botId }]);
 		const after = await visitState(stub, injectionId);
 		expect(after.queued).toBeNull();
 		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+	}, 30_000);
+});
+
+describe('a Spotlight across history erase', () => {
+	it('keeps a read Spotlight read after erase, across a restart', async () => {
+		const { botId, stub, route } = await routeFixture('erase-read');
+		const provider = stubProvider({ current: 'log_off' });
+		let injectionId = '';
+		await sendThroughRoute(route, async (request) => {
+			injectionId = ((await request.clone().json()) as { injectionIds: string[] }).injectionIds[0]!;
+			return losingAnswer(refusingClaims(stub, request));
+		});
+		await completeOrdinaryVisit(botId, stub, injectionId);
+		const calls = provider.mock.calls.length;
+		const seenBefore = await seenRows(botId);
+
+		await eraseHistory(stub, botId);
+		await expect(storedInjections(stub)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0, erased: [{ spotlight_id: route.spotlightId, disposition: 'read' }] });
+		await restart(stub);
+		const fresh = namespace.get(namespace.idFromName(botId));
+
+		const claims = { count: 0 };
+		const retry = await sendThroughRoute(route, request => countingClaims(fresh, request, claims));
+		expect(retry.deliveries).toEqual([{ status: 'already_delivered', botId }]);
+		expect(claims.count).toBe(0);
+		expect(provider.mock.calls.length).toBe(calls);
+		await expect(seenRows(botId)).resolves.toEqual(seenBefore);
+		await expect(storedInjections(fresh)).resolves.toMatchObject({ injections: 0, chunks: 0, queue: 0 });
+	}, 30_000);
+
+	it('cancels an unread Spotlight on erase, refuses to recreate it, and accepts a new Spotlight ID', async () => {
+		const { botId, stub, route } = await routeFixture('erase-unread');
+		const provider = stubProvider({ current: 'log_off' });
+		// The injection lands, and the answer to the visit request is lost
+		// before the runtime sees it, so nothing reads the injection.
+		const first = await sendThroughRoute(route, async () => { throw new Error('The answer was lost.'); });
+		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId })]);
+		const seenBefore = await seenRows(botId);
+
+		await eraseHistory(stub, botId);
+		await expect(storedInjections(stub)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0, erased: [{ spotlight_id: route.spotlightId, disposition: 'cancelled' }] });
+
+		for (const target of ['before restart', 'after restart'] as const) {
+			if (target === 'after restart') await restart(stub);
+			const current = namespace.get(namespace.idFromName(botId));
+			const retry = await sendThroughRoute(route, unexpectedTick);
+			expect(retry.deliveries, target).toEqual([{
+				status: 'not_injected', botId, cause: 'inject_error',
+				message: 'History erase removed this spotlight before the participant read it. Send a new spotlight to deliver it again.',
+			}]);
+			await expect(storedInjections(current)).resolves.toMatchObject({ injections: 0, chunks: 0, queue: 0 });
+			// Even a direct injection with the old ID is refused, with a typed cause.
+			const direct = await current.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/inject`, { text: 'Again.', kind: 'spotlight', sourceId: route.spotlightId, spotlightId: route.spotlightId }));
+			expect(direct.status).toBe(409);
+			expect(await direct.json()).toMatchObject({ details: { spotlightCause: 'spotlight_erased' } });
+		}
+		expect(provider).not.toHaveBeenCalled();
+		await expect(seenRows(botId)).resolves.toEqual(seenBefore);
+
+		// A new Spotlight ID is a new Spotlight.
+		const fresh = namespace.get(namespace.idFromName(botId));
+		const next = await sendThroughRoute({ ...route, spotlightId: `spt_${crypto.randomUUID()}` }, request => countingClaims(fresh, request, { count: 0 }));
+		expect(next.deliveries).toEqual([expect.objectContaining({ status: 'tick_started', botId })]);
+	}, 30_000);
+
+	it('does not extend an erased marker on a second erase', async () => {
+		const { botId, stub, route } = await routeFixture('erase-twice');
+		await sendThroughRoute(route, async () => { throw new Error('The answer was lost.'); });
+		await eraseHistory(stub, botId);
+		const marker = () => runInDurableObject(stub, async (_instance, state) =>
+			state.storage.sql.exec<{ created_at: string; disposition: string }>('SELECT created_at, disposition FROM erased_spotlights').toArray());
+		const once = await marker();
+		await eraseHistory(stub, botId);
+		await expect(marker()).resolves.toEqual(once);
+	}, 30_000);
+});
+
+describe('a Spotlight retry and changed forum content', () => {
+	it('uses only the stored keys for an unread retry, and leaves new content unseen', async () => {
+		const { botId, stub, route, fixture } = await routeFixture('content-unread');
+		stubProvider({ current: 'log_off' });
+		const first = await sendThroughRoute(route, async () => { throw new Error('The answer was lost.'); });
+		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId })]);
+		const writer = await createBotForTest(route.cookie, 'content-unread-writer');
+		const late = await createCommentForTest(fixture.thread.id, writer.id, 'A comment after the snapshot.');
+
+		const claims = { count: 0 };
+		const retry = await sendThroughRoute(route, request => countingClaims(stub, request, claims));
+		expect(retry.deliveries).toEqual([expect.objectContaining({ status: 'tick_started', botId })]);
+		expect(lastRouteRequests.filter(request => request.endsWith('/inject'))).toEqual([]);
+		const seen = await seenRows(botId);
+		expect(seen.map(row => row.object_id)).not.toContain(late.id);
+	}, 30_000);
+
+	it('keeps a read receipt when the selected comment is gone, and checks a fresh recipient as usual', async () => {
+		const { botId, stub, route, fixture } = await routeFixture('content-deleted');
+		stubProvider({ current: 'log_off' });
+		const comment = fixture.comments[0]!;
+		const selection = (botIds: string[]) => ({ targetType: 'comments', threadId: fixture.thread.id, commentIds: [comment.id], botIds });
+		let injectionId = '';
+		await sendThroughRoute(route, async (request) => {
+			injectionId = ((await request.clone().json()) as { injectionIds: string[] }).injectionIds[0]!;
+			return losingAnswer(refusingClaims(stub, request));
+		}, selection([botId]));
+		await completeOrdinaryVisit(botId, stub, injectionId);
+		const seenBefore = await seenRows(botId);
+		const recipient = await createBotForTest(route.cookie, 'content-deleted-recipient', { enabled: true });
+		const removed = await deleteCommentRoute(contextFor<typeof deleteCommentRoute>(
+			new Request(`http://example.com/api/worlds/patch-notes/forums/${fixture.forum.handle}/threads/${fixture.thread.id}/comments/${comment.id}`,
+				{ method: 'DELETE', headers: { cookie: route.cookie } }),
+			{ worldHandle: 'patch-notes', forumHandle: fixture.forum.handle, threadId: fixture.thread.id, commentId: comment.id },
+		));
+		expect(removed.status).toBe(200);
+
+		const retry = await sendThroughRoute(route, unexpectedTick, selection([botId, recipient.id]));
+		expect(retry.deliveries).toEqual([
+			{ status: 'already_delivered', botId },
+			expect.objectContaining({ status: 'not_injected', botId: recipient.id, cause: 'inject_error' }),
+		]);
+		expect(lastRouteRequests.filter(request => request.includes(recipient.id))).toEqual([]);
+		await expect(seenRows(botId)).resolves.toEqual(seenBefore);
+
+		// A participant the owner does not own fails the whole request, as before.
+		const response = await spotlightSend(contextFor<typeof spotlightSend>(
+			jsonRequest(`http://example.com/api/worlds/patch-notes/forums/${fixture.forum.handle}/spotlight/send`, 'POST',
+				{ ...selection([botId, 'bot_unknown']), spotlightId: route.spotlightId }, route.cookie),
+			{ worldHandle: 'patch-notes', forumHandle: fixture.forum.handle },
+			{ AGENT_RUNTIME: { fetch: unexpectedTick } as unknown as Fetcher },
+		));
+		expect(response.status).toBe(403);
 	}, 30_000);
 });

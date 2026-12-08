@@ -113,7 +113,6 @@ import {
 	maxSpotlightSendBots,
 	maxSpotlightThreads,
 	spotlightDeliveryCompletedStatuses,
-	spotlightDeliveryFailureMessage,
 	type SpotlightDeliveryResult,
 	type SpotlightErrorCause,
 	type SpotlightIncludedContent,
@@ -135,6 +134,7 @@ import {
 	type WorldSummary,
 } from "./model";
 import { assertNeverToolResultEnvelope, type ToolResultEnvelope } from "./tool-results";
+import type { SpotlightKnownReceiptReply, SpotlightReceiptReply } from "./spotlight-delivery-protocol";
 import {
 	booleanFromStored,
 	botByHandle,
@@ -6104,6 +6104,18 @@ export function seenItemsFromToolResultEnvelope(envelope: ToolResultEnvelope): S
 	}
 }
 
+/**
+ * The seen keys of a Spotlight snapshot: each thread its content belongs to,
+ * then each content item. The sender marks these for a fresh snapshot, and
+ * the runtime derives the same keys from a stored one.
+ */
+export function spotlightSeenItems(content: readonly SpotlightIncludedContent[]): SeenContentItem[] {
+	return [
+		...[...new Set(content.map((item) => item.threadId))].map((id): SeenContentItem => ({ type: "thread", id })),
+		...content.map((item): SeenContentItem => ({ type: item.type, id: item.id })),
+	];
+}
+
 function seenItemsForThread(thread: ThreadDocument): SeenContentItem[] {
 	return [
 		{ type: "thread", id: thread.id },
@@ -6132,19 +6144,41 @@ export type SpotlightPlan = {
 	threadId: string | null;
 };
 
+/**
+ * What the participant runtime did with an injection request. `existing`
+ * carries the runtime's own record of an earlier injection under the same
+ * Spotlight ID, and `erased` means history erase cancelled that earlier
+ * injection before a visit read it.
+ */
 export type SpotlightInjectOutcome =
-	| { kind: "injected"; injectionId: string }
+	| { kind: "created"; injectionId: string }
+	| { kind: "existing"; receipt: SpotlightKnownReceiptReply }
+	| { kind: "erased" }
 	| { kind: "failed"; cause: SpotlightNotInjectedCause; message: string };
 
+/**
+ * What the participant runtime knows about a Spotlight it may hold. An
+ * `unavailable` answer establishes nothing: a runtime that cannot answer, or
+ * that predates the lookup, leaves the target unresolved.
+ */
+export type SpotlightLookupOutcome =
+	| { kind: "receipt"; receipt: SpotlightReceiptReply }
+	| { kind: "unavailable"; cause: SpotlightNotInjectedCause; message: string };
+
+/** What the participant runtime did with a request to visit for a Spotlight. */
 export type SpotlightTickOutcome =
 	| { kind: "started" }
 	| { kind: "pending"; reason: SpotlightTickPendingReason }
-	/** An earlier visit already read the injection, so the Spotlight is delivered and no visit started. */
+	/** An earlier visit already read the injection, so no visit started. */
 	| { kind: "already_read" }
+	/** History erase cancelled the injection before a visit read it. */
+	| { kind: "cancelled" }
 	| { kind: "failed"; message: string };
 
 export type SpotlightDeliveryHandlers = {
 	inject: (input: { botId: string; text: string; spotlightId: string }) => Promise<SpotlightInjectOutcome>;
+	/** Read the runtime's receipt for a target whose stored delivery is not terminal. */
+	lookup: (input: { botId: string; spotlightId: string }) => Promise<SpotlightLookupOutcome>;
 	/**
 	 * `deferred` asks the runtime to durably queue the spotlight visit instead of
 	 * starting one now; the participant's next completed visit drains it.
@@ -6158,6 +6192,19 @@ export type SpotlightDeliveryHandlers = {
 };
 
 /**
+ * A status stored in `spotlight_deliveries.status`. It is separate from the
+ * public result: a confirmed earlier read answers the caller with
+ * `already_delivered` and stores `tick_started`, the record that a visit
+ * started and read the input.
+ */
+type SpotlightStoredDelivery =
+	| { status: "not_injected" | "injected_tick_failed"; errorMessage: string }
+	| { status: "tick_started" | "tick_pending"; errorMessage: null };
+
+const spotlightErasedMessage =
+	"History erase removed this spotlight before the participant read it. Send a new spotlight to deliver it again.";
+
+/**
  * Deliver one batch of a spotlight run.
  *
  * The caller chunks its selection into batches of at most
@@ -6165,6 +6212,11 @@ export type SpotlightDeliveryHandlers = {
  * `spotlightId` the first batch returned. Every per-participant unit is
  * idempotent under that id — a lost response can always be retried — and each
  * unit starts its own visit immediately rather than waiting for its siblings.
+ *
+ * A retry first asks the participant runtime about each target whose stored
+ * delivery is not terminal. The runtime is the only party that knows whether
+ * it holds, queued or already read the injection, so its receipt decides, not
+ * the current forum or the participant's pause state.
  */
 export async function sendSpotlightBatch(
 	kv: KVNamespaceLike,
@@ -6202,7 +6254,7 @@ export async function sendSpotlightBatch(
 	if (!isMadeId("spt", spotlightId)) {
 		throw spotlightError("bad_request", "Spotlight id is not a spotlight identifier.", 400, "invalid_spotlight_id");
 	}
-	const completedBotIds =
+	const storedStatuses =
 		input.spotlightId ?
 			await assertSpotlightContinuation(db, {
 				spotlightId: input.spotlightId,
@@ -6212,18 +6264,55 @@ export async function sendSpotlightBatch(
 				focusText,
 				botIds,
 			})
-		:	new Set<string>();
-
-	const pending = botIds.filter((botId) => !completedBotIds.has(botId));
-	const plan =
-		pending.length > 0 ?
-			await withSpotlightStaleReadRetry(() => buildSpotlightPlan(kv, db, userId, forum, { ...input, botIds: pending }))
-		:	{ drafts: [], pausedBotIds: [], threadId: null };
+		:	new Map<string, string>();
+	const terminalStatuses: ReadonlySet<string> = new Set(spotlightDeliveryCompletedStatuses);
 
 	const deliveries = new Map<string, SpotlightDeliveryResult>();
-	for (const botId of completedBotIds) {
-		deliveries.set(botId, { status: "already_delivered", botId });
+	for (const botId of botIds) {
+		if (terminalStatuses.has(storedStatuses.get(botId) ?? "")) deliveries.set(botId, { status: "already_delivered", botId });
 	}
+	const pending = botIds.filter((botId) => !deliveries.has(botId));
+	// Authorization comes before any receipt: a lookup reveals what a
+	// participant holds, so only its owner, in the forum's world, may ask.
+	const ownedBots = pending.length > 0 ? await ownedSpotlightBots(kv, db, userId, forum, pending) : [];
+	const ownedById = new Map(ownedBots.map((bot) => [bot.id, bot]));
+
+	// A target with a stored, unfinished row may hold an injection from a
+	// request whose answer was lost. Ask its runtime before planning content.
+	const uncertain = pending.filter((botId) => storedStatuses.has(botId));
+	const receipts = new Map<string, SpotlightKnownReceiptReply>();
+	const unresolved = new Map<string, Extract<SpotlightLookupOutcome, { kind: "unavailable" }>>();
+	const lookups = await Promise.all(uncertain.map(async (botId) => ({ botId, outcome: await lookupSpotlight(handlers, botId, spotlightId) })));
+	for (const { botId, outcome } of lookups) {
+		switch (outcome.kind) {
+			case "receipt":
+				if (outcome.receipt.kind !== "absent") receipts.set(botId, outcome.receipt);
+				break;
+			case "unavailable":
+				unresolved.set(botId, outcome);
+				break;
+			default:
+				assertNeverSpotlightLookup(outcome);
+		}
+	}
+
+	const fresh = pending.filter((botId) => !receipts.has(botId) && !unresolved.has(botId));
+	const freshBots = fresh.map((botId) => ownedById.get(botId)).filter((bot): bot is BotSummary => Boolean(bot));
+	const known = deliveries.size + receipts.size;
+	let plan: SpotlightPlan = { drafts: [], pausedBotIds: [], threadId: null };
+	let planFailure: Error | null = null;
+	if (freshBots.length > 0) {
+		try {
+			plan = await withSpotlightStaleReadRetry(() => planSpotlightDrafts(kv, db, forum, input, freshBots));
+		} catch (error) {
+			// Content that is gone now does not undo what other targets already
+			// received. With a known receipt in the batch, report the content
+			// failure per fresh target, and keep the receipts.
+			if (known === 0 || !isSpotlightContentError(error)) throw error;
+			planFailure = error;
+		}
+	}
+
 	const row = {
 		spotlightId,
 		userId,
@@ -6235,23 +6324,32 @@ export async function sendSpotlightBatch(
 		focusText,
 		now,
 	};
+	const context = (botId: string): SpotlightUnitContext => ({ db, row, botId, input, handlers });
+	for (const [botId, outcome] of unresolved) {
+		// Unknown is not absent: the stored row stays as it is, and the owner's
+		// retry asks again.
+		deliveries.set(botId, { status: "not_injected", botId, cause: outcome.cause, message: outcome.message });
+	}
+	if (planFailure) {
+		for (const botId of fresh) {
+			deliveries.set(botId, { status: "not_injected", botId, cause: "inject_error", message: planFailure.message });
+		}
+	}
 	const units: Array<{ botId: string; run: () => Promise<SpotlightDeliveryResult> }> = [
+		...[...receipts].map(([botId, receipt]) => ({ botId, run: () => settleSpotlightReceipt(context(botId), receipt) })),
 		...plan.pausedBotIds.map((botId) => ({
 			botId,
-			run: async (): Promise<SpotlightDeliveryResult> => {
-				const result: SpotlightDeliveryResult = {
+			run: () =>
+				recordSpotlightFailure(context(botId), {
 					status: "not_injected",
 					botId,
 					cause: "paused",
 					message: "This participant is paused, so it cannot receive a spotlight.",
-				};
-		await recordSpotlightDelivery(db, { ...row, botId, result });
-				return result;
-			},
+				}),
 		})),
 		...plan.drafts.map((draft) => ({
 			botId: draft.bot.id,
-			run: () => deliverSpotlightToBot(db, { row, draft, input, handlers }),
+			run: () => deliverSpotlightToBot(context(draft.bot.id), draft),
 		})),
 	];
 	// Units run against distinct Durable Objects and are settled rather than
@@ -6283,84 +6381,157 @@ export async function sendSpotlightBatch(
 	};
 }
 
-async function deliverSpotlightToBot(
-	db: D1DatabaseLike,
-	context: {
-		row: SpotlightDeliveryRowInput;
-		draft: SpotlightBotDraft;
-		input: SpotlightSendInput;
-		handlers: SpotlightDeliveryHandlers;
-	},
-): Promise<SpotlightDeliveryResult> {
-	const { row, draft, input, handlers } = context;
-	const botId = draft.bot.id;
-	const injected = await handlers.inject({ botId, text: draft.injectedText, spotlightId: row.spotlightId });
-	if (injected.kind === "failed") {
-		const result: SpotlightDeliveryResult = {
-			status: "not_injected",
-			botId,
-			cause: injected.cause,
-			message: injected.message,
+/** A lookup handler that throws answers nothing, like one that reports itself unavailable. */
+async function lookupSpotlight(handlers: SpotlightDeliveryHandlers, botId: string, spotlightId: string): Promise<SpotlightLookupOutcome> {
+	try {
+		return await handlers.lookup({ botId, spotlightId });
+	} catch (error) {
+		return {
+			kind: "unavailable",
+			cause: "inject_error",
+			message: error instanceof Error ? error.message : "Bickr could not confirm this participant's spotlight.",
 		};
-		await recordSpotlightDelivery(db, { ...row, botId, result });
-		return result;
 	}
+}
 
-	const injectedTickFailed = (message: string): SpotlightDeliveryResult => ({
+/**
+ * A planning failure about the selected content, as opposed to the request's
+ * authorization or a storage fault. Ownership is settled before planning, so
+ * a typed spotlight cause here names the content.
+ */
+function isSpotlightContentError(error: unknown): error is Error {
+	return error instanceof InputError || (error instanceof RepositoryError && error.details?.spotlightCause !== undefined);
+}
+
+type SpotlightUnitContext = {
+	db: D1DatabaseLike;
+	row: SpotlightDeliveryRowInput;
+	botId: string;
+	input: SpotlightSendInput;
+	handlers: SpotlightDeliveryHandlers;
+};
+
+async function deliverSpotlightToBot(context: SpotlightUnitContext, draft: SpotlightBotDraft): Promise<SpotlightDeliveryResult> {
+	const { row, botId, handlers } = context;
+	const injected = await handlers.inject({ botId, text: draft.injectedText, spotlightId: row.spotlightId });
+	switch (injected.kind) {
+		case "created":
+			// This request's snapshot is the one stored, so its keys are the ones
+			// the participant will read.
+			return startSpotlightVisit(context, injected.injectionId, spotlightSeenItems(draft.content));
+		case "existing":
+			// The runtime kept an earlier snapshot. Only its receipt counts, never
+			// the draft planned now.
+			return settleSpotlightReceipt(context, injected.receipt);
+		case "erased":
+			return recordSpotlightErased(context);
+		case "failed":
+			return recordSpotlightFailure(context, { status: "not_injected", botId, cause: injected.cause, message: injected.message });
+		default:
+			return assertNeverSpotlightInject(injected);
+	}
+}
+
+/** Act on the runtime's record of an earlier injection of this Spotlight. */
+async function settleSpotlightReceipt(context: SpotlightUnitContext, receipt: SpotlightKnownReceiptReply): Promise<SpotlightDeliveryResult> {
+	switch (receipt.kind) {
+		case "read":
+			return acknowledgeSpotlightRead(context);
+		case "cancelled":
+			return recordSpotlightErased(context);
+		case "queued":
+			// A queued entry means its sender's seen step already ran before the
+			// runtime accepted the tick.
+			return startSpotlightVisit(context, receipt.injectionId, null);
+		case "injected":
+			return startSpotlightVisit(context, receipt.injectionId, receipt.seenKeys);
+		default:
+			return assertNeverSpotlightReceipt(receipt);
+	}
+}
+
+/**
+ * A visit already read this Spotlight. Store `tick_started`, the record that a
+ * visit started and read it, and answer the duplicate request as delivered.
+ */
+async function acknowledgeSpotlightRead(context: SpotlightUnitContext): Promise<SpotlightDeliveryResult> {
+	await recordSpotlightDelivery(context.db, { ...context.row, botId: context.botId, stored: { status: "tick_started", errorMessage: null } });
+	return { status: "already_delivered", botId: context.botId };
+}
+
+function recordSpotlightErased(context: SpotlightUnitContext): Promise<SpotlightDeliveryResult> {
+	return recordSpotlightFailure(context, { status: "not_injected", botId: context.botId, cause: "inject_error", message: spotlightErasedMessage });
+}
+
+/**
+ * Store a failure. A sibling request that finished first wins: its terminal
+ * row stays, and this request answers with that acknowledgement.
+ */
+async function recordSpotlightFailure(
+	context: SpotlightUnitContext,
+	result: Extract<SpotlightDeliveryResult, { status: "not_injected" | "injected_tick_failed" }>,
+): Promise<SpotlightDeliveryResult> {
+	const written = await recordSpotlightDelivery(context.db, {
+		...context.row,
+		botId: context.botId,
+		stored: { status: result.status, errorMessage: result.message },
+	});
+	return written === "already_terminal" ? { status: "already_delivered", botId: context.botId } : result;
+}
+
+/**
+ * Mark the snapshot's content seen, write the attribution row, and ask the
+ * runtime to visit. `seenKeys` is null for a queued injection, whose seen
+ * step already ran.
+ */
+async function startSpotlightVisit(
+	context: SpotlightUnitContext,
+	injectionId: string,
+	seenKeys: readonly SeenContentItem[] | null,
+): Promise<SpotlightDeliveryResult> {
+	const { db, row, botId, input, handlers } = context;
+	const injectedTickFailed = (message: string): Extract<SpotlightDeliveryResult, { status: "injected_tick_failed" }> => ({
 		status: "injected_tick_failed",
 		botId,
-		injectionId: injected.injectionId,
+		injectionId,
 		message,
 	});
-	// Past the injection, every remaining failure means the same thing to the
-	// owner and to a retry: this participant holds a spotlight that nothing has
-	// been confirmed to read. Reporting it as such keeps it selected instead of
-	// letting a storage error read as a delivery.
+	// Past the injection, a failure here leaves a snapshot that no visit is
+	// confirmed to read. The runtime may still read it from its queue, so the
+	// result stays selected and a retry asks the runtime what happened.
 	try {
-		await markBotSeenContent(
-			db,
-			botId,
-			[
-				...[...new Set(draft.content.map((item) => item.threadId))].map((id) => ({ type: "thread" as const, id })),
-				...draft.content.map((item) => ({ type: item.type, id: item.id })),
-			],
-			"spotlight",
-			row.spotlightId,
-			row.now,
-		);
+		if (seenKeys) await markBotSeenContent(db, botId, [...seenKeys], "spotlight", row.spotlightId, row.now);
 
 		// The row is written before the visit starts, and written pessimistically:
 		// the visit runs in the background and looks this row up to attribute its
 		// owner notifications, and a crash between here and the outcome update has
-		// to leave a state that a retry redoes rather than one that reads as done.
-		await recordSpotlightDelivery(db, {
+		// to leave a state that a retry asks about rather than one that reads as
+		// done. A terminal row from a sibling request means that request already
+		// started the visit.
+		const attributed = await recordSpotlightDelivery(db, {
 			...row,
 			botId,
-			result: injectedTickFailed("The spotlight was injected, but its visit was never confirmed."),
+			stored: { status: "injected_tick_failed", errorMessage: "The spotlight was injected, but its visit was never confirmed." },
 		});
+		if (attributed === "already_terminal") return { status: "already_delivered", botId };
 
-		const tick = await handlers.startTick({
-			botId,
-			injectionId: injected.injectionId,
-			spotlightId: row.spotlightId,
-			deferred: input.autoStartTick === false,
-		});
-		const result = ((): SpotlightDeliveryResult => {
-			switch (tick.kind) {
-				case "started":
-					return { status: "tick_started", botId, injectionId: injected.injectionId };
-				case "pending":
-					return { status: "tick_pending", botId, injectionId: injected.injectionId, reason: tick.reason };
-				case "already_read":
-					return { status: "already_read", botId, injectionId: injected.injectionId };
-				case "failed":
-					return injectedTickFailed(tick.message);
-				default:
-					return assertNeverSpotlightTickOutcome(tick);
-			}
-		})();
-		await recordSpotlightDelivery(db, { ...row, botId, result });
-		return result;
+		const tick = await handlers.startTick({ botId, injectionId, spotlightId: row.spotlightId, deferred: input.autoStartTick === false });
+		switch (tick.kind) {
+			case "started":
+				await recordSpotlightDelivery(db, { ...row, botId, stored: { status: "tick_started", errorMessage: null } });
+				return { status: "tick_started", botId, injectionId };
+			case "pending":
+				await recordSpotlightDelivery(db, { ...row, botId, stored: { status: "tick_pending", errorMessage: null } });
+				return { status: "tick_pending", botId, injectionId, reason: tick.reason };
+			case "already_read":
+				return acknowledgeSpotlightRead(context);
+			case "cancelled":
+				return recordSpotlightErased(context);
+			case "failed":
+				return recordSpotlightFailure(context, injectedTickFailed(tick.message));
+			default:
+				return assertNeverSpotlightTickOutcome(tick);
+		}
 	} catch (error) {
 		return injectedTickFailed(error instanceof Error ? error.message : "The spotlight visit failed to start.");
 	}
@@ -6368,6 +6539,18 @@ async function deliverSpotlightToBot(
 
 function assertNeverSpotlightTickOutcome(outcome: never): never {
 	throw new Error(`Unhandled spotlight tick outcome: ${JSON.stringify(outcome)}`);
+}
+
+function assertNeverSpotlightInject(outcome: never): never {
+	throw new Error(`Unhandled spotlight inject outcome: ${JSON.stringify(outcome)}`);
+}
+
+function assertNeverSpotlightLookup(outcome: never): never {
+	throw new Error(`Unhandled spotlight lookup outcome: ${JSON.stringify(outcome)}`);
+}
+
+function assertNeverSpotlightReceipt(receipt: never): never {
+	throw new Error(`Unhandled spotlight receipt: ${JSON.stringify(receipt)}`);
 }
 
 type SpotlightDeliveryRowInput = {
@@ -6382,10 +6565,16 @@ type SpotlightDeliveryRowInput = {
 	now: string;
 };
 
+/**
+ * Write one target's sender receipt. A terminal row (`tick_started` or
+ * `tick_pending`) wins over every later write: `already_terminal` means that a
+ * sibling or earlier request already finished this target, and this write
+ * changed nothing.
+ */
 async function recordSpotlightDelivery(
 	db: D1DatabaseLike,
-	input: SpotlightDeliveryRowInput & { botId: string; result: SpotlightDeliveryResult },
-): Promise<void> {
+	input: SpotlightDeliveryRowInput & { botId: string; stored: SpotlightStoredDelivery },
+): Promise<"recorded" | "already_terminal"> {
 	// Retention: one row per (spotlight, participant), and no sweep prunes them
 	// today — the table predates this change and grows only with spotlights an
 	// owner sends by hand, which no path can produce automatically. Batching
@@ -6397,17 +6586,18 @@ async function recordSpotlightDelivery(
 	// tracks the target and outcome without copying the snapshot.
 	// The upsert is what makes a replayed batch safe: the primary key is the
 	// idempotency key, so a retry after a lost response updates rather than
-	// collides.
+	// collides. Its guard keeps a terminal row, so a late pessimistic or
+	// failure write cannot downgrade it.
 	try {
-		await db
+		const result = await db
 			.prepare(
 				`INSERT INTO spotlight_deliveries (
-					spotlight_id, user_id, bot_id, world_id, forum_id, thread_id, target_type,
-					target_ids_json, focus_text, injected_text, status, error_message, created_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
-				ON CONFLICT(spotlight_id, bot_id) DO UPDATE SET
-					status = excluded.status,
-					error_message = excluded.error_message`,
+  spotlight_id, user_id, bot_id, world_id, forum_id, thread_id, target_type,
+  target_ids_json, focus_text, injected_text, status, error_message, created_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)
+ON CONFLICT(spotlight_id, bot_id) DO UPDATE SET
+  status = excluded.status, error_message = excluded.error_message
+WHERE spotlight_deliveries.status NOT IN ('tick_started', 'tick_pending')`,
 			)
 			.bind(
 				input.spotlightId,
@@ -6419,11 +6609,12 @@ async function recordSpotlightDelivery(
 				input.targetType,
 				input.targetIdsJson,
 				input.focusText,
-				input.result.status,
-				spotlightDeliveryFailureMessage(input.result),
+				input.stored.status,
+				input.stored.errorMessage,
 				input.now,
 			)
 			.run();
+		return (result.meta?.changes ?? 0) > 0 ? "recorded" : "already_terminal";
 	} catch (error) {
 		// Defense in depth, and unreachable as written: the only unique key on
 		// this table is the primary key the upsert already absorbs. It stays so
@@ -6461,7 +6652,7 @@ function spotlightTargetIds(input: SpotlightTargetInput): string[] {
  * delivery row: refusing it there would strand the injection the runtime is
  * already holding, since only a request under the same id can ever reclaim it.
  *
- * Returns the batch's participants that this spotlight already reached.
+ * Returns the stored status of each of the batch's participants that has a row.
  */
 async function assertSpotlightContinuation(
 	db: D1DatabaseLike,
@@ -6473,7 +6664,7 @@ async function assertSpotlightContinuation(
 		focusText: string | null;
 		botIds: string[];
 	},
-): Promise<Set<string>> {
+): Promise<Map<string, string>> {
 	const first = await db
 		.prepare(
 			`SELECT user_id AS userId, target_type AS targetType, target_ids_json AS targetIdsJson, focus_text AS focusText
@@ -6484,7 +6675,7 @@ async function assertSpotlightContinuation(
 		.bind(input.spotlightId)
 		.first<{ userId: string; targetType: string; targetIdsJson: string; focusText: string | null }>();
 	if (!first) {
-		return new Set<string>();
+		return new Map();
 	}
 	const mismatched =
 		first.userId !== input.userId ||
@@ -6499,17 +6690,15 @@ async function assertSpotlightContinuation(
 			"continuation_mismatch",
 		);
 	}
-	const completed = await db
+	const stored = await db
 		.prepare(
-			`SELECT bot_id AS botId
-			 FROM spotlight_deliveries
-			 WHERE spotlight_id = ?
-			   AND bot_id IN (${input.botIds.map(() => "?").join(", ")})
-			   AND status IN (${spotlightDeliveryCompletedStatuses.map(() => "?").join(", ")})`,
+			`SELECT bot_id AS botId, status
+FROM spotlight_deliveries
+WHERE spotlight_id = ? AND bot_id IN (${input.botIds.map(() => "?").join(", ")})`,
 		)
-		.bind(input.spotlightId, ...input.botIds, ...spotlightDeliveryCompletedStatuses)
-		.all<{ botId: string }>();
-	return new Set((completed.results ?? []).map((row) => row.botId));
+		.bind(input.spotlightId, ...input.botIds)
+		.all<{ botId: string; status: string }>();
+	return new Map((stored.results ?? []).map((row) => [row.botId, row.status]));
 }
 
 const spotlightStaleReadRetryDelaysMs = [250, 500, 1000] as const;
@@ -9165,8 +9354,18 @@ export async function buildSpotlightPlan(
 	forum: ForumDocument,
 	input: SpotlightTargetInput,
 ): Promise<SpotlightPlan> {
+	return planSpotlightDrafts(kv, db, forum, input, await ownedSpotlightBots(kv, db, userId, forum, input.botIds));
+}
+
+/** Plan drafts for participants whose ownership and world are already settled. */
+async function planSpotlightDrafts(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	forum: ForumDocument,
+	input: SpotlightTargetInput,
+	selectedBots: readonly BotSummary[],
+): Promise<SpotlightPlan> {
 	const focus = optionalSpotlightFocus(input.focusText);
-	const selectedBots = await ownedSpotlightBots(kv, db, userId, forum, input.botIds);
 	const eligibleBots = selectedBots.filter((bot) => bot.tickSettings.enabled);
 	const pausedBotIds = selectedBots.filter((bot) => !bot.tickSettings.enabled).map((bot) => bot.id);
 	if (eligibleBots.length === 0) {
