@@ -1,4 +1,5 @@
 import { type BotTokenSpendSummary, type GlobalInferenceCostModelProviderRow, type GlobalInferenceCostPublicStats, type GlobalInferenceCostStats, type GlobalInferenceCostTotals } from "./model";
+import { batchWhileMaintenanceOff, maintenanceOffSql, type MaintenanceGatedWrite } from "./maintenance";
 import { type D1DatabaseLike } from "./storage";
 
 const dayMs = 24 * 60 * 60 * 1000;
@@ -76,15 +77,22 @@ type SpendAccumulator = {
 /** Usage rows in one D1 batch of `recordBotInferenceUsageBatch`. */
 export const botInferenceUsageRowsPerBatch = 50;
 
+/**
+ * Upsert usage rows, one D1 batch per `botInferenceUsageRowsPerBatch` rows.
+ * Each upsert requires maintenance to be off in its own statement, because a
+ * runtime exports usage in cleanup after its visit released the run. The
+ * result is `held_by_maintenance` as soon as maintenance holds a batch, and
+ * no later batch is sent.
+ */
 export async function recordBotInferenceUsageBatch(
 	db: D1DatabaseLike,
 	records: readonly BotInferenceUsageRecord[],
 	shouldDispatch: () => boolean = () => true,
-): Promise<void> {
+): Promise<MaintenanceGatedWrite> {
 	for (let index = 0; index < records.length; index += botInferenceUsageRowsPerBatch) {
-		if (!shouldDispatch()) return;
+		if (!shouldDispatch()) return "settled";
 		const chunk = records.slice(index, index + botInferenceUsageRowsPerBatch);
-		await db.batch(chunk.map((record) =>
+		const outcome = await batchWhileMaintenanceOff(db, chunk.map((record) =>
 			db
 				.prepare(
 					`INSERT INTO bot_inference_usage (
@@ -92,7 +100,8 @@ export async function recordBotInferenceUsageBatch(
 						run_id, request_seq, created_at, requested_model, response_model, model,
 						context_window_tokens, provider_base_url, provider_name, prompt_tokens,
 						completion_tokens, total_tokens, cached_tokens, reasoning_tokens, cost, exported_at
-					) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+					WHERE ${maintenanceOffSql}
 					ON CONFLICT(bot_id, run_id, request_seq) DO UPDATE SET
 						owner_user_id = excluded.owner_user_id,
 						home_world_id = excluded.home_world_id,
@@ -137,7 +146,9 @@ export async function recordBotInferenceUsageBatch(
 					record.exportedAt,
 				),
 		));
+		if (outcome === "held_by_maintenance") return outcome;
 	}
+	return "settled";
 }
 
 export async function pruneBotInferenceUsage(

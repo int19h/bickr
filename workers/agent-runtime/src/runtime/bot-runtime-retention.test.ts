@@ -529,7 +529,8 @@ describe('BotRuntime storage retention', () => {
 		const state = runtimeState(database, sockets);
 		const env = runtimeEnv(botId);
 		const releaseBatch = deferred<void>();
-		const batch = vi.fn(async (_statements: unknown[]) => { await releaseBatch.promise; return []; });
+		// The last result is the maintenance read at the end of each export batch.
+		const batch = vi.fn(async (_statements: unknown[]) => { await releaseBatch.promise; return [{ success: true, results: [{ open: 1 }] }]; });
 		const runtime = new BotRuntime(state, { ...env, BICKR_D1: { ...env.BICKR_D1, batch } } as never);
 		const exporter = runtime as unknown as { exportRecentProviderUsage(bot: BotDocument, at: Date, signal: AbortSignal): Promise<void> };
 		const bot = (await env.BICKR_KV.get(kvKeys.bot(botId), { type: 'json' })) as BotDocument;
@@ -546,7 +547,8 @@ describe('BotRuntime storage retention', () => {
 		const controller = new AbortController();
 		const exportUsage = exporter.exportRecentProviderUsage(bot, now, controller.signal).catch((error: unknown) => error);
 		try {
-			expect(batch.mock.calls.map(([statements]) => statements.length)).toEqual([50]);
+			// Fifty usage rows and the maintenance read.
+			expect(batch.mock.calls.map(([statements]) => statements.length)).toEqual([51]);
 			if (interruption === 'erase') {
 				expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
 			} else {

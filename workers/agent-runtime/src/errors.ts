@@ -497,14 +497,14 @@ export class TickStoppedError extends Error {
 }
 
 /**
- * The visit stopped because D1 no longer grants it the run: its lease moved,
- * or maintenance started. The visit ends as stopped, and it writes nothing to
- * D1 after that except its own release.
+ * An owner notice reached its maximum age before the next D1 attempt. The
+ * delivery guard throws it right before a dispatch, and delivery drops the
+ * notice with a log instead of sending it.
  */
-export class RunAuthorityLostError extends TickStoppedError {
+export class OwnerNoticeExpiredError extends Error {
 	constructor() {
-		super();
-		this.name = 'RunAuthorityLostError';
+		super('The owner notice expired before it could be sent.');
+		this.name = 'OwnerNoticeExpiredError';
 	}
 }
 

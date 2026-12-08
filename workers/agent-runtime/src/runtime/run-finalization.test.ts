@@ -76,15 +76,10 @@ describe('run finalization fault injection', () => {
 		const h = await harness();
 		h.storage.sql.exec("INSERT INTO runtime_state (key,value_json) VALUES ('follower_activity_receipts_v1',?)",
 			JSON.stringify([{kind:'follower_activity',version:1,followerBotId:'bot',followedBotId:'writer',fromSequence:0,throughSequence:7}]));
-		// The acknowledgement is one UPDATE over all receipts. Other statements
-		// keep the harness's release statement.
+		// The acknowledgement is one maintenance-gated batch over all receipts.
+		// Single statements keep the harness's release statement.
 		const acknowledge = vi.fn(() => new Promise(() => {})).mockRejectedValueOnce(new Error('Injected initial D1 failure'));
-		const prepare = h.runtime.env.BICKR_D1.prepare;
-		h.runtime.env.BICKR_D1.prepare = (query: string) => {
-			if (!query.includes('UPDATE follows SET activity_delivered_sequence')) return prepare(query);
-			const statement = { bind: () => statement, run: acknowledge };
-			return statement;
-		};
+		h.runtime.env.BICKR_D1.batch = acknowledge;
 		const run = h.run();
 		await vi.advanceTimersByTimeAsync(1);
 		expect(h.runtime.activeRunId).toBeNull(); expect(acknowledge).toHaveBeenCalledTimes(2);

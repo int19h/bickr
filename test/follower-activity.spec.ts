@@ -3,6 +3,7 @@ import { kvKeys, writeJson, type D1DatabaseLike } from '@bickr/shared/storage';
 import type { NotificationDocument } from '@bickr/shared/model';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clearKv, resetD1Schema } from './helpers/d1-schema';
+import { duringMaintenance } from './helpers/maintenance';
 import { authCookie, createBotForTest, createForumForTest, createThreadForTest, createCommentForTest, seedWorld, testEnv } from './helpers/index-harness';
 import { acknowledgeFollowerActivity, followerActivityAcknowledgement, followerActivityAcknowledgementCount, followerActivityHighWater, followerActivityInsertStatement,
 	followerActivityProbeSql, followerActivityEventsSql, followerActivityReceiptId, selectFollowerActivity, pruneFollowerActivity } from '@bickr/shared/follower-activity';
@@ -53,6 +54,21 @@ describe('shared follower activity publication and delivery', () => {
 		expect((await selectFollowerActivity(db, follower.id)).notices).toHaveLength(0);
 		expect((await selectFollowerActivity(db, second.id)).notices).toHaveLength(1);
 		expect((await kv.list({ prefix: `v1:notification:${follower.id}:` })).keys).toHaveLength(0);
+	});
+
+	it('holds an acknowledgement while maintenance is on, in the same statement', async () => {
+		const { forum, actor, follower } = await fixtures();
+		await follow(follower.id, actor.id);
+		await createThreadForTest(forum.id, actor.id, 'Held', 'one');
+		const selection = await selectFollowerActivity(db, follower.id);
+		const receipt = selection.notices[0]!.receipt;
+		const start = await position(follower.id, actor.id);
+		expect(await duringMaintenance(db, () => acknowledgeFollowerActivity(db, [receipt]))).toBe('held_by_maintenance');
+		expect(await position(follower.id, actor.id)).toBe(start);
+		expect(await acknowledgeFollowerActivity(db, [receipt])).toBe('settled');
+		expect(await position(follower.id, actor.id)).toBe(receipt.throughSequence);
+		// With maintenance off, zero changed rows still settle the receipt.
+		expect(await acknowledgeFollowerActivity(db, [receipt])).toBe('settled');
 	});
 
 	it('acknowledges several relationships in one statement and never moves a cursor back', async () => {

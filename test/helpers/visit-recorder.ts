@@ -49,28 +49,25 @@ function normalizedSql(sql: string): string {
 /**
  * Wrap a binding so that `onDispatch` sees every statement (a batch counts
  * once) before it reaches D1. `onDispatch` may throw to refuse the call, or
- * return an error to throw after D1 ran it: a lost acknowledgement.
+ * return an error to throw after D1 ran it: a lost acknowledgement. It can be
+ * async, for example to change D1 before it refuses a call.
  */
-function interceptD1(base: D1Database, onDispatch: (sqls: string[]) => Error | void): D1Database {
+export function interceptD1(base: D1Database, onDispatch: (sqls: string[]) => Promise<Error | void> | Error | void): D1Database {
 	const originals = new WeakMap<object, D1PreparedStatement>();
 	const sqlOf = new WeakMap<object, string>();
-	const afterRun = async <T>(lost: Error | void, run: () => Promise<T>): Promise<T> => {
+	const dispatch = async <T>(sqls: string[], run: () => Promise<T>): Promise<T> => {
+		const lost = await onDispatch(sqls);
 		const result = await run();
 		if (lost) throw lost;
 		return result;
 	};
 	const wrap = (statement: D1PreparedStatement, sql: string): D1PreparedStatement => {
-		const dispatch = <T>(run: () => Promise<T>) => {
-			let lost: Error | void;
-			try { lost = onDispatch([sql]); } catch (error) { return Promise.reject(error); }
-			return afterRun(lost, run);
-		};
 		const wrapped = {
 			bind: (...values: unknown[]) => wrap(statement.bind(...values), sql),
-			first: (column?: string) => dispatch(() => column === undefined ? statement.first() : statement.first(column)),
-			all: () => dispatch(() => statement.all()),
-			run: () => dispatch(() => statement.run()),
-			raw: (options?: { columnNames?: boolean }) => dispatch(() => statement.raw(options as { columnNames: true })),
+			first: (column?: string) => dispatch([sql], () => column === undefined ? statement.first() : statement.first(column)),
+			all: () => dispatch([sql], () => statement.all()),
+			run: () => dispatch([sql], () => statement.run()),
+			raw: (options?: { columnNames?: boolean }) => dispatch([sql], () => statement.raw(options as { columnNames: true })),
 		} as unknown as D1PreparedStatement;
 		originals.set(wrapped, statement);
 		sqlOf.set(wrapped, sql);
@@ -78,11 +75,8 @@ function interceptD1(base: D1Database, onDispatch: (sqls: string[]) => Error | v
 	};
 	return {
 		prepare: (sql: string) => wrap(base.prepare(sql), normalizedSql(sql)),
-		batch: (statements: D1PreparedStatement[]) => {
-			let lost: Error | void;
-			try { lost = onDispatch(statements.map(statement => sqlOf.get(statement) ?? '?')); } catch (error) { return Promise.reject(error); }
-			return afterRun(lost, () => base.batch(statements.map(statement => originals.get(statement) ?? statement)));
-		},
+		batch: (statements: D1PreparedStatement[]) => dispatch(statements.map(statement => sqlOf.get(statement) ?? '?'),
+			() => base.batch(statements.map(statement => originals.get(statement) ?? statement))),
 		exec: (query: string) => base.exec(query),
 		withSession: (constraint?: string) => base.withSession(constraint as D1SessionBookmark),
 		dump: () => base.dump(),

@@ -1,7 +1,9 @@
 import { env, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { serviceBusyMessage } from '@bickr/shared/d1-errors';
-import { d1OverloadMessage, recordVisit, visitFixture } from './helpers/visit-recorder';
+import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
+import { d1OverloadMessage, interceptD1, recordVisit, visitFixture } from './helpers/visit-recorder';
+import { ownerNoticeMaxAgeMs } from '../workers/agent-runtime/src/runtime/pending-owner-notices';
 import { testEnv } from './helpers/index-harness';
 
 afterEach(() => vi.restoreAllMocks());
@@ -283,6 +285,74 @@ describe('D1 overload during a visit', () => {
 		const log = vi.spyOn(console, 'error');
 		await makeDue(botId, Date.now() - 24 * 60 * 60 * 1000 - 60_000);
 		await runAlarm(botId);
+		expect(await failureNotifications(botId)).toEqual([]);
+		expect(await pendingNotices(botId)).toEqual({ rows: [], alarm: null });
+		expect(log.mock.calls.some(call => String(call[0]).includes('"reason":"max_age"'))).toBe(true);
+	}, 30_000);
+
+	/** Run the alarm with `onDispatch` below the production overload boundary. */
+	async function alarmThrough(botId: string, onDispatch: (sqls: string[]) => Promise<Error | void> | Error | void): Promise<void> {
+		await runInDurableObject(namespace.get(namespace.idFromName(botId)), async (instance) => {
+			const runtime = instance as unknown as { alarm(): Promise<void>; env: { BICKR_D1: D1Database } & Record<string, unknown> };
+			const original = runtime.env;
+			runtime.env = { ...original, BICKR_D1: withD1OverloadBoundary(interceptD1(original.BICKR_D1, onDispatch), { sleep: async () => {} }) };
+			try { await runtime.alarm(); } finally { runtime.env = original; }
+		});
+	}
+
+	it('holds a notice whose retry comes after maintenance started, from an idle alarm', async () => {
+		const { botId } = await savedFailureNotice('ovl-mnt-retry');
+		const db = testEnv.BICKR_D1;
+		const prior = await db.prepare('SELECT enabled, activated_at, updated_at FROM maintenance_control WHERE id = 1')
+			.first<{ enabled: number; activated_at: string | null; updated_at: string }>();
+		await makeDue(botId);
+		const before = (await pendingNotices(botId)).rows[0]!;
+		const noticeWrites: string[][] = [];
+		try {
+			// D1 refuses the first insert. The operator starts maintenance before
+			// the retry, so the retry is the first write that maintenance can hold.
+			await alarmThrough(botId, async (sqls) => {
+				if (!sqls.some(sql => sql.includes(notificationInsert))) return;
+				noticeWrites.push(sqls);
+				if (noticeWrites.length > 1) return;
+				const now = new Date().toISOString();
+				await db.prepare('UPDATE maintenance_control SET enabled = 1, activated_at = ?, updated_at = ? WHERE id = 1').bind(now, now).run();
+				throw resourceWindow();
+			});
+			expect(noticeWrites).toHaveLength(2);
+			// The insert and the maintenance check are one batch, one transaction.
+			expect(noticeWrites[1]!.some(sql => sql.includes('FROM maintenance_control'))).toBe(true);
+			expect(await failureNotifications(botId)).toEqual([]);
+			// The key stays, with its attempt count, and the alarm wakes for it later.
+			const held = await pendingNotices(botId);
+			expect(held.rows).toEqual([expect.objectContaining({ event_key: before.event_key, attempts: before.attempts })]);
+			expect(held.rows[0]!.next_attempt_at).toBeGreaterThan(Date.now());
+			expect(held.alarm).toBe(held.rows[0]!.next_attempt_at);
+		} finally {
+			await db.prepare('UPDATE maintenance_control SET enabled = ?, activated_at = ?, updated_at = ? WHERE id = 1')
+				.bind(prior!.enabled, prior!.activated_at, prior!.updated_at).run();
+		}
+		await makeDue(botId);
+		await runAlarm(botId);
+		expect(await failureNotifications(botId)).toHaveLength(1);
+		expect(await pendingNotices(botId)).toEqual({ rows: [], alarm: null });
+	}, 30_000);
+
+	it('drops a notice whose retry would start after its expiry', async () => {
+		const { botId } = await savedFailureNotice('ovl-old-retry');
+		const log = vi.spyOn(console, 'error');
+		// Due and still valid when the alarm selects it, but only just.
+		await makeDue(botId, Date.now() - ownerNoticeMaxAgeMs + 300);
+		// The longest retry wait, so the retry falls after the expiry.
+		vi.spyOn(Math, 'random').mockReturnValue(0.999);
+		const noticeWrites: number[] = [];
+		await alarmThrough(botId, (sqls) => {
+			if (!sqls.some(sql => sql.includes(notificationInsert))) return;
+			noticeWrites.push(Date.now());
+			throw resourceWindow();
+		});
+		// One attempt before the expiry, and no attempt after it.
+		expect(noticeWrites).toHaveLength(1);
 		expect(await failureNotifications(botId)).toEqual([]);
 		expect(await pendingNotices(botId)).toEqual({ rows: [], alarm: null });
 		expect(log.mock.calls.some(call => String(call[0]).includes('"reason":"max_age"'))).toBe(true);

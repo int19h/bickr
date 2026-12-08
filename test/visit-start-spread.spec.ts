@@ -1,7 +1,10 @@
 import { env, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addInternalServiceAuthHeader, internalServiceUrl } from '@bickr/shared/internal-service';
-import { visitFixture } from './helpers/visit-recorder';
+import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
+import { d1OverloadMessage, interceptD1, recordVisit, visitFixture } from './helpers/visit-recorder';
+import { duringMaintenance } from './helpers/maintenance';
+import { MaintenanceModeEnabledError } from '@bickr/shared/maintenance';
 import { sseStream, testEnv } from './helpers/index-harness';
 
 afterEach(() => {
@@ -55,7 +58,8 @@ describe('spread start of visits started together', () => {
 	// Admission checked the lease and maintenance before the wait. These cases
 	// change one of them during the wait. A wait of 2 s leaves time to do that.
 	type Probe = { types: () => string[]; bootstrap: () => Promise<string | null>; providerCalls: () => number };
-	async function duringSpreadWait(prefix: string, change: (botId: string) => Promise<void>, check: (probe: Probe, state: DurableObjectState) => Promise<void>, before?: (botId: string, state: DurableObjectState) => Promise<void>): Promise<void> {
+	type SpreadRuntime = { fetch(request: Request): Promise<Response>; env: { BICKR_D1: D1Database } & Record<string, unknown> };
+	async function duringSpreadWait(prefix: string, change: (botId: string, runtime: SpreadRuntime) => Promise<void>, check: (probe: Probe, state: DurableObjectState) => Promise<void>, before?: (botId: string, state: DurableObjectState, runtime: SpreadRuntime) => Promise<void>): Promise<void> {
 		const fixture = await visitFixture(prefix);
 		const botId = fixture.participant.id;
 		let streams = 0;
@@ -68,15 +72,15 @@ describe('spread start of visits started together', () => {
 		vi.spyOn(Math, 'random').mockReturnValue(0.1);
 		const stub = namespace.get(namespace.idFromName(botId));
 		await runInDurableObject(stub, async (instance, state) => {
-			const runtime = instance as unknown as { fetch(request: Request): Promise<Response> };
-			await before?.(botId, state);
+			const runtime = instance as unknown as SpreadRuntime;
+			await before?.(botId, state, runtime);
 			const started = await runtime.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { background: true, spreadStart: true }));
 			expect(await started.json()).toMatchObject({ ok: true, data: { run: { status: 'started' } } });
 			const types = () => state.storage.sql.exec<{ type: string }>('SELECT type FROM events ORDER BY seq').toArray().map(event => event.type);
 			const bootstrap = async () => (await testEnv.BICKR_D1.prepare('SELECT bootstrap_notified_at AS value FROM bots_index WHERE bot_id = ?').bind(botId).first<{ value: string | null }>())?.value ?? null;
 			expect(types()).toEqual(['tick_started']);
 			expect(await bootstrap()).toBeNull();
-			await change(botId);
+			await change(botId, runtime);
 			for (let attempt = 0; attempt < 250 && !types().some(type => ['tick_failed', 'tick_stopped', 'tick_completed'].includes(type)); attempt += 1) {
 				await new Promise(resolve => setTimeout(resolve, 20));
 			}
@@ -117,7 +121,15 @@ describe('spread start of visits started together', () => {
 		}
 	});
 
-	it('keeps an earlier follower receipt and pending usage when maintenance starts during the wait', async () => {
+	// Each way a delayed visit can end before its maintenance-aware renewal
+	// succeeds. None of them gives the visit authority for optional cleanup,
+	// so the earlier visit's receipt and usage stay saved, and no cleanup
+	// statement reaches D1 at all.
+	it.each([
+		{ exit: 'the renewal changes no row', stop: false, refuseRenewal: false, terminal: 'tick_stopped' },
+		{ exit: 'Stop ends the wait', stop: true, refuseRenewal: false, terminal: 'tick_stopped' },
+		{ exit: 'D1 refuses the renewal', stop: false, refuseRenewal: true, terminal: 'tick_failed' },
+	] as const)('keeps an earlier follower receipt and pending usage when maintenance starts during the wait and $exit', async ({ stop, refuseRenewal, terminal }) => {
 		const db = testEnv.BICKR_D1;
 		const prior = await db.prepare('SELECT enabled, activated_at, updated_at FROM maintenance_control WHERE id = 1')
 			.first<{ enabled: number; activated_at: string | null; updated_at: string }>();
@@ -126,23 +138,46 @@ describe('spread start of visits started together', () => {
 		let followedAt = -1;
 		const cursor = async (botId: string) => (await db.prepare('SELECT activity_delivered_sequence AS value FROM follows WHERE follower_bot_id = ? AND followed_bot_id = ?')
 			.bind(botId, followedBotId).first<{ value: number }>())?.value;
+		const dispatched: string[] = [];
+		let renewalRefusals = refuseRenewal ? 1 : 0;
+		let restore = () => {};
 		try {
-			await duringSpreadWait('spread-keep', async () => {
+			await duringSpreadWait('spread-keep', async (botId, runtime) => {
 				const now = new Date().toISOString();
 				await db.prepare('UPDATE maintenance_control SET enabled = 1, activated_at = ?, updated_at = ? WHERE id = 1').bind(now, now).run();
+				if (stop) expect((await runtime.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/stop`, {}))).status).toBe(200);
 			}, async (probe, state) => {
-				await expectNoSetup(probe);
 				const botId = followerOf;
+				expect(probe.types()).toContain(terminal);
+				expect(probe.types()).not.toContain('input');
+				expect(probe.providerCalls()).toBe(0);
+				expect(await probe.bootstrap()).toBeNull();
+				// The run is released, as the maintenance drain needs.
+				expect(await db.prepare('SELECT active_run_id AS run FROM bot_runtime_index WHERE bot_id = ?').bind(botId).first()).toEqual({ run: null });
+				// No follower acknowledgement and no usage export reached D1.
+				expect(dispatched.filter(sql => sql.includes('UPDATE follows SET activity_delivered_sequence') || sql.includes('INSERT INTO bot_inference_usage'))).toEqual([]);
 				// The receipt that an earlier visit could not acknowledge stays saved,
-				// and its relationship cursor does not move during maintenance.
+				// and its relationship cursor does not move.
 				expect(state.storage.sql.exec("SELECT key FROM runtime_state WHERE key = 'follower_activity_receipts_v1'").toArray()).toHaveLength(1);
 				expect(await cursor(botId)).toBe(followedAt);
 				// Usage export did not start: no export cursor and no D1 usage rows.
 				expect(state.storage.sql.exec("SELECT key FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'").toArray()).toEqual([]);
 				const exported = await db.prepare('SELECT COUNT(*) AS count FROM bot_inference_usage WHERE bot_id = ?').bind(botId).first<{ count: number }>();
 				expect(exported?.count).toBe(0);
-			}, async (botId, state) => {
+			}, async (botId, state, runtime) => {
 				followerOf = botId;
+				// Every D1 call of the visit is recorded, and the first lease renewal
+				// can be refused below the overload boundary, as in production.
+				const original = runtime.env;
+				const intercepted = interceptD1(original.BICKR_D1, (sqls) => {
+					dispatched.push(...sqls);
+					if (renewalRefusals > 0 && sqls.some(sql => sql.includes('UPDATE bot_runtime_index SET lease_expires_at'))) {
+						renewalRefusals -= 1;
+						throw new Error(d1OverloadMessage);
+					}
+				});
+				runtime.env = { ...original, BICKR_D1: withD1OverloadBoundary(intercepted, { sleep: async () => {} }) };
+				restore = () => { runtime.env = original; };
 				// A follow whose activity an earlier visit delivered but could not
 				// acknowledge, and one provider usage row that it did not export.
 				const author = await db.prepare("SELECT bot_id AS id FROM bots_index WHERE bot_id != ? AND deleted_at IS NULL ORDER BY bot_id LIMIT 1").bind(botId).first<{ id: string }>();
@@ -163,7 +198,9 @@ describe('spread start of visits started together', () => {
 					prompt_tokens, completion_tokens, total_tokens, usage_json, created_at) VALUES ('earlier', 1, 'model', 'model', 1000, 'https://provider.invalid', 1, 1, 2, '{}', ?)`,
 					new Date().toISOString());
 			});
+			if (refuseRenewal) expect(renewalRefusals).toBe(0);
 		} finally {
+			restore();
 			await db.prepare('UPDATE maintenance_control SET enabled = ?, activated_at = ?, updated_at = ? WHERE id = 1')
 				.bind(prior!.enabled, prior!.activated_at, prior!.updated_at).run();
 		}
@@ -180,6 +217,53 @@ describe('spread start of visits started together', () => {
 			expect(probe.types()).not.toContain('tick_stopped');
 			expect(await probe.bootstrap()).not.toBeNull();
 			expect(probe.providerCalls()).toBeGreaterThan(0);
+		});
+	});
+});
+
+describe('cleanup after a visit released its run', () => {
+	it('exports no usage while maintenance is on, even for a visit admitted before it', async () => {
+		const fixture = await visitFixture('cleanup-mnt');
+		const botId = fixture.participant.id;
+		const db = testEnv.BICKR_D1;
+		const prior = await db.prepare('SELECT enabled, activated_at, updated_at FROM maintenance_control WHERE id = 1')
+			.first<{ enabled: number; activated_at: string | null; updated_at: string }>();
+		expect(prior?.enabled).toBe(0);
+		let outcome: Awaited<ReturnType<typeof recordVisit>>['outcome'] | undefined;
+		try {
+			// Maintenance is off at admission and starts during the first round.
+			let calls: Awaited<ReturnType<typeof recordVisit>>['calls'];
+			({ outcome, calls } = await recordVisit(botId, [], {
+				beforeRound: async () => {
+					const now = new Date().toISOString();
+					await db.prepare('UPDATE maintenance_control SET enabled = 1, activated_at = ?, updated_at = ? WHERE id = 1').bind(now, now).run();
+				},
+			}));
+			// The usage export after the release reached D1, and maintenance held it.
+			expect(calls.filter(call => call.phase !== 'start' && call.sql.includes('INSERT INTO bot_inference_usage')).length).toBeGreaterThan(0);
+			expect(await db.prepare('SELECT COUNT(*) AS count FROM bot_inference_usage WHERE bot_id = ?').bind(botId).first()).toEqual({ count: 0 });
+		} finally {
+			await db.prepare('UPDATE maintenance_control SET enabled = ?, activated_at = ?, updated_at = ? WHERE id = 1')
+				.bind(prior!.enabled, prior!.activated_at, prior!.updated_at).run();
+		}
+		expect(outcome?.runtimeState.central_provider_usage_export_cursor).toBeUndefined();
+		expect(await db.prepare('SELECT active_run_id AS run FROM bot_runtime_index WHERE bot_id = ?').bind(botId).first()).toEqual({ run: null });
+		// The local usage rows stay for a later export.
+		await runInDurableObject(namespace.get(namespace.idFromName(botId)), async (_instance, state) => {
+			expect(state.storage.sql.exec('SELECT COUNT(*) AS count FROM provider_usage').one()).not.toEqual({ count: 0 });
+		});
+	}, 30_000);
+
+	it('refuses to erase history while maintenance holds the follower receipts it would delete', async () => {
+		const fixture = await visitFixture('cleanup-erase');
+		const botId = fixture.participant.id;
+		const receipts = JSON.stringify([{ kind: 'follower_activity', version: 1, followerBotId: botId, followedBotId: fixture.participant.id, fromSequence: 0, throughSequence: 1 }]);
+		await runInDurableObject(namespace.get(namespace.idFromName(botId)), async (instance, state) => {
+			state.storage.sql.exec("INSERT INTO runtime_state (key, value_json) VALUES ('follower_activity_receipts_v1', ?)", receipts);
+			const runtime = instance as unknown as { clearHistory(botId: string): Promise<unknown> };
+			const outcome = await duringMaintenance(testEnv.BICKR_D1, () => runtime.clearHistory(botId).then(() => 'erased', (error: unknown) => error));
+			expect(outcome).toBeInstanceOf(MaintenanceModeEnabledError);
+			expect(state.storage.sql.exec("SELECT value_json FROM runtime_state WHERE key = 'follower_activity_receipts_v1'").toArray()).toEqual([{ value_json: receipts }]);
 		});
 	});
 });

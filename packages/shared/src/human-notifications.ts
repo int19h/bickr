@@ -1,6 +1,7 @@
 import { makeId } from "./ids";
 import { localizedTextFromStored, type BotSummary, type HumanNotificationType, type LocalizedText } from "./model";
-import type { D1DatabaseLike } from "./storage";
+import { batchWhileMaintenanceOff, maintenanceOffSql, type MaintenanceGatedWrite } from "./maintenance";
+import type { D1DatabaseLike, D1PreparedStatementLike } from "./storage";
 
 export type HumanNotificationInput = {
 	userId: string;
@@ -87,20 +88,27 @@ function liveSourcesSql(sources: readonly HumanNotificationSource[]): string {
 }
 
 /**
- * Insert one owner notice while all of its sources are live. The check is in
- * the insert itself, so a deletion that commits first always wins: a retry
- * after the deletion inserts nothing. A repeat with the same event key also
- * inserts nothing. Either way the statement succeeds, and the caller treats
- * the notice as settled.
+ * The result of an owner notice write. `settled` also covers a notice that D1
+ * did not need, because a source is gone or the event key exists. The caller
+ * retires a settled notice and keeps a held one.
  */
-export async function insertHumanNotificationWhileLive(
+export type OwnerNoticeWrite = MaintenanceGatedWrite;
+
+/**
+ * Insert one owner notice while all of its sources are live and maintenance
+ * is off. Both checks are in the insert itself. A deletion that commits first
+ * always wins, so a retry after the deletion inserts nothing. Maintenance
+ * that starts first also wins, so no retry can write during the freeze. A
+ * repeat with the same event key inserts nothing.
+ */
+export function insertHumanNotificationWhileLive(
 	db: D1DatabaseLike,
 	input: HumanNotificationInput,
 	sources: readonly HumanNotificationSource[],
-): Promise<void> {
+): D1PreparedStatementLike {
 	if (sources.length === 0) throw new RangeError("An owner notice needs at least one source.");
 	const row = humanNotificationInsertRow(input);
-	await db
+	return db
 		.prepare(
 			`INSERT OR IGNORE INTO human_notifications (
 				notification_id, user_id, world_id, event_key, notification_type,
@@ -109,33 +117,36 @@ export async function insertHumanNotificationWhileLive(
 				title, title_lang, body, body_lang, url_path, spotlight_id, spotlight_label,
 				created_at, read_at, archived_at
 			) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL
-			WHERE ${liveSourcesSql(sources)}`,
+			WHERE ${liveSourcesSql(sources)} AND ${maintenanceOffSql}`,
 		)
-		.bind(...humanNotificationInsertBindings(row), ...sources.map((source) => source.id))
-		.run();
+		.bind(...humanNotificationInsertBindings(row), ...sources.map((source) => source.id));
 }
 
 /**
  * Update the Spotlight fields of an owner notice that already exists with this
- * event key, under the same liveness condition as the insert.
+ * event key, under the same source and maintenance conditions as the insert.
  */
-export async function annotateSpotlightHumanNotificationWhileLive(
+export function annotateSpotlightHumanNotificationWhileLive(
 	db: D1DatabaseLike,
 	input: HumanNotificationInput & { spotlightId: string; spotlightLabel: string },
 	sources: readonly HumanNotificationSource[],
-): Promise<void> {
+): D1PreparedStatementLike {
 	if (sources.length === 0) throw new RangeError("An owner notice needs at least one source.");
 	const title = localizedTextFromStored(input.title);
 	const body = localizedTextFromStored(input.body);
-	await db
+	return db
 		.prepare(
 			`UPDATE human_notifications
 			 SET spotlight_id = ?, spotlight_label = ?, title = ?, title_lang = ?, body = ?, body_lang = ?, url_path = ?
-			 WHERE user_id = ? AND event_key = ? AND ${liveSourcesSql(sources)}`,
+			 WHERE user_id = ? AND event_key = ? AND ${liveSourcesSql(sources)} AND ${maintenanceOffSql}`,
 		)
 		.bind(input.spotlightId, input.spotlightLabel, title.text, title.lang, body.text, body.lang, input.urlPath,
-			input.userId, input.eventKey, ...sources.map((source) => source.id))
-		.run();
+			input.userId, input.eventKey, ...sources.map((source) => source.id));
+}
+
+/** Run the write statements of one owner notice in one maintenance-gated batch. */
+export function writeOwnerNotice(db: D1DatabaseLike, writes: readonly D1PreparedStatementLike[]): Promise<OwnerNoticeWrite> {
+	return batchWhileMaintenanceOff(db, writes);
 }
 
 export function humanNotificationInsertRow(input: HumanNotificationInput): HumanNotificationInsertRow {

@@ -8,7 +8,7 @@ export const ownerNoticeRetryBaseMs = 30_000;
 export const ownerNoticeRetryCapMs = 15 * 60 * 1000;
 /** A notice that D1 has not taken after this long is dropped with a log. */
 export const ownerNoticeMaxAgeMs = 24 * 60 * 60 * 1000;
-/** While maintenance is on, delivery waits this long before it reads the maintenance state again. */
+/** While maintenance holds a notice, delivery waits this long before it tries again. */
 export const ownerNoticeMaintenanceRetryMs = 60_000;
 /** Notices one delivery pass sends at most. */
 const deliveryBatchLimit = 10;
@@ -26,6 +26,15 @@ CREATE TABLE IF NOT EXISTS pending_owner_notices (
 );
 CREATE INDEX IF NOT EXISTS pending_owner_notices_due ON pending_owner_notices (next_attempt_at);
 `;
+
+/**
+ * True once a notice reached its maximum age. Delivery tests this right
+ * before each D1 attempt, retries included, so no attempt starts after the
+ * expiry.
+ */
+export function expired(pending: Pick<PendingOwnerNotice, 'createdAt'>, now: number): boolean {
+	return now - pending.createdAt >= ownerNoticeMaxAgeMs;
+}
 
 const noticeKinds = new Set<RuntimeOwnerNotice['kind']>(['runtime_failure', 'spotlight_failure', 'spotlight_no_reaction', 'routing_pause', 'spotlight_reaction']);
 
@@ -91,9 +100,9 @@ export class PendingOwnerNotices {
 	private parse(rows: readonly StoredRow[], now: number): PendingOwnerNotice[] {
 		const due: PendingOwnerNotice[] = [];
 		for (const row of rows) {
-			if (now - row.created_at >= ownerNoticeMaxAgeMs) {
-				console.error(JSON.stringify({ event: 'owner_notice_dropped', reason: 'max_age', eventKey: row.event_key, attempts: row.attempts }));
-				this.delivered(row.event_key);
+			const pending = { eventKey: row.event_key, createdAt: row.created_at, attempts: row.attempts };
+			if (expired(pending, now)) {
+				this.dropExpired(pending);
 				continue;
 			}
 			const notice = JSON.parse(row.notice_json) as RuntimeOwnerNotice;
@@ -109,6 +118,15 @@ export class PendingOwnerNotices {
 		return due;
 	}
 
+	/**
+	 * Drop a notice that reached its maximum age, with a log. Delivery calls
+	 * this when the age check right before a D1 attempt fails.
+	 */
+	dropExpired(pending: Pick<PendingOwnerNotice, 'eventKey' | 'attempts'>): void {
+		console.error(JSON.stringify({ event: 'owner_notice_dropped', reason: 'max_age', eventKey: pending.eventKey, attempts: pending.attempts }));
+		this.delivered(pending.eventKey);
+	}
+
 	delivered(eventKey: string): void {
 		this.storage.sql.exec('DELETE FROM pending_owner_notices WHERE event_key = ?', eventKey);
 	}
@@ -118,9 +136,8 @@ export class PendingOwnerNotices {
 	 * backoff. A notice older than `ownerNoticeMaxAgeMs` is dropped with a log.
 	 */
 	failed(pending: PendingOwnerNotice, now: number): void {
-		if (now - pending.createdAt >= ownerNoticeMaxAgeMs) {
-			console.error(JSON.stringify({ event: 'owner_notice_dropped', reason: 'max_age', eventKey: pending.eventKey, attempts: pending.attempts + 1 }));
-			this.delivered(pending.eventKey);
+		if (expired(pending, now)) {
+			this.dropExpired({ eventKey: pending.eventKey, attempts: pending.attempts + 1 });
 			return;
 		}
 		const delay = Math.min(ownerNoticeRetryCapMs, ownerNoticeRetryBaseMs * 2 ** pending.attempts);

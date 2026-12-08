@@ -11,7 +11,7 @@ import { logStreamDelta } from './agent-log-codecs';
 import { manualCompactionError } from './manual-compaction-errors';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AgentLogStore, agentLogSchema, agentLogFailure } from './agent-log-store';
-import { ownerNoticeMaintenanceRetryMs, PendingOwnerNotices, pendingOwnerNoticeSchema, type PendingOwnerNotice } from './pending-owner-notices';
+import { expired as expiredOwnerNotice, ownerNoticeMaintenanceRetryMs, PendingOwnerNotices, pendingOwnerNoticeSchema } from './pending-owner-notices';
 import type { AgentLogSource, AgentLogCompactionTrigger } from '@bickr/shared/model';
 import { legacyHistoryRateLimit, legacyHistoryRetryDelay, LegacyHistoryRateLimitError } from './legacy-history-maintenance';
 import type { LegacyHistoryCompactionResult, LegacyHistoryCost } from './legacy-history-maintenance';
@@ -129,6 +129,7 @@ import {
 	runtimeOwnerNoticeEventKey,
 	type RuntimeNoticeParticipant,
 	type RuntimeOwnerNotice,
+	type OwnerNoticeWrite,
 	ensureBootstrapNotification,
 	type ForumContextResult,
 	type SeenContentItem,
@@ -398,7 +399,7 @@ import {
 	CompactionSummaryMissingError,
 	PersistentCompactionReductionFailureError,
 	TickStoppedError,
-	RunAuthorityLostError,
+	OwnerNoticeExpiredError,
 	ProviderResponseInterruptedError,
 	runtimeErrorCause,
 	runtimeErrorText,
@@ -2971,10 +2972,15 @@ export class BotRuntime {
 			signal: abortController.signal,
 		};
 		let startQueuedSpotlightAfterRun = false;
-		// False when D1 refused this visit the run after the start wait. Its
-		// cleanup then leaves the earlier follower receipts and usage rows saved
-		// for a later visit that D1 allows, since maintenance can be on.
-		let cleanupAllowed = true;
+		// Optional cleanup (follower acknowledgement, usage export) runs only for
+		// a visit that holds its authority. Admission gave it to a visit with no
+		// start wait. A delayed visit gets it only from the maintenance-aware
+		// renewal after the wait. Stop during the wait, a refused renewal, and a
+		// renewal that changes no row all leave it off. Its cleanup then keeps
+		// the earlier receipts and usage rows saved for a later allowed visit.
+		// Each cleanup write also requires maintenance to be off in its own
+		// statement, since maintenance can start after this point.
+		let cleanupAllowed = startDelayMs <= 0;
 
 		try {
 			return await this.withRunExecution(runId, abortController.signal, () => untilRunStopped(abortController.signal, async (): Promise<TickRunResult> => {
@@ -2992,16 +2998,14 @@ export class BotRuntime {
 					// reaches this object, and maintenance does not abort this run. Check
 					// both again, in one statement, before any setup side effect. An
 					// owner pause keeps the lease, so an admitted visit still finishes.
-					try {
-						await this.renewProgressLease(bot.id, runId, abortController.signal, { requireMaintenanceOff: true });
-					} catch (error) {
-						if (error instanceof RunAuthorityLostError) cleanupAllowed = false;
-						throw error;
-					}
+					await this.renewProgressLease(bot.id, runId, abortController.signal, { requireMaintenanceOff: true });
+					cleanupAllowed = true;
 				}
 				const followerDelivery = this.followerActivityDelivery();
 				let followerReceiptsSettled = true;
-				try { await followerDelivery.acknowledge(db, abortController.signal); }
+				// A receipt that maintenance held stays saved, and this visit then
+				// builds its input without new follower activity.
+				try { followerReceiptsSettled = await followerDelivery.acknowledge(db, abortController.signal) === 'settled'; }
 				catch (error) {
 					followerReceiptsSettled = false;
 					console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) }));
@@ -3444,56 +3448,45 @@ export class BotRuntime {
 	 * saved, or else the ones that are due. Each attempt has the cleanup
 	 * deadline and its short overload retries. A notice that still fails stays
 	 * saved, and the alarm tries it again after the overload window.
+	 *
+	 * Maintenance and the notice age are checked where they cannot go stale.
+	 * The D1 write itself requires maintenance to be off and reports when
+	 * maintenance held it. The age is checked right before each D1 attempt.
+	 * An empty queue makes no D1 call.
 	 */
 	private async deliverPendingOwnerNotices(eventKeys?: readonly string[]): Promise<void> {
 		if (this.runtimeStorageClearedAt) return;
 		const notices = this.ownerNotices();
 		const now = Date.now();
 		const pending = eventKeys ? notices.saved(eventKeys, now) : notices.due(now);
-		// Maintenance stops writes to D1. Delivery reads its state only when a
-		// notice is ready to send, so an idle object makes no read. A notice
-		// held by maintenance keeps its attempt count and its expiry.
-		const gate = pending.length > 0 ? await this.ownerNoticeGate(pending) : 'open';
-		if (gate !== 'open') {
-			if (gate === 'maintenance') notices.defer(pending.map(item => item.eventKey), Date.now() + ownerNoticeMaintenanceRetryMs);
-			if (!this.runtimeStorageClearedAt) await this.armAlarm(this.journalAlarmTime());
-			return;
-		}
-		for (const item of pending) {
+		for (const [index, item] of pending.entries()) {
+			let outcome: OwnerNoticeWrite;
 			try {
-				await idempotentCleanup(ownerNoticeOperation[item.notice.kind], signal =>
-					recordRuntimeOwnerNotice(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal), signal), item.notice));
-				if (this.runtimeStorageClearedAt) return;
-				notices.delivered(item.eventKey);
+				outcome = await idempotentCleanup(ownerNoticeOperation[item.notice.kind], signal =>
+					recordRuntimeOwnerNotice(guardRuntimeD1(this.env.BICKR_D1, () => {
+						this.requireLiveCleanup(signal);
+						if (expiredOwnerNotice(item, Date.now())) throw new OwnerNoticeExpiredError();
+					}, signal), item.notice));
 			} catch (error) {
 				if (this.runtimeStorageClearedAt) return;
+				if (error instanceof OwnerNoticeExpiredError) {
+					notices.dropExpired(item);
+					continue;
+				}
 				notices.failed(item, Date.now());
 				this.recordCleanupFailure(item.notice.runId, ownerNoticeOperation[item.notice.kind], error);
+				continue;
 			}
+			if (this.runtimeStorageClearedAt) return;
+			if (outcome === 'held_by_maintenance') {
+				// Maintenance holds this notice and the rest of the group, with no
+				// further D1 call. A deferral keeps the attempt count and the expiry.
+				notices.defer(pending.slice(index).map(rest => rest.eventKey), Date.now() + ownerNoticeMaintenanceRetryMs);
+				break;
+			}
+			notices.delivered(item.eventKey);
 		}
 		await this.armAlarm(this.journalAlarmTime());
-	}
-
-	/**
-	 * Whether notices can be sent now: `open`, `maintenance` while maintenance
-	 * is on, or `unknown` when the maintenance state could not be read. An
-	 * unknown state counts as a failed attempt for each notice, so the notices
-	 * back off as they do after a refused insert.
-	 */
-	private async ownerNoticeGate(pending: readonly PendingOwnerNotice[]): Promise<'open' | 'maintenance' | 'unknown'> {
-		try {
-			const state = await idempotentCleanup('Owner notice maintenance check', signal =>
-				readMaintenanceState(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal), signal)));
-			return state.enabled ? 'maintenance' : 'open';
-		} catch (error) {
-			if (this.runtimeStorageClearedAt) return 'unknown';
-			const notices = this.ownerNotices();
-			for (const item of pending) {
-				notices.failed(item, Date.now());
-				this.recordCleanupFailure(item.notice.runId, ownerNoticeOperation[item.notice.kind], error);
-			}
-			return 'unknown';
-		}
 	}
 
 	private async reconcileRunJournal(): Promise<void> {
@@ -3862,7 +3855,7 @@ export class BotRuntime {
 			// like cancellation so it cannot publish work for a newer visit. With
 			// `requireMaintenanceOff`, maintenance that started meanwhile also
 			// ends the visit as stopped.
-			throw new RunAuthorityLostError();
+			throw new TickStoppedError();
 		}
 		this.throwIfStopped(runId, signal);
 	}
@@ -6237,7 +6230,7 @@ export class BotRuntime {
 				// same values and export time, so a repeat after an overload changes
 				// nothing. Only this batch is retried: the cursor already covers the
 				// batches before it.
-				await retryIdempotentD1Write(() => recordBotInferenceUsageBatch(
+				const outcome = await retryIdempotentD1Write(() => recordBotInferenceUsageBatch(
 					this.env.BICKR_D1,
 					batch.map((row) => centralInferenceUsageRecord(bot, row, exportedAt)),
 					() => {
@@ -6247,6 +6240,9 @@ export class BotRuntime {
 					},
 				), signal);
 				if (this.runtimeStorageClearedAt) return;
+				// Maintenance held this batch, so its rows and the cursor stay as
+				// they are for a later export.
+				if (outcome === 'held_by_maintenance') return;
 				maxExportedProviderUsageId = Math.max(maxExportedProviderUsageId, ...batch.map((row) => row.id));
 				// Move the cursor after each committed batch, so a later failure
 				// does not export this batch again.
@@ -8613,7 +8609,11 @@ export class BotRuntime {
 	): Promise<{ events: number; injections: number; runtimeState: number; submissions: number; messages: number; logs: number }> {
 		await this.beginMaintenanceOperation(botId, 'clear_history', 'Cannot erase chat history while the bot is running.');
 		try {
-			await boundedCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal));
+			const acknowledged = await boundedCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal));
+			// The erase below deletes the receipt journal. Maintenance that started
+			// after the request check held the receipts, so refuse the erase as any
+			// other change during maintenance, and keep the journal.
+			if (acknowledged === 'held_by_maintenance') throw new MaintenanceModeEnabledError(await readMaintenanceState(this.env.BICKR_D1));
 			const submissions = this.clearInferenceSubmissions();
 			this.agentLogStore().clear();
 			this.state.storage.sql.exec(`DELETE FROM loop_message_log_chunks`);

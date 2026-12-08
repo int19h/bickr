@@ -13,7 +13,7 @@ vi.mock('@bickr/shared/social', async (original) => ({
 	...await original<object>(), markBotSeenContent: vi.fn(), recordSpotlightToolHumanNotification: vi.fn(),
 	botProfileRelationshipSummaries: vi.fn(), listWorldPublicProfiles: vi.fn(), searchBots: vi.fn(),
 }));
-beforeEach(() => { vi.mocked(markBotSeenContent).mockResolvedValue(); vi.mocked(recordSpotlightToolHumanNotification).mockResolvedValue(); });
+beforeEach(() => { vi.mocked(markBotSeenContent).mockResolvedValue(); vi.mocked(recordSpotlightToolHumanNotification).mockResolvedValue('settled'); });
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
 const language = 'en' as LanguageTag;

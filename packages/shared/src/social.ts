@@ -47,7 +47,7 @@ import {
 import type { ActivityRequest } from "./activity-kinds";
 import { enqueueBotNotificationFanout, type BotNotificationTemplate } from "./bot-notification-fanout";
 import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "./human-notification-fanout";
-import { annotateSpotlightHumanNotificationWhileLive, insertHumanNotificationWhileLive, type HumanNotificationInput, type HumanNotificationSource } from "./human-notifications";
+import { annotateSpotlightHumanNotificationWhileLive, insertHumanNotificationWhileLive, writeOwnerNotice, type HumanNotificationInput, type HumanNotificationSource, type OwnerNoticeWrite } from "./human-notifications";
 import { storedInferenceAttribution } from "./inference-attribution";
 import type { InferenceAttribution } from "./model";
 import { isD1KnownNonCommitError, isD1UniqueConstraintError } from "./d1-errors";
@@ -2890,11 +2890,11 @@ export async function recordSpotlightToolHumanNotification(
 		| { envelope: ToolResultEnvelope; toolName?: never; args?: never; result?: never }
 		| { envelope?: never; toolName: string; args: Record<string, unknown>; result: unknown }
 	),
-): Promise<void> {
+): Promise<OwnerNoticeWrite> {
 	const now = input.now ?? new Date().toISOString();
 	const delivery = await spotlightDelivery(db, input.spotlightId, input.bot.id);
 	if (!delivery) {
-		return;
+		return "settled";
 	}
 	const envelope = input.envelope ?? legacyToolResultEnvelope(input.toolName ?? "", input.result, input.args);
 	const notifications = spotlightStandardHumanNotifications(envelope, input.bot, {
@@ -2903,10 +2903,11 @@ export async function recordSpotlightToolHumanNotification(
 		spotlightId: input.spotlightId,
 		now,
 	});
-	for (const notification of notifications) {
-		await insertOrAnnotateSpotlightHumanNotification(db, notification);
-	}
+	if (notifications.length === 0) return "settled";
+	return writeOwnerNotice(db, notifications.flatMap((notification) => insertOrAnnotateSpotlightHumanNotification(db, notification)));
 }
+
+export type { OwnerNoticeWrite } from "./human-notifications";
 
 /** The participant fields that an owner notice about a visit needs. */
 export type RuntimeNoticeParticipant = Pick<BotDocument, "id" | "ownerUserId" | "handle" | "displayName" | "homeWorldId" | "homeWorldHandle">;
@@ -2945,8 +2946,11 @@ export function runtimeOwnerNoticeEventKey(notice: RuntimeOwnerNotice): string {
 	}
 }
 
-/** Send one owner notice. Safe to repeat: every insert is keyed by its event key. */
-export async function recordRuntimeOwnerNotice(db: D1DatabaseLike, notice: RuntimeOwnerNotice): Promise<void> {
+/**
+ * Send one owner notice. Safe to repeat: every insert is keyed by its event
+ * key. The result says whether maintenance held the notice.
+ */
+export async function recordRuntimeOwnerNotice(db: D1DatabaseLike, notice: RuntimeOwnerNotice): Promise<OwnerNoticeWrite> {
 	switch (notice.kind) {
 		case "runtime_failure":
 			return recordBotRuntimeFailureHumanNotification(db, { bot: notice.participant, runId: notice.runId, message: notice.message, now: notice.now });
@@ -2982,13 +2986,13 @@ export async function recordSpotlightNoReactionHumanNotification(
 		runId: string;
 		now?: string;
 	},
-): Promise<void> {
+): Promise<OwnerNoticeWrite> {
 	const now = input.now ?? new Date().toISOString();
 	const delivery = await spotlightDelivery(db, input.spotlightId, input.bot.id);
 	if (!delivery) {
-		return;
+		return "settled";
 	}
-	await insertHumanNotificationWhileLive(db, {
+	return writeOwnerNotice(db, [insertHumanNotificationWhileLive(db, {
 		userId: delivery.userId,
 		worldId: delivery.worldId,
 		eventKey: runtimeOwnerNoticeEventKey({ kind: "spotlight_no_reaction", participant: input.bot, runId: input.runId, spotlightId: input.spotlightId, now }),
@@ -3004,7 +3008,7 @@ export async function recordSpotlightNoReactionHumanNotification(
 		spotlightId: input.spotlightId,
 		spotlightLabel: "no public reaction",
 		now,
-	}, [{ kind: "participant", id: input.bot.id }]);
+	}, [{ kind: "participant", id: input.bot.id }])]);
 }
 
 export async function recordBotRuntimeFailureHumanNotification(
@@ -3016,7 +3020,7 @@ export async function recordBotRuntimeFailureHumanNotification(
 		toolName?: string;
 		now?: string;
 	},
-): Promise<void> {
+): Promise<OwnerNoticeWrite> {
 	const now = input.now ?? new Date().toISOString();
 	const repeatedToolFailure = Boolean(input.toolName);
 	const title =
@@ -3036,7 +3040,7 @@ export async function recordBotRuntimeFailureHumanNotification(
 				ownerFacingRuntimeErrorMessage(input.message),
 				"Check the loop log and inference settings.",
 			];
-	await insertHumanNotificationWhileLive(db, {
+	return writeOwnerNotice(db, [insertHumanNotificationWhileLive(db, {
 		userId: input.bot.ownerUserId,
 		worldId: input.bot.homeWorldId,
 		eventKey: runtimeOwnerNoticeEventKey({ kind: "runtime_failure", participant: input.bot, runId: input.runId, message: input.message, now }),
@@ -3050,7 +3054,7 @@ export async function recordBotRuntimeFailureHumanNotification(
 		body: bodyLines.filter(Boolean).join(" "),
 		urlPath: `/w/${encodeURIComponent(input.bot.homeWorldHandle)}/u/${encodeURIComponent(input.bot.handle)}/loop`,
 		now,
-	}, [{ kind: "participant", id: input.bot.id }]);
+	}, [{ kind: "participant", id: input.bot.id }])]);
 }
 
 export async function recordBotRoutingPauseHumanNotification(
@@ -3061,7 +3065,7 @@ export async function recordBotRoutingPauseHumanNotification(
 		failure: RoutingConfigurationFailure;
 		now?: string;
 	},
-): Promise<void> {
+): Promise<OwnerNoticeWrite> {
 	const { bot, failure } = input;
 	const now = input.now ?? new Date().toISOString();
 	const body = [
@@ -3071,7 +3075,7 @@ export async function recordBotRoutingPauseHumanNotification(
 		...(failure.availableProviders ? [failure.availableProviders.length > 0
 			? `Available providers were ${failure.availableProviders.join(", ")}.` : "The response listed no available providers."] : []),
 	].join(" ");
-	await insertHumanNotificationWhileLive(db, {
+	return writeOwnerNotice(db, [insertHumanNotificationWhileLive(db, {
 		userId: bot.ownerUserId,
 		worldId: bot.homeWorldId,
 		eventKey: runtimeOwnerNoticeEventKey({ kind: "routing_pause", participant: bot, runId: input.runId, failure, now }),
@@ -3085,7 +3089,7 @@ export async function recordBotRoutingPauseHumanNotification(
 		body,
 		urlPath: `/w/${encodeURIComponent(bot.homeWorldHandle)}/u/${encodeURIComponent(bot.handle)}/loop`,
 		now,
-	}, [{ kind: "participant", id: bot.id }]);
+	}, [{ kind: "participant", id: bot.id }])]);
 }
 
 export async function recordSpotlightFailureHumanNotification(
@@ -3097,13 +3101,13 @@ export async function recordSpotlightFailureHumanNotification(
 		message: string;
 		now?: string;
 	},
-): Promise<void> {
+): Promise<OwnerNoticeWrite> {
 	const now = input.now ?? new Date().toISOString();
 	const delivery = await spotlightDelivery(db, input.spotlightId, input.bot.id);
 	if (!delivery) {
-		return;
+		return "settled";
 	}
-	await insertHumanNotificationWhileLive(db, {
+	return writeOwnerNotice(db, [insertHumanNotificationWhileLive(db, {
 		userId: delivery.userId,
 		worldId: delivery.worldId,
 		eventKey: runtimeOwnerNoticeEventKey({ kind: "spotlight_failure", participant: input.bot, runId: input.runId, spotlightId: input.spotlightId, message: input.message, now }),
@@ -3119,7 +3123,7 @@ export async function recordSpotlightFailureHumanNotification(
 		spotlightId: input.spotlightId,
 		spotlightLabel: "spotlight failed",
 		now,
-	}, [{ kind: "participant", id: input.bot.id }]);
+	}, [{ kind: "participant", id: input.bot.id }])]);
 }
 
 export async function recordWorldSettingsChangedHumanNotifications(
@@ -3215,13 +3219,15 @@ async function insertBotActivityEvent(
  * key. Both writes require the notice's sources to be live, so neither can
  * restore or relabel a notice whose content was deleted.
  */
-async function insertOrAnnotateSpotlightHumanNotification(
+function insertOrAnnotateSpotlightHumanNotification(
 	db: D1DatabaseLike,
 	input: SpotlightHumanNotification,
-): Promise<void> {
+): D1PreparedStatementLike[] {
 	const { sources, ...notification } = input;
-	await insertHumanNotificationWhileLive(db, notification, sources);
-	await annotateSpotlightHumanNotificationWhileLive(db, notification, sources);
+	return [
+		insertHumanNotificationWhileLive(db, notification, sources),
+		annotateSpotlightHumanNotificationWhileLive(db, notification, sources),
+	];
 }
 
 export async function createThread(

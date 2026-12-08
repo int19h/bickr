@@ -43,6 +43,7 @@ import type {
 	ProviderToolDefinition,
 	RecordProviderUsageInputForTest,
 } from "./helpers/index-harness";
+import { duringMaintenance } from "./helpers/maintenance";
 import { ProviderResponseInterruptedError } from "../workers/agent-runtime/src/errors";
 
 // TODO(#12): move next to module on extraction.
@@ -207,6 +208,22 @@ describe("Submissions and usage", () => {
 			requestCount: 1,
 			unknownCost: true,
 		});
+	});
+
+	it("exports no usage row while maintenance is on, in the same statement", async () => {
+		const db = testEnv.BICKR_D1;
+		const record = centralUsageRecordForTest({
+			botId: "bot-held", ownerUserId: "user-held", sourceUsageId: 1, runId: "run-held", requestSeq: 1,
+			createdAt: "2026-05-06T00:00:00.000Z", requestedModel: "model/held", cost: 0.1, exportedAt: "2026-05-08T00:00:00.000Z",
+		});
+		const rows = async () => (await db.prepare("SELECT COUNT(*) AS count FROM bot_inference_usage WHERE bot_id = 'bot-held'").first<{ count: number }>())?.count;
+		expect(await duringMaintenance(db, () => recordBotInferenceUsageBatch(db, [record]))).toBe("held_by_maintenance");
+		expect(await rows()).toBe(0);
+		expect(await recordBotInferenceUsageBatch(db, [record])).toBe("settled");
+		expect(await rows()).toBe(1);
+		// A repeat updates the same row.
+		expect(await recordBotInferenceUsageBatch(db, [record])).toBe("settled");
+		expect(await rows()).toBe(1);
 	});
 
 	it("lists owner token spend summaries from central D1 usage rows", async () => {

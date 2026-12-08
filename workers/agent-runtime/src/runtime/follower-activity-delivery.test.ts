@@ -42,7 +42,10 @@ describe('durable follower receipt recovery', () => {
 		await expect(delivery.acknowledge(db(async () => { throw new Error('Injected D1 outage'); }))).rejects.toThrow();
 		expect(delivery.hasPending()).toBe(true);
 		expect(() => commit(delivery,selection([]))).toThrow();
-		await delivery.acknowledge(db(async () => [{success:true,meta:{changes:0}}]));
+		// Maintenance holds the acknowledgement: the journal stays.
+		expect(await delivery.acknowledge(db(async () => [{success:true,meta:{changes:0}},{success:true,results:[{open:0}]}]))).toBe('held_by_maintenance');
+		expect(delivery.hasPending()).toBe(true);
+		expect(await delivery.acknowledge(db(async () => [{success:true,meta:{changes:0}},{success:true,results:[{open:1}]}]))).toBe('settled');
 		expect(delivery.hasPending()).toBe(false); expect(delivery.after()).toBe('writer');
 	});
 	it('advances a quiet or fully omitted page without a journal or D1 call', async () => {
@@ -99,9 +102,9 @@ describe('durable follower receipt recovery', () => {
 		const database = db(async () => {
 			storageAvailable = false;
 			storage.sql.exec('DROP TABLE runtime_state');
-			return [{ success: true }];
+			return [{ success: true }, { success: true, results: [{ open: 1 }] }];
 		});
-		await expect(delivery.acknowledge(database)).resolves.toBeUndefined();
-		await expect(delivery.acknowledge(database)).resolves.toBeUndefined();
+		await expect(delivery.acknowledge(database)).resolves.toBe('settled');
+		await expect(delivery.acknowledge(database)).resolves.toBe('settled');
 	});
 });

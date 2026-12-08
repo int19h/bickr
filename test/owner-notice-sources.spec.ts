@@ -4,6 +4,7 @@ import { kvKeys } from '@bickr/shared/storage';
 import type { ThreadDocument } from '@bickr/shared/model';
 import { clearKv, resetD1Schema } from './helpers/d1-schema';
 import { deleteBot } from './helpers/coordinator-mutations';
+import { duringMaintenance } from './helpers/maintenance';
 import { authCookie, createBotForTest, createCommentForTest, createForumForTest, createThreadForTest, seedWorld, testEnv, userIdForHandle } from './helpers/index-harness';
 
 const db = testEnv.BICKR_D1;
@@ -51,12 +52,12 @@ describe('owner notices check their sources in the insert', () => {
 	it('does not restore a reply notice that deletion retracted after a lost acknowledgement', async () => {
 		const { thread, comment, notice } = await spotlightReply();
 		// D1 takes the notice, but the runtime never learns it, so it keeps the key.
-		await recordRuntimeOwnerNotice(db, notice);
+		expect(await recordRuntimeOwnerNotice(db, notice)).toBe('settled');
 		expect(await replyNotices(comment.id)).toHaveLength(1);
 		await softDeleteComment(kv, db, thread, comment.id);
 		expect(await replyNotices(comment.id)).toHaveLength(0);
 		// The retry succeeds and inserts nothing, so the runtime retires the key.
-		await recordRuntimeOwnerNotice(db, notice);
+		expect(await recordRuntimeOwnerNotice(db, notice)).toBe('settled');
 		expect(await replyNotices(comment.id)).toHaveLength(0);
 	});
 
@@ -92,5 +93,38 @@ describe('owner notices check their sources in the insert', () => {
 		expect(await replyNotices(comment.id)).toHaveLength(1);
 		const failures = await db.prepare(`SELECT user_id AS userId FROM human_notifications WHERE event_key = ?`).bind(runtimeOwnerNoticeEventKey(failure)).all();
 		expect(failures.results).toEqual([{ userId: ownerUserId }]);
+	});
+});
+
+describe('owner notices check maintenance in the write', () => {
+	it('holds each kind of notice while maintenance is on, and sends it once maintenance ends', async () => {
+		const { ownerUserId, participant, comment, notice } = await spotlightReply();
+		const failure: RuntimeOwnerNotice = { kind: 'runtime_failure', participant, runId: 'run-2', message: 'The provider failed.', now: new Date().toISOString() };
+		const failures = async () => (await db.prepare(`SELECT user_id AS userId FROM human_notifications WHERE event_key = ?`).bind(runtimeOwnerNoticeEventKey(failure)).all()).results;
+		await duringMaintenance(db, async () => {
+			expect(await recordRuntimeOwnerNotice(db, notice)).toBe('held_by_maintenance');
+			expect(await recordRuntimeOwnerNotice(db, failure)).toBe('held_by_maintenance');
+		});
+		expect(await replyNotices(comment.id)).toHaveLength(0);
+		expect(await failures()).toEqual([]);
+		expect(await recordRuntimeOwnerNotice(db, notice)).toBe('settled');
+		expect(await recordRuntimeOwnerNotice(db, failure)).toBe('settled');
+		expect(await replyNotices(comment.id)).toHaveLength(1);
+		expect(await failures()).toEqual([{ userId: ownerUserId }]);
+	});
+
+	it('does not label an existing notice with the Spotlight while maintenance is on', async () => {
+		const { ownerUserId, comment, notice } = await spotlightReply();
+		// The forum fanout wrote the reply notice for the owner first, with no Spotlight label.
+		await db.prepare(`INSERT INTO human_notifications (notification_id, user_id, world_id, event_key, notification_type, source_type, source_id,
+				target_type, target_id, title, body, url_path, created_at)
+			SELECT 'hn_fanout', ?, home_world_id, ?, 'comment_created', 'comment', ?, 'thread', 'thr', 'A reply', 'Body', '/x', ? FROM bots_index WHERE bot_id = ?`)
+			.bind(ownerUserId, `comment_created:${comment.id}`, comment.id, new Date().toISOString(), notice.participant.id).run();
+		const label = async () => (await db.prepare(`SELECT spotlight_id AS spotlightId FROM human_notifications WHERE event_key = ?`)
+			.bind(`comment_created:${comment.id}`).first<{ spotlightId: string | null }>())?.spotlightId;
+		expect(await duringMaintenance(db, () => recordRuntimeOwnerNotice(db, notice))).toBe('held_by_maintenance');
+		expect(await label()).toBeNull();
+		expect(await recordRuntimeOwnerNotice(db, notice)).toBe('settled');
+		expect(await label()).toBe('spt_notice');
 	});
 });

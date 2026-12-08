@@ -5,6 +5,8 @@ import { BotRuntime, runtimeSchema } from './bot-runtime';
 import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
 
 const bot = { id: 'bot', ownerUserId: 'owner', homeWorldId: 'world', homeWorldHandle: 'w' };
+/** The result of the maintenance read at the end of each export batch. */
+const maintenanceOff = { success: true, results: [{ open: 1 }] };
 
 describe('provider usage export under overload', () => {
 	let storage: RuntimeTestStorage;
@@ -34,8 +36,10 @@ describe('provider usage export under overload', () => {
 					refusals -= 1;
 					throw new D1OverloadError('queue_full', new Error('D1 DB is overloaded. Too many requests queued.'));
 				}
-				batches.push({ firstSeq, size: statements.length, exportedAt: statements[0]!.values[20] });
-				return statements.map(() => ({ success: true, meta: {} }));
+				// The last statement reads the maintenance condition in the batch.
+				const writes = statements.slice(0, -1);
+				batches.push({ firstSeq, size: writes.length, exportedAt: writes[0]!.values[20] });
+				return [...writes.map(() => ({ success: true, meta: {} })), maintenanceOff];
 			},
 		};
 		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
@@ -70,7 +74,7 @@ describe('provider usage export under overload', () => {
 			batch: async (statements: unknown[]) => {
 				calls += 1;
 				if (calls > 1) throw new Error('D1_ERROR: no such table: bot_inference_usage');
-				return statements.map(() => ({ success: true, meta: {} }));
+				return [...statements.slice(0, -1).map(() => ({ success: true, meta: {} })), maintenanceOff];
 			},
 		};
 		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
@@ -79,5 +83,33 @@ describe('provider usage export under overload', () => {
 		await expect(runtime.exportRecentProviderUsage(bot, new Date(), new AbortController().signal)).rejects.toThrow('no such table');
 		const cursor = JSON.parse(storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'").one().value_json);
 		expect(cursor).toMatchObject({ lastExportedProviderUsageId: botInferenceUsageRowsPerBatch });
+	});
+
+	it('stops at a batch that maintenance holds and keeps its rows for a later export', async () => {
+		storage = createRuntimeTestStorage();
+		storage.database.exec(runtimeSchema);
+		const created = new Date().toISOString();
+		for (let index = 0; index < botInferenceUsageRowsPerBatch + 1; index += 1) {
+			storage.sql.exec(
+				"INSERT INTO provider_usage (run_id, request_seq, requested_model, model, context_window_tokens, provider_base_url, prompt_tokens, completion_tokens, total_tokens, usage_json, created_at) VALUES ('run', ?, 'm', 'm', 1000, 'https://p', 1, 1, 2, '{}', ?)",
+				index + 1, created,
+			);
+		}
+		let calls = 0;
+		const statement = () => ({ bind: () => statement() });
+		const db = {
+			prepare: () => statement(),
+			batch: async (statements: unknown[]) => {
+				calls += 1;
+				return [...statements.slice(0, -1).map(() => ({ success: true, meta: { changes: 0 } })), { success: true, results: [{ open: 0 }] }];
+			},
+		};
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+			state: { storage }, env: { BICKR_D1: db }, runtimeStorageClearedAt: null,
+		}) as unknown as { exportRecentProviderUsage(bot: unknown, now: Date, signal: AbortSignal): Promise<void> };
+		await runtime.exportRecentProviderUsage(bot, new Date(), new AbortController().signal);
+		// One batch, held, and no cursor: a later export sends every row.
+		expect(calls).toBe(1);
+		expect(storage.sql.exec("SELECT value_json FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'").toArray()).toEqual([]);
 	});
 });

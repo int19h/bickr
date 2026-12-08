@@ -2,6 +2,7 @@ import { formatCommentRef, formatThreadRef, type ContentRef } from "./ids";
 import { localizedTextFromStored, schemaVersion, type FollowerActivityItem, type NotificationDocument, type NotificationEvent } from "./model";
 import { chunks, kvKeys, readJson, writeJson, type D1DatabaseLike, type D1PreparedStatementLike, type KVNamespaceLike } from "./storage";
 import { InputError } from "./validation";
+import { batchWhileMaintenanceOff, maintenanceOffSql, type MaintenanceGatedWrite } from "./maintenance";
 
 export const followerActivityProbeLimit = 500;
 export const followerActivityActorLimit = 20;
@@ -135,10 +136,30 @@ export function followerActivityAcknowledgementCount(db: D1DatabaseLike, receipt
 	WHERE follows.activity_delivered_sequence < valid.through_sequence`)
 		.bind(receiptsParameter(receipts));
 }
-export async function acknowledgeFollowerActivity(db: D1DatabaseLike, receipts: readonly FollowerActivityReceipt[]): Promise<void> {
-	if (receipts.length) await followerActivityAcknowledgement(db, receipts).run();
-	// Zero changed rows settle removed/refollowed relationships and database
-	// restores. Only a thrown D1 failure leaves a runtime journal pending.
+/**
+ * The acknowledgement for cleanup that can run after a visit released its
+ * run, or from a request: the same UPDATE, which also requires maintenance to
+ * be off in its own WHERE, so it cannot commit during the write freeze.
+ */
+function followerActivityAcknowledgementWhileMaintenanceOff(db: D1DatabaseLike, receipts: readonly FollowerActivityReceipt[]): D1PreparedStatementLike {
+	return db.prepare(`WITH ${acknowledgedReceipts}
+		UPDATE follows SET activity_delivered_sequence = receipt.through_sequence
+		FROM receipt
+		WHERE follows.follower_bot_id = receipt.follower_bot_id AND follows.followed_bot_id = receipt.followed_bot_id
+		AND follows.activity_delivered_sequence < receipt.through_sequence
+		AND ${maintenanceOffSql}`)
+		.bind(receiptsParameter(receipts));
+}
+/**
+ * Acknowledge saved receipts unless maintenance is on. With `settled`, zero
+ * changed rows still settle the receipts: they cover removed or refollowed
+ * relationships and database restores. With `held_by_maintenance`, nothing
+ * was written and the caller keeps its journal. A thrown D1 failure also
+ * leaves the journal pending.
+ */
+export async function acknowledgeFollowerActivity(db: D1DatabaseLike, receipts: readonly FollowerActivityReceipt[]): Promise<MaintenanceGatedWrite> {
+	if (!receipts.length) return "settled";
+	return batchWhileMaintenanceOff(db, [followerActivityAcknowledgementWhileMaintenanceOff(db, receipts)]);
 }
 
 type ProbeRow = {

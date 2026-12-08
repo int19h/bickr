@@ -1,4 +1,5 @@
 import { acknowledgeFollowerActivity, type FollowerActivityReceipt, type FollowerActivitySelection, type NotificationDeliveryCandidate } from '@bickr/shared/follower-activity';
+import type { MaintenanceGatedWrite } from '@bickr/shared/maintenance';
 import type { D1DatabaseLike } from '@bickr/shared/storage';
 import type { RuntimeStorage } from './message-store';
 
@@ -34,18 +35,25 @@ export class RuntimeFollowerActivityDelivery {
 			ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`, scanKey, JSON.stringify(selection.nextAfter));
 		if (receipts.length) this.storage.sql.exec('INSERT INTO runtime_state (key, value_json) VALUES (?, ?)', journalKey, JSON.stringify(receipts));
 	}
-	/** A D1 exception preserves the exact journal. Zero affected rows settle it. */
-	async acknowledge(db: D1DatabaseLike, signal?: AbortSignal): Promise<void> {
-		if (!this.isStorageAvailable()) return;
+	/**
+	 * A D1 exception preserves the exact journal, and so does maintenance,
+	 * which the acknowledgement checks in its own statement. Zero affected
+	 * rows with maintenance off settle it. The result is `settled` when no
+	 * journal is left to send.
+	 */
+	async acknowledge(db: D1DatabaseLike, signal?: AbortSignal): Promise<MaintenanceGatedWrite> {
+		if (!this.isStorageAvailable()) return 'settled';
 		signal?.throwIfAborted();
 		const saved = this.value(journalKey);
-		if (saved === undefined) return;
+		if (saved === undefined) return 'settled';
 		const receipts = JSON.parse(saved) as FollowerActivityReceipt[];
-		await acknowledgeFollowerActivity(db, receipts);
-		if (!this.isStorageAvailable()) return;
+		const outcome = await acknowledgeFollowerActivity(db, receipts);
+		if (outcome === 'held_by_maintenance') return outcome;
+		if (!this.isStorageAvailable()) return 'settled';
 		signal?.throwIfAborted();
 		// Input and D1 use different stores. A delayed retry must not clear a new
 		// journal that another admitted operation saved across the await.
 		this.storage.sql.exec('DELETE FROM runtime_state WHERE key = ? AND value_json = ?', journalKey, saved);
+		return 'settled';
 	}
 }
