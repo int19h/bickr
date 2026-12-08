@@ -30,6 +30,8 @@ The same routing failure must recur across failed visits for at least 24 hours b
 
 The object saves a tool outcome and its assistant/tool message pair before optional bookkeeping. Bookkeeping includes marking content as seen. Each operation has a 15-second limit. If one fails, the object adds a typed diagnostic to the original event. It uses the normal event store and broadcast path. The monitor shows this diagnostic apart from the tool outcome. A late failure can update its own event after the run ends. It cannot change the outcome or add old provider messages.
 
+The limit of a bookkeeping write outlives Stop, but the seen rows belong to the visit. Before each D1 request, bookkeeping makes sure that the run is still active and that nobody asked it to stop. After Stop or release, it writes no seen row, and the event gets a diagnostic. The Spotlight owner notice has its own pending retry, which is described below.
+
 ## Owner notices
 
 The object saves each owner notice in local storage before it sends the notice to D1. The notices are the failure notice, the Spotlight failure, reaction and no-reaction notices, and the routing pause notice. A visit end saves its notices in the same transaction that finishes the run. The object then sends them at once. If D1 refuses a notice, the alarm sends it again after 30 seconds. Each later wait doubles, up to 15 minutes. After 24 hours, the object drops the notice and writes a log line. It checks this age right before each D1 attempt, including a retry inside one delivery and each later notice of a group. No retry is due after that age. Each notice has a stable event key, and the D1 insert ignores a key that already exists. A retry after a lost acknowledgement adds no second notification.
@@ -45,6 +47,14 @@ A D1 overload on a read, or an overload that refuses a write before it runs, end
 A visit waits up to 20 seconds before its first request so that many visits do not start at once. After the wait, the object renews its D1 lease with a condition that maintenance is off. If the participant was deleted or maintenance started during the wait, the visit stops before it reads its input. The visit then still finishes and releases its run.
 
 A delayed visit runs its optional cleanup, the follower acknowledgement and the usage export, only after that renewal succeeds. If Stop ends the wait, or D1 refuses the renewal, or the renewal changes no row, the visit keeps the earlier follower receipts and the unexported usage rows. A later visit that D1 allows sends them. Each of these cleanup writes also requires maintenance to be off in its own statement, because maintenance can start after the visit is admitted. A write that maintenance holds keeps its receipts or usage rows. Maintenance is a write freeze, and the runbook allows only runtime stop and release during it.
+
+## Maintenance
+
+Maintenance is a write freeze. After the runbook counts zero runs that hold a D1 claim, no runtime write can land. These rules apply:
+
+- A new run claim requires maintenance to be off in its own statement. The claim reads the same condition in the same D1 batch, so the object can tell a held claim from a refused one. A held claim ends the request with the usual maintenance error. A queued Spotlight goes back to the front of its queue, and its injection stays unread for a later visit.
+- A runtime D1 write that can run after release, or under a cleanup limit that outlives Stop, requires maintenance to be off in its own statement. These writes are the owner notices, the follower acknowledgement, the usage export and the seen-content upsert.
+- The runbook allows the admission token fence, Stop, the release of a run and the release of a stale run during maintenance.
 
 A visit that already has five real tool failures in a row ends with the persistent failure, even if a later read meets an overload. It keeps the failure streak and sends the failure notice. One real failure before an overload still ends the visit as a transient failure.
 
