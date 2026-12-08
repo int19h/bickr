@@ -51,12 +51,8 @@ async function injectSpotlight(
 			ok?: boolean;
 			data?: { injectionId?: unknown; injection?: unknown };
 			message?: string;
-			details?: { spotlightCause?: unknown };
 		};
 		if (!response.ok || body.ok === false) {
-			// The typed cause, never the message, says that history erase
-			// cancelled this Spotlight.
-			if (body.details?.spotlightCause === "spotlight_erased") return { kind: "erased" };
 			return { kind: "failed", cause: "inject_error", message: body.message ?? `Injection failed with status ${response.status}.` };
 		}
 		if (body.data?.injection !== undefined) {
@@ -162,9 +158,6 @@ function spotlightTickOutcome(
 				// A retry after a lost answer, or after a queued visit delivered the
 				// Spotlight. The runtime started nothing, and the Spotlight is delivered.
 				if (run?.status === "completed") return { kind: "already_read" };
-				break;
-			case "cancelled":
-				if (run?.status === "failed") return { kind: "cancelled" };
 				break;
 			case "queued_after_busy":
 				// The database refused the start, and the runtime holds the queue

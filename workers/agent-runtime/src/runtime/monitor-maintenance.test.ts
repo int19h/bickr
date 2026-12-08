@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BotRuntime } from './bot-runtime';
 
 function fixture(enabled: boolean, unavailable = false) {
-	const injectThought = vi.fn(() => ({ event: { type: 'thought_injected' } }));
+	const injectThought = vi.fn(() => ({ kind: 'created', injectionId: 'inj', event: { type: 'thought_injected' } }));
 	const send = vi.fn();
 	const first = vi.fn(async () => {
 		if (unavailable) throw new Error('D1 unavailable');

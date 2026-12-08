@@ -34,12 +34,6 @@ export function createRuntimeTestStorage(): RuntimeTestStorage {
 			created_at TEXT NOT NULL,
 			consumed_at TEXT
 		);
-		CREATE TABLE erased_spotlights (
-			spotlight_id TEXT PRIMARY KEY,
-			injection_id TEXT NOT NULL,
-			created_at TEXT NOT NULL,
-			disposition TEXT NOT NULL CHECK (disposition IN ('read', 'cancelled'))
-		);
 		CREATE TABLE loop_messages (
 			seq INTEGER PRIMARY KEY AUTOINCREMENT,
 			position INTEGER NOT NULL,

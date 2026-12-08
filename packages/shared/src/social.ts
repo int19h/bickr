@@ -6147,13 +6147,11 @@ export type SpotlightPlan = {
 /**
  * What the participant runtime did with an injection request. `existing`
  * carries the runtime's own record of an earlier injection under the same
- * Spotlight ID, and `erased` means history erase cancelled that earlier
- * injection before a visit read it.
+ * Spotlight ID.
  */
 export type SpotlightInjectOutcome =
 	| { kind: "created"; injectionId: string }
 	| { kind: "existing"; receipt: SpotlightKnownReceiptReply }
-	| { kind: "erased" }
 	| { kind: "failed"; cause: SpotlightNotInjectedCause; message: string };
 
 /**
@@ -6171,8 +6169,6 @@ export type SpotlightTickOutcome =
 	| { kind: "pending"; reason: SpotlightTickPendingReason }
 	/** An earlier visit already read the injection, so no visit started. */
 	| { kind: "already_read" }
-	/** History erase cancelled the injection before a visit read it. */
-	| { kind: "cancelled" }
 	| { kind: "failed"; message: string };
 
 export type SpotlightDeliveryHandlers = {
@@ -6200,9 +6196,6 @@ export type SpotlightDeliveryHandlers = {
 type SpotlightStoredDelivery =
 	| { status: "not_injected" | "injected_tick_failed"; errorMessage: string }
 	| { status: "tick_started" | "tick_pending"; errorMessage: null };
-
-const spotlightErasedMessage =
-	"History erase removed this spotlight before the participant read it. Send a new spotlight to deliver it again.";
 
 /**
  * Deliver one batch of a spotlight run.
@@ -6423,8 +6416,6 @@ async function deliverSpotlightToBot(context: SpotlightUnitContext, draft: Spotl
 			// The runtime kept an earlier snapshot. Only its receipt counts, never
 			// the draft planned now.
 			return settleSpotlightReceipt(context, injected.receipt);
-		case "erased":
-			return recordSpotlightErased(context);
 		case "failed":
 			return recordSpotlightFailure(context, { status: "not_injected", botId, cause: injected.cause, message: injected.message });
 		default:
@@ -6437,8 +6428,6 @@ async function settleSpotlightReceipt(context: SpotlightUnitContext, receipt: Sp
 	switch (receipt.kind) {
 		case "read":
 			return acknowledgeSpotlightRead(context);
-		case "cancelled":
-			return recordSpotlightErased(context);
 		case "queued":
 			// A queued entry means its sender's seen step already ran before the
 			// runtime accepted the tick.
@@ -6457,10 +6446,6 @@ async function settleSpotlightReceipt(context: SpotlightUnitContext, receipt: Sp
 async function acknowledgeSpotlightRead(context: SpotlightUnitContext): Promise<SpotlightDeliveryResult> {
 	await recordSpotlightDelivery(context.db, { ...context.row, botId: context.botId, stored: { status: "tick_started", errorMessage: null } });
 	return { status: "already_delivered", botId: context.botId };
-}
-
-function recordSpotlightErased(context: SpotlightUnitContext): Promise<SpotlightDeliveryResult> {
-	return recordSpotlightFailure(context, { status: "not_injected", botId: context.botId, cause: "inject_error", message: spotlightErasedMessage });
 }
 
 /**
@@ -6525,8 +6510,6 @@ async function startSpotlightVisit(
 				return { status: "tick_pending", botId, injectionId, reason: tick.reason };
 			case "already_read":
 				return acknowledgeSpotlightRead(context);
-			case "cancelled":
-				return recordSpotlightErased(context);
 			case "failed":
 				return recordSpotlightFailure(context, injectedTickFailed(tick.message));
 			default:

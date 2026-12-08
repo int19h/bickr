@@ -17,9 +17,7 @@ export type SpotlightReceiptReply =
 	| { kind: "injected"; injectionId: string; seenKeys: SeenContentItem[] }
 	/** A visit is owed, up to the history transaction that reads the snapshot. */
 	| { kind: "queued"; injectionId: string }
-	| { kind: "read"; injectionId: string }
-	/** History erase removed the snapshot before a visit read it. */
-	| { kind: "cancelled"; injectionId: string };
+	| { kind: "read"; injectionId: string };
 
 export type SpotlightKnownReceiptReply = Exclude<SpotlightReceiptReply, { kind: "absent" }>;
 
@@ -30,12 +28,11 @@ export type SpotlightInjectionReply =
 
 /**
  * A Spotlight detail on a tick reply. The outer `status` stays one that older
- * senders understand: `completed` for `already_read`, `failed` for
- * `cancelled`, and `queued` for `queued_after_busy`.
+ * senders understand: `completed` for `already_read`, and `queued` for
+ * `queued_after_busy`.
  */
 export type SpotlightTickDetail =
 	| { kind: "already_read" }
-	| { kind: "cancelled" }
 	/** D1 refused the start, and the receiver holds the queue entry for the next attempt. */
 	| { kind: "queued_after_busy" };
 
@@ -66,8 +63,6 @@ export function decodeSpotlightTickDetail(value: unknown): SpotlightTickDetail |
 	switch (record?.kind) {
 		case "already_read":
 			return { kind: "already_read" };
-		case "cancelled":
-			return { kind: "cancelled" };
 		case "queued_after_busy":
 			return { kind: "queued_after_busy" };
 		default:
@@ -95,8 +90,6 @@ function decodeKnownReceipt(record: Record<string, unknown>): SpotlightKnownRece
 			return { kind: "queued", injectionId };
 		case "read":
 			return { kind: "read", injectionId };
-		case "cancelled":
-			return { kind: "cancelled", injectionId };
 		default:
 			return null;
 	}

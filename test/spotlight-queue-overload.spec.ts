@@ -544,7 +544,6 @@ async function storedInjections(stub: DurableObjectStub) {
 		injections: state.storage.sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM injections').one().count,
 		chunks: state.storage.sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM injection_text_chunks').one().count,
 		queue: state.storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM runtime_state WHERE key = 'pending_spotlight_ticks'").one().count,
-		erased: state.storage.sql.exec<{ spotlight_id: string; disposition: string }>('SELECT spotlight_id, disposition FROM erased_spotlights ORDER BY spotlight_id').toArray(),
 	}));
 }
 
@@ -669,77 +668,43 @@ describe('a Spotlight that a visit already read', () => {
 });
 
 describe('a Spotlight across history erase', () => {
-	it('keeps a read Spotlight read after erase, across a restart', async () => {
-		const { botId, stub, route } = await routeFixture('erase-read');
+	// The owner decided that history erase forgets the Spotlights it removes.
+	// A later send under the same Spotlight ID is new work.
+	it.each(['after the read', 'before the read', 'before the read, with a restart'] as const)('delivers a retry again as new work when history erase came %s', async (when) => {
+		const { botId, stub, route } = await routeFixture(`erase-${when.length}`);
 		const provider = stubProvider({ current: 'log_off' });
 		let injectionId = '';
-		await sendThroughRoute(route, async (request) => {
+		const first = await sendThroughRoute(route, async (request) => {
 			injectionId = ((await request.clone().json()) as { injectionIds: string[] }).injectionIds[0]!;
+			// Before the read, the answer is lost before the runtime sees the
+			// request, so nothing reads the injection.
+			if (when !== 'after the read') throw new Error('The answer was lost.');
 			return losingAnswer(refusingClaims(stub, request));
 		});
-		await completeOrdinaryVisit(botId, stub, injectionId);
-		const calls = provider.mock.calls.length;
-		const seenBefore = await seenRows(botId);
+		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId })]);
+		if (when === 'after the read') await completeOrdinaryVisit(botId, stub, injectionId);
 
 		await eraseHistory(stub, botId);
-		await expect(storedInjections(stub)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0, erased: [{ spotlight_id: route.spotlightId, disposition: 'read' }] });
-		await restart(stub);
-		const fresh = namespace.get(namespace.idFromName(botId));
+		if (when.endsWith('restart')) await restart(stub);
+		const current = namespace.get(namespace.idFromName(botId));
+		// Erased chat, chunks and queue stay empty until the new send.
+		await expect(storedInjections(current)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0 });
+		const calls = provider.mock.calls.length;
 
 		const claims = { count: 0 };
-		const retry = await sendThroughRoute(route, request => countingClaims(fresh, request, claims));
-		expect(retry.deliveries).toEqual([{ status: 'already_delivered', botId }]);
-		expect(claims.count).toBe(0);
-		expect(provider.mock.calls.length).toBe(calls);
-		await expect(seenRows(botId)).resolves.toEqual(seenBefore);
-		await expect(storedInjections(fresh)).resolves.toMatchObject({ injections: 0, chunks: 0, queue: 0 });
-	}, 30_000);
-
-	it('cancels an unread Spotlight on erase, refuses to recreate it, and accepts a new Spotlight ID', async () => {
-		const { botId, stub, route } = await routeFixture('erase-unread');
-		const provider = stubProvider({ current: 'log_off' });
-		// The injection lands, and the answer to the visit request is lost
-		// before the runtime sees it, so nothing reads the injection.
-		const first = await sendThroughRoute(route, async () => { throw new Error('The answer was lost.'); });
-		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId })]);
-		const seenBefore = await seenRows(botId);
-
-		await eraseHistory(stub, botId);
-		await expect(storedInjections(stub)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0, erased: [{ spotlight_id: route.spotlightId, disposition: 'cancelled' }] });
-
-		for (const target of ['before restart', 'after restart'] as const) {
-			if (target === 'after restart') await restart(stub);
-			const current = namespace.get(namespace.idFromName(botId));
-			const retry = await sendThroughRoute(route, unexpectedTick);
-			expect(retry.deliveries, target).toEqual([{
-				status: 'not_injected', botId, cause: 'inject_error',
-				message: 'History erase removed this spotlight before the participant read it. Send a new spotlight to deliver it again.',
-			}]);
-			await expect(storedInjections(current)).resolves.toMatchObject({ injections: 0, chunks: 0, queue: 0 });
-			// Even a direct injection with the old ID is refused, with a typed cause.
-			const direct = await current.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/inject`, { text: 'Again.', kind: 'spotlight', sourceId: route.spotlightId, spotlightId: route.spotlightId }));
-			expect(direct.status).toBe(409);
-			expect(await direct.json()).toMatchObject({ details: { spotlightCause: 'spotlight_erased' } });
-		}
-		expect(provider).not.toHaveBeenCalled();
-		await expect(seenRows(botId)).resolves.toEqual(seenBefore);
-
-		// A new Spotlight ID is a new Spotlight.
-		const fresh = namespace.get(namespace.idFromName(botId));
-		const next = await sendThroughRoute({ ...route, spotlightId: `spt_${crypto.randomUUID()}` }, request => countingClaims(fresh, request, { count: 0 }));
-		expect(next.deliveries).toEqual([expect.objectContaining({ status: 'tick_started', botId })]);
-	}, 30_000);
-
-	it('does not extend an erased marker on a second erase', async () => {
-		const { botId, stub, route } = await routeFixture('erase-twice');
-		await sendThroughRoute(route, async () => { throw new Error('The answer was lost.'); });
-		await eraseHistory(stub, botId);
-		const marker = () => runInDurableObject(stub, async (_instance, state) =>
-			state.storage.sql.exec<{ created_at: string; disposition: string }>('SELECT created_at, disposition FROM erased_spotlights').toArray());
-		const once = await marker();
-		await eraseHistory(stub, botId);
-		await expect(marker()).resolves.toEqual(once);
-	}, 30_000);
+		const retry = await sendThroughRoute(route, request => countingClaims(current, request, claims));
+		expect(retry.deliveries).toEqual([expect.objectContaining({ status: 'tick_started', botId })]);
+		const renewed = (retry.deliveries[0] as { injectionId: string }).injectionId;
+		expect(renewed).not.toBe(injectionId);
+		expect(claims.count).toBe(1);
+		await vi.waitFor(async () => {
+			const state = await visitState(current, renewed);
+			expect(state.consumedAt).not.toBeNull();
+			expect(state.journal).toBeNull();
+		}, { timeout: 10_000 });
+		expect(provider.mock.calls.length).toBeGreaterThan(calls);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('tick_started');
+	}, 60_000);
 });
 
 describe('a Spotlight retry and changed forum content', () => {

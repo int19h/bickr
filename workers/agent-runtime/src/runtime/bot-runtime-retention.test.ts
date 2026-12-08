@@ -352,9 +352,8 @@ describe('BotRuntime storage retention', () => {
 		expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM note_links`)[0]?.count).toBe(1);
 	});
 
-	it('keeps only minimal Spotlight identities across history erase, and none across a full clear', async () => {
+	it('forgets erased Spotlights, takes a later send as new work, and keeps nothing after a full clear', async () => {
 		const runtime = construct();
-		// Erase uses the wall clock, so these rows are recent by it.
 		const recent = new Date(Date.now() - 60_000).toISOString();
 		const seed = (id: string, kind: string, consumed: boolean) => database.prepare(
 			`INSERT INTO injections (id, text, kind, source_id, spotlight_id, created_at, consumed_at) VALUES (?, ?, ?, NULL, ?, ?, ?)`,
@@ -370,39 +369,35 @@ describe('BotRuntime storage retention', () => {
 		const inject = (spotlightId: string, text: string) => runtime.fetch(new Request(internalServiceUrl(`/bots/${botId}/inject`), {
 			method: 'POST', headers, body: JSON.stringify({ text, kind: 'spotlight', sourceId: spotlightId, spotlightId }),
 		}));
+		const lookup = (spotlightId: string) => runtime.fetch(new Request(internalServiceUrl(`/bots/${botId}/spotlights/${spotlightId}/delivery`), { headers }));
 		expect((await inject('spot-chunked', 'x'.repeat(70 * 1024))).status).toBe(200);
 		expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM injection_text_chunks`)[0]?.count).toBeGreaterThan(0);
+		expect(await (await lookup('spot-consumed')).json()).toMatchObject({ data: { receipt: { kind: 'read', injectionId: 'consumed' } } });
 
 		expect((await maintenanceRequest(runtime, 'DELETE', 'events', false)).status).toBe(200);
 
-		expect(rows(`SELECT spotlight_id, disposition FROM erased_spotlights ORDER BY spotlight_id`)).toEqual([
-			{ spotlight_id: 'spot-chunked', disposition: 'cancelled' },
-			{ spotlight_id: 'spot-consumed', disposition: 'read' },
-			{ spotlight_id: 'spot-queued', disposition: 'cancelled' },
-			{ spotlight_id: 'spot-unread', disposition: 'cancelled' },
-		]);
-		// The marker holds identities and times only, never text.
-		expect(columnNames('erased_spotlights')).toEqual(['spotlight_id', 'injection_id', 'created_at', 'disposition']);
 		for (const table of ['injections', 'injection_text_chunks', 'runtime_state']) {
 			expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM ${table}`)[0]?.count, table).toBe(0);
 		}
-		// A late retry with an erased ID recreates nothing, and a read one answers as read.
-		const late = await inject('spot-unread', 'again');
-		expect(late.status).toBe(409);
-		expect(await late.json()).toMatchObject({ details: { spotlightCause: 'spotlight_erased' } });
-		const read = await inject('spot-consumed', 'again');
-		expect(await read.json()).toMatchObject({ data: { injectionId: 'consumed', injection: { kind: 'existing', receipt: { kind: 'read', injectionId: 'consumed' } } } });
-		expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM injections`)[0]?.count).toBe(0);
+		// History erase forgets the Spotlights it removed, read or not.
+		for (const spotlightId of ['spot-consumed', 'spot-unread', 'spot-queued', 'spot-chunked']) {
+			expect(await (await lookup(spotlightId)).json(), spotlightId).toMatchObject({ data: { receipt: { kind: 'absent' } } });
+		}
+		// A later send under the same ID is new work.
+		const again = await inject('spot-consumed', 'again');
+		const created = (await again.json()) as { data: { injectionId: string; injection: unknown } };
+		expect(created.data.injection).toEqual({ kind: 'created', injectionId: created.data.injectionId });
+		expect(created.data.injectionId).not.toBe('consumed');
 
-		// A full clear removes the markers too, and later callbacks cannot rebuild them.
+		// A full clear removes the stores, and later callbacks cannot rebuild them.
 		expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
-		expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM erased_spotlights`)[0]?.count).toBe(0);
 		expect((await inject('spot-consumed', 'again')).status).toBe(409);
-		const lookup = await runtime.fetch(new Request(internalServiceUrl(`/bots/${botId}/spotlights/spot-consumed/delivery`), { headers }));
-		expect(lookup.status).toBe(409);
-		expect(await lookup.json()).toMatchObject({ details: { runtimeStorageCause: 'storage_cleared' } });
-		expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM erased_spotlights`)[0]?.count).toBe(0);
-		expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM injections`)[0]?.count).toBe(0);
+		const refused = await lookup('spot-consumed');
+		expect(refused.status).toBe(409);
+		expect(await refused.json()).toMatchObject({ details: { runtimeStorageCause: 'storage_cleared' } });
+		for (const table of ['injections', 'injection_text_chunks']) {
+			expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM ${table}`)[0]?.count, table).toBe(0);
+		}
 	});
 
 	it('answers a receipt lookup field by field, without stored text', async () => {
@@ -960,17 +955,14 @@ function runtimeState(database: DatabaseSync, sockets: FakeSocket[] = []) {
 	return {
 		storage: {
 			sql,
-			// A savepoint, as in the runtime, so that a transaction can nest:
-			// history erase runs the agent log's own transaction inside its own.
 			transactionSync<T>(closure: () => T): T {
-				database.exec('SAVEPOINT retention_test_transaction');
+				database.exec('BEGIN');
 				try {
 					const result = closure();
-					database.exec('RELEASE retention_test_transaction');
+					database.exec('COMMIT');
 					return result;
 				} catch (error) {
-					database.exec('ROLLBACK TO retention_test_transaction');
-					database.exec('RELEASE retention_test_transaction');
+					database.exec('ROLLBACK');
 					throw error;
 				}
 			},

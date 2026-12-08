@@ -452,7 +452,6 @@ import {
 	providerTokenCalibrationRetentionCount,
 	runtimeMonitorInitialBackfillLimit,
 	dayMs,
-	injectionRetentionDays,
 	fallbackProviderModel,
 	fallbackProviderBaseUrl,
 	legacyProviderToolCallHistoryNormalizedStateKey,
@@ -1809,17 +1808,6 @@ CREATE TABLE IF NOT EXISTS injections (
 	created_at TEXT NOT NULL,
 	consumed_at TEXT
 );
--- Retention: the identity of a Spotlight injection that history erase removed, with no content. The
--- injection sweep deletes rows older than ${injectionRetentionDays} days by created_at, the original injection time,
--- and full storage clear deletes all of them. At most one row per Spotlight ID.
-CREATE TABLE IF NOT EXISTS erased_spotlights (
-	spotlight_id TEXT PRIMARY KEY,
-	injection_id TEXT NOT NULL,
-	created_at TEXT NOT NULL,
-	disposition TEXT NOT NULL CHECK (disposition IN ('read', 'cancelled'))
-);
-CREATE INDEX IF NOT EXISTS erased_spotlights_injection ON erased_spotlights (injection_id);
-CREATE INDEX IF NOT EXISTS erased_spotlights_created_at ON erased_spotlights (created_at);
 -- Retention: the injection sweep and history erase remove these chunks with the parent.
 CREATE TABLE IF NOT EXISTS injection_text_chunks (
 	injection_id TEXT NOT NULL REFERENCES injections(id) ON DELETE CASCADE,
@@ -2725,9 +2713,8 @@ export class BotRuntime {
 			// restart after the route answers `started` cannot lose it. The visit
 			// retires the entry when it reads the injection. If the visit does not
 			// start or ends before that read, the next completed visit drains it.
-			// A Spotlight that a visit already read, or that history erase
-			// cancelled, gets no entry and no visit: a retry after a lost answer, or
-			// after a drain delivered it, ends here.
+			// A Spotlight that a visit already read gets no entry and no visit: a
+			// retry after a lost answer, or after a drain delivered it, ends here.
 			const queued = this.enqueuePendingSpotlightTick(options);
 			if (queued.kind !== 'not_spotlight' && queued.kind !== 'queued') {
 				return ok({ run: this.tickReply({ kind: 'spotlight_no_visit', disposition: queued.kind }, options) });
@@ -2945,8 +2932,6 @@ export class BotRuntime {
 			switch (result.disposition) {
 				case 'already_read':
 					return { status: 'completed', spotlightDelivery: { kind: 'already_read' } };
-				case 'cancelled':
-					return { status: 'failed', spotlightDelivery: { kind: 'cancelled' } };
 				case 'missing':
 					return { status: 'failed' };
 				default:
@@ -3826,7 +3811,6 @@ export class BotRuntime {
 			case 'queued':
 				return { kind: 'run', run: { runId: activeRunId, status: 'queued' } };
 			case 'already_read':
-			case 'cancelled':
 			case 'missing':
 				return { kind: 'spotlight_no_visit', disposition: queued.kind };
 			default:
@@ -3850,7 +3834,6 @@ export class BotRuntime {
 			case 'queued':
 				return { kind: 'run', run: { runId: 'deferred', status: 'queued' } };
 			case 'already_read':
-			case 'cancelled':
 			case 'missing':
 				return { kind: 'spotlight_no_visit', disposition: queued.kind };
 			default:
@@ -3863,8 +3846,7 @@ export class BotRuntime {
 	 * an entry only for an unread injection, and the decision and the write
 	 * run with no await between them. So no visit can read the injection in
 	 * between, and no entry can outlive the read that ends its obligation. A
-	 * cancelled or read injection, also one that history erase removed, gets
-	 * no entry.
+	 * read injection gets no entry.
 	 */
 	private enqueuePendingSpotlightTick(options: TickOptions): SpotlightAppendResult | { kind: 'not_spotlight' } {
 		if (options.mode !== 'spotlight' || !options.spotlightId || !options.injectionIds?.length) {
@@ -7887,9 +7869,9 @@ export class BotRuntime {
 	 * retry a batch whose response was lost, and this object is single-threaded,
 	 * so the stored state decides. Whether a Spotlight already exists is
 	 * knowable only here — the sender's own delivery row can be behind — which
-	 * makes this the authority for "was this participant already told". A
-	 * Spotlight that history erase removed keeps its identity until it expires:
-	 * a read one answers as read, and a cancelled one refuses new work.
+	 * makes this the authority for "was this participant already told". History
+	 * erase forgets the Spotlights it removes, so a later send under the same ID
+	 * is new work.
 	 */
 	private injectThought(text: string, metadata: InjectionMetadata = {}): InjectionOutcome {
 		// The single choke point for both writers that can reach an erased object:
@@ -7904,13 +7886,6 @@ export class BotRuntime {
 			switch (receipt.kind) {
 				case 'absent':
 					break;
-				case 'cancelled':
-					throw new RepositoryError(
-						'conflict',
-						'History erase removed this Spotlight before a visit read it. Send a new Spotlight instead.',
-						409,
-						{ spotlightCause: 'spotlight_erased' },
-					);
 				case 'injected':
 				case 'queued':
 				case 'read':
@@ -7921,13 +7896,8 @@ export class BotRuntime {
 		}
 		const now = new Date();
 		const id = crypto.randomUUID();
-		const write = () => {
-			// An expired marker no longer holds this Spotlight ID, so the new
-			// injection takes it over in the same write.
-			if (spotlightId) this.spotlightTickQueue().releaseExpiredErasedSpotlight(spotlightId, now);
-			new RuntimeInjectionStore(this.state.storage).write(id, text, metadata, now.toISOString());
-		};
-		if (spotlightId || (metadata.kind === 'spotlight' && text.length > injectionChunkCharacters)) this.runStorageTransactionSync(write);
+		const write = () => new RuntimeInjectionStore(this.state.storage).write(id, text, metadata, now.toISOString());
+		if (metadata.kind === 'spotlight' && text.length > injectionChunkCharacters) this.runStorageTransactionSync(write);
 		else write();
 		const event = this.appendEvent('injection', 'thought_injected', {
 			...(metadata.kind !== 'spotlight' ? { text: truncateForContext(text, 1_200) } : {}),
@@ -8925,30 +8895,21 @@ export class BotRuntime {
 			// after the request check held the receipts, so refuse the erase as any
 			// other change during maintenance, and keep the journal.
 			if (acknowledged === 'held_by_maintenance') throw new MaintenanceModeEnabledError(await readMaintenanceState(this.env.BICKR_D1));
-			// One transaction: the Spotlight identities move to `erased_spotlights`
-			// and the history, payloads, chunks and queue go, or nothing changes. A
-			// read Spotlight stays read, so a sender retry cannot start a second
-			// visit, and an unread one is cancelled, so a retry cannot revive it.
-			const counts = this.runStorageTransactionSync(() => {
-				this.spotlightTickQueue().recordErasedSpotlights();
-				const submissions = this.clearInferenceSubmissions();
-				this.agentLogStore().clear();
-				this.state.storage.sql.exec(`DELETE FROM loop_message_log_chunks`);
-				this.state.storage.sql.exec(`DELETE FROM loop_message_logs`);
-				const logs = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
-				this.state.storage.sql.exec(`DELETE FROM loop_messages`);
-				const messages = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
-				this.state.storage.sql.exec(`DELETE FROM events`);
-				const events = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
-				this.state.storage.sql.exec(`DELETE FROM injection_text_chunks`);
-				this.state.storage.sql.exec(`DELETE FROM injections`);
-				const injections = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
-				this.state.storage.sql.exec(`DELETE FROM runtime_state`);
-				const runtimeState = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
-				return { events, injections, runtimeState, submissions, messages, logs };
-			});
+			const submissions = this.clearInferenceSubmissions();
+			this.agentLogStore().clear();
+			this.state.storage.sql.exec(`DELETE FROM loop_message_log_chunks`);
+			this.state.storage.sql.exec(`DELETE FROM loop_message_logs`);
+			const logs = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
+			this.state.storage.sql.exec(`DELETE FROM loop_messages`);
+			const messages = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
+			this.state.storage.sql.exec(`DELETE FROM events`);
+			const events = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
+			this.state.storage.sql.exec(`DELETE FROM injections`);
+			const injections = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
+			this.state.storage.sql.exec(`DELETE FROM runtime_state`);
+			const runtimeState = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
 			this.broadcastControl({ type: 'history_cleared', botId });
-			return counts;
+			return { events, injections, runtimeState, submissions, messages, logs };
 		} finally {
 			this.finishMaintenanceOperation('clear_history');
 		}
@@ -11036,8 +10997,6 @@ function spotlightKnownReceiptReply(receipt: Exclude<SpotlightReceipt, { kind: '
 			return { kind: 'queued', injectionId: receipt.injectionId };
 		case 'read':
 			return { kind: 'read', injectionId: receipt.injectionId };
-		case 'cancelled':
-			return { kind: 'cancelled', injectionId: receipt.injectionId };
 		default:
 			return assertNeverSpotlightReceipt(receipt);
 	}

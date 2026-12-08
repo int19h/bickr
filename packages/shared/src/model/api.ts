@@ -1082,11 +1082,7 @@ export type SpotlightErrorCause =
 	| "bot_outside_world"
 	| "continuation_mismatch"
 	| "invalid_spotlight_id"
-	| "delivery_conflict"
-	// History erase removed this Spotlight before a visit read it. A retry with
-	// the same Spotlight ID must not recreate it, so the sender reports it as
-	// not delivered and the owner sends a new Spotlight.
-	| "spotlight_erased";
+	| "delivery_conflict";
 
 const spotlightStaleReadCauses: ReadonlySet<SpotlightErrorCause> = new Set([
 	"thread_not_found",

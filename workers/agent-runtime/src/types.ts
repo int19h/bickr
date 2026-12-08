@@ -492,7 +492,7 @@ export type TickReply = {
 };
 
 /** Why a Spotlight request needs no visit. */
-export type SpotlightNoVisitDisposition = 'already_read' | 'cancelled' | 'missing';
+export type SpotlightNoVisitDisposition = 'already_read' | 'missing';
 
 /**
  * The answer to a tick request. A `run` names the run that started, ended or

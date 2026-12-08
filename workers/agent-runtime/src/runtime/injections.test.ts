@@ -64,7 +64,9 @@ describe('durable thought delivery', () => {
 		const text = JSON.stringify(snapshot);
 		expect(encoded.encode(text).byteLength).toBeGreaterThan(2_000_000);
 		const attempt = runtime.injectThought(text, { kind: 'spotlight', spotlightId: 'spt_one' });
-		expect(runtime.injectThought(text, { kind: 'spotlight', spotlightId: 'spt_one' })).toEqual({ event: null, injectionId: attempt.injectionId });
+		expect(attempt.kind).toBe('created');
+		// A replay finds the stored snapshot. This test snapshot has no valid content items, so it has no seen keys.
+		expect(runtime.injectThought(text, { kind: 'spotlight', spotlightId: 'spt_one' })).toEqual({ kind: 'existing', receipt: { kind: 'injected', injectionId: attempt.injectionId, seenKeys: [] } });
 		const pending = new RuntimeInjectionStore(binding).pending([attempt.injectionId]);
 		expect(pending).toEqual([{ id: attempt.injectionId, text }]);
 		const loopAudit = loopInputAudit({ notifications: [], injections: [], spotlightContexts: [snapshot as never], ping: false });

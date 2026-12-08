@@ -452,7 +452,6 @@ describe("Spotlight batches", () => {
 		const cases = [
 			{ name: "busy", run: { runId: "run-busy", status: "queued", spotlightDelivery: { kind: "queued_after_busy" } }, delivery: { status: "tick_pending", reason: "retry_after_busy" }, stored: "tick_pending" },
 			{ name: "read", run: { status: "completed", spotlightDelivery: { kind: "already_read" } }, delivery: { status: "already_delivered" }, stored: "tick_started" },
-			{ name: "erased", run: { status: "failed", spotlightDelivery: { kind: "cancelled" } }, delivery: { status: "not_injected", cause: "inject_error", message: "History erase removed this spotlight before the participant read it. Send a new spotlight to deliver it again." }, stored: "not_injected" },
 			{ name: "legacy", run: { runId: "run-legacy", status: "completed" }, delivery: { status: "tick_started" }, stored: "tick_started" },
 			{ name: "unknown", run: { runId: "run-unknown", status: "queued", spotlightDelivery: { kind: "something_new" } }, delivery: { status: "tick_pending", reason: "queued_behind_run" }, stored: "tick_pending" },
 		] as const;
@@ -466,37 +465,32 @@ describe("Spotlight batches", () => {
 		}
 	});
 
-	it("answers from the runtime's existing receipt and from a typed erase refusal", async () => {
+	it("answers from the runtime's existing receipt", async () => {
 		const cookie = await authCookie();
 		await seedWorld(cookie);
 		const forum = await createForumForTest(cookie, "spotlights");
 		const read = await createBotForTest(cookie, "batch-existing-read", { enabled: true });
 		const queued = await createBotForTest(cookie, "batch-existing-queued", { enabled: true });
-		const erased = await createBotForTest(cookie, "batch-existing-erased", { enabled: true });
 		const thread = await createThreadForTest(forum.id, read.id, "Worth attention", "Root context.");
 		const runtime = runtimeStub({
 			inject: async (botId) => {
-				if (botId === erased.id) {
-					return Response.json({ ok: false, error: "conflict", message: "Erased.", details: { spotlightCause: "spotlight_erased" } }, { status: 409 });
-				}
 				const receipt = botId === read.id ? { kind: "read", injectionId: `inj-${botId}` } : { kind: "queued", injectionId: `inj-${botId}` };
 				return Response.json({ ok: true, data: { injectionId: `inj-${botId}`, injection: { kind: "existing", receipt } } });
 			},
 		});
 		const sent = await payloadOf(
-			await sendSpotlight(cookie, { targetType: "threads", threadIds: [thread.id], botIds: [read.id, queued.id, erased.id] }, runtime),
+			await sendSpotlight(cookie, { targetType: "threads", threadIds: [thread.id], botIds: [read.id, queued.id] }, runtime),
 		);
 		expect(sent.deliveries).toEqual([
 			{ status: "already_delivered", botId: read.id },
 			{ status: "tick_started", botId: queued.id, injectionId: `inj-${queued.id}` },
-			expect.objectContaining({ status: "not_injected", botId: erased.id, cause: "inject_error" }),
 		]);
 		// Only the queued injection asks for a visit, and only the read one is stored as started.
 		expect(runtime.ticks).toEqual([queued.id]);
 		await expect(deliveryRow(sent.spotlightId, read.id)).resolves.toEqual({ status: "tick_started" });
 		// No seen write for a queued or read receipt: its original sender made it.
 		await expect(
-			testEnv.BICKR_D1.prepare(`SELECT COUNT(*) AS count FROM bot_seen_content WHERE bot_id IN (?, ?, ?)`).bind(read.id, queued.id, erased.id).first<{ count: number }>(),
+			testEnv.BICKR_D1.prepare(`SELECT COUNT(*) AS count FROM bot_seen_content WHERE bot_id IN (?, ?)`).bind(read.id, queued.id).first<{ count: number }>(),
 		).resolves.toEqual({ count: 0 });
 	});
 
