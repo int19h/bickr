@@ -61,7 +61,10 @@ describe('D1 cost of one visit', () => {
 		expect(bindingCalls(calls, 'start')).toBeLessThanOrEqual(18);
 		expect(bindingCalls(calls, 'loop')).toBeLessThanOrEqual(75);
 		expect(sqlStatements(calls, 'start')).toBeLessThanOrEqual(19);
-		expect(sqlStatements(calls, 'loop')).toBeLessThanOrEqual(95);
+		// The usage export batch ends with one read of the maintenance condition,
+		// in the same transaction, so a held export keeps its rows. That adds one
+		// statement and no binding call.
+		expect(sqlStatements(calls, 'loop')).toBeLessThanOrEqual(96);
 	});
 
 	it('stops a visit whose participant is deleted between rounds before its next tool runs', async () => {
