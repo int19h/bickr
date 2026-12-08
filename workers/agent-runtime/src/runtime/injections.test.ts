@@ -83,7 +83,8 @@ describe('durable thought delivery', () => {
 		const statement = { bind: () => statement, run: async () => ({ success: true, meta: { changes: 1 } }) };
 		const liveness = new RunLiveness({ ...storage, setAlarm: vi.fn(async () => {}) });
 		Object.assign(f.runtime, {
-			env: { BICKR_D1: { prepare: () => statement } }, liveness,
+			// The run claim is one batch that ends with the maintenance read.
+			env: { BICKR_D1: { prepare: () => statement, batch: async (statements: unknown[]) => statements.map((_, index) => index === statements.length - 1 ? { success: true, results: [{ open: 1 }] } : { success: true, meta: { changes: 1 } }) } }, liveness,
 			reconcileRunJournal: async () => {}, reapStaleRun: async () => {},
 			botWithEffectivePostingSettings: async (value: unknown) => value,
 			effectiveProviderSettings: async () => ({ settings: {} }), // Admission reads the index row once, for the status check and the claim token.
