@@ -100,7 +100,7 @@ import {
 	internalServiceUrl,
 	isTrustedInternalServiceRequest,
 } from '@bickr/shared/internal-service';
-import { isExplicitMaintenanceRequest, maintenanceFailureResponse, mutationMaintenanceResponse, readMaintenanceState, requireMaintenanceDisabled, MaintenanceModeEnabledError, MaintenanceControlUnavailableError } from '@bickr/shared/maintenance';
+import { batchResultsWhileMaintenanceOff, isExplicitMaintenanceRequest, maintenanceFailureResponse, maintenanceOffSql, mutationMaintenanceResponse, readMaintenanceState, requireMaintenanceDisabled, MaintenanceModeEnabledError, MaintenanceControlUnavailableError } from '@bickr/shared/maintenance';
 import {
 	botById,
 	botPublicProfile,
@@ -675,11 +675,16 @@ export async function claimRuntimeRun(
 	now: string,
 	trigger: RuntimeRunTrigger,
 	expectedAdmissionToken: string | null,
-): Promise<boolean> {
+): Promise<RuntimeRunClaim> {
 	// A run that keeps the standing schedule proposes nothing, so COALESCE leaves
 	// whatever the owner's own rhythm had already scheduled in place.
 	const proposedNextDueAt = runKeepsStandingSchedule(trigger) ? null : leaseExpiresAt;
-	const result = await db
+	// Maintenance is a write freeze, and a new run is a new writer. The claim
+	// tests maintenance in its own WHERE, so a caller that read the maintenance
+	// state earlier, or a queued Spotlight that cleanup starts, cannot claim a
+	// run after maintenance started. The batch reports a claim that
+	// maintenance held apart from one that the row refused.
+	const outcome = await batchResultsWhileMaintenanceOff(db, [db
 		.prepare(
 			// `enabled = 1` is a guard condition, not a filter the caller can hoist:
 			// admission reads `enabled`, then awaits the participant, its owner, and
@@ -700,12 +705,20 @@ export async function claimRuntimeRun(
 			 WHERE bot_id = ?6
 			   AND enabled = 1
 			   AND admission_token IS ?8
-			   AND (status != 'running' OR lease_expires_at IS NULL OR lease_expires_at <= ?7)`,
+			   AND (status != 'running' OR lease_expires_at IS NULL OR lease_expires_at <= ?7)
+			   AND ${maintenanceOffSql}`,
 		)
-		.bind(runId, trigger, leaseExpiresAt, proposedNextDueAt, now, botId, now, expectedAdmissionToken)
-		.run();
-	return result.meta?.changes === 1;
+		.bind(runId, trigger, leaseExpiresAt, proposedNextDueAt, now, botId, now, expectedAdmissionToken)]);
+	if (outcome.kind === 'held_by_maintenance') return 'held_by_maintenance';
+	return outcome.results[0]?.meta?.changes === 1 ? 'claimed' : 'refused';
 }
+
+/**
+ * The result of a run claim: `claimed`, `refused` by the runtime index row
+ * (a live run, a pause or a changed admission token), or
+ * `held_by_maintenance`.
+ */
+export type RuntimeRunClaim = 'claimed' | 'refused' | 'held_by_maintenance';
 
 export async function releaseRuntimeRun(
 	db: D1DatabaseLike,
@@ -820,7 +833,7 @@ export async function renewRuntimeRunLease(
 			 WHERE bot_id = ?
 			   AND status = 'running'
 			   AND active_run_id = ?${input.requireMaintenanceOff ? `
-			   AND NOT EXISTS (SELECT 1 FROM maintenance_control WHERE id = 1 AND enabled = 1)` : ''}`,
+			   AND ${maintenanceOffSql}` : ''}`,
 		)
 		.bind(input.leaseExpiresAt, input.now, input.botId, input.runId)
 		.run();
@@ -2898,9 +2911,9 @@ export class BotRuntime {
 			const leaseExpiresAt = new Date(Date.parse(now) + runInactivityMs).toISOString();
 			if (!index) throw new RepositoryError('not_found', 'Runtime index not found.', 404);
 			await this.liveness.begin({ botId, runId, trigger, intervalMs: bot.tickSettings.intervalSeconds * 1000, claimToken: index.admissionToken, failureIdentity });
-			let claimed: boolean;
+			let claim: RuntimeRunClaim;
 			try {
-				claimed = await boundedCleanup('Runtime admission claim', () =>
+				claim = await boundedCleanup('Runtime admission claim', () =>
 					claimRuntimeRun(this.env.BICKR_D1, bot.id, runId, leaseExpiresAt, now, trigger, index.admissionToken));
 			} catch (error) {
 				const cause = runtimeErrorCause(error);
@@ -2909,7 +2922,15 @@ export class BotRuntime {
 					[], isTransientRuntimeFailure(cause) ? { transient: true } : {});
 				return { admitted: false, result: { runId, status: finalized ? 'failed' : 'stopped', error: message } };
 			}
-			if (!claimed) {
+			if (claim === 'held_by_maintenance') {
+				// Maintenance started after the earlier check. Nothing was claimed, so
+				// the caller keeps what it wanted to run: a request gets the same 503
+				// as any change during maintenance, and a queued Spotlight goes back
+				// to its queue.
+				this.liveness.clear(runId);
+				throw new MaintenanceModeEnabledError(await readMaintenanceState(this.env.BICKR_D1));
+			}
+			if (claim === 'refused') {
 				this.liveness.clear(runId);
 				// The claim refuses both a live run and a paused participant, so the
 				// caller-facing answer comes from re-running the guards above against
@@ -3731,7 +3752,15 @@ export class BotRuntime {
 				}
 			})
 			.catch((error) => {
+				// The entries go back to the front of the queue. Their injections stay
+				// unconsumed, because a visit consumes them only after its claim.
 				if (!this.runtimeStorageClearedAt) queue.prepend(pending.entries);
+				if (error instanceof MaintenanceModeEnabledError) {
+					// The claim found maintenance on and claimed nothing. A later visit
+					// that maintenance allows starts the queued Spotlight.
+					console.log(JSON.stringify({ event: 'queued_spotlight_held_by_maintenance', botId, spotlightId: pending.spotlightId }));
+					return;
+				}
 				console.error('queued spotlight tick failed to start', error);
 			});
 		this.state.waitUntil(tick);

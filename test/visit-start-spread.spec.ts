@@ -254,6 +254,65 @@ describe('cleanup after a visit released its run', () => {
 		});
 	}, 30_000);
 
+	// Cleanup after a release starts the next queued Spotlight. The drain query
+	// below is the runbook's, so a claim here would break the write freeze.
+	it('keeps a queued Spotlight and its injection when maintenance holds the claim', async () => {
+		const fixture = await visitFixture('queued-mnt');
+		const botId = fixture.participant.id;
+		const db = testEnv.BICKR_D1;
+		const stub = namespace.get(namespace.idFromName(botId));
+		const spotlightId = `spt_queued_mnt_${botId}`;
+		const context = {
+			kind: 'spotlight_context', world: { id: fixture.forum.worldId, handle: 'w/queued' },
+			forum: { id: fixture.forum.id, handle: fixture.forum.handle }, targetType: 'threads',
+			threads: [{ id: fixture.thread.id, threadId: fixture.thread.id, title: 'Queued', rootCommentId: fixture.thread.rootCommentId }], content: [],
+		};
+		const injected = await (await stub.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/inject`, {
+			text: JSON.stringify(context), kind: 'spotlight', sourceId: spotlightId, spotlightId,
+		}))).json() as { data: { injectionId: string } };
+		const injectionId = injected.data.injectionId;
+		const deferred = await stub.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, {
+			mode: 'spotlight', injectionIds: [injectionId], spotlightId, deferred: true,
+		}));
+		expect(deferred.status).toBe(200);
+		const provider = vi.fn(async (_url: unknown, init?: RequestInit) => {
+			const request = JSON.parse(String(init?.body ?? '{}')) as { stream?: boolean };
+			return request.stream ? logOffStream() : Response.json({ usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
+		});
+		vi.stubGlobal('fetch', provider);
+		const log = vi.spyOn(console, 'log');
+		const drainCount = async () => (await db.prepare(
+			"SELECT COUNT(*) AS count FROM bot_runtime_index WHERE active_run_id IS NOT NULL OR status = 'running' OR (lease_expires_at IS NOT NULL AND lease_expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+		).first<{ count: number }>())?.count;
+		await runInDurableObject(stub, async (instance, state) => {
+			const runtime = instance as unknown as { startQueuedSpotlightTick(botId: string): void };
+			const queued = () => state.storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'pending_spotlight_ticks'").toArray()[0]?.value_json ?? null;
+			const consumedAt = () => state.storage.sql.exec<{ consumed_at: string | null }>('SELECT consumed_at FROM injections WHERE id = ?', injectionId).one().consumed_at;
+			const queueBefore = queued();
+			expect(queueBefore).toContain(injectionId);
+			await duringMaintenance(db, async () => {
+				expect(await drainCount()).toBe(0);
+				runtime.startQueuedSpotlightTick(botId);
+				await vi.waitFor(() => {
+					expect(log.mock.calls.some(([line]) => String(line).includes('queued_spotlight_held_by_maintenance'))).toBe(true);
+				}, { timeout: 10_000 });
+				expect(await drainCount()).toBe(0);
+				expect(await db.prepare('SELECT status, active_run_id AS run FROM bot_runtime_index WHERE bot_id = ?').bind(botId).first())
+					.toEqual({ status: 'idle', run: null });
+				expect(provider).not.toHaveBeenCalled();
+				expect(queued()).toBe(queueBefore);
+				expect(consumedAt()).toBeNull();
+			});
+			// A later drain that maintenance allows runs the kept Spotlight.
+			runtime.startQueuedSpotlightTick(botId);
+			await vi.waitFor(async () => {
+				expect(consumedAt()).not.toBeNull();
+				expect(await drainCount()).toBe(0);
+			}, { timeout: 10_000 });
+			expect(queued()).toBeNull();
+		});
+	}, 30_000);
+
 	it('refuses to erase history while maintenance holds the follower receipts it would delete', async () => {
 		const fixture = await visitFixture('cleanup-erase');
 		const botId = fixture.participant.id;

@@ -246,10 +246,10 @@ describe('admission cancellation fence in real D1', () => {
 		const { claimRuntimeRun, releaseRuntimeRun } = await import('../workers/agent-runtime/src/runtime/bot-runtime');
 		const now = new Date().toISOString();
 		const lease = new Date(Date.now() + runInactivityMs).toISOString();
-		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, runId, lease, now, 'spotlight', null)).toBe(false);
-		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, 'successor-fence', lease, now, 'spotlight', runId)).toBe(true);
+		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, runId, lease, now, 'spotlight', null)).toBe('refused');
+		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, 'successor-fence', lease, now, 'spotlight', runId)).toBe('claimed');
 		expect(await releaseRuntimeRun(testEnv.BICKR_D1, { botId: bot.id, runId: 'successor-fence', status: 'idle', nextDueAt: null, lastError: null, now })).toBe(true);
-		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, runId, lease, now, 'spotlight', null)).toBe(false);
+		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, runId, lease, now, 'spotlight', null)).toBe('refused');
 	});
 });
 

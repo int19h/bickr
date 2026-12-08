@@ -3476,7 +3476,7 @@ async function terminalTransitionRaceHarness(suffix: string): Promise<TerminalTr
 		"spotlight",
 		null,
 	);
-	expect(claimed).toBe(true);
+	expect(claimed).toBe("claimed");
 
 	const queue = new ExclusiveOperationQueue();
 	const controller = new AbortController();
