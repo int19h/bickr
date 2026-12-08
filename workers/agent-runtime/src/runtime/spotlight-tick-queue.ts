@@ -75,11 +75,7 @@ export class RuntimeSpotlightTickQueue {
 		const spotlightId = unconsumed[0]?.spotlightId;
 		if (!spotlightId) return null;
 		const entries = unconsumed.filter((entry) => entry.spotlightId === spotlightId);
-		return {
-			spotlightId,
-			injectionIds: entries.map((entry) => entry.injectionId),
-			entries,
-		};
+		return { spotlightId, injectionIds: entries.map((entry) => entry.injectionId) };
 	}
 
 	/**

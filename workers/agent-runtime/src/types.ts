@@ -578,7 +578,6 @@ export type QueuedSpotlightTick = {
 export type PendingSpotlightTick = {
 	spotlightId: string;
 	injectionIds: string[];
-	entries: QueuedSpotlightTick[];
 };
 
 export type RunContext = {
