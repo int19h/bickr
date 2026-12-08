@@ -3889,6 +3889,14 @@ export class BotRuntime {
 		this.throwIfStopped(runId, signal);
 	}
 
+	/** Throws unless `runId` is still the active run and nobody asked it to
+	 * stop. Use this where a write runs under a cleanup deadline that outlives
+	 * Stop but belongs to the visit. */
+	private requireRunAuthority(runId: string): void {
+		const journal = this.liveness.read();
+		if (journal?.kind !== 'active' || journal.runId !== runId || this.hasStopRequest(runId)) throw new TickStoppedError();
+	}
+
 	private hasStopRequest(runId: string): boolean {
 		return this.stopRequestState()?.runId === runId;
 	}
@@ -6704,7 +6712,14 @@ export class BotRuntime {
 				envelope: result.envelope, now: new Date().toISOString(),
 			}], Date.now()));
 		}
-		const failures = await completeToolBookkeeping(this.env.BICKR_D1, bot, runId, result, signal => this.requireLiveCleanup(signal));
+		// The owner notice above has its own pending store and retries without the
+		// visit. The seen rows belong to the visit: the cleanup deadline outlives
+		// Stop, so each dispatch also needs the visit's authority. A dispatch after
+		// Stop or release would land after the maintenance drain counted no runs.
+		const failures = await completeToolBookkeeping(this.env.BICKR_D1, bot, runId, result, signal => {
+			this.requireLiveCleanup(signal);
+			this.requireRunAuthority(runId);
+		});
 		if (this.runtimeStorageClearedAt || !failures.length || !result.displayEventSeq) return;
 		const row = this.state.storage.sql.exec<RuntimeRow>('SELECT * FROM events WHERE seq = ? AND run_id = ?', result.displayEventSeq, runId).toArray()[0];
 		if (!row) return;

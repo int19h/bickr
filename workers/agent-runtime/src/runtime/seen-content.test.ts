@@ -7,6 +7,9 @@ import type { D1DatabaseLike, D1PreparedStatementLike } from '@bickr/shared/stor
 function database() {
 	const sql = new DatabaseSync(':memory:');
 	sql.exec(`CREATE TABLE bot_seen_content (bot_id TEXT, object_type TEXT, object_id TEXT, seen_via TEXT, first_seen_at TEXT, last_seen_at TEXT, source_id TEXT, PRIMARY KEY(bot_id, object_type, object_id))`);
+	// The upsert tests maintenance in its own statement, so the table must exist.
+	sql.exec(`CREATE TABLE maintenance_control (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL)`);
+	sql.exec(`INSERT INTO maintenance_control (id, enabled) VALUES (1, 0)`);
 	const calls: unknown[][] = [];
 	const db: D1DatabaseLike = {
 		batch: (statements) => Promise.all(statements.map((statement) => statement.run())),

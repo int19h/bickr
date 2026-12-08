@@ -1,3 +1,4 @@
+import { maintenanceOffSql } from './maintenance';
 import { commentForest, commentParentPath, indexCommentLinks } from './comment-path';
 import {
 	buildBoundedSourceCtes,
@@ -5981,6 +5982,11 @@ export async function markBotSeenContent(
 	// interval before its last sight is 90 days old, and the provenance columns,
 	// which nothing reads, can lag by as much.
 	const refreshBefore = new Date(Date.parse(now) - botSeenContentRefreshIntervalMs).toISOString();
+	//
+	// Each flush tests maintenance in its own statement. A visit can reach this
+	// write under a cleanup deadline that outlives Stop, so an earlier maintenance
+	// check does not cover it. A held flush writes nothing, and the content counts
+	// as unseen, as after a failed write. That costs no extra statement.
 	const flush = async (): Promise<void> => {
 		signal?.throwIfAborted();
 		if (batch.length === 0) return;
@@ -5988,7 +5994,7 @@ export async function markBotSeenContent(
 			`INSERT INTO bot_seen_content (
 				bot_id, object_type, object_id, seen_via, first_seen_at, last_seen_at, source_id
 			) SELECT ?1, json_extract(value, '$.type'), json_extract(value, '$.id'), ?2, ?3, ?3, ?4
-			  FROM json_each(?5) WHERE true
+			  FROM json_each(?5) WHERE ${maintenanceOffSql}
 			ON CONFLICT(bot_id, object_type, object_id) DO UPDATE SET
 				first_seen_at = min(bot_seen_content.first_seen_at, excluded.first_seen_at),
 				seen_via = CASE WHEN excluded.last_seen_at >= bot_seen_content.last_seen_at THEN excluded.seen_via ELSE bot_seen_content.seen_via END,

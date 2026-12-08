@@ -60,10 +60,11 @@ describe('D1 cost of one visit', () => {
 		// 27 start and 108 loop calls, 28 start and 128 loop statements.
 		expect(bindingCalls(calls, 'start')).toBeLessThanOrEqual(18);
 		expect(bindingCalls(calls, 'loop')).toBeLessThanOrEqual(75);
-		expect(sqlStatements(calls, 'start')).toBeLessThanOrEqual(19);
-		// The usage export batch ends with one read of the maintenance condition,
-		// in the same transaction, so a held export keeps its rows. That adds one
-		// statement and no binding call.
+		// The run claim and the usage export batch each end with one read of the
+		// maintenance condition, in the same transaction, so the caller can tell
+		// a held write from a refused one. Each adds one statement and no binding
+		// call.
+		expect(sqlStatements(calls, 'start')).toBeLessThanOrEqual(20);
 		expect(sqlStatements(calls, 'loop')).toBeLessThanOrEqual(96);
 	});
 
