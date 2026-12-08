@@ -466,7 +466,8 @@ export type PriorTargetReplies = {
 
 export type TickRunResult = {
 	runId: string;
-	status: 'already_running' | 'completed' | 'failed' | 'paused' | 'queued' | 'started' | 'stopped';
+	/** `already_read`: a visit already read every injection of the requested Spotlight, so no visit started. */
+	status: 'already_read' | 'already_running' | 'completed' | 'failed' | 'paused' | 'queued' | 'started' | 'stopped';
 	error?: string;
 };
 

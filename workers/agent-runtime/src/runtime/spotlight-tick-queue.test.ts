@@ -17,24 +17,45 @@ describe('RuntimeSpotlightTickQueue', () => {
 
 	afterEach(() => storage.database.close());
 
-	it('returns one spotlight at a time, keeps it stored, and drops entries whose injection was consumed elsewhere', () => {
+	it('returns one spotlight at a time and keeps it stored', () => {
 		insertInjection(storage, { id: 'inj-1', spotlightId: 'spot-1', createdAt: daysAgo(0) });
 		insertInjection(storage, { id: 'inj-2', spotlightId: 'spot-1', createdAt: daysAgo(0) });
-		insertInjection(storage, { id: 'inj-3', spotlightId: 'spot-2', createdAt: daysAgo(0), consumedAt: daysAgo(0) });
 		queue.append('spot-1', ['inj-1', 'inj-2'], daysAgo(0));
-		queue.append('spot-2', ['inj-3'], daysAgo(0));
 
 		expect(queue.peekNext()).toMatchObject({ spotlightId: 'spot-1', injectionIds: ['inj-1', 'inj-2'] });
-		// The entries stay until the read retires them. spot-2 was read elsewhere.
+		// The entries stay until the read retires them.
 		expect(queueEntries(storage).map((entry) => entry.injectionId)).toEqual(['inj-1', 'inj-2']);
 		expect(queue.peekNext()).toMatchObject({ spotlightId: 'spot-1' });
+	});
+
+	it('writes no entry for an injection that a visit already read or that does not exist', () => {
+		insertInjection(storage, { id: 'read', spotlightId: 'spot-1', createdAt: daysAgo(0), consumedAt: daysAgo(0) });
+		insertInjection(storage, { id: 'unread', spotlightId: 'spot-2', createdAt: daysAgo(0) });
+
+		expect(queue.append('spot-1', ['read'], daysAgo(0))).toEqual({ kind: 'already_read' });
+		expect(queue.append('spot-1', ['read', 'gone'], daysAgo(0))).toEqual({ kind: 'already_read' });
+		expect(queue.append('spot-3', ['gone'], daysAgo(0))).toEqual({ kind: 'missing' });
+		expect(queueEntries(storage)).toEqual([]);
+		// A request that names read and unread injections queues only the unread one.
+		expect(queue.append('spot-2', ['read', 'unread'], daysAgo(0))).toMatchObject({ kind: 'queued', added: [{ injectionId: 'unread' }] });
+		expect(queueEntries(storage).map((entry) => entry.injectionId)).toEqual(['unread']);
+	});
+
+	it('reports the state of the named injections without writing', () => {
+		insertInjection(storage, { id: 'read', spotlightId: 'spot-1', createdAt: daysAgo(0), consumedAt: daysAgo(0) });
+		insertInjection(storage, { id: 'unread', spotlightId: 'spot-1', createdAt: daysAgo(0) });
+
+		expect(queue.injectionState(['read', 'unread', 'unread'])).toEqual({ kind: 'unread', injectionIds: ['unread'] });
+		expect(queue.injectionState(['read'])).toEqual({ kind: 'already_read' });
+		expect(queue.injectionState(['gone'])).toEqual({ kind: 'missing' });
+		expect(queueEntries(storage)).toEqual([]);
 	});
 
 	it('does not queue a replayed batch twice', () => {
 		insertInjection(storage, { id: 'inj-1', spotlightId: 'spot-1', createdAt: daysAgo(0) });
 
-		expect(queue.append('spot-1', ['inj-1'], daysAgo(0))).toHaveLength(1);
-		expect(queue.append('spot-1', ['inj-1'], daysAgo(0))).toEqual([]);
+		expect(queue.append('spot-1', ['inj-1'], daysAgo(0))).toMatchObject({ kind: 'queued', added: [{ injectionId: 'inj-1' }] });
+		expect(queue.append('spot-1', ['inj-1'], daysAgo(0))).toEqual({ kind: 'queued', added: [] });
 		expect(queueEntries(storage)).toHaveLength(1);
 	});
 
@@ -62,8 +83,12 @@ describe('RuntimeSpotlightTickQueue', () => {
 		insertInjection(storage, { id: 'old-manual', kind: 'manual', createdAt: daysAgo(30) });
 		queue.append('spot-old', ['stale-queued'], daysAgo(20));
 		queue.append('spot-new', ['fresh-spotlight'], daysAgo(2));
-		// A crash between injecting and queueing leaves an entry with no row at all.
-		queue.append('spot-lost', ['never-existed'], daysAgo(1));
+		// An entry with no row at all, from data written before the queue
+		// refused entries for missing injections. `append` cannot write it now.
+		writeQueueEntries(storage, [
+			...queueEntries(storage),
+			{ injectionId: 'never-existed', spotlightId: 'spot-lost', createdAt: daysAgo(1) },
+		]);
 
 		const result = queue.pruneExpiredInjections({ now });
 
@@ -111,6 +136,13 @@ function insertInjection(
 
 function injectionIds(storage: RuntimeTestStorage): string[] {
 	return storage.database.prepare(`SELECT id FROM injections ORDER BY id ASC`).all().map((row) => row.id as string);
+}
+
+function writeQueueEntries(storage: RuntimeTestStorage, entries: Array<{ injectionId: string; spotlightId: string; createdAt?: string }>): void {
+	storage.database.prepare(
+		`INSERT INTO runtime_state (key, value_json) VALUES (?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+	).run(pendingSpotlightTicksStateKey, JSON.stringify({ entries }));
 }
 
 function queueEntries(storage: RuntimeTestStorage): Array<{ injectionId: string; spotlightId: string }> {

@@ -54,11 +54,13 @@ A Spotlight stays owed until a visit reads its injection. The stored queue entry
 
 The entry stays stored while a visit is admitted and set up. The visit removes it in the local transaction that appends history and marks the injection read. A refused claim, a D1 overload, a failure, Stop or a restart before that transaction leaves the entry. The queue drains one Spotlight after each completed visit, and admission lets only one visit run at a time. This cannot loop, because only a completed visit drains the queue, and a completed Spotlight visit read its injection. History erase and storage clear remove the entries. Injection retention removes an old Spotlight and its entry together.
 
+A Spotlight that a visit already read needs no second visit. Each Spotlight request reads the injection rows before it writes an entry or claims a run. This applies to the direct route, the deferred route, the path for a busy participant and the drain. If each named injection was read, the runtime answers `already_read`. It writes no entry, makes no D1 call and starts no visit. The send route records this answer as a completed delivery. An owner retry after a lost answer, or after the drain delivered the Spotlight, therefore ends there. Admission makes this decision inside its queue, before it reads D1 and before the claim. Admissions run one at a time, and a visit in progress makes the request busy. So no visit can read the injection between that decision and the claim.
+
 ## Maintenance
 
 Maintenance is a write freeze. After the runbook counts zero runs that hold a D1 claim, no runtime write can land. These rules apply:
 
-- A new run claim requires maintenance to be off in its own statement. The claim reads the same condition in the same D1 batch, so the object can tell a held claim from a refused one. A held claim ends the request with the usual maintenance error. A queued Spotlight goes back to the front of its queue, and its injection stays unread for a later visit.
+- A new run claim requires maintenance to be off in its own statement. The claim reads the same condition in the same D1 batch, so the object can tell a held claim from a refused one. A held claim ends the request with the usual maintenance error. A queued Spotlight keeps its stored entry, and its injection stays unread for a later visit.
 - A runtime D1 write that can run after release, or under a cleanup limit that outlives Stop, requires maintenance to be off in its own statement. These writes are the owner notices, the follower acknowledgement, the usage export and the seen-content upsert.
 - The runbook allows the admission token fence, Stop, the release of a run and the release of a stale run during maintenance.
 

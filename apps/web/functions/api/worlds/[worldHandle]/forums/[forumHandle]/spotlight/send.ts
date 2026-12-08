@@ -109,6 +109,10 @@ function spotlightTickOutcome(
 			// only because the participant is mid-visit. Both are read at the end of
 			// the visit that is running or due, but the owner-facing reasons differ.
 			return { kind: "pending", reason: deferred ? "deferred" : "queued_behind_run" };
+		case "already_read":
+			// A retry after a lost answer, or after a queued visit delivered the
+			// Spotlight. The runtime started nothing, and the Spotlight is delivered.
+			return { kind: "already_read" };
 		case "already_running":
 			return {
 				kind: "failed",

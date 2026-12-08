@@ -2054,7 +2054,7 @@ describe("Tick flow", () => {
 	});
 
 	it("queues busy spotlight ticks only when the active tick misses the injection", async () => {
-		const unconsumedInjections = new Set(["inj-late"]);
+		const unconsumedInjections = new Set(["inj-early", "inj-late"]);
 		const waitUntilPromises: Promise<unknown>[] = [];
 		const started: Array<{
 			botId: string;
@@ -2102,6 +2102,8 @@ describe("Tick flow", () => {
 				background: true,
 			}),
 		).resolves.toMatchObject({ runId: "run-current", status: "queued" });
+		// The active tick reads the early injection before the drain runs.
+		unconsumedInjections.delete("inj-early");
 		startQueuedSpotlightTick("bot-one");
 		await Promise.all(waitUntilPromises.splice(0));
 		expect(started).toEqual([]);

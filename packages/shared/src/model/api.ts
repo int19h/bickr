@@ -813,8 +813,10 @@ export type SpotlightTickPendingReason =
 /**
  * One participant's outcome inside a spotlight batch, keyed by how far the
  * delivery got. The phases are separate members because they differ in what a
- * client may do next: only `tick_started`, `tick_pending`, and
- * `already_delivered` are terminal successes. `injected_tick_failed` in
+ * client may do next: only `tick_started`, `tick_pending`, `already_read`,
+ * and `already_delivered` are terminal successes. `already_read` means that
+ * the participant's runtime reports the injection as read by an earlier visit,
+ * so no new visit started for it. `injected_tick_failed` in
  * particular must stay selected for retry — the injection landed but nothing
  * will ever read it, which is the silent failure this contract exists to
  * surface.
@@ -824,6 +826,7 @@ export type SpotlightDeliveryResult =
 	| { status: "injected_tick_failed"; botId: string; injectionId: string; message: string }
 	| { status: "tick_started"; botId: string; injectionId: string }
 	| { status: "tick_pending"; botId: string; injectionId: string; reason: SpotlightTickPendingReason }
+	| { status: "already_read"; botId: string; injectionId: string }
 	| { status: "already_delivered"; botId: string };
 
 export type SpotlightSendResult = {
@@ -847,6 +850,7 @@ export function spotlightDeliveryFailureMessage(delivery: SpotlightDeliveryResul
 			return delivery.message;
 		case "tick_started":
 		case "tick_pending":
+		case "already_read":
 		case "already_delivered":
 			return null;
 		default:
@@ -870,7 +874,7 @@ function assertNeverSpotlightDelivery(delivery: never): never {
  * on purpose, so replaying such an id re-runs the (idempotent) unit rather than
  * teaching this vocabulary a second, legacy spelling.
  */
-export const spotlightDeliveryCompletedStatuses = ["tick_started", "tick_pending"] as const;
+export const spotlightDeliveryCompletedStatuses = ["tick_started", "tick_pending", "already_read"] as const;
 
 export type ChirperImportPreview = {
 	handle: string;

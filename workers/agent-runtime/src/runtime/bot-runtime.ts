@@ -269,7 +269,7 @@ import {
 import { createProviderStructuredOutput } from '../provider/structured-output';
 import { RuntimeEventsStore } from './events';
 import { RuntimeMessageStore, loopMessageFromRow } from './message-store';
-import { RuntimeSpotlightTickQueue } from './spotlight-tick-queue';
+import { RuntimeSpotlightTickQueue, type SpotlightAppendResult } from './spotlight-tick-queue';
 import type { RuntimeStaleRunRecoveryResult } from './stale-run-recovery';
 import {
 	canonicalToolName,
@@ -2688,7 +2688,12 @@ export class BotRuntime {
 			// restart after the route answers `started` cannot lose it. The visit
 			// retires the entry when it reads the injection. If the visit does not
 			// start or ends before that read, the next completed visit drains it.
-			this.enqueuePendingSpotlightTick(options);
+			// A Spotlight that a visit already read gets no entry and no visit: a
+			// retry after a lost answer, or after a drain delivered it, ends here.
+			const queued = this.enqueuePendingSpotlightTick(options);
+			if (queued.kind === 'already_read' || queued.kind === 'missing') {
+				return ok({ run: spotlightNotOwedResult(queued.kind) });
+			}
 			if (options.background) {
 				const run = await this.startBackgroundTick(botId, trigger, options);
 				return ok({ run });
@@ -2884,6 +2889,20 @@ export class BotRuntime {
 			this.requireWritableRuntimeStorage();
 			const busy = this.locallyBusyAdmission(trigger, options);
 			if (busy) return busy;
+			// Decide here, before any D1 read or claim, whether this Spotlight still
+			// needs a visit. Only a visit reads an injection, and only an admitted
+			// visit runs. Admissions run one at a time in this queue. A visit that
+			// is in progress now makes the checks below answer busy, and the busy
+			// path decides again before it queues. So no visit can read these
+			// injections between an `unread` answer here and the claim below. A
+			// read Spotlight is delivered, so this answer also comes before the
+			// pause check.
+			if (trigger === 'spotlight' && options.injectionIds?.length) {
+				const state = this.spotlightTickQueue().injectionState(options.injectionIds);
+				if (state.kind !== 'unread') {
+					return { admitted: false, result: spotlightNotOwedResult(state.kind) };
+				}
+			}
 			await this.reconcileRunJournal();
 			// One read of the index row serves the reap, the status checks below and
 			// the claim token. After a reap wrote, read the row again. The claim is
@@ -3052,6 +3071,11 @@ export class BotRuntime {
 				this.throwIfStopped(runId, abortController.signal);
 				const pendingInjections = new RuntimeInjectionStore(this.state.storage).pending(mode === 'spotlight' ? (options.injectionIds ?? []) : undefined);
 				const injections = pendingInjections.map(injection => injection.text);
+				// Admission refuses a Spotlight whose injections were all read, so a
+				// read cannot bring a visit here. Two paths still can. A request that
+				// names no injection is admitted with nothing to read. And the
+				// retention pass runs during a visit, so it can delete an expired
+				// Spotlight injection after admission and before this read.
 				if (mode === 'spotlight' && injections.length === 0) {
 					await this.renewProgressLease(bot.id, runId, abortController.signal);
 					const release = await this.finalizeRun(finalizationContext, runId, 'tick_completed', { note: 'No pending spotlight injection was available.' });
@@ -3702,10 +3726,18 @@ export class BotRuntime {
 	}
 
 	private queuePendingSpotlightTick(activeRunId: string, options: TickOptions): TickRunResult | null {
-		if (!this.enqueuePendingSpotlightTick(options)) {
-			return null;
+		const queued = this.enqueuePendingSpotlightTick(options);
+		switch (queued.kind) {
+			case 'not_spotlight':
+				return null;
+			case 'queued':
+				return { runId: activeRunId, status: 'queued' };
+			case 'already_read':
+			case 'missing':
+				return spotlightNotOwedResult(queued.kind);
+			default:
+				return assertNeverSpotlightAppend(queued);
 		}
-		return { runId: activeRunId, status: 'queued' };
 	}
 
 	/**
@@ -3717,20 +3749,33 @@ export class BotRuntime {
 	 * next completed visit instead of sitting unread forever.
 	 */
 	private deferSpotlightTick(options: TickOptions): TickRunResult {
-		if (!this.enqueuePendingSpotlightTick(options)) {
-			return { runId: 'deferred', status: 'failed', error: 'A deferred spotlight visit needs a spotlight id and injection.' };
+		const queued = this.enqueuePendingSpotlightTick(options);
+		switch (queued.kind) {
+			case 'not_spotlight':
+				return { runId: 'deferred', status: 'failed', error: 'A deferred spotlight visit needs a spotlight id and injection.' };
+			case 'queued':
+				return { runId: 'deferred', status: 'queued' };
+			case 'already_read':
+			case 'missing':
+				return spotlightNotOwedResult(queued.kind);
+			default:
+				return assertNeverSpotlightAppend(queued);
 		}
-		return { runId: 'deferred', status: 'queued' };
 	}
 
-	private enqueuePendingSpotlightTick(options: TickOptions): boolean {
+	/**
+	 * Write the queue entry that owes this Spotlight a visit. The queue writes
+	 * an entry only for an unread injection, and the decision and the write
+	 * run with no await between them. So no visit can read the injection in
+	 * between, and no entry can outlive the read that ends its obligation.
+	 */
+	private enqueuePendingSpotlightTick(options: TickOptions): SpotlightAppendResult | { kind: 'not_spotlight' } {
 		if (options.mode !== 'spotlight' || !options.spotlightId || !options.injectionIds?.length) {
-			return false;
+			return { kind: 'not_spotlight' };
 		}
 		// The queue lives in `runtime_state`, so queueing is itself a write.
 		this.requireWritableRuntimeStorage();
-		this.spotlightTickQueue().append(options.spotlightId, uniqueStrings(options.injectionIds), new Date().toISOString());
-		return true;
+		return this.spotlightTickQueue().append(options.spotlightId, uniqueStrings(options.injectionIds), new Date().toISOString());
 	}
 
 	private startQueuedSpotlightTick(botId: string): void {
@@ -10739,6 +10784,20 @@ async function sleep(ms: number, signal: AbortSignal): Promise<void> {
 		};
 		signal.addEventListener('abort', abort, { once: true });
 	});
+}
+
+/**
+ * The answer to a Spotlight request that no visit needs to serve. A read
+ * Spotlight is delivered, so the sender records it as such. A request whose
+ * injections no longer exist fails without its own message, so the sender
+ * reports its usual text for a visit that did not start.
+ */
+function spotlightNotOwedResult(kind: 'already_read' | 'missing'): TickRunResult {
+	return kind === 'already_read' ? { runId: 'already_read', status: 'already_read' } : { runId: 'missing', status: 'failed' };
+}
+
+function assertNeverSpotlightAppend(result: never): never {
+	throw new Error(`Unhandled spotlight queue result: ${JSON.stringify(result)}`);
 }
 
 function pausedTickResult(): TickRunResult {

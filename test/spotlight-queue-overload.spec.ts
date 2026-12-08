@@ -5,10 +5,10 @@ import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import { D1OverloadError } from '@bickr/shared/d1-errors';
 import { RunLiveness } from '../workers/agent-runtime/src/runtime/run-liveness';
 import { d1OverloadMessage, interceptD1, visitFixture } from './helpers/visit-recorder';
-import { sseStream, testEnv } from './helpers/index-harness';
+import { authCookie, contextFor, jsonRequest, spotlightSend, sseStream, testEnv } from './helpers/index-harness';
 import { buildSpotlightPlan } from '@bickr/shared/social';
 import { kvKeys } from '@bickr/shared/storage';
-import type { ForumDocument } from '@bickr/shared/model';
+import type { ForumDocument, SpotlightSendResult } from '@bickr/shared/model';
 
 /**
  * A Spotlight stays owed until a visit reads its injection. The stored queue
@@ -369,4 +369,161 @@ describe('a Spotlight across a restart', () => {
 			expect(state.storage.sql.exec("SELECT COUNT(*) AS count FROM events WHERE type = 'tick_started'").one()).toEqual({ count: 0 });
 		});
 	});
+});
+
+/**
+ * The owner sends a Spotlight through the production send route. The route
+ * reaches this participant's real runtime object through `answer`, which can
+ * change how one tick request is served.
+ */
+async function sendThroughRoute(
+	fixture: { cookie: string; forumHandle: string; threadId: string; botId: string; spotlightId: string },
+	answer: (request: Request) => Promise<Response>,
+): Promise<SpotlightSendResult> {
+	const runtime = { fetch: async (request: Request) => new URL(request.url).pathname.endsWith('/tick') ? answer(request) : namespace.get(namespace.idFromName(fixture.botId)).fetch(request) } as unknown as Fetcher;
+	const response = await spotlightSend(contextFor<typeof spotlightSend>(
+		jsonRequest(`http://example.com/api/worlds/patch-notes/forums/${fixture.forumHandle}/spotlight/send`, 'POST',
+			{ targetType: 'threads', threadIds: [fixture.threadId], botIds: [fixture.botId], spotlightId: fixture.spotlightId }, fixture.cookie),
+		{ worldHandle: 'patch-notes', forumHandle: fixture.forumHandle },
+		{ AGENT_RUNTIME: runtime },
+	));
+	expect(response.status).toBe(200);
+	return ((await response.json()) as { data: SpotlightSendResult }).data;
+}
+
+async function routeFixture(name: string) {
+	// The sign-in comes first: the fixture then moves the owner to the
+	// inference graph, and a later sign-in in this test cannot update it.
+	const cookie = await authCookie();
+	const fixture = await visitFixture(name);
+	const botId = fixture.participant.id;
+	return {
+		botId,
+		stub: namespace.get(namespace.idFromName(botId)),
+		route: { cookie, forumHandle: fixture.forum.handle, threadId: fixture.thread.id, botId, spotlightId: `spt_${crypto.randomUUID()}` },
+	};
+}
+
+/**
+ * A request body is an I/O object of the context that made it, so a request
+ * served inside the object is built again there from plain values.
+ */
+async function portable(request: Request): Promise<() => Request> {
+	const body = await request.text();
+	const headers = [...request.headers.entries()];
+	return () => new Request(request.url, { method: request.method, headers, body });
+}
+
+/** Serve one tick request with a D1 binding that counts the run claims. */
+async function countingClaims(stub: DurableObjectStub, request: Request, claims: { count: number }): Promise<Response> {
+	const local = await portable(request);
+	return runInDurableObject(stub, async (instance) => {
+		const runtime = instance as unknown as LocalRuntime & { env: { BICKR_D1: D1Database } & Record<string, unknown> };
+		const original = runtime.env;
+		runtime.env = { ...original, BICKR_D1: interceptD1(original.BICKR_D1, sqls => { if (isClaim(sqls)) claims.count += 1; }) };
+		try { return await runtime.fetch(local()); } finally { runtime.env = original; }
+	});
+}
+
+async function deliveryStatus(spotlightId: string, botId: string) {
+	return (await testEnv.BICKR_D1.prepare('SELECT status FROM spotlight_deliveries WHERE spotlight_id = ? AND bot_id = ?')
+		.bind(spotlightId, botId).first<{ status: string }>())?.status;
+}
+
+describe('a Spotlight that a visit already read', () => {
+	it('answers an owner retry after the queue delivered it, with no claim and no second visit', async () => {
+		const { botId, stub, route } = await routeFixture('retry-drained');
+		stubProvider({ current: 'log_off' });
+
+		// The first send: D1 refuses the claim, so the route reports a failure
+		// and the stored queue entry keeps the Spotlight owed.
+		const first = await sendThroughRoute(route, async (request) => {
+			const local = await portable(request);
+			let answer: { status: number; body: string } | undefined;
+			await withRefusals(stub, isClaim, async (runtime) => {
+				const response = await runtime.fetch(local());
+				answer = { status: response.status, body: await response.text() };
+			});
+			return new Response(answer!.body, { status: answer!.status, headers: { 'content-type': 'application/json' } });
+		});
+		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId })]);
+		const injectionId = (first.deliveries[0] as { injectionId: string }).injectionId;
+		expect((await visitState(stub, injectionId)).queued).toContain(injectionId);
+
+		// A scheduled visit completes and drains the Spotlight.
+		const drained = await completeOrdinaryVisit(botId, stub, injectionId);
+		expect(drained.queued).toBeNull();
+
+		// The owner retries the same Spotlight. The runtime answers from the
+		// stored injection: no claim, no queue entry, no visit.
+		const claims = { count: 0 };
+		const retry = await sendThroughRoute(route, request => countingClaims(stub, request, claims));
+		expect(retry.deliveries).toEqual([{ status: 'already_read', botId, injectionId }]);
+		expect(claims.count).toBe(0);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('already_read');
+		const after = await visitState(stub, injectionId);
+		expect(after.queued).toBeNull();
+		expect(after.journal).toBeNull();
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+
+		// The deferred route gives the same answer and writes no entry either.
+		const deferred = await stub.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId: route.spotlightId, deferred: true }));
+		expect(((await deferred.json()) as { data: { run: unknown } }).data.run).toEqual({ runId: 'already_read', status: 'already_read' });
+		expect((await visitState(stub, injectionId)).queued).toBeNull();
+
+		// Admission and the busy path decide the same way when they are reached
+		// directly, as a retry that passed the route's decision just before a
+		// visit read the injection would reach them.
+		await runInDurableObject(stub, async (instance, state) => {
+			const runtime = instance as unknown as LocalRuntime & {
+				env: { BICKR_D1: D1Database } & Record<string, unknown>;
+				admitTick(botId: string, trigger: string, options: Record<string, unknown>): Promise<unknown>;
+				busyTickResult(current: { activeRunId?: string }, trigger: string, options: Record<string, unknown>): unknown;
+			};
+			const options = { mode: 'spotlight', injectionIds: [injectionId], spotlightId: route.spotlightId };
+			const original = runtime.env;
+			const sqls: string[] = [];
+			runtime.env = { ...original, BICKR_D1: interceptD1(original.BICKR_D1, batch => { sqls.push(...batch); }) };
+			try {
+				await expect(runtime.admitTick(botId, 'spotlight', options)).resolves.toEqual({ admitted: false, result: { runId: 'already_read', status: 'already_read' } });
+			} finally { runtime.env = original; }
+			// No D1 statement at all, and so no claim.
+			expect(sqls).toEqual([]);
+			expect(runtime.busyTickResult({ activeRunId: 'run-busy' }, 'spotlight', options)).toEqual({ runId: 'already_read', status: 'already_read' });
+			expect(storedVisitState(state, injectionId).queued).toBeNull();
+		});
+
+		// A later send of the same Spotlight skips the participant as delivered.
+		const again = await sendThroughRoute(route, async () => { throw new Error('A delivered Spotlight must not reach the runtime.'); });
+		expect(again.deliveries).toEqual([{ status: 'already_delivered', botId }]);
+	}, 30_000);
+
+	it('answers a retry after a lost answer to a start that succeeded, with no second visit', async () => {
+		const { botId, stub, route } = await routeFixture('retry-lost');
+		stubProvider({ current: 'log_off' });
+
+		// The visit starts and completes, but its answer never reaches the sender.
+		let injectionId = '';
+		const first = await sendThroughRoute(route, async (request) => {
+			const body = (await request.clone().json()) as { injectionIds: string[] };
+			injectionId = body.injectionIds[0]!;
+			const response = await stub.fetch(request);
+			expect(((await response.json()) as { data: { run: { status: string } } }).data.run.status).toBe('started');
+			await vi.waitFor(async () => {
+				const state = await visitState(stub, injectionId);
+				expect(state.consumedAt).not.toBeNull();
+				expect(state.journal).toBeNull();
+			}, { timeout: 10_000 });
+			throw new Error('The answer was lost.');
+		});
+		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId, injectionId })]);
+
+		const claims = { count: 0 };
+		const retry = await sendThroughRoute(route, request => countingClaims(stub, request, claims));
+		expect(retry.deliveries).toEqual([{ status: 'already_read', botId, injectionId }]);
+		expect(claims.count).toBe(0);
+		const after = await visitState(stub, injectionId);
+		expect(after.queued).toBeNull();
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+	}, 30_000);
 });

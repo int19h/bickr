@@ -47,18 +47,44 @@ export class RuntimeSpotlightTickQueue {
 
 	/**
 	 * Queue one spotlight's injections behind whatever is already waiting.
-	 * Returns the entries actually added, which is empty for a replayed batch.
+	 *
+	 * Only an unread injection gets an entry. A read injection already had its
+	 * visit, so an entry for it would owe a second, empty visit. The result
+	 * says which case applies, so the caller can answer the request without a
+	 * visit. A replayed batch adds no entry and still returns `queued`.
 	 */
-	append(spotlightId: string, injectionIds: readonly string[], now: string): QueuedSpotlightTick[] {
+	append(spotlightId: string, injectionIds: readonly string[], now: string): SpotlightAppendResult {
+		const state = this.injectionState(injectionIds);
+		if (state.kind !== 'unread') return state;
 		const existing = this.entries();
 		const existingInjectionIds = new Set(existing.map((entry) => entry.injectionId));
-		const additions = injectionIds
+		const additions = state.injectionIds
 			.filter((injectionId) => !existingInjectionIds.has(injectionId))
 			.map((injectionId) => ({ injectionId, spotlightId, createdAt: now }));
 		if (additions.length > 0) {
 			this.write([...existing, ...additions]);
 		}
-		return additions;
+		return { kind: 'queued', added: additions };
+	}
+
+	/**
+	 * Whether a visit still has to read any of these injections. The answer
+	 * comes from the injection rows, which only the transaction that reads an
+	 * injection into history changes, so it is exact at the moment of the call.
+	 */
+	injectionState(injectionIds: readonly string[]): SpotlightInjectionState {
+		const requested = [...new Set(injectionIds)];
+		const rows = chunks(requested, injectionLookupStatementWidth).flatMap((chunk) =>
+			this.storage.sql
+				.exec<{ id: string; unread: number }>(
+					`SELECT id, consumed_at IS NULL AS unread FROM injections WHERE id IN (${chunk.map(() => '?').join(', ')})`,
+					...chunk,
+				)
+				.toArray(),
+		);
+		const unread = new Set(rows.filter((row) => row.unread).map((row) => row.id));
+		if (unread.size > 0) return { kind: 'unread', injectionIds: requested.filter((id) => unread.has(id)) };
+		return rows.length > 0 ? { kind: 'already_read' } : { kind: 'missing' };
 	}
 
 	/**
@@ -175,6 +201,22 @@ export class RuntimeSpotlightTickQueue {
 }
 
 const injectionLookupStatementWidth = 100;
+
+/**
+ * What the stored injections say about a Spotlight request. `already_read`
+ * means that each named injection that still exists was read, and at least one
+ * exists. `missing` means that none of them exists: retention removed them, or
+ * the request named an injection that this participant never held.
+ */
+export type SpotlightInjectionState =
+	| { kind: 'unread'; injectionIds: string[] }
+	| { kind: 'already_read' }
+	| { kind: 'missing' };
+
+export type SpotlightAppendResult =
+	| { kind: 'queued'; added: QueuedSpotlightTick[] }
+	| { kind: 'already_read' }
+	| { kind: 'missing' };
 
 function runtimeRecord(value: unknown): Record<string, unknown> {
 	return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};

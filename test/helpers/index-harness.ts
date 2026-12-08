@@ -1488,6 +1488,15 @@ export function memoryRuntimeSql(options: { unconsumedInjections?: ReadonlySet<s
 					toArray: () => (found ? [{ found: 1 } as T] : []),
 				};
 			}
+			if (/SELECT id, consumed_at IS NULL AS unread FROM injections WHERE id IN \(/.test(sql)) {
+				// Without rows, an id outside `unconsumedInjections` is a read injection.
+				const rows = params.map(String).flatMap((id) => {
+					if (options.unconsumedInjections) return [{ id, unread: options.unconsumedInjections.has(id) ? 1 : 0 } as T];
+					const row = injections.find((item) => item.id === id);
+					return row ? [{ id, unread: row.consumedAt === null ? 1 : 0 } as T] : [];
+				});
+				return { toArray: () => rows };
+			}
 			if (/SELECT id FROM injections WHERE spotlight_id = \? LIMIT 1/.test(sql)) {
 				const existing = injections.find((row) => row.spotlightId === String(params[0]));
 				return { toArray: () => (existing ? [{ id: existing.id } as T] : []) };

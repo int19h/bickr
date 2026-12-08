@@ -6139,6 +6139,8 @@ export type SpotlightInjectOutcome =
 export type SpotlightTickOutcome =
 	| { kind: "started" }
 	| { kind: "pending"; reason: SpotlightTickPendingReason }
+	/** An earlier visit already read the injection, so the Spotlight is delivered and no visit started. */
+	| { kind: "already_read" }
 	| { kind: "failed"; message: string };
 
 export type SpotlightDeliveryHandlers = {
@@ -6349,6 +6351,8 @@ async function deliverSpotlightToBot(
 					return { status: "tick_started", botId, injectionId: injected.injectionId };
 				case "pending":
 					return { status: "tick_pending", botId, injectionId: injected.injectionId, reason: tick.reason };
+				case "already_read":
+					return { status: "already_read", botId, injectionId: injected.injectionId };
 				case "failed":
 					return injectedTickFailed(tick.message);
 				default:
