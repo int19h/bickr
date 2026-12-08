@@ -61,40 +61,37 @@ export class RuntimeSpotlightTickQueue {
 		return additions;
 	}
 
-	prepend(entries: readonly QueuedSpotlightTick[]): void {
-		// History erase and retention can remove injections while admission waits.
-		const unconsumed = entries.filter((entry) => this.hasUnconsumedInjection(entry.injectionId));
-		if (unconsumed.length === 0) {
-			return;
-		}
-		const existing = this.entries();
-		const prependedInjectionIds = new Set(unconsumed.map((entry) => entry.injectionId));
-		this.write([...unconsumed, ...existing.filter((entry) => !prependedInjectionIds.has(entry.injectionId))]);
-	}
-
 	/**
-	 * Take the oldest queued spotlight's entries, dropping any whose injection has
-	 * already been consumed by another visit.
+	 * The oldest queued spotlight's entries. The entries stay stored: the queue
+	 * is the one durable record that the participant owes this Spotlight, so a
+	 * restart during admission or setup cannot lose it. Only `remove`, in the
+	 * transaction that reads the injection into history, retires an entry.
+	 * Entries whose injection was read or deleted are dropped here.
 	 */
-	takeNext(): PendingSpotlightTick | null {
-		const unconsumed = this.entries().filter((entry) => this.hasUnconsumedInjection(entry.injectionId));
-		if (unconsumed.length === 0) {
-			this.clear();
-			return null;
-		}
+	peekNext(): PendingSpotlightTick | null {
+		const stored = this.entries();
+		const unconsumed = stored.filter((entry) => this.hasUnconsumedInjection(entry.injectionId));
+		if (unconsumed.length !== stored.length) this.write(unconsumed);
 		const spotlightId = unconsumed[0]?.spotlightId;
-		if (!spotlightId) {
-			this.clear();
-			return null;
-		}
+		if (!spotlightId) return null;
 		const entries = unconsumed.filter((entry) => entry.spotlightId === spotlightId);
-		const remaining = unconsumed.filter((entry) => entry.spotlightId !== spotlightId);
-		this.write(remaining);
 		return {
 			spotlightId,
 			injectionIds: entries.map((entry) => entry.injectionId),
 			entries,
 		};
+	}
+
+	/**
+	 * Retire the entries of these injections. Call it in the storage transaction
+	 * that marks the injections read, so the obligation ends with the read.
+	 */
+	remove(injectionIds: readonly string[]): void {
+		if (injectionIds.length === 0) return;
+		const removed = new Set(injectionIds);
+		const existing = this.entries();
+		const retained = existing.filter((entry) => !removed.has(entry.injectionId));
+		if (retained.length !== existing.length) this.write(retained);
 	}
 
 	hasUnconsumedInjection(injectionId: string): boolean {

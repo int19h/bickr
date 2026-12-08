@@ -17,19 +17,17 @@ describe('RuntimeSpotlightTickQueue', () => {
 
 	afterEach(() => storage.database.close());
 
-	it('takes one spotlight at a time and drops entries whose injection was consumed elsewhere', () => {
+	it('returns one spotlight at a time, keeps it stored, and drops entries whose injection was consumed elsewhere', () => {
 		insertInjection(storage, { id: 'inj-1', spotlightId: 'spot-1', createdAt: daysAgo(0) });
 		insertInjection(storage, { id: 'inj-2', spotlightId: 'spot-1', createdAt: daysAgo(0) });
 		insertInjection(storage, { id: 'inj-3', spotlightId: 'spot-2', createdAt: daysAgo(0), consumedAt: daysAgo(0) });
 		queue.append('spot-1', ['inj-1', 'inj-2'], daysAgo(0));
 		queue.append('spot-2', ['inj-3'], daysAgo(0));
 
-		const taken = queue.takeNext();
-
-		expect(taken).toMatchObject({ spotlightId: 'spot-1', injectionIds: ['inj-1', 'inj-2'] });
-		// spot-2's only injection was already consumed, so nothing remains to run.
-		expect(queue.takeNext()).toBeNull();
-		expect(queueEntries(storage)).toEqual([]);
+		expect(queue.peekNext()).toMatchObject({ spotlightId: 'spot-1', injectionIds: ['inj-1', 'inj-2'] });
+		// The entries stay until the read retires them. spot-2 was read elsewhere.
+		expect(queueEntries(storage).map((entry) => entry.injectionId)).toEqual(['inj-1', 'inj-2']);
+		expect(queue.peekNext()).toMatchObject({ spotlightId: 'spot-1' });
 	});
 
 	it('does not queue a replayed batch twice', () => {
@@ -40,17 +38,20 @@ describe('RuntimeSpotlightTickQueue', () => {
 		expect(queueEntries(storage)).toHaveLength(1);
 	});
 
-	it('restores only unconsumed injections after delayed admission', () => {
-		for (const id of ['removed', 'consumed', 'pending']) {
+	it('retires only the entries of the injections that were read, and drops read or deleted ones on the next look', () => {
+		for (const id of ['removed', 'consumed', 'pending', 'read']) {
 			insertInjection(storage, { id, spotlightId: 'spot-1', createdAt: daysAgo(0) });
 		}
-		queue.append('spot-1', ['removed', 'consumed', 'pending'], daysAgo(0));
-		const entries = queue.takeNext()?.entries ?? [];
-		expect(entries).toHaveLength(3);
+		queue.append('spot-1', ['removed', 'consumed', 'pending', 'read'], daysAgo(0));
+		queue.remove(['read']);
+		expect(queueEntries(storage).map((entry) => entry.injectionId)).toEqual(['removed', 'consumed', 'pending']);
 		storage.database.exec("DELETE FROM injections WHERE id = 'removed'");
 		storage.database.prepare("UPDATE injections SET consumed_at = ? WHERE id = 'consumed'").run(daysAgo(0));
-		queue.prepend(entries);
+		expect(queue.peekNext()).toMatchObject({ injectionIds: ['pending'] });
 		expect(queueEntries(storage).map((entry) => entry.injectionId)).toEqual(['pending']);
+		queue.remove(['pending']);
+		expect(queueEntries(storage)).toEqual([]);
+		expect(queue.peekNext()).toBeNull();
 	});
 
 	it('deletes expired spotlight and consumed injections and rewrites the queue in the same pass', () => {

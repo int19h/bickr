@@ -5,12 +5,15 @@ import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import { D1OverloadError } from '@bickr/shared/d1-errors';
 import { RunLiveness } from '../workers/agent-runtime/src/runtime/run-liveness';
 import { d1OverloadMessage, interceptD1, visitFixture } from './helpers/visit-recorder';
-import { sseStream } from './helpers/index-harness';
+import { sseStream, testEnv } from './helpers/index-harness';
+import { buildSpotlightPlan } from '@bickr/shared/social';
+import { kvKeys } from '@bickr/shared/storage';
+import type { ForumDocument } from '@bickr/shared/model';
 
 /**
- * A Spotlight stays owed until a visit reads its injection. A D1 overload
- * before that read, on the claim or during setup, must leave the Spotlight in
- * the queue for the next completed visit.
+ * A Spotlight stays owed until a visit reads its injection. The stored queue
+ * entry is the one record of that. A D1 overload, a failure or a restart
+ * before the read must leave the entry for the next completed visit.
  */
 
 afterEach(() => {
@@ -21,9 +24,13 @@ afterEach(() => {
 const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
 
 function internalPost(path: string, body: unknown): Request {
+	return internalRequest('POST', path, body);
+}
+
+function internalRequest(method: string, path: string, body?: unknown): Request {
 	const headers = new Headers({ 'content-type': 'application/json', 'x-bickr-scheduler': '1' });
 	addInternalServiceAuthHeader(headers, 'test-internal-service-secret');
-	return new Request(internalServiceUrl(path), { method: 'POST', headers, body: JSON.stringify(body) });
+	return new Request(internalServiceUrl(path), { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 }
 
 function logOffStream(): Response {
@@ -45,7 +52,7 @@ function stubProvider(mode: { current: Provider }) {
 	return provider;
 }
 
-async function spotlightFixture(name: string) {
+async function spotlightFixture(name: string, text: 'minimal' | 'planned' = 'minimal') {
 	const fixture = await visitFixture(name);
 	const botId = fixture.participant.id;
 	const stub = namespace.get(namespace.idFromName(botId));
@@ -55,8 +62,16 @@ async function spotlightFixture(name: string) {
 		forum: { id: fixture.forum.id, handle: fixture.forum.handle }, targetType: 'threads',
 		threads: [{ id: fixture.thread.id, threadId: fixture.thread.id, title: 'Queued', rootCommentId: fixture.thread.rootCommentId }], content: [],
 	};
+	// A planned Spotlight carries real forum content, so its setup looks up the
+	// authors' profiles in D1 before it reads the injection.
+	const injectedText = text === 'minimal' ? JSON.stringify(context) : await (async () => {
+		const forum = await testEnv.BICKR_KV.get<ForumDocument>(kvKeys.forum(fixture.forum.id), { type: 'json' });
+		const plan = await buildSpotlightPlan(testEnv.BICKR_KV, testEnv.BICKR_D1, fixture.ownerId, forum!, { botIds: [botId], targetType: 'threads', threadIds: [fixture.thread.id] });
+		expect(plan.drafts[0]?.content.length).toBeGreaterThan(0);
+		return plan.drafts[0]!.injectedText;
+	})();
 	const injected = await (await stub.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/inject`, {
-		text: JSON.stringify(context), kind: 'spotlight', sourceId: spotlightId, spotlightId,
+		text: injectedText, kind: 'spotlight', sourceId: spotlightId, spotlightId,
 	}))).json() as { data: { injectionId: string } };
 	return { botId, stub, spotlightId, injectionId: injected.data.injectionId };
 }
@@ -180,6 +195,54 @@ describe('queued Spotlights under D1 overload', () => {
 		]);
 	}, 30_000);
 
+	it('keeps a queued Spotlight when D1 refuses a real profile lookup during its setup', async () => {
+		const { botId, stub, spotlightId, injectionId } = await spotlightFixture('setup-real', 'planned');
+		await stub.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId, deferred: true }));
+		const provider = stubProvider({ current: 'log_off' });
+		// After the claim, D1 refuses the first read while the injection is unread,
+		// on every retry. That read is the profile lookup for the forum content.
+		let claimed = false;
+		let refused: string | undefined;
+		let attempts = 0;
+		await runInDurableObject(stub, async (instance, stored) => {
+			const runtime = instance as unknown as LocalRuntime & { env: { BICKR_D1: D1Database } & Record<string, unknown> };
+			const original = runtime.env;
+			const intercepted = interceptD1(original.BICKR_D1, sqls => {
+				if (isClaim(sqls)) { claimed = true; return; }
+				if (!claimed || storedVisitState(stored, injectionId).consumedAt !== null) return;
+				const read = sqls.find(sql => /^\s*SELECT\b/i.test(sql));
+				if (!read || (refused !== undefined && read !== refused)) return;
+				refused = read;
+				attempts += 1;
+				throw new Error(d1OverloadMessage);
+			});
+			runtime.env = { ...original, BICKR_D1: withD1OverloadBoundary(intercepted, { sleep: async () => {}, random: () => 0 }) };
+			try {
+				runtime.startQueuedSpotlightTick(botId);
+				await vi.waitFor(() => {
+					const state = storedVisitState(stored, injectionId);
+					expect(state.journal).toBeNull();
+					expect(state.visits.at(-1)).toEqual({ trigger: 'spotlight', end: 'tick_failed' });
+				}, { timeout: 10_000 });
+			} finally {
+				runtime.env = original;
+			}
+		});
+		expect(refused).toMatch(/bots_index|profile/i);
+		expect(attempts).toBeGreaterThan(1);
+		expect(provider).not.toHaveBeenCalled();
+		const failed = await visitState(stub, injectionId);
+		expect(failed.consumedAt).toBeNull();
+		expect(failed.queued).toContain(injectionId);
+
+		const after = await completeOrdinaryVisit(botId, stub, injectionId);
+		expect(after.queued).toBeNull();
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([
+			{ trigger: 'spotlight', end: 'tick_failed' },
+			{ trigger: 'spotlight', end: 'tick_completed' },
+		]);
+	}, 30_000);
+
 	it('does not queue a Spotlight again after its visit read the injection and then failed', async () => {
 		const { botId, stub, spotlightId, injectionId } = await spotlightFixture('read-fail');
 		await stub.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId, deferred: true }));
@@ -196,4 +259,114 @@ describe('queued Spotlights under D1 overload', () => {
 		expect(state.consumedAt).not.toBeNull();
 		expect(state.queued).toBeNull();
 	}, 30_000);
+});
+
+/** Restart the object: flush storage, then abort the instance as a deploy or the transition deadline does. */
+async function restart(stub: DurableObjectStub): Promise<void> {
+	await runInDurableObject(stub, async (_instance, state) => {
+		await state.storage.sync();
+		state.abort('test restart');
+	}).catch(() => {});
+}
+
+describe('a Spotlight across a restart', () => {
+	it('keeps a queued Spotlight when the object restarts during admission', async () => {
+		const { botId, stub, spotlightId, injectionId } = await spotlightFixture('rs-queued');
+		await stub.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId, deferred: true }));
+		const entered = Promise.withResolvers<void>();
+		const held = runInDurableObject(stub, async (instance, state) => {
+			// Admission waits on the participant's settings, as on a slow D1 read.
+			const runtime = instance as unknown as LocalRuntime & { botWithEffectivePostingSettings(bot: unknown): Promise<unknown> };
+			runtime.botWithEffectivePostingSettings = async () => { entered.resolve(); return new Promise(resolve => setTimeout(resolve, 120_000)); };
+			runtime.startQueuedSpotlightTick(botId);
+			await entered.promise;
+			expect(storedVisitState(state, injectionId).queued).toContain(injectionId);
+		});
+		await held;
+		await restart(stub);
+		// The old stub belongs to the aborted instance.
+		const fresh = namespace.get(namespace.idFromName(botId));
+
+		const restarted = await visitState(fresh, injectionId);
+		expect(restarted.queued).toContain(injectionId);
+		expect(restarted.journal).toBeNull();
+		expect(restarted.consumedAt).toBeNull();
+		stubProvider({ current: 'log_off' });
+		const after = await completeOrdinaryVisit(botId, fresh, injectionId);
+		expect(after.queued).toBeNull();
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+	}, 60_000);
+
+	it('keeps a direct Spotlight when the object restarts after the route answered started', async () => {
+		const { botId, stub, spotlightId, injectionId } = await spotlightFixture('rs-direct');
+		stubProvider({ current: 'log_off' });
+		const entered = Promise.withResolvers<void>();
+		const held = runInDurableObject(stub, async (instance, state) => {
+			// Setup waits before it reads the injection into history.
+			const runtime = instance as unknown as LocalRuntime & { readCommentTreeTokenBudget(bot: unknown): Promise<number> };
+			runtime.readCommentTreeTokenBudget = async () => { entered.resolve(); return new Promise(resolve => setTimeout(resolve, 120_000)); };
+			const response = await runtime.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId, background: true }));
+			expect(((await response.json()) as { data: { run: { status: string } } }).data.run.status).toBe('started');
+			await entered.promise;
+			expect(storedVisitState(state, injectionId).queued).toContain(injectionId);
+		});
+		await held;
+		await restart(stub);
+		// The old stub belongs to the aborted instance.
+		const fresh = namespace.get(namespace.idFromName(botId));
+
+		const restarted = await visitState(fresh, injectionId);
+		expect(restarted.journal).toMatchObject({ kind: 'active', trigger: 'spotlight' });
+		expect(restarted.queued).toContain(injectionId);
+		const stopped = await fresh.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/stop`, {}));
+		expect(stopped.status).toBe(200);
+		expect((await visitState(fresh, injectionId)).journal).toBeNull();
+
+		const after = await completeOrdinaryVisit(botId, fresh, injectionId);
+		expect(after.queued).toBeNull();
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight' && visit.end === 'tick_completed')).toHaveLength(1);
+	}, 60_000);
+
+	it('runs one Spotlight when the owner sends it again during its setup', async () => {
+		const { botId, stub, spotlightId, injectionId } = await spotlightFixture('repeat');
+		stubProvider({ current: 'log_off' });
+		await runInDurableObject(stub, async (instance, state) => {
+			const runtime = instance as unknown as LocalRuntime & { readCommentTreeTokenBudget(bot: unknown): Promise<number> };
+			const budget = runtime.readCommentTreeTokenBudget.bind(runtime);
+			const entered = Promise.withResolvers<void>();
+			const release = Promise.withResolvers<void>();
+			runtime.readCommentTreeTokenBudget = async (bot) => { entered.resolve(); await release.promise; return budget(bot); };
+			const send = () => runtime.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId, background: true }))
+				.then(async response => ((await response.json()) as { data: { run: { status: string } } }).data.run.status);
+			expect(await send()).toBe('started');
+			await entered.promise;
+			expect(await send()).toBe('queued');
+			release.resolve();
+			await vi.waitFor(() => {
+				const current = storedVisitState(state, injectionId);
+				expect(current.journal).toBeNull();
+				expect(current.consumedAt).not.toBeNull();
+			}, { timeout: 10_000 });
+			// Let a drain after the visit run, if one started.
+			await new Promise(resolve => setTimeout(resolve, 200));
+			const current = storedVisitState(state, injectionId);
+			expect(current.queued).toBeNull();
+			expect(current.journal).toBeNull();
+			expect(current.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+		});
+	}, 30_000);
+
+	it.each(['history erase', 'storage clear'] as const)('leaves no queued Spotlight after %s', async (operation) => {
+		const { botId, stub, spotlightId, injectionId } = await spotlightFixture(operation === 'history erase' ? 'erase' : 'clear');
+		await stub.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, { mode: 'spotlight', injectionIds: [injectionId], spotlightId, deferred: true }));
+		expect((await visitState(stub, injectionId)).queued).toContain(injectionId);
+		const response = await stub.fetch(internalRequest('DELETE', `/bots/${encodeURIComponent(botId)}/${operation === 'history erase' ? 'events' : 'storage'}`));
+		expect(response.status).toBe(200);
+		await runInDurableObject(stub, async (instance, state) => {
+			expect(state.storage.sql.exec("SELECT COUNT(*) AS count FROM runtime_state WHERE key = 'pending_spotlight_ticks'").one()).toEqual({ count: 0 });
+			// A later drain has nothing to start.
+			(instance as unknown as LocalRuntime).startQueuedSpotlightTick(botId);
+			expect(state.storage.sql.exec("SELECT COUNT(*) AS count FROM events WHERE type = 'tick_started'").one()).toEqual({ count: 0 });
+		});
+	});
 });

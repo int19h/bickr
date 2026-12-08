@@ -50,7 +50,9 @@ A delayed visit runs its optional cleanup, the follower acknowledgement and the 
 
 ## Spotlight queue
 
-A Spotlight stays owed until a visit reads its injection. The queue drains one Spotlight after each completed visit. If the Spotlight visit does not read the injection, the entry goes back to the front of the queue. Causes include a pause, a busy or refused claim, maintenance, a D1 overload during setup, a failure, or Stop. A direct Spotlight visit that fails before the read also adds its injection to the front of the queue. A visit that read the injection puts nothing back. This cannot loop, because only a completed visit drains the queue, and a completed Spotlight visit has read its injection. Injection retention removes an old Spotlight and its entry together.
+A Spotlight stays owed until a visit reads its injection. The stored queue entry is the one record of that obligation. A deferred Spotlight and a Spotlight queued behind a running visit get their entry when the runtime accepts them. A direct Spotlight also gets its entry before admission, so the entry exists before the route answers `started`.
+
+The entry stays stored while a visit is admitted and set up. The visit removes it in the local transaction that appends history and marks the injection read. A refused claim, a D1 overload, a failure, Stop or a restart before that transaction leaves the entry. The queue drains one Spotlight after each completed visit, and admission lets only one visit run at a time. This cannot loop, because only a completed visit drains the queue, and a completed Spotlight visit read its injection. History erase and storage clear remove the entries. Injection retention removes an old Spotlight and its entry together.
 
 ## Maintenance
 

@@ -2683,6 +2683,12 @@ export class BotRuntime {
 			if (options.deferred && options.mode === 'spotlight') {
 				return ok({ run: this.deferSpotlightTick(options) });
 			}
+			// A direct Spotlight is owed from the moment the runtime accepts it. The
+			// queue entry is its one durable record, written before admission, so a
+			// restart after the route answers `started` cannot lose it. The visit
+			// retires the entry when it reads the injection. If the visit does not
+			// start or ends before that read, the next completed visit drains it.
+			this.enqueuePendingSpotlightTick(options);
 			if (options.background) {
 				const run = await this.startBackgroundTick(botId, trigger, options);
 				return ok({ run });
@@ -3201,15 +3207,6 @@ export class BotRuntime {
 					console.warn('bot runtime local retention prune failed', botId, error);
 				}
 				this.clearStopRequest(runId);
-				// A Spotlight stays owed until a visit reads it. A direct or queued
-				// Spotlight visit that ended before it read its injection, after a D1
-				// overload, a failure or Stop, puts the unread injections at the front
-				// of the queue. `prepend` skips a read or deleted injection, so a
-				// visit that read its Spotlight puts nothing back.
-				if (mode === 'spotlight' && options.spotlightId && options.injectionIds?.length) {
-					const createdAt = new Date().toISOString();
-					this.spotlightTickQueue().prepend(options.injectionIds.map(injectionId => ({ injectionId, spotlightId: options.spotlightId!, createdAt })));
-				}
 				if (startQueuedSpotlightAfterRun) {
 					try {
 						this.startQueuedSpotlightTick(botId);
@@ -3737,15 +3734,22 @@ export class BotRuntime {
 	}
 
 	private startQueuedSpotlightTick(botId: string): void {
-		// The drain both reads and rewrites the queue, and prepends its entries back
-		// when the visit does not read them. On erased storage there is nothing left to
-		// drain and nothing that may be written back, so it stops before touching
-		// either — rather than letting `admitTick` refuse and the catch re-queue.
+		// On erased storage there is nothing left to drain and nothing that may be
+		// written, so the drain stops before it touches the queue.
 		if (this.runtimeStorageClearedAt) {
 			return;
 		}
-		const queue = this.spotlightTickQueue();
-		const pending = queue.takeNext();
+		// The entries stay stored while the visit is admitted and set up. The
+		// visit retires them in the transaction that reads the injections into
+		// history. A refused claim, an overload, a failure, Stop or a restart
+		// before that read therefore keeps the Spotlight owed, with no restore
+		// in memory.
+		//
+		// This cannot loop. The queue drains only after a completed visit, and a
+		// completed Spotlight visit read its injections. A Spotlight that keeps
+		// failing gets one attempt per completed ordinary visit, and injection
+		// retention removes it with its entry after `injectionRetentionDays`.
+		const pending = this.spotlightTickQueue().peekNext();
 		if (!pending) {
 			return;
 		}
@@ -3755,23 +3759,7 @@ export class BotRuntime {
 			spotlightId: pending.spotlightId,
 			background: false,
 		})
-			.then(() => {
-				// The entries leave the queue only when a visit reads their injections.
-				// Whatever the result, `prepend` puts back each entry whose injection
-				// is still unread: a pause, a busy or refused claim, a D1 overload
-				// before the read, or a failed visit. It skips read injections.
-				//
-				// This cannot loop. The queue drains only after a completed visit, and
-				// a completed Spotlight visit has read its injections. A Spotlight that
-				// keeps failing therefore gets one attempt per completed ordinary
-				// visit, and injection retention removes it with its entry after
-				// `injectionRetentionDays`.
-				if (!this.runtimeStorageClearedAt) queue.prepend(pending.entries);
-			})
 			.catch((error) => {
-				// The entries go back to the front of the queue. Their injections stay
-				// unconsumed, because a visit consumes them only after its claim.
-				if (!this.runtimeStorageClearedAt) queue.prepend(pending.entries);
 				if (error instanceof MaintenanceModeEnabledError) {
 					// The claim found maintenance on and claimed nothing. A later visit
 					// that maintenance allows starts the queued Spotlight.
@@ -6931,6 +6919,8 @@ export class BotRuntime {
 		const context = contextWithProducedReferences(await buildResultRenderContext(this.runDataBindings().BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows())), views);
 		this.appendLoopMessageGroup(context, prepared, () => {
 			new RuntimeInjectionStore(this.state.storage).acknowledge(pendingInjections);
+			// The read ends the Spotlight obligation, in the same transaction.
+			this.spotlightTickQueue().remove(pendingInjections.map(injection => injection.id));
 			// The earlier input event is an audit record, not a commit proof. Save
 			// this marker with history so a failed setup remains a new iteration.
 			new RuntimeInputHistory(this.state.storage).commit(inputEvent.seq);
