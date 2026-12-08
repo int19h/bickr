@@ -341,14 +341,18 @@ describe('D1 overload during a visit', () => {
 	it('drops a notice whose retry would start after its expiry', async () => {
 		const { botId } = await savedFailureNotice('ovl-old-retry');
 		const log = vi.spyOn(console, 'error');
-		// Due and still valid when the alarm selects it, but only just.
-		await makeDue(botId, Date.now() - ownerNoticeMaxAgeMs + 300);
-		// The longest retry wait, so the retry falls after the expiry.
+		// Due and still valid when the alarm selects it. The margin leaves room
+		// for a slow test host before the first attempt.
+		const expiresAt = Date.now() + 3_000;
+		await makeDue(botId, expiresAt - ownerNoticeMaxAgeMs);
+		// The longest first retry wait, about 500 ms, so the retry falls after the
+		// expiry when the first attempt ends 150 ms before it.
 		vi.spyOn(Math, 'random').mockReturnValue(0.999);
 		const noticeWrites: number[] = [];
-		await alarmThrough(botId, (sqls) => {
+		await alarmThrough(botId, async (sqls) => {
 			if (!sqls.some(sql => sql.includes(notificationInsert))) return;
 			noticeWrites.push(Date.now());
+			await new Promise(resolve => setTimeout(resolve, Math.max(0, expiresAt - 150 - Date.now())));
 			throw resourceWindow();
 		});
 		// One attempt before the expiry, and no attempt after it.
