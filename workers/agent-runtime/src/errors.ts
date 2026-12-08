@@ -497,6 +497,18 @@ export class TickStoppedError extends Error {
 }
 
 /**
+ * Runtime storage was erased while a provider usage export waited. The export
+ * guard throws it before a D1 batch, so the export stops without sending the
+ * batch and without moving its cursor.
+ */
+export class ProviderUsageExportCancelledError extends Error {
+	constructor() {
+		super('Runtime storage was erased during the provider usage export.');
+		this.name = 'ProviderUsageExportCancelledError';
+	}
+}
+
+/**
  * An owner notice reached its maximum age before the next D1 attempt. The
  * delivery guard throws it right before a dispatch, and delivery drops the
  * notice with a log instead of sending it.

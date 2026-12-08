@@ -400,6 +400,7 @@ import {
 	PersistentCompactionReductionFailureError,
 	TickStoppedError,
 	OwnerNoticeExpiredError,
+	ProviderUsageExportCancelledError,
 	ProviderResponseInterruptedError,
 	runtimeErrorCause,
 	runtimeErrorText,
@@ -1811,6 +1812,9 @@ CREATE TABLE IF NOT EXISTS injection_text_chunks (
 	PRIMARY KEY (injection_id, chunk_index)
 );
 -- Retention: local provider_usage rows are kept for at least ${botInferenceUsageRetentionDays} days and until id <= ${centralProviderUsageExportCursorStateKey}.
+-- central_name_pending marks a provider name that the central usage row does not hold yet. Retention clears
+-- the flag with the same ${botInferenceUsageRetentionDays}-day cutoff, and the row's own deletion removes it.
+-- Its partial index is installed in ensureProviderUsageColumns, after an old table gets the column.
 CREATE TABLE IF NOT EXISTS provider_usage (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	run_id TEXT NOT NULL,
@@ -1829,7 +1833,8 @@ CREATE TABLE IF NOT EXISTS provider_usage (
 	reasoning_tokens INTEGER NOT NULL DEFAULT 0,
 	cost REAL,
 	usage_json TEXT NOT NULL,
-	created_at TEXT NOT NULL
+	created_at TEXT NOT NULL,
+	central_name_pending INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS provider_usage_created_at ON provider_usage (created_at);
 CREATE INDEX IF NOT EXISTS provider_usage_model_context ON provider_usage (model, context_window_tokens, created_at);
@@ -2147,6 +2152,13 @@ export class BotRuntime {
 		if (!columns.has('provider_name')) {
 			this.state.storage.sql.exec(`ALTER TABLE provider_usage ADD COLUMN provider_name TEXT`);
 		}
+		if (!columns.has('central_name_pending')) {
+			this.state.storage.sql.exec(`ALTER TABLE provider_usage ADD COLUMN central_name_pending INTEGER NOT NULL DEFAULT 0`);
+		}
+		// After the column exists on an old table. The name repair reads this index.
+		this.state.storage.sql.exec(
+			`CREATE INDEX IF NOT EXISTS provider_usage_central_name_pending ON provider_usage (id) WHERE central_name_pending = 1`,
+		);
 	}
 
 	private ensureInferenceSubmissionColumns(): void {
@@ -5692,9 +5704,22 @@ export class BotRuntime {
 			const resolvedName = await this.providerUsageProviderName(input.settings, input.providerName, input.providerResponseId);
 			if (resolvedName) {
 				this.agentLogStore().assertCanWrite();
-				this.state.storage.sql.exec('UPDATE provider_usage SET provider_name = ? WHERE id = ? AND run_id = ? AND request_seq = ? AND provider_name IS NULL', resolvedName, usageId, input.runId, input.requestSeq);
+				this.recordResolvedProviderName(usageId, input.runId, input.requestSeq, resolvedName);
 			}
 		}
+	}
+
+	/**
+	 * Fill a provider name that was unknown when the usage row was written. The
+	 * cursor can already cover this row: cleanup from the visit can export it
+	 * while the lookup waits. The flag owes the central row the name, and the
+	 * next export sends it whatever the cursor says.
+	 */
+	private recordResolvedProviderName(usageId: number, runId: string, requestSeq: number, providerName: string): void {
+		this.state.storage.sql.exec(
+			'UPDATE provider_usage SET provider_name = ?, central_name_pending = 1 WHERE id = ? AND run_id = ? AND request_seq = ? AND provider_name IS NULL',
+			providerName, usageId, runId, requestSeq,
+		);
 	}
 
 	private async providerUsageProviderName(
@@ -6271,7 +6296,7 @@ export class BotRuntime {
 			.exec<ProviderUsageExportRow>(
 				`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
 				        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
-				        cached_tokens, reasoning_tokens, cost
+				        cached_tokens, reasoning_tokens, cost, central_name_pending
 				 FROM provider_usage
 				 WHERE id > ?
 				   AND created_at >= ?
@@ -6282,6 +6307,48 @@ export class BotRuntime {
 				limit,
 			)
 			.toArray();
+	}
+
+	/** Rows at or below the cursor whose provider name the central row does not hold yet. */
+	private providerUsageNameRepairRows(since: string, cursor: number, afterId: number, limit: number): ProviderUsageExportRow[] {
+		return this.state.storage.sql
+			.exec<ProviderUsageExportRow>(
+				`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
+				        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
+				        cached_tokens, reasoning_tokens, cost, central_name_pending
+				 FROM provider_usage
+				 WHERE central_name_pending = 1
+				   AND id > ?
+				   AND id <= ?
+				   AND created_at >= ?
+				 ORDER BY id ASC
+				 LIMIT ?`,
+				afterId,
+				cursor,
+				since,
+				limit,
+			)
+			.toArray();
+	}
+
+	/**
+	 * Acknowledge one settled batch, in one local transaction: clear the owed
+	 * name of each row whose sent snapshot carried it, and move the cursor. A
+	 * row whose snapshot had no name keeps a later name owed. The name can only
+	 * change from NULL, so a matching name means the central row now holds it.
+	 */
+	private acknowledgeProviderUsageExport(batch: readonly ProviderUsageExportRow[], cursor: number | null, exportedAt: string): void {
+		this.runStorageTransactionSync(() => {
+			for (const row of batch) {
+				if (row.central_name_pending !== 1 || row.provider_name === null) continue;
+				this.state.storage.sql.exec(
+					`UPDATE provider_usage SET central_name_pending = 0 WHERE id = ? AND provider_name = ? AND central_name_pending = 1`,
+					row.id,
+					row.provider_name,
+				);
+			}
+			if (cursor !== null) this.setCentralProviderUsageExportCursor(cursor, exportedAt);
+		});
 	}
 
 	private centralProviderUsageExportCursor(): number {
@@ -6300,9 +6367,31 @@ export class BotRuntime {
 	}
 
 	private async exportRecentProviderUsage(bot: BotDocument, now = new Date(), signal = new AbortController().signal): Promise<void> {
+		try {
+			await this.exportProviderUsageRows(bot, now, signal);
+		} catch (error) {
+			// Storage was erased while the export waited. Nothing was sent after
+			// the clear, and nothing local is left to acknowledge.
+			if (error instanceof ProviderUsageExportCancelledError) return;
+			throw error;
+		}
+	}
+
+	private async exportProviderUsageRows(bot: BotDocument, now: Date, signal: AbortSignal): Promise<void> {
 		if (this.runtimeStorageClearedAt) return;
 		const since = new Date(now.getTime() - botInferenceUsageRetentionDays * dayMs).toISOString();
 		const exportedAt = now.toISOString();
+		// Runs before each D1 batch, including each retry. It throws, so a stop is
+		// never mistaken for a settled batch, and no cursor moves after it.
+		const beforeDispatch = () => {
+			if (this.runtimeStorageClearedAt) throw new ProviderUsageExportCancelledError();
+			signal.throwIfAborted();
+		};
+		const send = (rows: readonly ProviderUsageExportRow[]) => retryIdempotentD1Write(() => recordBotInferenceUsageBatch(
+			this.env.BICKR_D1,
+			rows.map((row) => centralInferenceUsageRecord(bot, row, exportedAt)),
+			beforeDispatch,
+		), signal);
 		let afterId = this.centralProviderUsageExportCursor();
 		let maxExportedProviderUsageId = afterId;
 		for (;;) {
@@ -6313,33 +6402,42 @@ export class BotRuntime {
 			}
 			for (let index = 0; index < rows.length; index += botInferenceUsageRowsPerBatch) {
 				const batch = rows.slice(index, index + botInferenceUsageRowsPerBatch);
-				// One D1 batch. It upserts by (bot_id, run_id, request_seq) with the
-				// same values and export time, so a repeat after an overload changes
-				// nothing. Only this batch is retried: the cursor already covers the
-				// batches before it.
-				const outcome = await retryIdempotentD1Write(() => recordBotInferenceUsageBatch(
-					this.env.BICKR_D1,
-					batch.map((row) => centralInferenceUsageRecord(bot, row, exportedAt)),
-					() => {
-						if (this.runtimeStorageClearedAt) return false;
-						signal.throwIfAborted();
-						return true;
-					},
-				), signal);
+				// One D1 batch. The upsert merges by (bot_id, run_id, request_seq), so
+				// a repeat after an overload, or a late reply, cannot erase a newer
+				// name or export time. Only this batch is retried: the cursor already
+				// covers the batches before it.
+				const outcome = await send(batch);
 				if (this.runtimeStorageClearedAt) return;
 				// Maintenance held this batch, so its rows and the cursor stay as
 				// they are for a later export.
 				if (outcome === 'held_by_maintenance') return;
 				maxExportedProviderUsageId = Math.max(maxExportedProviderUsageId, ...batch.map((row) => row.id));
-				// Move the cursor after each committed batch, so a later failure
-				// does not export this batch again.
-				this.setCentralProviderUsageExportCursor(maxExportedProviderUsageId, exportedAt);
+				// Acknowledge after each committed batch, so a later failure does
+				// not export this batch again. A late reply after the deadline still
+				// acknowledges only this batch.
+				this.acknowledgeProviderUsageExport(batch, maxExportedProviderUsageId, exportedAt);
 				signal.throwIfAborted();
 			}
 			afterId = maxExportedProviderUsageId;
 			if (rows.length < providerUsageExportBatchSize) {
 				break;
 			}
+		}
+		// Names that arrived after their row was exported. This runs on every
+		// export, also with no new rows, and never moves the cursor. The flag is
+		// set only for a changed name, so an export of named rows sends nothing here.
+		const cursor = this.centralProviderUsageExportCursor();
+		let repairAfterId = 0;
+		for (;;) {
+			signal.throwIfAborted();
+			const rows = this.providerUsageNameRepairRows(since, cursor, repairAfterId, botInferenceUsageRowsPerBatch);
+			if (rows.length === 0) return;
+			const outcome = await send(rows);
+			if (this.runtimeStorageClearedAt) return;
+			if (outcome === 'held_by_maintenance') return;
+			this.acknowledgeProviderUsageExport(rows, null, exportedAt);
+			repairAfterId = Math.max(...rows.map((row) => row.id));
+			if (rows.length < botInferenceUsageRowsPerBatch) return;
 		}
 	}
 
@@ -7473,6 +7571,12 @@ export class BotRuntime {
 			);
 			providerUsage = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
 		}
+		// An owed name leaves the reporting window with its row: the export reads
+		// only rows newer than this cutoff, so the flag could never be sent.
+		this.state.storage.sql.exec(
+			`UPDATE provider_usage SET central_name_pending = 0 WHERE central_name_pending = 1 AND created_at < ?`,
+			usageCutoff,
+		);
 		return { events, providerUsage };
 	}
 

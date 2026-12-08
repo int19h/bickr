@@ -1,3 +1,5 @@
+import { env as cloudflareEnv, runInDurableObject } from "cloudflare:test";
+import { botInferenceUsageRowsPerBatch as botInferenceUsageRowsPerBatchForTest } from "@bickr/shared/token-spend";
 import { providerChatCompletionRequest } from "../workers/agent-runtime/src/runtime/bot-runtime";
 import { agentLogStoreStub } from "../workers/agent-runtime/src/runtime/agent-log-store.test-support";
 import { testResultContext } from '../workers/agent-runtime/src/runtime/result-render-context.test-support';
@@ -1309,3 +1311,277 @@ function recordLegacySubmissionFixture(sql: ReturnType<typeof promptEstimateSqlF
 	const messages = providerChatCompletionRequest(input.settings, input.messages, []).messages;
 	sql.exec(`INSERT INTO inference_submissions (id, event_seq, run_id, purpose, model, provider_base_url, message_count, messages_json, display_messages_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 'legacy', input.seq, input.runId, input.purpose, input.settings.model, input.settings.baseUrl, messages.length, JSON.stringify(messages), null, input.createdAt);
 }
+
+/**
+ * The central usage row merges every export of one source row. The provider
+ * name can arrive after the first export, an export can commit after its
+ * deadline, and a retry can land after a newer export. None of this can erase
+ * a known name, move the export time back, or charge the request twice.
+ */
+describe("Provider usage export and later provider names", () => {
+	const namespace = (cloudflareEnv as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
+	type UsageRuntime = {
+		env: { BICKR_D1: D1Database } & Record<string, unknown>;
+		runtimeStorageClearedAt: string | null;
+		exportRecentProviderUsage(bot: unknown, now: Date, signal: AbortSignal): Promise<void>;
+		recordResolvedProviderName(usageId: number, runId: string, requestSeq: number, providerName: string): void;
+		runRetentionPass(activeRunId: string | null, now?: Date): Promise<unknown>;
+	};
+
+	/** A D1 binding whose batches go through `around`, which can hold or drop each one. */
+	function aroundBatches(db: D1Database, around: (index: number, send: () => Promise<D1Result[]>) => Promise<D1Result[]>): D1Database {
+		let index = 0;
+		return new Proxy(db, {
+			get(target, property) {
+				if (property === "batch") return (statements: D1PreparedStatement[]) => around(index++, () => target.batch(statements));
+				const value = Reflect.get(target, property) as unknown;
+				return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+			},
+		});
+	}
+
+	function gate() {
+		let release!: () => void;
+		let entered!: () => void;
+		const released = new Promise<void>((resolve) => { release = resolve; });
+		const reached = new Promise<void>((resolve) => { entered = resolve; });
+		return { release, entered, released, reached };
+	}
+
+	async function withUsageRuntime(name: string, run: (runtime: UsageRuntime, state: DurableObjectState, bot: { id: string; ownerUserId: string; homeWorldId: string; homeWorldHandle: string }) => Promise<void>) {
+		const botId = `bot-usage-${name}-${crypto.randomUUID()}`;
+		const bot = { id: botId, ownerUserId: "owner-usage", homeWorldId: "world-usage", homeWorldHandle: "usage" };
+		await runInDurableObject(namespace.get(namespace.idFromName(botId)), async (instance, state) => {
+			const runtime = instance as unknown as UsageRuntime;
+			const original = runtime.env;
+			try { await run(runtime, state, bot); } finally { runtime.env = original; }
+		});
+		return botId;
+	}
+
+	function insertUsage(state: DurableObjectState, requestSeq: number, createdAt = new Date().toISOString()): number {
+		return state.storage.sql.exec<{ id: number }>(
+			`INSERT INTO provider_usage (run_id, request_seq, requested_model, model, context_window_tokens, provider_base_url, prompt_tokens, completion_tokens, total_tokens, cost, usage_json, created_at)
+			 VALUES ('run-usage', ?, 'model/usage', 'model/usage', 1000, 'https://openrouter.ai/api/v1', 100, 20, 120, 0.25, '{}', ?) RETURNING id`,
+			requestSeq, createdAt,
+		).one().id;
+	}
+
+	function localUsage(state: DurableObjectState) {
+		const cursor = state.storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'").toArray()[0];
+		return {
+			cursor: cursor ? (JSON.parse(cursor.value_json) as { lastExportedProviderUsageId: number }).lastExportedProviderUsageId : null,
+			rows: state.storage.sql.exec<{ id: number; provider_name: string | null; central_name_pending: number }>(
+				"SELECT id, provider_name, central_name_pending FROM provider_usage ORDER BY id").toArray(),
+		};
+	}
+
+	async function centralUsage(botId: string) {
+		return (await testEnv.BICKR_D1.prepare(
+			`SELECT source_usage_id AS sourceUsageId, provider_name AS providerName, exported_at AS exportedAt,
+			        prompt_tokens AS promptTokens, completion_tokens AS completionTokens, total_tokens AS totalTokens, cost
+			 FROM bot_inference_usage WHERE bot_id = ? ORDER BY request_seq`,
+		).bind(botId).all()).results;
+	}
+
+	const first = new Date(Date.now() - 60_000);
+	const second = new Date(Date.now() - 30_000);
+
+	it.each(["the newer export commits first", "the older export commits first"] as const)(
+		"keeps a provider name that arrives between two exports of one row when %s",
+		async (order) => {
+			const botId = await withUsageRuntime(order === "the newer export commits first" ? "newer" : "older", async (runtime, state, bot) => {
+				const usageId = insertUsage(state, 1);
+				const gates = [gate(), gate()];
+				runtime.env = { ...runtime.env, BICKR_D1: aroundBatches(runtime.env.BICKR_D1, async (index, send) => {
+					gates[index]?.entered();
+					await gates[index]?.released;
+					return send();
+				}) };
+				// Export A reads the row before the name is known and waits at D1.
+				const exportA = runtime.exportRecentProviderUsage(bot, first, new AbortController().signal);
+				await gates[0]!.reached;
+				runtime.recordResolvedProviderName(usageId, "run-usage", 1, "Resolved Provider");
+				// Export B reads the row with its name and waits at D1 too.
+				const exportB = runtime.exportRecentProviderUsage(bot, second, new AbortController().signal);
+				await gates[1]!.reached;
+				if (order === "the newer export commits first") {
+					gates[1]!.release();
+					await exportB;
+					gates[0]!.release();
+					await exportA;
+				} else {
+					gates[0]!.release();
+					await exportA;
+					gates[1]!.release();
+					await exportB;
+				}
+				expect(localUsage(state)).toEqual({ cursor: usageId, rows: [{ id: usageId, provider_name: "Resolved Provider", central_name_pending: 0 }] });
+			});
+			expect(await centralUsage(botId)).toEqual([{
+				sourceUsageId: expect.any(Number), providerName: "Resolved Provider", exportedAt: second.toISOString(),
+				promptTokens: 100, completionTokens: 20, totalTokens: 120, cost: 0.25,
+			}]);
+		},
+	);
+
+	it("keeps an older known name that arrives after a newer snapshot without a name", async () => {
+		const db = testEnv.BICKR_D1;
+		const botId = `bot-usage-order-${crypto.randomUUID()}`;
+		const record = (providerName: string | null, exportedAt: string) => centralUsageRecordForTest({
+			botId, ownerUserId: "owner-usage", sourceUsageId: 7, runId: "run-order", requestSeq: 1,
+			createdAt: first.toISOString(), requestedModel: "model/usage", cost: 0.25, exportedAt, providerName,
+		});
+		expect(await recordBotInferenceUsageBatch(db, [record(null, second.toISOString())])).toBe("settled");
+		expect(await recordBotInferenceUsageBatch(db, [record("Known Provider", first.toISOString())])).toBe("settled");
+		expect(await db.prepare("SELECT provider_name AS providerName, exported_at AS exportedAt FROM bot_inference_usage WHERE bot_id = ?").bind(botId).all())
+			.toMatchObject({ results: [{ providerName: "Known Provider", exportedAt: second.toISOString() }] });
+		// A newer source row for the same central key replaces the older one.
+		const newer = { ...record(null, first.toISOString()), sourceUsageId: 8, cost: 0.5 };
+		expect(await recordBotInferenceUsageBatch(db, [newer])).toBe("settled");
+		expect(await db.prepare("SELECT source_usage_id AS sourceUsageId, provider_name AS providerName, cost FROM bot_inference_usage WHERE bot_id = ?").bind(botId).all())
+			.toMatchObject({ results: [{ sourceUsageId: 8, providerName: null, cost: 0.5 }] });
+	});
+
+	it.each(["before", "after"] as const)(
+		"acknowledges only the batch that committed after its deadline, with the name resolved %s the late reply",
+		async (when) => {
+			const botId = await withUsageRuntime(`late-${when}`, async (runtime, state, bot) => {
+				const ids = Array.from({ length: botInferenceUsageRowsPerBatchForTest + 1 }, (_, index) => insertUsage(state, index + 1));
+				const held = gate();
+				let sent = 0;
+				runtime.env = { ...runtime.env, BICKR_D1: aroundBatches(runtime.env.BICKR_D1, async (index, send) => {
+					sent += 1;
+					if (index === 0) { held.entered(); await held.released; }
+					return send();
+				}) };
+				const deadline = new AbortController();
+				const exported = runtime.exportRecentProviderUsage(bot, first, deadline.signal);
+				await held.reached;
+				// The cleanup deadline passes while the first batch waits at D1.
+				deadline.abort();
+				if (when === "before") runtime.recordResolvedProviderName(ids[0]!, "run-usage", 1, "Late Provider");
+				held.release();
+				await expect(exported).rejects.toThrow();
+				if (when === "after") runtime.recordResolvedProviderName(ids[0]!, "run-usage", 1, "Late Provider");
+				// The late reply acknowledged its own batch, and no later batch started.
+				expect(sent).toBe(1);
+				const local = localUsage(state);
+				expect(local.cursor).toBe(ids[botInferenceUsageRowsPerBatchForTest - 1]);
+				// The sent snapshot had no name, so the name stays owed.
+				expect(local.rows[0]).toEqual({ id: ids[0], provider_name: "Late Provider", central_name_pending: 1 });
+
+				// The next allowed export sends the rest and repairs the name.
+				await runtime.exportRecentProviderUsage(bot, second, new AbortController().signal);
+				expect(localUsage(state)).toMatchObject({ cursor: ids.at(-1), rows: expect.arrayContaining([{ id: ids[0], provider_name: "Late Provider", central_name_pending: 0 }]) });
+			});
+			const central = await centralUsage(botId);
+			expect(central).toHaveLength(botInferenceUsageRowsPerBatchForTest + 1);
+			expect(central[0]).toMatchObject({ providerName: "Late Provider", exportedAt: second.toISOString(), totalTokens: 120, cost: 0.25 });
+		},
+	);
+
+	it("repairs an owed name after a restart, with no new source rows", async () => {
+		const botId = `bot-usage-restart-${crypto.randomUUID()}`;
+		const bot = { id: botId, ownerUserId: "owner-usage", homeWorldId: "world-usage", homeWorldHandle: "usage" };
+		const id = namespace.idFromName(botId);
+		let usageId = 0;
+		await runInDurableObject(namespace.get(id), async (instance, state) => {
+			const runtime = instance as unknown as UsageRuntime;
+			usageId = insertUsage(state, 1);
+			await runtime.exportRecentProviderUsage(bot, first, new AbortController().signal);
+			runtime.recordResolvedProviderName(usageId, "run-usage", 1, "Restart Provider");
+			await state.storage.sync();
+			state.abort("test restart");
+		}).catch(() => {});
+		const sentBatches: number[] = [];
+		await runInDurableObject(namespace.get(id), async (instance, state) => {
+			const runtime = instance as unknown as UsageRuntime;
+			const original = runtime.env;
+			runtime.env = { ...original, BICKR_D1: aroundBatches(original.BICKR_D1, async (index, send) => { sentBatches.push(index); return send(); }) };
+			try {
+				expect(localUsage(state)).toEqual({ cursor: usageId, rows: [{ id: usageId, provider_name: "Restart Provider", central_name_pending: 1 }] });
+				await runtime.exportRecentProviderUsage(bot, second, new AbortController().signal);
+				expect(localUsage(state).rows).toEqual([{ id: usageId, provider_name: "Restart Provider", central_name_pending: 0 }]);
+				// A later export of a named row sends nothing more.
+				await runtime.exportRecentProviderUsage(bot, new Date(), new AbortController().signal);
+			} finally { runtime.env = original; }
+		});
+		expect(sentBatches).toEqual([0]);
+		expect(await centralUsage(botId)).toEqual([expect.objectContaining({ providerName: "Restart Provider", exportedAt: second.toISOString(), cost: 0.25 })]);
+	});
+
+	it("keeps an owed name through a maintenance hold, a lost reply and a stop, and sends it once allowed", async () => {
+		const botId = await withUsageRuntime("guards", async (runtime, state, bot) => {
+			const usageId = insertUsage(state, 1);
+			await runtime.exportRecentProviderUsage(bot, first, new AbortController().signal);
+			runtime.recordResolvedProviderName(usageId, "run-usage", 1, "Guarded Provider");
+			const owed = () => localUsage(state).rows[0]!.central_name_pending;
+			const original = runtime.env;
+
+			// Maintenance holds the repair batch.
+			await duringMaintenance(testEnv.BICKR_D1, () => runtime.exportRecentProviderUsage(bot, second, new AbortController().signal));
+			expect(owed()).toBe(1);
+
+			// D1 commits, but the reply is lost.
+			runtime.env = { ...original, BICKR_D1: aroundBatches(original.BICKR_D1, async (_index, send) => {
+				await send();
+				throw new Error("The reply was lost.");
+			}) };
+			await expect(runtime.exportRecentProviderUsage(bot, second, new AbortController().signal)).rejects.toThrow("The reply was lost.");
+			expect(owed()).toBe(1);
+
+			// Stop: the signal ended before the dispatch, so nothing is sent.
+			let sent = 0;
+			runtime.env = { ...original, BICKR_D1: aroundBatches(original.BICKR_D1, async (_index, send) => { sent += 1; return send(); }) };
+			const stopped = new AbortController();
+			stopped.abort();
+			await expect(runtime.exportRecentProviderUsage(bot, second, stopped.signal)).rejects.toThrow();
+			expect(sent).toBe(0);
+			expect(owed()).toBe(1);
+
+			runtime.env = original;
+			await runtime.exportRecentProviderUsage(bot, second, new AbortController().signal);
+			expect(owed()).toBe(0);
+		});
+		expect(await centralUsage(botId)).toEqual([expect.objectContaining({ providerName: "Guarded Provider", exportedAt: second.toISOString(), totalTokens: 120, cost: 0.25 })]);
+	});
+
+	it("sends nothing and acknowledges nothing after a full clear during the wait", async () => {
+		const botId = await withUsageRuntime("clear", async (runtime, state, bot) => {
+			for (let index = 0; index < botInferenceUsageRowsPerBatchForTest + 1; index += 1) insertUsage(state, index + 1);
+			const held = gate();
+			let sent = 0;
+			runtime.env = { ...runtime.env, BICKR_D1: aroundBatches(runtime.env.BICKR_D1, async (index, send) => {
+				sent += 1;
+				if (index === 0) { held.entered(); await held.released; }
+				return send();
+			}) };
+			const exported = runtime.exportRecentProviderUsage(bot, first, new AbortController().signal);
+			await held.reached;
+			// The tombstone that a full clear sets before its first await.
+			runtime.runtimeStorageClearedAt = new Date().toISOString();
+			held.release();
+			await exported;
+			expect(sent).toBe(1);
+			expect(localUsage(state).cursor).toBeNull();
+			runtime.runtimeStorageClearedAt = null;
+		});
+		expect(await centralUsage(botId)).toHaveLength(botInferenceUsageRowsPerBatchForTest);
+	});
+
+	it("retires an owed name that left the reporting window", async () => {
+		await withUsageRuntime("expiry", async (runtime, state, bot) => {
+			const now = new Date();
+			const old = new Date(now.getTime() - 9 * 24 * 60 * 60 * 1000);
+			const usageId = insertUsage(state, 1, old.toISOString());
+			state.storage.sql.exec("UPDATE provider_usage SET provider_name = 'Old Provider', central_name_pending = 1 WHERE id = ?", usageId);
+			let sent = 0;
+			runtime.env = { ...runtime.env, BICKR_D1: aroundBatches(runtime.env.BICKR_D1, async (_index, send) => { sent += 1; return send(); }) };
+			await runtime.exportRecentProviderUsage(bot, now, new AbortController().signal);
+			expect(sent).toBe(0);
+			await runtime.runRetentionPass(null, now);
+			expect(state.storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM provider_usage WHERE central_name_pending = 1").one().count).toBe(0);
+		});
+	});
+});

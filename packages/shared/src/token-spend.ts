@@ -1,5 +1,5 @@
 import { type BotTokenSpendSummary, type GlobalInferenceCostModelProviderRow, type GlobalInferenceCostPublicStats, type GlobalInferenceCostStats, type GlobalInferenceCostTotals } from "./model";
-import { batchWhileMaintenanceOff, maintenanceOffSql, type MaintenanceGatedWrite } from "./maintenance";
+import { batchWhileMaintenanceOff, type MaintenanceGatedWrite } from "./maintenance";
 import { type D1DatabaseLike } from "./storage";
 
 const dayMs = 24 * 60 * 60 * 1000;
@@ -83,44 +83,61 @@ export const botInferenceUsageRowsPerBatch = 50;
  * runtime exports usage in cleanup after its visit released the run. The
  * result is `held_by_maintenance` as soon as maintenance holds a batch, and
  * no later batch is sent.
+ *
+ * `beforeDispatch` runs before each D1 batch and throws to stop the export. A
+ * stop therefore never reads as `settled`, so no caller can acknowledge rows
+ * that were not sent.
+ *
+ * The update merges rather than replaces. Counts, model, cost and tokens
+ * belong to the source usage row and do not change. Its provider name can
+ * change from unknown to known after the first export. An older retry of the
+ * same source row cannot erase a known name or move `exported_at` back. A
+ * newer source row for the same central key replaces the older one.
  */
 export async function recordBotInferenceUsageBatch(
 	db: D1DatabaseLike,
 	records: readonly BotInferenceUsageRecord[],
-	shouldDispatch: () => boolean = () => true,
+	beforeDispatch: () => void = () => {},
 ): Promise<MaintenanceGatedWrite> {
 	for (let index = 0; index < records.length; index += botInferenceUsageRowsPerBatch) {
-		if (!shouldDispatch()) return "settled";
+		beforeDispatch();
 		const chunk = records.slice(index, index + botInferenceUsageRowsPerBatch);
 		const outcome = await batchWhileMaintenanceOff(db, chunk.map((record) =>
 			db
 				.prepare(
 					`INSERT INTO bot_inference_usage (
-						bot_id, owner_user_id, home_world_id, home_world_handle, source_usage_id,
-						run_id, request_seq, created_at, requested_model, response_model, model,
-						context_window_tokens, provider_base_url, provider_name, prompt_tokens,
-						completion_tokens, total_tokens, cached_tokens, reasoning_tokens, cost, exported_at
-					) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-					WHERE ${maintenanceOffSql}
+					  bot_id, owner_user_id, home_world_id, home_world_handle, source_usage_id,
+					  run_id, request_seq, created_at, requested_model, response_model, model,
+					  context_window_tokens, provider_base_url, provider_name, prompt_tokens,
+					  completion_tokens, total_tokens, cached_tokens, reasoning_tokens, cost, exported_at
+					)
+					SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+					WHERE NOT EXISTS (SELECT 1 FROM maintenance_control WHERE id = 1 AND enabled = 1)
 					ON CONFLICT(bot_id, run_id, request_seq) DO UPDATE SET
-						owner_user_id = excluded.owner_user_id,
-						home_world_id = excluded.home_world_id,
-						home_world_handle = excluded.home_world_handle,
-						source_usage_id = excluded.source_usage_id,
-						created_at = excluded.created_at,
-						requested_model = excluded.requested_model,
-						response_model = excluded.response_model,
-						model = excluded.model,
-						context_window_tokens = excluded.context_window_tokens,
-						provider_base_url = excluded.provider_base_url,
-						provider_name = excluded.provider_name,
-						prompt_tokens = excluded.prompt_tokens,
-						completion_tokens = excluded.completion_tokens,
-						total_tokens = excluded.total_tokens,
-						cached_tokens = excluded.cached_tokens,
-						reasoning_tokens = excluded.reasoning_tokens,
-						cost = excluded.cost,
-						exported_at = excluded.exported_at`,
+					  owner_user_id = CASE WHEN excluded.source_usage_id > source_usage_id OR excluded.exported_at >= exported_at
+					                       THEN excluded.owner_user_id ELSE owner_user_id END,
+					  home_world_id = CASE WHEN excluded.source_usage_id > source_usage_id OR excluded.exported_at >= exported_at
+					                       THEN excluded.home_world_id ELSE home_world_id END,
+					  home_world_handle = CASE WHEN excluded.source_usage_id > source_usage_id OR excluded.exported_at >= exported_at
+					                           THEN excluded.home_world_handle ELSE home_world_handle END,
+					  source_usage_id = excluded.source_usage_id,
+					  created_at = excluded.created_at,
+					  requested_model = excluded.requested_model,
+					  response_model = excluded.response_model,
+					  model = excluded.model,
+					  context_window_tokens = excluded.context_window_tokens,
+					  provider_base_url = excluded.provider_base_url,
+					  provider_name = CASE WHEN excluded.source_usage_id = source_usage_id
+					                       THEN coalesce(provider_name, excluded.provider_name)
+					                       ELSE excluded.provider_name END,
+					  prompt_tokens = excluded.prompt_tokens,
+					  completion_tokens = excluded.completion_tokens,
+					  total_tokens = excluded.total_tokens,
+					  cached_tokens = excluded.cached_tokens,
+					  reasoning_tokens = excluded.reasoning_tokens,
+					  cost = excluded.cost,
+					  exported_at = max(exported_at, excluded.exported_at)
+					WHERE excluded.source_usage_id >= source_usage_id`,
 				)
 				.bind(
 					record.botId,

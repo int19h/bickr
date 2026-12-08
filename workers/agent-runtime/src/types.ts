@@ -371,6 +371,8 @@ export type ProviderUsageExportRow = ProviderUsageRow & {
 	id: number;
 	request_seq: number;
 	provider_base_url: string;
+	/** 1 when the provider name changed after an earlier export sent the row. */
+	central_name_pending: number;
 };
 
 export type ProviderTokenCalibrationSampleRow = {
