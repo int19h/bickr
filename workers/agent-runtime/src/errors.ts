@@ -489,6 +489,19 @@ export type CompactionReasoningDiagnostic = {
 	provenance: CompactionReasoningProvenance;
 };
 
+/**
+ * Storage refused a read that tick admission needed before its claim. No
+ * claim, journal or event exists for the attempt, and the read changed
+ * nothing. The tick route uses this type to answer a Spotlight whose queue
+ * entry is still owed. Every other caller treats it as its `cause`.
+ */
+export class TickAdmissionReadRefusedError extends Error {
+	constructor(cause: unknown) {
+		super(cause instanceof Error ? cause.message : String(cause), { cause });
+		this.name = 'TickAdmissionReadRefusedError';
+	}
+}
+
 export class TickStoppedError extends Error {
 	constructor() {
 		super('This Bickr visit was stopped.');

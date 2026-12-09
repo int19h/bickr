@@ -29,12 +29,17 @@ export type SpotlightInjectionReply =
 /**
  * A Spotlight detail on a tick reply. The outer `status` stays one that older
  * senders understand: `completed` for `already_read`, and `queued` for
- * `queued_after_busy`.
+ * `queued_after_busy` and `queued_while_paused`.
  */
 export type SpotlightTickDetail =
 	| { kind: "already_read" }
 	/** D1 refused the start, and the receiver holds the queue entry for the next attempt. */
-	| { kind: "queued_after_busy" };
+	| { kind: "queued_after_busy" }
+	/**
+	 * The participant is paused. The receiver holds the queue entry, so resume
+	 * gives the participant its next eligible opportunity to read the snapshot.
+	 */
+	| { kind: "queued_while_paused" };
 
 export function decodeSpotlightReceipt(value: unknown): SpotlightReceiptReply | null {
 	const record = objectValue(value);
@@ -65,6 +70,8 @@ export function decodeSpotlightTickDetail(value: unknown): SpotlightTickDetail |
 			return { kind: "already_read" };
 		case "queued_after_busy":
 			return { kind: "queued_after_busy" };
+		case "queued_while_paused":
+			return { kind: "queued_while_paused" };
 		default:
 			return null;
 	}

@@ -488,25 +488,48 @@ async function portable(request: Request): Promise<() => Request> {
 }
 
 /** Serve one tick request with a D1 binding that counts the run claims. */
-async function countingClaims(stub: DurableObjectStub, request: Request, claims: { count: number }): Promise<Response> {
+async function countingClaims(stub: DurableObjectStub, request: Request, claims: { count: number }, wire?: (answer: WireAnswer) => void): Promise<Response> {
 	const local = await portable(request);
-	return runInDurableObject(stub, async (instance) => {
+	const answer = await runInDurableObject(stub, async (instance) => {
 		const runtime = instance as unknown as LocalRuntime & { env: { BICKR_D1: D1Database } & Record<string, unknown> };
 		const original = runtime.env;
 		runtime.env = { ...original, BICKR_D1: interceptD1(original.BICKR_D1, sqls => { if (isClaim(sqls)) claims.count += 1; }) };
-		try { return await runtime.fetch(local()); } finally { runtime.env = original; }
+		try {
+			const response = await runtime.fetch(local());
+			return { status: response.status, body: await response.text() };
+		} finally { runtime.env = original; }
 	});
+	wire?.({ status: answer.status, body: JSON.parse(answer.body) });
+	return new Response(answer.body, { status: answer.status, headers: { 'content-type': 'application/json' } });
 }
 
 /** Serve one tick request while D1 refuses every run claim. */
 async function refusingClaims(stub: DurableObjectStub, request: Request): Promise<Response> {
+	return refusing(stub, request, isClaim);
+}
+
+/** What the runtime answered to one tick request: the HTTP status and the JSON body. */
+type WireAnswer = { status: number; body: unknown };
+
+/**
+ * Serve one tick request while D1 refuses the statements that `refuse`
+ * selects. `wire` receives the runtime's own answer, before the sender reads it.
+ */
+async function refusing(stub: DurableObjectStub, request: Request, refuse: (sqls: string[]) => boolean, wire?: (answer: WireAnswer) => void): Promise<Response> {
 	const local = await portable(request);
 	let answer: { status: number; body: string } | undefined;
-	await withRefusals(stub, isClaim, async (runtime) => {
+	await withRefusals(stub, refuse, async (runtime) => {
 		const response = await runtime.fetch(local());
 		answer = { status: response.status, body: await response.text() };
 	});
+	wire?.({ status: answer!.status, body: JSON.parse(answer!.body) });
 	return new Response(answer!.body, { status: answer!.status, headers: { 'content-type': 'application/json' } });
+}
+
+/** The queue entries that owe a visit to `injectionId`. */
+function queueEntriesFor(queued: string | null, injectionId: string): number {
+	if (!queued) return 0;
+	return ((JSON.parse(queued) as { entries: { injectionId: string }[] }).entries).filter(entry => entry.injectionId === injectionId).length;
 }
 
 /** Lose the answer after the runtime served the tick request. */
@@ -760,5 +783,100 @@ describe('a Spotlight retry and changed forum content', () => {
 			{ AGENT_RUNTIME: { fetch: unexpectedTick } as unknown as Fetcher },
 		));
 		expect(response.status).toBe(403);
+	}, 30_000);
+});
+
+describe('a Spotlight that admission could not start', () => {
+	const isIndexRead = (sqls: string[]) => sqls.some(sql => sql.includes('admission_token AS admissionToken'));
+
+	it('hands a Spotlight to the queue when D1 refuses a read before the claim', async () => {
+		const { botId, stub, route } = await routeFixture('handoff-read');
+		stubProvider({ current: 'log_off' });
+		let injectionId = '';
+		let refusals = 0;
+		let claims = 0;
+		let wire: WireAnswer | undefined;
+		const first = await sendThroughRoute(route, async (request) => {
+			injectionId = ((await request.clone().json()) as { injectionIds: string[] }).injectionIds[0]!;
+			return refusing(stub, request, (sqls) => {
+				if (isClaim(sqls)) claims += 1;
+				if (!isIndexRead(sqls)) return false;
+				refusals += 1;
+				return true;
+			}, answer => { wire = answer; });
+		});
+		// The runtime-index read failed every retry, and admission took no claim.
+		expect(refusals).toBeGreaterThan(1);
+		expect(claims).toBe(0);
+		expect(wire).toEqual({ status: 200, body: { ok: true, data: { run: { runId: 'busy', status: 'queued', spotlightDelivery: { kind: 'queued_after_busy' } } } } });
+		expect(first.deliveries).toEqual([{ status: 'tick_pending', botId, injectionId, reason: 'retry_after_busy' }]);
+		expect(first.deliveries.every(spotlightDeliverySucceeded)).toBe(true);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('tick_pending');
+		const refused = await visitState(stub, injectionId);
+		expect(queueEntriesFor(refused.queued, injectionId)).toBe(1);
+		expect(refused.consumedAt).toBeNull();
+		expect(refused.journal).toBeNull();
+		expect(refused.visits).toEqual([]);
+
+		// After the refusal clears, the next completed visit reads it once.
+		const after = await completeOrdinaryVisit(botId, stub, injectionId);
+		expect(after.queued).toBeNull();
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+	}, 60_000);
+
+	// `queued`: the runtime queued the Spotlight, and its answer was lost.
+	// `injected`: the tick request never reached the runtime, so the snapshot
+	// is stored and unread with no entry.
+	it.each(['queued', 'injected'] as const)('answers a paused participant that holds an unread %s Spotlight as awaiting resume', async (held) => {
+		const { botId, stub, route } = await routeFixture(`handoff-paused-${held}`);
+		stubProvider({ current: 'log_off' });
+		let injectionId = '';
+		const first = await sendThroughRoute(route, async (request) => {
+			injectionId = ((await request.clone().json()) as { injectionIds: string[] }).injectionIds[0]!;
+			if (held === 'injected') throw new Error('The request was lost.');
+			return losingAnswer(refusingClaims(stub, request));
+		});
+		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId, injectionId })]);
+		expect(queueEntriesFor((await visitState(stub, injectionId)).queued, injectionId)).toBe(held === 'queued' ? 1 : 0);
+
+		await setPaused(route.cookie, botId, true);
+		const claims = { count: 0 };
+		let wire: WireAnswer | undefined;
+		const retry = await sendThroughRoute(route, request => countingClaims(stub, request, claims, answer => { wire = answer; }));
+		expect(wire).toEqual({ status: 200, body: { ok: true, data: { run: { runId: 'paused', status: 'queued', spotlightDelivery: { kind: 'queued_while_paused' } } } } });
+		expect(retry.deliveries).toEqual([{ status: 'tick_pending', botId, injectionId, reason: 'awaiting_resume' }]);
+		expect(retry.deliveries.every(spotlightDeliverySucceeded)).toBe(true);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('tick_pending');
+		expect(claims.count).toBe(0);
+		await expect(botEnabled(botId)).resolves.toBe(0);
+		const paused = await visitState(stub, injectionId);
+		expect(queueEntriesFor(paused.queued, injectionId)).toBe(1);
+		expect(paused.consumedAt).toBeNull();
+		expect(paused.journal).toBeNull();
+
+		// Resume gives the participant its next opportunity, and it reads the
+		// Spotlight once.
+		await setPaused(route.cookie, botId, false);
+		const after = await completeOrdinaryVisit(botId, stub, injectionId);
+		expect(after.queued).toBeNull();
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+	}, 60_000);
+
+	it('gives no pending answer when D1 refuses the authorization read before the runtime queues the Spotlight', async () => {
+		const { botId, stub, route } = await routeFixture('handoff-control');
+		stubProvider({ current: 'log_off' });
+		let injectionId = '';
+		let wire: WireAnswer | undefined;
+		const first = await sendThroughRoute(route, async (request) => {
+			injectionId = ((await request.clone().json()) as { injectionIds: string[] }).injectionIds[0]!;
+			return refusing(stub, request, sqls => sqls.some(sql => sql.includes('owner_user_id AS ownerUserId FROM bots_index')), answer => { wire = answer; });
+		});
+		expect(wire?.status).toBe(503);
+		expect(first.deliveries).toEqual([expect.objectContaining({ status: 'injected_tick_failed', botId, injectionId })]);
+		expect(first.deliveries.every(spotlightDeliverySucceeded)).toBe(false);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('injected_tick_failed');
+		const state = await visitState(stub, injectionId);
+		expect(state.queued).toBeNull();
+		expect(state.visits).toEqual([]);
 	}, 30_000);
 });

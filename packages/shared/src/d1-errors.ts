@@ -446,6 +446,18 @@ export class D1OverloadError extends Error {
 }
 
 /**
+ * True when storage refused a read for overload: a refused D1 read, or an
+ * internal service that answered `service_busy` (its pure-read refusal). A
+ * refused write is not a read refusal, even when it changed nothing, so a
+ * caller can tell a failed read from a failed recovery or claim write.
+ */
+export function isRefusedRead(error: unknown): boolean {
+	return errorChain(error).some((entry) =>
+		(entry instanceof D1OverloadError && entry.readOnly)
+		|| (entry instanceof ServiceBusyError && entry.code === "service_busy"));
+}
+
+/**
  * True when Bickr's storage refused the work for overload and nothing changed:
  * a refused read, a queue refusal before execution, or an internal service
  * that answered `service_busy` (its pure-read refusal). The cause of a

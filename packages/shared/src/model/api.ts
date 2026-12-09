@@ -814,7 +814,13 @@ export type SpotlightTickPendingReason =
 	 * Spotlight in its durable queue and starts it on its next attempt. The
 	 * owner has nothing to resend.
 	 */
-	| "retry_after_busy";
+	| "retry_after_busy"
+	/**
+	 * The participant is paused, and it holds the Spotlight in its durable
+	 * queue. Resume gives the participant its next eligible opportunity to read
+	 * it. The owner has nothing to resend.
+	 */
+	| "awaiting_resume";
 
 /**
  * One participant's outcome inside a spotlight batch, keyed by how far the

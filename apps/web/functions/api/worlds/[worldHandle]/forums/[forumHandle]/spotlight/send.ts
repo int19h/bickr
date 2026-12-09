@@ -164,6 +164,11 @@ function spotlightTickOutcome(
 				// entry for its next attempt. The owner has nothing to resend.
 				if (run?.status === "queued") return { kind: "pending", reason: "retry_after_busy" };
 				break;
+			case "queued_while_paused":
+				// The participant is paused, and the runtime holds the queue entry.
+				// Resume gives the participant its next eligible opportunity.
+				if (run?.status === "queued") return { kind: "pending", reason: "awaiting_resume" };
+				break;
 			default:
 				return assertNeverTickDetail(detail);
 		}

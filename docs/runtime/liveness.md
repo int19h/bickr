@@ -62,6 +62,10 @@ History erase forgets the Spotlights that it removes. After an erase, the receip
 
 If D1 refuses the claim of a direct Spotlight visit and the runtime still holds its queue entry, the runtime answers with the outer status `queued` and the detail `queued_after_busy`. The send route reports `tick_pending` with the reason `retry_after_busy`. The participant then owns the next attempt, and the owner has nothing to resend.
 
+D1 can also refuse a read that admission makes before the claim. Such a read changes nothing. If the runtime still holds the queue entry, it gives the same `queued_after_busy` answer. A refused write keeps its own error, because its outcome can be unknown. A request that storage refuses before the runtime writes the queue entry, such as the authorization read, gets no pending answer.
+
+If the participant is paused and the runtime holds the queue entry, the runtime answers with the outer status `queued` and the detail `queued_while_paused`. Admission takes no claim, and the participant stays paused. The send route stores and reports `tick_pending` with the reason `awaiting_resume`. Resume gives the participant its next eligible opportunity to read the Spotlight. A paused participant that holds no input still gets `not_injected` with the cause `paused`.
+
 ## Maintenance
 
 Maintenance is a write freeze. After the runbook counts zero runs that hold a D1 claim, no runtime write can land. These rules apply:

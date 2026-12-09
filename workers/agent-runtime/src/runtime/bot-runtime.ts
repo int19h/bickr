@@ -69,6 +69,7 @@ import {
 	isD1UniqueConstraintError,
 	isOverloadError,
 	isRefusedOverload,
+	isRefusedRead,
 	isServiceBusyCode,
 	isTypedOverloadError,
 	ServiceBusyError,
@@ -400,6 +401,7 @@ import {
 	CompactionHistoryChangedError,
 	CompactionSummaryMissingError,
 	PersistentCompactionReductionFailureError,
+	TickAdmissionReadRefusedError,
 	TickStoppedError,
 	OwnerNoticeExpiredError,
 	ProviderUsageExportCancelledError,
@@ -2719,9 +2721,17 @@ export class BotRuntime {
 			if (queued.kind !== 'not_spotlight' && queued.kind !== 'queued') {
 				return ok({ run: this.tickReply({ kind: 'spotlight_no_visit', disposition: queued.kind }, options) });
 			}
-			const result = options.background
-				? await this.startBackgroundTick(botId, trigger, options)
-				: await this.runTick(botId, trigger, options);
+			let result: TickRequestResult;
+			try {
+				result = options.background
+					? await this.startBackgroundTick(botId, trigger, options)
+					: await this.runTick(botId, trigger, options);
+			} catch (error) {
+				if (!(error instanceof TickAdmissionReadRefusedError)) throw error;
+				const answer = queued.kind === 'queued' ? this.spotlightReplyAfterRefusedRead(options) : null;
+				if (!answer) throw error.cause;
+				return ok({ run: answer });
+			}
 			return ok({ run: this.tickReply(result, options) });
 		}
 
@@ -2926,6 +2936,10 @@ export class BotRuntime {
 	 * reads local storage after the last await, so it sees any read that
 	 * happened during admission. The failed claim event, the busy status and
 	 * the retry schedule stay as admission wrote them.
+	 *
+	 * A paused participant answers `queued` with `queued_while_paused` when the
+	 * entry is still owed. Admission took no claim and left the entry, so
+	 * resume gives the participant its next eligible opportunity to read it.
 	 */
 	private tickReply(result: TickRequestResult, options: TickOptions): TickReply {
 		if (result.kind === 'spotlight_no_visit') {
@@ -2944,7 +2958,34 @@ export class BotRuntime {
 			&& this.spotlightEntryOwed(options.injectionIds ?? [])) {
 			return { runId: run.runId, status: 'queued', spotlightDelivery: { kind: 'queued_after_busy' } };
 		}
+		if (options.mode === 'spotlight' && run.status === 'paused' && this.spotlightEntryOwed(options.injectionIds ?? [])) {
+			return { runId: run.runId, status: 'queued', spotlightDelivery: { kind: 'queued_while_paused' } };
+		}
 		return { runId: run.runId, status: run.status, ...(run.error !== undefined ? { error: run.error } : {}) };
+	}
+
+	/**
+	 * The answer to a Spotlight whose admission failed on a refused read before
+	 * its claim. The read changed nothing, and the route wrote the queue entry
+	 * before admission. Local storage decides the answer after the last await:
+	 * an owed entry means the runtime holds the next attempt, a read snapshot
+	 * means a visit already delivered it, and a missing snapshot keeps its
+	 * failure. Null means the entry is not owed, and the caller keeps the
+	 * refusal.
+	 */
+	private spotlightReplyAfterRefusedRead(options: TickOptions): TickReply | null {
+		const state = this.spotlightTickQueue().injectionState(options.injectionIds ?? []);
+		switch (state.kind) {
+			case 'already_read':
+			case 'missing':
+				return this.tickReply({ kind: 'spotlight_no_visit', disposition: state.kind }, options);
+			case 'unread':
+				return this.spotlightEntryOwed(options.injectionIds ?? [])
+					? { runId: 'busy', status: 'queued', spotlightDelivery: { kind: 'queued_after_busy' } }
+					: null;
+			default:
+				return assertNeverInjectionState(state);
+		}
 	}
 
 	/** Whether every unread injection of this request still has its queue entry. */
@@ -2981,14 +3022,21 @@ export class BotRuntime {
 					return { admitted: false, result: { kind: 'spotlight_no_visit', disposition: state.kind } };
 				}
 			}
+			// A read that storage refused before the claim changed nothing. It
+			// becomes a typed error so the tick route can tell it from a failed
+			// recovery write or a write with an unknown outcome, which keep their
+			// own errors.
+			const refusedRead = <T>(read: () => Promise<T>): Promise<T> => read().catch((error: unknown) => {
+				throw isRefusedRead(error) ? new TickAdmissionReadRefusedError(error) : error;
+			});
 			await this.reconcileRunJournal();
 			// One read of the index row serves the reap, the status checks below and
 			// the claim token. After a reap wrote, read the row again. The claim is
 			// a compare-and-set on the token, status and `enabled`, so a row that
 			// changes after this read only makes the claim fail.
 			let snapshot: RuntimeStatusIndexRow | null | undefined;
-			await this.reapStaleRun(botId, undefined, (row) => { snapshot = row; });
-			const index = snapshot !== undefined ? snapshot : await this.runtimeStatusIndexRow(botId);
+			await refusedRead(() => this.reapStaleRun(botId, undefined, (row) => { snapshot = row; }));
+			const index = snapshot !== undefined ? snapshot : await refusedRead(() => this.runtimeStatusIndexRow(botId));
 			const current = this.statusFromIndexRow(botId, index);
 			if (this.activeRunId || this.activeMaintenanceOperation || this.liveness.read()) {
 				return { admitted: false, result: this.busyTickResult(current, trigger, options) };
@@ -3000,10 +3048,13 @@ export class BotRuntime {
 				return { admitted: false, result: { kind: 'run', run: pausedTickResult() } };
 			}
 
-			const bot = await this.botWithEffectivePostingSettings(await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId));
-			const finalizationContext = await buildResultRenderContext(this.env.BICKR_D1, bot, []);
-			const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
-			const resolved = await this.effectiveProviderSettings(bot, owner);
+			const { bot, finalizationContext, resolved } = await refusedRead(async () => {
+				const bot = await this.botWithEffectivePostingSettings(await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId));
+				const finalizationContext = await buildResultRenderContext(this.env.BICKR_D1, bot, []);
+				const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
+				const resolved = await this.effectiveProviderSettings(bot, owner);
+				return { bot, finalizationContext, resolved };
+			});
 			const providerSettings = withProviderText(resolved.settings, botTextFor(bot));
 			const failureIdentity: FailureStreakIdentity = {
 				participantRevision: bot.revision,
@@ -11012,6 +11063,10 @@ function assertNeverInjectionOutcome(outcome: never): never {
 
 function assertNeverSpotlightNoVisit(disposition: never): never {
 	throw new Error(`Unhandled spotlight no-visit disposition: ${JSON.stringify(disposition)}`);
+}
+
+function assertNeverInjectionState(state: never): never {
+	throw new Error(`Unhandled spotlight injection state: ${JSON.stringify(state)}`);
 }
 
 function assertNeverSpotlightAppend(result: never): never {
