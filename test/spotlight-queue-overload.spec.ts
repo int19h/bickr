@@ -356,6 +356,60 @@ describe('a Spotlight across a restart', () => {
 		});
 	}, 30_000);
 
+	it('claims one Spotlight visit when a direct retry enters admission as the ordinary visit ahead of it completes', async () => {
+		const { botId, stub, spotlightId, injectionId } = await spotlightFixture('overlap', 'planned');
+		const entered = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		let held = false;
+		// The ordinary visit's first provider call waits. Every later call logs off.
+		vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+			const request = JSON.parse(String(init?.body ?? '{}')) as { stream?: boolean };
+			if (request.stream !== true) return Response.json({ usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
+			if (!held) {
+				held = true;
+				entered.resolve();
+				await release.promise;
+			}
+			return logOffStream();
+		}));
+		await runInDurableObject(stub, async (instance, state) => {
+			const runtime = instance as unknown as LocalRuntime;
+			const tick = (body: Record<string, unknown>) => runtime.fetch(internalPost(`/bots/${encodeURIComponent(botId)}/tick`, body))
+				.then(async response => ((await response.json()) as { data: { run: { status: string; spotlightDelivery?: unknown } } }).data.run);
+			const spotlight = { mode: 'spotlight', injectionIds: [injectionId], spotlightId, background: true };
+			expect((await tick({ background: true })).status).toBe('started');
+			await entered.promise;
+			// The direct send waits behind the ordinary visit.
+			expect((await tick(spotlight)).status).toBe('queued');
+			expect(queueEntriesFor(storedVisitState(state, injectionId).queued, injectionId)).toBe(1);
+
+			// Completion drains the queue while the owner's retry enters admission.
+			release.resolve();
+			const retry = await tick(spotlight);
+			expect(['started', 'queued', 'completed']).toContain(retry.status);
+			await vi.waitFor(() => {
+				const current = storedVisitState(state, injectionId);
+				expect(current.journal).toBeNull();
+				expect(current.consumedAt).not.toBeNull();
+				expect(current.visits.filter(visit => visit.trigger === 'spotlight').every(visit => visit.end !== '')).toBe(true);
+			}, { timeout: 10_000 });
+			// Let a drain after the visit run, if one started.
+			await new Promise(resolve => setTimeout(resolve, 200));
+			const current = storedVisitState(state, injectionId);
+			expect(current.queued).toBeNull();
+			expect(current.journal).toBeNull();
+			// One Spotlight claim succeeded, and its visit wrote the one history input.
+			const spotlightVisits = current.visits.filter(visit => visit.trigger === 'spotlight');
+			expect(spotlightVisits).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+			const snapshot = JSON.parse(state.storage.sql.exec<{ text: string }>('SELECT text FROM injections WHERE id = ?', injectionId).one().text) as { threads: { id: string }[] };
+			const inputRuns = state.storage.sql.exec<{ runId: string }>(
+				"SELECT DISTINCT run_id AS runId FROM loop_messages WHERE origin = 'synthetic_context' AND message_json LIKE '%' || ? || '%'",
+				snapshot.threads[0]!.id,
+			).toArray();
+			expect(inputRuns).toHaveLength(1);
+		});
+	}, 60_000);
+
 	it('publishes no second input when the object restarts after the history commit', async () => {
 		const { botId, stub, spotlightId, injectionId } = await spotlightFixture('rs-after-read');
 		const entered = Promise.withResolvers<void>();
@@ -745,6 +799,14 @@ describe('a Spotlight retry and changed forum content', () => {
 		expect(lastRouteRequests.filter(request => request.endsWith('/inject'))).toEqual([]);
 		const seen = await seenRows(botId);
 		expect(seen.map(row => row.object_id)).not.toContain(late.id);
+
+		// The later comment stays eligible: a fresh Spotlight for the same
+		// participant includes it.
+		const forum = await testEnv.BICKR_KV.get<ForumDocument>(kvKeys.forum(fixture.forum.id), { type: 'json' });
+		const fresh = await buildSpotlightPlan(testEnv.BICKR_KV, testEnv.BICKR_D1, fixture.ownerId, forum!, { botIds: [botId], targetType: 'threads', threadIds: [fixture.thread.id] });
+		expect(fresh.drafts.map(draft => draft.bot.id)).toEqual([botId]);
+		expect(fresh.drafts[0]!.content.map(item => item.id)).toContain(late.id);
+		expect(fresh.drafts[0]!.injectedText).toContain('A comment after the snapshot.');
 	}, 30_000);
 
 	it('keeps a read receipt when the selected comment is gone, and checks a fresh recipient as usual', async () => {
