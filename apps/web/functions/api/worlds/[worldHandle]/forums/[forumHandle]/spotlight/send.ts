@@ -1,6 +1,11 @@
 import { ok, readJsonBody } from "@bickr/shared/api";
 import { forumByHandle, sendSpotlightBatch, type SpotlightInjectOutcome, type SpotlightLookupOutcome, type SpotlightTickOutcome } from "@bickr/shared/social";
-import { decodeSpotlightInjection, decodeSpotlightReceipt, decodeSpotlightTickDetail } from "@bickr/shared/spotlight-delivery-protocol";
+import {
+	decodeLegacySpotlightInjection,
+	decodeSpotlightInjection,
+	decodeSpotlightReceipt,
+	decodeSpotlightTickDetail,
+} from "@bickr/shared/spotlight-delivery-protocol";
 import { normalizeHandleParam } from "@bickr/shared/validation";
 import { requireCompleteUser, type AppEnv } from "../../../../../_auth";
 import { pageErrorResponse } from "../../../../../_errors";
@@ -60,11 +65,20 @@ async function injectSpotlight(
 			if (!injection) return { kind: "failed", cause: "inject_error", message: "The participant runtime returned an unknown injection outcome." };
 			return injection.kind === "created" ? { kind: "created", injectionId: injection.injectionId } : { kind: "existing", receipt: injection.receipt };
 		}
-		// A runtime that predates the tagged outcome reports only the ID. It
-		// behaves as before this change, so the sender treats it the same way.
-		const injectionId = typeof body.data?.injectionId === "string" ? body.data.injectionId : "";
-		if (!injectionId) return { kind: "failed", cause: "inject_error", message: `Injection failed with status ${response.status}.` };
-		return { kind: "created", injectionId };
+		// A runtime that predates the tagged outcome answers with the ID both
+		// for a new snapshot and for an earlier one. Only a new snapshot comes
+		// with its creation event, so that event decides.
+		const legacy = decodeLegacySpotlightInjection(body.data, input.spotlightId);
+		switch (legacy?.kind) {
+			case "created":
+				return { kind: "created", injectionId: legacy.injectionId };
+			case "existing_unresolved":
+				return { kind: "existing_unresolved", injectionId: legacy.injectionId };
+			case undefined:
+				return { kind: "failed", cause: "inject_error", message: `Injection failed with status ${response.status}.` };
+			default:
+				return assertNeverLegacyInjection(legacy);
+		}
 	} catch (error) {
 		if (error instanceof ServiceRequestTimeoutError) {
 			return { kind: "failed", cause: "timeout", message: error.message };
@@ -196,4 +210,8 @@ function spotlightTickOutcome(
 
 function assertNeverTickDetail(detail: never): never {
 	throw new Error(`Unhandled spotlight tick detail: ${JSON.stringify(detail)}`);
+}
+
+function assertNeverLegacyInjection(legacy: never): never {
+	throw new Error(`Unhandled legacy spotlight injection: ${JSON.stringify(legacy)}`);
 }

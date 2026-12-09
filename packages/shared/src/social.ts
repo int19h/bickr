@@ -6147,11 +6147,15 @@ export type SpotlightPlan = {
 /**
  * What the participant runtime did with an injection request. `existing`
  * carries the runtime's own record of an earlier injection under the same
- * Spotlight ID.
+ * Spotlight ID. `existing_unresolved` is an older runtime's reply that names
+ * an injection without its creation event: that runtime answers this way for
+ * a new snapshot and for an earlier one, so the sender does not know which
+ * snapshot the participant holds.
  */
 export type SpotlightInjectOutcome =
 	| { kind: "created"; injectionId: string }
 	| { kind: "existing"; receipt: SpotlightKnownReceiptReply }
+	| { kind: "existing_unresolved"; injectionId: string }
 	| { kind: "failed"; cause: SpotlightNotInjectedCause; message: string };
 
 /**
@@ -6416,11 +6420,35 @@ async function deliverSpotlightToBot(context: SpotlightUnitContext, draft: Spotl
 			// The runtime kept an earlier snapshot. Only its receipt counts, never
 			// the draft planned now.
 			return settleSpotlightReceipt(context, injected.receipt);
+		case "existing_unresolved":
+			return resolveUnconfirmedInjection(context, injected.injectionId);
 		case "failed":
 			return recordSpotlightFailure(context, { status: "not_injected", botId, cause: injected.cause, message: injected.message });
 		default:
 			return assertNeverSpotlightInject(injected);
 	}
+}
+
+/**
+ * Settle an injection that an older runtime named without saying whether it
+ * stored this request's snapshot or kept an earlier one. The draft planned now
+ * proves nothing about the stored snapshot, so its keys are never marked
+ * seen. One lookup can name the stored snapshot. Only a receipt for the same
+ * injection settles the target. Anything else leaves the stored row and the
+ * selection as they are, and the owner's retry asks again.
+ */
+async function resolveUnconfirmedInjection(context: SpotlightUnitContext, injectionId: string): Promise<SpotlightDeliveryResult> {
+	const { botId, row, handlers } = context;
+	const lookup = await lookupSpotlight(handlers, botId, row.spotlightId);
+	if (lookup.kind === "receipt" && lookup.receipt.kind !== "absent" && lookup.receipt.injectionId === injectionId) {
+		return settleSpotlightReceipt(context, lookup.receipt);
+	}
+	return {
+		status: "not_injected",
+		botId,
+		cause: lookup.kind === "unavailable" ? lookup.cause : "inject_error",
+		message: "Bickr could not confirm whether this participant already received the spotlight. Retry to ask again.",
+	};
 }
 
 /** Act on the runtime's record of an earlier injection of this Spotlight. */

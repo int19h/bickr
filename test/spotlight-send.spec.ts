@@ -20,6 +20,7 @@ import {
 	type BotBody,
 	type SpotlightSendPayload,
 } from "./helpers/index-harness";
+import { legacyInjectionCreated } from "./helpers/legacy-spotlight-runtime";
 
 /**
  * The spotlight send route's delivery contract: what each participant's own
@@ -60,7 +61,10 @@ function runtimeStub(
 					return Response.json({ ok: false, error: "server_error", message: failure }, { status: 500 });
 				}
 				stub.injectedTexts.push(typeof body.text === "string" ? body.text : "");
-				return Response.json({ ok: true, data: { injectionId: options.injectionId ?? `inj-${botId}` } });
+				return Response.json(legacyInjectionCreated({
+					injectionId: options.injectionId ?? `inj-${botId}`,
+					spotlightId: typeof body.spotlightId === "string" ? body.spotlightId : "",
+				}));
 			}
 			stub.tickBodies.push(body);
 			const failure = options.tickFails?.(botId) ?? null;

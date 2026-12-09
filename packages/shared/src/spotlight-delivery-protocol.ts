@@ -63,6 +63,31 @@ export function decodeSpotlightInjection(value: unknown): SpotlightInjectionRepl
 	return null;
 }
 
+/**
+ * The reply of a runtime that predates the tagged injection outcome. It
+ * answered `{ event, injectionId }` for a new snapshot and `{ injectionId }`
+ * when it kept an earlier one. `created` needs the `thought_injected` event
+ * for the same injection and Spotlight. An ID without that event is
+ * `existing_unresolved`: the runtime kept some earlier snapshot, and only a
+ * receipt can say which keys it holds. A reply with no ID decodes to `null`.
+ */
+export type SpotlightLegacyInjectionReply =
+	| { kind: "created"; injectionId: string }
+	| { kind: "existing_unresolved"; injectionId: string };
+
+export function decodeLegacySpotlightInjection(value: unknown, spotlightId: string): SpotlightLegacyInjectionReply | null {
+	const record = objectValue(value);
+	const injectionId = stringField(record?.injectionId);
+	if (!record || !injectionId) return null;
+	const event = objectValue(record.event);
+	const payload = objectValue(event?.payload);
+	const created = event?.type === "thought_injected"
+		&& payload?.injectionId === injectionId
+		&& payload.kind === "spotlight"
+		&& payload.spotlightId === spotlightId;
+	return created ? { kind: "created", injectionId } : { kind: "existing_unresolved", injectionId };
+}
+
 export function decodeSpotlightTickDetail(value: unknown): SpotlightTickDetail | null {
 	const record = objectValue(value);
 	switch (record?.kind) {
