@@ -4,6 +4,7 @@ import { addInternalServiceAuthHeader, internalServiceUrl } from '@bickr/shared/
 import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import { D1OverloadError } from '@bickr/shared/d1-errors';
 import { RunLiveness } from '../workers/agent-runtime/src/runtime/run-liveness';
+import { RuntimeInjectionStore } from '../workers/agent-runtime/src/runtime/injections';
 import { d1OverloadMessage, interceptD1, visitFixture } from './helpers/visit-recorder';
 import { authCookie, authCookieFor, contextFor, createBotForTest, createCommentForTest, deleteCommentRoute, jsonRequest, patchBot, spotlightSend, sseStream, testEnv } from './helpers/index-harness';
 import { buildSpotlightPlan } from '@bickr/shared/social';
@@ -119,6 +120,49 @@ async function withRefusals(stub: DurableObjectStub, refuse: (sqls: string[]) =>
 }
 
 const isClaim = (sqls: string[]) => sqls.some(sql => /UPDATE bot_runtime_index\s+SET status = 'running'/.test(sql));
+
+/**
+ * Count the run claims that changed their row, from each D1 batch result.
+ * `restore` puts the object's own binding back.
+ */
+function countSuccessfulClaims(runtime: { env: { BICKR_D1: D1Database } & Record<string, unknown> }) {
+	const original = runtime.env;
+	const counter = { count: 0, restore: () => { runtime.env = original; } };
+	const db = original.BICKR_D1;
+	// Each wrapped statement maps to its SQL and to the native statement that
+	// the binding's batch takes.
+	const sqlOf = new WeakMap<object, string>();
+	const nativeOf = new WeakMap<object, D1PreparedStatement>();
+	const wrap = (statement: D1PreparedStatement, sql: string): D1PreparedStatement => {
+		const wrapped = new Proxy(statement, {
+			get(target, property) {
+				if (property === 'bind') return (...values: unknown[]) => wrap(target.bind(...values), sql);
+				const value = Reflect.get(target, property, target) as unknown;
+				return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+			},
+		});
+		sqlOf.set(wrapped, sql);
+		nativeOf.set(wrapped, statement);
+		return wrapped;
+	};
+	const prepare = (sql: string) => wrap(db.prepare(sql), sql);
+	const batch = async (statements: D1PreparedStatement[]) => {
+		const results = await db.batch(statements.map(statement => nativeOf.get(statement) ?? statement));
+		statements.forEach((statement, index) => {
+			if (isClaim([sqlOf.get(statement) ?? '']) && results[index]?.meta?.changes === 1) counter.count += 1;
+		});
+		return results;
+	};
+	runtime.env = { ...original, BICKR_D1: new Proxy(db, {
+		get(target, property) {
+			if (property === 'prepare') return prepare;
+			if (property === 'batch') return batch;
+			const value = Reflect.get(target, property, target) as unknown;
+			return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+		},
+	}) };
+	return counter;
+}
 
 /** An ordinary visit with healthy D1, then the Spotlight that its end drains. */
 async function completeOrdinaryVisit(botId: string, stub: DurableObjectStub, injectionId: string) {
@@ -379,6 +423,10 @@ describe('a Spotlight across a restart', () => {
 			const spotlight = { mode: 'spotlight', injectionIds: [injectionId], spotlightId, background: true };
 			expect((await tick({ background: true })).status).toBe('started');
 			await entered.promise;
+			// From here on, every run claim is a Spotlight claim: the ordinary
+			// visit already holds its claim.
+			const claims = countSuccessfulClaims(runtime as unknown as { env: { BICKR_D1: D1Database } });
+			const acknowledged = vi.spyOn(RuntimeInjectionStore.prototype, 'acknowledge');
 			// The direct send waits behind the ordinary visit.
 			expect((await tick(spotlight)).status).toBe('queued');
 			expect(queueEntriesFor(storedVisitState(state, injectionId).queued, injectionId)).toBe(1);
@@ -401,6 +449,13 @@ describe('a Spotlight across a restart', () => {
 			// One Spotlight claim succeeded, and its visit wrote the one history input.
 			const spotlightVisits = current.visits.filter(visit => visit.trigger === 'spotlight');
 			expect(spotlightVisits).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+			// The D1 claim changed its row once, and the history transaction
+			// acknowledged this injection once.
+			expect(claims.count).toBe(1);
+			claims.restore();
+			const committed = acknowledged.mock.calls.filter((call, index) =>
+				acknowledged.mock.results[index]?.type === 'return' && call[0].some(injection => injection.id === injectionId));
+			expect(committed).toHaveLength(1);
 			const snapshot = JSON.parse(state.storage.sql.exec<{ text: string }>('SELECT text FROM injections WHERE id = ?', injectionId).one().text) as { threads: { id: string }[] };
 			const inputRuns = state.storage.sql.exec<{ runId: string }>(
 				"SELECT DISTINCT run_id AS runId FROM loop_messages WHERE origin = 'synthetic_context' AND message_json LIKE '%' || ? || '%'",
@@ -616,11 +671,17 @@ async function botEnabled(botId: string) {
 	return (await testEnv.BICKR_D1.prepare('SELECT enabled FROM bot_runtime_index WHERE bot_id = ?').bind(botId).first<{ enabled: number }>())?.enabled;
 }
 
+async function leaseOf(botId: string) {
+	return testEnv.BICKR_D1.prepare('SELECT enabled, status, active_run_id AS activeRunId, lease_expires_at AS leaseExpiresAt FROM bot_runtime_index WHERE bot_id = ?')
+		.bind(botId).first<{ enabled: number; status: string; activeRunId: string | null; leaseExpiresAt: string | null }>();
+}
+
 async function storedInjections(stub: DurableObjectStub) {
 	return runInDurableObject(stub, async (_instance, state) => ({
 		injections: state.storage.sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM injections').one().count,
 		chunks: state.storage.sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM injection_text_chunks').one().count,
 		queue: state.storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM runtime_state WHERE key = 'pending_spotlight_ticks'").one().count,
+		loopMessages: state.storage.sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM loop_messages').one().count,
 	}));
 }
 
@@ -765,7 +826,7 @@ describe('a Spotlight across history erase', () => {
 		if (when.endsWith('restart')) await restart(stub);
 		const current = namespace.get(namespace.idFromName(botId));
 		// Erased chat, chunks and queue stay empty until the new send.
-		await expect(storedInjections(current)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0 });
+		await expect(storedInjections(current)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0, loopMessages: 0 });
 		const calls = provider.mock.calls.length;
 
 		const claims = { count: 0 };
@@ -806,14 +867,14 @@ describe('a delivered Spotlight across history erase', () => {
 		}
 
 		await eraseHistory(stub, botId);
-		await expect(storedInjections(stub)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0 });
+		await expect(storedInjections(stub)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0, loopMessages: 0 });
 		const claims = { count: 0 };
 		const again = await sendThroughRoute(route, request => countingClaims(stub, request, claims));
 		expect(again.deliveries).toEqual([{ status: 'already_delivered', botId }]);
 		expect(lastRouteRequests).toEqual([]);
 		expect(claims.count).toBe(0);
 		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe(terminal);
-		await expect(storedInjections(stub)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0 });
+		await expect(storedInjections(stub)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0, loopMessages: 0 });
 	}, 60_000);
 
 	it("refuses a stranger's participant whose only row under the Spotlight is terminal", async () => {
@@ -937,6 +998,59 @@ describe('a Spotlight that admission could not start', () => {
 		expect(refused.visits).toEqual([]);
 
 		// After the refusal clears, the next completed visit reads it once.
+		const after = await completeOrdinaryVisit(botId, stub, injectionId);
+		expect(after.queued).toBeNull();
+		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);
+	}, 60_000);
+
+	it('hands a Spotlight to the queue when D1 refuses the status read after a claim that lost a race with pause', async () => {
+		const { botId, stub, route } = await routeFixture('handoff-postclaim');
+		stubProvider({ current: 'log_off' });
+		let injectionId = '';
+		let claimCalls = 0;
+		let refusedReads = 0;
+		let wire: WireAnswer | undefined;
+		const first = await sendThroughRoute(route, async (request) => {
+			injectionId = ((await request.clone().json()) as { injectionIds: string[] }).injectionIds[0]!;
+			const local = await portable(request);
+			const answer = await runInDurableObject(stub, async (instance) => {
+				const runtime = instance as unknown as LocalRuntime & { env: { BICKR_D1: D1Database } & Record<string, unknown> };
+				const original = runtime.env;
+				const intercepted = interceptD1(original.BICKR_D1, async (sqls) => {
+					if (isClaim(sqls)) {
+						// The owner pauses the participant just before the claim, so
+						// the claim changes no row.
+						claimCalls += 1;
+						await original.BICKR_D1.prepare('UPDATE bot_runtime_index SET enabled = 0 WHERE bot_id = ?').bind(botId).run();
+					} else if (claimCalls > 0 && isIndexRead(sqls)) {
+						refusedReads += 1;
+						throw new Error(d1OverloadMessage);
+					}
+				});
+				runtime.env = { ...original, BICKR_D1: withD1OverloadBoundary(intercepted, { sleep: async () => {}, random: () => 0 }) };
+				try {
+					const response = await runtime.fetch(local());
+					return { status: response.status, body: await response.text() };
+				} finally { runtime.env = original; }
+			});
+			wire = { status: answer.status, body: JSON.parse(answer.body) };
+			return new Response(answer.body, { status: answer.status, headers: { 'content-type': 'application/json' } });
+		});
+		expect(claimCalls).toBe(1);
+		expect(refusedReads).toBeGreaterThan(1);
+		expect(wire).toEqual({ status: 200, body: { ok: true, data: { run: { runId: 'busy', status: 'queued', spotlightDelivery: { kind: 'queued_after_busy' } } } } });
+		expect(first.deliveries).toEqual([{ status: 'tick_pending', botId, injectionId, reason: 'retry_after_busy' }]);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('tick_pending');
+		const held = await visitState(stub, injectionId);
+		expect(queueEntriesFor(held.queued, injectionId)).toBe(1);
+		expect(held.consumedAt).toBeNull();
+		expect(held.journal).toBeNull();
+		expect(held.visits).toEqual([]);
+		await expect(leaseOf(botId)).resolves.toEqual({ enabled: 0, status: 'idle', activeRunId: null, leaseExpiresAt: null });
+
+		// D1 recovers and the owner resumes the participant. The next completed
+		// visit reads the Spotlight once.
+		await setPaused(route.cookie, botId, false);
 		const after = await completeOrdinaryVisit(botId, stub, injectionId);
 		expect(after.queued).toBeNull();
 		expect(after.visits.filter(visit => visit.trigger === 'spotlight')).toEqual([{ trigger: 'spotlight', end: 'tick_completed' }]);

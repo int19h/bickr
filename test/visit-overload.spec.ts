@@ -12,8 +12,8 @@ const overload = () => new Error(d1OverloadMessage);
 const leaseRenewal = 'UPDATE bot_runtime_index SET lease_expires_at = ?';
 
 async function runtimeRow(botId: string) {
-	return testEnv.BICKR_D1.prepare('SELECT enabled, status, active_run_id AS activeRunId, next_due_at AS nextDueAt, last_error AS lastError FROM bot_runtime_index WHERE bot_id = ?')
-		.bind(botId).first<{ enabled: number; status: string; activeRunId: string | null; nextDueAt: string | null; lastError: string | null }>();
+	return testEnv.BICKR_D1.prepare('SELECT enabled, status, active_run_id AS activeRunId, lease_expires_at AS leaseExpiresAt, next_due_at AS nextDueAt, last_error AS lastError FROM bot_runtime_index WHERE bot_id = ?')
+		.bind(botId).first<{ enabled: number; status: string; activeRunId: string | null; leaseExpiresAt: string | null; nextDueAt: string | null; lastError: string | null }>();
 }
 
 async function failureNotifications(botId: string) {
@@ -196,7 +196,7 @@ describe('D1 overload during a visit', () => {
 		expect(outcome.runtimeState.run_failure_streak_v1).toBeUndefined();
 		expect(outcome.runtimeState.run_liveness_v1).toBeUndefined();
 		expect(await failureNotifications(fixture.participant.id)).toEqual([]);
-		expect(await runtimeRow(fixture.participant.id)).toMatchObject({ enabled: 1, activeRunId: null });
+		expect(await runtimeRow(fixture.participant.id)).toMatchObject({ enabled: 1, activeRunId: null, leaseExpiresAt: null });
 	}, 30_000);
 
 	// The forum commits a reply, and its answer is lost with the typed
@@ -229,7 +229,7 @@ describe('D1 overload during a visit', () => {
 		expect(outcome.runtimeState.run_failure_streak_v1).toBeUndefined();
 		expect(outcome.runtimeState.run_liveness_v1).toBeUndefined();
 		expect(await failureNotifications(fixture.participant.id)).toEqual([]);
-		expect(await runtimeRow(fixture.participant.id)).toMatchObject({ enabled: 1, status: 'idle', activeRunId: null });
+		expect(await runtimeRow(fixture.participant.id)).toMatchObject({ enabled: 1, status: 'idle', activeRunId: null, leaseExpiresAt: null });
 	}, 30_000);
 
 	// A real failure whose owner notice meets a D1 overload that outlasts the
