@@ -465,6 +465,7 @@ describe("Spotlight batches", () => {
 		const thread = await createThreadForTest(forum.id, (await createBotForTest(cookie, "batch-detail-author")).id, "Worth attention", "Root context.");
 		const cases = [
 			{ name: "busy", run: { runId: "run-busy", status: "queued", spotlightDelivery: { kind: "queued_after_busy" } }, delivery: { status: "tick_pending", reason: "retry_after_busy" }, stored: "tick_pending" },
+			{ name: "paused", run: { runId: "paused", status: "queued", spotlightDelivery: { kind: "queued_while_paused" } }, delivery: { status: "tick_pending", reason: "awaiting_resume" }, stored: "tick_pending" },
 			{ name: "read", run: { status: "completed", spotlightDelivery: { kind: "already_read" } }, delivery: { status: "already_delivered" }, stored: "tick_started" },
 			{ name: "legacy", run: { runId: "run-legacy", status: "completed" }, delivery: { status: "tick_started" }, stored: "tick_started" },
 			{ name: "unknown", run: { runId: "run-unknown", status: "queued", spotlightDelivery: { kind: "something_new" } }, delivery: { status: "tick_pending", reason: "queued_behind_run" }, stored: "tick_pending" },
