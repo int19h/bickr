@@ -490,8 +490,9 @@ export type CompactionReasoningDiagnostic = {
 };
 
 /**
- * Storage refused a read that tick admission needed before its claim. No
- * claim, journal or event exists for the attempt, and the read changed
+ * Storage refused a read that tick admission needed. The read came before
+ * the claim, or after a claim that D1 refused with zero changed rows. Either
+ * way no claim, journal or event exists for the attempt, and the read changed
  * nothing. The tick route uses this type to answer a Spotlight whose queue
  * entry is still owed. Every other caller treats it as its `cause`.
  */

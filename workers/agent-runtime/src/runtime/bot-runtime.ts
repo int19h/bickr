@@ -3022,10 +3022,10 @@ export class BotRuntime {
 					return { admitted: false, result: { kind: 'spotlight_no_visit', disposition: state.kind } };
 				}
 			}
-			// A read that storage refused before the claim changed nothing. It
-			// becomes a typed error so the tick route can tell it from a failed
-			// recovery write or a write with an unknown outcome, which keep their
-			// own errors.
+			// A read that storage refused before the claim, or after a claim that
+			// changed no row, changed nothing. It becomes a typed error so the tick
+			// route can tell it from a failed recovery write or a write with an
+			// unknown outcome, which keep their own errors.
 			const refusedRead = <T>(read: () => Promise<T>): Promise<T> => read().catch((error: unknown) => {
 				throw isRefusedRead(error) ? new TickAdmissionReadRefusedError(error) : error;
 			});
@@ -3090,7 +3090,9 @@ export class BotRuntime {
 				// caller-facing answer comes from re-running the guards above against
 				// the row as it stands now. A live run still wins: a spotlight request
 				// has to be queued onto it rather than told the participant is paused.
-				const refused = await this.readStatus(botId);
+				// The claim changed no row, so a refused read here also leaves the
+				// Spotlight owed, exactly as a refused read before the claim does.
+				const refused = await refusedRead(() => this.readStatus(botId));
 				if (refused.status !== 'running' && !refused.enabled) {
 					return { admitted: false, result: { kind: 'run', run: pausedTickResult() } };
 				}
