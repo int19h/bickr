@@ -208,12 +208,17 @@ export type VisitOutcome = {
  *
  * `faults` inject D1 errors below the overload boundary, where production
  * errors come from. `beforeRound(round)` runs before the provider answers
- * stream request `round` (0-based).
+ * stream request `round` (0-based). `forumResponse` can replace the forum
+ * Worker's answer after the Worker served the request, as a lost reply does.
  */
 export async function recordVisit(
 	botId: string,
 	script: ScriptedToolCall[][],
-	options: { faults?: D1Fault[]; beforeRound?: (round: number) => Promise<void> } = {},
+	options: {
+		faults?: D1Fault[];
+		beforeRound?: (round: number) => Promise<void>;
+		forumResponse?: (request: Request, response: Response) => Promise<Response>;
+	} = {},
 ): Promise<{ outcome: VisitOutcome; calls: RecordedStatement[] }> {
 	const calls: RecordedStatement[] = [];
 	let phase = 'start';
@@ -264,7 +269,10 @@ export async function recordVisit(
 			...originalEnv,
 			BICKR_D1: bounded,
 			FORUM_COORDINATOR_SERVICE: {
-				fetch: (request: Request) => forumWorker.fetch(request as Parameters<typeof forumWorker.fetch>[0], forumEnv),
+				fetch: async (request: Request) => {
+					const response = await forumWorker.fetch(request.clone() as Parameters<typeof forumWorker.fetch>[0], forumEnv);
+					return options.forumResponse ? options.forumResponse(request, response) : response;
+				},
 			},
 		};
 		try {

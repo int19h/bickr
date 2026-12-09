@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { serviceBusyMessage } from '@bickr/shared/d1-errors';
+import { serviceBusyMessage, serviceBusyUnknownOutcomeMessage } from '@bickr/shared/d1-errors';
 import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import { d1OverloadMessage, interceptD1, recordVisit, visitFixture } from './helpers/visit-recorder';
 import { ownerNoticeMaxAgeMs } from '../workers/agent-runtime/src/runtime/pending-owner-notices';
@@ -167,6 +167,69 @@ describe('D1 overload during a visit', () => {
 		expect(failedToolResults(outcome)).toHaveLength(5);
 		expect(outcome.runtimeState.run_failure_streak_v1).toMatchObject({ failures: 1 });
 		expect(await failureNotifications(fixture.participant.id)).toHaveLength(1);
+	}, 30_000);
+
+	// A successful call resets the consecutive-tool-failure count. A read that
+	// D1 refuses after it, in the same round, ends the visit as busy, and the
+	// five earlier failures do not make it the participant's failure.
+	it('ends as busy when a refused read follows five failed calls and one successful read', async () => {
+		const fixture = await visitFixture('ovl-five-ok-busy');
+		const calls = [
+			...Array.from({ length: 5 }, (_, index) => ({ id: `missing-${index + 1}`, name: 'read_thread_by_id', args: { threadRef: `t/thr_missing_${index + 1}` } })),
+			{ id: 'found', name: 'read_thread_by_id', args: { threadRef: `t/${fixture.thread.id}` } },
+			{ id: 'forum-list', name: 'list_accessible_forums', args: {} },
+		];
+		const { outcome } = await recordVisit(fixture.participant.id, [calls], {
+			faults: [{ sql: sharedForums, times: 1_000, error: resourceWindow }],
+		});
+		expect(outcome.run, JSON.stringify(outcome.run)).toMatchObject({ status: 'failed', error: serviceBusyMessage });
+		const results = outcome.events.filter(event => event.type === 'tool_result');
+		expect(failedToolResults(outcome)).toHaveLength(5);
+		// The successful read, after the five failures, with no failure count.
+		expect(results[5]?.payload).toMatchObject({ name: 'read_thread_by_id', args: { threadRef: `t/${fixture.thread.id}` } });
+		expect(results[5]?.payload.error).toBeUndefined();
+		expect(results[5]?.payload.consecutiveFailures).toBeUndefined();
+		// The refused read is interrupted, not a failed call.
+		expect(results[6]?.payload).toMatchObject({ name: 'list_accessible_forums', outcome: 'interrupted' });
+		const terminal = outcome.events.at(-1)!;
+		expect(terminal).toEqual({ type: 'tick_failed', payload: { message: serviceBusyMessage, cause: { kind: 'service_busy' } } });
+		expect(outcome.runtimeState.run_failure_streak_v1).toBeUndefined();
+		expect(outcome.runtimeState.run_liveness_v1).toBeUndefined();
+		expect(await failureNotifications(fixture.participant.id)).toEqual([]);
+		expect(await runtimeRow(fixture.participant.id)).toMatchObject({ enabled: 1, activeRunId: null });
+	}, 30_000);
+
+	// The forum commits a reply, and its answer is lost with the typed
+	// unknown-outcome response. The participant inspects the thread and logs off.
+	it('keeps a committed reply whose answer was lost, and ends the visit normally', async () => {
+		const fixture = await visitFixture('ovl-lost-reply');
+		const replyBody = 'A reply whose answer was lost.';
+		const mutations: string[] = [];
+		const script = [
+			[{ id: 'call-reply', name: 'reply_to_comment', args: { commentId: fixture.comments[0]!.id, body: replyBody } }],
+			[{ id: 'call-inspect', name: 'read_thread_by_id', args: { threadRef: `t/${fixture.thread.id}` } }],
+		];
+		const { outcome } = await recordVisit(fixture.participant.id, script, {
+			forumResponse: async (request, response) => {
+				if (request.method === 'GET') return response;
+				mutations.push(new URL(request.url).pathname);
+				expect(response.ok).toBe(true);
+				return Response.json({ ok: false, error: 'service_busy_unknown_outcome', message: serviceBusyUnknownOutcomeMessage }, { status: 503 });
+			},
+		});
+		// One physical mutation, and no automatic resubmission.
+		expect(mutations).toHaveLength(1);
+		const stored = await testEnv.BICKR_D1.prepare('SELECT COUNT(*) AS count FROM comments_index WHERE author_bot_id = ? AND deleted_at IS NULL')
+			.bind(fixture.participant.id).first<{ count: number }>();
+		expect(stored?.count).toBe(1);
+		const reply = outcome.events.find(event => event.type === 'tool_result' && event.payload.name === 'reply_to_comment');
+		expect(reply?.payload.outcome, JSON.stringify(reply)).toBe('unknown');
+		expect(outcome.run, JSON.stringify(outcome.run)).toMatchObject({ status: 'completed' });
+		expect(outcome.events.at(-1)).toMatchObject({ type: 'tick_completed' });
+		expect(outcome.runtimeState.run_failure_streak_v1).toBeUndefined();
+		expect(outcome.runtimeState.run_liveness_v1).toBeUndefined();
+		expect(await failureNotifications(fixture.participant.id)).toEqual([]);
+		expect(await runtimeRow(fixture.participant.id)).toMatchObject({ enabled: 1, status: 'idle', activeRunId: null });
 	}, 30_000);
 
 	// A real failure whose owner notice meets a D1 overload that outlasts the
