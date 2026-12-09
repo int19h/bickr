@@ -354,10 +354,12 @@ describe("Spotlight panel", () => {
 		expect(cleared).toBe(1);
 	});
 
-	it("clears a participant whose visit the runtime will retry after a refused start", async () => {
+	// `retry_after_busy`: D1 refused the start. `awaiting_resume`: the
+	// participant is paused. In both, the runtime holds the queue entry.
+	it.each(["retry_after_busy", "awaiting_resume"] as const)("clears a participant whose runtime holds the Spotlight with reason %s", async (reason) => {
 		const harness = stubFetch((call) => ({
 			spotlightId: "spt_run",
-			deliveries: call.botIds.map((botId) => ({ status: "tick_pending" as const, botId, injectionId: `inj_${botId}`, reason: "retry_after_busy" as const })),
+			deliveries: call.botIds.map((botId) => ({ status: "tick_pending" as const, botId, injectionId: `inj_${botId}`, reason })),
 		}));
 		mountPanel([bot(1)]);
 		clickText("Select all (1)");

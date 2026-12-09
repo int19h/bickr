@@ -14,7 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { startStubApi, type StubApi } from "./test-harness.ts";
+import type { SpotlightDeliveryResult } from "@bickr/shared/model";
+import { runCli, startStubApi, type StubApi } from "./test-harness.ts";
 
 /**
  * Released client transition fixture from commit `502ce3205b036e9b129c96770aadb3b0ecc2d069`
@@ -354,5 +355,52 @@ describe("Section 11.5: actual released 502ce320 CLI and browser clients against
 		}
 		expect(threw).toBe(true);
 		expect(failedOutput).toContain(marker);
+	}, 60_000);
+
+	it("gives the released 502ce320 CLI and the candidate CLI the same counts for a read receipt and the new pending reasons across two batches", async () => {
+		const releasedRoot = extractReleasedTree();
+		// The results that the candidate Pages route sends for each case, as
+		// test/spotlight-queue-overload.spec.ts and test/spotlight-batch.spec.ts
+		// assert them: a read receipt, a refused start, a paused participant that
+		// holds the Spotlight, and an unresolved released-runtime replay.
+		const uncertain = "Bickr could not confirm whether this participant already received the spotlight. Retry to ask again.";
+		const results: Record<string, SpotlightDeliveryResult> = {
+			bot_read: { status: "already_delivered", botId: "bot_read" },
+			bot_busy: { status: "tick_pending", botId: "bot_busy", injectionId: "inj_busy", reason: "retry_after_busy" },
+			bot_paused: { status: "tick_pending", botId: "bot_paused", injectionId: "inj_paused", reason: "awaiting_resume" },
+			bot_unresolved: { status: "not_injected", botId: "bot_unresolved", cause: "inject_error", message: uncertain },
+		};
+		const bots = Object.keys(results).map((id) => ({ id, handle: id.replace("bot_", ""), homeWorldHandle: "main", tickSettings: { enabled: true } }));
+		const sends: { botIds: string[]; spotlightId: string }[] = [];
+		stub = await startStubApi((request) => {
+			if (request.pathname === "/api/cli/refs") {
+				return { body: { ok: true, data: { ref: { id: "thr_1", path: "/w/main/f/lounge/t/thr_1", type: "thread" } } } };
+			}
+			if (request.pathname === "/api/cli/resolve/bots") return { body: { ok: true, data: { bots } } };
+			if (request.pathname === "/api/worlds/main/forums/lounge/spotlight/send") {
+				const call = request.body as unknown as { botIds: string[]; spotlightId: string };
+				sends.push({ botIds: call.botIds, spotlightId: call.spotlightId });
+				return { body: { ok: true, data: { spotlightId: call.spotlightId, deliveries: call.botIds.map((botId) => results[botId]) } } };
+			}
+			return undefined;
+		});
+		const args = ["spotlight", "send", "w/main/f/lounge/t/thr_1", "--all", "--batch-size", "2", "--format", "human"];
+
+		const released = await runReleasedCli(releasedRoot, stub.port, args);
+		const releasedSends = sends.splice(0);
+		const candidate = await runCli(stub.port, args);
+		const candidateSends = sends.splice(0);
+
+		for (const [name, run, calls] of [["released", released, releasedSends], ["candidate", candidate, candidateSends]] as const) {
+			// Both batches go out under one Spotlight ID: the pending results of
+			// batch one do not stop the run.
+			expect(calls.map((call) => call.botIds), name).toEqual([["bot_read", "bot_busy"], ["bot_paused", "bot_unresolved"]]);
+			expect(new Set(calls.map((call) => call.spotlightId)).size, name).toBe(1);
+			// Three delivered, and only the unresolved target stays owed.
+			expect(run.code, name).toBe(1);
+			expect(run.stdout, name).toContain("3 of 4 delivered, 1 still owed.");
+			expect(run.stdout, name).toMatch(/w\/main\/u\/unresolved\s+not_injected\s+Bickr could not confirm/);
+			expect(run.stderr, name).toContain("1 participant still owed this spotlight.");
+		}
 	}, 60_000);
 });
