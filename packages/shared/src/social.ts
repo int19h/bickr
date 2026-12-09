@@ -6586,12 +6586,11 @@ async function recordSpotlightDelivery(
 	db: D1DatabaseLike,
 	input: SpotlightDeliveryRowInput & { botId: string; stored: SpotlightStoredDelivery },
 ): Promise<"recorded" | "already_terminal"> {
-	// Retention: one row per (spotlight, participant), and no sweep prunes them
-	// today — the table predates this change and grows only with spotlights an
-	// owner sends by hand, which no path can produce automatically. Batching
-	// does not add rows per spotlight, only spreads the same rows across
-	// requests. Every read of the table is keyed by `spotlight_id`, so growth
-	// costs storage rather than query time.
+	// Retention: one row per (spotlight, participant).
+	// `pruneExpiredSpotlightDeliveries` removes rows older than
+	// `spotlightDeliveryRetentionDays`. Batching does not add rows per
+	// spotlight, only spreads the same rows across requests. Every read of the
+	// table is keyed by `spotlight_id`.
 	//
 	// The runtime retains the queued snapshot until delivery. This receipt
 	// tracks the target and outcome without copying the snapshot.
