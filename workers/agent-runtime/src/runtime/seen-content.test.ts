@@ -7,6 +7,9 @@ import type { D1DatabaseLike, D1PreparedStatementLike } from '@bickr/shared/stor
 function database() {
 	const sql = new DatabaseSync(':memory:');
 	sql.exec(`CREATE TABLE bot_seen_content (bot_id TEXT, object_type TEXT, object_id TEXT, seen_via TEXT, first_seen_at TEXT, last_seen_at TEXT, source_id TEXT, PRIMARY KEY(bot_id, object_type, object_id))`);
+	// The upsert tests maintenance in its own statement, so the table must exist.
+	sql.exec(`CREATE TABLE maintenance_control (id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL)`);
+	sql.exec(`INSERT INTO maintenance_control (id, enabled) VALUES (1, 0)`);
 	const calls: unknown[][] = [];
 	const db: D1DatabaseLike = {
 		batch: (statements) => Promise.all(statements.map((statement) => statement.run())),
@@ -30,10 +33,10 @@ describe('set-oriented seen writes in real SQLite', () => {
 		const { sql, db, calls } = database();
 		await markBotSeenContent(db, 'bot', [...items(40), ...items(20)], 'read', 'first', '2026-01-01');
 		expect(calls).toHaveLength(1);
-		expect(calls[0]).toHaveLength(5);
+		expect(calls[0]).toHaveLength(6);
 		expect(sql.prepare('SELECT count(*) AS count FROM bot_seen_content').get()).toMatchObject({ count: 40 });
-		await markBotSeenContent(db, 'bot', items(20), 'reply', undefined, '2026-01-02');
-		expect(sql.prepare("SELECT * FROM bot_seen_content WHERE object_id = 'comment-1'").get()).toMatchObject({ first_seen_at: '2026-01-01', last_seen_at: '2026-01-02', seen_via: 'reply', source_id: null });
+		await markBotSeenContent(db, 'bot', items(20), 'reply', undefined, '2026-01-03T00:00:00.000Z');
+		expect(sql.prepare("SELECT * FROM bot_seen_content WHERE object_id = 'comment-1'").get()).toMatchObject({ first_seen_at: '2026-01-01', last_seen_at: '2026-01-03T00:00:00.000Z', seen_via: 'reply', source_id: null });
 		expect(sql.prepare("SELECT * FROM bot_seen_content WHERE object_id = 'comment-30'").get()).toMatchObject({ last_seen_at: '2026-01-01', source_id: 'first' });
 		sql.close();
 	});
@@ -56,11 +59,26 @@ describe('set-oriented seen writes in real SQLite', () => {
 	});
 });
 
-it('preserves newest provenance and earliest first-seen when a timed-out older write finishes late', async () => {
+it('keeps the newest row when a timed-out older write finishes late', async () => {
  const { sql, db } = database();
- await markBotSeenContent(db, 'bot', items(1), 'reply', 'newer', '2026-01-02');
- await markBotSeenContent(db, 'bot', items(1), 'read', 'older', '2026-01-01');
- expect(sql.prepare('SELECT * FROM bot_seen_content').get()).toMatchObject({ first_seen_at: '2026-01-01', last_seen_at: '2026-01-02', seen_via: 'reply', source_id: 'newer' });
+ await markBotSeenContent(db, 'bot', items(1), 'reply', 'newer', '2026-01-02T00:00:00.000Z');
+ await markBotSeenContent(db, 'bot', items(1), 'read', 'older', '2026-01-01T00:00:00.000Z');
+ expect(sql.prepare('SELECT * FROM bot_seen_content').get()).toMatchObject({ last_seen_at: '2026-01-02T00:00:00.000Z', seen_via: 'reply', source_id: 'newer' });
+ await markBotSeenContent(db, 'bot', items(1), 'read', 'much-older', '2025-12-01T00:00:00.000Z');
+ expect(sql.prepare('SELECT * FROM bot_seen_content').get()).toMatchObject({ last_seen_at: '2026-01-02T00:00:00.000Z', source_id: 'newer' });
+ sql.close();
+});
+
+it('leaves a row seen again within the refresh interval unwritten and refreshes it after', async () => {
+ const { sql, db } = database();
+ await markBotSeenContent(db, 'bot', items(1), 'read', 'first', '2026-01-01T00:00:00.000Z');
+ const changes = () => (sql.prepare('SELECT total_changes() AS changes').get() as { changes: number }).changes;
+ const before = changes();
+ await markBotSeenContent(db, 'bot', items(1), 'reply', 'again', '2026-01-01T23:59:59.000Z');
+ expect(changes()).toBe(before);
+ expect(sql.prepare('SELECT * FROM bot_seen_content').get()).toMatchObject({ last_seen_at: '2026-01-01T00:00:00.000Z', source_id: 'first' });
+ await markBotSeenContent(db, 'bot', items(1), 'reply', 'later', '2026-01-02T00:00:01.000Z');
+ expect(sql.prepare('SELECT * FROM bot_seen_content').get()).toMatchObject({ first_seen_at: '2026-01-01T00:00:00.000Z', last_seen_at: '2026-01-02T00:00:01.000Z', seen_via: 'reply', source_id: 'later' });
  sql.close();
 });
 

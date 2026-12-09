@@ -27,7 +27,7 @@ const pins = { only: ['google-ai-studio/flex', 'google-vertex/global/flex'], ign
 const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
 type LocalRuntime = {
 	env: Parameters<typeof handleAgentRuntimeRequest>[1] & { USER_BOTS?: object };
-	runTick(botId: string, trigger: 'manual', options: object): Promise<{ status: string; runId: string }>;
+	runTick(botId: string, trigger: 'manual', options: object): Promise<{ kind: 'run'; run: { status: string; runId: string } }>;
 	callProvider(settings: LocalizedProviderSettings, messages: unknown[], tools: unknown[], runId: string, seq: number, signal: AbortSignal, botId: string): Promise<unknown>;
 	runProviderLoop(bot: { id: string }, settings: LocalizedProviderSettings, runId: string, messages: unknown[], context: { signal: AbortSignal }): Promise<unknown>;
 	clearHistory(botId: string): Promise<unknown>;
@@ -152,7 +152,8 @@ async function fixture(handle: string, routing: JsonObject = pins) {
 					return runtime.callProvider(settings, [{ role: 'user', content: 'Act.' }], [], runId, 1, context.signal, bot.id);
 				};
 				try {
-					const result = await runtime.runTick(participant.id, 'manual', {});
+					// A manual visit always has a run, never a Spotlight no-visit answer.
+					const { run: result } = await runtime.runTick(participant.id, 'manual', {});
 					const saved = new RunLiveness(state.storage).read();
 					expect(saved).toBeNull();
 					return result;

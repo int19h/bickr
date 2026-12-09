@@ -180,6 +180,29 @@ function legacyLoopHistoryRuntime(rows: LoopMessageRowForTest[]) {
 	};
 }
 
+/**
+ * Index rows that make a fake participant, its owner and its home world live,
+ * because an owner notice is inserted only while its participant is live.
+ */
+async function seedLiveParticipantIndex(bot: { id: string; ownerUserId: string; homeWorldId: string; homeWorldHandle: string; handle: string }) {
+	const db = testEnv.BICKR_D1;
+	const at = "2026-05-07T00:00:00.000Z";
+	const claim = (keyKind: string, scope: string, value: string, entityKind: string, entityId: string) =>
+		db.prepare(`INSERT INTO entity_lifecycle_identity_claims (key_kind,key_scope,key_value,entity_kind,entity_id,owner_user_id,claim_state,created_at,updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`).bind(keyKind, scope, value, entityKind, entityId, bot.ownerUserId, at, at);
+	await db.batch([
+		claim("user_handle", "global", bot.ownerUserId, "account", bot.ownerUserId),
+		db.prepare(`INSERT INTO users_index (user_id,handle,display_name,created_at,updated_at) VALUES (?, ?, ?, ?, ?)`)
+			.bind(bot.ownerUserId, bot.ownerUserId, bot.ownerUserId, at, at),
+		claim("world_handle", "global", bot.homeWorldHandle, "world", bot.homeWorldId),
+		db.prepare(`INSERT INTO worlds_index (world_id,handle,name,description,created_by_user_id,visibility,created_at,updated_at)
+			VALUES (?, ?, ?, '', ?, 'public', ?, ?)`).bind(bot.homeWorldId, bot.homeWorldHandle, bot.homeWorldHandle, bot.ownerUserId, at, at),
+		claim("bot_handle", bot.homeWorldId, bot.handle, "bot", bot.id),
+		db.prepare(`INSERT INTO bots_index (bot_id,home_world_id,home_world_handle,handle,display_name,owner_user_id,short_bio,created_at,updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)`).bind(bot.id, bot.homeWorldId, bot.homeWorldHandle, bot.handle, bot.handle, bot.ownerUserId, at, at),
+	]);
+}
+
 describe("Tick limits and recovery", () => {
 
 		it("does not count failed parallel calls toward the iteration limit", async () => {
@@ -2312,6 +2335,7 @@ describe("Tick limits and recovery", () => {
 				requiredToolName: providerCompactionSummaryProperty,
 			} satisfies RuntimeErrorCause;
 
+		await seedLiveParticipantIndex(bot);
 		await recordBotRuntimeFailureHumanNotification(testEnv.BICKR_D1, {
 			bot,
 			runId: "run-schema-invalid-notice",
@@ -2350,6 +2374,7 @@ describe("Tick limits and recovery", () => {
 				cause: { kind: "provider_empty_response" },
 			} satisfies RuntimeErrorCause;
 
+		await seedLiveParticipantIndex(bot);
 		await recordBotRuntimeFailureHumanNotification(testEnv.BICKR_D1, {
 			bot,
 			runId: "run-empty-provider-notice",

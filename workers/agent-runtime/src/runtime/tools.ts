@@ -34,13 +34,12 @@ import {
 	type SeenContentItem,
 	queryBotFollowUsernamesByHandle,
 	readThread,
-	recordSpotlightToolHumanNotification,
 	rootCommentForThread,
 	searchBots,
 	searchThreadsWithKeys,
 	unfollowBot,
 } from '@bickr/shared/social';
-import { listForums, RepositoryError } from '@bickr/shared/repository';
+import { forumInWorld, listSharedForums, RepositoryError } from '@bickr/shared/repository';
 import { planEnabled } from '@bickr/shared/note-settings';
 import { InputError, normalizeHandleText } from '@bickr/shared/validation';
 import { legacyStoredToolResultEnvelope } from '@bickr/shared/legacy-tool-result-adapter';
@@ -191,7 +190,7 @@ export class RuntimeTools {
 				envelope = { kind: 'notifications_checked', events: [] };
 				break;
 			case 'list_accessible_forums': {
-				const forums = (await listForums(this.runtime.env.BICKR_D1, bot.homeWorldHandle)).filter((forum) => !forum.personalBotId);
+				const forums = await listSharedForums(this.runtime.env.BICKR_D1, bot.homeWorldHandle);
 				result = forums;
 				envelope = { kind: 'forums_listed', forums };
 				break;
@@ -941,8 +940,7 @@ export class RuntimeTools {
 
 	private async forumFromArgs(bot: BotDocument, args: Record<string, unknown>) {
 		if (typeof args.forumId === 'string') {
-			const forums = await listForums(this.runtime.env.BICKR_D1, bot.homeWorldHandle);
-			const forum = forums.find((item) => item.id === args.forumId);
+			const forum = await forumInWorld(this.runtime.env.BICKR_D1, bot.homeWorldHandle, args.forumId);
 			if (!forum) {
 				throw new AgentRepositoryError('not_found', agentIssue('issue.tool.forumNotFound', {}), 404);
 			}
@@ -1468,11 +1466,11 @@ export async function completeToolBookkeeping(
 	const bookkeeping = result.bookkeeping;
 	if (!bookkeeping) return failures;
 	const attempt = async (operation: string, work: (db: D1DatabaseLike, signal: AbortSignal) => Promise<unknown>): Promise<void> => {
-		try { await boundedCleanup(operation, signal => work(guardRuntimeD1(db, () => beforeDispatch(signal)), signal)); }
+		try { await boundedCleanup(operation, signal => work(guardRuntimeD1(db, () => beforeDispatch(signal), signal), signal)); }
 		catch (error) { failures.push({ operation, cause: runtimeErrorCause(error) }); }
 	};
+	// The spotlight owner's notices for this result go through the runtime's
+	// pending owner notices (`BotRuntime.finishToolBookkeeping`), not here.
 	await attempt('seen_content', (db, signal) => markBotSeenContent(db, bot.id, bookkeeping.seenItems, `tool:${result.name}`, runId, new Date().toISOString(), signal));
-	const spotlightId = bookkeeping.spotlightId;
-	if (spotlightId) await attempt('spotlight_notification', db => recordSpotlightToolHumanNotification(db, { bot, runId, spotlightId, envelope: result.envelope }));
 	return failures;
 }

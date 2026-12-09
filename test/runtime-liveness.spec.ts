@@ -11,13 +11,15 @@ import { botText, type BotText } from '../workers/agent-runtime/src/localization
 import type { BotInferenceSubmissionMessage, BotRuntimeEvent, BotRuntimeEventType } from '@bickr/shared/model';
 import type { RuntimeBotDocument } from '../workers/agent-runtime/src/types';
 import { recordD1Calls } from './helpers/d1-call-boundary';
+import { d1OverloadMessage } from './helpers/visit-recorder';
+import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import { authCookie, createBotForTest, seedWorld, testEnv } from './helpers/index-harness';
 
 const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
 type InspectRuntime = {
-	withRunExecution<T>(runId: string, operation: () => T): T;
+	withRunExecution<T>(runId: string, signal: AbortSignal, operation: () => T): T;
 	env: { BICKR_D1: D1DatabaseLike };
-	admitTick(botId: string, trigger: 'manual', options: object): Promise<{ admitted: boolean; result?: { status: string } }>;
+	admitTick(botId: string, trigger: 'manual', options: object): Promise<{ admitted: boolean; result?: { kind: string; run?: { status: string } } }>;
 	effectiveProviderSettings: () => Promise<object>;
 	activeRunId: string | null;
 	activeAbortController: AbortController | null;
@@ -86,13 +88,13 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 			const firstRead = Promise.withResolvers<void>();
 			const resume = Promise.withResolvers<void>();
 			const { binding, calls } = recordD1Calls(original.BICKR_D1, async ({ method, queries }) => {
-				if (calls.length === 1 && method === 'first' && queries[0]?.sql.includes('SELECT bot_id AS id FROM bots_index WHERE bot_id = ? AND deleted_at IS NULL')) {
+				if (calls.length === 1 && method === 'all' && queries[0]?.sql.includes('WITH RECURSIVE chain(bot_id, depth)')) {
 					firstRead.resolve();
 					await resume.promise;
 				}
 			});
 			runtime.env = { ...original, BICKR_D1: binding };
-			const refresh = runtime.withRunExecution(runId, () => runtime.botWithCurrentRuntimeBudget(participant))
+			const refresh = runtime.withRunExecution(runId, runtime.activeAbortController!.signal, () => runtime.botWithCurrentRuntimeBudget(participant))
 				.catch((error: unknown) => error);
 			try {
 				await Promise.race([firstRead.promise, refresh]);
@@ -114,6 +116,49 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 		});
 	});
 
+	it('ends the overload backoff of a default-binding read when Stop aborts the run', async () => {
+		const { stub, bot, runId } = await running('budget-refresh-backoff');
+		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
+		const participant = { ...document, text: botText('en') };
+		await runInDurableObject(stub, async instance => {
+			const runtime = instance as unknown as InspectRuntime;
+			const original = runtime.env;
+			// Only the visit's first participant read meets overload. Stop's own reads and release still reach D1.
+			let refused = false;
+			const { binding, calls } = recordD1Calls(original.BICKR_D1, async ({ queries }) => {
+				if (refused || !queries[0]?.sql.includes('WITH RECURSIVE chain(bot_id, depth)')) return;
+				refused = true;
+				throw new Error(d1OverloadMessage);
+			});
+			const reads = () => calls.filter(call => call.queries[0]?.sql.includes('WITH RECURSIVE chain(bot_id, depth)'));
+			const waiting = Promise.withResolvers<void>();
+			const waitSignals: (AbortSignal | undefined)[] = [];
+			// The backoff ends only on abort, so a read without the run's signal never settles.
+			const sleep = (_ms: number, signal?: AbortSignal) => {
+				waitSignals.push(signal);
+				waiting.resolve();
+				return new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+			};
+			runtime.env = { ...original, BICKR_D1: withD1OverloadBoundary(binding as unknown as D1Database, { sleep, random: () => 0 }) as unknown as D1DatabaseLike };
+			// The read builds its bindings with no explicit signal.
+			const refresh = runtime.withRunExecution(runId, runtime.activeAbortController!.signal, () => runtime.botWithCurrentRuntimeBudget(participant))
+				.catch((error: unknown) => error);
+			try {
+				await waiting.promise;
+				expect(reads()).toHaveLength(1);
+				expect(waitSignals[0]).toBe(runtime.activeAbortController!.signal);
+				expect(await runtime.stopTick(bot.id)).toMatchObject({ kind: 'stopped' });
+				const outcome = await Promise.race([refresh, new Promise(resolve => setTimeout(() => resolve('still waiting'), 2_000))]);
+				expect(outcome).not.toBe('still waiting');
+				// The abort ends the wait with no further attempt, and the visit gets no fallback.
+				expect(outcome).not.toBe(participant);
+				expect(outcome).toMatchObject({ name: expect.stringMatching(/TickStoppedError|AbortError/) });
+			} finally {
+				runtime.env = original;
+			}
+		});
+	});
+
 	it('keeps the cached compaction budget when the participant lookup fails during a live visit', async () => {
 		const { stub, bot, runId } = await running('budget-refresh-fallback');
 		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
@@ -124,7 +169,7 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 			const { binding, calls } = recordD1Calls(original.BICKR_D1, async () => { throw new Error('temporary D1 failure'); });
 			runtime.env = { ...original, BICKR_D1: binding };
 			try {
-				const refreshed = await runtime.withRunExecution(runId, () => runtime.botWithCurrentRuntimeBudget(participant));
+				const refreshed = await runtime.withRunExecution(runId, runtime.activeAbortController!.signal, () => runtime.botWithCurrentRuntimeBudget(participant));
 				expect(refreshed).toBe(participant);
 				expect(calls).toHaveLength(1);
 			} finally {
@@ -145,7 +190,7 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 		await runInDurableObject(stub, (instance, state) => {
 			const runtime = instance as unknown as InspectRuntime;
 			expect(runtime.activeRunId).toBeNull();
-			expect(() => runtime.withRunExecution(runId, () => runtime.appendEvent(runId, 'tool_result', {}))).toThrow();
+			expect(() => runtime.withRunExecution(runId, new AbortController().signal, () => runtime.appendEvent(runId, 'tool_result', {}))).toThrow();
 			expect(new RunLiveness(state.storage).read()).toBeNull();
 			expect(state.storage.sql.exec<{ type: string }>('SELECT type FROM events WHERE run_id = ? AND type = ?', runId, 'tick_failed').toArray()).toHaveLength(1);
 		});
@@ -184,7 +229,7 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 			expect(renderStoredLoopMessage(messages[1]!, testResultContext).content).toBe(unknownToolOutcomeMessage(botText('en'), 'reply_to_comment'));
 			expect(messages[0]?.message_json).toContain('I should reply to the comment.');
 			expect(runtime.activeRunId).toBeNull();
-			expect(() => runtime.withRunExecution(runId, () => runtime.appendEvent(runId, 'assistant_message', {}))).toThrow();
+			expect(() => runtime.withRunExecution(runId, new AbortController().signal, () => runtime.appendEvent(runId, 'assistant_message', {}))).toThrow();
 			expect(state.storage.sql.exec('SELECT seq FROM events WHERE type = ?', 'tick_stopped').toArray()).toHaveLength(1);
 		});
 	});
@@ -201,10 +246,10 @@ describe('admission cancellation fence in real D1', () => {
 		const { claimRuntimeRun, releaseRuntimeRun } = await import('../workers/agent-runtime/src/runtime/bot-runtime');
 		const now = new Date().toISOString();
 		const lease = new Date(Date.now() + runInactivityMs).toISOString();
-		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, runId, lease, now, 'spotlight', null)).toBe(false);
-		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, 'successor-fence', lease, now, 'spotlight', runId)).toBe(true);
+		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, runId, lease, now, 'spotlight', null)).toBe('refused');
+		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, 'successor-fence', lease, now, 'spotlight', runId)).toBe('claimed');
 		expect(await releaseRuntimeRun(testEnv.BICKR_D1, { botId: bot.id, runId: 'successor-fence', status: 'idle', nextDueAt: null, lastError: null, now })).toBe(true);
-		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, runId, lease, now, 'spotlight', null)).toBe(false);
+		expect(await claimRuntimeRun(testEnv.BICKR_D1, bot.id, runId, lease, now, 'spotlight', null)).toBe('refused');
 	});
 });
 
@@ -227,7 +272,7 @@ it('finalizes a rejected admission claim immediately with the original cause', a
 			},
 		}) };
 		try {
-			expect(await runtime.admitTick(bot.id, 'manual', {})).toMatchObject({ admitted: false, result: { status: 'failed' } });
+			expect(await runtime.admitTick(bot.id, 'manual', {})).toMatchObject({ admitted: false, result: { kind: 'run', run: { status: 'failed' } } });
 			expect(new RunLiveness(state.storage).read()).toBeNull();
 			const failure = state.storage.sql.exec<{ value_json: string }>(
 				"SELECT value_json FROM runtime_state WHERE key = 'run_failure_streak_v1'",

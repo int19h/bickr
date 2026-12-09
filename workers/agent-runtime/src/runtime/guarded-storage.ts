@@ -1,3 +1,4 @@
+import { d1OverloadBoundaryParts, withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import type { D1DatabaseLike, D1PreparedStatementLike, KVNamespaceLike } from '@bickr/shared/storage';
 
 export type RuntimeDataBindings = {
@@ -5,8 +6,22 @@ export type RuntimeDataBindings = {
 	BICKR_KV: KVNamespaceLike;
 };
 
-/** Check authority at the binding boundary, including calls inside shared helpers. */
-export function guardRuntimeD1(db: D1DatabaseLike, beforeDispatch: () => void): D1DatabaseLike {
+/**
+ * Check authority at the binding boundary, including calls inside shared
+ * helpers. When `db` is behind `withD1OverloadBoundary`, the guard goes under
+ * that boundary, so it runs before every physical attempt, an overload retry
+ * included. `signal`, when given, ends an overload retry wait early.
+ */
+export function guardRuntimeD1(db: D1DatabaseLike, beforeDispatch: () => void, signal?: AbortSignal): D1DatabaseLike {
+	const boundary = d1OverloadBoundaryParts(db);
+	if (boundary) {
+		const guarded = guardEachDispatch(boundary.inner as unknown as D1DatabaseLike, beforeDispatch);
+		return withD1OverloadBoundary(guarded as unknown as D1Database, { ...boundary.options, ...(signal ? { signal } : {}) }) as unknown as D1DatabaseLike;
+	}
+	return guardEachDispatch(db, beforeDispatch);
+}
+
+function guardEachDispatch(db: D1DatabaseLike, beforeDispatch: () => void): D1DatabaseLike {
 	const originals = new WeakMap<D1PreparedStatementLike, D1PreparedStatementLike>();
 	const wrap = (statement: D1PreparedStatementLike): D1PreparedStatementLike => {
 		const guarded: D1PreparedStatementLike = {

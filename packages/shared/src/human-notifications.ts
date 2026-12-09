@@ -1,6 +1,7 @@
 import { makeId } from "./ids";
 import { localizedTextFromStored, type BotSummary, type HumanNotificationType, type LocalizedText } from "./model";
-import { chunks, d1MaxBoundParameters, type D1DatabaseLike } from "./storage";
+import { batchWhileMaintenanceOff, maintenanceOffSql, type MaintenanceGatedWrite } from "./maintenance";
+import type { D1DatabaseLike, D1PreparedStatementLike } from "./storage";
 
 export type HumanNotificationInput = {
 	userId: string;
@@ -44,11 +45,108 @@ export type HumanNotificationInsertRow = {
 	createdAt: string;
 };
 
-export async function insertHumanNotification(
+/**
+ * A record that an owner notice is about. The notice is true only while every
+ * one of its sources is live: deleting the content or the participant retracts
+ * the notice, so a late insert must not bring it back.
+ */
+export type HumanNotificationSource = { kind: "participant" | "thread" | "comment"; id: string };
+
+/**
+ * SQL that is true while the participant named by `parameter` is live: not
+ * deleted, with a live owner and home world.
+ */
+export function liveParticipantSql(parameter: string): string {
+	return `EXISTS (SELECT 1 FROM bots_index AS actor JOIN users_index AS owner ON owner.user_id = actor.owner_user_id
+		JOIN worlds_index AS home ON home.world_id = actor.home_world_id
+		WHERE actor.bot_id = ${parameter} AND actor.deleted_at IS NULL AND actor.lifecycle_state = 'active'
+		AND owner.deleted_at IS NULL AND owner.lifecycle_state = 'active'
+		AND home.deleted_at IS NULL AND home.lifecycle_state = 'active')`;
+}
+
+/** SQL that is true while the thread named by `parameter` and its forum are live. */
+export function liveThreadSql(parameter: string): string {
+	return `EXISTS (SELECT 1 FROM threads_index AS thread JOIN forums_index AS forum ON forum.forum_id = thread.forum_id
+		WHERE thread.thread_id = ${parameter} AND thread.deleted_at IS NULL AND forum.deleted_at IS NULL)`;
+}
+
+/** SQL that is true while the comment named by `parameter`, its thread and its forum are live. */
+export function liveCommentSql(parameter: string): string {
+	return `EXISTS (SELECT 1 FROM comments_index AS comment JOIN threads_index AS thread ON thread.thread_id = comment.thread_id
+		JOIN forums_index AS forum ON forum.forum_id = thread.forum_id
+		WHERE comment.comment_id = ${parameter} AND comment.deleted_at IS NULL AND thread.deleted_at IS NULL AND forum.deleted_at IS NULL)`;
+}
+
+function liveSourcesSql(sources: readonly HumanNotificationSource[]): string {
+	return sources.map((source) => {
+		switch (source.kind) {
+			case "participant": return liveParticipantSql("?");
+			case "thread": return liveThreadSql("?");
+			case "comment": return liveCommentSql("?");
+		}
+	}).join(" AND ");
+}
+
+/**
+ * The result of an owner notice write. `settled` also covers a notice that D1
+ * did not need, because a source is gone or the event key exists. The caller
+ * retires a settled notice and keeps a held one.
+ */
+export type OwnerNoticeWrite = MaintenanceGatedWrite;
+
+/**
+ * Insert one owner notice while all of its sources are live and maintenance
+ * is off. Both checks are in the insert itself. A deletion that commits first
+ * always wins, so a retry after the deletion inserts nothing. Maintenance
+ * that starts first also wins, so no retry can write during the freeze. A
+ * repeat with the same event key inserts nothing.
+ */
+export function insertHumanNotificationWhileLive(
 	db: D1DatabaseLike,
 	input: HumanNotificationInput,
-): Promise<void> {
-	await insertHumanNotificationRows(db, [humanNotificationInsertRow(input)]);
+	sources: readonly HumanNotificationSource[],
+): D1PreparedStatementLike {
+	if (sources.length === 0) throw new RangeError("An owner notice needs at least one source.");
+	const row = humanNotificationInsertRow(input);
+	return db
+		.prepare(
+			`INSERT OR IGNORE INTO human_notifications (
+				notification_id, user_id, world_id, event_key, notification_type,
+				actor_bot_id, actor_handle, actor_display_name, actor_display_name_lang,
+				source_type, source_id, target_type, target_id,
+				title, title_lang, body, body_lang, url_path, spotlight_id, spotlight_label,
+				created_at, read_at, archived_at
+			) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL
+			WHERE ${liveSourcesSql(sources)} AND ${maintenanceOffSql}`,
+		)
+		.bind(...humanNotificationInsertBindings(row), ...sources.map((source) => source.id));
+}
+
+/**
+ * Update the Spotlight fields of an owner notice that already exists with this
+ * event key, under the same source and maintenance conditions as the insert.
+ */
+export function annotateSpotlightHumanNotificationWhileLive(
+	db: D1DatabaseLike,
+	input: HumanNotificationInput & { spotlightId: string; spotlightLabel: string },
+	sources: readonly HumanNotificationSource[],
+): D1PreparedStatementLike {
+	if (sources.length === 0) throw new RangeError("An owner notice needs at least one source.");
+	const title = localizedTextFromStored(input.title);
+	const body = localizedTextFromStored(input.body);
+	return db
+		.prepare(
+			`UPDATE human_notifications
+			 SET spotlight_id = ?, spotlight_label = ?, title = ?, title_lang = ?, body = ?, body_lang = ?, url_path = ?
+			 WHERE user_id = ? AND event_key = ? AND ${liveSourcesSql(sources)} AND ${maintenanceOffSql}`,
+		)
+		.bind(input.spotlightId, input.spotlightLabel, title.text, title.lang, body.text, body.lang, input.urlPath,
+			input.userId, input.eventKey, ...sources.map((source) => source.id));
+}
+
+/** Run the write statements of one owner notice in one maintenance-gated batch. */
+export function writeOwnerNotice(db: D1DatabaseLike, writes: readonly D1PreparedStatementLike[]): Promise<OwnerNoticeWrite> {
+	return batchWhileMaintenanceOff(db, writes);
 }
 
 export function humanNotificationInsertRow(input: HumanNotificationInput): HumanNotificationInsertRow {
@@ -78,32 +176,6 @@ export function humanNotificationInsertRow(input: HumanNotificationInput): Human
 		spotlightLabel: input.spotlightLabel ?? null,
 		createdAt: input.now,
 	};
-}
-
-export async function insertHumanNotificationRows(
-	db: D1DatabaseLike,
-	rows: HumanNotificationInsertRow[],
-): Promise<void> {
-	if (rows.length === 0) {
-		return;
-	}
-	const parametersPerRow = 21;
-	const maxRowsPerStatement = Math.floor(d1MaxBoundParameters / parametersPerRow);
-	const statements = chunks(rows, maxRowsPerStatement).map((batch) => {
-		const values = batch.map(() => "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)").join(", ");
-		return db
-			.prepare(
-				`INSERT OR IGNORE INTO human_notifications (
-					notification_id, user_id, world_id, event_key, notification_type,
-					actor_bot_id, actor_handle, actor_display_name, actor_display_name_lang,
-					source_type, source_id, target_type, target_id,
-					title, title_lang, body, body_lang, url_path, spotlight_id, spotlight_label,
-					created_at, read_at, archived_at
-				) VALUES ${values}`,
-			)
-			.bind(...batch.flatMap(humanNotificationInsertBindings));
-	});
-	await db.batch(statements);
 }
 
 export function humanNotificationInsertBindings(row: HumanNotificationInsertRow): unknown[] {

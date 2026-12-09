@@ -5,7 +5,8 @@ import { parseCreateCommentInput, InputError } from '@bickr/shared/validation';
 import { RepositoryError } from '@bickr/shared/repository';
 import { maintenanceFailureResponse } from '@bickr/shared/maintenance';
 import { BotRuntime, apiErrorPayload, toolFailurePayload } from './bot-runtime';
-import { ToolCommittedOutcomeError, ToolOutcomeUnknownError } from '../errors';
+import { ToolCommittedOutcomeError, ToolOutcomeUnknownError, runtimeErrorCause } from '../errors';
+import { ServiceBusyError, isRefusedOverload, serviceBusyMessage, serviceBusyUnknownOutcomeMessage } from '@bickr/shared/d1-errors';
 import { botText } from '../localization';
 
 const text = botText('en');
@@ -57,6 +58,23 @@ describe('bot service errors', () => {
 
 	it('classifies a typed maintenance refusal as not committed despite HTTP 503', async () => {
 		await expect(request(maintenanceFailureResponse(new Error('unavailable')))).rejects.toBeInstanceOf(RepositoryError);
+	});
+
+	it('keeps a forum overload typed: an unknown write outcome keeps its busy cause', async () => {
+		const unknown = await request(Response.json({ ok: false, error: 'service_busy_unknown_outcome', message: serviceBusyUnknownOutcomeMessage }, { status: 503 })).catch(error => error);
+		expect(unknown).toBeInstanceOf(ToolOutcomeUnknownError);
+		const original = (unknown as ToolOutcomeUnknownError).originalError;
+		expect(original).toBeInstanceOf(ServiceBusyError);
+		expect((original as ServiceBusyError).code).toBe('service_busy_unknown_outcome');
+		expect(runtimeErrorCause(unknown)).toEqual({ kind: 'tool_outcome_unknown', cause: { kind: 'service_busy' } });
+		expect(isRefusedOverload(original)).toBe(false);
+	});
+
+	it('keeps a forum pure-read overload refusal as a refusal, not an unknown outcome', async () => {
+		const refusal = await request(Response.json({ ok: false, error: 'service_busy', message: serviceBusyMessage }, { status: 503 })).catch(error => error);
+		expect(refusal).toBeInstanceOf(ServiceBusyError);
+		expect(isRefusedOverload(refusal)).toBe(true);
+		expect(runtimeErrorCause(refusal)).toEqual({ kind: 'service_busy' });
 	});
 
 	it('classifies an acknowledged write with a deleted result as completed', async () => {

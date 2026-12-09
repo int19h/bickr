@@ -67,7 +67,9 @@ export async function dispatchDueBots(
 									method: 'POST',
 									signal,
 									headers,
-									body: JSON.stringify({ background: true }),
+									// A sweep can start up to `scheduledDispatchBudget` visits;
+									// spread their setup so D1 does not take them all at once.
+									body: JSON.stringify({ background: true, spreadStart: true }),
 								}),
 							),
 					);

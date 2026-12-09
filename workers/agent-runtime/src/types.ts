@@ -28,6 +28,8 @@ import type {
 	SpotlightSyntheticContext,
 } from '@bickr/shared/model';
 import type { SeenContentItem } from '@bickr/shared/social';
+import type { RuntimeErrorCause } from '@bickr/shared/runtime-errors';
+import type { SpotlightTickDetail } from '@bickr/shared/spotlight-delivery-protocol';
 import type { ToolResultEnvelope, ToolResultProfileAction } from '@bickr/shared/tool-results';
 import type { ProviderToolDefinition } from './prompt-and-tools';
 import type { ProviderSettings, LocalizedProviderSettings } from './provider-requests';
@@ -371,6 +373,8 @@ export type ProviderUsageExportRow = ProviderUsageRow & {
 	id: number;
 	request_seq: number;
 	provider_base_url: string;
+	/** 1 when the provider name changed after an earlier export sent the row. */
+	central_name_pending: number;
 };
 
 export type ProviderTokenCalibrationSampleRow = {
@@ -468,7 +472,36 @@ export type TickRunResult = {
 	runId: string;
 	status: 'already_running' | 'completed' | 'failed' | 'paused' | 'queued' | 'started' | 'stopped';
 	error?: string;
+	/**
+	 * The structured cause of a failed admission. It stays inside the runtime:
+	 * the tick route decides from it whether a refused Spotlight start left its
+	 * queue entry owed, and never sends it on the wire.
+	 */
+	failureCause?: RuntimeErrorCause | string;
 };
+
+/**
+ * The wire form of a tick answer. A Spotlight no-visit answer has no `runId`.
+ * `spotlightDelivery` rides on an outer status that older senders understand.
+ */
+export type TickReply = {
+	runId?: string;
+	status: TickRunResult['status'];
+	error?: string;
+	spotlightDelivery?: SpotlightTickDetail;
+};
+
+/** Why a Spotlight request needs no visit. */
+export type SpotlightNoVisitDisposition = 'already_read' | 'missing';
+
+/**
+ * The answer to a tick request. A `run` names the run that started, ended or
+ * was refused. A Spotlight that no visit needs has no run, so it gives journal
+ * and event code no run ID.
+ */
+export type TickRequestResult =
+	| { kind: 'run'; run: TickRunResult }
+	| { kind: 'spotlight_no_visit'; disposition: SpotlightNoVisitDisposition };
 
 export type TickMode = 'normal' | 'spotlight';
 
@@ -506,6 +539,11 @@ export type TickOptions = {
 	 * ordinary visits deliberately skip spotlight injections.
 	 */
 	deferred?: boolean;
+	/**
+	 * This background visit is one of many started together, so it waits a
+	 * random part of `visitStartSpreadMs` after admission before its setup.
+	 */
+	spreadStart?: boolean;
 };
 
 export type AdmittedTick = {
@@ -524,7 +562,7 @@ export type TickAdmission =
 		}
 	| {
 			admitted: false;
-			result: TickRunResult;
+			result: TickRequestResult;
 		};
 
 /**
@@ -573,7 +611,6 @@ export type QueuedSpotlightTick = {
 export type PendingSpotlightTick = {
 	spotlightId: string;
 	injectionIds: string[];
-	entries: QueuedSpotlightTick[];
 };
 
 export type RunContext = {

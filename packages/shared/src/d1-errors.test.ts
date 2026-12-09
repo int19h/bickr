@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	D1OverloadError,
+	d1OverloadKind,
 	d1OverloadErrorMessages,
 	d1PreExecutionErrorMessages,
 	isD1KnownNonCommitError,
@@ -7,6 +9,9 @@ import {
 	isD1PreExecutionError,
 	isD1RollbackError,
 	isD1UniqueConstraintError,
+	isRefusedOverload,
+	isTypedOverloadError,
+	ServiceBusyError,
 } from "./d1-errors";
 
 describe("isD1UniqueConstraintError", () => {
@@ -33,7 +38,7 @@ describe("isD1RollbackError and isD1KnownNonCommitError", () => {
 	});
 
 	it("classifies documented D1 pre-execution errors as known non-commits and leaves mid-execution/transport errors unknown", () => {
-		expect(d1PreExecutionErrorMessages).toHaveLength(9);
+		expect(d1PreExecutionErrorMessages).toHaveLength(7);
 		for (const documented of d1PreExecutionErrorMessages) {
 			expect(isD1PreExecutionError(new Error(`D1_ERROR: ${documented}`)), documented).toBe(true);
 			expect(isD1KnownNonCommitError(new Error(`D1_ERROR: ${documented}`)), documented).toBe(true);
@@ -109,5 +114,80 @@ describe("isD1OverloadError (10.1, 10.6)", () => {
 
 		expect(isD1OverloadError(new Error("D1_ERROR: Network connection lost."))).toBe(false);
 		expect(isD1OverloadError("D1 DB is overloaded. Too many requests queued.")).toBe(false);
+	});
+});
+
+describe("d1OverloadKind", () => {
+	it("names each documented overload, with or without the final period, and across causes", () => {
+		const cases = [
+			["D1 DB is overloaded. Requests queued for too long", "queue_timeout"],
+			["D1 DB is overloaded. Too many requests queued", "queue_full"],
+			["D1 DB is overloaded. Too many resources consumed within a 10 second window", "resource_window"],
+		] as const;
+		for (const [message, kind] of cases) {
+			for (const suffix of ["", "."]) {
+				const raw = new Error(`D1_ERROR: ${message}${suffix}`);
+				expect(d1OverloadKind(raw), message).toBe(kind);
+				expect(d1OverloadKind(new Error("outer", { cause: raw })), message).toBe(kind);
+				expect(d1OverloadKind(new D1OverloadError(kind, raw))).toBe(kind);
+			}
+		}
+	});
+
+	it("recognizes nothing else", () => {
+		for (const message of [
+			...d1PreExecutionErrorMessages,
+			"D1_ERROR: Network connection lost.",
+			"D1 DB reset because its code was updated.",
+			"D1_ERROR: UNIQUE constraint failed: bots_index.handle",
+			"LIKE or GLOB pattern too complex",
+			"D1 DB is overloaded",
+			"Bickr is busy. Try again in a few seconds.",
+		]) {
+			expect(d1OverloadKind(new Error(message)), message).toBeNull();
+		}
+		expect(d1OverloadKind("D1 DB is overloaded. Too many requests queued.")).toBeNull();
+		expect(d1OverloadKind(null)).toBeNull();
+	});
+
+	it("keeps the D1 message and cause on the typed error", () => {
+		const raw = new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long.");
+		const typed = new D1OverloadError("queue_timeout", raw);
+		expect(typed.message).toBe(raw.message);
+		expect(typed.cause).toBe(raw);
+		expect(isD1KnownNonCommitError(typed)).toBe(true);
+	});
+
+	it("decides pre-execution from the overload kind, not from a second text table", () => {
+		// The kind alone decides: these causes carry no D1 overload text.
+		expect(isD1PreExecutionError(new D1OverloadError("queue_timeout", new Error("refused")))).toBe(true);
+		expect(isD1PreExecutionError(new D1OverloadError("queue_full", new Error("refused")))).toBe(true);
+		expect(isD1PreExecutionError(new D1OverloadError("resource_window", new Error("refused")))).toBe(false);
+		expect(isD1KnownNonCommitError(new Error("outer", { cause: new D1OverloadError("resource_window", new Error("refused")) }))).toBe(false);
+	});
+});
+
+describe("isTypedOverloadError", () => {
+	it("matches the typed errors and not raw D1 text", () => {
+		const raw = new Error("D1 DB is overloaded. Too many requests queued.");
+		expect(isTypedOverloadError(new D1OverloadError("queue_full", raw))).toBe(true);
+		expect(isTypedOverloadError(new Error("outer", { cause: new ServiceBusyError() }))).toBe(true);
+		expect(isTypedOverloadError(raw)).toBe(false);
+	});
+});
+
+describe("isRefusedOverload", () => {
+	it("is true only when the overload proves that nothing changed", () => {
+		const raw = new Error("refused");
+		expect(isRefusedOverload(new D1OverloadError("resource_window", raw, { readOnly: true }))).toBe(true);
+		expect(isRefusedOverload(new D1OverloadError("queue_full", raw))).toBe(true);
+		expect(isRefusedOverload(new D1OverloadError("queue_timeout", raw))).toBe(true);
+		expect(isRefusedOverload(new Error("tool", { cause: new D1OverloadError("resource_window", raw, { readOnly: true }) }))).toBe(true);
+		expect(isRefusedOverload(new ServiceBusyError("service_busy"))).toBe(true);
+		// A write in the resource window, or a service write, can have committed.
+		expect(isRefusedOverload(new D1OverloadError("resource_window", raw))).toBe(false);
+		expect(isRefusedOverload(new ServiceBusyError("service_busy_unknown_outcome"))).toBe(false);
+		// Raw D1 text is not typed: only the binding boundary knows read from write.
+		expect(isRefusedOverload(new Error("D1 DB is overloaded. Requests queued for too long."))).toBe(false);
 	});
 });

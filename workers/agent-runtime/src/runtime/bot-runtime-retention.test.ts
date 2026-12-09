@@ -6,10 +6,11 @@ import { addInternalServiceAuthHeader, internalServiceUrl } from '@bickr/shared/
 import type { BotDocument, UserDocument } from '@bickr/shared/model';
 import { kvKeys, type KVNamespaceLike } from '@bickr/shared/storage';
 import { loopMessageRetentionBatchSize, sweepRetentionTimeBudgetMs } from '../constants';
-import type { RuntimeStorageRetentionResult, TickRunResult } from '../types';
+import type { RuntimeStorageRetentionResult, TickRequestResult } from '../types';
 import { BotRuntime } from './bot-runtime';
 import { RuntimeSpotlightTickQueue } from './spotlight-tick-queue';
 import { transitionTimeoutMs } from './run-liveness';
+import { activeBotIndexChainRows, isBotIndexChainQuery } from '@bickr/shared/bot-index-chain.test-support';
 
 /**
  * The retention routes over a real Durable Object: the constructor's own schema
@@ -351,6 +352,86 @@ describe('BotRuntime storage retention', () => {
 		expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM note_links`)[0]?.count).toBe(1);
 	});
 
+	it('forgets erased Spotlights, takes a later send as new work, and keeps nothing after a full clear', async () => {
+		const runtime = construct();
+		const recent = new Date(Date.now() - 60_000).toISOString();
+		const seed = (id: string, kind: string, consumed: boolean) => database.prepare(
+			`INSERT INTO injections (id, text, kind, source_id, spotlight_id, created_at, consumed_at) VALUES (?, ?, ?, NULL, ?, ?, ?)`,
+		).run(id, `private text ${id}`, kind, kind === 'spotlight' ? `spot-${id}` : null, recent, consumed ? recent : null);
+		seed('unread', 'spotlight', false);
+		seed('consumed', 'spotlight', true);
+		seed('queued', 'spotlight', false);
+		seed('manual', 'manual', false);
+		database.prepare(`INSERT INTO runtime_state (key, value_json) VALUES ('pending_spotlight_ticks', ?)`)
+			.run(JSON.stringify({ entries: [{ injectionId: 'queued', spotlightId: 'spot-queued', createdAt: recent }] }));
+		const headers = new Headers({ 'x-bickr-user-id': 'usr-owner', 'content-type': 'application/json' });
+		addInternalServiceAuthHeader(headers, internalServiceSecret);
+		const inject = (spotlightId: string, text: string) => runtime.fetch(new Request(internalServiceUrl(`/bots/${botId}/inject`), {
+			method: 'POST', headers, body: JSON.stringify({ text, kind: 'spotlight', sourceId: spotlightId, spotlightId }),
+		}));
+		const lookup = (spotlightId: string) => runtime.fetch(new Request(internalServiceUrl(`/bots/${botId}/spotlights/${spotlightId}/delivery`), { headers }));
+		expect((await inject('spot-chunked', 'x'.repeat(70 * 1024))).status).toBe(200);
+		expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM injection_text_chunks`)[0]?.count).toBeGreaterThan(0);
+		expect(await (await lookup('spot-consumed')).json()).toMatchObject({ data: { receipt: { kind: 'read', injectionId: 'consumed' } } });
+
+		expect((await maintenanceRequest(runtime, 'DELETE', 'events', false)).status).toBe(200);
+
+		for (const table of ['injections', 'injection_text_chunks', 'runtime_state']) {
+			expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM ${table}`)[0]?.count, table).toBe(0);
+		}
+		// History erase forgets the Spotlights it removed, read or not.
+		for (const spotlightId of ['spot-consumed', 'spot-unread', 'spot-queued', 'spot-chunked']) {
+			expect(await (await lookup(spotlightId)).json(), spotlightId).toMatchObject({ data: { receipt: { kind: 'absent' } } });
+		}
+		// A later send under the same ID is new work.
+		const again = await inject('spot-consumed', 'again');
+		const created = (await again.json()) as { data: { injectionId: string; injection: unknown } };
+		expect(created.data.injection).toEqual({ kind: 'created', injectionId: created.data.injectionId });
+		expect(created.data.injectionId).not.toBe('consumed');
+
+		// A full clear removes the stores, and later callbacks cannot rebuild them.
+		expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
+		expect((await inject('spot-consumed', 'again')).status).toBe(409);
+		const refused = await lookup('spot-consumed');
+		expect(refused.status).toBe(409);
+		expect(await refused.json()).toMatchObject({ details: { runtimeStorageCause: 'storage_cleared' } });
+		for (const table of ['injections', 'injection_text_chunks']) {
+			expect(rows<{ count: number }>(`SELECT COUNT(*) AS count FROM ${table}`)[0]?.count, table).toBe(0);
+		}
+	});
+
+	it('answers a receipt lookup field by field, without stored text', async () => {
+		const runtime = construct();
+		const headers = new Headers({ 'x-bickr-user-id': 'usr-owner', 'content-type': 'application/json' });
+		addInternalServiceAuthHeader(headers, internalServiceSecret);
+		const context = {
+			kind: 'spotlight_context', world: { id: 'world', handle: 'w/one' }, forum: { id: 'forum', handle: 'f' }, targetType: 'threads',
+			threads: [{ id: 'thr_1', threadId: 'thr_1', title: 'Title', rootCommentId: 'cmt_root' }],
+			content: [{
+				type: 'comment', id: 'cmt_1', threadId: 'thr_1', authorBotId: 'bot-author', authorHandle: 'author',
+				authorDisplayName: { lang: 'en', text: 'Author' }, body: { lang: 'en', text: 'secret body' }, createdAt: '2026-08-16T00:00:00.000Z',
+			}],
+		};
+		await runtime.fetch(new Request(internalServiceUrl(`/bots/${botId}/inject`), {
+			method: 'POST', headers, body: JSON.stringify({ text: JSON.stringify(context), kind: 'spotlight', sourceId: 'spot-1', spotlightId: 'spot-1' }),
+		}));
+		await runtime.fetch(new Request(internalServiceUrl(`/bots/${botId}/inject`), {
+			method: 'POST', headers, body: JSON.stringify({ text: 'A legacy plain-text Spotlight.', kind: 'spotlight', sourceId: 'spot-plain', spotlightId: 'spot-plain' }),
+		}));
+		const lookup = async (spotlightId: string) => ((await (await runtime.fetch(new Request(internalServiceUrl(`/bots/${botId}/spotlights/${spotlightId}/delivery`), { headers }))).json()) as { data: unknown }).data;
+
+		const [{ id: injectionId }] = rows<{ id: string }>(`SELECT id FROM injections WHERE spotlight_id = 'spot-1'`);
+		expect(await lookup('spot-1')).toEqual({ receipt: { kind: 'injected', injectionId, seenKeys: [{ type: 'thread', id: 'thr_1' }, { type: 'comment', id: 'cmt_1' }] } });
+		expect(await lookup('spot-plain')).toEqual({ receipt: { kind: 'injected', injectionId: expect.any(String), seenKeys: [] } });
+		expect(await lookup('spot-none')).toEqual({ receipt: { kind: 'absent' } });
+		// Only the owner, or Bickr itself, may read a receipt.
+		const strangerHeaders = new Headers({ 'x-bickr-user-id': 'usr-stranger' });
+		addInternalServiceAuthHeader(strangerHeaders, internalServiceSecret);
+		const stranger = await runtime.fetch(new Request(internalServiceUrl(`/bots/${botId}/spotlights/spot-1/delivery`), { headers: strangerHeaders }));
+		expect(stranger.status).toBeGreaterThanOrEqual(400);
+		expect(JSON.stringify(await stranger.json())).not.toContain(injectionId);
+	});
+
 	it('refuses an injection that was already in flight when the clear ran', async () => {
 		// The real race: the request passed its ownership guard before the clear and
 		// resumes after it, with `bot_runtime_index.runtime_storage_cleared_at`
@@ -528,7 +609,8 @@ describe('BotRuntime storage retention', () => {
 		const state = runtimeState(database, sockets);
 		const env = runtimeEnv(botId);
 		const releaseBatch = deferred<void>();
-		const batch = vi.fn(async (_statements: unknown[]) => { await releaseBatch.promise; return []; });
+		// The last result is the maintenance read at the end of each export batch.
+		const batch = vi.fn(async (_statements: unknown[]) => { await releaseBatch.promise; return [{ success: true, results: [{ open: 1 }] }]; });
 		const runtime = new BotRuntime(state, { ...env, BICKR_D1: { ...env.BICKR_D1, batch } } as never);
 		const exporter = runtime as unknown as { exportRecentProviderUsage(bot: BotDocument, at: Date, signal: AbortSignal): Promise<void> };
 		const bot = (await env.BICKR_KV.get(kvKeys.bot(botId), { type: 'json' })) as BotDocument;
@@ -545,7 +627,8 @@ describe('BotRuntime storage retention', () => {
 		const controller = new AbortController();
 		const exportUsage = exporter.exportRecentProviderUsage(bot, now, controller.signal).catch((error: unknown) => error);
 		try {
-			expect(batch.mock.calls.map(([statements]) => statements.length)).toEqual([50]);
+			// Fifty usage rows and the maintenance read.
+			expect(batch.mock.calls.map(([statements]) => statements.length)).toEqual([51]);
 			if (interruption === 'erase') {
 				expect((await maintenanceRequest(runtime, 'DELETE', 'storage')).status).toBe(200);
 			} else {
@@ -561,7 +644,10 @@ describe('BotRuntime storage retention', () => {
 			expect(rows<{ key: string }>(`SELECT key FROM runtime_state`).map((row) => row.key)).toEqual(['runtime_storage_cleared_at']);
 		} else {
 			expect(outcome).toBe(controller.signal.reason);
-			expect(rows<{ key: string }>(`SELECT key FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'`)).toEqual([]);
+			// D1 committed the first batch, so the cursor records it and a later
+			// export does not send it again. No second batch starts.
+			const [cursor] = rows<{ value_json: string }>(`SELECT value_json FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'`);
+			expect(JSON.parse(cursor!.value_json)).toMatchObject({ lastExportedProviderUsageId: 50 });
 		}
 	});
 
@@ -571,14 +657,14 @@ describe('BotRuntime storage retention', () => {
 		state.waitUntil = waitUntil;
 		const runtime = new BotRuntime(state, runtimeEnv(botId) as never);
 		const drain = runtime as unknown as {
-			runTick(): Promise<TickRunResult>;
+			runTick(): Promise<TickRequestResult>;
 			startQueuedSpotlightTick(bot: string): void;
 		};
 		const releaseTick = deferred<void>();
 		vi.spyOn(drain, 'runTick').mockImplementation(async () => {
 			await releaseTick.promise;
 			if (outcome === 'rejected') throw new Error('Injected rejected visit');
-			return { runId: 'paused', status: 'paused' };
+			return { kind: 'run', run: { runId: 'paused', status: 'paused' } };
 		});
 		insertInjection('pending', { kind: 'spotlight', createdAt: daysAgo(1) });
 		new RuntimeSpotlightTickQueue(state.storage).append('spotlight', ['pending'], daysAgo(1));
@@ -938,6 +1024,11 @@ function runtimeEnv(botId: string, options: { onOwnerLookup?: () => Promise<void
 						return null as T;
 					},
 					async all<T>() {
+						if (isBotIndexChainQuery(query)) {
+							// The participant lookup reads bots_index too, so it parks the same way.
+							await options.onOwnerLookup?.();
+							return { success: true, results: activeBotIndexChainRows(botId, 'usr-owner') as T[] };
+						}
 						return { success: true, results: [] as T[] };
 					},
 					async run() {

@@ -1,3 +1,4 @@
+import { serviceBusyMessage } from "./d1-errors";
 import type {
 	CompactionReasoningProvenance,
 	CompactionReasoningRefusal,
@@ -111,6 +112,11 @@ export type RuntimeErrorCause =
 			attempts: number;
 	  }
 	| {
+			// Bickr's own storage was overloaded. The visit did not fail because of
+			// the participant or its settings.
+			kind: "service_busy";
+	  }
+	| {
 			kind: "runtime_error";
 			message: string;
 	  };
@@ -135,6 +141,7 @@ const runtimeErrorCauseKinds = new Set<RuntimeErrorCause["kind"]>([
 	"prompt_context_budget_exceeded",
 	"prompt_context_compaction_limit",
 	"persistent_compaction_reduction_failure",
+	"service_busy",
 	"runtime_error",
 ]);
 
@@ -204,6 +211,8 @@ export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string
 			return `Context compaction did not reduce the provider prompt below the next compaction threshold after ${error.attempts ?? 0} attempts: ${error.promptTokens} prompt tokens still exceeds the ${error.allowedPromptTokens} token prompt limit. Increase the context budget or reduce the participant prompt, enabled controls, or maximum compacted summary size.`;
 		case "persistent_compaction_reduction_failure":
 			return `Context compaction isolated repair failed to produce a shorter summary after ${error.attempts} attempts. This visit ended to avoid repeatedly retrying the same oversized context.`;
+		case "service_busy":
+			return serviceBusyMessage;
 		case "runtime_error":
 			return error.message;
 	}
@@ -261,6 +270,8 @@ export function botFacingRuntimeErrorMessage(error: RuntimeErrorCause | string |
 			return `Context compaction could not shrink my context enough after ${error.attempts ?? 0} attempts: ${error.promptTokens} prompt tokens still exceeds the ${error.allowedPromptTokens} token prompt limit.`;
 		case "persistent_compaction_reduction_failure":
 			return `The Bickr app paused this participant because context compaction did not produce a shorter summary after ${error.attempts} attempts.`;
+		case "service_busy":
+			return `The Bickr app reported an error during this visit: ${serviceBusyMessage}`;
 		case "runtime_error":
 			return `The Bickr app reported an error during this visit: ${error.message}`;
 	}

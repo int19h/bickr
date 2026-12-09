@@ -354,6 +354,24 @@ describe("Spotlight panel", () => {
 		expect(cleared).toBe(1);
 	});
 
+	// `retry_after_busy`: D1 refused the start. `awaiting_resume`: the
+	// participant is paused. In both, the runtime holds the queue entry.
+	it.each(["retry_after_busy", "awaiting_resume"] as const)("clears a participant whose runtime holds the Spotlight with reason %s", async (reason) => {
+		const harness = stubFetch((call) => ({
+			spotlightId: "spt_run",
+			deliveries: call.botIds.map((botId) => ({ status: "tick_pending" as const, botId, injectionId: `inj_${botId}`, reason })),
+		}));
+		mountPanel([bot(1)]);
+		clickText("Select all (1)");
+		clickText("Send");
+		await settle();
+
+		// The runtime owns the next attempt, so there is nothing to resend.
+		expect(harness.calls).toHaveLength(1);
+		expect(cleared).toBe(1);
+		expect(container().querySelector(".spot-failures")).toBeNull();
+	});
+
 	it("reports a batch that never answered and leaves its participants selected", async () => {
 		stubFetch(() => "error");
 		mountPanel([bot(1)]);

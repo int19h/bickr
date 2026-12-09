@@ -3,8 +3,9 @@ import { kvKeys, writeJson, type D1DatabaseLike } from '@bickr/shared/storage';
 import type { NotificationDocument } from '@bickr/shared/model';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { clearKv, resetD1Schema } from './helpers/d1-schema';
+import { duringMaintenance } from './helpers/maintenance';
 import { authCookie, createBotForTest, createForumForTest, createThreadForTest, createCommentForTest, seedWorld, testEnv } from './helpers/index-harness';
-import { acknowledgeFollowerActivity, followerActivityAcknowledgement, followerActivityHighWater, followerActivityInsertStatement,
+import { acknowledgeFollowerActivity, followerActivityAcknowledgement, followerActivityAcknowledgementCount, followerActivityHighWater, followerActivityInsertStatement,
 	followerActivityProbeSql, followerActivityEventsSql, followerActivityReceiptId, selectFollowerActivity, pruneFollowerActivity } from '@bickr/shared/follower-activity';
 import { listOwnedBotPendingNotifications, markOwnedBotNotificationsRead, preparePendingNotificationDelivery } from '@bickr/shared/social';
 import { notificationSourceDeleteStatements } from '@bickr/shared/notification-source-deletes';
@@ -55,6 +56,46 @@ describe('shared follower activity publication and delivery', () => {
 		expect((await kv.list({ prefix: `v1:notification:${follower.id}:` })).keys).toHaveLength(0);
 	});
 
+	it('holds an acknowledgement while maintenance is on, in the same statement', async () => {
+		const { forum, actor, follower } = await fixtures();
+		await follow(follower.id, actor.id);
+		await createThreadForTest(forum.id, actor.id, 'Held', 'one');
+		const selection = await selectFollowerActivity(db, follower.id);
+		const receipt = selection.notices[0]!.receipt;
+		const start = await position(follower.id, actor.id);
+		expect(await duringMaintenance(db, () => acknowledgeFollowerActivity(db, [receipt]))).toBe('held_by_maintenance');
+		expect(await position(follower.id, actor.id)).toBe(start);
+		expect(await acknowledgeFollowerActivity(db, [receipt])).toBe('settled');
+		expect(await position(follower.id, actor.id)).toBe(receipt.throughSequence);
+		// With maintenance off, zero changed rows still settle the receipt.
+		expect(await acknowledgeFollowerActivity(db, [receipt])).toBe('settled');
+	});
+
+	it('acknowledges several relationships in one statement and never moves a cursor back', async () => {
+		const { cookie, forum, actor, follower } = await fixtures();
+		const actor2 = await createBotForTest(cookie, 'cursor-author-two');
+		await follow(follower.id, actor.id); await follow(follower.id, actor2.id);
+		await createThreadForTest(forum.id, actor.id, 'First', 'one');
+		await createThreadForTest(forum.id, actor2.id, 'Second', 'two');
+		await createThreadForTest(forum.id, actor.id, 'Third', 'three');
+		const high = await followerActivityHighWater(db);
+		const receipt = (followedBotId: string, throughSequence: number) =>
+			({ kind: 'follower_activity' as const, version: 1 as const, followerBotId: follower.id, followedBotId, fromSequence: 0, throughSequence });
+		// Two receipts for one relationship: the higher endpoint wins whatever the order.
+		const receipts = [receipt(actor.id, high), receipt(actor.id, high - 2), receipt(actor2.id, high - 1)];
+		expect((await followerActivityAcknowledgementCount(db, receipts).first<{ count: number }>())?.count).toBe(3);
+		const result = await followerActivityAcknowledgement(db, receipts).run();
+		expect(result.meta?.changes).toBe(2);
+		expect(await position(follower.id, actor.id)).toBe(high);
+		expect(await position(follower.id, actor2.id)).toBe(high - 1);
+		// A replayed older receipt, or a forged future one, changes nothing.
+		const stale = [receipt(actor.id, high - 2), receipt(actor2.id, high + 5)];
+		expect((await followerActivityAcknowledgementCount(db, stale).first<{ count: number }>())?.count).toBe(0);
+		expect((await followerActivityAcknowledgement(db, stale).run()).meta?.changes).toBe(0);
+		expect(await position(follower.id, actor.id)).toBe(high);
+		expect(await position(follower.id, actor2.id)).toBe(high - 1);
+	});
+
 	it('captures only committed sequences, keeps later posts pending, and makes old refollow receipts harmless', async () => {
 		const { forum, actor, follower } = await fixtures(); await follow(follower.id, actor.id);
 		await createThreadForTest(forum.id, actor.id, 'Before capture', 'one');
@@ -82,7 +123,7 @@ describe('shared follower activity publication and delivery', () => {
 		await db.prepare('DELETE FROM follows WHERE follower_bot_id=? AND followed_bot_id=?').bind(follower.id, actor.id).run();
 		await follow(follower.id, actor.id); expect(await position(follower.id, actor.id)).toBe(high);
 		const forged = { ...receipt, throughSequence: high + 10000 };
-		expect((await followerActivityAcknowledgement(db, forged).run()).meta?.changes).toBe(0);
+		expect((await followerActivityAcknowledgement(db, [forged]).run()).meta?.changes).toBe(0);
 		await createThreadForTest(forum.id, actor.id, 'After empty stream', 'two');
 		expect((await selectFollowerActivity(db, follower.id)).notices[0]!.receipt.throughSequence).toBeGreaterThan(high);
 	});

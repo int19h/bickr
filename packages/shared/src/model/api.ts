@@ -808,16 +808,35 @@ export type SpotlightTickPendingReason =
 	/** The owner asked for no immediate tick; the bot's next visit drains it. */
 	| "deferred"
 	/** The bot was mid-run, so the injection is queued behind that run. */
-	| "queued_behind_run";
+	| "queued_behind_run"
+	/**
+	 * The database refused the visit's start, but the participant holds the
+	 * Spotlight in its durable queue and starts it on its next attempt. The
+	 * owner has nothing to resend.
+	 */
+	| "retry_after_busy"
+	/**
+	 * The participant is paused, and it holds the Spotlight in its durable
+	 * queue. Resume gives the participant its next eligible opportunity to read
+	 * it. The owner has nothing to resend.
+	 */
+	| "awaiting_resume";
 
 /**
  * One participant's outcome inside a spotlight batch, keyed by how far the
  * delivery got. The phases are separate members because they differ in what a
  * client may do next: only `tick_started`, `tick_pending`, and
- * `already_delivered` are terminal successes. `injected_tick_failed` in
- * particular must stay selected for retry — the injection landed but nothing
- * will ever read it, which is the silent failure this contract exists to
- * surface.
+ * `already_delivered` are terminal successes. `already_delivered` also answers
+ * a retry whose participant reports that an earlier visit already read the
+ * Spotlight, so no new visit started for it. It also answers a retry whose
+ * stored delivery is terminal, with no request to the participant. That
+ * includes a retry after a history erase: an erase does not reopen a
+ * delivered Spotlight. Only a delivery that was not terminal can deliver again
+ * after an erase, and a new Spotlight ID always delivers normally.
+ * `injected_tick_failed` in
+ * particular must stay selected for retry — the injection landed but no visit
+ * is confirmed to read it, which is the silent failure this contract exists to
+ * surface. A retry asks the participant what became of it.
  */
 export type SpotlightDeliveryResult =
 	| { status: "not_injected"; botId: string; cause: SpotlightNotInjectedCause; message: string }
@@ -865,7 +884,8 @@ function assertNeverSpotlightDelivery(delivery: never): never {
 
 /**
  * Statuses stored in `spotlight_deliveries.status` that mean the unit is done.
- * A continuation batch skips these bots without touching the runtime. Rows
+ * A continuation batch skips these bots without touching the runtime, also
+ * after a history erase in that runtime. Rows
  * written before the typed union carried `sent`/`failed`; they are absent here
  * on purpose, so replaying such an id re-runs the (idempotent) unit rather than
  * teaching this vocabulary a second, legacy spelling.

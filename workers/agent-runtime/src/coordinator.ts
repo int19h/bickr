@@ -1,7 +1,7 @@
 import { ExclusiveOperationQueue } from '@bickr/shared/exclusive-operation-queue';
 import { isTrustedInternalServiceRequest } from '@bickr/shared/internal-service';
 import { deferAlarmDuringMaintenance } from '@bickr/shared/maintenance';
-import { handleAgentRuntimeRequest, runUserBotsConvergenceAlarm } from './routes';
+import { handleAgentRuntimeRequest, runUserBotsConvergenceAlarm, withD1Boundary } from './routes';
 import { agentRuntimeNotFoundResponse } from './runtime/bot-runtime';
 import type { Env } from './types';
 
@@ -12,7 +12,9 @@ export class UserBotsCoordinator {
 
 	constructor(state: DurableObjectState, env: Env) {
 		this.state = state;
-		this.env = env;
+		// Like every other entry point, this object types D1 overloads and
+		// retries overloaded reads. Journaled runtime-pause requests use it too.
+		this.env = withD1Boundary(env);
 	}
 
 	async fetch(request: Request): Promise<Response> {

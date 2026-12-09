@@ -20,6 +20,7 @@ import {
 	type BotBody,
 	type SpotlightSendPayload,
 } from "./helpers/index-harness";
+import { legacyInjectionCreated } from "./helpers/legacy-spotlight-runtime";
 
 /**
  * The spotlight send route's delivery contract: what each participant's own
@@ -60,7 +61,10 @@ function runtimeStub(
 					return Response.json({ ok: false, error: "server_error", message: failure }, { status: 500 });
 				}
 				stub.injectedTexts.push(typeof body.text === "string" ? body.text : "");
-				return Response.json({ ok: true, data: { injectionId: options.injectionId ?? `inj-${botId}` } });
+				return Response.json(legacyInjectionCreated({
+					injectionId: options.injectionId ?? `inj-${botId}`,
+					spotlightId: typeof body.spotlightId === "string" ? body.spotlightId : "",
+				}));
 			}
 			stub.tickBodies.push(body);
 			const failure = options.tickFails?.(botId) ?? null;
@@ -131,7 +135,8 @@ describe("Spotlight send", () => {
 		const parent = await createCommentForTest(thread.id, botTwo.id, "Parent context.");
 		const child = await createCommentForTest(thread.id, botOne.id, "Deep child comment.", parent.id);
 		const unrelated = await createCommentForTest(thread.id, botTwo.id, "Unrelated seen branch.");
-		const now = new Date().toISOString();
+		// Seen more than a day ago, so the Spotlight's own sight rewrites the row.
+		const now = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
 
 		for (const comment of [child, unrelated]) {
 			await testEnv.BICKR_D1.prepare(

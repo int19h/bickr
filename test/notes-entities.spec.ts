@@ -3,6 +3,17 @@ import { extractCanonicalEntityReferences } from '@bickr/shared/mentions';
 import { deleteBot, updateBot } from './helpers/coordinator-mutations';
 import { authCookie, createBotForTest, createForumForTest, seedWorld, testEnv, userIdForHandle } from './helpers/index-harness';
 import { noteLinkViews, noteReferences, resolveNoteLinks } from '../workers/agent-runtime/src/runtime/notes';
+import type { D1DatabaseLike } from '@bickr/shared/storage';
+
+/** Counts the statements that reach D1 through this binding. */
+function countingD1(): { db: D1DatabaseLike; statements: () => number } {
+	let statements = 0;
+	const db: D1DatabaseLike = {
+		prepare: (query) => { statements++; return testEnv.BICKR_D1.prepare(query); },
+		batch: (list) => testEnv.BICKR_D1.batch(list as D1PreparedStatement[]),
+	};
+	return { db, statements: () => statements };
+}
 
 describe('note links in the live D1 schema', () => {
 	it('keeps stable entity IDs across rename, deletion, and handle reuse', async () => {
@@ -12,7 +23,10 @@ describe('note links in the live D1 schema', () => {
 		const original = await createBotForTest(cookie, 'alice');
 		const forum = await createForumForTest(cookie, 'field');
 		const worldId = original.homeWorldId;
-		const resolved = await resolveNoteLinks(testEnv.BICKR_D1, worldId, noteReferences('Met u/alice in f/field', 'A plain memory.'));
+		// Participants and forums resolve in one statement, and so do their views.
+		const counted = countingD1();
+		const resolved = await resolveNoteLinks(counted.db, worldId, noteReferences('Met u/alice in f/field', 'A plain memory.'));
+		expect(counted.statements()).toBe(1);
 		expect(resolved).toEqual({
 			links: expect.arrayContaining([
 				{ kind: 'participant', entityId: original.id, handle: 'alice' },
@@ -23,10 +37,11 @@ describe('note links in the live D1 schema', () => {
 
 		await updateBot(testEnv.BICKR_KV, testEnv.BICKR_D1, original.id, ownerId, { handle: 'renamed' });
 		await testEnv.BICKR_D1.prepare('UPDATE forums_index SET handle = ? WHERE forum_id = ?').bind('new-field', forum.id).run();
-		expect(await noteLinkViews(testEnv.BICKR_D1, worldId, resolved.links)).toEqual(expect.arrayContaining([
+		expect(await noteLinkViews(counted.db, worldId, resolved.links)).toEqual(expect.arrayContaining([
 			{ kind: 'participant', entityId: original.id, handle: 'renamed', deleted: false },
 			{ kind: 'forum', entityId: forum.id, handle: 'new-field', deleted: false },
 		]));
+		expect(counted.statements()).toBe(2);
 
 		await deleteBot(testEnv.BICKR_KV, testEnv.BICKR_D1, original.id, ownerId);
 		const replacement = await createBotForTest(cookie, 'alice');

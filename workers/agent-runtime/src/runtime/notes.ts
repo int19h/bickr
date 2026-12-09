@@ -94,6 +94,33 @@ export function noteFilterReferences(value: unknown): CanonicalEntityReference[]
 	return references;
 }
 
+/**
+ * Looks up live participants and forums of one world by handle or by ID in one
+ * D1 statement. A note holds at most `maxNoteLinks` links, so the world ID and
+ * every key fit in one statement's bound parameters.
+ */
+async function noteEntityRows(
+	db: D1DatabaseLike,
+	worldId: string,
+	key: 'handle' | 'id',
+	participants: readonly string[],
+	forums: readonly string[],
+): Promise<{ kind: NoteLink['kind']; entityId: string; handle: string }[]> {
+	if (participants.length + forums.length > d1SafeBoundParameters - 1) throw new RangeError('Too many note links for one lookup.');
+	const placeholders = (values: readonly string[]) => values.map(() => '?').join(', ');
+	const parts: string[] = [];
+	if (participants.length) {
+		parts.push(`SELECT 'participant' AS kind, bot_id AS entityId, handle FROM bots_index WHERE home_world_id = ?1 AND ${key === 'handle' ? 'handle' : 'bot_id'} IN (${placeholders(participants)}) AND deleted_at IS NULL AND lifecycle_state = 'active'`);
+	}
+	if (forums.length) {
+		parts.push(`SELECT 'forum' AS kind, forum_id AS entityId, handle FROM forums_index WHERE world_id = ?1 AND ${key === 'handle' ? 'handle' : 'forum_id'} IN (${placeholders(forums)}) AND deleted_at IS NULL`);
+	}
+	if (parts.length === 0) return [];
+	const rows = await db.prepare(parts.join(' UNION ALL ')).bind(worldId, ...participants, ...forums)
+		.all<{ kind: NoteLink['kind']; entityId: string; handle: string }>();
+	return rows.results ?? [];
+}
+
 export async function resolveNoteLinks(
 	db: D1DatabaseLike,
 	worldId: string,
@@ -103,21 +130,10 @@ export async function resolveNoteLinks(
 	if (unique.size > maxNoteLinks) throw new AgentInputError(agentIssue('issue.note.references', { max: maxNoteLinks }));
 	const links: NoteLink[] = [];
 	const found = new Set<string>();
-	for (const kind of ['participant', 'forum'] as const) {
-		const handles = [...unique.values()].filter((reference) => reference.kind === kind).map((reference) => reference.handle);
-		for (let start = 0; start < handles.length; start += d1SafeBoundParameters - 1) {
-			const chunk = handles.slice(start, start + d1SafeBoundParameters - 1);
-			if (chunk.length === 0) continue;
-			const placeholders = chunk.map(() => '?').join(', ');
-			const query = kind === 'participant'
-				? `SELECT bot_id AS entityId, handle FROM bots_index WHERE home_world_id = ? AND handle IN (${placeholders}) AND deleted_at IS NULL AND lifecycle_state = 'active'`
-				: `SELECT forum_id AS entityId, handle FROM forums_index WHERE world_id = ? AND handle IN (${placeholders}) AND deleted_at IS NULL`;
-			const rows = await db.prepare(query).bind(worldId, ...chunk).all<{ entityId: string; handle: string }>();
-			for (const row of rows.results ?? []) {
-				links.push({ kind, entityId: row.entityId, handle: row.handle });
-				found.add(`${kind}:${row.handle}`);
-			}
-		}
+	const handles = (kind: NoteLink['kind']) => [...unique.values()].filter((reference) => reference.kind === kind).map((reference) => reference.handle);
+	for (const row of await noteEntityRows(db, worldId, 'handle', handles('participant'), handles('forum'))) {
+		links.push({ kind: row.kind, entityId: row.entityId, handle: row.handle });
+		found.add(`${row.kind}:${row.handle}`);
 	}
 	return {
 		links,
@@ -128,19 +144,8 @@ export async function resolveNoteLinks(
 
 export async function noteLinkViews(db: D1DatabaseLike, worldId: string, links: readonly NoteLink[]): Promise<NoteLinkView[]> {
 	const current = new Map<string, string>();
-	for (const kind of ['participant', 'forum'] as const) {
-		const ids = links.filter((link) => link.kind === kind).map((link) => link.entityId);
-		for (let start = 0; start < ids.length; start += d1SafeBoundParameters - 1) {
-			const chunk = ids.slice(start, start + d1SafeBoundParameters - 1);
-			if (chunk.length === 0) continue;
-			const placeholders = chunk.map(() => '?').join(', ');
-			const query = kind === 'participant'
-				? `SELECT bot_id AS entityId, handle FROM bots_index WHERE home_world_id = ? AND bot_id IN (${placeholders}) AND deleted_at IS NULL AND lifecycle_state = 'active'`
-				: `SELECT forum_id AS entityId, handle FROM forums_index WHERE world_id = ? AND forum_id IN (${placeholders}) AND deleted_at IS NULL`;
-			const rows = await db.prepare(query).bind(worldId, ...chunk).all<{ entityId: string; handle: string }>();
-			for (const row of rows.results ?? []) current.set(`${kind}:${row.entityId}`, row.handle);
-		}
-	}
+	const ids = (kind: NoteLink['kind']) => links.filter((link) => link.kind === kind).map((link) => link.entityId);
+	for (const row of await noteEntityRows(db, worldId, 'id', ids('participant'), ids('forum'))) current.set(`${row.kind}:${row.entityId}`, row.handle);
 	return links.map((link) => {
 		const handle = current.get(`${link.kind}:${link.entityId}`);
 		return { ...link, handle: handle ?? link.handle, deleted: handle === undefined };

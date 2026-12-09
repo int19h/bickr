@@ -64,7 +64,9 @@ describe('durable thought delivery', () => {
 		const text = JSON.stringify(snapshot);
 		expect(encoded.encode(text).byteLength).toBeGreaterThan(2_000_000);
 		const attempt = runtime.injectThought(text, { kind: 'spotlight', spotlightId: 'spt_one' });
-		expect(runtime.injectThought(text, { kind: 'spotlight', spotlightId: 'spt_one' })).toEqual({ event: null, injectionId: attempt.injectionId });
+		expect(attempt.kind).toBe('created');
+		// A replay finds the stored snapshot. This test snapshot has no valid content items, so it has no seen keys.
+		expect(runtime.injectThought(text, { kind: 'spotlight', spotlightId: 'spt_one' })).toEqual({ kind: 'existing', receipt: { kind: 'injected', injectionId: attempt.injectionId, seenKeys: [] } });
 		const pending = new RuntimeInjectionStore(binding).pending([attempt.injectionId]);
 		expect(pending).toEqual([{ id: attempt.injectionId, text }]);
 		const loopAudit = loopInputAudit({ notifications: [], injections: [], spotlightContexts: [snapshot as never], ping: false });
@@ -83,11 +85,12 @@ describe('durable thought delivery', () => {
 		const statement = { bind: () => statement, run: async () => ({ success: true, meta: { changes: 1 } }) };
 		const liveness = new RunLiveness({ ...storage, setAlarm: vi.fn(async () => {}) });
 		Object.assign(f.runtime, {
-			env: { BICKR_D1: { prepare: () => statement } }, liveness,
+			// The run claim is one batch that ends with the maintenance read.
+			env: { BICKR_D1: { prepare: () => statement, batch: async (statements: unknown[]) => statements.map((_, index) => index === statements.length - 1 ? { success: true, results: [{ open: 1 }] } : { success: true, meta: { changes: 1 } }) } }, liveness,
 			reconcileRunJournal: async () => {}, reapStaleRun: async () => {},
-			readStatus: async () => ({ status: 'idle', enabled: true }),
 			botWithEffectivePostingSettings: async (value: unknown) => value,
-			effectiveProviderSettings: async () => ({ settings: {} }), runtimeStatusIndexRow: async () => ({ admissionToken: null }),
+			effectiveProviderSettings: async () => ({ settings: {} }), // Admission reads the index row once, for the status check and the claim token.
+			runtimeStatusIndexRow: async () => ({ enabled: 1, status: 'idle', activeRunId: null, admissionToken: null }),
 			latestSuccessfulLogOffToolResultSeq: () => 0,
 		});
 		const admit = async () => {

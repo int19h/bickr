@@ -6,6 +6,7 @@ import { attachTestRunLiveness, memoryRuntimeSql } from "./helpers/index-harness
 import { beforeEach, describe, expect, it } from "vitest";
 import { env as testEnv } from "cloudflare:test";
 import { clearKv, resetD1Schema } from "./helpers/d1-schema";
+import { duringMaintenance } from "./helpers/maintenance";
 import { ExclusiveOperationQueue } from "@bickr/shared/exclusive-operation-queue";
 import {
 	BotRuntime,
@@ -168,7 +169,7 @@ describe("runtime D1 claim helpers", () => {
 		await seedBotRuntimeRow({ botId: "bot_claim_idle", status: "idle" });
 		await expect(
 			claimRuntimeRun(testEnv.BICKR_D1, "bot_claim_idle", "run-idle", "2026-07-09T20:15:00.000Z", now, "cron", null),
-		).resolves.toBe(true);
+		).resolves.toBe("claimed");
 		await expect(runtimeIndexRow("bot_claim_idle")).resolves.toMatchObject({
 			status: "running",
 			activeRunId: "run-idle",
@@ -183,7 +184,7 @@ describe("runtime D1 claim helpers", () => {
 		});
 		await expect(
 			claimRuntimeRun(testEnv.BICKR_D1, "bot_claim_live", "run-contender", "2026-07-09T20:45:00.000Z", now, "cron", null),
-		).resolves.toBe(false);
+		).resolves.toBe("refused");
 		await expect(runtimeIndexRow("bot_claim_live")).resolves.toMatchObject({
 			status: "running",
 			activeRunId: "run-live",
@@ -198,7 +199,7 @@ describe("runtime D1 claim helpers", () => {
 		});
 		await expect(
 			claimRuntimeRun(testEnv.BICKR_D1, "bot_claim_expired", "run-successor", "2026-07-09T20:45:00.000Z", now, "cron", null),
-		).resolves.toBe(true);
+		).resolves.toBe("claimed");
 		await expect(runtimeIndexRow("bot_claim_expired")).resolves.toMatchObject({
 			status: "running",
 			activeRunId: "run-successor",
@@ -222,6 +223,26 @@ describe("runtime D1 claim helpers", () => {
 		});
 	});
 
+	// Maintenance is a write freeze, and the drain counts claimed runs. A caller
+	// that read maintenance as off before it waited must still not claim, so the
+	// claim tests maintenance in its own statement.
+	it("claims nothing while maintenance is on and reports the hold apart from a refusal", async () => {
+		await seedBotRuntimeRow({ botId: "bot_claim_maintenance", status: "idle", nextDueAt: null });
+		await duringMaintenance(testEnv.BICKR_D1, async () => {
+			await expect(
+				claimRuntimeRun(testEnv.BICKR_D1, "bot_claim_maintenance", "run-held", "2026-07-09T20:15:00.000Z", now, "spotlight", null),
+			).resolves.toBe("held_by_maintenance");
+			await expect(runtimeIndexRow("bot_claim_maintenance")).resolves.toMatchObject({
+				status: "idle",
+				activeRunId: null,
+				leaseExpiresAt: null,
+			});
+		});
+		await expect(
+			claimRuntimeRun(testEnv.BICKR_D1, "bot_claim_maintenance", "run-after", "2026-07-09T20:15:00.000Z", now, "spotlight", null),
+		).resolves.toBe("claimed");
+	});
+
 	// The lease guard alone would admit both of these rows. `enabled = 1` has to
 	// be an independent conjunct in the claim, because a pause is exactly what
 	// leaves a claimable — idle, or holding nothing but a dead lease — row behind.
@@ -238,7 +259,7 @@ describe("runtime D1 claim helpers", () => {
 
 		await expect(
 			claimRuntimeRun(testEnv.BICKR_D1, "bot_claim_paused_idle", "run-paused", "2026-07-09T20:15:00.000Z", now, "cron", null),
-		).resolves.toBe(false);
+		).resolves.toBe("refused");
 		await expect(runtimeIndexRow("bot_claim_paused_idle")).resolves.toMatchObject({
 			enabled: 0,
 			status: "idle",
@@ -249,7 +270,7 @@ describe("runtime D1 claim helpers", () => {
 
 		await expect(
 			claimRuntimeRun(testEnv.BICKR_D1, "bot_claim_paused_expired", "run-successor", "2026-07-09T20:15:00.000Z", now, "cron", null),
-		).resolves.toBe(false);
+		).resolves.toBe("refused");
 		await expect(runtimeIndexRow("bot_claim_paused_expired")).resolves.toMatchObject({
 			enabled: 0,
 			status: "running",
@@ -474,7 +495,7 @@ describe("spotlight visits against the participant's own schedule", () => {
 
 		await expect(
 			claimRuntimeRun(testEnv.BICKR_D1, botId, "run-spotlight", leaseExpiresAt, now, "spotlight", null),
-		).resolves.toBe(true);
+		).resolves.toBe("claimed");
 
 		// The live lease is what keeps the scheduler off the row while the visit
 		// runs, so a schedule left in the past cannot double-dispatch.
@@ -490,7 +511,7 @@ describe("spotlight visits against the participant's own schedule", () => {
 	it("pushes the schedule out to the lease when an ordinary visit claims the row", async () => {
 		await seedBotRuntimeRow({ status: "idle", nextDueAt: standingDueAt });
 
-		await expect(claimRuntimeRun(testEnv.BICKR_D1, botId, "run-cron", leaseExpiresAt, now, "cron", null)).resolves.toBe(true);
+		await expect(claimRuntimeRun(testEnv.BICKR_D1, botId, "run-cron", leaseExpiresAt, now, "cron", null)).resolves.toBe("claimed");
 
 		await expect(runtimeIndexRow(botId)).resolves.toMatchObject({
 			activeRunTrigger: "cron",

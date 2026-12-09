@@ -8,38 +8,43 @@ export function resultHandleKey(ref: Pick<ResultEntityReference, 'kind' | 'entit
 	return JSON.stringify([ref.kind, ref.entityId]);
 }
 
-/** Each ID list uses one binding, independent of the size of active history. */
+/**
+ * One statement reads both kinds, and each ID list uses one binding,
+ * independent of the size of active history. A visit builds this context on
+ * every provider round, so one statement instead of two matters under load.
+ */
 export async function currentResultHandles(db: D1DatabaseLike, refs: readonly ResultEntityReference[]): Promise<ResultHandleMap> {
 	const participants = [...new Set(refs.filter(ref => ref.kind === 'participant').map(ref => ref.entityId))];
 	const forums = [...new Set(refs.filter(ref => ref.kind === 'forum').map(ref => ref.entityId))];
-	type Row = { id: string; handle: string; handle_at_deletion: string | null; deleted_at: string | null };
-	const queries = await Promise.all([
-		participants.length === 0 ? Promise.resolve([] as Row[]) : db.prepare(
-			'SELECT bot_id AS id, handle, handle_at_deletion, deleted_at FROM bots_index WHERE bot_id IN (SELECT value FROM json_each(?))',
-		).bind(JSON.stringify(participants)).all<Row>().then(result => result.results ?? []),
-		forums.length === 0 ? Promise.resolve([] as Row[]) : db.prepare(
-			'SELECT forum_id AS id, handle, handle_at_deletion, deleted_at FROM forums_index WHERE forum_id IN (SELECT value FROM json_each(?))',
-		).bind(JSON.stringify(forums)).all<Row>().then(result => result.results ?? []),
-	]);
 	const handles = new Map<string, CurrentResultHandle>();
-	for (const [index, rows] of queries.entries()) {
-		for (const row of rows) {
-			const deleted = row.deleted_at !== null;
-			// Readers can run before the backfill. A missing deletion handle stays explicit.
-			const handle = deleted ? row.handle_at_deletion : row.handle;
-			handles.set(resultHandleKey({ kind: index === 0 ? 'participant' : 'forum', entityId: row.id }), deleted ? { kind: 'deleted', ...(handle ? { handle } : {}) } : { kind: 'current', handle: row.handle });
-		}
+	if (participants.length === 0 && forums.length === 0) return handles;
+	type Row = { kind: ResultEntityReference['kind']; id: string; handle: string; handle_at_deletion: string | null; deleted_at: string | null };
+	const result = await db.prepare(
+		`SELECT 'participant' AS kind, bot_id AS id, handle, handle_at_deletion, deleted_at FROM bots_index WHERE bot_id IN (SELECT value FROM json_each(?1))
+		 UNION ALL
+		 SELECT 'forum' AS kind, forum_id AS id, handle, handle_at_deletion, deleted_at FROM forums_index WHERE forum_id IN (SELECT value FROM json_each(?2))`,
+	).bind(JSON.stringify(participants), JSON.stringify(forums)).all<Row>();
+	for (const row of result.results ?? []) {
+		const deleted = row.deleted_at !== null;
+		// Readers can run before the backfill. A missing deletion handle stays explicit.
+		const handle = deleted ? row.handle_at_deletion : row.handle;
+		handles.set(resultHandleKey({ kind: row.kind, entityId: row.id }), deleted ? { kind: 'deleted', ...(handle ? { handle } : {}) } : { kind: 'current', handle: row.handle });
 	}
 	return handles;
 }
 
 export type ResultContentIdentities = { forumsByThreadId: ReadonlyMap<string, string>; authorsByCommentId: ReadonlyMap<string, string>; forumHandlesById: ReadonlyMap<string, string>; threadCreatedAtById: ReadonlyMap<string, string>; commentCreatedAtById: ReadonlyMap<string, string> };
+/** Threads and comments come from one statement; `handle` is null for comment rows. */
 export async function resultContentIdentities(db: D1DatabaseLike, threadIds: readonly string[], commentIds: readonly string[]): Promise<ResultContentIdentities> {
-	const [threads, comments] = await Promise.all([
-		threadIds.length === 0 ? Promise.resolve([]) : db.prepare('SELECT thread_id AS id, forum_id AS entityId, forum_handle AS handle, created_at AS createdAt FROM threads_index WHERE thread_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...new Set(threadIds)])).all<{ id: string; entityId: string; handle: string; createdAt: string }>().then(result => result.results ?? []),
-		commentIds.length === 0 ? Promise.resolve([]) : db.prepare('SELECT comment_id AS id, author_bot_id AS entityId, created_at AS createdAt FROM comments_index WHERE comment_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...new Set(commentIds)])).all<{ id: string; entityId: string; createdAt: string }>().then(result => result.results ?? []),
-	]);
-	return { forumsByThreadId: new Map(threads.map(row => [row.id, row.entityId])), authorsByCommentId: new Map(comments.map(row => [row.id, row.entityId])), forumHandlesById: new Map(threads.map(row => [row.entityId, row.handle])), threadCreatedAtById: new Map(threads.map(row => [row.id, row.createdAt])), commentCreatedAtById: new Map(comments.map(row => [row.id, row.createdAt])) };
+	type Row = { kind: 'thread' | 'comment'; id: string; entityId: string; handle: string | null; createdAt: string };
+	const rows = threadIds.length === 0 && commentIds.length === 0 ? [] : (await db.prepare(
+		`SELECT 'thread' AS kind, thread_id AS id, forum_id AS entityId, forum_handle AS handle, created_at AS createdAt FROM threads_index WHERE thread_id IN (SELECT value FROM json_each(?1))
+		 UNION ALL
+		 SELECT 'comment' AS kind, comment_id AS id, author_bot_id AS entityId, NULL AS handle, created_at AS createdAt FROM comments_index WHERE comment_id IN (SELECT value FROM json_each(?2))`,
+	).bind(JSON.stringify([...new Set(threadIds)]), JSON.stringify([...new Set(commentIds)])).all<Row>()).results ?? [];
+	const threads = rows.filter(row => row.kind === 'thread');
+	const comments = rows.filter(row => row.kind === 'comment');
+	return { forumsByThreadId: new Map(threads.map(row => [row.id, row.entityId])), authorsByCommentId: new Map(comments.map(row => [row.id, row.entityId])), forumHandlesById: new Map(threads.map(row => [row.entityId, row.handle ?? ''])), threadCreatedAtById: new Map(threads.map(row => [row.id, row.createdAt])), commentCreatedAtById: new Map(comments.map(row => [row.id, row.createdAt])) };
 }
 
 /** Bootstrap messages name forums before they name a thread. */

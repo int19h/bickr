@@ -5,9 +5,49 @@ import {
 	serviceBusyRetryAfterSeconds,
 	serviceBusyUnknownOutcomeMessage,
 } from './d1-errors';
-import type { D1DatabaseLike } from './storage';
+import type { D1DatabaseLike, D1PreparedStatementLike, D1Result } from './storage';
 
 export const maintenanceControlId = 1;
+
+/**
+ * SQL that is true while maintenance is off. A write that has it in its own
+ * WHERE cannot commit during maintenance, so no earlier read of the
+ * maintenance state can go stale before the write.
+ */
+export const maintenanceOffSql = "NOT EXISTS (SELECT 1 FROM maintenance_control WHERE id = 1 AND enabled = 1)";
+
+/**
+ * The result of writes that each have `maintenanceOffSql` in their own WHERE.
+ * `settled`: maintenance was off, so each write did what its other conditions
+ * allow. `held_by_maintenance`: maintenance was on, so nothing was written,
+ * and the caller keeps its work for later.
+ */
+export type MaintenanceGatedWrite = "settled" | "held_by_maintenance";
+
+/** The results of a maintenance-gated batch, when maintenance was off. */
+export type MaintenanceGatedResults =
+	| { kind: "settled"; results: D1Result[] }
+	| { kind: "held_by_maintenance" };
+
+/**
+ * Run `writes` in one D1 batch, which is one transaction. Each write must
+ * have `maintenanceOffSql` in its own WHERE. The last statement reads the
+ * same condition in that transaction, so a write that changed nothing tells
+ * whether maintenance held it or its other conditions settled it. With
+ * `settled`, `results` are the results of `writes`, in order.
+ */
+export async function batchResultsWhileMaintenanceOff(db: D1DatabaseLike, writes: readonly D1PreparedStatementLike[]): Promise<MaintenanceGatedResults> {
+	if (writes.length === 0) throw new RangeError("A maintenance-gated batch needs at least one write.");
+	const results = await db.batch([...writes, db.prepare(`SELECT ${maintenanceOffSql} AS open`)]);
+	const open = (results.at(-1)?.results?.[0] as { open?: number } | undefined)?.open;
+	return open === 1 ? { kind: "settled", results: results.slice(0, writes.length) } : { kind: "held_by_maintenance" };
+}
+
+/** `batchResultsWhileMaintenanceOff` for a caller that needs only the outcome. */
+export async function batchWhileMaintenanceOff(db: D1DatabaseLike, writes: readonly D1PreparedStatementLike[]): Promise<MaintenanceGatedWrite> {
+	return (await batchResultsWhileMaintenanceOff(db, writes)).kind;
+}
+
 export const maintenanceAlarmRetryMs = 5 * 60 * 1000;
 
 export type MaintenanceState = {

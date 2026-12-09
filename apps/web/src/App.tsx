@@ -139,6 +139,7 @@ import {
 	useToasts,
 } from "./ui";
 import { runApiAction } from "./use-api";
+import { botTickStartConcurrency, mapWithConcurrency } from "./bounded-concurrency";
 
 type BotMutationResponse = { bot: BotSummary; affectedBots?: BotSummary[] };
 type UserMutationResponse = { profile: UserProfile };
@@ -1706,7 +1707,7 @@ function App() {
 		return result.data.readCount;
 	}
 
-	async function startBotTick(bot: BotSummary): Promise<{ bot: BotSummary; error?: string; status: string }> {
+	async function startBotTick(bot: BotSummary, spreadStart = false): Promise<{ bot: BotSummary; error?: string; status: string }> {
 		if (!bot.tickSettings.enabled) {
 			return {
 				bot,
@@ -1717,7 +1718,7 @@ function App() {
 		try {
 			const result = await api<{ run: { runId: string; status: string; error?: string } }>(
 				`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/tick`,
-				{ method: "POST", body: { background: true } },
+				{ method: "POST", body: spreadStart ? { background: true, spreadStart: true } : { background: true } },
 			);
 			if (!result.ok) {
 				return { bot, error: result.message, status: "failed" };
@@ -1764,7 +1765,10 @@ function App() {
 			pushToast(`No bots selected for ${label}.`);
 			return;
 		}
-		const results = await Promise.all(targetBots.map((bot) => startBotTick(bot)));
+		// Start a few at a time, and ask the runtime to spread the setup of each
+		// visit, so a large selection does not reach the database all at once.
+		const spreadStart = targetBots.length > 1;
+		const results = await mapWithConcurrency(targetBots, botTickStartConcurrency, (bot) => startBotTick(bot, spreadStart));
 		const started = results.filter((result) => result.status === "started").length;
 		const alreadyRunning = results.filter((result) => result.status === "already_running").length;
 		const paused = results.filter((result) => result.status === "paused").length;

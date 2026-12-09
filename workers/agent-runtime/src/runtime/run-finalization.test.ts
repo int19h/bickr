@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentLogStore } from './agent-log-store';
 import { BotRuntime, runFailurePause } from './bot-runtime';
 import { createRuntimeTestStorage } from './sqlite-test-helper';
+import { PendingOwnerNotices } from './pending-owner-notices';
 import { RunLiveness, cleanupTimeoutMs, runInactivityMs, transitionTimeoutMs } from './run-liveness';
 import type { AdmittedTick, RuntimeBotDocument } from '../types';
 
@@ -52,16 +53,36 @@ describe('run finalization fault injection', () => {
 		expect(h.storage.database.prepare("SELECT payload_json FROM events WHERE type = 'tick_completed'").get()).toMatchObject({ payload_json: expect.stringContaining('provider_usage_export') });
 		h.storage.database.close();
 	});
+	it('keeps the watchdog deadline when notice delivery re-arms the shared alarm', async () => {
+		vi.useFakeTimers();
+		const h = await harness();
+		const journal = h.runtime.liveness.read();
+		expect(journal).toMatchObject({ kind: 'active' });
+		const watchdog = journal.lastProgressAt + runInactivityMs;
+		// A notice due long after the watchdog, and one due before it.
+		const notices = new PendingOwnerNotices(h.storage);
+		const [late] = notices.save([{ kind: 'runtime_failure', participant: bot, runId: 'older', message: 'boom', now: new Date().toISOString() }], Date.now());
+		notices.defer([late!], watchdog + 3_600_000);
+		await h.runtime.deliverPendingOwnerNotices();
+		expect(h.storage.setAlarm).toHaveBeenLastCalledWith(watchdog);
+		notices.defer([late!], watchdog - 1_000);
+		await h.runtime.deliverPendingOwnerNotices();
+		expect(h.storage.setAlarm).toHaveBeenLastCalledWith(watchdog - 1_000);
+		h.storage.database.close();
+	});
+
 	it('releases the active slot and bounds a stalled follower acknowledgement', async () => {
 		vi.useFakeTimers();
 		const h = await harness();
 		h.storage.sql.exec("INSERT INTO runtime_state (key,value_json) VALUES ('follower_activity_receipts_v1',?)",
 			JSON.stringify([{kind:'follower_activity',version:1,followerBotId:'bot',followedBotId:'writer',fromSequence:0,throughSequence:7}]));
-		const batch = vi.fn(() => new Promise(() => {})).mockRejectedValueOnce(new Error('Injected initial D1 failure'));
-		h.runtime.env.BICKR_D1.batch = batch;
+		// The acknowledgement is one maintenance-gated batch over all receipts.
+		// Single statements keep the harness's release statement.
+		const acknowledge = vi.fn(() => new Promise(() => {})).mockRejectedValueOnce(new Error('Injected initial D1 failure'));
+		h.runtime.env.BICKR_D1.batch = acknowledge;
 		const run = h.run();
 		await vi.advanceTimersByTimeAsync(1);
-		expect(h.runtime.activeRunId).toBeNull(); expect(batch).toHaveBeenCalledTimes(2);
+		expect(h.runtime.activeRunId).toBeNull(); expect(acknowledge).toHaveBeenCalledTimes(2);
 		await vi.advanceTimersByTimeAsync(cleanupTimeoutMs);
 		expect(await run).toMatchObject({ status:'completed' });
 		expect(h.storage.sql.exec("SELECT value_json FROM runtime_state WHERE key='follower_activity_receipts_v1'").toArray()).toHaveLength(1);
@@ -329,7 +350,7 @@ async function completedResponseWait(window: 'lease' | 'usage' | 'events', resta
 		renewProgressLease: async () => { if (window === 'lease' && logs.responsePublication('run')) await wait(); },
 		executeTool: vi.fn(),
 	});
-	const pending = h.runtime.withRunExecution('run', () => h.runtime.runProviderLoop(bot, { baseUrl: 'https://openrouter.ai/api/v1', model: 'test', temperature: 0.2, toolCalls: 'at_will' }, 'run', [], { mode: 'normal', signal: h.runtime.activeAbortController.signal })).catch((error: unknown) => error);
+	const pending = h.runtime.withRunExecution('run', h.runtime.activeAbortController.signal, () => h.runtime.runProviderLoop(bot, { baseUrl: 'https://openrouter.ai/api/v1', model: 'test', temperature: 0.2, toolCalls: 'at_will' }, 'run', [], { mode: 'normal', signal: h.runtime.activeAbortController.signal })).catch((error: unknown) => error);
 	await vi.waitFor(() => expect(reached).toBe(true));
 	const completed = logs.request(requestId);
 	expect(completed).toMatchObject({ state: 'succeeded', messageSeq: null, attempts: [{ usage: { promptTokens: 1, cachedInputTokens: 1, totalTokens: 2 } }] });
@@ -473,7 +494,7 @@ it('refuses duplicate admission locally without touching a suspended status serv
 	const h = await harness();
 	const readStatus = vi.fn(() => new Promise(() => {}));
 	h.runtime.readStatus = readStatus;
-	expect(await h.runtime.admitTick('bot', 'manual', {})).toMatchObject({ admitted: false, result: { status: 'already_running', runId: 'run' } });
+	expect(await h.runtime.admitTick('bot', 'manual', {})).toMatchObject({ admitted: false, result: { kind: 'run', run: { status: 'already_running', runId: 'run' } } });
 	expect(readStatus).not.toHaveBeenCalled();
 	expect(h.runtime.liveness.read()).toMatchObject({ kind: 'active', runId: 'run' });
 	h.storage.database.close();

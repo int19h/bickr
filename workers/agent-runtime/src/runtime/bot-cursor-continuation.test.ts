@@ -11,6 +11,7 @@ import { ResultContextScope } from './result-context-scope';
 import { buildToolResultView, renderToolResultView, resultViewBuildRenderContext } from './tool-result-views';
 import { providerSerializationContext, providerToolResultPayload } from './tool-results';
 import { RuntimeTools, type RuntimeToolsRuntime } from './tools';
+import { activeBotIndexChainRows, isBotIndexChainQuery } from '@bickr/shared/bot-index-chain.test-support';
 
 const enText = botText('en');
 const timeCtx = {
@@ -289,7 +290,7 @@ describe('Section 8.2 & 8.3.1: bot tool cursor continuation, pruning, minimum re
 					bind: () => stmt,
 					all: async () => {
 						if (/FROM threads_index WHERE thread_id IN/i.test(sql)) {
-							return { success: true, results: visible.map((r) => ({ id: r.threadId, entityId: 'frm_1', handle: 'general', createdAt: r.createdAt })) };
+							return { success: true, results: visible.map((r) => ({ kind: 'thread', id: r.threadId, entityId: 'frm_1', handle: 'general', createdAt: r.createdAt })) };
 						}
 						return { success: true, results: [] };
 					},
@@ -538,8 +539,9 @@ describe('Section 8.2 & 8.3.1: bot tool cursor continuation, pruning, minimum re
 						return null;
 					},
 					all: async () => {
+						if (isBotIndexChainQuery(sql)) return { success: true, results: activeBotIndexChainRows('bot_alice') };
 						if (/FROM threads_index WHERE thread_id IN/i.test(sql)) {
-							return { success: true, results: visible.map((r) => ({ id: r.threadId, entityId: 'frm_1', handle: 'general', createdAt: r.createdAt })) };
+							return { success: true, results: visible.map((r) => ({ kind: 'thread', id: r.threadId, entityId: 'frm_1', handle: 'general', createdAt: r.createdAt })) };
 						}
 						if (/FROM forums_index/i.test(sql)) {
 							return { success: true, results: [{ id: 'frm_1', handle: 'general' }] };

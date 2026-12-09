@@ -7,6 +7,7 @@ import { InputError } from '@bickr/shared/validation';
 import type { InstructionText } from '@bickr/shared/instruction-template';
 import { RepositoryError } from '@bickr/shared/repository';
 import type { BotInferenceSubmissionToolCall } from '@bickr/shared/model';
+import { isTypedOverloadError } from '@bickr/shared/d1-errors';
 import type {
 	CompactionReasoningDecisionProvenance,
 	CompactionReasoningProvenance,
@@ -488,10 +489,48 @@ export type CompactionReasoningDiagnostic = {
 	provenance: CompactionReasoningProvenance;
 };
 
+/**
+ * Storage refused a read that tick admission needed. The read came before
+ * the claim, or after a claim that D1 refused with zero changed rows. Either
+ * way no claim, journal or event exists for the attempt, and the read changed
+ * nothing. The tick route uses this type to answer a Spotlight whose queue
+ * entry is still owed. Every other caller treats it as its `cause`.
+ */
+export class TickAdmissionReadRefusedError extends Error {
+	constructor(cause: unknown) {
+		super(cause instanceof Error ? cause.message : String(cause), { cause });
+		this.name = 'TickAdmissionReadRefusedError';
+	}
+}
+
 export class TickStoppedError extends Error {
 	constructor() {
 		super('This Bickr visit was stopped.');
 		this.name = 'TickStoppedError';
+	}
+}
+
+/**
+ * Runtime storage was erased while a provider usage export waited. The export
+ * guard throws it before a D1 batch, so the export stops without sending the
+ * batch and without moving its cursor.
+ */
+export class ProviderUsageExportCancelledError extends Error {
+	constructor() {
+		super('Runtime storage was erased during the provider usage export.');
+		this.name = 'ProviderUsageExportCancelledError';
+	}
+}
+
+/**
+ * An owner notice reached its maximum age before the next D1 attempt. The
+ * delivery guard throws it right before a dispatch, and delivery drops the
+ * notice with a log instead of sending it.
+ */
+export class OwnerNoticeExpiredError extends Error {
+	constructor() {
+		super('The owner notice expired before it could be sent.');
+		this.name = 'OwnerNoticeExpiredError';
 	}
 }
 
@@ -608,6 +647,11 @@ export function runtimeErrorCause(error: unknown): RuntimeErrorCause | string {
 	}
 	if (error instanceof PersistentCompactionReductionFailureError) {
 		return { kind: error.kind, attempts: error.attempts };
+	}
+	// The binding boundary types every D1 overload, and internal services
+	// forward theirs as `ServiceBusyError`.
+	if (isTypedOverloadError(error)) {
+		return { kind: 'service_busy' };
 	}
 	if (isRuntimeErrorCause(error)) {
 		return error;

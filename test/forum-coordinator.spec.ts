@@ -2866,6 +2866,7 @@ describe("Forum coordinator", () => {
 			await readThread(testEnv.BICKR_KV, thread.id),
 			"tool:read_thread",
 			"run-read",
+			"2026-01-01T00:00:00.000Z",
 		);
 
 		const readRows = await testEnv.BICKR_D1.prepare(
@@ -2889,6 +2890,9 @@ describe("Forum coordinator", () => {
 			(await searchThreads(testEnv.BICKR_D1, forum.worldId, "Needle")).posts,
 			"tool:search_threads",
 			"run-search",
+			// A row seen again within a day is not rewritten, so each later
+			// sight here comes more than a day after the one before it.
+			"2026-01-03T00:00:00.000Z",
 		);
 		const searchSeen = await testEnv.BICKR_D1.prepare(
 			`SELECT seen_via AS seenVia
@@ -2913,6 +2917,7 @@ describe("Forum coordinator", () => {
 			},
 			"tool:read_comment_by_id",
 			"run-comment",
+			"2026-01-05T00:00:00.000Z",
 		);
 		const readCommentSeen = await testEnv.BICKR_D1.prepare(
 			`SELECT seen_via AS seenVia
@@ -3802,7 +3807,7 @@ describe("Forum coordinator", () => {
 					botId: string,
 					trigger: "spotlight",
 					options: { mode: "spotlight"; spotlightId: string; injectionIds: string[] },
-				) => Promise<{ status: string }>;
+				) => Promise<{ kind: string; run?: { status: string } }>;
 			}).runTick.bind(runtime);
 			await expect(
 				runTick(bot.id, "spotlight", {
@@ -3810,7 +3815,7 @@ describe("Forum coordinator", () => {
 					spotlightId,
 					injectionIds: [`inj-${spotlightId}`],
 				}),
-			).resolves.toMatchObject({ status: "completed" });
+			).resolves.toMatchObject({ kind: "run", run: { status: "completed" } });
 		};
 
 		await runSpotlightTick("spt_tick_no_reaction", {

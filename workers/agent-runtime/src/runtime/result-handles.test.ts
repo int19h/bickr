@@ -24,15 +24,17 @@ function fixture() {
 	return { database, db, calls };
 }
 describe('current handles for result views', () => {
-	it('uses one JSON binding per table for more than 100 IDs and re-reads renames', async () => {
+	it('reads both tables in one statement with one JSON binding each for more than 100 IDs and re-reads renames', async () => {
 		const f = fixture();
 		const refs = Array.from({ length: 250 }, (_, index) => ({ kind: 'participant' as const, entityId: `bot_${index}`, handle: `before${index}` }));
 		for (const ref of refs) f.database.prepare('INSERT INTO bots_index VALUES (?,?,NULL,NULL)').run(ref.entityId, ref.handle);
 		f.database.prepare("INSERT INTO forums_index VALUES ('forum','general',NULL,NULL)").run();
 		const all = [...refs, { kind: 'forum' as const, entityId: 'forum', handle: 'general' }];
 		const first = await currentResultHandles(f.db, all);
-		expect(f.calls).toHaveLength(2);
-		expect(f.calls.every(call => call.values.length === 1 && call.query.includes('json_each(?)'))).toBe(true);
+		expect(f.calls).toHaveLength(1);
+		expect(f.calls[0]!.values).toHaveLength(2);
+		expect(f.calls[0]!.query).toContain('json_each(?1)');
+		expect(f.calls[0]!.query).toContain('json_each(?2)');
 		f.database.prepare("UPDATE bots_index SET handle='after' WHERE bot_id='bot_0'").run();
 		const second = await currentResultHandles(f.db, all);
 		expect(first.get(resultHandleKey(refs[0]!))?.handle).toBe('before0');

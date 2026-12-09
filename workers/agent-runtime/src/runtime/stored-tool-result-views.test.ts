@@ -213,9 +213,10 @@ describe('stored tool result views', () => {
 		const queries: { query: string; bindings: unknown[] }[] = [];
 		const db = { prepare(query: string) {
 			const statement = { bind(...bindings: unknown[]) { queries.push({ query, bindings }); return statement; },
-				async all() { return { results: query.includes('FROM bots_index')
-					? [{ id: 'alice', handle: participantHandle, handle_at_deletion: null, deleted_at: null }]
-					: [{ id: 'general', handle: 'deleted-general', handle_at_deletion: 'last-forum', deleted_at: '2026-10-22' }] }; },
+				async all() { return { results: [
+					{ kind: 'participant', id: 'alice', handle: participantHandle, handle_at_deletion: null, deleted_at: null },
+					{ kind: 'forum', id: 'general', handle: 'deleted-general', handle_at_deletion: 'last-forum', deleted_at: '2026-10-22' },
+				] }; },
 			};
 			return statement;
 		} };
@@ -240,10 +241,10 @@ describe('stored tool result views', () => {
 		expect(messages[1]?.content).toContain(`f/last-forum ${botText('fr').format('result.reference.deleted')}`);
 		expect(messages[1]?.content).toContain('Authored u/before stays unchanged');
 		expect(messages[2]!.content!).toBe(botText('fr').format('recovery.notDispatched'));
-		expect(queries).toHaveLength(2);
-		expect(queries.map(item => item.bindings)).toEqual([[JSON.stringify(['alice'])], [JSON.stringify(['general'])]]);
+		expect(queries).toHaveLength(1);
+		expect(queries.map(item => item.bindings)).toEqual([[JSON.stringify(['alice']), JSON.stringify(['general'])]]);
 		expect(fresh.activeLoopMessagesForProvider(current)).toEqual(messages);
-		expect(queries).toHaveLength(2);
+		expect(queries).toHaveLength(1);
 		participantHandle = 'after-again';
 		vi.mocked(botById).mockResolvedValue({ instructionLocale: 'de', createdAt: testResultTime.createdAt, timeSettings: testResultTime.settings } as EffectiveBotDocument);
 		const second = await restart();

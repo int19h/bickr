@@ -47,6 +47,7 @@ const botRuntimePureReadGetPatterns: readonly RegExp[] = [
 	/^\/bots\/[^/]+\/token-spend$/,
 	/^\/bots\/[^/]+\/context-budget$/,
 	/^\/bots\/[^/]+\/localization\/status$/,
+	/^\/bots\/[^/]+\/spotlights\/[^/]+\/delivery$/,
 ];
 
 const botRuntimePureReadPostPatterns: readonly RegExp[] = [

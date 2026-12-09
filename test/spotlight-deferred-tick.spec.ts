@@ -278,12 +278,12 @@ describe("Spotlight visits and the tick timer", () => {
 		]);
 		await expect(standingSchedule(participant.id)).resolves.toBe(standingDueAt);
 
-		// The same request again: the injection is already read, so the visit takes
-		// the no-injection early return — which releases the run too.
+		// The same request again: the injection is already read, so admission
+		// answers without a visit and leaves the schedule alone.
 		const replay = await runPayload(await harness.fetch(runtimeRequest(participant.id, "tick", body)));
 		await harness.settle();
 
-		expect(replay.status).toBe("completed");
+		expect(replay).toEqual({ status: "completed", spotlightDelivery: { kind: "already_read" } });
 		expect(harness.runs).toHaveLength(1);
 		await expect(standingSchedule(participant.id)).resolves.toBe(standingDueAt);
 
@@ -458,10 +458,12 @@ describe("Deferred spotlight visits", () => {
 		expect(harness.runs).toHaveLength(1);
 
 		// The sender never saw that answer and asks again. The injection is
-		// already read, so the visit has nothing to do and says so.
+		// already read, so the runtime answers without a claim or a visit.
 		const retry = await runPayload(await harness.fetch(runtimeRequest(participant.id, "tick", body)));
 
-		expect(retry.status).toBe("completed");
+		// The outer status is the one older senders understand. The detail tells
+		// a newer sender that no visit started, and no run ID is reported.
+		expect(retry).toEqual({ status: "completed", spotlightDelivery: { kind: "already_read" } });
 		expect(harness.runs).toHaveLength(1);
 	});
 

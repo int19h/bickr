@@ -1,7 +1,7 @@
 import { guardRuntimeD1, guardRuntimeKV, type RuntimeDataBindings } from './guarded-storage';
 import { readCommentSnapshots } from './read-comment-snapshots';
 import { retainedPostWrites } from './retained-post-writes';
-import { maxCommentReadDepth, maxCommentReadTargets, maxBulkToolTargets } from '../constants';
+import { maxCommentReadDepth, maxCommentReadTargets, maxBulkToolTargets, visitStartSpreadMs } from '../constants';
 import { commentForest, commentParentPath, indexCommentLinks } from '@bickr/shared/comment-path';
 import { estimateLoopMessageTokens } from './loop-message-tokens';
 import { readableReasoningFormat } from '@bickr/shared/model';
@@ -11,6 +11,7 @@ import { logStreamDelta } from './agent-log-codecs';
 import { manualCompactionError } from './manual-compaction-errors';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AgentLogStore, agentLogSchema, agentLogFailure } from './agent-log-store';
+import { expired as expiredOwnerNotice, ownerNoticeMaintenanceRetryMs, PendingOwnerNotices, pendingOwnerNoticeSchema } from './pending-owner-notices';
 import type { AgentLogSource, AgentLogCompactionTrigger } from '@bickr/shared/model';
 import { legacyHistoryRateLimit, legacyHistoryRetryDelay, LegacyHistoryRateLimitError } from './legacy-history-maintenance';
 import type { LegacyHistoryCompactionResult, LegacyHistoryCost } from './legacy-history-maintenance';
@@ -49,14 +50,14 @@ import { RuntimeInputHistory } from './input-history';
 import { inferenceAttributionForRequest, inferenceAttributionHeader } from '@bickr/shared/inference-attribution';
 import type { InferenceAttribution } from '@bickr/shared/model';
 import { syntheticToolCallMessage, type SyntheticToolCall } from './synthetic-tool-calls';
-import { withRunExecution, assertExecutionPublication, settleOutsideExecution } from './execution-scope';
+import { withRunExecution, assertExecutionPublication, executionSignal, settleOutsideExecution } from './execution-scope';
 import { runtimeDiagnostics, type RuntimeDiagnostic } from '@bickr/shared/runtime-diagnostics';
 import { eventFromRow } from './events';
 import { ToolOutcomeUnknownError } from '../errors';
 import { completeToolBookkeeping } from './tools';
 import { BotNotesStore, factoryPlanTriggers, normalizeNoteId, normalizeNoteCursor, noteContent, noteFilterReferences, noteLinkViews, noteReferences, planNoteId, resolveNoteLinks, type BotNoteView } from './notes';
 import { notesEnabled, planEnabled } from '@bickr/shared/note-settings';
-import { type FailureStreakIdentity, type RuntimePauseIntent, type RunFinishOptions, proposedRunNextDueAt, runKeepsStandingSchedule, RunLiveness, untilRunStopped, boundedCleanup, runInactivityMs, finalizationRetryMs, transitionTimeoutMs, isRunProgressEvent } from './run-liveness';
+import { type FailureStreakIdentity, type RuntimePauseIntent, type RunFinishOptions, proposedRunNextDueAt, runKeepsStandingSchedule, RunLiveness, untilRunStopped, waitUnlessStopped, boundedCleanup, idempotentCleanup, runInactivityMs, finalizationRetryMs, transitionTimeoutMs, isRunProgressEvent } from './run-liveness';
 import { routingConfigurationFailure } from './routing-failure';
 import { fail, ok, readJsonBody } from '@bickr/shared/api';
 import {
@@ -67,10 +68,16 @@ import {
 	internalServiceOverloadHeader,
 	isD1UniqueConstraintError,
 	isOverloadError,
+	isRefusedOverload,
+	isRefusedRead,
+	isServiceBusyCode,
+	isTypedOverloadError,
+	ServiceBusyError,
 	serviceBusyMessage,
 	serviceBusyRetryAfterSeconds,
 	serviceBusyUnknownOutcomeMessage,
 } from '@bickr/shared/d1-errors';
+import { retryIdempotentD1Write, withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import {
 	canonicalBotInference,
 	canonicalConfigurationInference,
@@ -94,7 +101,7 @@ import {
 	internalServiceUrl,
 	isTrustedInternalServiceRequest,
 } from '@bickr/shared/internal-service';
-import { isExplicitMaintenanceRequest, maintenanceFailureResponse, mutationMaintenanceResponse, requireMaintenanceDisabled, MaintenanceModeEnabledError, MaintenanceControlUnavailableError } from '@bickr/shared/maintenance';
+import { batchResultsWhileMaintenanceOff, isExplicitMaintenanceRequest, maintenanceFailureResponse, maintenanceOffSql, mutationMaintenanceResponse, readMaintenanceState, requireMaintenanceDisabled, MaintenanceModeEnabledError, MaintenanceControlUnavailableError } from '@bickr/shared/maintenance';
 import {
 	botById,
 	botPublicProfile,
@@ -119,18 +126,21 @@ import {
 	listPendingNotifications,
 	preparePendingNotificationDelivery,
 	markBotSeenContent,
-	recordBotRuntimeFailureHumanNotification,
-	recordBotRoutingPauseHumanNotification,
-	recordSpotlightFailureHumanNotification,
-	recordSpotlightNoReactionHumanNotification,
+	recordRuntimeOwnerNotice,
+	runtimeOwnerNoticeEventKey,
+	type RuntimeNoticeParticipant,
+	type RuntimeOwnerNotice,
+	type OwnerNoticeWrite,
 	ensureBootstrapNotification,
 	type ForumContextResult,
 	type SeenContentItem,
+	spotlightSeenItems,
 } from '@bickr/shared/social';
 import { type D1DatabaseLike, type KVNamespaceLike, kvKeys, readJson } from '@bickr/shared/storage';
 import {
 	botInferenceUsageRetentionDays,
 	botTokenSpendSummaryFromUsageRows,
+	botInferenceUsageRowsPerBatch,
 	recordBotInferenceUsageBatch,
 	type BotInferenceUsageRecord,
 } from '@bickr/shared/token-spend';
@@ -261,7 +271,8 @@ import {
 import { createProviderStructuredOutput } from '../provider/structured-output';
 import { RuntimeEventsStore } from './events';
 import { RuntimeMessageStore, loopMessageFromRow } from './message-store';
-import { RuntimeSpotlightTickQueue } from './spotlight-tick-queue';
+import { RuntimeSpotlightTickQueue, type SpotlightAppendResult, type SpotlightReceipt } from './spotlight-tick-queue';
+import type { SpotlightInjectionReply, SpotlightKnownReceiptReply, SpotlightReceiptReply } from '@bickr/shared/spotlight-delivery-protocol';
 import type { RuntimeStaleRunRecoveryResult } from './stale-run-recovery';
 import {
 	canonicalToolName,
@@ -390,7 +401,10 @@ import {
 	CompactionHistoryChangedError,
 	CompactionSummaryMissingError,
 	PersistentCompactionReductionFailureError,
+	TickAdmissionReadRefusedError,
 	TickStoppedError,
+	OwnerNoticeExpiredError,
+	ProviderUsageExportCancelledError,
 	ProviderResponseInterruptedError,
 	runtimeErrorCause,
 	runtimeErrorText,
@@ -472,6 +486,8 @@ import type {
 	ProviderTokenCalibrationLegacyBackfillRow,
 	PromptTokenBaselineRow,
 	ToolFailurePayload,
+	TickReply,
+	TickRequestResult,
 	TickRunResult,
 	TickMode,
 	LoopSetupMode,
@@ -666,11 +682,16 @@ export async function claimRuntimeRun(
 	now: string,
 	trigger: RuntimeRunTrigger,
 	expectedAdmissionToken: string | null,
-): Promise<boolean> {
+): Promise<RuntimeRunClaim> {
 	// A run that keeps the standing schedule proposes nothing, so COALESCE leaves
 	// whatever the owner's own rhythm had already scheduled in place.
 	const proposedNextDueAt = runKeepsStandingSchedule(trigger) ? null : leaseExpiresAt;
-	const result = await db
+	// Maintenance is a write freeze, and a new run is a new writer. The claim
+	// tests maintenance in its own WHERE, so a caller that read the maintenance
+	// state earlier, or a queued Spotlight that cleanup starts, cannot claim a
+	// run after maintenance started. The batch reports a claim that
+	// maintenance held apart from one that the row refused.
+	const outcome = await batchResultsWhileMaintenanceOff(db, [db
 		.prepare(
 			// `enabled = 1` is a guard condition, not a filter the caller can hoist:
 			// admission reads `enabled`, then awaits the participant, its owner, and
@@ -691,12 +712,20 @@ export async function claimRuntimeRun(
 			 WHERE bot_id = ?6
 			   AND enabled = 1
 			   AND admission_token IS ?8
-			   AND (status != 'running' OR lease_expires_at IS NULL OR lease_expires_at <= ?7)`,
+			   AND (status != 'running' OR lease_expires_at IS NULL OR lease_expires_at <= ?7)
+			   AND ${maintenanceOffSql}`,
 		)
-		.bind(runId, trigger, leaseExpiresAt, proposedNextDueAt, now, botId, now, expectedAdmissionToken)
-		.run();
-	return result.meta?.changes === 1;
+		.bind(runId, trigger, leaseExpiresAt, proposedNextDueAt, now, botId, now, expectedAdmissionToken)]);
+	if (outcome.kind === 'held_by_maintenance') return 'held_by_maintenance';
+	return outcome.results[0]?.meta?.changes === 1 ? 'claimed' : 'refused';
 }
+
+/**
+ * The result of a run claim: `claimed`, `refused` by the runtime index row
+ * (a live run, a pause or a changed admission token), or
+ * `held_by_maintenance`.
+ */
+export type RuntimeRunClaim = 'claimed' | 'refused' | 'held_by_maintenance';
 
 export async function releaseRuntimeRun(
 	db: D1DatabaseLike,
@@ -800,15 +829,18 @@ export async function releaseStaleRuntimeRun(
 
 export async function renewRuntimeRunLease(
 	db: D1DatabaseLike,
-	input: { botId: string; runId: string; leaseExpiresAt: string; now: string },
+	input: { botId: string; runId: string; leaseExpiresAt: string; now: string; requireMaintenanceOff?: boolean },
 ): Promise<boolean> {
+	// With `requireMaintenanceOff`, the same statement also refuses the renewal
+	// while maintenance is on, so one D1 call checks both kinds of authority.
 	const result = await db
 		.prepare(
 			`UPDATE bot_runtime_index
 			 SET lease_expires_at = ?, updated_at = ?
 			 WHERE bot_id = ?
 			   AND status = 'running'
-			   AND active_run_id = ?`,
+			   AND active_run_id = ?${input.requireMaintenanceOff ? `
+			   AND ${maintenanceOffSql}` : ''}`,
 		)
 		.bind(input.leaseExpiresAt, input.now, input.botId, input.runId)
 		.run();
@@ -1399,6 +1431,24 @@ export function runFailurePause(
 	return null;
 }
 
+/** The cleanup operation that names each owner notice in diagnostics. */
+const ownerNoticeOperation: Record<RuntimeOwnerNotice['kind'], string> = {
+	runtime_failure: 'failure_notification',
+	spotlight_failure: 'spotlight_failure_notification',
+	spotlight_no_reaction: 'spotlight_no_reaction_notification',
+	routing_pause: 'routing_pause_notification',
+	spotlight_reaction: 'spotlight_notification',
+};
+
+function runtimeNoticeParticipant(bot: RuntimeNoticeParticipant): RuntimeNoticeParticipant {
+	return { id: bot.id, ownerUserId: bot.ownerUserId, handle: bot.handle, displayName: bot.displayName, homeWorldId: bot.homeWorldId, homeWorldHandle: bot.homeWorldHandle };
+}
+
+/** A failure that comes only from Bickr's own overloaded storage. */
+export function isTransientRuntimeFailure(cause: RuntimeErrorCause | string): boolean {
+	return typeof cause !== 'string' && cause.kind === 'service_busy';
+}
+
 export function runtimeErrorLoopMessageContent(message: unknown): string {
 	return safeContextText(
 		botFacingRuntimeErrorMessage(runtimeErrorCause(message)) ?? 'The Bickr app reported an error during this visit.',
@@ -1768,6 +1818,9 @@ CREATE TABLE IF NOT EXISTS injection_text_chunks (
 	PRIMARY KEY (injection_id, chunk_index)
 );
 -- Retention: local provider_usage rows are kept for at least ${botInferenceUsageRetentionDays} days and until id <= ${centralProviderUsageExportCursorStateKey}.
+-- central_name_pending marks a provider name that the central usage row does not hold yet. Retention clears
+-- the flag with the same ${botInferenceUsageRetentionDays}-day cutoff, and the row's own deletion removes it.
+-- Its partial index is installed in ensureProviderUsageColumns, after an old table gets the column.
 CREATE TABLE IF NOT EXISTS provider_usage (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	run_id TEXT NOT NULL,
@@ -1786,7 +1839,8 @@ CREATE TABLE IF NOT EXISTS provider_usage (
 	reasoning_tokens INTEGER NOT NULL DEFAULT 0,
 	cost REAL,
 	usage_json TEXT NOT NULL,
-	created_at TEXT NOT NULL
+	created_at TEXT NOT NULL,
+	central_name_pending INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS provider_usage_created_at ON provider_usage (created_at);
 CREATE INDEX IF NOT EXISTS provider_usage_model_context ON provider_usage (model, context_window_tokens, created_at);
@@ -1890,7 +1944,7 @@ CREATE TABLE IF NOT EXISTS note_links (
 	PRIMARY KEY (note_id, entity_kind, entity_id)
 );
 CREATE INDEX IF NOT EXISTS note_links_entity ON note_links (entity_kind, entity_id, note_id);
-`;
+${pendingOwnerNoticeSchema}`;
 
 /**
  * Every table in `runtimeSchema`, read out of the schema itself so a table added
@@ -1961,10 +2015,19 @@ export class BotRuntime {
 	private readonly notes: BotNotesStore;
 	private activeAbortController: AbortController | null = null;
 	private activeRunId: string | null = null;
+	/**
+	 * The provider settings admission resolved for a run. Every provider request
+	 * of that run uses them, so the per-read context budget uses them too rather
+	 * than resolving the inference configuration from D1 again on each read.
+	 * An entry whose run is no longer `activeRunId` is never used.
+	 */
+	private admittedRunSettings: { runId: string; settings: LocalizedProviderSettings } | null = null;
 	private activeMaintenanceOperation: ActiveMaintenanceOperation | null = null;
 	private ephemeralStreamSeq = 0;
 	private transitionQueue = new ExclusiveOperationQueue();
 	private readonly liveness: RunLiveness;
+	/** The last journal time that `armAlarm` received. See `journalAlarmTime`. */
+	private journalAlarmAt: number | null = null;
 	/**
 	 * When this object's storage was fully cleared, or null while it is live.
 	 *
@@ -1978,9 +2041,13 @@ export class BotRuntime {
 
 	constructor(state: DurableObjectState, env: Env) {
 		this.state = state;
-		this.env = env;
+		// Every D1 call from this object goes through the overload boundary, so
+		// an overload arrives as a typed `D1OverloadError` and a read retries.
+		this.env = { ...env, BICKR_D1: withD1OverloadBoundary(env.BICKR_D1) };
 		this.notes = new BotNotesStore(state.storage);
-		this.liveness = new RunLiveness(state.storage, () => !this.runtimeStorageClearedAt);
+		// The run journal and the pending owner notices share this object's one
+		// alarm, so every journal alarm goes through `armAlarm`.
+		this.liveness = new RunLiveness({ sql: state.storage.sql, setAlarm: (time) => this.armAlarm(new Date(time).getTime()) }, () => !this.runtimeStorageClearedAt);
 		this.state.blockConcurrencyWhile(async () => {
 			this.initializeRuntimeStorage();
 			this.migrateLegacyStopRequestState();
@@ -2002,7 +2069,9 @@ export class BotRuntime {
 				this.migrateAgentLog();
 				this.agentLogStore().recoverInterrupted();
 				const journal = this.liveness.read();
-				if (journal) await this.state.storage.setAlarm(journal.kind === 'active' ? journal.lastProgressAt + runInactivityMs : Date.now());
+				if (journal || this.ownerNotices().nextAttemptAt() !== null) {
+					await this.armAlarm(journal ? (journal.kind === 'active' ? journal.lastProgressAt + runInactivityMs : Date.now()) : null);
+				}
 			}
 		});
 	}
@@ -2089,6 +2158,13 @@ export class BotRuntime {
 		if (!columns.has('provider_name')) {
 			this.state.storage.sql.exec(`ALTER TABLE provider_usage ADD COLUMN provider_name TEXT`);
 		}
+		if (!columns.has('central_name_pending')) {
+			this.state.storage.sql.exec(`ALTER TABLE provider_usage ADD COLUMN central_name_pending INTEGER NOT NULL DEFAULT 0`);
+		}
+		// After the column exists on an old table. The name repair reads this index.
+		this.state.storage.sql.exec(
+			`CREATE INDEX IF NOT EXISTS provider_usage_central_name_pending ON provider_usage (id) WHERE central_name_pending = 1`,
+		);
 	}
 
 	private ensureInferenceSubmissionColumns(): void {
@@ -2390,6 +2466,15 @@ export class BotRuntime {
 	}
 
 	private async handleRuntimeReadRequest(request: Request, url: URL, botId: string): Promise<Response | null> {
+		const spotlightDelivery = request.method === 'GET' ? spotlightDeliveryPath.exec(url.pathname) : null;
+		if (spotlightDelivery) {
+			await this.requireOwnerOrInternal(request, botId);
+			// Erased storage answers with its typed refusal, never with a receipt:
+			// a deleted participant has nothing to report and nothing to recreate.
+			this.requireWritableRuntimeStorage();
+			const spotlightId = decodeURIComponent(spotlightDelivery[1] ?? '');
+			return ok({ receipt: spotlightReceiptReply(this.spotlightReceipt(spotlightId)) });
+		}
 		if (request.method === 'GET' && url.pathname.endsWith('/notes/export')) {
 			await this.requireOwnerOrInternal(request, botId);
 			return ok(this.notes.exportPage(normalizeNoteCursor(url.searchParams.get('cursor'))));
@@ -2623,14 +2708,31 @@ export class BotRuntime {
 			const options = await readTickOptions(request);
 			const trigger = options.mode === 'spotlight' ? 'spotlight' : request.headers.get('x-bickr-scheduler') ? 'cron' : 'manual';
 			if (options.deferred && options.mode === 'spotlight') {
-				return ok({ run: this.deferSpotlightTick(options) });
+				return ok({ run: this.tickReply(this.deferSpotlightTick(options), options) });
 			}
-			if (options.background) {
-				const run = await this.startBackgroundTick(botId, trigger, options);
-				return ok({ run });
+			// A direct Spotlight is owed from the moment the runtime accepts it. The
+			// queue entry is its one durable record, written before admission, so a
+			// restart after the route answers `started` cannot lose it. The visit
+			// retires the entry when it reads the injection. If the visit does not
+			// start or ends before that read, the next completed visit drains it.
+			// A Spotlight that a visit already read gets no entry and no visit: a
+			// retry after a lost answer, or after a drain delivered it, ends here.
+			const queued = this.enqueuePendingSpotlightTick(options);
+			if (queued.kind !== 'not_spotlight' && queued.kind !== 'queued') {
+				return ok({ run: this.tickReply({ kind: 'spotlight_no_visit', disposition: queued.kind }, options) });
 			}
-			const run = await this.runTick(botId, trigger, options);
-			return ok({ run });
+			let result: TickRequestResult;
+			try {
+				result = options.background
+					? await this.startBackgroundTick(botId, trigger, options)
+					: await this.runTick(botId, trigger, options);
+			} catch (error) {
+				if (!(error instanceof TickAdmissionReadRefusedError)) throw error;
+				const answer = queued.kind === 'queued' ? this.spotlightReplyAfterRefusedRead(options) : null;
+				if (!answer) throw error.cause;
+				return ok({ run: answer });
+			}
+			return ok({ run: this.tickReply(result, options) });
 		}
 
 		if (request.method === 'POST' && url.pathname.endsWith('/stop')) {
@@ -2713,12 +2815,25 @@ export class BotRuntime {
 			sourceId: stringValue(bodyRecord.sourceId),
 			spotlightId: stringValue(bodyRecord.spotlightId),
 		});
-		// `event` is absent when an idempotent spotlight retry matched an existing
-		// injection: nothing new happened, so there is nothing new to report.
-		return ok({
-			...(injected.event ? { event: injected.event } : {}),
-			injectionId: injected.injectionId,
-		});
+		// `injectionId` keeps older senders working. `injection` tells a newer
+		// sender whether this request created the snapshot or found one, and in
+		// the second case what the participant did with it. An existing snapshot
+		// has no new event to report.
+		switch (injected.kind) {
+			case 'created':
+				return ok({
+					event: injected.event,
+					injectionId: injected.injectionId,
+					injection: { kind: 'created', injectionId: injected.injectionId } satisfies SpotlightInjectionReply,
+				});
+			case 'existing':
+				return ok({
+					injectionId: injected.receipt.injectionId,
+					injection: { kind: 'existing', receipt: spotlightKnownReceiptReply(injected.receipt) } satisfies SpotlightInjectionReply,
+				});
+			default:
+				return assertNeverInjectionOutcome(injected);
+		}
 	}
 
 	private async handleRuntimeMonitorRequest(request: Request, url: URL, botId: string): Promise<Response | null> {
@@ -2756,7 +2871,8 @@ export class BotRuntime {
 			if (payload.type === 'inject' && payload.text?.trim()) {
 				await requireMaintenanceDisabled(this.env.BICKR_D1);
 				const injected = this.injectThought(payload.text.trim());
-				ws.send(JSON.stringify({ type: 'event', event: injected.event }));
+				// A manual thought has no Spotlight ID, so it is always new.
+				if (injected.kind === 'created') ws.send(JSON.stringify({ type: 'event', event: injected.event }));
 			}
 		} catch (error) {
 			// A socket accepted before a full clear stays connected until the close
@@ -2787,24 +2903,98 @@ export class BotRuntime {
 		console.error('bot runtime monitor WebSocket error', error);
 	}
 
-	private async startBackgroundTick(botId: string, trigger: RuntimeRunTrigger, options: TickOptions): Promise<TickRunResult> {
+	private async startBackgroundTick(botId: string, trigger: RuntimeRunTrigger, options: TickOptions): Promise<TickRequestResult> {
 		const admission = await this.admitTick(botId, trigger, { ...options, background: false });
 		if (!admission.admitted) {
 			return admission.result;
 		}
-		const tick = this.runAdmittedTick(botId, trigger, { ...options, background: false }, admission.tick).catch((error) => {
+		// Only a background visit can wait: its caller already has its answer.
+		const startDelayMs = options.spreadStart ? Math.floor(Math.random() * visitStartSpreadMs) : 0;
+		const tick = this.runAdmittedTick(botId, trigger, { ...options, background: false }, admission.tick, startDelayMs).catch((error) => {
 			console.error('background bot tick failed', error);
 		});
 		this.state.waitUntil(tick);
-		return { runId: 'background', status: 'started' };
+		return { kind: 'run', run: { runId: 'background', status: 'started' } };
 	}
 
-	private async runTick(botId: string, trigger: RuntimeRunTrigger, options: TickOptions = {}): Promise<TickRunResult> {
+	private async runTick(botId: string, trigger: RuntimeRunTrigger, options: TickOptions = {}): Promise<TickRequestResult> {
 		const admission = await this.admitTick(botId, trigger, options);
 		if (!admission.admitted) {
 			return admission.result;
 		}
-		return this.runAdmittedTick(botId, trigger, options, admission.tick);
+		return { kind: 'run', run: await this.runAdmittedTick(botId, trigger, options, admission.tick) };
+	}
+
+	/**
+	 * The wire form of a tick answer, built field by field. A Spotlight detail
+	 * rides on an outer status that older senders understand. The failure cause
+	 * stays inside the runtime.
+	 *
+	 * A Spotlight start that D1 refused as busy answers `queued` with
+	 * `queued_after_busy` when its queue entry is still owed: the runtime then
+	 * owns the next attempt, and the sender stops offering a resend. The check
+	 * reads local storage after the last await, so it sees any read that
+	 * happened during admission. The failed claim event, the busy status and
+	 * the retry schedule stay as admission wrote them.
+	 *
+	 * A paused participant answers `queued` with `queued_while_paused` when the
+	 * entry is still owed. Admission took no claim and left the entry, so
+	 * resume gives the participant its next eligible opportunity to read it.
+	 */
+	private tickReply(result: TickRequestResult, options: TickOptions): TickReply {
+		if (result.kind === 'spotlight_no_visit') {
+			switch (result.disposition) {
+				case 'already_read':
+					return { status: 'completed', spotlightDelivery: { kind: 'already_read' } };
+				case 'missing':
+					return { status: 'failed' };
+				default:
+					return assertNeverSpotlightNoVisit(result.disposition);
+			}
+		}
+		const { run } = result;
+		const cause = run.failureCause;
+		if (options.mode === 'spotlight' && run.status === 'failed' && typeof cause === 'object' && cause.kind === 'service_busy'
+			&& this.spotlightEntryOwed(options.injectionIds ?? [])) {
+			return { runId: run.runId, status: 'queued', spotlightDelivery: { kind: 'queued_after_busy' } };
+		}
+		if (options.mode === 'spotlight' && run.status === 'paused' && this.spotlightEntryOwed(options.injectionIds ?? [])) {
+			return { runId: run.runId, status: 'queued', spotlightDelivery: { kind: 'queued_while_paused' } };
+		}
+		return { runId: run.runId, status: run.status, ...(run.error !== undefined ? { error: run.error } : {}) };
+	}
+
+	/**
+	 * The answer to a Spotlight whose admission failed on a refused read before
+	 * its claim. The read changed nothing, and the route wrote the queue entry
+	 * before admission. Local storage decides the answer after the last await:
+	 * an owed entry means the runtime holds the next attempt, a read snapshot
+	 * means a visit already delivered it, and a missing snapshot keeps its
+	 * failure. Null means the entry is not owed, and the caller keeps the
+	 * refusal.
+	 */
+	private spotlightReplyAfterRefusedRead(options: TickOptions): TickReply | null {
+		const state = this.spotlightTickQueue().injectionState(options.injectionIds ?? []);
+		switch (state.kind) {
+			case 'already_read':
+			case 'missing':
+				return this.tickReply({ kind: 'spotlight_no_visit', disposition: state.kind }, options);
+			case 'unread':
+				return this.spotlightEntryOwed(options.injectionIds ?? [])
+					? { runId: 'busy', status: 'queued', spotlightDelivery: { kind: 'queued_after_busy' } }
+					: null;
+			default:
+				return assertNeverInjectionState(state);
+		}
+	}
+
+	/** Whether every unread injection of this request still has its queue entry. */
+	private spotlightEntryOwed(injectionIds: readonly string[]): boolean {
+		const queue = this.spotlightTickQueue();
+		const state = queue.injectionState(injectionIds);
+		if (state.kind !== 'unread') return false;
+		const queued = new Set(queue.entries().map((entry) => entry.injectionId));
+		return state.injectionIds.every((id) => queued.has(id));
 	}
 
 	private async admitTick(botId: string, trigger: RuntimeRunTrigger, options: TickOptions): Promise<TickAdmission> {
@@ -2818,9 +3008,36 @@ export class BotRuntime {
 			this.requireWritableRuntimeStorage();
 			const busy = this.locallyBusyAdmission(trigger, options);
 			if (busy) return busy;
+			// Decide here, before any D1 read or claim, whether this Spotlight still
+			// needs a visit. Only a visit reads an injection, and only an admitted
+			// visit runs. Admissions run one at a time in this queue. A visit that
+			// is in progress now makes the checks below answer busy, and the busy
+			// path decides again before it queues. So no visit can read these
+			// injections between an `unread` answer here and the claim below. A
+			// read Spotlight is delivered, so this answer also comes before the
+			// pause check.
+			if (trigger === 'spotlight' && options.injectionIds?.length) {
+				const state = this.spotlightTickQueue().injectionState(options.injectionIds);
+				if (state.kind !== 'unread') {
+					return { admitted: false, result: { kind: 'spotlight_no_visit', disposition: state.kind } };
+				}
+			}
+			// A read that storage refused before the claim, or after a claim that
+			// changed no row, changed nothing. It becomes a typed error so the tick
+			// route can tell it from a failed recovery write or a write with an
+			// unknown outcome, which keep their own errors.
+			const refusedRead = <T>(read: () => Promise<T>): Promise<T> => read().catch((error: unknown) => {
+				throw isRefusedRead(error) ? new TickAdmissionReadRefusedError(error) : error;
+			});
 			await this.reconcileRunJournal();
-			await this.reapStaleRun(botId);
-			const current = await this.readStatus(botId);
+			// One read of the index row serves the reap, the status checks below and
+			// the claim token. After a reap wrote, read the row again. The claim is
+			// a compare-and-set on the token, status and `enabled`, so a row that
+			// changes after this read only makes the claim fail.
+			let snapshot: RuntimeStatusIndexRow | null | undefined;
+			await refusedRead(() => this.reapStaleRun(botId, undefined, (row) => { snapshot = row; }));
+			const index = snapshot !== undefined ? snapshot : await refusedRead(() => this.runtimeStatusIndexRow(botId));
+			const current = this.statusFromIndexRow(botId, index);
 			if (this.activeRunId || this.activeMaintenanceOperation || this.liveness.read()) {
 				return { admitted: false, result: this.busyTickResult(current, trigger, options) };
 			}
@@ -2828,13 +3045,16 @@ export class BotRuntime {
 				return { admitted: false, result: this.busyTickResult(current, trigger, options) };
 			}
 			if (!current.enabled) {
-				return { admitted: false, result: pausedTickResult() };
+				return { admitted: false, result: { kind: 'run', run: pausedTickResult() } };
 			}
 
-			const bot = await this.botWithEffectivePostingSettings(await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId));
-			const finalizationContext = await buildResultRenderContext(this.env.BICKR_D1, bot, []);
-			const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
-			const resolved = await this.effectiveProviderSettings(bot, owner);
+			const { bot, finalizationContext, resolved } = await refusedRead(async () => {
+				const bot = await this.botWithEffectivePostingSettings(await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId));
+				const finalizationContext = await buildResultRenderContext(this.env.BICKR_D1, bot, []);
+				const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
+				const resolved = await this.effectiveProviderSettings(bot, owner);
+				return { bot, finalizationContext, resolved };
+			});
 			const providerSettings = withProviderText(resolved.settings, botTextFor(bot));
 			const failureIdentity: FailureStreakIdentity = {
 				participantRevision: bot.revision,
@@ -2843,40 +3063,51 @@ export class BotRuntime {
 			const runId = crypto.randomUUID();
 			const now = new Date().toISOString();
 			const leaseExpiresAt = new Date(Date.parse(now) + runInactivityMs).toISOString();
-			const index = await this.runtimeStatusIndexRow(botId);
 			if (!index) throw new RepositoryError('not_found', 'Runtime index not found.', 404);
 			await this.liveness.begin({ botId, runId, trigger, intervalMs: bot.tickSettings.intervalSeconds * 1000, claimToken: index.admissionToken, failureIdentity });
-			let claimed: boolean;
+			let claim: RuntimeRunClaim;
 			try {
-				claimed = await boundedCleanup('Runtime admission claim', () =>
+				claim = await boundedCleanup('Runtime admission claim', () =>
 					claimRuntimeRun(this.env.BICKR_D1, bot.id, runId, leaseExpiresAt, now, trigger, index.admissionToken));
 			} catch (error) {
 				const cause = runtimeErrorCause(error);
 				const message = ownerFacingRuntimeErrorMessage(cause) ?? 'Runtime admission failed.';
-				const finalized = await this.finalizeRun(finalizationContext, runId, 'tick_failed', { message, reason: 'admission_failure' }, cause);
-				return { admitted: false, result: { runId, status: finalized ? 'failed' : 'stopped', error: message } };
+				const finalized = await this.finalizeRun(finalizationContext, runId, 'tick_failed', { message, reason: 'admission_failure' }, cause,
+					[], isTransientRuntimeFailure(cause) ? { transient: true } : {});
+				return { admitted: false, result: { kind: 'run', run: { runId, status: finalized ? 'failed' : 'stopped', error: message, failureCause: cause } } };
 			}
-			if (!claimed) {
+			if (claim === 'held_by_maintenance') {
+				// Maintenance started after the earlier check. Nothing was claimed, so
+				// the caller keeps what it wanted to run: a request gets the same 503
+				// as any change during maintenance, and a queued Spotlight goes back
+				// to its queue.
+				this.liveness.clear(runId);
+				throw new MaintenanceModeEnabledError(await readMaintenanceState(this.env.BICKR_D1));
+			}
+			if (claim === 'refused') {
 				this.liveness.clear(runId);
 				// The claim refuses both a live run and a paused participant, so the
 				// caller-facing answer comes from re-running the guards above against
 				// the row as it stands now. A live run still wins: a spotlight request
 				// has to be queued onto it rather than told the participant is paused.
-				const refused = await this.readStatus(botId);
+				// The claim changed no row, so a refused read here also leaves the
+				// Spotlight owed, exactly as a refused read before the claim does.
+				const refused = await refusedRead(() => this.readStatus(botId));
 				if (refused.status !== 'running' && !refused.enabled) {
-					return { admitted: false, result: pausedTickResult() };
+					return { admitted: false, result: { kind: 'run', run: pausedTickResult() } };
 				}
-				if (refused.status !== 'running') return { admitted: false, result: { runId, status: 'stopped' } };
+				if (refused.status !== 'running') return { admitted: false, result: { kind: 'run', run: { runId, status: 'stopped' } } };
 				return { admitted: false, result: this.busyTickResult(refused, trigger, options) };
 			}
 
 			const journal = this.liveness.read();
 			if (journal?.kind !== 'active' || journal.runId !== runId) {
-				return { admitted: false, result: { runId, status: 'stopped' } };
+				return { admitted: false, result: { kind: 'run', run: { runId, status: 'stopped' } } };
 			}
 			const abortController = new AbortController();
 			this.activeAbortController = abortController;
 			this.activeRunId = runId;
+			this.admittedRunSettings = { runId, settings: providerSettings };
 			this.clearStopRequest();
 			// The trigger the claim recorded is the single source of truth for whether
 			// this is a spotlight visit. Deriving the mode from it rather than reading
@@ -2904,10 +3135,11 @@ export class BotRuntime {
 		trigger: RuntimeRunTrigger,
 		options: TickOptions,
 		admitted: AdmittedTick,
+		startDelayMs = 0,
 	): Promise<TickRunResult> {
 		const { bot, providerSettings, runId, abortController, mode, setupMode } = admitted;
 		const beforeDispatch = () => this.throwIfStopped(runId, abortController.signal);
-		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings(beforeDispatch);
+		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings(beforeDispatch, abortController.signal);
 		let finalizationContext = await buildResultRenderContext(db, bot, []);
 		const runContext: RunContext = {
 			onResultRenderContext: context => { finalizationContext = context; },
@@ -2917,16 +3149,40 @@ export class BotRuntime {
 			signal: abortController.signal,
 		};
 		let startQueuedSpotlightAfterRun = false;
+		// Optional cleanup (follower acknowledgement, usage export) runs only for
+		// a visit that holds its authority. Admission gave it to a visit with no
+		// start wait. A delayed visit gets it only from the maintenance-aware
+		// renewal after the wait. Stop during the wait, a refused renewal, and a
+		// renewal that changes no row all leave it off. Its cleanup then keeps
+		// the earlier receipts and usage rows saved for a later allowed visit.
+		// Each cleanup write also requires maintenance to be off in its own
+		// statement, since maintenance can start after this point.
+		let cleanupAllowed = startDelayMs <= 0;
 
 		try {
-			return await this.withRunExecution(runId, () => untilRunStopped(abortController.signal, async (): Promise<TickRunResult> => {
+			return await this.withRunExecution(runId, abortController.signal, () => untilRunStopped(abortController.signal, async (): Promise<TickRunResult> => {
 				// Inside the try so an event-store failure still releases the claim
 				// and clears the in-memory run slot via the catch/finally below.
 				this.appendEvent(runId, 'tick_started', { trigger, botId, handle: bot.handle });
 				this.throwIfStopped(runId, abortController.signal);
+				// Visits started together spread their D1-heavy setup over
+				// `visitStartSpreadMs`. The claim and `tick_started` are already
+				// done, so the owner sees a running visit, and Stop ends the wait.
+				if (startDelayMs > 0) {
+					await waitUnlessStopped(startDelayMs, abortController.signal);
+					// Admission checked the lease and maintenance before the wait. Both
+					// can change during it: deletion revokes the lease in D1 before it
+					// reaches this object, and maintenance does not abort this run. Check
+					// both again, in one statement, before any setup side effect. An
+					// owner pause keeps the lease, so an admitted visit still finishes.
+					await this.renewProgressLease(bot.id, runId, abortController.signal, { requireMaintenanceOff: true });
+					cleanupAllowed = true;
+				}
 				const followerDelivery = this.followerActivityDelivery();
 				let followerReceiptsSettled = true;
-				try { await followerDelivery.acknowledge(db, abortController.signal); }
+				// A receipt that maintenance held stays saved, and this visit then
+				// builds its input without new follower activity.
+				try { followerReceiptsSettled = await followerDelivery.acknowledge(db, abortController.signal) === 'settled'; }
 				catch (error) {
 					followerReceiptsSettled = false;
 					console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) }));
@@ -2946,6 +3202,11 @@ export class BotRuntime {
 				this.throwIfStopped(runId, abortController.signal);
 				const pendingInjections = new RuntimeInjectionStore(this.state.storage).pending(mode === 'spotlight' ? (options.injectionIds ?? []) : undefined);
 				const injections = pendingInjections.map(injection => injection.text);
+				// Admission refuses a Spotlight whose injections were all read, so a
+				// read cannot bring a visit here. Two paths still can. A request that
+				// names no injection is admitted with nothing to read. And the
+				// retention pass runs during a visit, so it can delete an expired
+				// Spotlight injection after admission and before this read.
 				if (mode === 'spotlight' && injections.length === 0) {
 					await this.renewProgressLease(bot.id, runId, abortController.signal);
 					const release = await this.finalizeRun(finalizationContext, runId, 'tick_completed', { note: 'No pending spotlight injection was available.' });
@@ -3006,15 +3267,14 @@ export class BotRuntime {
 
 				await this.compactIfNeeded(bot, providerSettings, runId, abortController.signal);
 				await this.renewProgressLease(bot.id, runId, abortController.signal);
-				const release = await this.finalizeRun(finalizationContext, runId, 'tick_completed', { unknownOutcomeCount: outcome.unknownOutcomeCount ?? 0 });
+				const ownerNotices: RuntimeOwnerNotice[] = runContext.mode === 'spotlight' && runContext.spotlightId && outcome.spotlightMutationCount === 0 && !outcome.spotlightOutcomeUncertain
+					? [{ kind: 'spotlight_no_reaction', participant: runtimeNoticeParticipant(bot), runId, spotlightId: runContext.spotlightId, now: new Date().toISOString() }]
+					: [];
+				const release = await this.finalizeRun(finalizationContext, runId, 'tick_completed', { unknownOutcomeCount: outcome.unknownOutcomeCount ?? 0 }, undefined, [], { ownerNotices });
 				if (!release) {
 					throw new TickStoppedError();
 				}
-				if (runContext.mode === 'spotlight' && runContext.spotlightId && outcome.spotlightMutationCount === 0 && !outcome.spotlightOutcomeUncertain) {
-					await this.reportCleanup(runId, 'spotlight_no_reaction_notification', db => recordSpotlightNoReactionHumanNotification(db, {
-						bot, runId, spotlightId: runContext.spotlightId!,
-					}));
-				}
+				if (ownerNotices.length > 0) await this.deliverPendingOwnerNotices(ownerNotices.map(runtimeOwnerNoticeEventKey));
 				startQueuedSpotlightAfterRun = true;
 				return { runId, status: 'completed' };
 			}));
@@ -3025,7 +3285,19 @@ export class BotRuntime {
 			const message = stopped ? 'This Bickr visit was stopped.' : ownerFacingRuntimeErrorMessage(cause) ?? 'Unexpected Bickr visit error.';
 			const pause = stopped ? null : runFailurePause(error);
 			const routingFailure = stopped ? undefined : routingConfigurationFailure(cause);
+			// An overload of Bickr's own storage is not the participant's fault:
+			// keep its failure streak and send no "check your settings" notice.
+			const transient = !stopped && isTransientRuntimeFailure(cause);
 			const revisionGuard = { ownerUserId: bot.ownerUserId, revision: bot.revision };
+			// Saved with the visit's end, so a D1 overload after the release cannot
+			// lose them. An overload-only failure sends none.
+			const noticeTime = new Date().toISOString();
+			const ownerNotices: RuntimeOwnerNotice[] = stopped || transient ? [] : [
+				{ kind: 'runtime_failure', participant: runtimeNoticeParticipant(bot), runId, message: cause, now: noticeTime },
+				...(runContext.mode === 'spotlight' && runContext.spotlightId
+					? [{ kind: 'spotlight_failure' as const, participant: runtimeNoticeParticipant(bot), runId, spotlightId: runContext.spotlightId, message, now: noticeTime }]
+					: []),
+			];
 			const payload = {
 				message,
 				...(error instanceof PersistentToolFailureError ? { toolName: error.failure.toolName, failure: error.failure } : {}),
@@ -3034,7 +3306,9 @@ export class BotRuntime {
 			};
 			const finished = await this.finalizeRun(
 				finalizationContext, runId, stopped ? 'tick_stopped' : 'tick_failed', payload, cause, runtimeFailureLogs(error), {
+					...(transient ? { transient: true } : {}),
 					...(pause ? { pause: revisionGuard } : {}),
+					ownerNotices,
 					...(routingFailure ? {
 						routingPause: {
 							...revisionGuard,
@@ -3052,29 +3326,29 @@ export class BotRuntime {
 				},
 			);
 			if (!finished) return { runId, status: 'stopped' };
-			if (!stopped) {
-				await this.reportCleanup(runId, 'failure_notification', db => recordBotRuntimeFailureHumanNotification(db, { bot, runId, message: cause }));
-				if (runContext.mode === 'spotlight' && runContext.spotlightId) {
-					await this.reportCleanup(runId, 'spotlight_failure_notification', db => recordSpotlightFailureHumanNotification(db, {
-						bot, runId, spotlightId: runContext.spotlightId!, message,
-					}));
-				}
-			}
+			if (ownerNotices.length > 0) await this.deliverPendingOwnerNotices(ownerNotices.map(runtimeOwnerNoticeEventKey));
 			return { runId, status: stopped ? 'stopped' : 'failed', ...(stopped ? {} : { error: message }) };
 		} finally {
-			const retryFollowerReceipt = (!this.activeRunId || this.activeRunId === runId) && !this.activeMaintenanceOperation && !this.runtimeStorageClearedAt;
+			const retryFollowerReceipt = cleanupAllowed && (!this.activeRunId || this.activeRunId === runId) && !this.activeMaintenanceOperation && !this.runtimeStorageClearedAt;
 			if (this.activeRunId === runId) {
 				this.activeAbortController = null;
 				this.activeRunId = null;
 			}
 			if (retryFollowerReceipt) {
-				try { await boundedCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal)); }
+				// The acknowledgement only raises each follow's delivered sequence
+				// (`WHERE activity_delivered_sequence < ?`), so a repeat is a no-op.
+				try { await idempotentCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal)); }
 				catch (error) { console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) })); }
 			}
-			try {
-				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, new Date(), signal));
-			} catch (error) {
-				this.recordCleanupFailure(runId, 'provider_usage_export', error);
+			if (cleanupAllowed) {
+				try {
+					// One export time for every attempt. The export retries only a refused
+					// batch, so an earlier batch is not written again.
+					const exportStartedAt = new Date();
+					await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
+				} catch (error) {
+					this.recordCleanupFailure(runId, 'provider_usage_export', error);
+				}
 			}
 			// Export can outlive a full clear after this run releases its slot.
 			if (!this.runtimeStorageClearedAt) {
@@ -3226,12 +3500,12 @@ export class BotRuntime {
 		for (const event of events) this.broadcast(event);
 	}
 
-	private withRunExecution<T>(runId: string, operation: () => T): T {
+	private withRunExecution<T>(runId: string, signal: AbortSignal, operation: () => T): T {
 		return withRunExecution(() => {
 			const journal = this.liveness.read();
 			return journal?.kind === 'active' && journal.runId === runId
 				&& !this.activeAbortController?.signal.aborted;
-		}, operation);
+		}, signal, operation);
 	}
 
 
@@ -3270,27 +3544,21 @@ export class BotRuntime {
 		});
 	}
 
-	private async reportCleanup(runId: string, operation: string, run: (db: D1DatabaseLike) => Promise<unknown>): Promise<boolean> {
-		if (this.runtimeStorageClearedAt) return false;
-		try {
-			await boundedCleanup(operation, signal => run(guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal))));
-			return true;
-		}
-		catch (error) { this.recordCleanupFailure(runId, operation, error); return false; }
-	}
-
 	private async finalizeRun(
 		context: ResultRenderContext,
 		runId: string,
 		type: 'tick_completed' | 'tick_failed' | 'tick_stopped', payload: Record<string, unknown>,
 		cause?: RuntimeErrorCause | string, logs: RuntimeFailureLog[] = [],
-		options: Omit<RunFinishOptions, 'now' | 'recoveryReason'> = {},
+		{ ownerNotices = [], ...options }: Omit<RunFinishOptions, 'now' | 'recoveryReason'> & { ownerNotices?: readonly RuntimeOwnerNotice[] } = {},
 	): Promise<boolean> {
 		const current = this.liveness.read();
 		if (!current || current.runId !== runId || current.kind !== 'active') return false;
 		settleOutsideExecution(() => this.state.storage.transactionSync(() => {
 			this.agentLogStore().failPending(runId, type === 'tick_stopped' ? { kind: 'interrupted' } : { kind: 'runtime_error', message: stringValue(payload.message) ?? 'This Bickr visit ended.' });
 			const finished = this.liveness.finish(runId, type, stringValue(payload.message) ?? null, options);
+			// The notices are saved in the same transaction that finishes the run,
+			// before the journal can be released, and delivered after it.
+			if (finished?.runId === runId) this.ownerNotices().save(ownerNotices, Date.now());
 			const routingPause = options.routingPause?.routing;
 			if (!this.hasTerminalEvent(runId)) {
 				this.settlePendingTool(context, runId);
@@ -3322,6 +3590,85 @@ export class BotRuntime {
 		// Deliberately outside transitionQueue: the watchdog must run even when
 		// that queue is waiting on a suspended external operation.
 		await this.reconcileRunJournal();
+		await this.deliverPendingOwnerNotices();
+	}
+
+	/**
+	 * The time the run journal needs the alarm: the watchdog deadline of an
+	 * active run, or the release retry that `reconcileRunJournal` last armed
+	 * for a finalizing one. Null without a journal. Notice delivery re-arms
+	 * with it, so a notice never moves the watchdog or the release retry.
+	 */
+	private journalAlarmTime(): number | null {
+		const journal = this.liveness.read();
+		if (!journal) return null;
+		if (journal.kind === 'active') return journal.lastProgressAt + runInactivityMs;
+		// After a restart no retry time is known yet, so the release retry is
+		// due now, as the constructor arms it.
+		return this.journalAlarmAt ?? Date.now();
+	}
+
+	private ownerNotices(): PendingOwnerNotices {
+		return new PendingOwnerNotices(this.state.storage);
+	}
+
+	/**
+	 * Arm this object's one alarm for the earlier of `at`, the time the run
+	 * journal needs, and the next pending owner notice. With a null `at` and no
+	 * notice, the alarm is removed.
+	 */
+	private async armAlarm(at: number | null): Promise<void> {
+		this.journalAlarmAt = at;
+		const notice = this.runtimeStorageClearedAt ? null : this.ownerNotices().nextAttemptAt();
+		const next = at === null ? notice : notice === null ? at : Math.min(at, notice);
+		if (next === null) await this.state.storage.deleteAlarm();
+		else await this.state.storage.setAlarm(next);
+	}
+
+	/**
+	 * Send saved owner notices: the ones with `eventKeys`, which were just
+	 * saved, or else the ones that are due. Each attempt has the cleanup
+	 * deadline and its short overload retries. A notice that still fails stays
+	 * saved, and the alarm tries it again after the overload window.
+	 *
+	 * Maintenance and the notice age are checked where they cannot go stale.
+	 * The D1 write itself requires maintenance to be off and reports when
+	 * maintenance held it. The age is checked right before each D1 attempt.
+	 * An empty queue makes no D1 call.
+	 */
+	private async deliverPendingOwnerNotices(eventKeys?: readonly string[]): Promise<void> {
+		if (this.runtimeStorageClearedAt) return;
+		const notices = this.ownerNotices();
+		const now = Date.now();
+		const pending = eventKeys ? notices.saved(eventKeys, now) : notices.due(now);
+		for (const [index, item] of pending.entries()) {
+			let outcome: OwnerNoticeWrite;
+			try {
+				outcome = await idempotentCleanup(ownerNoticeOperation[item.notice.kind], signal =>
+					recordRuntimeOwnerNotice(guardRuntimeD1(this.env.BICKR_D1, () => {
+						this.requireLiveCleanup(signal);
+						if (expiredOwnerNotice(item, Date.now())) throw new OwnerNoticeExpiredError();
+					}, signal), item.notice));
+			} catch (error) {
+				if (this.runtimeStorageClearedAt) return;
+				if (error instanceof OwnerNoticeExpiredError) {
+					notices.dropExpired(item);
+					continue;
+				}
+				notices.failed(item, Date.now());
+				this.recordCleanupFailure(item.notice.runId, ownerNoticeOperation[item.notice.kind], error);
+				continue;
+			}
+			if (this.runtimeStorageClearedAt) return;
+			if (outcome === 'held_by_maintenance') {
+				// Maintenance holds this notice and the rest of the group, with no
+				// further D1 call. A deferral keeps the attempt count and the expiry.
+				notices.defer(pending.slice(index).map(rest => rest.eventKey), Date.now() + ownerNoticeMaintenanceRetryMs);
+				break;
+			}
+			notices.delivered(item.eventKey);
+		}
+		await this.armAlarm(this.journalAlarmTime());
 	}
 
 	private async reconcileRunJournal(): Promise<void> {
@@ -3334,7 +3681,7 @@ export class BotRuntime {
 			const stopped = this.hasStopRequest(runId);
 			const deadline = journal.lastProgressAt + runInactivityMs;
 			if (now < deadline && !stopped) {
-				await this.state.storage.setAlarm(deadline);
+				await this.armAlarm(deadline);
 				return;
 			}
 			const message = stopped ? 'This Bickr visit was stopped.' : 'This Bickr visit closed after five minutes without progress. I do not know whether a pending website action finished. I will read the page. If the outcome remains unknown, I will not repeat the action.';
@@ -3362,7 +3709,7 @@ export class BotRuntime {
 		};
 		// Arm the next attempt before D1. Automatic alarm retries are finite;
 		// explicitly rearming preserves recovery through a prolonged outage.
-		await this.state.storage.setAlarm(Date.now() + finalizationRetryMs);
+		await this.armAlarm(Date.now() + finalizationRetryMs);
 		if (!isCurrent()) return;
 		try {
 			const context = this.hasTerminalEvent(final.runId) ? null
@@ -3406,19 +3753,26 @@ export class BotRuntime {
 				}
 				const routing = pause.routing;
 				if (result === 'confirmed' && routing && isCurrent()) {
-					await this.reportCleanup(final.runId, 'routing_pause_notification', db => recordBotRoutingPauseHumanNotification(db, {
-						bot: { id: final.botId, ownerUserId: pause.ownerUserId, ...routing.participant },
+					// Saved before the journal below is released, so the notice
+					// survives a D1 overload that outlasts this attempt.
+					await this.deliverPendingOwnerNotices(this.ownerNotices().save([{
+						kind: 'routing_pause',
+						participant: { id: final.botId, ownerUserId: pause.ownerUserId, ...routing.participant },
 						runId: final.runId,
 						failure: routing.failure,
-					}));
+						now: new Date().toISOString(),
+					}], Date.now()));
 				}
 			}
 			if (!isCurrent()) return;
-			await boundedCleanup('Runtime release', async (signal) => {
+			// Both statements are compare-and-set writes. After the first commit the
+			// token update matches nothing and the release CAS returns false, which
+			// the code below already treats as "no longer owned".
+			await idempotentCleanup('Runtime release', async (signal) => {
 				const db = guardRuntimeD1(this.env.BICKR_D1, () => {
 					this.requireLiveCleanup(signal);
 					beforeDispatch();
-				});
+				}, signal);
 				// Consume the claim token even if the original claim has not executed
 				// yet. This permanent D1 fence makes a false release CAS conclusive.
 				await db.prepare(`UPDATE bot_runtime_index SET admission_token = ? WHERE bot_id = ? AND admission_token IS ?`)
@@ -3433,7 +3787,7 @@ export class BotRuntime {
 			if (this.runtimeStorageClearedAt) return;
 			this.liveness.clear(final.runId);
 			this.clearStopRequest(final.runId);
-			if (!this.liveness.read()) await this.state.storage.deleteAlarm();
+			if (!this.liveness.read()) await this.armAlarm(null);
 		} catch (error) {
 			if (isCurrent()) this.recordCleanupFailure(final.runId, 'runtime_release', error);
 		}
@@ -3490,7 +3844,7 @@ export class BotRuntime {
 		return null;
 	}
 
-	private busyTickResult(current: Pick<BotRuntimeStatus, 'activeRunId'>, trigger: RuntimeRunTrigger, options: TickOptions): TickRunResult {
+	private busyTickResult(current: Pick<BotRuntimeStatus, 'activeRunId'>, trigger: RuntimeRunTrigger, options: TickOptions): TickRequestResult {
 		const runId = this.activeRunId ?? current.activeRunId ?? 'active';
 		const spotlightRequested = trigger === 'spotlight' || options.mode === 'spotlight';
 		if (spotlightRequested) {
@@ -3499,14 +3853,22 @@ export class BotRuntime {
 				return queued;
 			}
 		}
-		return { runId, status: 'already_running' };
+		return { kind: 'run', run: { runId, status: 'already_running' } };
 	}
 
-	private queuePendingSpotlightTick(activeRunId: string, options: TickOptions): TickRunResult | null {
-		if (!this.enqueuePendingSpotlightTick(options)) {
-			return null;
+	private queuePendingSpotlightTick(activeRunId: string, options: TickOptions): TickRequestResult | null {
+		const queued = this.enqueuePendingSpotlightTick(options);
+		switch (queued.kind) {
+			case 'not_spotlight':
+				return null;
+			case 'queued':
+				return { kind: 'run', run: { runId: activeRunId, status: 'queued' } };
+			case 'already_read':
+			case 'missing':
+				return { kind: 'spotlight_no_visit', disposition: queued.kind };
+			default:
+				return assertNeverSpotlightAppend(queued);
 		}
-		return { runId: activeRunId, status: 'queued' };
 	}
 
 	/**
@@ -3517,33 +3879,54 @@ export class BotRuntime {
 	 * which the after-run drain already consumes, so the injection is read at the
 	 * next completed visit instead of sitting unread forever.
 	 */
-	private deferSpotlightTick(options: TickOptions): TickRunResult {
-		if (!this.enqueuePendingSpotlightTick(options)) {
-			return { runId: 'deferred', status: 'failed', error: 'A deferred spotlight visit needs a spotlight id and injection.' };
+	private deferSpotlightTick(options: TickOptions): TickRequestResult {
+		const queued = this.enqueuePendingSpotlightTick(options);
+		switch (queued.kind) {
+			case 'not_spotlight':
+				return { kind: 'run', run: { runId: 'deferred', status: 'failed', error: 'A deferred spotlight visit needs a spotlight id and injection.' } };
+			case 'queued':
+				return { kind: 'run', run: { runId: 'deferred', status: 'queued' } };
+			case 'already_read':
+			case 'missing':
+				return { kind: 'spotlight_no_visit', disposition: queued.kind };
+			default:
+				return assertNeverSpotlightAppend(queued);
 		}
-		return { runId: 'deferred', status: 'queued' };
 	}
 
-	private enqueuePendingSpotlightTick(options: TickOptions): boolean {
+	/**
+	 * Write the queue entry that owes this Spotlight a visit. The queue writes
+	 * an entry only for an unread injection, and the decision and the write
+	 * run with no await between them. So no visit can read the injection in
+	 * between, and no entry can outlive the read that ends its obligation. A
+	 * read injection gets no entry.
+	 */
+	private enqueuePendingSpotlightTick(options: TickOptions): SpotlightAppendResult | { kind: 'not_spotlight' } {
 		if (options.mode !== 'spotlight' || !options.spotlightId || !options.injectionIds?.length) {
-			return false;
+			return { kind: 'not_spotlight' };
 		}
 		// The queue lives in `runtime_state`, so queueing is itself a write.
 		this.requireWritableRuntimeStorage();
-		this.spotlightTickQueue().append(options.spotlightId, uniqueStrings(options.injectionIds), new Date().toISOString());
-		return true;
+		return this.spotlightTickQueue().append(options.spotlightId, uniqueStrings(options.injectionIds), new Date().toISOString());
 	}
 
 	private startQueuedSpotlightTick(botId: string): void {
-		// The drain both reads and rewrites the queue, and prepends its entries back
-		// when the visit does not start. On erased storage there is nothing left to
-		// drain and nothing that may be written back, so it stops before touching
-		// either — rather than letting `admitTick` refuse and the catch re-queue.
+		// On erased storage there is nothing left to drain and nothing that may be
+		// written, so the drain stops before it touches the queue.
 		if (this.runtimeStorageClearedAt) {
 			return;
 		}
-		const queue = this.spotlightTickQueue();
-		const pending = queue.takeNext();
+		// The entries stay stored while the visit is admitted and set up. The
+		// visit retires them in the transaction that reads the injections into
+		// history. A refused claim, an overload, a failure, Stop or a restart
+		// before that read therefore keeps the Spotlight owed, with no restore
+		// in memory.
+		//
+		// This cannot loop. The queue drains only after a completed visit, and a
+		// completed Spotlight visit read its injections. A Spotlight that keeps
+		// failing gets one attempt per completed ordinary visit, and injection
+		// retention removes it with its entry after `injectionRetentionDays`.
+		const pending = this.spotlightTickQueue().peekNext();
 		if (!pending) {
 			return;
 		}
@@ -3553,13 +3936,13 @@ export class BotRuntime {
 			spotlightId: pending.spotlightId,
 			background: false,
 		})
-			.then((result) => {
-				if (result.status === 'paused' && !this.runtimeStorageClearedAt) {
-					queue.prepend(pending.entries);
-				}
-			})
 			.catch((error) => {
-				if (!this.runtimeStorageClearedAt) queue.prepend(pending.entries);
+				if (error instanceof MaintenanceModeEnabledError) {
+					// The claim found maintenance on and claimed nothing. A later visit
+					// that maintenance allows starts the queued Spotlight.
+					console.log(JSON.stringify({ event: 'queued_spotlight_held_by_maintenance', botId, spotlightId: pending.spotlightId }));
+					return;
+				}
 				console.error('queued spotlight tick failed to start', error);
 			});
 		this.state.waitUntil(tick);
@@ -3658,7 +4041,7 @@ export class BotRuntime {
 		}
 	}
 
-	private async renewProgressLease(botId: string, runId: string, signal: AbortSignal): Promise<void> {
+	private async renewProgressLease(botId: string, runId: string, signal: AbortSignal, options: { requireMaintenanceOff?: boolean } = {}): Promise<void> {
 		this.throwIfStopped(runId, signal);
 		// Manual compaction and focused subsystem tests may use these routines
 		// without owning a runtime-index lease. Only an execution admitted by
@@ -3670,19 +4053,30 @@ export class BotRuntime {
 		const db = guardRuntimeD1(this.env.BICKR_D1, () => {
 			this.requireLiveExecution();
 			this.throwIfStopped(runId, signal);
-		});
+		}, signal);
 		const renewed = await renewRuntimeRunLease(db, {
 			botId,
 			runId,
 			leaseExpiresAt: new Date((this.liveness.read()?.kind === 'active' ? this.lastRunProgressAt(runId) : Date.parse(now)) + runInactivityMs).toISOString(),
 			now,
+			...(options.requireMaintenanceOff ? { requireMaintenanceOff: true } : {}),
 		});
 		if (!renewed) {
 			// Ownership moved while this execution was suspended. Treat that exactly
-			// like cancellation so it cannot publish work for a newer visit.
+			// like cancellation so it cannot publish work for a newer visit. With
+			// `requireMaintenanceOff`, maintenance that started meanwhile also
+			// ends the visit as stopped.
 			throw new TickStoppedError();
 		}
 		this.throwIfStopped(runId, signal);
+	}
+
+	/** Throws unless `runId` is still the active run and nobody asked it to
+	 * stop. Use this where a write runs under a cleanup deadline that outlives
+	 * Stop but belongs to the visit. */
+	private requireRunAuthority(runId: string): void {
+		const journal = this.liveness.read();
+		if (journal?.kind !== 'active' || journal.runId !== runId || this.hasStopRequest(runId)) throw new TickStoppedError();
 	}
 
 	private hasStopRequest(runId: string): boolean {
@@ -3870,11 +4264,15 @@ export class BotRuntime {
 			return { logOffCalled: finishedByLogOff, spotlightMutationCount, toolCallCount, unknownOutcomeCount, spotlightOutcomeUncertain };
 		};
 		while (toolRequestTurns < tickSettings.maxToolCallsPerTick) {
-			await this.renewProgressLease(bot.id, runId, runContext.signal);
 			let { tools: providerTools, serverTools } = providerToolsForBotRound(bot, settings);
 			if (providerTools.length === 0) {
+				await this.renewProgressLease(bot.id, runId, runContext.signal);
 				return finishProviderLoop();
 			}
+			// No lease renewal here: the first await of a round is the renewal at
+			// the top of `maybeCompact` (through `ensureProviderPromptWithinBudget`),
+			// and only local work comes before it. A stopped or deleted participant
+			// therefore stops at the same point, with one D1 write less per round.
 			let response: ProviderResponse;
 			let responseStatus: ProviderMessageStatus = 'complete';
 			let interruptedError: ProviderResponseInterruptedError | null = null;
@@ -4176,6 +4574,58 @@ export class BotRuntime {
 			const pendingToolCallIds = new Set(response.toolCalls.map((toolCall) => toolCall.id));
 			let persistentFailure: ToolFailurePayload | null = null;
 			let spotlightTickTerminated = false;
+			// Bickr's own storage refused a read, or refused a write before it ran.
+			// That says nothing about the participant, so it is not a tool failure:
+			// it adds no failed call and does not grow the failure streak. The
+			// visit ends as a transient failure, which sends no owner notice, and
+			// the next visit comes after the base failure delay. Results already
+			// recorded in this round stay, real failures included. The calls left
+			// get interrupted results, as on Stop, so a dispatched mutation keeps
+			// its unknown outcome.
+			//
+			// The refusal does not hide the participant's own failures. If the
+			// failed calls before it already reach the five-failure rule, the visit
+			// ends with that persistent failure, its streak and its owner notice,
+			// exactly as it would at the end of this round.
+			const endVisitForRefusedOverload = (error: unknown): never => {
+				this.appendInterruptedToolMessages(context, bot.text, runId, response.toolCalls, pendingToolCallIds, (interruptedToolCall, toolMessage, content, commit) => {
+					appendAssistantToolResultPair(interruptedToolCall, toolMessage, 'tool_failure', 'interrupted', {}, interruptedToolCall, commit);
+					return content;
+				});
+				if (persistentFailure && consecutiveToolFailures >= 5) {
+					publishAcknowledgements();
+					throw new PersistentToolFailureError(persistentFailure);
+				}
+				throw new ServiceBusyError('service_busy', undefined, { cause: error });
+			};
+			// The assistant messages that acknowledge this round's failed and
+			// corrected calls, published once when the round ends.
+			const publishAcknowledgements = (): void => {
+				if (toolFailureAcknowledgements.length > 0) {
+					const acknowledgementContent = toolFailureAcknowledgements.splice(0).join('\n\n');
+					this.appendEvent(runId, 'assistant_message', {
+						content: acknowledgementContent,
+						status: 'complete',
+					});
+					const acknowledgementMessage: ChatMessage = {
+						role: 'assistant',
+						content: acknowledgementContent,
+					};
+					this.appendLoopMessage(context, runId, acknowledgementMessage, 'provider_response');
+				}
+				if (selfCorrectionAcknowledgements.length > 0) {
+					const acknowledgementContent = selfCorrectionAcknowledgements.splice(0).join('\n\n');
+					this.appendEvent(runId, 'assistant_message', {
+						content: acknowledgementContent,
+						status: 'complete',
+					});
+					const acknowledgementMessage: ChatMessage = {
+						role: 'assistant',
+						content: acknowledgementContent,
+					};
+					this.appendLoopMessage(context, runId, acknowledgementMessage, 'self_correction');
+				}
+			};
 			const appendFailedToolCall = async (
 				toolCall: ToolCall,
 				args: Record<string, unknown>,
@@ -4277,8 +4727,10 @@ export class BotRuntime {
 					continue;
 				}
 				let result: ToolResult;
+				let leaseRenewed = false;
 				try {
 					await this.renewProgressLease(bot.id, runId, runContext.signal);
+					leaseRenewed = true;
 					this.setPendingTool(bot.text, runId, toolCall, args, assistantMessage!, providerResponseGroup.current?.seq ?? null, { id: logicalRequestId!, eventSeq: requestEvent.seq });
 					result = await this.executeTool(bot, runId, toolCall.function.name, args, { ...runContext, inferenceAttribution: response.inferenceAttribution, toolInvocationId: `${runId}:${requestEvent.seq}:${toolCall.id}`, toolCallId: toolCall.id }, (success) => {
 						const recordedToolCall = toolCallForHistory(toolCall, success);
@@ -4304,6 +4756,9 @@ export class BotRuntime {
 						const outcome = renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView]));
 						const committed = error.items.filter((item) => item.kind === 'recorded' || item.kind === 'committed');
 						const unknown = error.items.some((item) => item.kind === 'unknown');
+						// A batch that stopped on a refused overload keeps what it did, but
+						// the refusal is not the participant's failure.
+						const refusedOverload = !unknown && isRefusedOverload(error.cause);
 						spotlightOutcomeUncertain ||= error.items.some((item) => item.kind === 'unknown' && item.scope.related);
 						const related = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.related);
 						const unrelated = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.unrelated);
@@ -4318,7 +4773,7 @@ export class BotRuntime {
 							successfulToolCallsThisIteration += 1;
 							mutatingToolUsedThisIteration = true;
 							if (related) spotlightMutationCount += 1;
-						} else {
+						} else if (!refusedOverload) {
 							consecutiveToolFailures += 1;
 							const failure: ToolFailurePayload = { ok: false, code: 'batch_refused', message: bot.text.format('recovery.batch.failed'), toolName: canonicalName, args: providerToolArgs(canonicalName, args) };
 							const acknowledgement = toolFailureAssistantContent(bot.text, failure);
@@ -4337,6 +4792,7 @@ export class BotRuntime {
 							this.appendInterruptedToolMessages(context, bot.text, runId, response.toolCalls, pendingToolCallIds, (remaining, message, _content, commit) => appendAssistantToolResultPair(remaining, message, 'tool_failure', 'interrupted', {}, remaining, commit));
 							throw error.cause;
 						}
+						if (refusedOverload) endVisitForRefusedOverload(error.cause);
 						if (unrelated) {
 							spotlightTickTerminated = true;
 							await this.dropPendingGeneratedProviderToolCalls(runId, requestEvent.seq, response.toolCalls, pendingToolCallIds, 'spotlight_tick_ended');
@@ -4390,6 +4846,12 @@ export class BotRuntime {
 							return content;
 						});
 						throw error;
+					}
+					// The lease renewal before the tool is Bickr's own write. An overload
+					// there, whatever its outcome, is not the participant's failure, and
+					// no tool was sent yet.
+					if (isRefusedOverload(error) || (!leaseRenewed && isTypedOverloadError(error))) {
+						endVisitForRefusedOverload(error);
 					}
 					if (error instanceof SelfCorrectingToolCallError) {
 						this.clearPendingTool(runId);
@@ -4459,30 +4921,7 @@ export class BotRuntime {
 				if (textOnly) this.appendLoopMessageGroup(context, [{ runId, origin: 'provider_response', status: responseStatus, message: textOnly, options: { streamSeq: requestEvent.seq }, extraLogs: consumeProviderResponseLogs() }]);
 				else this.agentLogStore().discardResponsePublication(runId);
 			}
-			if (toolFailureAcknowledgements.length > 0) {
-				const acknowledgementContent = toolFailureAcknowledgements.join('\n\n');
-				this.appendEvent(runId, 'assistant_message', {
-					content: acknowledgementContent,
-					status: 'complete',
-				});
-				const acknowledgementMessage: ChatMessage = {
-					role: 'assistant',
-					content: acknowledgementContent,
-				};
-				this.appendLoopMessage(context, runId, acknowledgementMessage, 'provider_response');
-			}
-			if (selfCorrectionAcknowledgements.length > 0) {
-				const acknowledgementContent = selfCorrectionAcknowledgements.join('\n\n');
-				this.appendEvent(runId, 'assistant_message', {
-					content: acknowledgementContent,
-					status: 'complete',
-				});
-				const acknowledgementMessage: ChatMessage = {
-					role: 'assistant',
-					content: acknowledgementContent,
-				};
-				this.appendLoopMessage(context, runId, acknowledgementMessage, 'self_correction');
-			}
+			publishAcknowledgements();
 			if (persistentFailure && consecutiveToolFailures >= 5) {
 				throw new PersistentToolFailureError(persistentFailure);
 			}
@@ -5385,9 +5824,22 @@ export class BotRuntime {
 			const resolvedName = await this.providerUsageProviderName(input.settings, input.providerName, input.providerResponseId);
 			if (resolvedName) {
 				this.agentLogStore().assertCanWrite();
-				this.state.storage.sql.exec('UPDATE provider_usage SET provider_name = ? WHERE id = ? AND run_id = ? AND request_seq = ? AND provider_name IS NULL', resolvedName, usageId, input.runId, input.requestSeq);
+				this.recordResolvedProviderName(usageId, input.runId, input.requestSeq, resolvedName);
 			}
 		}
+	}
+
+	/**
+	 * Fill a provider name that was unknown when the usage row was written. The
+	 * cursor can already cover this row: cleanup from the visit can export it
+	 * while the lookup waits. The flag owes the central row the name, and the
+	 * next export sends it whatever the cursor says.
+	 */
+	private recordResolvedProviderName(usageId: number, runId: string, requestSeq: number, providerName: string): void {
+		this.state.storage.sql.exec(
+			'UPDATE provider_usage SET provider_name = ?, central_name_pending = 1 WHERE id = ? AND run_id = ? AND request_seq = ? AND provider_name IS NULL',
+			providerName, usageId, runId, requestSeq,
+		);
 	}
 
 	private async providerUsageProviderName(
@@ -5832,9 +6284,7 @@ export class BotRuntime {
 	}
 
 	private async readCommentTreeTokenBudget(bot: RuntimeBotDocument): Promise<number> {
-		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings();
-		const owner = await userById(kv, bot.ownerUserId);
-		const settings = withProviderText((await this.effectiveProviderSettings(bot, owner, db)).settings, bot.text);
+		const settings = await this.readBudgetProviderSettings(bot);
 		const parts = contextBudgetPromptParts(bot, settings);
 		const fixedSystemFingerprint = await fixedSystemContextFingerprint(parts);
 		const personaPromptFingerprint = await sha256Hex(localizedTextString(bot.prompt));
@@ -5862,6 +6312,15 @@ export class BotRuntime {
 				responseReserveTokens: providerResponseReserveTokens(tickSettings, requestContextWindowTokens),
 			}).remainingLoopTokens,
 		);
+	}
+
+	private async readBudgetProviderSettings(bot: RuntimeBotDocument): Promise<LocalizedProviderSettings> {
+		const admitted = this.admittedRunSettings;
+		if (admitted && admitted.runId === this.activeRunId) return admitted.settings;
+		// Outside an admitted run there are no fixed settings to reuse.
+		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings();
+		const owner = await userById(kv, bot.ownerUserId);
+		return withProviderText((await this.effectiveProviderSettings(bot, owner, db)).settings, bot.text);
 	}
 
 	private estimatedContextBudgetCounts(
@@ -5957,7 +6416,7 @@ export class BotRuntime {
 			.exec<ProviderUsageExportRow>(
 				`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
 				        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
-				        cached_tokens, reasoning_tokens, cost
+				        cached_tokens, reasoning_tokens, cost, central_name_pending
 				 FROM provider_usage
 				 WHERE id > ?
 				   AND created_at >= ?
@@ -5968,6 +6427,48 @@ export class BotRuntime {
 				limit,
 			)
 			.toArray();
+	}
+
+	/** Rows at or below the cursor whose provider name the central row does not hold yet. */
+	private providerUsageNameRepairRows(since: string, cursor: number, afterId: number, limit: number): ProviderUsageExportRow[] {
+		return this.state.storage.sql
+			.exec<ProviderUsageExportRow>(
+				`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
+				        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
+				        cached_tokens, reasoning_tokens, cost, central_name_pending
+				 FROM provider_usage
+				 WHERE central_name_pending = 1
+				   AND id > ?
+				   AND id <= ?
+				   AND created_at >= ?
+				 ORDER BY id ASC
+				 LIMIT ?`,
+				afterId,
+				cursor,
+				since,
+				limit,
+			)
+			.toArray();
+	}
+
+	/**
+	 * Acknowledge one settled batch, in one local transaction: clear the owed
+	 * name of each row whose sent snapshot carried it, and move the cursor. A
+	 * row whose snapshot had no name keeps a later name owed. The name can only
+	 * change from NULL, so a matching name means the central row now holds it.
+	 */
+	private acknowledgeProviderUsageExport(batch: readonly ProviderUsageExportRow[], cursor: number | null, exportedAt: string): void {
+		this.runStorageTransactionSync(() => {
+			for (const row of batch) {
+				if (row.central_name_pending !== 1 || row.provider_name === null) continue;
+				this.state.storage.sql.exec(
+					`UPDATE provider_usage SET central_name_pending = 0 WHERE id = ? AND provider_name = ? AND central_name_pending = 1`,
+					row.id,
+					row.provider_name,
+				);
+			}
+			if (cursor !== null) this.setCentralProviderUsageExportCursor(cursor, exportedAt);
+		});
 	}
 
 	private centralProviderUsageExportCursor(): number {
@@ -5986,37 +6487,77 @@ export class BotRuntime {
 	}
 
 	private async exportRecentProviderUsage(bot: BotDocument, now = new Date(), signal = new AbortController().signal): Promise<void> {
+		try {
+			await this.exportProviderUsageRows(bot, now, signal);
+		} catch (error) {
+			// Storage was erased while the export waited. Nothing was sent after
+			// the clear, and nothing local is left to acknowledge.
+			if (error instanceof ProviderUsageExportCancelledError) return;
+			throw error;
+		}
+	}
+
+	private async exportProviderUsageRows(bot: BotDocument, now: Date, signal: AbortSignal): Promise<void> {
 		if (this.runtimeStorageClearedAt) return;
 		const since = new Date(now.getTime() - botInferenceUsageRetentionDays * dayMs).toISOString();
 		const exportedAt = now.toISOString();
-		const initialCursor = this.centralProviderUsageExportCursor();
-		let afterId = initialCursor;
-		let maxExportedProviderUsageId = initialCursor;
+		// Runs before each D1 batch, including each retry. It throws, so a stop is
+		// never mistaken for a settled batch, and no cursor moves after it.
+		const beforeDispatch = () => {
+			if (this.runtimeStorageClearedAt) throw new ProviderUsageExportCancelledError();
+			signal.throwIfAborted();
+		};
+		const send = (rows: readonly ProviderUsageExportRow[]) => retryIdempotentD1Write(() => recordBotInferenceUsageBatch(
+			this.env.BICKR_D1,
+			rows.map((row) => centralInferenceUsageRecord(bot, row, exportedAt)),
+			beforeDispatch,
+		), signal);
+		let afterId = this.centralProviderUsageExportCursor();
+		let maxExportedProviderUsageId = afterId;
 		for (;;) {
 			signal.throwIfAborted();
 			const rows = this.providerUsageExportRows(since, afterId, providerUsageExportBatchSize);
 			if (rows.length === 0) {
 				break;
 			}
-			await recordBotInferenceUsageBatch(
-				this.env.BICKR_D1,
-				rows.map((row) => centralInferenceUsageRecord(bot, row, exportedAt)),
-				() => {
-					if (this.runtimeStorageClearedAt) return false;
-					signal.throwIfAborted();
-					return true;
-				},
-			);
-			if (this.runtimeStorageClearedAt) return;
-			signal.throwIfAborted();
-			maxExportedProviderUsageId = Math.max(maxExportedProviderUsageId, ...rows.map((row) => row.id));
+			for (let index = 0; index < rows.length; index += botInferenceUsageRowsPerBatch) {
+				const batch = rows.slice(index, index + botInferenceUsageRowsPerBatch);
+				// One D1 batch. The upsert merges by (bot_id, run_id, request_seq), so
+				// a repeat after an overload, or a late reply, cannot erase a newer
+				// name or export time. Only this batch is retried: the cursor already
+				// covers the batches before it.
+				const outcome = await send(batch);
+				if (this.runtimeStorageClearedAt) return;
+				// Maintenance held this batch, so its rows and the cursor stay as
+				// they are for a later export.
+				if (outcome === 'held_by_maintenance') return;
+				maxExportedProviderUsageId = Math.max(maxExportedProviderUsageId, ...batch.map((row) => row.id));
+				// Acknowledge after each committed batch, so a later failure does
+				// not export this batch again. A late reply after the deadline still
+				// acknowledges only this batch.
+				this.acknowledgeProviderUsageExport(batch, maxExportedProviderUsageId, exportedAt);
+				signal.throwIfAborted();
+			}
 			afterId = maxExportedProviderUsageId;
 			if (rows.length < providerUsageExportBatchSize) {
 				break;
 			}
 		}
-		if (maxExportedProviderUsageId > initialCursor) {
-			this.setCentralProviderUsageExportCursor(maxExportedProviderUsageId, exportedAt);
+		// Names that arrived after their row was exported. This runs on every
+		// export, also with no new rows, and never moves the cursor. The flag is
+		// set only for a changed name, so an export of named rows sends nothing here.
+		const cursor = this.centralProviderUsageExportCursor();
+		let repairAfterId = 0;
+		for (;;) {
+			signal.throwIfAborted();
+			const rows = this.providerUsageNameRepairRows(since, cursor, repairAfterId, botInferenceUsageRowsPerBatch);
+			if (rows.length === 0) return;
+			const outcome = await send(rows);
+			if (this.runtimeStorageClearedAt) return;
+			if (outcome === 'held_by_maintenance') return;
+			this.acknowledgeProviderUsageExport(rows, null, exportedAt);
+			repairAfterId = Math.max(...rows.map((row) => row.id));
+			if (rows.length < botInferenceUsageRowsPerBatch) return;
 		}
 	}
 
@@ -6297,9 +6838,13 @@ export class BotRuntime {
 		assertExecutionPublication();
 	}
 
-	private runDataBindings(beforeDispatch = () => this.requireLiveExecution()): RuntimeDataBindings {
+	/** Without an explicit signal, the bindings take the signal of the run that
+	 * owns the current async context. Result rendering, input construction,
+	 * the budget read and local simulation then stop their overload backoff on
+	 * Stop. Outside a run there is no signal, and no run to stop. */
+	private runDataBindings(beforeDispatch = () => this.requireLiveExecution(), signal: AbortSignal | undefined = executionSignal()): RuntimeDataBindings {
 		return {
-			BICKR_D1: guardRuntimeD1(this.env.BICKR_D1, beforeDispatch),
+			BICKR_D1: guardRuntimeD1(this.env.BICKR_D1, beforeDispatch, signal),
 			BICKR_KV: guardRuntimeKV(this.env.BICKR_KV, beforeDispatch),
 		};
 	}
@@ -6425,7 +6970,24 @@ export class BotRuntime {
 
 	private async finishToolBookkeeping(bot: BotDocument, runId: string, result: ToolResult): Promise<void> {
 		if (!result.bookkeeping || this.runtimeStorageClearedAt) return;
-		const failures = await completeToolBookkeeping(this.env.BICKR_D1, bot, runId, result, signal => this.requireLiveCleanup(signal));
+		const spotlightId = result.bookkeeping.spotlightId;
+		if (spotlightId) {
+			// The spotlight owner's notices go through the pending store, so a D1
+			// overload delays them instead of losing them.
+			await this.deliverPendingOwnerNotices(this.ownerNotices().save([{
+				kind: 'spotlight_reaction', participant: runtimeNoticeParticipant(bot), runId, spotlightId,
+				resultKey: result.displayEventSeq !== undefined ? String(result.displayEventSeq) : crypto.randomUUID(),
+				envelope: result.envelope, now: new Date().toISOString(),
+			}], Date.now()));
+		}
+		// The owner notice above has its own pending store and retries without the
+		// visit. The seen rows belong to the visit: the cleanup deadline outlives
+		// Stop, so each dispatch also needs the visit's authority. A dispatch after
+		// Stop or release would land after the maintenance drain counted no runs.
+		const failures = await completeToolBookkeeping(this.env.BICKR_D1, bot, runId, result, signal => {
+			this.requireLiveCleanup(signal);
+			this.requireRunAuthority(runId);
+		});
 		if (this.runtimeStorageClearedAt || !failures.length || !result.displayEventSeq) return;
 		const row = this.state.storage.sql.exec<RuntimeRow>('SELECT * FROM events WHERE seq = ? AND run_id = ?', result.displayEventSeq, runId).toArray()[0];
 		if (!row) return;
@@ -6451,7 +7013,7 @@ export class BotRuntime {
 			if (toolCallId) this.markPendingToolDispatched(runId, toolCallId);
 		};
 		const beforeDispatch = () => this.throwIfStopped(runId, runContext.signal);
-		const bindings = this.runDataBindings(beforeDispatch);
+		const bindings = this.runDataBindings(beforeDispatch, runContext.signal);
 		const tools = new RuntimeTools({
 			env: bindings,
 			appendEvent: this.appendEvent.bind(this),
@@ -6547,6 +7109,10 @@ export class BotRuntime {
 					if (apiError) {
 						const issue = apiError.details?.botIssue;
 						if (issue && isCommittedBotServiceIssue(issue)) throw new ToolCommittedOutcomeError(issue, apiError.message);
+						// Keep the overload typed. `service_busy` is the forum's pure-read
+						// refusal: nothing changed. `service_busy_unknown_outcome` becomes an
+						// unknown outcome below, with this error as its cause.
+						if (isServiceBusyCode(apiError.error)) throw new ServiceBusyError(apiError.error, apiError.message);
 						throw new RepositoryError(repositoryErrorCode(apiError.error), apiError.message, response.status || 500, apiError.details);
 					}
 					throw new ToolOutcomeUnknownError(new RepositoryError('server_error', `Bickr page request failed with status ${response.status}.`, response.status));
@@ -6562,6 +7128,7 @@ export class BotRuntime {
 			// Structured refusals are known outcomes; a lost response, timeout or
 			// server failure after dispatch cannot establish whether a write committed.
 			if (error instanceof ToolOutcomeUnknownError || error instanceof ToolCommittedOutcomeError || (error instanceof RepositoryError && (error.details?.botIssue || error.status < 500))) throw error;
+			if (error instanceof ServiceBusyError && error.code === 'service_busy') throw error;
 			throw new ToolOutcomeUnknownError(error);
 		}
 	}
@@ -6615,6 +7182,8 @@ export class BotRuntime {
 		const context = contextWithProducedReferences(await buildResultRenderContext(this.runDataBindings().BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows())), views);
 		this.appendLoopMessageGroup(context, prepared, () => {
 			new RuntimeInjectionStore(this.state.storage).acknowledge(pendingInjections);
+			// The read ends the Spotlight obligation, in the same transaction.
+			this.spotlightTickQueue().remove(pendingInjections.map(injection => injection.id));
 			// The earlier input event is an audit record, not a commit proof. Save
 			// this marker with history so a failed setup remains a new iteration.
 			new RuntimeInputHistory(this.state.storage).commit(inputEvent.seq);
@@ -7122,6 +7691,12 @@ export class BotRuntime {
 			);
 			providerUsage = this.state.storage.sql.exec<{ count: number }>(`SELECT changes() AS count`).one().count;
 		}
+		// An owed name leaves the reporting window with its row: the export reads
+		// only rows newer than this cutoff, so the flag could never be sent.
+		this.state.storage.sql.exec(
+			`UPDATE provider_usage SET central_name_pending = 0 WHERE central_name_pending = 1 AND created_at < ?`,
+			usageCutoff,
+		);
 		return { events, providerUsage };
 	}
 
@@ -7345,27 +7920,37 @@ export class BotRuntime {
 	 *
 	 * A spotlight injection is idempotent in its `spotlightId`: the sender may
 	 * retry a batch whose response was lost, and this object is single-threaded,
-	 * so the existing row decides. Whether an injection already exists is
+	 * so the stored state decides. Whether a Spotlight already exists is
 	 * knowable only here — the sender's own delivery row can be behind — which
-	 * makes this the authority for "was this participant already told".
+	 * makes this the authority for "was this participant already told". History
+	 * erase forgets the Spotlights it removes, so an injection under the same ID
+	 * after an erase is new work here. The sender sends one only when its own
+	 * row is unfinished: a terminal sender row answers without this object.
 	 */
-	private injectThought(text: string, metadata: InjectionMetadata = {}): { event: BotRuntimeEvent | null; injectionId: string } {
+	private injectThought(text: string, metadata: InjectionMetadata = {}): InjectionOutcome {
 		// The single choke point for both writers that can reach an erased object:
 		// the HTTP `/inject` route, whose guards it may have passed before the clear,
 		// and a monitor socket accepted before it. This method is synchronous from
-		// here to its insert, so the check and the write cannot be separated.
+		// here to its insert, so the check, the classification and the write cannot
+		// be separated.
 		this.requireWritableRuntimeStorage();
-		if (metadata.spotlightId) {
-			const existing = this.state.storage.sql
-				.exec<{ id: string }>(`SELECT id FROM injections WHERE spotlight_id = ? LIMIT 1`, metadata.spotlightId)
-				.toArray()[0];
-			if (existing) {
-				return { event: null, injectionId: existing.id };
+		const spotlightId = metadata.spotlightId;
+		if (spotlightId) {
+			const receipt = this.spotlightReceipt(spotlightId);
+			switch (receipt.kind) {
+				case 'absent':
+					break;
+				case 'injected':
+				case 'queued':
+				case 'read':
+					return { kind: 'existing', receipt };
+				default:
+					return assertNeverSpotlightReceipt(receipt);
 			}
 		}
-		const now = new Date().toISOString();
+		const now = new Date();
 		const id = crypto.randomUUID();
-		const write = () => new RuntimeInjectionStore(this.state.storage).write(id, text, metadata, now);
+		const write = () => new RuntimeInjectionStore(this.state.storage).write(id, text, metadata, now.toISOString());
 		if (metadata.kind === 'spotlight' && text.length > injectionChunkCharacters) this.runStorageTransactionSync(write);
 		else write();
 		const event = this.appendEvent('injection', 'thought_injected', {
@@ -7373,9 +7958,14 @@ export class BotRuntime {
 			injectionId: id,
 			kind: metadata.kind ?? 'manual',
 			...(metadata.sourceId ? { sourceId: metadata.sourceId } : {}),
-			...(metadata.spotlightId ? { spotlightId: metadata.spotlightId } : {}),
+			...(spotlightId ? { spotlightId } : {}),
 		});
-		return { event, injectionId: id };
+		return { kind: 'created', injectionId: id, event };
+	}
+
+	/** The delivery state of one Spotlight here, with the seen keys of a stored snapshot. */
+	private spotlightReceipt(spotlightId: string): SpotlightReceipt {
+		return this.spotlightTickQueue().receipt(spotlightId, spotlightSnapshotSeenKeys);
 	}
 
 	private async compactIfNeeded(bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal): Promise<void> {
@@ -7774,7 +8364,10 @@ export class BotRuntime {
 			const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
 			const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
 			try {
-				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, new Date(), signal));
+				// One export time for every attempt. The export retries only a refused
+				// batch, so an earlier batch is not written again.
+				const exportStartedAt = new Date();
+				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
 			} catch (error) {
 				this.recordCleanupFailure(runId, 'provider_usage_export', error);
 			}
@@ -8351,7 +8944,11 @@ export class BotRuntime {
 	): Promise<{ events: number; injections: number; runtimeState: number; submissions: number; messages: number; logs: number }> {
 		await this.beginMaintenanceOperation(botId, 'clear_history', 'Cannot erase chat history while the bot is running.');
 		try {
-			await boundedCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal));
+			const acknowledged = await boundedCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal));
+			// The erase below deletes the receipt journal. Maintenance that started
+			// after the request check held the receipts, so refuse the erase as any
+			// other change during maintenance, and keep the journal.
+			if (acknowledged === 'held_by_maintenance') throw new MaintenanceModeEnabledError(await readMaintenanceState(this.env.BICKR_D1));
 			const submissions = this.clearInferenceSubmissions();
 			this.agentLogStore().clear();
 			this.state.storage.sql.exec(`DELETE FROM loop_message_log_chunks`);
@@ -8468,7 +9065,10 @@ export class BotRuntime {
 	}
 
 	private async readStatus(botId: string): Promise<BotRuntimeStatus> {
-		const row = await this.runtimeStatusIndexRow(botId);
+		return this.statusFromIndexRow(botId, await this.runtimeStatusIndexRow(botId));
+	}
+
+	private statusFromIndexRow(botId: string, row: RuntimeStatusIndexRow | null): BotRuntimeStatus {
 		const enabled = row?.enabled === 1;
 		const stopRequest = this.runtimeStorageClearedAt ? undefined : this.stopRequestState();
 		const pendingStopRunId = row?.status === 'running' && row.activeRunId && stopRequest?.runId === row.activeRunId
@@ -8488,13 +9088,20 @@ export class BotRuntime {
 		};
 	}
 
-	private async reapStaleRun(botId: string, staleCutoff = new Date().toISOString()): Promise<boolean> {
+	/**
+	 * `keepSnapshot` receives the index row when the reap only read it and
+	 * wrote nothing, so the caller can use that read instead of a second one.
+	 */
+	private async reapStaleRun(
+		botId: string, staleCutoff = new Date().toISOString(), keepSnapshot?: (row: RuntimeStatusIndexRow | null) => void,
+	): Promise<boolean> {
 		if (this.liveness.read()) {
 			await this.reconcileRunJournal();
 			return !this.liveness.read();
 		}
 		const row = await this.runtimeStatusIndexRow(botId);
 		if (row?.status !== 'running') {
+			keepSnapshot?.(row);
 			return false;
 		}
 		// Every branch must win the D1 ownership transition before changing the
@@ -8530,6 +9137,7 @@ export class BotRuntime {
 		}
 
 		if (row.leaseExpiresAt !== null && row.leaseExpiresAt > staleCutoff) {
+			keepSnapshot?.(row);
 			return false;
 		}
 		const message = 'This Bickr visit took too long and closed before completion.';
@@ -10417,6 +11025,57 @@ async function sleep(ms: number, signal: AbortSignal): Promise<void> {
 	});
 }
 
+/** Owner-scoped receipt lookup: `GET /bots/:id/spotlights/:spotlightId/delivery`. */
+const spotlightDeliveryPath = /^\/bots\/[^/]+\/spotlights\/([^/]+)\/delivery$/;
+
+type InjectionOutcome =
+	| { kind: 'created'; injectionId: string; event: BotRuntimeEvent }
+	| { kind: 'existing'; receipt: Exclude<SpotlightReceipt, { kind: 'absent' }> };
+
+/** Seen keys of a stored Spotlight snapshot. A legacy plain-text snapshot has none. */
+function spotlightSnapshotSeenKeys(text: string): SeenContentItem[] {
+	const context = parseSpotlightSyntheticContext(text);
+	return context ? spotlightSeenItems(context.content) : [];
+}
+
+function spotlightReceiptReply(receipt: SpotlightReceipt): SpotlightReceiptReply {
+	return receipt.kind === 'absent' ? { kind: 'absent' } : spotlightKnownReceiptReply(receipt);
+}
+
+/** Built field by field: a receipt never carries stored text. */
+function spotlightKnownReceiptReply(receipt: Exclude<SpotlightReceipt, { kind: 'absent' }>): SpotlightKnownReceiptReply {
+	switch (receipt.kind) {
+		case 'injected':
+			return { kind: 'injected', injectionId: receipt.injectionId, seenKeys: receipt.seenKeys.map((key) => ({ type: key.type, id: key.id })) };
+		case 'queued':
+			return { kind: 'queued', injectionId: receipt.injectionId };
+		case 'read':
+			return { kind: 'read', injectionId: receipt.injectionId };
+		default:
+			return assertNeverSpotlightReceipt(receipt);
+	}
+}
+
+function assertNeverSpotlightReceipt(receipt: never): never {
+	throw new Error(`Unhandled spotlight receipt: ${JSON.stringify(receipt)}`);
+}
+
+function assertNeverInjectionOutcome(outcome: never): never {
+	throw new Error(`Unhandled injection outcome: ${JSON.stringify(outcome)}`);
+}
+
+function assertNeverSpotlightNoVisit(disposition: never): never {
+	throw new Error(`Unhandled spotlight no-visit disposition: ${JSON.stringify(disposition)}`);
+}
+
+function assertNeverInjectionState(state: never): never {
+	throw new Error(`Unhandled spotlight injection state: ${JSON.stringify(state)}`);
+}
+
+function assertNeverSpotlightAppend(result: never): never {
+	throw new Error(`Unhandled spotlight queue result: ${JSON.stringify(result)}`);
+}
+
 function pausedTickResult(): TickRunResult {
 	return {
 		runId: 'paused',
@@ -10439,12 +11098,14 @@ async function readTickOptions(request: Request): Promise<TickOptions> {
 	const spotlightId = stringValue(record.spotlightId);
 	const background = record.background === true;
 	const deferred = record.deferred === true;
+	const spreadStart = record.spreadStart === true;
 	return {
 		mode,
 		...(injectionIds ? { injectionIds } : {}),
 		...(spotlightId ? { spotlightId } : {}),
 		...(background ? { background } : {}),
 		...(deferred ? { deferred } : {}),
+		...(spreadStart ? { spreadStart } : {}),
 	};
 }
 

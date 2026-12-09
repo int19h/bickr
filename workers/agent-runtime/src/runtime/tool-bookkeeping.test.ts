@@ -13,7 +13,7 @@ vi.mock('@bickr/shared/social', async (original) => ({
 	...await original<object>(), markBotSeenContent: vi.fn(), recordSpotlightToolHumanNotification: vi.fn(),
 	botProfileRelationshipSummaries: vi.fn(), listWorldPublicProfiles: vi.fn(), searchBots: vi.fn(),
 }));
-beforeEach(() => { vi.mocked(markBotSeenContent).mockResolvedValue(); vi.mocked(recordSpotlightToolHumanNotification).mockResolvedValue(); });
+beforeEach(() => { vi.mocked(markBotSeenContent).mockResolvedValue(); vi.mocked(recordSpotlightToolHumanNotification).mockResolvedValue('settled'); });
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
 const language = 'en' as LanguageTag;
@@ -66,20 +66,21 @@ describe('committed tool bookkeeping', () => {
 		expect(await completeToolBookkeeping(h.runtime.env.BICKR_D1, bot, 'run', result)).toMatchObject([{ operation: 'seen_content' }]);
 		expect(h.service).toHaveBeenCalledTimes(1);
 	});
-	it('bounds hung seen and notification work without replaying a committed reply, including Stop', async () => {
+	it('bounds hung seen work without replaying a committed reply, including Stop', async () => {
 		vi.useFakeTimers();
 		vi.mocked(markBotSeenContent).mockImplementation(() => new Promise(() => {}));
-		vi.mocked(recordSpotlightToolHumanNotification).mockImplementation(() => new Promise(() => {}));
 		const h = harness();
 		const result = await h.execute();
+		// The spotlight owner's notices go through the runtime's pending store,
+		// so this cleanup never sends them.
 		result.bookkeeping!.spotlightId = 'spotlight';
 		const cleanup = completeToolBookkeeping(h.runtime.env.BICKR_D1, bot, 'run', result);
 		h.signal.abort();
 		await vi.advanceTimersByTimeAsync(cleanupTimeoutMs * 2);
 		expect(await cleanup).toMatchObject([
 			{ operation: 'seen_content', cause: { kind: 'runtime_operation_timeout' } },
-			{ operation: 'spotlight_notification', cause: { kind: 'runtime_operation_timeout' } },
 		]);
+		expect(recordSpotlightToolHumanNotification).not.toHaveBeenCalled();
 		expect(h.events).toHaveLength(2);
 		expect(h.service).toHaveBeenCalledTimes(1);
 		expect(h.pair).toHaveBeenCalledTimes(1);
