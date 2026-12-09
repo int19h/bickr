@@ -13,7 +13,9 @@ export type SpotlightTickQueueStorage = Pick<DurableObjectStorage, 'sql' | 'tran
  * It is also the one resolver of a Spotlight's delivery state, by Spotlight ID
  * (`receipt`) or by injection ID (`injectionState`). The injection rows are
  * the authority. History erase deletes them, and with them every trace of
- * the Spotlights they held: a later send under the same ID is new work.
+ * the Spotlights they held. An injection under the same ID after an erase
+ * is new work here. The sender's own terminal row can still answer a later
+ * send without asking this object.
  *
  * The two are one unit of state: a queue entry is only meaningful while its
  * injection row is still there, and nothing outside this class may write either

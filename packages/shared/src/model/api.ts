@@ -828,7 +828,12 @@ export type SpotlightTickPendingReason =
  * client may do next: only `tick_started`, `tick_pending`, and
  * `already_delivered` are terminal successes. `already_delivered` also answers
  * a retry whose participant reports that an earlier visit already read the
- * Spotlight, so no new visit started for it. `injected_tick_failed` in
+ * Spotlight, so no new visit started for it. It also answers a retry whose
+ * stored delivery is terminal, with no request to the participant. That
+ * includes a retry after a history erase: an erase does not reopen a
+ * delivered Spotlight. Only a delivery that was not terminal can deliver again
+ * after an erase, and a new Spotlight ID always delivers normally.
+ * `injected_tick_failed` in
  * particular must stay selected for retry — the injection landed but no visit
  * is confirmed to read it, which is the silent failure this contract exists to
  * surface. A retry asks the participant what became of it.
@@ -879,7 +884,8 @@ function assertNeverSpotlightDelivery(delivery: never): never {
 
 /**
  * Statuses stored in `spotlight_deliveries.status` that mean the unit is done.
- * A continuation batch skips these bots without touching the runtime. Rows
+ * A continuation batch skips these bots without touching the runtime, also
+ * after a history erase in that runtime. Rows
  * written before the typed union carried `sent`/`failed`; they are absent here
  * on purpose, so replaying such an id re-runs the (idempotent) unit rather than
  * teaching this vocabulary a second, legacy spelling.

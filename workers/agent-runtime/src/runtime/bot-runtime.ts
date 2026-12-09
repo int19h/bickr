@@ -7921,8 +7921,9 @@ export class BotRuntime {
 	 * so the stored state decides. Whether a Spotlight already exists is
 	 * knowable only here — the sender's own delivery row can be behind — which
 	 * makes this the authority for "was this participant already told". History
-	 * erase forgets the Spotlights it removes, so a later send under the same ID
-	 * is new work.
+	 * erase forgets the Spotlights it removes, so an injection under the same ID
+	 * after an erase is new work here. The sender sends one only when its own
+	 * row is unfinished: a terminal sender row answers without this object.
 	 */
 	private injectThought(text: string, metadata: InjectionMetadata = {}): InjectionOutcome {
 		// The single choke point for both writers that can reach an erased object:

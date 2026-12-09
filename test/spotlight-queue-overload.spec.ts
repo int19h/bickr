@@ -5,7 +5,7 @@ import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import { D1OverloadError } from '@bickr/shared/d1-errors';
 import { RunLiveness } from '../workers/agent-runtime/src/runtime/run-liveness';
 import { d1OverloadMessage, interceptD1, visitFixture } from './helpers/visit-recorder';
-import { authCookie, contextFor, createBotForTest, createCommentForTest, deleteCommentRoute, jsonRequest, patchBot, spotlightSend, sseStream, testEnv } from './helpers/index-harness';
+import { authCookie, authCookieFor, contextFor, createBotForTest, createCommentForTest, deleteCommentRoute, jsonRequest, patchBot, spotlightSend, sseStream, testEnv } from './helpers/index-harness';
 import { buildSpotlightPlan } from '@bickr/shared/social';
 import { kvKeys } from '@bickr/shared/storage';
 import { spotlightDeliverySucceeded, type ForumDocument, type SpotlightSendResult } from '@bickr/shared/model';
@@ -782,6 +782,62 @@ describe('a Spotlight across history erase', () => {
 		expect(provider.mock.calls.length).toBeGreaterThan(calls);
 		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe('tick_started');
 	}, 60_000);
+});
+
+describe('a delivered Spotlight across history erase', () => {
+	// The owner decided that an erase does not reopen a delivered Spotlight. A
+	// terminal sender row answers a same-ID send without the runtime.
+	it.each(['tick_started', 'tick_pending'] as const)('answers a %s target as delivered after history erase, with no runtime request', async (terminal) => {
+		const { botId, stub, route } = await routeFixture(`erase-terminal-${terminal === 'tick_started' ? 'started' : 'pending'}`);
+		stubProvider({ current: 'log_off' });
+		let injectionId = '';
+		const first = await sendThroughRoute(route, async (request) => {
+			injectionId = ((await request.clone().json()) as { injectionIds: string[] }).injectionIds[0]!;
+			return terminal === 'tick_started' ? stub.fetch(request) : refusingClaims(stub, request);
+		});
+		expect(first.deliveries).toEqual([expect.objectContaining({ status: terminal, botId, injectionId })]);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe(terminal);
+		if (terminal === 'tick_started') {
+			await vi.waitFor(async () => {
+				const state = await visitState(stub, injectionId);
+				expect(state.consumedAt).not.toBeNull();
+				expect(state.journal).toBeNull();
+			}, { timeout: 10_000 });
+		}
+
+		await eraseHistory(stub, botId);
+		await expect(storedInjections(stub)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0 });
+		const claims = { count: 0 };
+		const again = await sendThroughRoute(route, request => countingClaims(stub, request, claims));
+		expect(again.deliveries).toEqual([{ status: 'already_delivered', botId }]);
+		expect(lastRouteRequests).toEqual([]);
+		expect(claims.count).toBe(0);
+		await expect(deliveryStatus(route.spotlightId, botId)).resolves.toBe(terminal);
+		await expect(storedInjections(stub)).resolves.toEqual({ injections: 0, chunks: 0, queue: 0 });
+	}, 60_000);
+
+	it("refuses a stranger's participant whose only row under the Spotlight is terminal", async () => {
+		const { botId, stub, route } = await routeFixture('terminal-stranger');
+		stubProvider({ current: 'log_off' });
+		await sendThroughRoute(route, request => stub.fetch(request));
+		const strangerCookie = await authCookieFor({ subject: 'gh-terminal-stranger', login: 'terminal-stranger', displayName: 'Terminal Stranger' });
+		const stranger = await createBotForTest(strangerCookie, 'terminal-stranger-bot', { enabled: true });
+		// A terminal row for the stranger's participant under this owner's Spotlight.
+		await testEnv.BICKR_D1.prepare(
+			`INSERT INTO spotlight_deliveries (spotlight_id, user_id, bot_id, world_id, forum_id, thread_id, target_type, target_ids_json, focus_text, injected_text, status, error_message, created_at)
+			 SELECT spotlight_id, user_id, ?, world_id, forum_id, thread_id, target_type, target_ids_json, focus_text, '', 'tick_started', NULL, created_at FROM spotlight_deliveries WHERE spotlight_id = ? AND bot_id = ?`,
+		).bind(stranger.id, route.spotlightId, botId).run();
+
+		const requests: string[] = [];
+		const response = await spotlightSend(contextFor<typeof spotlightSend>(
+			jsonRequest(`http://example.com/api/worlds/patch-notes/forums/${route.forumHandle}/spotlight/send`, 'POST',
+				{ targetType: 'threads', threadIds: [route.threadId], botIds: [stranger.id], spotlightId: route.spotlightId }, route.cookie),
+			{ worldHandle: 'patch-notes', forumHandle: route.forumHandle },
+			{ AGENT_RUNTIME: { fetch: async (request: Request) => { requests.push(request.url); throw new Error('A refused request must not reach a runtime.'); } } as unknown as Fetcher },
+		));
+		expect(response.status).toBe(403);
+		expect(requests).toEqual([]);
+	}, 30_000);
 });
 
 describe('a Spotlight retry and changed forum content', () => {

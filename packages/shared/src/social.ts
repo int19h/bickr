@@ -6264,15 +6264,22 @@ export async function sendSpotlightBatch(
 		:	new Map<string, string>();
 	const terminalStatuses: ReadonlySet<string> = new Set(spotlightDeliveryCompletedStatuses);
 
+	// Authorization comes before any answer about a target, terminal ones
+	// included: an answer or a lookup reveals what a participant holds, so only
+	// its owner, in the forum's world, may ask.
+	const ownedBots = await ownedSpotlightBots(kv, db, userId, forum, botIds);
+	const ownedById = new Map(ownedBots.map((bot) => [bot.id, bot]));
+
+	// A terminal sender row answers `already_delivered` with no receiver
+	// request. This holds after a history erase too: the owner accepted that
+	// an erase does not reopen a delivered Spotlight. An unfinished row asks
+	// the runtime below, and its `absent` answer after an erase delivers the
+	// Spotlight again as new work. A new Spotlight ID always delivers normally.
 	const deliveries = new Map<string, SpotlightDeliveryResult>();
 	for (const botId of botIds) {
 		if (terminalStatuses.has(storedStatuses.get(botId) ?? "")) deliveries.set(botId, { status: "already_delivered", botId });
 	}
 	const pending = botIds.filter((botId) => !deliveries.has(botId));
-	// Authorization comes before any receipt: a lookup reveals what a
-	// participant holds, so only its owner, in the forum's world, may ask.
-	const ownedBots = pending.length > 0 ? await ownedSpotlightBots(kv, db, userId, forum, pending) : [];
-	const ownedById = new Map(ownedBots.map((bot) => [bot.id, bot]));
 
 	// A target with a stored, unfinished row may hold an injection from a
 	// request whose answer was lost. Ask its runtime before planning content.

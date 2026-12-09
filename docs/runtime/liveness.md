@@ -58,7 +58,13 @@ A Spotlight that a visit already read needs no second visit. Each Spotlight requ
 
 The participant object identifies a Spotlight by its Spotlight ID. A retry of an injection with a known Spotlight ID creates nothing. The `/inject` reply then carries the stored receipt: `injected`, `queued` or `read`. The sender also reads this receipt with `GET /bots/:id/spotlights/:spotlightId/delivery` before it plans new content for a target whose stored delivery is not terminal. A read receipt ends the retry. A queued receipt asks for a visit without a second seen write. An injected receipt marks only the keys of the stored snapshot. A lookup that fails leaves the target unresolved, and the owner can retry.
 
-History erase forgets the Spotlights that it removes. After an erase, the receipt of such a Spotlight is absent, and a later send under the same Spotlight ID delivers again as new work. The owner chose this behavior.
+History erase forgets the Spotlights that it removes. After an erase, the receipt of such a Spotlight is absent. The sender keeps its own row for each participant, and that row decides what a later send under the same Spotlight ID does:
+
+- If the row is unfinished, the sender asks the runtime. An `absent` answer lets the send deliver the Spotlight again as new work.
+- If the row is terminal (`tick_started` or `tick_pending`), the sender answers `already_delivered` and sends no request to the runtime. An erase does not reopen a delivered Spotlight.
+- A new Spotlight ID always delivers normally.
+
+The owner chose this behavior. Redelivery after an erase can happen, but no send promises it. The sender authorizes every named participant, terminal targets included, before it answers.
 
 If D1 refuses the claim of a direct Spotlight visit and the runtime still holds its queue entry, the runtime answers with the outer status `queued` and the detail `queued_after_busy`. The send route reports `tick_pending` with the reason `retry_after_busy`. The participant then owns the next attempt, and the owner has nothing to resend.
 
