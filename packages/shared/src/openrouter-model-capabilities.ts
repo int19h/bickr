@@ -854,9 +854,14 @@ export type StructuredCompactionToolsPolicy =
 // Meta's native Muse endpoint only supports automatic tool selection. Retaining
 // loop tools without tool_choice=none would let compaction choose ordinary tools.
 // Omit the tools entirely so structured compaction remains a summary operation.
+// OpenRouter also accepts the dated canonical slugs, which reach the same Meta
+// endpoints as the undated names.
 const knownMuseSparkModels = new Set([
-	"meta/muse-spark-1.1", "meta/muse-spark-1.2", "meta/muse-spark-1.2-contributor",
-	"meta/muse-spark-1.3", "meta/muse-spark-1.3-contributor", "meta/muse-spark-1.3-20260902",
+	"meta/muse-spark-1.1", "meta/muse-spark-1.1-20260709",
+	"meta/muse-spark-1.2", "meta/muse-spark-1.2-20260805",
+	"meta/muse-spark-1.2-contributor", "meta/muse-spark-1.2-contributor-20260805",
+	"meta/muse-spark-1.3", "meta/muse-spark-1.3-20260902",
+	"meta/muse-spark-1.3-contributor", "meta/muse-spark-1.3-contributor-20260902",
 ]);
 
 export function structuredCompactionToolsPolicyForModel(
@@ -868,6 +873,34 @@ export function structuredCompactionToolsPolicyForModel(
 	return directMetaChat || (openRouter && knownMuseSparkModels.has(normalized))
 		? { kind: "omit_tools_and_choice" }
 		: { kind: "retain_tools_and_disable" };
+}
+
+export type ReasoningHistoryReplayPolicy =
+	| { kind: "replay_all" }
+	| { kind: "encrypted_details_only" };
+
+// Since 2026-12-10, OpenRouter answers a Muse request with "Model call failed:
+// invalid request (400)" and a null provider when the request has the
+// openrouter:web_fetch server tool and any earlier assistant message carries
+// readable reasoning: a `reasoning` string, `reasoning_content`, or a
+// `reasoning.text` detail. The same history passes without web_fetch, with
+// web_search alone, with only encrypted details, and with no reasoning at all,
+// including on assistant tool calls. Muse itself returns only encrypted
+// details, so readable text there comes from Bickr-authored tool calls or from
+// history that another model wrote. Drop it for every Muse request, so that the
+// request shape does not depend on the participant's tool settings.
+//
+// Probes on 2026-12-11 failed for muse-spark-1.1, 1.2, 1.2-contributor and
+// 1.3-contributor and for their dated slugs. muse-spark-1.3 and
+// 1.3-20260902 passed, but they reach the same Meta endpoint family, so they
+// keep the Muse Spark rule. muse-spark-open, muse-wonder, muse-ember and
+// muse-glimmer-30b passed and keep the default. Direct Meta chat has no
+// OpenRouter server tools and was not probed, so it keeps the default.
+export function reasoningHistoryReplayPolicyForModel(model: string, openRouter: boolean): ReasoningHistoryReplayPolicy {
+	const normalized = normalizedOpenRouterModelId(model).replace(/^~/, "").split(":")[0]!;
+	return openRouter && knownMuseSparkModels.has(normalized)
+		? { kind: "encrypted_details_only" }
+		: { kind: "replay_all" };
 }
 
 /** Meta's Responses boundary rejects a one-token allowance, even through OR chat. */

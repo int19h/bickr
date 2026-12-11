@@ -91,7 +91,7 @@ export type AvatarProviderRuntime = {
 	isResponseBodySizeLimitError(error: unknown): boolean;
 	isRequestError(error: unknown): error is ProviderRequestErrorLike;
 	isStructuredOutputValidationError(error: unknown): error is ProviderStructuredOutputValidationError;
-	sanitizeMessages(messages: readonly ChatMessage[]): ChatMessage[];
+	sanitizeMessages(messages: readonly ChatMessage[], settings: { model: string; baseUrl?: string }): ChatMessage[];
 	reasoningForSettings(settings: Pick<ProviderSettings, 'model' | 'reasoningEffort' | 'reasoningRequest'> & { baseUrl?: string }): ProviderReasoningConfig | undefined;
 	structuredOutputReasoningForSettings(settings: Pick<ProviderSettings, 'baseUrl' | 'model'>): ProviderReasoningConfig | undefined;
 	readSse(stream: ReadableStream<Uint8Array>, signal?: AbortSignal, idleTimeoutMs?: number, options?: { maxBytes?: number; maxEventBytes?: number }): AsyncGenerator<{ data: string; raw: string }>;
@@ -244,7 +244,7 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 		const requestBody = {
 			model: settings.model,
 			...providerChatAffinity(settings, await providerRequestSessionId('world-avatar-description', messages, options.sessionId)),
-			messages: runtime.sanitizeMessages(messages),
+			messages: runtime.sanitizeMessages(messages, settings),
 			...(settings.providerRouting ? { provider: settings.providerRouting } : {}),
 			stream: Boolean(options.stream),
 			temperature: settings.temperature,
@@ -1062,7 +1062,7 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 			const requestBody = {
 				model: settings.model,
 				...affinity,
-				messages: runtime.sanitizeMessages(messages),
+				messages: runtime.sanitizeMessages(messages, settings),
 				...(settings.providerRouting ? { provider: settings.providerRouting } : {}),
 				stream: false,
 				...(tools.length > 0 ? { tools } : {}),

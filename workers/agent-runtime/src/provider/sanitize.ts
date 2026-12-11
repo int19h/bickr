@@ -1,5 +1,6 @@
 import { reasoningTextForReplay } from './reasoning-stream';
 import { readableReasoningFormat } from '@bickr/shared/model';
+import type { ReasoningHistoryReplayPolicy } from '@bickr/shared/openrouter-model-capabilities';
 import type {
 	BotInferenceSubmissionMessage as ChatMessage,
 	BotInferenceSubmissionToolCall,
@@ -131,26 +132,43 @@ export function unicodeSafeSlice(text: string, end: number): string {
 	return repaired.slice(0, adjustedEnd);
 }
 
-export function sanitizeProviderMessagesForRequest(messages: readonly ChatMessage[]): ChatMessage[] {
-	const sanitized = sanitizeProviderMessageSequenceForRequest(messages.map(sanitizeProviderMessageForRequest));
+export function sanitizeProviderMessagesForRequest(messages: readonly ChatMessage[], reasoningReplay: ReasoningHistoryReplayPolicy): ChatMessage[] {
+	// Removing readable reasoning can leave an assistant turn that said nothing
+	// and called nothing. Such a turn carried only reasoning, so drop it rather
+	// than replay an empty assistant message. A turn that was empty before is
+	// replayed as before.
+	const replayed = messages.flatMap(message => {
+		const sanitized = sanitizeProviderMessageForRequest(message, reasoningReplay);
+		return isEmptyProviderAssistantMessage(sanitized) && !isEmptyProviderAssistantMessage(message) ? [] : [sanitized];
+	});
+	const sanitized = sanitizeProviderMessageSequenceForRequest(replayed);
 	assertNoInvalidUnicodeValue(sanitized, 'provider request messages');
 	return sanitized;
 }
 
-export function sanitizeProviderMessageForRequest(message: ChatMessage): ChatMessage {
+export function sanitizeProviderMessageForRequest(message: ChatMessage, reasoningReplay: ReasoningHistoryReplayPolicy): ChatMessage {
 	const repaired = flattenDeepProviderToolResultContent(ensureAssistantContentForProviderRequest(repairProviderMessageUnicode(message).value));
+	const encryptedOnly = reasoningReplay.kind === 'encrypted_details_only';
 	// The combined readable text is for the owner. Replay exact details as before,
 	// without a second reasoning representation or the local format marker.
-	const reasoning = reasoningTextForReplay(repaired);
+	const reasoning = encryptedOnly ? undefined : reasoningTextForReplay(repaired);
+	const reasoningContent = encryptedOnly ? undefined : repaired.reasoning_content;
+	const reasoningDetails = encryptedOnly
+		? repaired.reasoning_details?.filter(isEncryptedReasoningDetail)
+		: repaired.reasoning_details;
 	return {
 		role: repaired.role,
 		...(repaired.content === undefined ? {} : { content: repaired.content }),
 		...(repaired.tool_call_id === undefined ? {} : { tool_call_id: repaired.tool_call_id }),
 		...(repaired.tool_calls === undefined ? {} : { tool_calls: repaired.tool_calls.map(call => ({ id: call.id, type: call.type, function: { name: call.function.name, arguments: call.function.arguments } })) }),
 		...(reasoning === undefined ? {} : { reasoning }),
-		...(repaired.reasoning_content === undefined ? {} : { reasoning_content: repaired.reasoning_content }),
-		...(repaired.reasoning_details === undefined ? {} : { reasoning_details: repaired.reasoning_details }),
+		...(reasoningContent === undefined ? {} : { reasoning_content: reasoningContent }),
+		...(reasoningDetails === undefined || (encryptedOnly && reasoningDetails.length === 0) ? {} : { reasoning_details: reasoningDetails }),
 	};
+}
+
+function isEncryptedReasoningDetail(detail: unknown): boolean {
+	return typeof detail === 'object' && detail !== null && (detail as { type?: unknown }).type === 'reasoning.encrypted';
 }
 
 function sanitizeProviderMessageSequenceForRequest(messages: readonly ChatMessage[]): ChatMessage[] {

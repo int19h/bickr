@@ -91,7 +91,7 @@ describe('authored synthetic tool reasoning', () => {
 			const toolCall = call(name);
 			const original = syntheticToolCallMessage(text, toolCall, null);
 			const result: ChatMessage = { role: 'tool', tool_call_id: toolCall.id, content: '{}' };
-			const [assistant, tool] = sanitizeProviderMessagesForRequest([original, result]);
+			const [assistant, tool] = sanitizeProviderMessagesForRequest([original, result], { kind: 'replay_all' });
 			expect(assistant?.reasoning).toEqual(expect.stringMatching(/\S/));
 			expect(assistant?.reasoning).toBe(original.reasoning);
 			expect(assistant?.tool_calls?.[0]?.id).not.toBe(toolCall.id);

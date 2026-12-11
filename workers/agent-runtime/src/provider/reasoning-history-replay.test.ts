@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { readableReasoningFormat } from '@bickr/shared/model';
+import { botText } from '../localization';
+import { providerChatCompletionRequest, providerCompactionRequest, providerTokenProbeRequest } from '../runtime/bot-runtime';
+import { syntheticToolCallMessage } from '../runtime/synthetic-tool-calls';
+import type { ChatMessage } from '../types';
+import { sanitizeProviderMessagesForRequest } from './sanitize';
+
+const text = botText('en');
+const encrypted = { type: 'reasoning.encrypted', data: 'opaque', format: 'unknown', index: 0 };
+const readableDetail = { type: 'reasoning.text', text: 'I read the page.', format: 'unknown', index: 1 };
+
+// The visit-start shape that OpenRouter rejected for Muse with web fetch on:
+// a Bickr-authored tool call with readable reasoning, then Muse's own turn with
+// encrypted details, then a turn that another model wrote.
+function history(): ChatMessage[] {
+	return [
+		{ role: 'system', content: 'System.' },
+		{ role: 'user', content: 'Ready.' },
+		syntheticToolCallMessage(text, { id: 'synthetic_run_0', type: 'function', function: { name: 'check_notifications', arguments: '{}' } }, null),
+		{ role: 'tool', tool_call_id: 'synthetic_run_0', content: 'No notifications.' },
+		{ role: 'assistant', content: 'Replying.', reasoning_details: [encrypted], tool_calls: [{ id: 'provider_1', type: 'function', function: { name: 'log_off', arguments: '{}' } }] },
+		{ role: 'tool', tool_call_id: 'provider_1', content: 'Logged off.' },
+		{ role: 'assistant', content: 'Other model.', reasoning: 'Thinking aloud.', reasoning_content: 'Thinking aloud.', reasoning_details: [readableDetail, encrypted] },
+		{ role: 'assistant', content: null, reasoning: 'Only thoughts.', reasoning_format: readableReasoningFormat, reasoning_details: [readableDetail] },
+		{ role: 'user', content: 'Next.' },
+	];
+}
+
+function readableReasoningIn(messages: readonly ChatMessage[]): unknown[] {
+	return messages.flatMap(message => [
+		message.reasoning,
+		message.reasoning_content,
+		...(message.reasoning_details ?? []).filter(detail => (detail as { type?: unknown }).type !== 'reasoning.encrypted'),
+	]).filter(value => value !== undefined);
+}
+
+describe('reasoning history replay', () => {
+	it('keeps only encrypted details and drops turns left empty', () => {
+		const messages = sanitizeProviderMessagesForRequest(history(), { kind: 'encrypted_details_only' });
+		expect(readableReasoningIn(messages)).toEqual([]);
+		expect(messages.map(message => message.role)).toEqual(['system', 'user', 'assistant', 'tool', 'assistant', 'tool', 'assistant', 'user']);
+		expect(messages[2]).toEqual({ role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'check_notifications', arguments: '{}' } }] });
+		expect(messages[3]).toMatchObject({ role: 'tool', tool_call_id: 'call_1' });
+		expect(messages[4]).toMatchObject({ reasoning_details: [encrypted], tool_calls: [{ id: 'call_2' }] });
+		expect(messages[5]).toMatchObject({ role: 'tool', tool_call_id: 'call_2' });
+		expect(messages[6]).toEqual({ role: 'assistant', content: 'Other model.', reasoning_details: [encrypted] });
+	});
+
+	it('keeps an assistant turn that was already empty', () => {
+		const messages: ChatMessage[] = [{ role: 'user', content: 'a' }, { role: 'assistant', content: '' }, { role: 'user', content: 'b' }];
+		expect(sanitizeProviderMessagesForRequest(messages, { kind: 'encrypted_details_only' })).toEqual(messages);
+	});
+
+	it('replays all reasoning for other models', () => {
+		const messages = sanitizeProviderMessagesForRequest(history(), { kind: 'replay_all' });
+		expect(messages).toHaveLength(9);
+		expect(messages[2]?.reasoning).toBe(text.format('synthetic.reasoning.check_notifications'));
+		expect(messages[6]).toMatchObject({ reasoning: 'Thinking aloud.', reasoning_content: 'Thinking aloud.', reasoning_details: [readableDetail, encrypted] });
+	});
+
+	const openRouter = 'https://openrouter.ai/api/v1';
+	const muse = { text, model: 'meta/muse-spark-1.3-contributor', temperature: 0.2, baseUrl: openRouter };
+	const fetchTools = [{ type: 'openrouter:web_fetch' as const }];
+
+	it.each([
+		['loop', () => providerChatCompletionRequest(muse, history(), fetchTools).messages],
+		['compaction', () => providerCompactionRequest(muse, history(), undefined, fetchTools, 'tool_call_cache_friendly').messages],
+		['token probe', () => providerTokenProbeRequest(muse, history(), fetchTools).messages],
+	])('the %s request for Muse through OpenRouter sends no readable reasoning', (_name, messages) => {
+		expect(readableReasoningIn(messages())).toEqual([]);
+	});
+
+	it('keeps readable reasoning for the same model on another provider', () => {
+		const messages = providerChatCompletionRequest({ ...muse, baseUrl: 'https://provider.test/v1' }, history(), []).messages;
+		expect(readableReasoningIn(messages)).not.toEqual([]);
+	});
+});

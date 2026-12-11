@@ -34,7 +34,7 @@ describe('provider response groups', () => {
 		expect(messages.map((message) => message.role)).toEqual(['assistant', 'tool', 'tool']);
 		expect(messages[0]?.tool_calls?.map((tool) => tool.id)).toEqual(['first', 'second']);
 		expect(messages[0]?.reasoning_details).toEqual(reasoning);
-		expect(sanitizeProviderMessagesForRequest(messages)[0]?.reasoning_details).toEqual(reasoning);
+		expect(sanitizeProviderMessagesForRequest(messages, { kind: 'replay_all' })[0]?.reasoning_details).toEqual(reasoning);
 		expect(extended.seq).toBe(first.seq);
 		expect(extended.tokenEstimate).toBeGreaterThan(first.tokenEstimate);
 		expect(broadcasts.mock.calls.filter(([row]) => row.seq === first.seq)).toHaveLength(2);
