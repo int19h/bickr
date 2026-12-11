@@ -133,12 +133,14 @@ export function unicodeSafeSlice(text: string, end: number): string {
 }
 
 export function sanitizeProviderMessagesForRequest(messages: readonly ChatMessage[], reasoningReplay: ReasoningHistoryReplayPolicy): ChatMessage[] {
-	const replayed = messages
-		.map(message => sanitizeProviderMessageForRequest(message, reasoningReplay))
-		// Removing readable reasoning can leave an assistant turn that said nothing
-		// and called nothing. Such a turn carried only reasoning, so drop it rather
-		// than replay an empty assistant message.
-		.filter(message => reasoningReplay.kind === 'replay_all' || !isEmptyProviderAssistantMessage(message));
+	// Removing readable reasoning can leave an assistant turn that said nothing
+	// and called nothing. Such a turn carried only reasoning, so drop it rather
+	// than replay an empty assistant message. A turn that was empty before is
+	// replayed as before.
+	const replayed = messages.flatMap(message => {
+		const sanitized = sanitizeProviderMessageForRequest(message, reasoningReplay);
+		return isEmptyProviderAssistantMessage(sanitized) && !isEmptyProviderAssistantMessage(message) ? [] : [sanitized];
+	});
 	const sanitized = sanitizeProviderMessageSequenceForRequest(replayed);
 	assertNoInvalidUnicodeValue(sanitized, 'provider request messages');
 	return sanitized;

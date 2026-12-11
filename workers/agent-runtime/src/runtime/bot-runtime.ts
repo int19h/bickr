@@ -1190,8 +1190,8 @@ function prepareInferenceSubmissionMessages(
 }
 
 // Every request builder reads the capability table for how earlier reasoning is
-// replayed, so the loop, compaction, token probes, and translations send the
-// same history shape to a given model.
+// replayed, so the loop, compaction, token probes, translations, and avatar
+// descriptions send the same history shape to a given model.
 function providerReasoningHistoryReplay(settings: { model: string; baseUrl?: string }): ReasoningHistoryReplayPolicy {
 	return reasoningHistoryReplayPolicyForModel(settings.model, settingsUseOpenRouter(settings));
 }

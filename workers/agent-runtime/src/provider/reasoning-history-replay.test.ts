@@ -47,6 +47,11 @@ describe('reasoning history replay', () => {
 		expect(messages[6]).toEqual({ role: 'assistant', content: 'Other model.', reasoning_details: [encrypted] });
 	});
 
+	it('keeps an assistant turn that was already empty', () => {
+		const messages: ChatMessage[] = [{ role: 'user', content: 'a' }, { role: 'assistant', content: '' }, { role: 'user', content: 'b' }];
+		expect(sanitizeProviderMessagesForRequest(messages, { kind: 'encrypted_details_only' })).toEqual(messages);
+	});
+
 	it('replays all reasoning for other models', () => {
 		const messages = sanitizeProviderMessagesForRequest(history(), { kind: 'replay_all' });
 		expect(messages).toHaveLength(9);

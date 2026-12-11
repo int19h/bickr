@@ -982,6 +982,8 @@ describe("reasoning history replay", () => {
 		"meta/muse-spark-1.3-contributor",
 		"~META/muse-spark-1.3",
 		"meta/muse-spark-1.2:nitro",
+		"meta/muse-spark-1.3-contributor-20260902",
+		"meta/muse-spark-1.1-20260709",
 	])("keeps only encrypted details for Muse through OpenRouter: %s", (model) => {
 		expect(reasoningHistoryReplayPolicyForModel(model, true)).toEqual({ kind: "encrypted_details_only" });
 	});
@@ -990,7 +992,7 @@ describe("reasoning history replay", () => {
 		expect(reasoningHistoryReplayPolicyForModel("meta/muse-spark-1.3-contributor", false)).toEqual({ kind: "replay_all" });
 	});
 
-	it.each(["deepseek/deepseek-chat-v3.1", "meta-llama/llama-4-maverick", "openai/gpt-5-mini"])("replays all reasoning for other models: %s", (model) => {
+	it.each(["deepseek/deepseek-chat-v3.1", "meta-llama/llama-4-maverick", "openai/gpt-5-mini", "meta/muse-spark-open", "meta/muse-wonder"])("replays all reasoning for other models: %s", (model) => {
 		expect(reasoningHistoryReplayPolicyForModel(model, true)).toEqual({ kind: "replay_all" });
 	});
 });
