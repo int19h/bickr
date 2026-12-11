@@ -162,12 +162,14 @@ import {
 	effectiveContextWindowForModel,
 	effectiveToolCallsForModel,
 	modelSupportsPromptCacheControl,
+	reasoningHistoryReplayPolicyForModel,
 	structuredCompactionToolsPolicyForModel,
 	tokenProbeCompletionTokensForModel,
 	resolveCompactionReasoningSelection,
 	resolvePrefillPolicyForModel,
 	resolveToolCallPolicyForModel,
 	type CompactionReasoningResolution,
+	type ReasoningHistoryReplayPolicy,
 	type RequiredToolCallReasoningShape,
 } from '@bickr/shared/openrouter-model-capabilities';
 import {
@@ -1183,8 +1185,15 @@ function prepareInferenceSubmissionMessages(
 	const requestMessages = providerMessagesWithPrefillCompatibility(settings.text, settings, messages);
 	return {
 		requestMessages,
-		storedMessages: sanitizeProviderMessagesForRequest(requestMessages),
+		storedMessages: sanitizeProviderMessagesForRequest(requestMessages, providerReasoningHistoryReplay(settings)),
 	};
+}
+
+// Every request builder reads the capability table for how earlier reasoning is
+// replayed, so the loop, compaction, token probes, and translations send the
+// same history shape to a given model.
+function providerReasoningHistoryReplay(settings: { model: string; baseUrl?: string }): ReasoningHistoryReplayPolicy {
+	return reasoningHistoryReplayPolicyForModel(settings.model, settingsUseOpenRouter(settings));
 }
 
 export function providerChatCompletionRequest(
@@ -1205,7 +1214,7 @@ export function providerChatCompletionRequest(
 	const cacheControl = providerPromptCacheControl(settings);
 	return {
 		model: settings.model,
-		messages: sanitizeProviderMessagesForRequest(requestMessages),
+		messages: sanitizeProviderMessagesForRequest(requestMessages, providerReasoningHistoryReplay(settings)),
 		...(settings.providerRouting ? { provider: settings.providerRouting } : {}),
 		tools,
 		...(toolChoice ? { tool_choice: toolChoice } : {}),
@@ -1290,7 +1299,7 @@ export function providerCompactionRequest(
 		messages: sanitizeProviderMessagesForRequest(providerMessagesWithPrefillCompatibility(settings.text,
 			{ baseUrl: settings.baseUrl, model: settings.model, supportsPrefill: prefillPolicy.applied },
 			messages,
-		)),
+		), providerReasoningHistoryReplay(settings)),
 		...(settings.providerRouting ? { provider: settings.providerRouting } : {}),
 		stream: false,
 		...toolRequestFields,
@@ -1476,7 +1485,7 @@ export function providerTokenProbeRequest(
 	return {
 		model: settings.model,
 		...providerChatAffinity(settings, sessionId),
-		messages: sanitizeProviderMessagesForRequest(providerMessagesWithPrefillCompatibility(settings.text, settings, messages)),
+		messages: sanitizeProviderMessagesForRequest(providerMessagesWithPrefillCompatibility(settings.text, settings, messages), providerReasoningHistoryReplay(settings)),
 		...(settings.providerRouting ? { provider: settings.providerRouting } : {}),
 		tools,
 		...(toolChoice ? { tool_choice: toolChoice } : {}),
@@ -9903,7 +9912,7 @@ async function fetchProviderTranslation(settings: TranslationProviderSettings, t
 	for (let schemaAttempt = 0; schemaAttempt <= providerStructuredOutputRepairAttempts; schemaAttempt += 1) {
 		const requestBody = {
 			...providerTranslationRequest(settings, text, sessionId),
-			messages: sanitizeProviderMessagesForRequest(requestMessages),
+			messages: sanitizeProviderMessagesForRequest(requestMessages, providerReasoningHistoryReplay(settings)),
 		};
 		const response = await providerFetchWithHeaderTimeout(
 			endpoint,
@@ -9988,7 +9997,7 @@ const avatarProviderRuntime = {
 	isRequestError: (error): error is ProviderRequestError => error instanceof ProviderRequestError,
 	isStructuredOutputValidationError: (error): error is ProviderStructuredOutputValidationError =>
 		error instanceof ProviderStructuredOutputValidationError,
-	sanitizeMessages: sanitizeProviderMessagesForRequest,
+	sanitizeMessages: (messages, settings) => sanitizeProviderMessagesForRequest(messages, providerReasoningHistoryReplay(settings)),
 	reasoningForSettings: providerReasoningForSettings,
 	structuredOutputReasoningForSettings: providerAvatarDescriptionReasoningForSettings,
 	readSse,

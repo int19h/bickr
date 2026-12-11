@@ -9,6 +9,7 @@ import {
 	openRouterFreeModel,
 	openRouterModelCapabilities,
 	openRouterModelPolicy,
+	reasoningHistoryReplayPolicyForModel,
 	requiredToolCallResolution,
 	resolveCompactionReasoningSelection,
 	resolvePrefillPolicy,
@@ -973,5 +974,23 @@ describe("structured-output provider evidence", () => {
 		const other = "deepseek/deepseek-v4-flash-0731";
 		expect(openRouterModelPolicy(other, { only: ["DeepSeek"] }).structuredOutputs)
 			.toBe(openRouterModelCapabilities(other).structuredOutputs);
+	});
+});
+
+describe("reasoning history replay", () => {
+	it.each([
+		"meta/muse-spark-1.3-contributor",
+		"~META/muse-spark-1.3",
+		"meta/muse-spark-1.2:nitro",
+	])("keeps only encrypted details for Muse through OpenRouter: %s", (model) => {
+		expect(reasoningHistoryReplayPolicyForModel(model, true)).toEqual({ kind: "encrypted_details_only" });
+	});
+
+	it("replays all reasoning for Muse outside OpenRouter, which has no server tools", () => {
+		expect(reasoningHistoryReplayPolicyForModel("meta/muse-spark-1.3-contributor", false)).toEqual({ kind: "replay_all" });
+	});
+
+	it.each(["deepseek/deepseek-chat-v3.1", "meta-llama/llama-4-maverick", "openai/gpt-5-mini"])("replays all reasoning for other models: %s", (model) => {
+		expect(reasoningHistoryReplayPolicyForModel(model, true)).toEqual({ kind: "replay_all" });
 	});
 });
