@@ -10,7 +10,8 @@
 		"workers/*"
 	],
 	"scripts": {
-		"build": "npm run localization:generate && node scripts/check-migrations.mjs && node scripts/check-test-environment-config.mjs && node scripts/check-runtime-compatibility.mjs && node scripts/localization/check-types.ts && npm run localization:check && npm run check:bundle -w @bickr/agent-runtime && npm run build -w @bickr/web",
+		"build": "npm run build:prepare && npm run build -w @bickr/web",
+		"build:prepare": "npm run localization:generate && node scripts/check-migrations.mjs && node scripts/check-test-environment-config.mjs && node scripts/check-runtime-compatibility.mjs && node scripts/localization/check-types.ts && npm run localization:check && npm run check:bundle -w @bickr/agent-runtime",
 		"cf-typegen": "npm run cf-typegen --workspaces --if-present",
 		"deploy": "node scripts/release.mjs",
 		"deploy:test": "node scripts/release.mjs --environment test",
@@ -42,6 +43,7 @@
 		"@types/react": "^19.2.14",
 		"@types/react-dom": "^19.2.3",
 		"@vitejs/plugin-react": "^6.0.1",
+		"fflate": "^0.8.3",
 		"happy-dom": "^20.11.2",
 		"jsdom": "^30.1.1",
 		"proper-lockfile": "^4.1.2",

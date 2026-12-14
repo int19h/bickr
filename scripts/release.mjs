@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
 	assertChecks, assertCommit, buildDirectory, buildManifest, checksPath, migrationState,
-	releasePlan, repoRoot, run, workerDeploymentMatches,
+	releasePlan, repoRoot, withReleaseLock, workerDeploymentMatches,
 } from "./release-support.mjs";
 import { verifyPublicRelease } from "./verify-release.mjs";
 
@@ -17,10 +17,10 @@ const plan = releasePlan(values.environment, values.commit);
 if (values.plan) {
 	console.log(JSON.stringify(plan, null, 2));
 } else {
-	await release();
+	await withReleaseLock(release);
 }
 
-async function release() {
+async function release(run) {
 	assertCommit(plan.commit);
 	const checks = JSON.parse(readFileSync(values.checks, "utf8"));
 	assertChecks(checks, plan.commit, buildManifest());

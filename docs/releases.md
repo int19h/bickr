@@ -14,7 +14,8 @@ A build artifact holds generated files. The `candidate-<sha>` artifact contains
 the check record and Pages build for that commit. CI candidate artifacts expire after 14 days.
 
 Wait for `Candidate checks` to pass on the push of the merge commit to `main`.
-Install dependencies with `npm ci` in the release worktree if needed.
+Use a release host with `flock`, as on the development VM and Ubuntu CI runners.
+If the release worktree needs dependencies, run `npm ci` there.
 Use GitHub CLI (`gh`) with access to `int19h/bickr` to fetch the record and build.
 Use the full merge commit SHA in the command below.
 
@@ -23,8 +24,14 @@ npm run release:fetch-checks -- --commit <full-commit-sha>
 ```
 
 The command compares the commit, lockfile hash, and Pages file hashes with the record.
-It replaces the local check record and Pages build after those comparisons pass.
+It also makes sure that GitHub still lists the same successful attempt and only one candidate artifact.
+It replaces the local check record and Pages build after these comparisons pass.
 It prints the commit and the URL of the CI run.
+
+The fetch, local release check, Pages build, and deploy commands use the same worktree lock.
+If another command holds the lock, wait for that command to finish before you retry.
+An ordinary Pages build removes the previous local check record.
+If an interrupted replacement leaves the record absent, fetch it again before you deploy.
 
 Show the selected targets without contacting Cloudflare:
 

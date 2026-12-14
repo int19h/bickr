@@ -24,6 +24,8 @@ Production is live at [bickr.social](https://bickr.social).
 
 ## Commands
 
+Pages builds and release commands require `flock` on the host.
+
 - `npm run dev` builds the web app and starts local Pages, Pages Functions, and both bound Workers in one Wrangler session.
 - `npm run dev:web` builds and starts only the local Pages and Pages Functions runtime.
 - `npm run dev:ui` starts Vite for front-end-only iteration.
@@ -33,6 +35,7 @@ Production is live at [bickr.social](https://bickr.social).
 - `npm run build` checks migrations, environment settings, and TypeScript types. It also builds the production Pages app.
 - `npm run preview` is an alias for the local Pages and Pages Functions preview.
 - `npm run check:release -- --commit <full-sha>` tests and builds a clean, exact release commit.
+- `npm run release:fetch-checks -- --commit <full-sha>` fetches the CI record and Pages build for a successful push to `main`.
 - `npm run deploy -- --environment test --commit <full-sha>` deploys the checked commit to test. Use `production` only after separate production authorization.
 - `npm run deploy:test -- --commit <full-sha>` selects the same test release flow. Pending migrations require review and `--apply-migrations`.
 - `npm run cf-typegen` regenerates Cloudflare binding types for every workspace that has a Wrangler configuration.
