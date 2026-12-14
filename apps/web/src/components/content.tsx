@@ -16,7 +16,7 @@ import {
 	type PublicBotSummary,
 	type PublicParticipantOwner,
 	type PublicUser,
-	type WorldListSummary,
+	type PublicWorldListSummary,
 } from "@bickr/shared/model";
 import { formatCommentRef, formatThreadRef, parseCommentRef, parseThreadRef } from "@bickr/shared/ids";
 import { personalForumTitle } from "@bickr/shared/personal-forums";
@@ -39,7 +39,7 @@ import {
 import { explicitScriptSubtag, textDirectionForLanguage } from "./ui-text";
 import { NavigationContext, shouldHandleSpaClick } from "./navigation";
 
-export type WorldView = WorldListSummary & {
+export type WorldView = PublicWorldListSummary & {
 	bannerIdx: number;
 	isMine: boolean;
 	myBotCount: number;
@@ -440,20 +440,24 @@ export function Reference({
 export function BotSourceValue({ bot }: { bot: Pick<PublicBotSummary, "cloneSource" | "importSource"> | Pick<BotSummary, "cloneSource" | "importSource"> }) {
 	const cloneSource = bot.cloneSource;
 	if (cloneSource) {
-		const sourceBot = cloneSource.sourceBot;
-		const handle = sourceBot?.handle ?? cloneSource.sourceHandle;
-		const worldHandle = sourceBot?.homeWorldHandle ?? cloneSource.sourceWorldHandle;
+		const available = "available" in cloneSource ? cloneSource.available : Boolean(cloneSource.sourceBot);
+		const handle = "available" in cloneSource
+			? cloneSource.handle
+			: (cloneSource.sourceBot?.handle ?? cloneSource.sourceHandle);
+		const worldHandle = "available" in cloneSource
+			? cloneSource.worldHandle
+			: (cloneSource.sourceBot?.homeWorldHandle ?? cloneSource.sourceWorldHandle);
 		return (
 			<span className="bot-source-value">
 				<span className="source-bot-line">
-					{sourceBot ?
+					{available ?
 						<Reference isBot kind="bot" name={handle} worldHandle={worldHandle} />
 					:	<ReferenceLabel isBot kind="bot" name={handle} />
 					}
 				</span>
 				<span className="source-world-line">
 					<span>in </span>
-					{sourceBot ?
+					{available ?
 						<Reference kind="world" name={worldHandle} />
 					:	<ReferenceLabel kind="world" name={worldHandle} />
 					}

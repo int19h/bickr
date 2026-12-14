@@ -92,7 +92,6 @@ function sampleTree(): HumanSubscriptionTree {
 				recurringPrompt: lt(""),
 				initialBotNotification: lt("Welcome."),
 				createdByUserId: "usr_owner",
-				createdAt: now,
 				updatedAt: now,
 			},
 			target: { scopeType: "world", scopeId: "wld_alpha", worldId: "wld_alpha" },

@@ -27,7 +27,10 @@ import {
 	localizedText,
 	localizedTextFromStored,
 	localizedTextString,
+	publicHumanProfileUser,
 	publicParticipantSummary,
+	publicWorldListSummary,
+	publicWorldSummary,
 	type AvatarImage,
 	type AuthProvider,
 	type BotCloneSource,
@@ -48,6 +51,9 @@ import {
 	type PublicBotInferenceSettings,
 	type PublicBotLocalOverrides,
 	type PublicBotSummary,
+	type PublicHumanProfileUser,
+	type PublicWorldListSummary,
+	type PublicWorldSummary,
 	type BotTickSpreadResult,
 	type BotTranslationSettings,
 	type BotTranslationSettingsInput,
@@ -968,7 +974,7 @@ async function updateUserAvatar(
 	return userProfile(updated, await listUserAuthIdentities(db, updated.id));
 }
 
-export async function listWorlds(db: D1DatabaseLike): Promise<WorldListSummary[]> {
+export async function listWorlds(db: D1DatabaseLike): Promise<PublicWorldListSummary[]> {
 	const result = await db
 		.prepare(
 			`SELECT
@@ -993,10 +999,10 @@ export async function listWorlds(db: D1DatabaseLike): Promise<WorldListSummary[]
 		)
 		.all<WorldSummaryIndexRow & Pick<WorldListSummary, "forumCount" | "botCount">>();
 
-	return (result.results ?? []).map(worldSummaryFromIndexRow);
+	return (result.results ?? []).map((row) => publicWorldListSummary(worldSummaryFromIndexRow(row)));
 }
 
-export type WorldSummaryPage<T extends WorldSummary = WorldSummary> = {
+export type WorldSummaryPage<T extends WorldSummary | PublicWorldSummary = WorldSummary> = {
 	worlds: T[];
 	hasMore: boolean;
 	nextCursor?: string;
@@ -1005,7 +1011,7 @@ export type WorldSummaryPage<T extends WorldSummary = WorldSummary> = {
 export async function listWorldsPage(
 	db: D1DatabaseLike,
 	page: BotSummaryPageInput = {},
-): Promise<WorldSummaryPage<WorldListSummary>> {
+): Promise<WorldSummaryPage<PublicWorldListSummary>> {
 	const paging = collectionPaging(page, { kind: "worlds", scope: "global" });
 	const result = await db.prepare(
 		`WITH selected AS (
@@ -1037,7 +1043,7 @@ export async function listWorldsPage(
 	const last = selected.at(-1);
 	const hasMore = rows.length > paging.limit;
 	return {
-		worlds: selected.map(worldSummaryFromIndexRow),
+		worlds: selected.map((row) => publicWorldListSummary(worldSummaryFromIndexRow(row))),
 		hasMore,
 		...(hasMore && last ? { nextCursor: paging.cursor(last.createdAt, last.id) } : {}),
 	};
@@ -2811,13 +2817,15 @@ export async function humanProfileByHandle(
 	handle: string,
 	viewerUserId?: string | null,
 ): Promise<HumanProfile> {
-	const user = await publicUserByHandle(db, handle);
-	const [worlds, forumsByWorld, bots, deleteEligibility] = await Promise.all([
+	const userRow = await publicUserByHandle(db, handle);
+	const user: PublicHumanProfileUser = publicHumanProfileUser(userRow);
+	const [ownedWorlds, forumsByWorld, bots, deleteEligibility] = await Promise.all([
 		listOwnedWorlds(db, user.id),
 		listOwnedForumsByWorld(db, user.id),
 		listUserBots(kv, db, user.id),
 		viewerUserId === user.id ? humanProfileDeleteEligibility(db, user.id) : Promise.resolve(undefined),
 	]);
+	const worlds = ownedWorlds.map((world) => publicWorldSummary(world));
 	const botsByWorld = await groupBotsByWorld(db, bots);
 	return {
 		user,
@@ -2832,6 +2840,19 @@ export async function humanProfileByHandle(
 		isSelf: viewerUserId === user.id,
 		...(deleteEligibility ? { deleteEligibility } : {}),
 	};
+}
+
+export async function listOwnedWorldDocuments(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	userId: string,
+): Promise<WorldSummary[]> {
+	const indexed = await listOwnedWorlds(db, userId);
+	const docs = await Promise.all(indexed.map((world) => readJson<WorldDocument>(kv, kvKeys.world(world.id))));
+	return indexed.map((world, index) => {
+		const doc = docs[index];
+		return doc && !doc.deletedAt ? worldSummaryFromDocument(normalizeWorldDefaults(doc)) : world;
+	});
 }
 
 export async function listOwnedWorlds(db: D1DatabaseLike, userId: string): Promise<WorldSummary[]> {
@@ -3073,7 +3094,7 @@ async function listOwnedForumsByWorld(
 		)
 		.bind(userId)
 		.all<ForumSummaryIndexRow>();
-	const worldsById = await worldSummariesByIds(db, (result.results ?? []).map((row) => row.worldId));
+	const worldsById = await publicWorldSummariesByIds(db, (result.results ?? []).map((row) => row.worldId));
 	const groups = new Map<string, HumanOwnedForumGroup>();
 	for (const row of result.results ?? []) {
 		const world = worldsById.get(row.worldId);
@@ -3095,7 +3116,7 @@ async function listOwnedForumsByWorld(
 }
 
 async function groupBotsByWorld(db: D1DatabaseLike, bots: BotSummary[]): Promise<HumanOwnedBotGroup[]> {
-	const worldsById = await worldSummariesByIds(db, bots.map((bot) => bot.homeWorldId));
+	const worldsById = await publicWorldSummariesByIds(db, bots.map((bot) => bot.homeWorldId));
 	const groups = new Map<string, HumanOwnedBotGroup>();
 	for (const bot of [...bots].sort((left, right) =>
 		left.homeWorldHandle.localeCompare(right.homeWorldHandle) || left.handle.localeCompare(right.handle),
@@ -3112,6 +3133,22 @@ async function groupBotsByWorld(db: D1DatabaseLike, bots: BotSummary[]): Promise
 		group.bots.push(publicParticipantSummary(bot));
 	}
 	return [...groups.values()];
+}
+
+export async function publicWorldSummariesByIds(
+	db: D1DatabaseLike,
+	worldIds: string[],
+): Promise<Map<string, PublicWorldSummary>> {
+	const summaries = await worldSummariesByIds(db, worldIds);
+	const worlds = new Map<string, PublicWorldSummary>();
+	for (const [id, world] of summaries) {
+		worlds.set(id, publicWorldSummary(world));
+	}
+	return worlds;
+}
+
+export async function publicWorldSummaryById(db: D1DatabaseLike, worldId: string): Promise<PublicWorldSummary> {
+	return publicWorldSummary(await worldSummaryById(db, worldId));
 }
 
 export async function worldSummariesByIds(
@@ -3230,55 +3267,31 @@ async function foreignBotBlockersForOwnedWorlds(
 ): Promise<HumanProfileDeleteBlocker[]> {
 	type BlockingBotRow = {
 		worldId: string;
+		worldHandle: string;
 		botId: string;
 		homeWorldId: string;
 		homeWorldHandle: string;
 		handle: string;
-		language: string | null;
-		displayName: string;
-		displayNameLang: string | null;
-		shortBio: string;
-		shortBioLang: string | null;
-		avatarUrl: string | null;
-		createdAt: string;
-		updatedAt: string;
 		ownerUserId: string;
 		ownerHandle: string | null;
 		ownerDisplayName: string | null;
 		ownerDisplayNameLang: string | null;
 		ownerLanguage: string | null;
-		ownerUiLocale: string | null;
-		ownerAvatarUrl: string | null;
-		ownerAvatarCrop: string | null;
-		ownerProfileCompletedAt: string | null;
-		avatarCrop: string | null;
 	};
 	const result = await db
 		.prepare(
 			`SELECT
 				w.world_id AS worldId,
+				w.handle AS worldHandle,
 				b.bot_id AS botId,
 				b.home_world_id AS homeWorldId,
 				b.home_world_handle AS homeWorldHandle,
 				b.handle,
-				b.language,
-				b.display_name AS displayName,
-				b.display_name_lang AS displayNameLang,
-				b.short_bio AS shortBio,
-				b.short_bio_lang AS shortBioLang,
-				b.avatar_url AS avatarUrl,
-				b.avatar_crop AS avatarCrop,
-				b.created_at AS createdAt,
-				b.updated_at AS updatedAt,
 				b.owner_user_id AS ownerUserId,
 				u.handle AS ownerHandle,
 				u.display_name AS ownerDisplayName,
 				u.display_name_lang AS ownerDisplayNameLang,
-				u.language AS ownerLanguage,
-				u.ui_locale AS ownerUiLocale,
-				u.avatar_url AS ownerAvatarUrl,
-				u.avatar_crop AS ownerAvatarCrop,
-				u.profile_completed_at AS ownerProfileCompletedAt
+				u.language AS ownerLanguage
 			 FROM worlds_index w
 			 JOIN bots_index b ON b.home_world_id = w.world_id AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 			 LEFT JOIN users_index u ON u.user_id = b.owner_user_id AND u.deleted_at IS NULL AND u.lifecycle_state = 'active'
@@ -3290,47 +3303,34 @@ async function foreignBotBlockersForOwnedWorlds(
 		)
 		.bind(userId, userId)
 		.all<BlockingBotRow>();
-	const worldsById = await worldSummariesByIds(db, (result.results ?? []).map((row) => row.worldId));
 	const groups = new Map<string, HumanProfileDeleteBlocker>();
 	for (const row of result.results ?? []) {
-		const world = worldsById.get(row.worldId);
-		if (!world) {
-			continue;
-		}
 		let group = groups.get(row.worldId);
 		if (!group) {
 			group = {
 				type: "foreign_bots_in_owned_world",
-				world,
+				world: {
+					id: row.worldId,
+					handle: row.worldHandle,
+				},
 				bots: [],
 			};
 			groups.set(row.worldId, group);
 		}
-		const avatarCrop = avatarCropFromJson(row.avatarCrop);
+		const ownerDisplayName = row.ownerHandle && row.ownerDisplayName ?
+			localizedTextFromParts(row.ownerDisplayName, row.ownerDisplayNameLang ?? row.ownerLanguage)
+		:	null;
 		group.bots.push({
 			id: row.botId,
 			homeWorldId: row.homeWorldId,
 			homeWorldHandle: row.homeWorldHandle,
 			handle: row.handle,
-			language: languageFromStored(row.language),
-			displayName: localizedTextFromParts(row.displayName, row.displayNameLang ?? row.language),
-			shortBio: localizedTextFromParts(row.shortBio, row.shortBioLang ?? row.language),
-			...(row.avatarUrl ? { avatarUrl: row.avatarUrl } : {}),
-			...(avatarCrop ? { avatarCrop } : {}),
-			createdAt: row.createdAt,
-			updatedAt: row.updatedAt,
-			...(row.ownerHandle && row.ownerDisplayName ?
+			...(row.ownerHandle && ownerDisplayName ?
 				{
 					owner: {
 						id: row.ownerUserId,
 						handle: row.ownerHandle,
-						language: languageFromStored(row.ownerLanguage),
-						...(uiLocaleFromStored(row.ownerUiLocale) ? { uiLocale: uiLocaleFromStored(row.ownerUiLocale) } : {}),
-						displayName: localizedTextFromParts(row.ownerDisplayName, row.ownerDisplayNameLang ?? row.ownerLanguage),
-						...(row.ownerAvatarUrl ? { avatarUrl: row.ownerAvatarUrl } : {}),
-						...(avatarCropFromJson(row.ownerAvatarCrop) ? { avatarCrop: avatarCropFromJson(row.ownerAvatarCrop) } : {}),
-						profileComplete: Boolean(row.ownerProfileCompletedAt),
-						...(row.ownerProfileCompletedAt ? { profileCompletedAt: row.ownerProfileCompletedAt } : {}),
+						displayName: { lang: ownerDisplayName.lang ?? null, text: ownerDisplayName.text },
 					},
 				}
 			:	{}),

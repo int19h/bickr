@@ -201,7 +201,7 @@ export function WorldDetail({
 							aria-label="View world avatar"
 							className="world-detail-avatar"
 							onClick={() => setLightboxUrl(world.avatarUrl ?? null)}
-							style={avatarAspectRatioStyle(world.avatar)}
+							style={avatarAspectRatioStyle(world.avatarCrop ? { width: world.avatarCrop.imageWidth, height: world.avatarCrop.imageHeight } : undefined)}
 							type="button"
 						>
 							<FallbackImage

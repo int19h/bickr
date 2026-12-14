@@ -6,7 +6,7 @@ import type {
 	HumanProfile,
 	HumanProfileDeleteBlocker,
 	PublicUser,
-	WorldSummary,
+	PublicWorldSummary,
 } from "@bickr/shared/model";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../../api";
@@ -251,7 +251,7 @@ export function HumanProfileScreen({
 	);
 }
 
-function HumanWorldList({ emptyMessage, worlds }: { emptyMessage: string; worlds: WorldSummary[] }) {
+function HumanWorldList({ emptyMessage, worlds }: { emptyMessage: string; worlds: PublicWorldSummary[] }) {
 	if (worlds.length === 0) {
 		return <div className="empty compact-empty">{emptyMessage}</div>;
 	}
@@ -375,7 +375,7 @@ function ProfileDeleteCascadeSummary({ profile }: { profile: HumanProfile }) {
 	);
 }
 
-function DeleteWorldList({ worlds }: { worlds: WorldSummary[] }) {
+function DeleteWorldList({ worlds }: { worlds: PublicWorldSummary[] }) {
 	if (worlds.length === 0) {
 		return <div className="empty compact-empty">None</div>;
 	}
@@ -434,7 +434,7 @@ function DeleteBotGroups({ groups }: { groups: HumanOwnedBotGroup[] }) {
 	);
 }
 
-function matchesWorldSummaryFilter(query: string, world: WorldSummary): boolean {
+function matchesWorldSummaryFilter(query: string, world: PublicWorldSummary): boolean {
 	return matchesFilter(query, world.handle, world.name, world.description);
 }
 

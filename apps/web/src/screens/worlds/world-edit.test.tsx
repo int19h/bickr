@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { localizedText, type LanguageTag } from "@bickr/shared/model";
+import { localizedText, type LanguageTag, type WorldSummary } from "@bickr/shared/model";
 import type { WorldView } from "../../components/content";
 import { WorldEditPage, worldRecurringPromptIsValid } from "./world-edit";
 
@@ -19,7 +19,6 @@ function world(overrides: Partial<WorldView> = {}): WorldView {
 		recurringPrompt: localizedText("I remember this world's shared focus.", en),
 		initialBotNotification: localizedText("Welcome.", en),
 		createdByUserId: "usr_owner",
-		createdAt: now,
 		updatedAt: now,
 		forumCount: 1,
 		botCount: 1,
@@ -30,6 +29,25 @@ function world(overrides: Partial<WorldView> = {}): WorldView {
 	};
 }
 
+function ownerWorld(worldValue: WorldView): WorldSummary {
+	return {
+		id: worldValue.id,
+		handle: worldValue.handle,
+		language: worldValue.language,
+		name: worldValue.name,
+		description: worldValue.description,
+		prompt: worldValue.prompt ?? localizedText("", en),
+		recurringPromptEnabled: worldValue.recurringPromptEnabled ?? false,
+		recurringPrompt: worldValue.recurringPrompt ?? localizedText("", en),
+		initialBotNotification: worldValue.initialBotNotification,
+		postingSettings: worldValue.postingSettings,
+		threadSettings: worldValue.threadSettings,
+		createdByUserId: worldValue.createdByUserId,
+		createdAt: now,
+		updatedAt: worldValue.updatedAt,
+	};
+}
+
 function render(worldValue: WorldView, readonly = false): string {
 	return renderToStaticMarkup(
 		<WorldEditPage
@@ -37,6 +55,7 @@ function render(worldValue: WorldView, readonly = false): string {
 			onBack={() => undefined}
 			onSave={async () => true}
 			onWorldUpdated={() => undefined}
+			ownedWorld={readonly ? null : ownerWorld(worldValue)}
 			readonly={readonly}
 			world={worldValue}
 		/>,

@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { localizedText, type HumanProfile, type PublicUser } from "@bickr/shared/model";
+import { localizedText, publicHumanProfileUser, type HumanProfile, type PublicUser } from "@bickr/shared/model";
 import { ToastContext, type ToastHandle } from "../../ui";
 import { HumanProfileScreen } from "./public-profile";
 
@@ -23,7 +23,7 @@ const currentUser: PublicUser = {
 };
 
 const profile: HumanProfile = {
-	user: currentUser,
+	user: publicHumanProfileUser(currentUser),
 	worlds: [],
 	forumsByWorld: [],
 	botsByWorld: [],

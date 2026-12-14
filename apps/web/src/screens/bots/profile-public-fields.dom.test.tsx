@@ -25,7 +25,6 @@ const world: WorldView = {
 	recurringPrompt: localizedText("", en),
 	initialBotNotification: localizedText("Welcome.", en),
 	createdByUserId: "usr_owner",
-	createdAt: now,
 	updatedAt: now,
 	forumCount: 1,
 	botCount: 1,

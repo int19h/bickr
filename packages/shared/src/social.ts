@@ -49,7 +49,7 @@ import type { ActivityRequest } from "./activity-kinds";
 import { enqueueBotNotificationFanout, type BotNotificationTemplate } from "./bot-notification-fanout";
 import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "./human-notification-fanout";
 import { annotateSpotlightHumanNotificationWhileLive, insertHumanNotificationWhileLive, writeOwnerNotice, type HumanNotificationInput, type HumanNotificationSource, type OwnerNoticeWrite } from "./human-notifications";
-import { storedInferenceAttribution } from "./inference-attribution";
+import { storedPublicInferenceAttribution, tryProjectPublicInferenceAttribution } from "./inference-attribution";
 import type { InferenceAttribution } from "./model";
 import { isD1KnownNonCommitError, isD1UniqueConstraintError } from "./d1-errors";
 import { deterministicId, formatCommentRef, formatThreadRef, isMadeId, isShortContentId, makeId, makeShortContentId, parseObjectRef, type ContentRef } from "./ids";
@@ -131,7 +131,7 @@ import {
 	type WorldActivityFeed,
 	type WorldActivityItem,
 	type WorldDocument,
-	type WorldSummary,
+	type PublicWorldSummary,
 } from "./model";
 import { assertNeverToolResultEnvelope, type ToolResultEnvelope } from "./tool-results";
 import type { SpotlightKnownReceiptReply, SpotlightReceiptReply } from "./spotlight-delivery-protocol";
@@ -147,7 +147,7 @@ import {
 	rawBotById,
 	RepositoryError,
 	type RepositoryErrorDetails,
-	worldSummariesByIds,
+	publicWorldSummariesByIds,
 } from "./repository";
 import {
 	humanSubscriptionScopeDeleteStatements,
@@ -443,7 +443,7 @@ function withoutAuthorAvatarCrop<T extends { authorAvatarCrop: string | null }>(
 function threadSummaryFromRow(row: ThreadSummaryRow): ThreadSummary {
 	const crop = cropFromIndex(row.authorAvatarCrop);
 	return {
-		...storedInferenceAttribution(row.inferenceAttributionJson, row.authorBotId),
+		...storedPublicInferenceAttribution(row.inferenceAttributionJson, row.authorBotId),
 		id: row.id,
 		rootCommentId: row.rootCommentId,
 		worldId: row.worldId,
@@ -470,7 +470,7 @@ function threadSummaryFromRow(row: ThreadSummaryRow): ThreadSummary {
 function searchThreadResultFromRow(row: SearchThreadResultRow): ThreadSearchHit {
 	const crop = cropFromIndex(row.authorAvatarCrop);
 	return {
-		...storedInferenceAttribution(row.inferenceAttributionJson, row.authorBotId),
+		...storedPublicInferenceAttribution(row.inferenceAttributionJson, row.authorBotId),
 		threadId: row.threadId,
 		...(row.commentId !== undefined && row.commentId !== null ? { commentId: row.commentId } : {}),
 		...(row.rootCommentId !== undefined && row.rootCommentId !== null ? { rootCommentId: row.rootCommentId } : {}),
@@ -1408,14 +1408,21 @@ export function commentWithCurrentAvatar(comment: CommentDocument, overlay: Comm
 	const {
 		authorAvatarCrop: _storedAvatarCrop,
 		authorAvatarUrl: _storedAvatarUrl,
+		inferenceAttribution: storedAttribution,
 		...stripped
 	} = comment;
+	const publicAttribution = storedAttribution
+		? tryProjectPublicInferenceAttribution(storedAttribution, comment.authorBotId)
+		: null;
 	const avatar = overlay.get(comment.authorBotId);
-	return avatar ? {
+	return {
 		...stripped,
-		authorAvatarUrl: avatar.url,
-		...(avatar.crop ? { authorAvatarCrop: avatar.crop } : {}),
-	} : stripped;
+		...(publicAttribution ? { inferenceAttribution: publicAttribution } : {}),
+		...(avatar ? {
+			authorAvatarUrl: avatar.url,
+			...(avatar.crop ? { authorAvatarCrop: avatar.crop } : {}),
+		} : {}),
+	};
 }
 
 /** The pure half of thread avatar hydration. */
@@ -1662,7 +1669,7 @@ type DirectHumanSubscriptions = {
 };
 
 type HumanSubscriptionTreeSources = {
-	worlds: WorldSummary[];
+	worlds: PublicWorldSummary[];
 	forums: ForumSummary[];
 	threads: ThreadSummary[];
 	comments: HumanSubscriptionCommentSummary[];
@@ -1758,7 +1765,7 @@ function buildHumanSubscriptionWorldNodes(
 function buildHumanSubscriptionCommentNodes(
 	comments: HumanSubscriptionCommentSummary[],
 	indexes: {
-		worldsById: Map<string, WorldSummary>;
+		worldsById: Map<string, PublicWorldSummary>;
 		forumsById: Map<string, ForumSummary>;
 		threadsById: Map<string, ThreadSummary>;
 	},
@@ -1795,7 +1802,7 @@ function buildHumanSubscriptionCommentNodes(
 function buildHumanSubscriptionThreadNodes(
 	threads: ThreadSummary[],
 	indexes: {
-		worldsById: Map<string, WorldSummary>;
+		worldsById: Map<string, PublicWorldSummary>;
 		forumsById: Map<string, ForumSummary>;
 	},
 	commentNodesByThreadId: Map<string, HumanSubscriptionCommentNode[]>,
@@ -1832,7 +1839,7 @@ function buildHumanSubscriptionThreadNodes(
 
 function buildHumanSubscriptionForumNodes(
 	forums: ForumSummary[],
-	worldsById: Map<string, WorldSummary>,
+	worldsById: Map<string, PublicWorldSummary>,
 	threadNodesByForumId: Map<string, HumanSubscriptionThreadNode[]>,
 	directByKey: Map<string, HumanSubscription>,
 	resolvedSubscriptionKeys: Set<string>,
@@ -1867,7 +1874,7 @@ function buildHumanSubscriptionForumNodes(
 
 function buildHumanSubscriptionBotNodes(
 	bots: BotPublicProfile[],
-	worldsById: Map<string, WorldSummary>,
+	worldsById: Map<string, PublicWorldSummary>,
 	directByKey: Map<string, HumanSubscription>,
 	resolvedSubscriptionKeys: Set<string>,
 ): Map<string, HumanSubscriptionWorldNode["bots"]> {
@@ -1895,7 +1902,7 @@ function buildHumanSubscriptionBotNodes(
 }
 
 function buildHumanSubscriptionWorldNodesFromGroups(
-	worlds: WorldSummary[],
+	worlds: PublicWorldSummary[],
 	directByKey: Map<string, HumanSubscription>,
 	botNodesByWorldId: Map<string, HumanSubscriptionWorldNode["bots"]>,
 	forumNodesByWorldId: Map<string, HumanSubscriptionForumNode[]>,
@@ -2184,8 +2191,8 @@ function idsForScope(
 async function subscriptionWorldSummariesByIds(
 	db: D1DatabaseLike,
 	ids: Set<string>,
-): Promise<WorldSummary[]> {
-	const worlds = await worldSummariesByIds(db, [...ids]);
+): Promise<PublicWorldSummary[]> {
+	const worlds = await publicWorldSummariesByIds(db, [...ids]);
 	return [...ids].flatMap((id) => {
 		const world = worlds.get(id);
 		return world ? [world] : [];
@@ -4985,10 +4992,10 @@ function activityFromScopeRow<T extends BotActivityItem>(
 	activity: T,
 ): T {
 	if (scope.scope === "bot") {
-		return { ...activity, ...storedInferenceAttribution(row.inferenceAttributionJson, scope.id) };
+		return { ...activity, ...storedPublicInferenceAttribution(row.inferenceAttributionJson, scope.id) };
 	}
 	const actor = worldActivityActorRow(row);
-	return worldActivityFromRow(actor, { ...activity, ...storedInferenceAttribution(row.inferenceAttributionJson, actor.actorId) });
+	return worldActivityFromRow(actor, { ...activity, ...storedPublicInferenceAttribution(row.inferenceAttributionJson, actor.actorId) });
 }
 
 function worldActivityActorRow(row: Partial<WorldActivityActorRow>): WorldActivityActorRow {

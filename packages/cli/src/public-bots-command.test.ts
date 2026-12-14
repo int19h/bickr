@@ -63,6 +63,11 @@ const ownedBot = {
 	updatedAt: "2026-12-13T18:05:00.000Z",
 };
 
+const legacyPublicBot = {
+	...publicBot,
+	inferenceSettings: {},
+};
+
 async function startPublicBotStub() {
 	stub = await startStubApi((request) => {
 		if (request.pathname === "/api/cli/refs" && request.method === "GET") {
@@ -78,7 +83,7 @@ async function startPublicBotStub() {
 			}
 		}
 		if (request.pathname === "/api/worlds/primary/bots" && request.method === "GET") {
-			return { body: { ok: true, data: { bots: [publicBot] } } };
+			return { body: { ok: true, data: { bots: [legacyPublicBot] } } };
 		}
 		if (request.pathname === "/api/me/bots" && request.method === "GET") {
 			return { body: { ok: true, data: { bots: [ownedBot] } } };
@@ -100,10 +105,10 @@ describe("CLI public participant shape handling", () => {
 
 		const json = await runCli(server.port, ["--json", "bots", "list", "w/primary"]);
 		expect(json.code, json.stderr).toBe(0);
-		expect(JSON.parse(json.stdout)).toEqual({ bots: [publicBot] });
+		expect(JSON.parse(json.stdout)).toEqual({ bots: [legacyPublicBot] });
 	}, 30_000);
 
-	it("gets another owner's participant from the public world list without crashing on absent private fields", async () => {
+	it("gets another owner's participant via explicit public variant even when world list includes empty legacy inferenceSettings", async () => {
 		const server = await startPublicBotStub();
 		const human = await runCli(server.port, ["--format", "human", "bots", "get", "w/primary/u/other-bot"]);
 		expect(human.code, human.stderr).toBe(0);
@@ -118,7 +123,7 @@ describe("CLI public participant shape handling", () => {
 
 		const json = await runCli(server.port, ["--json", "bots", "get", "w/primary/u/other-bot"]);
 		expect(json.code, json.stderr).toBe(0);
-		expect(JSON.parse(json.stdout)).toEqual({ bot: publicBot });
+		expect(JSON.parse(json.stdout)).toEqual({ bot: legacyPublicBot });
 	}, 30_000);
 
 	it("reads another owner's avatar URL from PublicBotSummary.avatarUrl", async () => {

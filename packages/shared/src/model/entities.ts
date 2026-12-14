@@ -597,7 +597,7 @@ export type BotTickSettingsInput = Partial<{
 }>;
 
 export type CommentDocument = {
-	inferenceAttribution?: import("./runtime").InferenceAttribution;
+	inferenceAttribution?: import("./runtime").InferenceAttribution | import("./runtime").PublicInferenceAttribution;
 	id: string;
 	threadId: string;
 	worldId: string;

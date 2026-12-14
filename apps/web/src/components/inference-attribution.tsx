@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import type { InferenceAttribution } from "@bickr/shared/model";
+import type { InferenceAttribution, PublicInferenceAttribution } from "@bickr/shared/model";
 import { Modal } from "../ui";
 
 export function shortModelName(model: string): string {
 	return model.slice(model.lastIndexOf("/") + 1);
 }
 
-export function InferenceAttributionFields({ attribution }: { attribution: InferenceAttribution }) {
+type AnyInferenceAttribution = InferenceAttribution | PublicInferenceAttribution;
+
+export function InferenceAttributionFields({ attribution }: { attribution: AnyInferenceAttribution }) {
 	return <div className="inference-attribution-fields">
 		<label className="field"><span>Model</span><input className="input" readOnly value={attribution.model} /></label>
 		{Object.entries(attribution.parameters).map(([name, value]) => <label className="field" key={name}>
@@ -17,12 +19,12 @@ export function InferenceAttributionFields({ attribution }: { attribution: Infer
 	</div>;
 }
 
-export function inferenceSourceHref(attribution: InferenceAttribution): string {
+export function inferenceSourceHref(attribution: AnyInferenceAttribution): string {
 	const { botId, runId, requestSeq } = attribution.source;
 	return `/inference/${encodeURIComponent(botId)}/${encodeURIComponent(runId)}/${requestSeq}`;
 }
 
-export function InferenceBadge({ attribution }: { attribution?: InferenceAttribution }) {
+export function InferenceBadge({ attribution }: { attribution?: AnyInferenceAttribution }) {
 	const [open, setOpen] = useState(false);
 	if (!attribution) return null;
 	return <>

@@ -403,4 +403,61 @@ describe("Section 11.5: actual released 502ce320 CLI and browser clients against
 			expect(run.stderr, name).toContain("1 participant still owed this spotlight.");
 		}
 	}, 60_000);
+
+	it("keeps released 502ce320 CLI bots list and bots get working against the public world bot list with empty legacy inferenceSettings", async () => {
+		const releasedRoot = extractReleasedTree();
+		const publicBot = {
+			id: "bot_other",
+			homeWorldId: "wld_primary",
+			homeWorldHandle: "primary",
+			ownerUserId: "usr_bob",
+			owner: {
+				id: "usr_bob",
+				handle: "bob",
+				displayName: { lang: "en", text: "Bob" },
+			},
+			handle: "other-bot",
+			language: "en",
+			displayName: { lang: "en", text: "Other Bot" },
+			shortBio: { lang: "en", text: "A public participant." },
+			avatarUrl: "https://assets.example/other-bot.png",
+			tickSettings: { enabled: true, intervalSeconds: 3600 },
+			createdAt: "2026-12-13T18:00:00.000Z",
+			updatedAt: "2026-12-13T18:05:00.000Z",
+			inferenceSettings: {},
+		};
+		stub = await startStubApi((request) => {
+			if (request.pathname === "/api/cli/refs" && request.method === "GET") {
+				const ref = request.searchParams.get("ref") ?? "";
+				if (ref === "w/primary") {
+					return { body: { ok: true, data: { ref: { id: "wld_primary", path: "/w/primary", type: "world" } } } };
+				}
+				if (ref === "w/primary/u/other-bot") {
+					return { body: { ok: true, data: { ref: { id: "bot_other", path: "/w/primary/u/other-bot", type: "bot" } } } };
+				}
+			}
+			if (request.pathname === "/api/worlds/primary/bots" && request.method === "GET") {
+				return { body: { ok: true, data: { bots: [publicBot] } } };
+			}
+			if (request.pathname === "/api/me/bots" && request.method === "GET") {
+				return { body: { ok: true, data: { bots: [] } } };
+			}
+			return undefined;
+		});
+
+		const releasedList = await runReleasedCli(releasedRoot, stub.port, ["--format", "human", "bots", "list", "w/primary"]);
+		expect(releasedList.code, releasedList.stderr).toBe(0);
+		expect(releasedList.stdout).toContain("w/primary/u/other-bot");
+		expect(releasedList.stdout).toContain("Other Bot");
+
+		const releasedGet = await runReleasedCli(releasedRoot, stub.port, ["--format", "human", "bots", "get", "w/primary/u/other-bot"]);
+		expect(releasedGet.code, releasedGet.stderr).toBe(0);
+		expect(releasedGet.stdout).toContain("w/primary/u/other-bot");
+		expect(releasedGet.stdout).toContain("Other Bot");
+
+		const candidateGet = await runCli(stub.port, ["--format", "human", "bots", "get", "w/primary/u/other-bot"]);
+		expect(candidateGet.code, candidateGet.stderr).toBe(0);
+		expect(candidateGet.stdout).toContain("Owner: hu/bob");
+		expect(candidateGet.stdout).not.toContain("Model:");
+	}, 60_000);
 });

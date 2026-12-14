@@ -65,6 +65,9 @@ export function BotProfileScreen({
 	isAuthenticated,
 	isOwner,
 	ownedBot = null,
+	ownerDataError = "",
+	ownerDataLoading = false,
+	onRetryOwnerData,
 	onLoadNotifications,
 	onMarkAllNotificationsRead,
 	onDismissNotification,
@@ -86,6 +89,9 @@ export function BotProfileScreen({
 	isAuthenticated: boolean;
 	isOwner: boolean;
 	ownedBot?: BotSummary | null;
+	ownerDataError?: string;
+	ownerDataLoading?: boolean;
+	onRetryOwnerData?: () => void;
 	onLoadNotifications: LoadHumanNotifications;
 	onMarkAllNotificationsRead: (scope?: HumanNotificationReadScope, anchor?: HumanNotificationReadAnchor | null) => Promise<number | null>;
 	onDismissNotification: (notification: HumanNotification) => Promise<boolean>;
@@ -230,10 +236,11 @@ export function BotProfileScreen({
 		() => sortByHandle(followers.filter((profile) => matchesBotProfileFilter(followFilter, profile))),
 		[followFilter, followers],
 	);
+	const ownerControlsReady = Boolean(isOwner && ownedBot);
 	const tabs: Array<{ id: BotProfileTab; label: string; count?: number }> = [
 		{ id: "activity", label: "Activity" },
 		{ id: "follows", label: "Follows", count: following.length + followers.length },
-		...(isOwner ? [{ id: "notes" as const, label: "Notes" }] : []),
+		...(ownerControlsReady ? [{ id: "notes" as const, label: "Notes" }] : []),
 		...(isAuthenticated ? [{ id: "notifications" as const, label: "Notifications" }] : []),
 	];
 
@@ -343,7 +350,7 @@ export function BotProfileScreen({
 							}
 						/>
 					)}
-					{isOwner ?
+					{ownerControlsReady ?
 						<>
 							<SpaLink className="btn" to={{ route: "bot-loop", worldHandle: bot.homeWorldHandle, botHandle: bot.handle }}>
 								<Icon name="sparkles" size={14} />
@@ -354,6 +361,21 @@ export function BotProfileScreen({
 								Edit
 							</SpaLink>
 						</>
+					: isOwner ?
+						<div className="owner-state-inline">
+							{ownerDataLoading ? (
+								<span className="muted">Loading owner controls...</span>
+							) : (
+								<>
+									<span className="muted">{ownerDataError || "Owner details could not be loaded."}</span>
+									{onRetryOwnerData && (
+										<button className="btn" onClick={onRetryOwnerData} type="button">
+											Retry
+										</button>
+									)}
+								</>
+							)}
+						</div>
 					:	isAuthenticated && <button className="btn" disabled title="Direct messages come later" type="button">
 							<Icon name="forum" size={14} />
 							Message

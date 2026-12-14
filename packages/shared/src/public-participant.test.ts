@@ -1,20 +1,44 @@
 import { describe, expect, it } from "vitest";
 import {
+	storedPublicInferenceAttribution,
+	tryProjectPublicInferenceAttribution,
+} from "./inference-attribution";
+import {
 	projectBotGroupSummary,
 	projectPublicBotSummary,
 } from "./internal-documents";
 import {
+	includePublicWorldPrompts,
 	localizedText,
+	publicHumanProfileUser,
+	publicParticipantOwner,
 	publicParticipantSummary,
+	publicWorldListSummary,
+	publicWorldSummary,
 	schemaVersion,
+	type BotCloneSourceSummary,
 	type BotDocument,
 	type BotSummary,
 	type BotTickSettings,
+	type ChirperImportSource,
+	type HumanProfileDeleteBlockingBot,
+	type HumanProfileDeleteBlockingWorld,
+	type InferenceAttribution,
 	type LanguageTag,
 	type PublicBotSummary,
+	type PublicHumanProfileUser,
+	type PublicInferenceAttribution,
+	type PublicParticipantCloneSource,
+	type PublicParticipantImportSource,
 	type PublicParticipantOwner,
 	type PublicParticipantTickSettings,
 	type PublicUser,
+	type PublicWorldListSummary,
+	type PublicWorldSummary,
+	type UserDocument,
+	type WorldDocument,
+	type WorldListSummary,
+	type WorldSummary,
 } from "./model";
 
 const en = "en" as LanguageTag;
@@ -77,9 +101,8 @@ function assertPublicBotShape(bot: PublicBotSummary): void {
 	expect(Object.keys(bot.avatarCrop!).sort()).toEqual(["imageHeight", "imageWidth", "size", "x", "y"]);
 	expect(Object.keys(bot.owner!).sort()).toEqual(["displayName", "handle", "id"]);
 	expect(Object.keys(bot.owner!.displayName).sort()).toEqual(["lang", "text"]);
-	expect(Object.keys(bot.importSource!).sort()).toEqual(["originalHandle", "provider"]);
-	expect(Object.keys(bot.cloneSource!).sort()).toEqual(["sourceBot", "sourceHandle", "sourceWorldHandle"]);
-	expect(Object.keys(bot.cloneSource!.sourceBot!).sort()).toEqual(["handle", "homeWorldHandle"]);
+	expect(Object.keys(bot.importSource!).sort()).toEqual(["originalHandle"]);
+	expect(Object.keys(bot.cloneSource!).sort()).toEqual(["available", "handle", "worldHandle"]);
 
 	const serialized = JSON.stringify(bot);
 	for (const secret of SECRET_SENTINELS) {
@@ -201,8 +224,8 @@ function pollutedBotDocument(): BotDocument & Record<string, unknown> {
 			{
 				sourceBotId: "bot_source",
 				sourceWorldId: "wld_source",
-				sourceWorldHandle: "source-world",
-				sourceHandle: "source-bot",
+				sourceWorldHandle: "old-source-world",
+				sourceHandle: "old-source-bot",
 				clonedAt: now,
 				linked: true,
 				sourceBot: Object.assign(
@@ -283,21 +306,61 @@ describe("publicParticipantSummary boundary", () => {
 				intervalSeconds: 1800,
 			},
 			importSource: {
-				provider: "chirper",
 				originalHandle: "chirper_secret",
 			},
 			cloneSource: {
-				sourceHandle: "source-bot",
-				sourceWorldHandle: "source-world",
-				sourceBot: {
-					handle: "source-bot",
-					homeWorldHandle: "source-world",
-				},
+				handle: "source-bot",
+				worldHandle: "source-world",
+				available: true,
 			},
 			lastActiveAt: "2026-12-13T18:30:00.000Z",
 			nextDueAt: "2026-12-13T19:00:00.000Z",
 			createdAt: now,
 			updatedAt: now,
+		});
+		expect(JSON.stringify(serialized)).not.toContain("old-source-bot");
+		expect(JSON.stringify(serialized)).not.toContain("old-source-world");
+	});
+
+	it("omits lastActiveAt and nextDueAt for paused participants and falls back on unavailable clone sources", () => {
+		const doc = pollutedBotDocument();
+		doc.tickSettings.enabled = false;
+		doc.cloneSource = {
+			sourceBotId: "bot_deleted",
+			sourceWorldId: "wld_deleted",
+			sourceWorldHandle: "vanished-world",
+			sourceHandle: "vanished-bot",
+			clonedAt: now,
+			linked: true,
+		};
+		const serialized = publicParticipantSummary(doc, {
+			lastActiveAt: "2026-12-13T18:30:00.000Z",
+			nextDueAt: "2026-12-13T19:00:00.000Z",
+			owner: pollutedOwner(),
+		});
+		expect(serialized.tickSettings).toEqual({ enabled: false, intervalSeconds: 1800 });
+		expect("lastActiveAt" in serialized).toBe(false);
+		expect("nextDueAt" in serialized).toBe(false);
+		expect(serialized.cloneSource).toEqual({
+			handle: "vanished-bot",
+			worldHandle: "vanished-world",
+			available: false,
+		});
+
+		const projected = projectPublicBotSummary({
+			...doc,
+			avatarUrl: doc.avatar!.url,
+			avatarCrop: doc.avatar!.crop,
+			lastActiveAt: "2026-12-13T18:30:00.000Z",
+			nextDueAt: "2026-12-13T19:00:00.000Z",
+		});
+		expect(projected).not.toBeNull();
+		expect("lastActiveAt" in projected!).toBe(false);
+		expect("nextDueAt" in projected!).toBe(false);
+		expect(projected!.cloneSource).toEqual({
+			handle: "vanished-bot",
+			worldHandle: "vanished-world",
+			available: false,
 		});
 	});
 
@@ -374,12 +437,156 @@ describe("publicParticipantSummary boundary", () => {
 		assertPublicBotShape(projectedGroup!.bots[0]!);
 	});
 
-	it("forbids assigning internal or owner participant types to PublicBotSummary at compile time", () => {
+	it("constructs PublicWorldSummary and PublicWorldListSummary field by field without private world fields", () => {
+		const pollutedWorld: WorldDocument & Record<string, unknown> = {
+			id: "wld_public",
+			type: "world",
+			schemaVersion,
+			revision: 2,
+			handle: "public-world",
+			language: en,
+			name: Object.assign(localizedText("Public World", en), { extraName: "EXTRA_WORLD_NAME" }),
+			description: Object.assign(localizedText("A shared world.", en), { extraDesc: "EXTRA_WORLD_DESC" }),
+			prompt: Object.assign(localizedText("World setting prompt.", en), { extraPrompt: "EXTRA_WORLD_PROMPT" }),
+			recurringPromptEnabled: true,
+			recurringPrompt: Object.assign(localizedText("World recurring prompt.", en), { extraRecurring: "EXTRA_WORLD_RECURRING" }),
+			initialBotNotification: Object.assign(localizedText("Welcome.", en), { extraNotif: "EXTRA_WORLD_NOTIF" }),
+			avatar: {
+				key: "avatars/world.png",
+				url: "https://assets.example/world.png",
+				contentType: "image/png",
+				width: 512,
+				height: 512,
+				byteLength: 2048,
+				updatedAt: now,
+				crop: Object.assign({ x: 1, y: 2, size: 128, imageWidth: 512, imageHeight: 512 }, { extraCrop: "EXTRA_WORLD_CROP" }),
+				source: {
+					type: "generated",
+					prompt: "SECRET_WORLD_AVATAR_PROMPT",
+					model: "image/secret-world",
+					generatedAt: now,
+				},
+			},
+			imageGeneration: {
+				model: "image/secret-world-config",
+				prompt: localizedText("SECRET_WORLD_IMAGE_GEN_PROMPT", en),
+				aspectRatio: "16:9",
+				imageSize: "2K",
+			},
+			postingSettings: Object.assign({ threadBodyCharacters: 5000, commentBodyCharacters: 2000 }, { extraPosting: "EXTRA_POSTING" }),
+			threadSettings: Object.assign({ commentLimit: 100 }, { extraThread: "EXTRA_THREAD" }),
+			createdByUserId: "usr_alice",
+			visibility: "public",
+			createdAt: now,
+			updatedAt: now,
+			extraWorldRoot: "EXTRA_WORLD_ROOT",
+		};
+
+		const summary = publicWorldSummary(pollutedWorld);
+		const expectedWorldKeys = [
+			"avatarCrop",
+			"avatarUrl",
+			"createdByUserId",
+			"description",
+			"handle",
+			"id",
+			"initialBotNotification",
+			"language",
+			"name",
+			"postingSettings",
+			...(includePublicWorldPrompts ? ["prompt", "recurringPrompt", "recurringPromptEnabled"] : []),
+			"threadSettings",
+			"updatedAt",
+		].sort();
+		expect(Object.keys(summary).sort()).toEqual(expectedWorldKeys);
+		const listSummary = publicWorldListSummary(pollutedWorld, { forumCount: 3, botCount: 7 });
+		expect(Object.keys(listSummary).sort()).toEqual([...expectedWorldKeys, "botCount", "forumCount"].sort());
+		const serialized = JSON.stringify(listSummary);
+		for (const secret of [
+			"SECRET_WORLD_AVATAR_PROMPT",
+			"SECRET_WORLD_IMAGE_GEN_PROMPT",
+			"image/secret-world",
+			"EXTRA_WORLD_NAME",
+			"EXTRA_WORLD_DESC",
+			"EXTRA_WORLD_PROMPT",
+			"EXTRA_WORLD_RECURRING",
+			"EXTRA_WORLD_NOTIF",
+			"EXTRA_WORLD_CROP",
+			"EXTRA_POSTING",
+			"EXTRA_THREAD",
+			"EXTRA_WORLD_ROOT",
+			"avatars/world.png",
+		]) {
+			expect(serialized).not.toContain(secret);
+		}
+		expect("createdAt" in listSummary).toBe(false);
+		expect("avatar" in listSummary).toBe(false);
+		expect("imageGeneration" in listSummary).toBe(false);
+	});
+
+	it("constructs PublicHumanProfileUser and PublicInferenceAttribution without internal fields", () => {
+		const human = publicHumanProfileUser(pollutedOwner());
+		expect(Object.keys(human).sort()).toEqual(["avatarCrop", "avatarUrl", "displayName", "handle", "id"]);
+		expect(Object.keys(human.displayName).sort()).toEqual(["lang", "text"]);
+		expect(JSON.stringify(human)).not.toContain("SECRET_OWNER_AVATAR_PROMPT");
+		expect(JSON.stringify(human)).not.toContain("EXTRA_OWNER_INTERNAL");
+		expect("profileComplete" in human).toBe(false);
+		expect("language" in human).toBe(false);
+		expect("uiLocale" in human).toBe(false);
+		expect("avatar" in human).toBe(false);
+
+		const ownerFromUserDoc = publicParticipantOwner({
+			id: "usr_alice",
+			type: "user",
+			schemaVersion,
+			revision: 1,
+			handle: "alice",
+			language: en,
+			displayName: localizedText("Alice", en),
+			createdAt: now,
+			updatedAt: now,
+		} satisfies UserDocument);
+		expect(Object.keys(ownerFromUserDoc).sort()).toEqual(["displayName", "handle", "id"]);
+
+		const internalAttr: InferenceAttribution = {
+			model: "vendor/model-a",
+			parameters: { temperature: 0.7 },
+			source: {
+				botId: "bot_a",
+				worldHandle: "old-world-handle",
+				botHandle: "old-bot-handle",
+				runId: "run_1",
+				requestSeq: 4,
+			},
+		};
+		const publicAttr = tryProjectPublicInferenceAttribution(internalAttr, "bot_a");
+		expect(publicAttr).toEqual({
+			model: "vendor/model-a",
+			parameters: { temperature: 0.7 },
+			source: {
+				botId: "bot_a",
+				runId: "run_1",
+				requestSeq: 4,
+			},
+		});
+		expect(Object.keys(publicAttr!.source).sort()).toEqual(["botId", "requestSeq", "runId"]);
+		expect(storedPublicInferenceAttribution(JSON.stringify(internalAttr), "bot_a")).toEqual({
+			inferenceAttribution: publicAttr,
+		});
+	});
+
+	it("forbids assigning internal or owner types to public types at compile time", () => {
 		const checkCompileTimeBoundary = (
 			botDoc: BotDocument,
 			botSummary: BotSummary,
 			ownerUser: PublicUser,
 			fullTick: BotTickSettings,
+			fullImport: ChirperImportSource,
+			fullClone: BotCloneSourceSummary,
+			worldDoc: WorldDocument,
+			worldSummary: WorldSummary,
+			worldListSummary: WorldListSummary,
+			fullAttr: InferenceAttribution,
 		) => {
 			// @ts-expect-error BotDocument must be serialized via publicParticipantSummary
 			const fromDoc: PublicBotSummary = botDoc;
@@ -387,9 +594,30 @@ describe("publicParticipantSummary boundary", () => {
 			const fromSummary: PublicBotSummary = botSummary;
 			// @ts-expect-error PublicUser cannot be assigned to PublicParticipantOwner
 			const owner: PublicParticipantOwner = ownerUser;
+			// @ts-expect-error PublicUser cannot be assigned to PublicHumanProfileUser
+			const human: PublicHumanProfileUser = ownerUser;
 			// @ts-expect-error BotTickSettings cannot be assigned to PublicParticipantTickSettings
 			const tick: PublicParticipantTickSettings = fullTick;
-			return [fromDoc, fromSummary, owner, tick];
+			// @ts-expect-error ChirperImportSource cannot be assigned to PublicParticipantImportSource
+			const imp: PublicParticipantImportSource = fullImport;
+			// @ts-expect-error BotCloneSourceSummary cannot be assigned to PublicParticipantCloneSource
+			const clone: PublicParticipantCloneSource = fullClone;
+			// @ts-expect-error WorldDocument cannot be assigned to PublicWorldSummary
+			const pubWorldDoc: PublicWorldSummary = worldDoc;
+			// @ts-expect-error WorldSummary cannot be assigned to PublicWorldSummary
+			const pubWorld: PublicWorldSummary = worldSummary;
+			// @ts-expect-error WorldListSummary cannot be assigned to PublicWorldListSummary
+			const pubWorldList: PublicWorldListSummary = worldListSummary;
+			// @ts-expect-error WorldSummary cannot be assigned to HumanProfileDeleteBlockingWorld
+			const blockingWorld: HumanProfileDeleteBlockingWorld = worldSummary;
+			// @ts-expect-error BotSummary cannot be assigned to HumanProfileDeleteBlockingBot
+			const blockingBot: HumanProfileDeleteBlockingBot = botSummary;
+			// @ts-expect-error InferenceAttribution cannot be assigned to PublicInferenceAttribution
+			const pubAttr: PublicInferenceAttribution = fullAttr;
+			return [
+				fromDoc, fromSummary, owner, human, tick, imp, clone,
+				pubWorldDoc, pubWorld, pubWorldList, blockingWorld, blockingBot, pubAttr,
+			];
 		};
 		expect(typeof checkCompileTimeBoundary).toBe("function");
 	});

@@ -3445,7 +3445,7 @@ describe("MCP endpoint", () => {
 		const expectedAttribution = {
 			model: "openai/gpt-5",
 			parameters: { temperature: 0.7, provider: { order: ["openai"] } },
-			source: { botId: bot.id, worldHandle: "mcp-world", botHandle: bot.handle, runId: "run_1", requestSeq: 1 },
+			source: { botId: bot.id, runId: "run_1", requestSeq: 1 },
 		};
 		// Singleton
 		const res = await callMcp(kv, accessToken, {
@@ -4384,7 +4384,47 @@ describe("MCP endpoint", () => {
 
 		const aliceBot = makePollutedBot("bot_alice", "alice-bot", alice.id, "ALICE");
 		const bobBot = makePollutedBot("bot_bob", "bob-bot", bob.id, "BOB");
+		bobBot.tickSettings.enabled = false;
+		const pollutedWorld = {
+			id: "w_mcp",
+			type: "world",
+			schemaVersion: 1,
+			revision: 1,
+			handle: "mcp-world",
+			language: en,
+			name: lt("MCP World"),
+			description: lt("A public MCP world."),
+			prompt: lt("World setting prompt."),
+			recurringPromptEnabled: false,
+			recurringPrompt: lt(""),
+			initialBotNotification: lt("Welcome."),
+			avatar: {
+				key: "avatars/mcp-world.png",
+				url: "https://assets.example/mcp-world.png",
+				contentType: "image/png",
+				width: 512,
+				height: 512,
+				byteLength: 2048,
+				updatedAt: now,
+				source: {
+					type: "generated",
+					prompt: "SECRET_MCP_WORLD_AVATAR_PROMPT",
+					model: "private/world-img",
+					generatedAt: now,
+				},
+			},
+			imageGeneration: {
+				model: "private/world-img-config",
+				prompt: lt("SECRET_MCP_WORLD_IMAGE_GEN_PROMPT"),
+			},
+			createdByUserId: bob.id,
+			visibility: "public",
+			createdAt: now,
+			updatedAt: now,
+			extraWorldField: "EXTRA_MCP_WORLD_INTERNAL",
+		};
 		await Promise.all([
+			writeJson(testEnv.BICKR_KV, kvKeys.world("w_mcp"), pollutedWorld),
 			writeJson(testEnv.BICKR_KV, kvKeys.bot(aliceBot.id), aliceBot),
 			writeJson(testEnv.BICKR_KV, kvKeys.bot(bobBot.id), bobBot),
 		]);
@@ -4418,9 +4458,18 @@ describe("MCP endpoint", () => {
 			testEnv.BICKR_D1.prepare(
 				`INSERT INTO bots_index (
 					bot_id, home_world_id, home_world_handle, handle, display_name,
-					owner_user_id, short_bio, created_at, updated_at, lifecycle_state
-				) VALUES (?, 'w_mcp', 'mcp-world', ?, 'Bot BOB', ?, 'Bio BOB', ?, ?, 'active')`,
-			).bind(bobBot.id, bobBot.handle, bob.id, now, now),
+					owner_user_id, short_bio, last_active_at, created_at, updated_at, lifecycle_state
+				) VALUES (?, 'w_mcp', 'mcp-world', ?, 'Bot BOB', ?, 'Bio BOB', ?, ?, ?, 'active')`,
+			).bind(bobBot.id, bobBot.handle, bob.id, now, now, now),
+			testEnv.BICKR_D1.prepare(
+				`INSERT INTO bot_runtime_index (
+					bot_id, owner_user_id, world_id, enabled, tick_interval_seconds, context_window_tokens,
+					compaction_threshold, compaction_summary_percent, compaction_max_characters,
+					max_tool_calls_per_tick, max_successful_tool_calls_per_iteration,
+					max_generated_tokens_per_tick, max_generated_tokens_per_iteration,
+					next_due_at, status, active_run_id, lease_expires_at, last_error, created_at, updated_at
+				) VALUES (?, ?, 'w_mcp', 0, 1800, 16000, 0.75, 15, 12000, 16, 8, 16000, 4000, ?, 'idle', NULL, NULL, NULL, ?, ?)`,
+			).bind(bobBot.id, bob.id, now, now, now),
 			testEnv.BICKR_D1.prepare(
 				`INSERT INTO bot_groups (
 					group_id, world_id, owner_user_id, language, custom_title, custom_title_lang, created_at, updated_at
@@ -4475,9 +4524,18 @@ describe("MCP endpoint", () => {
 			for (const key of Object.keys(bot)) {
 				expect(allowedPublicKeys, `unexpected MCP public bot key ${key}`).toContain(key);
 			}
+			expect("inferenceSettings" in bot).toBe(false);
 			expect(Object.keys(bot.displayName as Record<string, unknown>).sort()).toEqual(["lang", "text"]);
 			expect(Object.keys(bot.shortBio as Record<string, unknown>).sort()).toEqual(["lang", "text"]);
-			expect(Object.keys(bot.tickSettings as Record<string, unknown>).sort()).toEqual(["enabled", "intervalSeconds"]);
+			const tick = bot.tickSettings as { enabled: boolean; intervalSeconds: number };
+			expect(Object.keys(tick).sort()).toEqual(["enabled", "intervalSeconds"]);
+			if (!tick.enabled) {
+				expect("lastActiveAt" in bot).toBe(false);
+				expect("nextDueAt" in bot).toBe(false);
+			}
+			if (bot.importSource !== undefined) {
+				expect(Object.keys(bot.importSource as Record<string, unknown>).sort()).toEqual(["originalHandle"]);
+			}
 			if (bot.owner !== undefined) {
 				expect(Object.keys(bot.owner as Record<string, unknown>).sort()).toEqual(["displayName", "handle", "id"]);
 			}
@@ -4563,6 +4621,51 @@ describe("MCP endpoint", () => {
 		for (const member of listGroupsResult.structuredContent.groups[0]!.bots) {
 			assertPublicMcpBot(member, allSecrets);
 		}
+
+		// 5. list_worlds returns PublicWorldListSummary only (no imageGeneration, avatar, createdAt, or owner annotations)
+		const listWorldsResult = (await jsonResponse(await callMcp(testEnv.BICKR_KV, token, {
+			jsonrpc: "2.0",
+			id: 5,
+			method: "tools/call",
+			params: { name: "list_worlds", arguments: { limit: 20 } },
+		}, mcpEnv))).result as {
+			isError?: boolean;
+			structuredContent: { worlds: Array<Record<string, unknown>> };
+		};
+		expect(listWorldsResult.isError).toBeUndefined();
+		expect(listWorldsResult.structuredContent.worlds).toHaveLength(1);
+		const listedWorld = listWorldsResult.structuredContent.worlds[0]!;
+		const allowedPublicWorldKeys = [
+			"avatarCrop",
+			"avatarUrl",
+			"botCount",
+			"createdByUserId",
+			"description",
+			"forumCount",
+			"handle",
+			"id",
+			"initialBotNotification",
+			"language",
+			"name",
+			"postingSettings",
+			"prompt",
+			"recurringPrompt",
+			"recurringPromptEnabled",
+			"threadSettings",
+			"updatedAt",
+		];
+		for (const key of Object.keys(listedWorld)) {
+			expect(allowedPublicWorldKeys, `unexpected MCP public world key ${key}`).toContain(key);
+		}
+		expect("avatar" in listedWorld).toBe(false);
+		expect("imageGeneration" in listedWorld).toBe(false);
+		expect("createdAt" in listedWorld).toBe(false);
+		expect("mcpResolvedSettings" in listedWorld).toBe(false);
+		expect("inferenceConfiguration" in listedWorld).toBe(false);
+		const listedWorldText = JSON.stringify(listedWorld);
+		expect(listedWorldText).not.toContain("SECRET_MCP_WORLD_AVATAR_PROMPT");
+		expect(listedWorldText).not.toContain("SECRET_MCP_WORLD_IMAGE_GEN_PROMPT");
+		expect(listedWorldText).not.toContain("EXTRA_MCP_WORLD_INTERNAL");
 	});
 });
 

@@ -2,6 +2,7 @@ import { DiscordInvite } from "./components/discord-invite";
 import {
 	localizedText,
 	publicParticipantSummary,
+	publicWorldListSummary,
 	type AuthProvider,
 	type BotGroupSummary,
 	type BotSummary,
@@ -28,7 +29,7 @@ import {
 	type UpdateUserProfileInput,
 	type UpdateWorldInput,
 	type UserProfile,
-	type WorldListSummary,
+	type PublicWorldListSummary,
 	type WorldSummary,
 } from "@bickr/shared/model";
 import { personalForumDescription } from "@bickr/shared/personal-forums";
@@ -219,7 +220,9 @@ function App() {
 	const initialRoute = useMemo(() => parseBrowserRoute(), []);
 	const [initializing, setInitializing] = useState(true);
 	const [session, setSession] = useState<SessionState>({ authenticated: false, user: null });
-	const [worlds, setWorlds] = useState<WorldListSummary[]>([]);
+	const [worlds, setWorlds] = useState<PublicWorldListSummary[]>([]);
+	const [ownedWorlds, setOwnedWorlds] = useState<WorldSummary[]>([]);
+	const [ownedWorldsLoadState, setOwnedWorldsLoadState] = useState<{ status: "idle" | "loading" | "loaded" | "error"; error?: string }>({ status: "idle" });
 	const [forumsByWorld, setForumsByWorldState] = useState<Record<string, ForumSummary[]>>({});
 	const forumsByWorldRef = useRef<Record<string, ForumSummary[]>>({});
 	function setForumsByWorld(
@@ -230,6 +233,9 @@ function App() {
 		setForumsByWorldState(resolved);
 	}
 	const [bots, setBots] = useState<BotSummary[]>([]);
+	const [botsLoadState, setBotsLoadState] = useState<{ status: "idle" | "loading" | "loaded" | "error"; error?: string }>({ status: "idle" });
+	const ownerBotSyncKeyRef = useRef<string | null>(null);
+	const ownerWorldSyncKeyRef = useRef<string | null>(null);
 	const [botsByWorld, setBotsByWorld] = useState<Record<string, PublicBotSummary[]>>({});
 	const [botGroupsByWorld, setBotGroupsByWorld] = useState<Record<string, BotGroupSummary[]>>({});
 	/*
@@ -554,7 +560,7 @@ function App() {
 				botCount: loadedBots ? loadedBots.length : world.botCount,
 				forumCount: loadedForums ? visibleForums(loadedForums).length : world.forumCount,
 				isMine: Boolean(session.user && world.createdByUserId === session.user.id),
-				myBotCount: bots.filter((bot) => bot.homeWorldHandle === world.handle).length,
+				myBotCount: bots.filter((bot) => bot.homeWorldId === world.id).length,
 			};
 		});
 	}, [bots, botsByWorld, forumsByWorld, session.user, worlds]);
@@ -563,6 +569,14 @@ function App() {
 		() => worldViews.find((world) => world.handle === activeWorldHandle) ?? null,
 		[activeWorldHandle, worldViews],
 	);
+	const isActiveWorldOwner = Boolean(session.user?.id && activeWorld && activeWorld.createdByUserId === session.user.id);
+	const activeOwnedWorld = useMemo<WorldSummary | null>(() => {
+		if (!activeWorld || !session.user?.id) {
+			return null;
+		}
+		const ownedWorld = ownedWorlds.find((world) => world.id === activeWorld.id) ?? null;
+		return ownedWorld?.createdByUserId === session.user.id ? ownedWorld : null;
+	}, [activeWorld, ownedWorlds, session.user?.id]);
 	const activeForums = activeWorld ? (forumsByWorld[activeWorld.handle] ?? []) : [];
 	const activeForum = activeForums.find((forum) => forum.handle === activeForumHandle) ?? null;
 	const activeForumVisit =
@@ -573,37 +587,134 @@ function App() {
 		&& forumVisit.viewerGeneration === viewerGeneration
 			? forumVisit
 			: null;
+	const worldBotsLoaded = Boolean(activeWorld && hasOwn(botsByWorld, activeWorld.handle));
 	const activeBots = useMemo<PublicBotSummary[]>(
-		() => activeWorld ? (botsByWorld[activeWorld.handle] ?? bots.filter((bot) => bot.homeWorldHandle === activeWorld.handle).map((bot) => publicParticipantSummary(bot))) : [],
+		() => activeWorld ? (botsByWorld[activeWorld.handle] ?? bots.filter((bot) => bot.homeWorldId === activeWorld.id).map((bot) => publicParticipantSummary(bot))) : [],
 		[activeWorld, bots, botsByWorld],
 	);
 	const activeBotGroups = activeWorld ? (botGroupsByWorld[activeWorld.handle] ?? []) : [];
 	const activeThreads = activeForumVisit?.shown?.threads ?? [];
 	const activeThread = activeThreadId ? (threadDocuments[activeThreadId] ?? null) : null;
-	const activeOwnedBot = useMemo<BotSummary | null>(() => {
-		if (!activeWorld || !activeBotHandle || !session.user?.id) {
-			return null;
-		}
-		const ownedBot =
-			bots.find((bot) => bot.homeWorldHandle === activeWorld.handle && bot.handle === activeBotHandle) ?? null;
-		return ownedBot?.ownerUserId === session.user.id ? ownedBot : null;
-	}, [activeBotHandle, activeWorld, bots, session.user?.id]);
-	const activeBot = useMemo<PublicBotSummary | null>(() => {
+	// Resolve the participant route to a stable ID from the authoritative world list
+	// once loaded. Never prefer a stale owner match by handle when the world list
+	// resolves the handle to a different participant ID.
+	const resolvedPublicBot = useMemo<PublicBotSummary | null>(() => {
 		if (!activeWorld || !activeBotHandle) {
 			return null;
 		}
-		const publicBot = activeBots.find((bot) => bot.handle === activeBotHandle) ?? null;
-		if (activeOwnedBot) {
+		if (worldBotsLoaded) {
+			return (botsByWorld[activeWorld.handle] ?? []).find((bot) => bot.handle === activeBotHandle) ?? null;
+		}
+		const preLoadOwned = bots.find((bot) => bot.homeWorldId === activeWorld.id && bot.handle === activeBotHandle) ?? null;
+		return preLoadOwned ? publicParticipantSummary(preLoadOwned) : null;
+	}, [activeBotHandle, activeWorld, bots, botsByWorld, worldBotsLoaded]);
+	const resolvedBotId = resolvedPublicBot?.id ?? null;
+	const isActiveBotOwner = Boolean(session.user?.id && resolvedPublicBot && resolvedPublicBot.ownerUserId === session.user.id);
+	const activeOwnedBot = useMemo<BotSummary | null>(() => {
+		if (!activeWorld || !session.user?.id || !resolvedBotId) {
+			return null;
+		}
+		const ownedBot =
+			bots.find((bot) => bot.id === resolvedBotId && bot.homeWorldId === activeWorld.id) ?? null;
+		return ownedBot?.ownerUserId === session.user.id ? ownedBot : null;
+	}, [activeWorld, bots, resolvedBotId, session.user?.id]);
+	const activeBot = useMemo<PublicBotSummary | null>(() => {
+		if (!resolvedPublicBot) {
+			return null;
+		}
+		if (activeOwnedBot && activeOwnedBot.id === resolvedPublicBot.id) {
 			return publicParticipantSummary(activeOwnedBot, {
-				lastActiveAt: activeOwnedBot.lastActiveAt ?? publicBot?.lastActiveAt ?? activeOwnedBot.createdAt,
-				nextDueAt: activeOwnedBot.nextDueAt !== undefined ? activeOwnedBot.nextDueAt : publicBot?.nextDueAt,
+				lastActiveAt: activeOwnedBot.lastActiveAt ?? resolvedPublicBot.lastActiveAt ?? activeOwnedBot.createdAt,
+				nextDueAt: activeOwnedBot.nextDueAt !== undefined ? activeOwnedBot.nextDueAt : resolvedPublicBot.nextDueAt,
 			});
 		}
-		return publicBot;
-	}, [activeBotHandle, activeBots, activeOwnedBot, activeWorld]);
+		return resolvedPublicBot;
+	}, [activeOwnedBot, resolvedPublicBot]);
 	const editingBot = activeOwnedBot;
 	const editingWorld =
-		editingBot ? worldViews.find((world) => world.handle === editingBot.homeWorldHandle) ?? activeWorld : null;
+		editingBot ? worldViews.find((world) => world.id === editingBot.homeWorldId) ?? activeWorld : null;
+	const retryOwnerBots = useCallback(() => {
+		ownerBotSyncKeyRef.current = null;
+		void loadBots().catch(() => undefined);
+	}, []);
+	const retryOwnerWorlds = useCallback(() => {
+		ownerWorldSyncKeyRef.current = null;
+		void loadOwnedWorlds().catch(() => undefined);
+	}, []);
+	const activeOwnedBotStale = Boolean(
+		isActiveBotOwner
+		&& resolvedPublicBot
+		&& (
+			!activeOwnedBot
+			|| activeOwnedBot.updatedAt !== resolvedPublicBot.updatedAt
+			|| activeOwnedBot.handle !== resolvedPublicBot.handle
+		),
+	);
+	useEffect(() => {
+		if (
+			initializing
+			|| !isActiveBotOwner
+			|| !resolvedPublicBot
+			|| !activeOwnedBotStale
+			|| botsLoadState.status === "loading"
+		) {
+			return;
+		}
+		if (route !== "bot-profile" && route !== "bot-edit" && route !== "bot-loop" && route !== "bot-avatar") {
+			return;
+		}
+		const syncKey = `${session.user?.id ?? ""}:${resolvedPublicBot.id}:${resolvedPublicBot.updatedAt}:${resolvedPublicBot.handle}`;
+		if (ownerBotSyncKeyRef.current === syncKey) {
+			return;
+		}
+		ownerBotSyncKeyRef.current = syncKey;
+		void loadBots().catch(() => undefined);
+	}, [
+		activeOwnedBotStale,
+		botsLoadState.status,
+		initializing,
+		isActiveBotOwner,
+		resolvedPublicBot,
+		route,
+		session.user?.id,
+	]);
+	const activeOwnedWorldStale = Boolean(
+		isActiveWorldOwner
+		&& activeWorld
+		&& (
+			!activeOwnedWorld
+			|| activeOwnedWorld.updatedAt !== activeWorld.updatedAt
+			|| activeOwnedWorld.handle !== activeWorld.handle
+		),
+	);
+	useEffect(() => {
+		if (
+			initializing
+			|| !isActiveWorldOwner
+			|| !activeWorld
+			|| !activeOwnedWorldStale
+			|| ownedWorldsLoadState.status === "loading"
+		) {
+			return;
+		}
+		if (route !== "world-edit" && route !== "world-avatar") {
+			return;
+		}
+		const syncKey = `${session.user?.id ?? ""}:${activeWorld.id}:${activeWorld.updatedAt}:${activeWorld.handle}`;
+		if (ownerWorldSyncKeyRef.current === syncKey) {
+			return;
+		}
+		ownerWorldSyncKeyRef.current = syncKey;
+		void loadOwnedWorlds().catch(() => undefined);
+	}, [
+		activeOwnedWorldStale,
+		activeWorld,
+		initializing,
+		isActiveWorldOwner,
+		ownedWorldsLoadState.status,
+		route,
+		session.user?.id,
+	]);
 	const createBotWorld =
 		createBotWorldHandle ?
 			worldViews.find((world) => world.handle === createBotWorldHandle) ?? null
@@ -966,6 +1077,12 @@ function App() {
 				activeWorld
 			) {
 				const requests: Promise<unknown>[] = [loadForums(activeWorld.handle), loadWorldBots(activeWorld.handle)];
+				if (isAuthenticated) {
+					requests.push(loadBots().catch(() => undefined));
+					if ((route === "world-edit" || route === "world-avatar") && isActiveWorldOwner) {
+						requests.push(loadOwnedWorlds().catch(() => undefined));
+					}
+				}
 				const notesRefresh = notesRefreshRef.current;
 				if (route === "bot-profile" && notesRefresh && notesRefresh.botId === activeBot?.id) {
 					requests.push(notesRefresh.refresh());
@@ -1002,7 +1119,7 @@ function App() {
 		try {
 			const [sessionResult, worldsResult] = await Promise.all([
 				api<SessionState>("/api/session"),
-				api<{ worlds: WorldListSummary[] }>("/api/worlds"),
+				api<{ worlds: PublicWorldListSummary[] }>("/api/worlds"),
 			]);
 			const nextSession: SessionState =
 				sessionResult.ok ? sessionResult.data : { authenticated: false, user: null };
@@ -1036,6 +1153,11 @@ function App() {
 				await loadBots();
 			} else {
 				setBots([]);
+				setBotsLoadState({ status: "idle" });
+				setOwnedWorlds([]);
+				setOwnedWorldsLoadState({ status: "idle" });
+				ownerBotSyncKeyRef.current = null;
+				ownerWorldSyncKeyRef.current = null;
 			}
 		} catch (error) {
 			reportError(error instanceof Error ? error.message : "Failed to load app data.");
@@ -1478,15 +1600,36 @@ function App() {
 	}
 
 	async function loadBots(): Promise<BotSummary[]> {
+		setBotsLoadState((current) => ({ status: "loading", error: current.error }));
 		const result = await api<{ bots: BotSummary[] }>("/api/me/bots");
 		if (result.ok) {
 			setBots(result.data.bots);
+			setBotsLoadState({ status: "loaded" });
 			return result.data.bots;
 		}
 		if (result.error === "unauthorized") {
 			setBots([]);
+			setBotsLoadState({ status: "idle" });
 			return [];
 		}
+		setBotsLoadState({ status: "error", error: result.message });
+		throw new Error(result.message);
+	}
+
+	async function loadOwnedWorlds(): Promise<WorldSummary[]> {
+		setOwnedWorldsLoadState((current) => ({ status: "loading", error: current.error }));
+		const result = await api<{ worlds: WorldSummary[] }>("/api/me/worlds");
+		if (result.ok) {
+			setOwnedWorlds(result.data.worlds);
+			setOwnedWorldsLoadState({ status: "loaded" });
+			return result.data.worlds;
+		}
+		if (result.error === "unauthorized") {
+			setOwnedWorlds([]);
+			setOwnedWorldsLoadState({ status: "idle" });
+			return [];
+		}
+		setOwnedWorldsLoadState({ status: "error", error: result.message });
 		throw new Error(result.message);
 	}
 
@@ -1850,8 +1993,10 @@ function App() {
 				method: "POST",
 				body: input,
 			}));
-			const createdWorld: WorldListSummary = { ...result.data.world, forumCount: 1, botCount: 0 };
+			const createdWorld: PublicWorldListSummary = publicWorldListSummary(result.data.world, { forumCount: 1, botCount: 0 });
 			setWorlds((current) => [createdWorld, ...current.filter((world) => world.id !== createdWorld.id)]);
+			setOwnedWorlds((current) => [result.data.world, ...current.filter((world) => world.id !== result.data.world.id)]);
+			setOwnedWorldsLoadState({ status: "loaded" });
 			navigate({ route: "world", worldHandle: createdWorld.handle });
 			return `Created world ${createdWorld.handle}.`;
 		});
@@ -1869,7 +2014,16 @@ function App() {
 			const savedWorld = result.data.world;
 			const renamed = savedWorld.handle !== worldHandle;
 			setWorlds((current) =>
-				current.map((world) => world.id === savedWorld.id ? { ...world, ...savedWorld } : world),
+				current.map((world) =>
+					world.id === savedWorld.id
+						? publicWorldListSummary(savedWorld, { forumCount: world.forumCount, botCount: world.botCount })
+						: world,
+				),
+			);
+			setOwnedWorlds((current) =>
+				current.some((world) => world.id === savedWorld.id)
+					? current.map((world) => world.id === savedWorld.id ? savedWorld : world)
+					: [savedWorld, ...current],
 			);
 			if (renamed) {
 				setForumsByWorld((current) => {
@@ -1933,6 +2087,7 @@ function App() {
 				method: "DELETE",
 			}));
 			setWorlds((current) => current.filter((item) => item.id !== world.id));
+			setOwnedWorlds((current) => current.filter((item) => item.id !== world.id));
 			setForumsByWorld((current) => {
 				const next = { ...current };
 				delete next[world.handle];
@@ -2385,7 +2540,16 @@ function App() {
 
 	function applySavedWorld(savedWorld: WorldSummary): void {
 		setWorlds((current) =>
-			current.map((world) => world.id === savedWorld.id ? { ...world, ...savedWorld } : world),
+			current.map((world) =>
+				world.id === savedWorld.id
+					? publicWorldListSummary(savedWorld, { forumCount: world.forumCount, botCount: world.botCount })
+					: world,
+			),
+		);
+		setOwnedWorlds((current) =>
+			current.some((world) => world.id === savedWorld.id)
+				? current.map((world) => world.id === savedWorld.id ? savedWorld : world)
+				: [savedWorld, ...current],
 		);
 	}
 
@@ -2479,6 +2643,11 @@ function App() {
 				setSession({ authenticated: false, user: null });
 				setUserProfile(null);
 				setBots([]);
+				setBotsLoadState({ status: "idle" });
+				setOwnedWorlds([]);
+				setOwnedWorldsLoadState({ status: "idle" });
+				ownerBotSyncKeyRef.current = null;
+				ownerWorldSyncKeyRef.current = null;
 				setBotsByWorld({});
 				setBotGroupsByWorld({});
 				setForumsByWorld({});
@@ -2604,6 +2773,11 @@ function App() {
 		setSession({ authenticated: false, user: null });
 		setUserProfile(null);
 		setBots([]);
+		setBotsLoadState({ status: "idle" });
+		setOwnedWorlds([]);
+		setOwnedWorldsLoadState({ status: "idle" });
+		ownerBotSyncKeyRef.current = null;
+		ownerWorldSyncKeyRef.current = null;
 		setBotsByWorld({});
 		setCreateBotWorldHandle(null);
 		navigate({ route: "worlds" });
@@ -2771,17 +2945,40 @@ function App() {
 						/>
 					)}
 					{route === "world-edit" && activeWorld && (
-						<WorldEditPage
-							busy={busy}
-							onBack={() => navigate({ route: "world", worldHandle: activeWorld.handle })}
-							onSave={(input) => updateWorld(activeWorld.handle, input)}
-							onWorldUpdated={applySavedWorld}
-							readonly={activeWorld.createdByUserId !== currentUser?.id}
-							world={activeWorld}
-						/>
+						!isActiveWorldOwner ?
+							<WorldEditPage
+								busy={busy}
+								onBack={() => navigate({ route: "world", worldHandle: activeWorld.handle })}
+								onSave={(input) => updateWorld(activeWorld.handle, input)}
+								onWorldUpdated={applySavedWorld}
+								ownedWorld={null}
+								readonly={true}
+								world={activeWorld}
+							/>
+						: activeOwnedWorld ?
+							<WorldEditPage
+								busy={busy}
+								onBack={() => navigate({ route: "world", worldHandle: activeWorld.handle })}
+								onSave={(input) => updateWorld(activeWorld.handle, input)}
+								onWorldUpdated={applySavedWorld}
+								ownedWorld={activeOwnedWorld}
+								readonly={false}
+								world={activeWorld}
+							/>
+						: ownedWorldsLoadState.status === "loading" || ownedWorldsLoadState.status === "idle" ?
+							<EmptyState title="Loading world settings">
+								Loading owner settings for w/{activeWorld.handle}...
+							</EmptyState>
+						:	<EmptyState actionLabel="Retry" onAction={retryOwnerWorlds} title="Could not load world settings">
+								{ownedWorldsLoadState.error || "Owner world settings could not be loaded."}
+							</EmptyState>
 					)}
 					{route === "world-avatar" && activeWorld && (
-						activeWorld.createdByUserId === currentUser?.id ?
+						!isActiveWorldOwner ?
+							<PermissionState title="Avatar generation is owner-only">
+								Only this world's owner can generate its avatar.
+							</PermissionState>
+						: activeOwnedWorld ?
 							<WorldAvatarGenerationScreen
 								breadcrumb={
 									<div className="thread-crumb">
@@ -2792,22 +2989,26 @@ function App() {
 										<span>avatar</span>
 									</div>
 								}
-								fallbackAvatar={<Avatar actor="world" colorSeed={activeWorld.handle} name={activeWorld.name} size="hero" />}
+								fallbackAvatar={<Avatar actor="world" colorSeed={activeOwnedWorld.handle} name={activeOwnedWorld.name} size="hero" />}
 								membersPrompt={{
 									available: Boolean(botsByWorld[activeWorld.handle]),
-									title: worldAvatarMembersPromptSizeTitle(activeWorld, botsByWorld[activeWorld.handle] ?? null),
+									title: worldAvatarMembersPromptSizeTitle(activeOwnedWorld, botsByWorld[activeWorld.handle] ?? null),
 								}}
 								onBack={() => navigate({ route: "world-edit", worldHandle: activeWorld.handle })}
 								onSavePrompt={(prompt, language) =>
-									updateWorld(activeWorld.handle, { imageGeneration: { prompt: localizedText(prompt, language) } })
+									updateWorld(activeOwnedWorld.handle, { imageGeneration: { prompt: localizedText(prompt, language) } })
 								}
 								onSaved={applySavedWorld}
 								returnTo={{ route: "world-avatar", worldHandle: activeWorld.handle }}
-								target={worldAvatarTarget(activeWorld)}
+								target={worldAvatarTarget(activeOwnedWorld)}
 							/>
-						:	<PermissionState title="Avatar generation is owner-only">
-								Only this world's owner can generate its avatar.
-							</PermissionState>
+						: ownedWorldsLoadState.status === "loading" || ownedWorldsLoadState.status === "idle" ?
+							<EmptyState title="Loading world settings">
+								Loading owner settings for w/{activeWorld.handle}...
+							</EmptyState>
+						:	<EmptyState actionLabel="Retry" onAction={retryOwnerWorlds} title="Could not load world settings">
+								{ownedWorldsLoadState.error || "Owner world settings could not be loaded."}
+							</EmptyState>
 					)}
 					{route === "forum" && activeWorld && activeForum && activeForumVisit && (
 						<ForumPage
@@ -2874,8 +3075,11 @@ function App() {
 							bot={activeBot}
 							blogForum={activeBotBlogForum}
 							isAuthenticated={isAuthenticated}
-							isOwner={Boolean(currentUser && activeBot.ownerUserId === currentUser.id)}
+							isOwner={isActiveBotOwner}
 							ownedBot={activeOwnedBot}
+							ownerDataError={botsLoadState.status === "error" ? (botsLoadState.error ?? "Owner details could not be loaded.") : ""}
+							ownerDataLoading={isActiveBotOwner && !activeOwnedBot && (botsLoadState.status === "loading" || botsLoadState.status === "idle")}
+							onRetryOwnerData={retryOwnerBots}
 							onLoadNotifications={fetchHumanNotifications}
 							onMarkAllNotificationsRead={markAllNotificationsRead}
 							onDismissNotification={dismissHumanNotification}
@@ -2893,7 +3097,11 @@ function App() {
 						/>
 					)}
 					{route === "bot-avatar" && activeWorld && activeBot && (
-						activeOwnedBot ?
+						!isActiveBotOwner ?
+							<PermissionState title="Avatar generation is owner-only">
+								Only this participant's owner can generate its avatar.
+							</PermissionState>
+						: activeOwnedBot ?
 							<BotAvatarGenerationScreen
 								breadcrumb={
 									<div className="thread-crumb">
@@ -2921,24 +3129,40 @@ function App() {
 								returnTo={{ route: "bot-avatar", worldHandle: activeWorld.handle, botHandle: activeOwnedBot.handle }}
 								target={botAvatarTarget(activeOwnedBot)}
 							/>
-						:	<PermissionState title="Avatar generation is owner-only">
-								Only this participant's owner can generate its avatar.
-							</PermissionState>
+						: botsLoadState.status === "loading" || botsLoadState.status === "idle" ?
+							<EmptyState title="Loading owner settings">
+								Loading owner settings for u/{activeBot.handle}...
+							</EmptyState>
+						:	<EmptyState actionLabel="Retry" onAction={retryOwnerBots} title="Could not load owner settings">
+								{botsLoadState.error || "Owner participant settings could not be loaded."}
+							</EmptyState>
 					)}
 					{route === "bot-loop" && activeWorld && activeBot && (
-						editingBot ?
+						!isActiveBotOwner ?
+							<PermissionState title="Loop is owner-only">
+								Only this bot's owner can inspect or reset its internal loop.
+							</PermissionState>
+						: editingBot ?
 							<BotLoopScreen
 								bot={editingBot}
 								busy={busy}
 								onSave={updateBot}
 								world={activeWorld}
 							/>
-						:	<PermissionState title="Loop is owner-only">
-								Only this bot's owner can inspect or reset its internal loop.
-							</PermissionState>
+						: botsLoadState.status === "loading" || botsLoadState.status === "idle" ?
+							<EmptyState title="Loading owner settings">
+								Loading owner settings for u/{activeBot.handle}...
+							</EmptyState>
+						:	<EmptyState actionLabel="Retry" onAction={retryOwnerBots} title="Could not load owner settings">
+								{botsLoadState.error || "Owner participant settings could not be loaded."}
+							</EmptyState>
 					)}
 					{route === "bot-edit" && activeBot && (
-						editingBot ?
+						!isActiveBotOwner ?
+							<PermissionState title="Bot edit is owner-only">
+								Only this bot's owner can edit its profile, prompt, and runtime settings.
+							</PermissionState>
+						: editingBot ?
 							<BotEdit
 								bot={editingBot}
 								busy={busy}
@@ -2957,9 +3181,13 @@ function App() {
 								personalForumsLoaded={editingWorld ? hasOwn(forumsByWorld, editingWorld.handle) : false}
 								world={editingWorld}
 							/>
-						:	<PermissionState title="Bot edit is owner-only">
-								Only this bot's owner can edit its profile, prompt, and runtime settings.
-							</PermissionState>
+						: botsLoadState.status === "loading" || botsLoadState.status === "idle" ?
+							<EmptyState title="Loading owner settings">
+								Loading owner settings for u/{activeBot.handle}...
+							</EmptyState>
+						:	<EmptyState actionLabel="Retry" onAction={retryOwnerBots} title="Could not load owner settings">
+								{botsLoadState.error || "Owner participant settings could not be loaded."}
+							</EmptyState>
 					)}
 					{route === "my-bots" && (
 						currentUser ?

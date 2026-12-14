@@ -18,9 +18,10 @@ import type {
 	ForumSummary,
 	PublicBotSummary,
 	PublicUser,
+	PublicWorldListSummary,
+	PublicWorldSummary,
 	ThreadDocument,
 	UserProfile,
-	WorldListSummary,
 	WorldSummary,
 } from "@bickr/shared/model";
 import type { ParsedRoute } from "./routes";
@@ -73,7 +74,7 @@ export function profileWithPreservedTranslationInference(
 	return { ...saved, translationInference: current.translationInference };
 }
 
-export function worldAvatarMembersPromptSizeTitle(world: WorldSummary, members: readonly WorldAvatarPromptMember[] | null): string {
+export function worldAvatarMembersPromptSizeTitle(world: WorldSummary | PublicWorldSummary, members: readonly WorldAvatarPromptMember[] | null): string {
 	if (!members) {
 		return "Member bios are still loading; prompt size will appear here once they are available.";
 	}
@@ -215,10 +216,10 @@ export function routeWithRenamedWorld(current: ParsedRoute, nextWorldHandle: str
 }
 
 export function adjustWorldCounts(
-	worlds: WorldListSummary[],
+	worlds: PublicWorldListSummary[],
 	worldHandle: string,
-	delta: Partial<Pick<WorldListSummary, "botCount" | "forumCount">>,
-): WorldListSummary[] {
+	delta: Partial<Pick<PublicWorldListSummary, "botCount" | "forumCount">>,
+): PublicWorldListSummary[] {
 	return worlds.map((world) =>
 		world.handle === worldHandle ?
 			{

@@ -1,4 +1,4 @@
-import { tryProjectInferenceAttribution } from "./inference-attribution";
+import { tryProjectInferenceAttribution, tryProjectPublicInferenceAttribution } from "./inference-attribution";
 import { instructionLanguageNames, type InstructionLanguagePreference, type InstructionLocale } from "./instruction-language";
 import type { IndexedEntityType } from "./index-versions";
 import {
@@ -954,31 +954,31 @@ function projectPublicParticipantTickSettings(value: unknown): PublicParticipant
 function projectPublicParticipantImportSource(value: unknown): PublicParticipantImportSource | null {
 	if (!isPlainRecord(value)) return null;
 	const originalHandle = nonEmptyString(value.originalHandle);
-	if (value.provider !== "chirper" || !originalHandle) return null;
+	if (!originalHandle) return null;
 	return {
-		provider: "chirper",
 		originalHandle,
 	};
 }
 
 function projectPublicParticipantCloneSource(value: unknown): PublicParticipantCloneSource | null {
 	if (!isPlainRecord(value)) return null;
+	if (typeof value.available === "boolean") {
+		const handle = nonEmptyString(value.handle);
+		const worldHandle = nonEmptyString(value.worldHandle);
+		if (!handle || !worldHandle) return null;
+		return { handle, worldHandle, available: value.available };
+	}
 	const sourceHandle = nonEmptyString(value.sourceHandle);
 	const sourceWorldHandle = nonEmptyString(value.sourceWorldHandle);
 	if (!sourceHandle || !sourceWorldHandle) return null;
-	let sourceBot: PublicParticipantCloneSource["sourceBot"];
 	if (value.sourceBot !== undefined) {
 		if (!isPlainRecord(value.sourceBot)) return null;
 		const handle = nonEmptyString(value.sourceBot.handle);
 		const homeWorldHandle = nonEmptyString(value.sourceBot.homeWorldHandle);
 		if (!handle || !homeWorldHandle) return null;
-		sourceBot = { handle, homeWorldHandle };
+		return { handle, worldHandle: homeWorldHandle, available: true };
 	}
-	return {
-		sourceHandle,
-		sourceWorldHandle,
-		...(sourceBot ? { sourceBot } : {}),
-	};
+	return { handle: sourceHandle, worldHandle: sourceWorldHandle, available: false };
 }
 
 export function projectPublicBotSummary(value: unknown): PublicBotSummary | null {
@@ -1114,9 +1114,15 @@ export function projectCommentDocument(value: unknown): CommentDocument | null {
 	const readState = value.readState === undefined ? undefined : projectCommentReadState(value.readState);
 	// Invalid or cross-author optional inference attribution metadata is dropped
 	// so the row remains readable (matching storedInferenceAttribution).
+	// Accepts both internal InferenceAttribution (stored KV) and PublicInferenceAttribution
+	// (coordinator-hydrated public read responses).
 	const inferenceAttribution = value.inferenceAttribution === undefined
 		? undefined
-		: (tryProjectInferenceAttribution(value.inferenceAttribution, authorBotId ?? undefined) ?? undefined);
+		: (
+			tryProjectInferenceAttribution(value.inferenceAttribution, authorBotId ?? undefined)
+			?? tryProjectPublicInferenceAttribution(value.inferenceAttribution, authorBotId ?? undefined)
+			?? undefined
+		);
 	if (
 		!id || !threadId || !worldId || !forumId || !authorBotId || !authorHandle
 		|| !authorDisplayName || !body || voteScore === null || !createdAt || !updatedAt

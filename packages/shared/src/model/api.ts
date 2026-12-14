@@ -31,6 +31,8 @@ import type {
 	RequiredLocalizedText,
 	ThreadReadState,
 	UiLocalePreference,
+	UserDocument,
+	WorldDocument,
 } from "./entities";
 
 // Caller-facing settings expose only whether a credential is configured. Write
@@ -170,7 +172,7 @@ export type HumanSubscriptionBotNode = {
 
 export type HumanSubscriptionWorldNode = {
 	type: "world";
-	world: WorldSummary;
+	world: PublicWorldSummary;
 	target: HumanSubscriptionTarget;
 	subscription?: HumanSubscription;
 	bots: HumanSubscriptionBotNode[];
@@ -281,6 +283,84 @@ export type WorldListSummary = WorldSummary & {
 	botCount: number;
 };
 
+/**
+ * Policy toggle controlling whether the three world prompt fields remain
+ * visible on public world responses. Flipping this single constant to `false`
+ * drops `prompt`, `recurringPromptEnabled`, and `recurringPrompt` from both
+ * `PublicWorldSummary` and `publicWorldSummary`.
+ */
+export const includePublicWorldPrompts = true as const;
+
+type PublicWorldPromptFields = typeof includePublicWorldPrompts extends true
+	? {
+			prompt: LocalizedText;
+			recurringPromptEnabled: boolean;
+			recurringPrompt: LocalizedText;
+	  }
+	: {
+			prompt?: never;
+			recurringPromptEnabled?: never;
+			recurringPrompt?: never;
+	  };
+
+/**
+ * The world shape visible to non-owners and anonymous viewers.
+ *
+ * Private and internal fields are typed `never` so a `WorldDocument` or owner
+ * `WorldSummary` cannot be returned without passing through `publicWorldSummary`.
+ */
+export type PublicWorldSummary = {
+	id: string;
+	handle: string;
+	language: LanguageTag | null;
+	name: LocalizedText;
+	description: LocalizedText;
+	avatarUrl?: string;
+	avatarCrop?: AvatarCrop;
+	initialBotNotification: LocalizedText;
+	postingSettings?: PostingSettings;
+	threadSettings?: ThreadSettings;
+	createdByUserId: string;
+	updatedAt: string;
+	type?: never;
+	schemaVersion?: never;
+	revision?: never;
+	visibility?: never;
+	deletedAt?: never;
+	handleAtDeletion?: never;
+	avatar?: never;
+	imageGeneration?: never;
+	createdAt?: never;
+} & PublicWorldPromptFields;
+
+export type PublicWorldListSummary = PublicWorldSummary & {
+	forumCount: number;
+	botCount: number;
+};
+
+/**
+ * The human profile header shape visible on `GET /api/humans/:humanHandle`.
+ */
+export type PublicHumanProfileUser = {
+	id: string;
+	handle: string;
+	displayName: LocalizedText;
+	avatarUrl?: string;
+	avatarCrop?: AvatarCrop;
+	type?: never;
+	schemaVersion?: never;
+	revision?: never;
+	createdAt?: never;
+	updatedAt?: never;
+	deletedAt?: never;
+	language?: never;
+	uiLocale?: never;
+	avatar?: never;
+	inferenceSettings?: never;
+	profileComplete?: never;
+	profileCompletedAt?: never;
+};
+
 export type ForumSummary = {
 	id: string;
 	worldId: string;
@@ -370,32 +450,21 @@ export type PublicParticipantTickSettings = {
 };
 
 export type PublicParticipantImportSource = {
-	provider: "chirper";
 	originalHandle: string;
+	provider?: never;
 	originalProfileUrl?: never;
 	apiUrl?: never;
 	importedAt?: never;
 	sourceAvatarUrl?: never;
 };
 
-export type PublicParticipantCloneSourceBot = {
-	handle: string;
-	homeWorldHandle: string;
-	id?: never;
-	homeWorldId?: never;
-	language?: never;
-	instructionLocale?: never;
-	includeLanguageInSystemPrompt?: never;
-	displayName?: never;
-	shortBio?: never;
-	avatarUrl?: never;
-	avatarCrop?: never;
-};
-
 export type PublicParticipantCloneSource = {
-	sourceHandle: string;
-	sourceWorldHandle: string;
-	sourceBot?: PublicParticipantCloneSourceBot;
+	handle: string;
+	worldHandle: string;
+	available: boolean;
+	sourceHandle?: never;
+	sourceWorldHandle?: never;
+	sourceBot?: never;
 	sourceBotId?: never;
 	sourceWorldId?: never;
 	clonedAt?: never;
@@ -467,7 +536,7 @@ function copyPublicAvatarCrop(crop: AvatarCrop): AvatarCrop {
 }
 
 function copyPublicParticipantOwner(
-	owner: PublicUser | PublicParticipantOwner,
+	owner: UserDocument | PublicUser | PublicParticipantOwner,
 ): PublicParticipantOwner {
 	return {
 		id: owner.id,
@@ -476,11 +545,101 @@ function copyPublicParticipantOwner(
 	};
 }
 
+function copyPublicPostingSettings(settings: PostingSettings | undefined): PostingSettings | undefined {
+	if (!settings) return undefined;
+	const copied: PostingSettings = {
+		...(settings.threadBodyCharacters !== undefined ? { threadBodyCharacters: settings.threadBodyCharacters } : {}),
+		...(settings.commentBodyCharacters !== undefined ? { commentBodyCharacters: settings.commentBodyCharacters } : {}),
+	};
+	return Object.keys(copied).length > 0 ? copied : undefined;
+}
+
+function copyPublicThreadSettings(settings: ThreadSettings | undefined): ThreadSettings | undefined {
+	if (!settings) return undefined;
+	return settings.commentLimit !== undefined ? { commentLimit: settings.commentLimit } : undefined;
+}
+
+/**
+ * Construct a `PublicWorldSummary` field by field from source world data.
+ * Never copies or spreads source records or nested objects.
+ */
+export function publicWorldSummary(
+	world: WorldDocument | WorldSummary | PublicWorldSummary,
+): PublicWorldSummary {
+	const avatarUrl = ("avatar" in world && world.avatar ? world.avatar.url : undefined)
+		?? ("avatarUrl" in world ? world.avatarUrl : undefined);
+	const avatarCrop = ("avatar" in world && world.avatar?.crop ? world.avatar.crop : undefined)
+		?? ("avatarCrop" in world ? world.avatarCrop : undefined);
+	const postingSettings = copyPublicPostingSettings(world.postingSettings);
+	const threadSettings = copyPublicThreadSettings(world.threadSettings);
+	const promptFields = (
+		includePublicWorldPrompts ?
+			{
+				prompt: copyPublicLocalizedText(world.prompt ?? { lang: world.language ?? null, text: "" }),
+				recurringPromptEnabled: world.recurringPromptEnabled === true,
+				recurringPrompt: copyPublicLocalizedText(world.recurringPrompt ?? { lang: world.language ?? null, text: "" }),
+			}
+		:	{}
+	) as PublicWorldPromptFields;
+	return {
+		id: world.id,
+		handle: world.handle,
+		language: world.language ?? null,
+		name: copyPublicLocalizedText(world.name),
+		description: copyPublicLocalizedText(world.description),
+		...promptFields,
+		...(avatarUrl ? { avatarUrl } : {}),
+		...(avatarCrop ? { avatarCrop: copyPublicAvatarCrop(avatarCrop) } : {}),
+		initialBotNotification: copyPublicLocalizedText(world.initialBotNotification),
+		...(postingSettings ? { postingSettings } : {}),
+		...(threadSettings ? { threadSettings } : {}),
+		createdByUserId: world.createdByUserId,
+		updatedAt: world.updatedAt,
+	};
+}
+
+export function publicWorldListSummary(
+	world: WorldDocument | WorldSummary | PublicWorldSummary | WorldListSummary | PublicWorldListSummary,
+	counts?: { forumCount: number; botCount: number },
+): PublicWorldListSummary {
+	const forumCount = counts?.forumCount ?? ("forumCount" in world ? world.forumCount : 0);
+	const botCount = counts?.botCount ?? ("botCount" in world ? world.botCount : 0);
+	return {
+		...publicWorldSummary(world),
+		forumCount,
+		botCount,
+	};
+}
+
+/**
+ * Construct a `PublicHumanProfileUser` field by field from source user data.
+ */
+export function publicHumanProfileUser(
+	user: UserDocument | PublicUser | PublicHumanProfileUser,
+): PublicHumanProfileUser {
+	const avatarUrl = ("avatar" in user && user.avatar ? user.avatar.url : undefined)
+		?? ("avatarUrl" in user ? user.avatarUrl : undefined);
+	const avatarCrop = ("avatar" in user && user.avatar?.crop ? user.avatar.crop : undefined)
+		?? ("avatarCrop" in user ? user.avatarCrop : undefined);
+	return {
+		id: user.id,
+		handle: user.handle,
+		displayName: copyPublicLocalizedText(user.displayName),
+		...(avatarUrl ? { avatarUrl } : {}),
+		...(avatarCrop ? { avatarCrop: copyPublicAvatarCrop(avatarCrop) } : {}),
+	};
+}
+
+export function publicParticipantOwner(
+	owner: UserDocument | PublicUser | PublicParticipantOwner,
+): PublicParticipantOwner {
+	return copyPublicParticipantOwner(owner);
+}
+
 function copyPublicParticipantImportSource(
 	importSource: ChirperImportSource | PublicParticipantImportSource,
 ): PublicParticipantImportSource {
 	return {
-		provider: importSource.provider,
 		originalHandle: importSource.originalHandle,
 	};
 }
@@ -488,15 +647,25 @@ function copyPublicParticipantImportSource(
 function copyPublicParticipantCloneSource(
 	cloneSource: BotCloneSourceSummary | PublicParticipantCloneSource,
 ): PublicParticipantCloneSource {
+	if ("available" in cloneSource && typeof cloneSource.available === "boolean") {
+		return {
+			handle: cloneSource.handle,
+			worldHandle: cloneSource.worldHandle,
+			available: cloneSource.available,
+		};
+	}
+	const summary = cloneSource as BotCloneSourceSummary;
+	if (summary.sourceBot) {
+		return {
+			handle: summary.sourceBot.handle,
+			worldHandle: summary.sourceBot.homeWorldHandle,
+			available: true,
+		};
+	}
 	return {
-		sourceHandle: cloneSource.sourceHandle,
-		sourceWorldHandle: cloneSource.sourceWorldHandle,
-		...(cloneSource.sourceBot ? {
-			sourceBot: {
-				handle: cloneSource.sourceBot.handle,
-				homeWorldHandle: cloneSource.sourceBot.homeWorldHandle,
-			},
-		} : {}),
+		handle: summary.sourceHandle,
+		worldHandle: summary.sourceWorldHandle,
+		available: false,
 	};
 }
 
@@ -518,13 +687,16 @@ export function publicParticipantSummary(
 		?? ("avatarUrl" in bot ? bot.avatarUrl : undefined);
 	const avatarCrop = ("avatar" in bot && bot.avatar?.crop ? bot.avatar.crop : undefined)
 		?? ("avatarCrop" in bot ? bot.avatarCrop : undefined);
+	const paused = !bot.tickSettings.enabled;
 	const lastActiveAt =
-		options.lastActiveAt !== undefined ?
+		paused ? undefined
+		: options.lastActiveAt !== undefined ?
 			(options.lastActiveAt ?? bot.createdAt)
 		: "lastActiveAt" in bot ? bot.lastActiveAt
 		: undefined;
 	const nextDueAt =
-		options.nextDueAt !== undefined ?
+		paused ? undefined
+		: options.nextDueAt !== undefined ?
 			options.nextDueAt
 		: "nextDueAt" in bot ? bot.nextDueAt
 		: undefined;
@@ -699,22 +871,61 @@ export type AccountDeletionResult =
 	  };
 
 export type HumanOwnedForumGroup = {
-	world: WorldSummary;
+	world: PublicWorldSummary;
 	forums: ForumSummary[];
 };
 
 export type HumanOwnedBotGroup = {
-	world: WorldSummary;
+	world: PublicWorldSummary;
 	bots: PublicBotSummary[];
 };
 
-export type HumanProfileDeleteBlockingBot = BotPublicProfile & {
-	owner?: PublicUser;
+export type HumanProfileDeleteBlockingWorld = {
+	id: string;
+	handle: string;
+	name?: never;
+	description?: never;
+	prompt?: never;
+	recurringPromptEnabled?: never;
+	recurringPrompt?: never;
+	initialBotNotification?: never;
+	avatar?: never;
+	avatarUrl?: never;
+	avatarCrop?: never;
+	imageGeneration?: never;
+	postingSettings?: never;
+	threadSettings?: never;
+	createdByUserId?: never;
+	createdAt?: never;
+	updatedAt?: never;
+};
+
+export type HumanProfileDeleteBlockingBot = {
+	id: string;
+	homeWorldId: string;
+	homeWorldHandle: string;
+	handle: string;
+	owner?: PublicParticipantOwner;
+	language?: never;
+	displayName?: never;
+	shortBio?: never;
+	avatar?: never;
+	avatarUrl?: never;
+	avatarCrop?: never;
+	prompt?: never;
+	inferenceSettings?: never;
+	toolSettings?: never;
+	postingSettings?: never;
+	timeSettings?: never;
+	tickSettings?: never;
+	localOverrides?: never;
+	createdAt?: never;
+	updatedAt?: never;
 };
 
 export type HumanProfileDeleteBlocker = {
 	type: "foreign_bots_in_owned_world";
-	world: WorldSummary;
+	world: HumanProfileDeleteBlockingWorld;
 	bots: HumanProfileDeleteBlockingBot[];
 };
 
@@ -724,8 +935,8 @@ export type HumanProfileDeleteEligibility = {
 };
 
 export type HumanProfile = {
-	user: PublicUser;
-	worlds: WorldSummary[];
+	user: PublicHumanProfileUser;
+	worlds: PublicWorldSummary[];
 	forumsByWorld: HumanOwnedForumGroup[];
 	botsByWorld: HumanOwnedBotGroup[];
 	totals: HumanOwnedTotals;
@@ -734,7 +945,7 @@ export type HumanProfile = {
 };
 
 export type ThreadSummary = {
-	inferenceAttribution?: import("./runtime").InferenceAttribution;
+	inferenceAttribution?: import("./runtime").PublicInferenceAttribution;
 	id: string;
 	rootCommentId: string;
 	worldId: string;
@@ -798,7 +1009,7 @@ export type PostSearchResponse = {
 };
 
 export type ThreadSearchHit = {
-	inferenceAttribution?: import("./runtime").InferenceAttribution;
+	inferenceAttribution?: import("./runtime").PublicInferenceAttribution;
 	threadId: string;
 	commentId?: string;
 	rootCommentId?: string;
@@ -821,7 +1032,7 @@ export type BotActivityCommentContext = {
 	bodyPreview: LocalizedText;
 };
 
-export type BotActivityItem = { inferenceAttribution?: import("./runtime").InferenceAttribution } & (
+export type BotActivityItem = { inferenceAttribution?: import("./runtime").PublicInferenceAttribution } & (
 	| {
 			type: "thread";
 			id: string;

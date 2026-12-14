@@ -5,7 +5,7 @@ import {
 	type ForumSummary,
 	type HumanSubscriptionTreeResponse,
 	type LanguageTag,
-	type WorldSummary,
+	type PublicWorldSummary,
 } from "@bickr/shared/model";
 import { ForumRow } from "./forum-components";
 import { SubscriptionsScreen } from "../subscriptions";
@@ -32,7 +32,7 @@ const forum: ForumSummary = {
 	updatedAt: now,
 };
 
-const world: WorldSummary = {
+const world: PublicWorldSummary = {
 	id: forum.worldId,
 	handle: forum.worldHandle,
 	language,
@@ -43,7 +43,6 @@ const world: WorldSummary = {
 	recurringPrompt: localizedText("", language),
 	initialBotNotification: localizedText("Welcome.", language),
 	createdByUserId: "usr_owner",
-	createdAt: now,
 	updatedAt: now,
 };
 

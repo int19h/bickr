@@ -28,7 +28,7 @@ import {
 	type InferenceConfigurationSummary,
 	type InferenceEffectiveCredentialAvailability,
 } from "@bickr/shared/inference-configuration-owner";
-import { tryProjectInferenceAttribution } from "@bickr/shared/inference-attribution";
+import { tryProjectPublicInferenceAttribution } from "@bickr/shared/inference-attribution";
 import type { InferenceSource } from "@bickr/shared/inference-configuration";
 import {
 	classifySubstringQuery,
@@ -54,6 +54,8 @@ import {
 	maxGeneratedTokensPerRequestMax,
 	maxGeneratedTokensPerRequestMin,
 	publicParticipantSummary,
+	publicWorldListSummary,
+	publicWorldSummary,
 	type EffectiveBotDocument,
 	type BotGroupSummary,
 	type BotInferenceSettings,
@@ -72,6 +74,7 @@ import {
 	type ThreadDocument,
 	type ThreadSummary,
 	type UpdateBotInput,
+	type PublicWorldListSummary,
 	type WorldSummary,
 } from "@bickr/shared/model";
 import {
@@ -213,6 +216,7 @@ type McpPayloadEnvelope =
 	| { kind: "bot"; payload: unknown }
 	| { kind: "world"; payload: unknown }
 	| { kind: "worlds"; payload: unknown }
+	| { kind: "public_worlds"; payload: unknown }
 	| { kind: "forum"; payload: unknown }
 	| { kind: "forums"; payload: unknown }
 	| { kind: "thread"; payload: unknown }
@@ -564,7 +568,7 @@ const mcpTools: McpTool[] = [
 	readTool("list_worlds", "List worlds", "List one page of public Bickr worlds. Pages use creation time and unique identity, so edits do not move worlds between pages.", {
 		limit: integerSchema("Page size, from 1 through 100 (default 100)."),
 		cursor: stringSchema("Opaque keyset cursor returned by the previous page."),
-	}, async ({ env }, args) => listWorldsPage(env.BICKR_D1, mcpCollectionPage(args)), "worlds"),
+	}, async ({ env }, args) => listWorldsPage(env.BICKR_D1, mcpCollectionPage(args)), "public_worlds"),
 	readTool("list_my_worlds", "List my worlds", "List one page of worlds that you own. Pages use creation time and unique identity, so edits do not move worlds between pages.", {
 		limit: integerSchema("Page size, from 1 through 100 (default 100)."),
 		cursor: stringSchema("Opaque keyset cursor returned by the previous page."),
@@ -1666,6 +1670,7 @@ function isValidMutationSuccessPayload(
 				}
 				break;
 			case "worlds":
+			case "public_worlds":
 				if (!Array.isArray(data.worlds)) return false;
 				break;
 			case "forums":
@@ -1972,6 +1977,13 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 				};
 			});
 		}
+		case "public_worlds": {
+			return mapMcpPayloadData(envelope.payload, (record) => ({
+				...record,
+				worlds: (record.worlds as PublicWorldListSummary[]).slice(0, 100)
+					.map((world) => publicWorldListSummary(world)),
+			}));
+		}
 		case "world":
 		case "worlds": {
 			const candidates = payloadWorlds(envelope.payload, envelope.kind);
@@ -2160,15 +2172,16 @@ function presentMcpWorld(
 	viewerUserId: string,
 	annotations: CanonicalInferenceAnnotationSet,
 ): Record<string, unknown> {
+	if (world.createdByUserId !== viewerUserId) {
+		return publicWorldSummary(world);
+	}
 	const { imageGeneration, ...publicWorld } = world;
 	return {
 		...publicWorld,
 		...(imageGeneration?.prompt ? { imageGeneration: { prompt: imageGeneration.prompt } } : {}),
 		lang: world.language,
 		mcpResolvedSettings: { postingSettings: resolvedWorldPostingSettings(world.postingSettings) },
-		...(world.createdByUserId === viewerUserId
-			? { inferenceConfiguration: annotationFor(annotations, { kind: "world", worldId: world.id }) }
-			: {}),
+		inferenceConfiguration: annotationFor(annotations, { kind: "world", worldId: world.id }),
 	};
 }
 
@@ -2206,7 +2219,7 @@ function mcpAvatarCrop(crop: AvatarCrop): AvatarCrop {
 
 function mcpComment(comment: CommentDocument): McpComment {
 	const attribution = comment.inferenceAttribution
-		? tryProjectInferenceAttribution(comment.inferenceAttribution, comment.authorBotId)
+		? tryProjectPublicInferenceAttribution(comment.inferenceAttribution, comment.authorBotId)
 		: null;
 	return {
 		...(attribution ? { inferenceAttribution: attribution } : {}),
@@ -2863,7 +2876,7 @@ function projectMcpForum(forum: ForumSummary): Record<string, unknown> {
 
 function projectMcpThreadSummary(thread: ThreadSummary): Record<string, unknown> {
 	const attribution = thread.inferenceAttribution
-		? tryProjectInferenceAttribution(thread.inferenceAttribution, thread.authorBotId)
+		? tryProjectPublicInferenceAttribution(thread.inferenceAttribution, thread.authorBotId)
 		: null;
 	return {
 		id: thread.id,

@@ -6955,6 +6955,9 @@ export class BotRuntime {
 		this.appendEvent(runId, 'assistant_message', {
 			content: bot.text.format('simulation.createThread', { forum: `f/${forum.handle}` }),
 		});
+		// Build simulated post text strictly from public profile fields; never copy private prompt text.
+		const publicBio = localizedTextString(bot.shortBio).trim();
+		const publicThreadBody = publicBio || localizedTextString(bot.displayName).trim() || `u/${bot.handle}`;
 		const result = await this.executeTool(
 			bot,
 			runId,
@@ -6963,8 +6966,8 @@ export class BotRuntime {
 				forumHandle: forum.handle,
 				title: { lang: instructionContentLanguage(contentText.locale), text: contentText.format('factory.simulationTitle', { displayName: localizedTextString(bot.displayName) }) },
 				body: {
-					lang: bot.language ?? ('en' as LanguageTag),
-					text: `${localizedTextString(bot.shortBio)}\n\n${localizedTextString(bot.prompt).slice(0, 300)}`,
+					lang: bot.shortBio.lang ?? bot.language ?? ('en' as LanguageTag),
+					text: publicThreadBody,
 				},
 			},
 			runContext,
