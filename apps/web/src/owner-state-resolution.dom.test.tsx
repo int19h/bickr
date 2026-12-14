@@ -1057,4 +1057,257 @@ describe("App authoritative owner state, world detail list resilience, and exter
 		await flush(6);
 		expect(publicRetryCalls).toBe(2);
 	});
+
+	it("refreshes participants and forums on World Edit for owner and read-only viewer, disables Delete while refresh is in flight, and shows new participants on Bots", async () => {
+		const addedBot = makePublicBot({
+			id: "bot_bob_added",
+			homeWorldId: publicWorld.id,
+			homeWorldHandle: publicWorld.handle,
+			handle: "late-joiner",
+			displayName: localizedText("Late Joiner Bot", en),
+			ownerUserId: bob.id,
+			owner: { id: bob.id, handle: "bob", displayName: localizedText("Bob", en) },
+		});
+		const addedForum = {
+			id: "frm_new",
+			worldId: publicWorld.id,
+			worldHandle: publicWorld.handle,
+			handle: "announcements",
+			language: en,
+			description: localizedText("Fresh announcements forum.", en),
+			readOnly: false,
+			createdByUserId: bob.id,
+			createdAt: later,
+			updatedAt: later,
+		};
+
+		// 1. Owner (Alice) on /w/primary/edit: empty list -> Bob adds a participant -> Refresh on Edit ->
+		//    go Back while refresh is still in flight (Delete must be disabled!) -> release refresh -> new bot shown, Delete stays disabled.
+		window.history.replaceState({}, "", "/w/primary/edit");
+		let ownerBotsCalls = 0;
+		let ownerForumsCalls = 0;
+		let ownerWorldCalls = 0;
+		let ownerPublicWorldsCalls = 0;
+		let releaseOwnerRefreshBots!: () => void;
+		const ownerRefreshBotsGate = new Promise<void>((resolve) => {
+			releaseOwnerRefreshBots = resolve;
+		});
+
+		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+			const url = String(input);
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") {
+				ownerPublicWorldsCalls += 1;
+				return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+			}
+			if (url === "/api/me/worlds/wld_primary") {
+				ownerWorldCalls += 1;
+				return jsonRes({ ok: true, data: { world: ownedWorld } });
+			}
+			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") {
+				ownerForumsCalls += 1;
+				return jsonRes({ ok: true, data: { forums: ownerForumsCalls === 1 ? [] : [addedForum] } });
+			}
+			if (url === "/api/worlds/primary/bots") {
+				ownerBotsCalls += 1;
+				if (ownerBotsCalls === 1) {
+					return jsonRes({ ok: true, data: { worldId: publicWorld.id, bots: [] } });
+				}
+				await ownerRefreshBotsGate;
+				return jsonRes({ ok: true, data: { worldId: publicWorld.id, bots: [addedBot] } });
+			}
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(10);
+		expect(ownerBotsCalls).toBe(1);
+		expect(ownerForumsCalls).toBe(1);
+		expect(ownerWorldCalls).toBe(1);
+
+		const ownerRefreshBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+		);
+		expect(ownerRefreshBtn).toBeDefined();
+		act(() => { ownerRefreshBtn!.click(); });
+		await flush(4);
+
+		// Refresh started participants, forums, and the single owner world read (without a competing /api/worlds call).
+		expect(ownerBotsCalls).toBe(2);
+		expect(ownerForumsCalls).toBe(2);
+		expect(ownerWorldCalls).toBe(2);
+		expect(ownerPublicWorldsCalls).toBe(1);
+
+		// Return to World Detail via the world title back-link while the participant refresh is still outstanding:
+		// the earlier empty result must NOT enable Delete!
+		const backBtn = container.querySelector<HTMLButtonElement>("button.back-link");
+		expect(backBtn).not.toBeNull();
+		act(() => { backBtn!.click(); });
+		await flush(6);
+		expect(window.location.pathname).toBe("/w/primary");
+		expect(findButton("Delete")?.disabled).toBe(true);
+		expect(container.textContent).toContain("announcements");
+
+		// Switch to Bots tab, then release the refresh returning Bob's new participant.
+		const botsTabLink = Array.from(container.querySelectorAll('a[role="tab"]')).find(
+			(el) => el.textContent?.includes("Bots"),
+		) as HTMLAnchorElement | undefined;
+		expect(botsTabLink).toBeDefined();
+		act(() => { botsTabLink!.click(); });
+		await flush(4);
+		expect(findButton("Delete")?.disabled).toBe(true);
+
+		releaseOwnerRefreshBots();
+		await flush(10);
+		expect(container.textContent).toContain("Late Joiner Bot");
+		expect(container.textContent).not.toContain("No bots in this world");
+		expect(findButton("Delete")?.disabled).toBe(true);
+
+		act(() => { root.unmount(); });
+		root = createRoot(container);
+
+		// 2. Read-only viewer (Bob) on /w/primary/edit (World View): empty list -> Alice adds a participant ->
+		//    Refresh on View -> Back -> Bots shows the new participant, with zero /api/me/worlds/* calls.
+		window.history.replaceState({}, "", "/w/primary/edit");
+		let viewerBotsCalls = 0;
+		let viewerForumsCalls = 0;
+		let viewerOwnerWorldCalls = 0;
+
+		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+			const url = String(input);
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: bob } });
+			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+			if (url.startsWith("/api/me/worlds")) {
+				viewerOwnerWorldCalls += 1;
+				return jsonRes({ ok: true, data: { world: ownedWorld } });
+			}
+			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") {
+				viewerForumsCalls += 1;
+				return jsonRes({ ok: true, data: { forums: viewerForumsCalls === 1 ? [] : [addedForum] } });
+			}
+			if (url === "/api/worlds/primary/bots") {
+				viewerBotsCalls += 1;
+				return jsonRes({
+					ok: true,
+					data: { worldId: publicWorld.id, bots: viewerBotsCalls === 1 ? [] : [addedBot] },
+				});
+			}
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(10);
+		expect(viewerOwnerWorldCalls).toBe(0);
+		expect(viewerBotsCalls).toBe(1);
+		expect(viewerForumsCalls).toBe(1);
+
+		const viewerRefreshBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+		);
+		expect(viewerRefreshBtn).toBeDefined();
+		act(() => { viewerRefreshBtn!.click(); });
+		await flush(10);
+
+		expect(viewerOwnerWorldCalls).toBe(0);
+		expect(viewerBotsCalls).toBe(2);
+		expect(viewerForumsCalls).toBe(2);
+
+		const viewerBackBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.textContent?.trim().includes("Back"),
+		);
+		expect(viewerBackBtn).toBeDefined();
+		act(() => { viewerBackBtn!.click(); });
+		await flush(6);
+		expect(container.textContent).toContain("announcements");
+
+		const viewerBotsTab = Array.from(container.querySelectorAll('a[role="tab"]')).find(
+			(el) => el.textContent?.includes("Bots"),
+		) as HTMLAnchorElement | undefined;
+		expect(viewerBotsTab).toBeDefined();
+		act(() => { viewerBotsTab!.click(); });
+		await flush(6);
+
+		expect(container.textContent).toContain("Late Joiner Bot");
+		expect(container.textContent).not.toContain("No bots in this world");
+	});
+
+	it("recovers a failed initial participant list via Refresh on World Edit for both owner and read-only viewer", async () => {
+		const recoveredBot = makePublicBot({
+			id: "bot_recovered",
+			homeWorldId: publicWorld.id,
+			homeWorldHandle: publicWorld.handle,
+			handle: "recovered-bot",
+			displayName: localizedText("Recovered Bot", en),
+			ownerUserId: bob.id,
+			owner: { id: bob.id, handle: "bob", displayName: localizedText("Bob", en) },
+		});
+
+		for (const viewer of [alice, bob] as const) {
+			window.history.replaceState({}, "", "/w/primary/edit");
+			let botsCalls = 0;
+
+			vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+				const url = String(input);
+				if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: viewer } });
+				if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+				if (url === "/api/me/worlds/wld_primary") return jsonRes({ ok: true, data: { world: ownedWorld } });
+				if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+				if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+				if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+				if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { forums: [] } });
+				if (url === "/api/worlds/primary/bots") {
+					botsCalls += 1;
+					if (botsCalls === 1) {
+						return jsonRes({ ok: false, error: "server_error", message: "Initial list failed." }, 500);
+					}
+					return jsonRes({ ok: true, data: { worldId: publicWorld.id, bots: [recoveredBot] } });
+				}
+				if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+				return jsonRes({ ok: true, data: {} });
+			}));
+
+			act(() => { root.render(<App />); });
+			await flush(10);
+			expect(botsCalls).toBe(1);
+
+			const refreshBtn = Array.from(container.querySelectorAll("button")).find(
+				(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+			);
+			expect(refreshBtn).toBeDefined();
+			act(() => { refreshBtn!.click(); });
+			await flush(10);
+			expect(botsCalls).toBe(2);
+
+			const backBtn = Array.from(container.querySelectorAll("button")).find(
+				(btn) => btn.textContent?.trim().includes("Back"),
+			);
+			expect(backBtn).toBeDefined();
+			act(() => { backBtn!.click(); });
+			await flush(6);
+
+			const botsTab = Array.from(container.querySelectorAll('a[role="tab"]')).find(
+				(el) => el.textContent?.includes("Bots"),
+			) as HTMLAnchorElement | undefined;
+			expect(botsTab).toBeDefined();
+			act(() => { botsTab!.click(); });
+			await flush(6);
+
+			expect(container.textContent).toContain("Recovered Bot");
+			expect(container.textContent).not.toContain("Could not load participants");
+			if (viewer.id === alice.id) {
+				expect(findButton("Delete")?.disabled).toBe(true);
+			}
+
+			act(() => { root.unmount(); });
+			root = createRoot(container);
+		}
+	});
 });

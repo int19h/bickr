@@ -1127,12 +1127,12 @@ function App() {
 			}
 			if (route === "world-edit" || route === "world-avatar") {
 				if (editWorld) {
-					const requests: Promise<unknown>[] = [];
+					const requests: Promise<unknown>[] = [
+						loadForums(editWorld.handle),
+						loadWorldBots(editWorld.handle, editWorld.id),
+					];
 					if (isEditWorldOwner && ownerWorldVisitKey) {
 						requests.push(loadOwnerWorldVisit(ownerWorldVisitKey, routeVisitSeq, editWorld.id).catch(() => undefined));
-					}
-					if (route === "world-avatar") {
-						requests.push(loadWorldBots(editWorld.handle, editWorld.id));
 					}
 					await Promise.all(requests);
 				}
@@ -1336,6 +1336,11 @@ function App() {
 		const startedViewerGen = viewerGenerationRef.current;
 		const startedWorldId = worldIdOverride ?? worldsRef.current.find((world) => world.handle === worldHandle)?.id ?? null;
 		const requestSeq = ++worldBotsRequestSeqRef.current;
+		if (startedWorldId) {
+			setWorldBotsConfirmedEmptyById((current) => (
+				current[startedWorldId] ? { ...current, [startedWorldId]: false } : current
+			));
+		}
 		setWorldBotsLoadState({
 			status: "loading",
 			worldHandle,
