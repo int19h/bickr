@@ -44,6 +44,39 @@ export function worldRecurringPromptIsValid(enabled: boolean, text: string): boo
 
 export type OwnerReadDisplayStatus = "loading" | "ready" | "unauthorized" | "unavailable" | "failed";
 
+type WorldEditFormValues = {
+	handle: string;
+	language: string;
+	name: string;
+	description: string;
+	prompt: string;
+	recurringPromptEnabled: boolean;
+	recurringPrompt: string;
+	initialBotNotification: string;
+	threadBodyCharacters: string;
+	commentBodyCharacters: string;
+	threadCommentLimit: string;
+};
+
+function worldEditFormValues(world: WorldView | WorldSummary, ownerWorld: WorldSummary | null): WorldEditFormValues {
+	const promptField = world.prompt ?? ownerWorld?.prompt;
+	const recurringPromptEnabledField = world.recurringPromptEnabled ?? ownerWorld?.recurringPromptEnabled;
+	const recurringPromptField = world.recurringPrompt ?? ownerWorld?.recurringPrompt;
+	return {
+		handle: world.handle,
+		language: languageDraftValue(world.language, textLang(world.name) ?? defaultLanguageTag),
+		name: textValue(world.name),
+		description: textValue(world.description),
+		prompt: textValue(promptField),
+		recurringPromptEnabled: Boolean(recurringPromptEnabledField),
+		recurringPrompt: textValue(recurringPromptField),
+		initialBotNotification: textValue(world.initialBotNotification),
+		threadBodyCharacters: optionalNumberDraftValue(world.postingSettings?.threadBodyCharacters),
+		commentBodyCharacters: optionalNumberDraftValue(world.postingSettings?.commentBodyCharacters),
+		threadCommentLimit: optionalNumberDraftValue(world.threadSettings?.commentLimit),
+	};
+}
+
 export function WorldEditPage({
 	busy,
 	onBack,
@@ -56,7 +89,7 @@ export function WorldEditPage({
 }: {
 	busy: boolean;
 	onBack: () => void;
-	onSave: (input: UpdateWorldInput) => Promise<boolean>;
+	onSave: (input: UpdateWorldInput) => Promise<boolean | WorldSummary | null>;
 	onWorldUpdated: (world: WorldSummary) => void;
 	ownedWorld?: WorldSummary | null;
 	ownedWorldStatus?: OwnerReadDisplayStatus;
@@ -73,43 +106,39 @@ export function WorldEditPage({
 		promptField !== undefined
 		&& recurringPromptEnabledField !== undefined
 		&& recurringPromptField !== undefined;
-	const savedWorldLanguage = languageDraftValue(world.language, textLang(world.name) ?? defaultLanguageTag);
-	const savedName = textValue(world.name);
-	const savedDescription = textValue(world.description);
-	const savedPrompt = textValue(promptField);
-	const savedRecurringPromptEnabled = Boolean(recurringPromptEnabledField);
-	const savedRecurringPrompt = textValue(recurringPromptField);
-	const savedInitialBotNotification = textValue(world.initialBotNotification);
-	const savedThreadBodyCharacters = optionalNumberDraftValue(world.postingSettings?.threadBodyCharacters);
-	const savedCommentBodyCharacters = optionalNumberDraftValue(world.postingSettings?.commentBodyCharacters);
-	const savedThreadCommentLimit = optionalNumberDraftValue(world.threadSettings?.commentLimit);
-	const serverKey = JSON.stringify([
-		world.handle,
-		savedWorldLanguage,
-		savedName,
-		savedDescription,
-		savedPrompt,
-		savedRecurringPromptEnabled,
-		savedRecurringPrompt,
-		savedInitialBotNotification,
-		savedThreadBodyCharacters,
-		savedCommentBodyCharacters,
-		savedThreadCommentLimit,
-	]);
-	const [handle, setHandle] = useState(world.handle);
-	const [language, setLanguage] = useState(savedWorldLanguage);
-	const [name, setName] = useState(savedName);
-	const [description, setDescription] = useState(savedDescription);
-	const [prompt, setPrompt] = useState(savedPrompt);
-	const [recurringPromptEnabled, setRecurringPromptEnabled] = useState(savedRecurringPromptEnabled);
-	const [recurringPrompt, setRecurringPrompt] = useState(savedRecurringPrompt);
-	const [initialBotNotification, setInitialBotNotification] = useState(savedInitialBotNotification);
-	const [threadBodyCharacters, setThreadBodyCharacters] = useState(savedThreadBodyCharacters);
-	const [commentBodyCharacters, setCommentBodyCharacters] = useState(savedCommentBodyCharacters);
-	const [threadCommentLimit, setThreadCommentLimit] = useState(savedThreadCommentLimit);
+	const serverValues = worldEditFormValues(world, ownerWorld);
+	const serverKey = JSON.stringify(serverValues);
+	const [handle, setHandle] = useState(serverValues.handle);
+	const [language, setLanguage] = useState(serverValues.language);
+	const [name, setName] = useState(serverValues.name);
+	const [description, setDescription] = useState(serverValues.description);
+	const [prompt, setPrompt] = useState(serverValues.prompt);
+	const [recurringPromptEnabled, setRecurringPromptEnabled] = useState(serverValues.recurringPromptEnabled);
+	const [recurringPrompt, setRecurringPrompt] = useState(serverValues.recurringPrompt);
+	const [initialBotNotification, setInitialBotNotification] = useState(serverValues.initialBotNotification);
+	const [threadBodyCharacters, setThreadBodyCharacters] = useState(serverValues.threadBodyCharacters);
+	const [commentBodyCharacters, setCommentBodyCharacters] = useState(serverValues.commentBodyCharacters);
+	const [threadCommentLimit, setThreadCommentLimit] = useState(serverValues.threadCommentLimit);
+	const draftKey = JSON.stringify({
+		handle,
+		language,
+		name,
+		description,
+		prompt,
+		recurringPromptEnabled,
+		recurringPrompt,
+		initialBotNotification,
+		threadBodyCharacters,
+		commentBodyCharacters,
+		threadCommentLimit,
+	} satisfies WorldEditFormValues);
 	const syncedRef = useRef({ id: world.id, key: serverKey });
-	const dirtyRef = useRef(false);
-	const acceptNextSyncRef = useRef(false);
+	const draftKeyRef = useRef(draftKey);
+	draftKeyRef.current = draftKey;
+	const mountedRef = useRef(true);
+	useEffect(() => () => {
+		mountedRef.current = false;
+	}, []);
 	const [uploadOpen, setUploadOpen] = useState(false);
 	const [cropOpen, setCropOpen] = useState(false);
 	const [deleteAvatarConfirm, setDeleteAvatarConfirm] = useState(false);
@@ -122,45 +151,36 @@ export function WorldEditPage({
 	} as const;
 	const configuration = useFixedConfiguration(readonly ? null : fixedConfigurationReference(configurationTarget));
 
+	function applyFormValues(values: WorldEditFormValues): void {
+		setHandle(values.handle);
+		setLanguage(values.language);
+		setName(values.name);
+		setDescription(values.description);
+		setPrompt(values.prompt);
+		setRecurringPromptEnabled(values.recurringPromptEnabled);
+		setRecurringPrompt(values.recurringPrompt);
+		setInitialBotNotification(values.initialBotNotification);
+		setThreadBodyCharacters(values.threadBodyCharacters);
+		setCommentBodyCharacters(values.commentBodyCharacters);
+		setThreadCommentLimit(values.threadCommentLimit);
+	}
+
 	useEffect(() => {
 		if (syncedRef.current.id !== world.id) {
 			syncedRef.current = { id: world.id, key: serverKey };
-			acceptNextSyncRef.current = false;
-		} else if (syncedRef.current.key === serverKey) {
-			acceptNextSyncRef.current = false;
+			applyFormValues(serverValues);
 			return;
-		} else if (dirtyRef.current && !acceptNextSyncRef.current) {
-			return;
-		} else {
-			syncedRef.current = { id: world.id, key: serverKey };
-			acceptNextSyncRef.current = false;
 		}
-		setHandle(world.handle);
-		setLanguage(savedWorldLanguage);
-		setName(savedName);
-		setDescription(savedDescription);
-		setPrompt(savedPrompt);
-		setRecurringPromptEnabled(savedRecurringPromptEnabled);
-		setRecurringPrompt(savedRecurringPrompt);
-		setInitialBotNotification(savedInitialBotNotification);
-		setThreadBodyCharacters(savedThreadBodyCharacters);
-		setCommentBodyCharacters(savedCommentBodyCharacters);
-		setThreadCommentLimit(savedThreadCommentLimit);
-	}, [
-		savedCommentBodyCharacters,
-		savedDescription,
-		savedInitialBotNotification,
-		savedName,
-		savedPrompt,
-		savedRecurringPrompt,
-		savedRecurringPromptEnabled,
-		savedThreadBodyCharacters,
-		savedThreadCommentLimit,
-		savedWorldLanguage,
-		serverKey,
-		world.handle,
-		world.id,
-	]);
+		if (syncedRef.current.key === serverKey) {
+			return;
+		}
+		const hasLocalEdits = draftKeyRef.current !== syncedRef.current.key && draftKeyRef.current !== serverKey;
+		if (hasLocalEdits) {
+			return;
+		}
+		syncedRef.current = { id: world.id, key: serverKey };
+		applyFormValues(serverValues);
+	}, [serverKey, world.id]);
 
 	const threadBodyCharactersValue = parseOptionalPositiveInteger(threadBodyCharacters);
 	const commentBodyCharactersValue = parseOptionalPositiveInteger(commentBodyCharacters);
@@ -191,14 +211,13 @@ export function WorldEditPage({
 		threadBodyCharactersValue !== (world.postingSettings?.threadBodyCharacters ?? null) ||
 		commentBodyCharactersValue !== (world.postingSettings?.commentBodyCharacters ?? null) ||
 		threadCommentLimitValue !== (world.threadSettings?.commentLimit ?? null);
-	dirtyRef.current = dirty;
 
 	async function submit(): Promise<void> {
 		if (readonly) {
 			return;
 		}
-		acceptNextSyncRef.current = true;
-		const ok = await onSave({
+		const submittedDraftKey = draftKeyRef.current;
+		const saved = await onSave({
 			handle,
 			language: savedLanguage,
 			name: localizedDraft(name, language),
@@ -213,8 +232,13 @@ export function WorldEditPage({
 			},
 			threadSettings: { commentLimit: threadCommentLimitValue },
 		});
-		if (!ok) {
-			acceptNextSyncRef.current = false;
+		if (!mountedRef.current || !saved) {
+			return;
+		}
+		if (typeof saved === "object" && saved.id === world.id && draftKeyRef.current === submittedDraftKey) {
+			const savedValues = worldEditFormValues(saved, saved);
+			syncedRef.current = { id: saved.id, key: JSON.stringify(savedValues) };
+			applyFormValues(savedValues);
 		}
 	}
 

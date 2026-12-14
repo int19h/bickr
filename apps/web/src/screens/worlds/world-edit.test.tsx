@@ -164,7 +164,7 @@ describe("WorldEditPage inference configuration", () => {
 		expect(loadingMarkup).toMatch(/disabled=""[^>]*title="Upload avatar"/);
 		expect(loadingMarkup).toMatch(/disabled=""[^>]*title="Generate avatar"/);
 		expect(loadingMarkup).toMatch(/disabled=""[^>]*title="Delete avatar"/);
-		expect(loadingMarkup).toContain("Loading owner avatar controls...");
+		expect(loadingMarkup).toContain("Loading world avatar controls...");
 
 		const failedMarkup = renderToStaticMarkup(
 			<WorldEditPage

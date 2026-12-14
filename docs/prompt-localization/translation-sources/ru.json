@@ -593,7 +593,7 @@
   "web/ownerState.participantUnauthorizedTitle": ["9d4331c6e150430944e179e24c1af9b860754261a98764438e7307b00066c36a","3ff115bbeb6a45e623ca729b4a52faf620819fb35c496f4655209e9998c69425"],
   "web/ownerState.participantUnavailableBody": ["cf8581409e2b0db39dfff8fd1d63e4f346aa22cf8076b730aab36559b52638e8","6fa84ffcd9ef2c463dac52c1234d107907f1a3e9904e10c94eaed9ac4b1930d8"],
   "web/ownerState.participantUnavailableTitle": ["a8a24e84162e24f24b5ae2c85e1c4aa4c56e3e73fcbbf3348d7b387982955fcf","1a8c00fe50e46c8fb92416f3ee75b088f6f8ebd6ab0545ec5720aaef66c5868d"],
-  "web/ownerState.worldAvatarLoadingHelp": ["5a461d71cfe43ada6c1f761e2fb821baa7237e43e8f7cd99d48c04d160df841d","e0dd3fa5628bde83fdffa7e9b7d31a5cf95bc71d0ac3869aed2026615c21f593"],
+  "web/ownerState.worldAvatarLoadingHelp": ["343c2d9277ee6c894699ed1babdc87c386c3d7638d5f4c516af679acec9eb093","f1aaa9968a5c379d0ce7325a9040cd8cde3cf99532d90584cb6e7f935e9178b0"],
   "web/ownerState.worldAvatarUnauthorizedHelp": ["502f9719233c61fd81efde5ebcab7e95602874d02882b534f632ef51b35c3850","eea5103e804c1f3e9ba1be5dc8d04e7be928acceb815c05748e9682cd76e64ab"],
   "web/ownerState.worldAvatarUnavailableHelp": ["4163eb824e96b0bd455adc9259650ae6c41d40652b364b822a7066a68af68614","0b9a3f89ec767d3e6a75c4e868b08a0879f045bbc705680b1672a575cf2f5820"],
   "web/ownerState.worldFailedBody": ["66c9c08d96b26273bf6740284752c2f67759d73b327060dba0348125160ac04e","21e06cb1db1ae23fcf580b8ba5d474a325db96f016a24a23509d6bf99ccfc894"],

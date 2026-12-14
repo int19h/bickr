@@ -56,11 +56,18 @@ export type PromptBudgetState =
 	| { status: "ready"; budget: BotContextBudget; requestKey: string }
 	| { status: "error"; message: string; requestKey: string };
 
+export type StashedBotEditDraft = {
+	draft: BotEditDraft;
+	syncedKey: string;
+};
+
 export function BotEdit({
 	bot,
 	busy,
+	initialStashedDraft = null,
 	onBack,
 	onDelete,
+	onDraftChange,
 	onRelinkClone,
 	onSave,
 	onUnlinkClone,
@@ -70,21 +77,28 @@ export function BotEdit({
 }: {
 	bot: BotSummary;
 	busy: boolean;
+	initialStashedDraft?: StashedBotEditDraft | null;
 	onBack: () => void;
 	onDelete: (bot: BotSummary) => Promise<boolean>;
-	onRelinkClone: (bot: BotSummary) => Promise<boolean>;
-	onSave: (botId: string, draft: UpdateBotInput) => Promise<boolean>;
-	onUnlinkClone: (bot: BotSummary) => Promise<boolean>;
+	onDraftChange?: (state: StashedBotEditDraft | null) => void;
+	onRelinkClone: (bot: BotSummary) => Promise<boolean | BotSummary | null>;
+	onSave: (botId: string, draft: UpdateBotInput) => Promise<boolean | BotSummary | null>;
+	onUnlinkClone: (bot: BotSummary) => Promise<boolean | BotSummary | null>;
 	personalForum: ForumSummary | null;
 	personalForumsLoaded: boolean;
 	world: WorldView | null;
 }) {
 	const serverDraft = useMemo(() => botEditDraftFromBot(bot), [bot]);
 	const serverDraftKey = useMemo(() => JSON.stringify(serverDraft), [serverDraft]);
-	const [draft, setDraft] = useState<BotEditDraft>(() => serverDraft);
-	const syncedRef = useRef({ id: bot.id, key: serverDraftKey });
-	const dirtyRef = useRef(false);
-	const acceptNextSyncRef = useRef(false);
+	const [draft, setDraft] = useState<BotEditDraft>(() => initialStashedDraft?.draft ?? serverDraft);
+	const draftKey = useMemo(() => JSON.stringify(draft), [draft]);
+	const syncedRef = useRef({ id: bot.id, key: initialStashedDraft?.syncedKey ?? serverDraftKey });
+	const draftKeyRef = useRef(draftKey);
+	draftKeyRef.current = draftKey;
+	const mountedRef = useRef(true);
+	useEffect(() => () => {
+		mountedRef.current = false;
+	}, []);
 	const configurationTarget = {
 		kind: "bot",
 		botId: bot.id,
@@ -100,21 +114,27 @@ export function BotEdit({
 	useEffect(() => {
 		if (syncedRef.current.id !== bot.id) {
 			syncedRef.current = { id: bot.id, key: serverDraftKey };
-			acceptNextSyncRef.current = false;
 			setDraft(serverDraft);
 			return;
 		}
 		if (syncedRef.current.key === serverDraftKey) {
-			acceptNextSyncRef.current = false;
 			return;
 		}
-		if (dirtyRef.current && !acceptNextSyncRef.current) {
+		const hasLocalEdits = draftKeyRef.current !== syncedRef.current.key && draftKeyRef.current !== serverDraftKey;
+		if (hasLocalEdits) {
 			return;
 		}
 		syncedRef.current = { id: bot.id, key: serverDraftKey };
-		acceptNextSyncRef.current = false;
 		setDraft(serverDraft);
 	}, [bot.id, serverDraft, serverDraftKey]);
+
+	useEffect(() => {
+		if (!onDraftChange) {
+			return;
+		}
+		const hasLocalEdits = draftKey !== syncedRef.current.key;
+		onDraftChange(hasLocalEdits ? { draft, syncedKey: syncedRef.current.key } : null);
+	}, [draft, draftKey, onDraftChange]);
 
 	const parsedDraft = parseBotEditDraft(draft);
 	const {
@@ -200,7 +220,6 @@ export function BotEdit({
 		draft.recurringPrompt !== textValue(savedInferenceSettings.recurringPrompt ?? "") ||
 		toolDraftChanged(draft.tools, bot.toolSettings) ||
 		JSON.stringify(draft.timeSettings) !== JSON.stringify(bot.timeSettings);
-	dirtyRef.current = dirty;
 	const valid =
 		(linkedClone || draft.language.trim().length > 0) &&
 		effectiveDraftDisplayName.length > 0 &&
@@ -253,12 +272,21 @@ export function BotEdit({
 		};
 	}, [bot.id, dirty, promptBudgetRequestKey]);
 
-	async function save(): Promise<void> {
-		acceptNextSyncRef.current = true;
-		const ok = await onSave(bot.id, updateBotInputFromEditDraft(draft, parsedDraft, linkedClone));
-		if (!ok) {
-			acceptNextSyncRef.current = false;
+	function applySavedBotResult(saved: boolean | BotSummary | null, submittedDraftKey: string): void {
+		if (!mountedRef.current || !saved || typeof saved !== "object") {
+			return;
 		}
+		if (saved.id === bot.id && draftKeyRef.current === submittedDraftKey) {
+			const nextDraft = botEditDraftFromBot(saved);
+			syncedRef.current = { id: saved.id, key: JSON.stringify(nextDraft) };
+			setDraft(nextDraft);
+		}
+	}
+
+	async function save(): Promise<void> {
+		const submittedDraftKey = draftKeyRef.current;
+		const saved = await onSave(bot.id, updateBotInputFromEditDraft(draft, parsedDraft, linkedClone));
+		applySavedBotResult(saved, submittedDraftKey);
 	}
 
 	async function computePromptBudget(): Promise<void> {
@@ -784,7 +812,7 @@ export function BotEdit({
 				routeHelp={(handle) => world ? `bickr.local/w/${world.handle}/u/${handle}` : `u/${handle}`}
 				onClose={() => setRenameOpen(false)}
 				onSave={async (handle) => {
-					const ok = await onSave(bot.id, { handle });
+					const ok = Boolean(await onSave(bot.id, { handle }));
 					if (ok) {
 						setRenameOpen(false);
 					}
@@ -835,11 +863,9 @@ export function BotEdit({
 				danger={cloneLinkConfirm === "unlink"}
 				onClose={() => setCloneLinkConfirm(null)}
 				onConfirm={() => {
-					acceptNextSyncRef.current = true;
-					void (cloneLinkConfirm === "unlink" ? onUnlinkClone(bot) : onRelinkClone(bot)).then((ok) => {
-						if (!ok) {
-							acceptNextSyncRef.current = false;
-						}
+					const submittedDraftKey = draftKeyRef.current;
+					void (cloneLinkConfirm === "unlink" ? onUnlinkClone(bot) : onRelinkClone(bot)).then((saved) => {
+						applySavedBotResult(saved, submittedDraftKey);
 					});
 				}}
 				open={cloneLinkConfirm !== null}

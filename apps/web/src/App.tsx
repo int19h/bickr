@@ -115,6 +115,7 @@ import {
 	type WorldTab,
 } from "./routes";
 import { createBotInputFromDraft, type BotDraft } from "./screens/bots/bot-drafts";
+import type { StashedBotEditDraft } from "./screens/bots/edit";
 import {
 	Sidebar,
 	Topbar,
@@ -233,6 +234,9 @@ function App() {
 	const [ownedBotsState, setOwnedBotsState] = useState<OwnerReadState>({ status: "idle" });
 	const ownedBotsRequestIdRef = useRef(0);
 	const retriedOwnedBotIdRef = useRef<string | null>(null);
+	const reportedOwnedBotsErrorRef = useRef(false);
+	const stashedBotEditDraftRef = useRef<{ viewerId: string; botId: string; state: StashedBotEditDraft } | null>(null);
+	const botEditTargetRef = useRef<{ viewerId: string; botId: string } | null>(null);
 	const [forumsByWorld, setForumsByWorldState] = useState<Record<string, ForumSummary[]>>({});
 	const forumsByWorldRef = useRef<Record<string, ForumSummary[]>>({});
 	function setForumsByWorld(
@@ -378,6 +382,23 @@ function App() {
 		pushToast(message, "error");
 	}
 
+	function reportOwnedBotsError(error: unknown, fallback: string): void {
+		if (reportedOwnedBotsErrorRef.current) {
+			return;
+		}
+		reportedOwnedBotsErrorRef.current = true;
+		reportError(error instanceof Error ? error.message : fallback);
+	}
+
+	const handleBotEditDraftChange = useCallback((state: StashedBotEditDraft | null) => {
+		const target = botEditTargetRef.current;
+		if (!target || !state) {
+			stashedBotEditDraftRef.current = null;
+			return;
+		}
+		stashedBotEditDraftRef.current = { viewerId: target.viewerId, botId: target.botId, state };
+	}, []);
+
 	useEffect(() => {
 		void refreshAll();
 	}, []);
@@ -482,6 +503,8 @@ function App() {
 		}
 		previousViewerIdRef.current = nextViewerId;
 		retriedOwnedBotIdRef.current = null;
+		reportedOwnedBotsErrorRef.current = false;
+		stashedBotEditDraftRef.current = null;
 		ownedBotsRequestIdRef.current += 1;
 		setBots([]);
 		setOwnedBotsState(nextViewerId ? { status: "idle" } : { status: "ready" });
@@ -647,6 +670,9 @@ function App() {
 		return activePublicBot;
 	}, [activeOwnedBot, activePublicBot, currentUser]);
 	const editingBot = activeOwnedBot;
+	botEditTargetRef.current = route === "bot-edit" && currentUser && editingBot
+		? { viewerId: currentUser.id, botId: editingBot.id }
+		: null;
 	const needsOwnedWorld = route === "world-edit" || route === "world-avatar";
 	const activeOwnedWorldTarget =
 		currentUser && activeWorld && activeWorld.createdByUserId === currentUser.id && needsOwnedWorld
@@ -789,12 +815,37 @@ function App() {
 	}, [activeWorld?.id, activeWorld?.createdByUserId, currentUser?.id, needsOwnedWorld]);
 
 	useEffect(() => {
+		if (activeOwnedBot && retriedOwnedBotIdRef.current === activeOwnedBot.id) {
+			retriedOwnedBotIdRef.current = null;
+		}
+	}, [activeOwnedBot]);
+
+	useEffect(() => {
+		const stashed = stashedBotEditDraftRef.current;
+		if (!stashed) {
+			return;
+		}
+		if (
+			route !== "bot-edit"
+			|| !currentUser
+			|| stashed.viewerId !== currentUser.id
+			|| !activeBot
+			|| activeBot.id !== stashed.botId
+			|| activeBot.ownerUserId !== currentUser.id
+			|| participantOwnerStatus === "unauthorized"
+			|| participantOwnerStatus === "unavailable"
+		) {
+			stashedBotEditDraftRef.current = null;
+		}
+	}, [activeBot, currentUser, participantOwnerStatus, route]);
+
+	useEffect(() => {
 		if (!participantNeedsRetry || !activePublicBot) {
 			return;
 		}
 		retriedOwnedBotIdRef.current = activePublicBot.id;
 		void loadBots().catch((error) => {
-			reportError(error instanceof Error ? error.message : uiText.ownerState.participantLoadError);
+			reportOwnedBotsError(error, uiText.ownerState.participantLoadError);
 		});
 	}, [activePublicBot, participantNeedsRetry, uiText.ownerState.participantLoadError]);
 
@@ -1061,7 +1112,13 @@ function App() {
 					session.authenticated
 					&& (route === "bot-profile" || route === "bot-avatar" || route === "bot-loop" || route === "bot-edit")
 				) {
-					requests.push(loadBots());
+					retriedOwnedBotIdRef.current = null;
+					reportedOwnedBotsErrorRef.current = false;
+					requests.push(
+						loadBots().catch((error) => {
+							reportOwnedBotsError(error, "Refresh failed.");
+						}),
+					);
 				}
 				if (currentUser && activeWorld.createdByUserId === currentUser.id && needsOwnedWorld) {
 					requests.push(loadOwnedWorld(activeWorld.id));
@@ -1074,7 +1131,10 @@ function App() {
 				return;
 			}
 			if (route === "my-bots") {
-				await loadBots();
+				reportedOwnedBotsErrorRef.current = false;
+				await loadBots().catch((error) => {
+					reportOwnedBotsError(error, "Refresh failed.");
+				});
 				return;
 			}
 			if (route === "notifications") {
@@ -1135,7 +1195,12 @@ function App() {
 			});
 
 			if (nextViewerId) {
-				await loadBots(nextViewerId, { allowSessionResync: false });
+				reportedOwnedBotsErrorRef.current = false;
+				try {
+					await loadBots(nextViewerId);
+				} catch (error) {
+					reportOwnedBotsError(error, "Failed to load app data.");
+				}
 			} else {
 				setBots([]);
 				setOwnedBotsState({ status: "ready" });
@@ -1167,23 +1232,6 @@ function App() {
 		return result.data.forums;
 	}
 
-	async function resyncSessionIfChanged(expectedOwnerId: string, startedViewerGen: number): Promise<void> {
-		if (viewerGenerationRef.current !== startedViewerGen || previousViewerIdRef.current !== expectedOwnerId) {
-			return;
-		}
-		const sessionResult = await api<SessionState>("/api/session");
-		if (viewerGenerationRef.current !== startedViewerGen || previousViewerIdRef.current !== expectedOwnerId) {
-			return;
-		}
-		if (!sessionResult.ok || !sessionResult.data.authenticated || !sessionResult.data.user) {
-			clearAuthenticatedState(startedViewerGen);
-			return;
-		}
-		if (sessionResult.data.user.id !== expectedOwnerId) {
-			await refreshAll();
-		}
-	}
-
 	async function loadOwnedWorld(worldId: string): Promise<WorldSummary | null> {
 		const startedViewerGen = viewerGenerationRef.current;
 		const expectedUserId = previousViewerIdRef.current;
@@ -1210,13 +1258,11 @@ function App() {
 			}
 			setOwnedWorld(null);
 			setOwnedWorldState({ status: "error", reason: "unauthorized" });
-			void resyncSessionIfChanged(expectedUserId, startedViewerGen);
 			return null;
 		}
 		setOwnedWorld((current) => (current?.id === worldId ? null : current));
 		if (result.error === "unauthorized") {
 			setOwnedWorldState({ status: "error", reason: "unauthorized" });
-			void resyncSessionIfChanged(expectedUserId, startedViewerGen);
 			return null;
 		}
 		if (result.error === "forbidden" || result.error === "not_found") {
@@ -1643,10 +1689,7 @@ function App() {
 		return result.data.thread;
 	}
 
-	async function loadBots(
-		expectedUserId: string | null = previousViewerIdRef.current,
-		options: { allowSessionResync?: boolean } = {},
-	): Promise<BotSummary[]> {
+	async function loadBots(expectedUserId: string | null = previousViewerIdRef.current): Promise<BotSummary[]> {
 		const startedViewerGen = viewerGenerationRef.current;
 		const requestId = ++ownedBotsRequestIdRef.current;
 		if (!expectedUserId) {
@@ -1665,23 +1708,22 @@ function App() {
 		}
 		if (result.ok) {
 			if (result.data.bots.some((bot) => bot.ownerUserId !== expectedUserId)) {
+				stashedBotEditDraftRef.current = null;
+				reportedOwnedBotsErrorRef.current = false;
 				setBots([]);
 				setOwnedBotsState({ status: "error", reason: "unauthorized" });
-				if (options.allowSessionResync !== false) {
-					void resyncSessionIfChanged(expectedUserId, startedViewerGen);
-				}
 				return [];
 			}
+			reportedOwnedBotsErrorRef.current = false;
 			setBots(result.data.bots);
 			setOwnedBotsState({ status: "ready" });
 			return result.data.bots;
 		}
 		if (result.error === "unauthorized") {
+			stashedBotEditDraftRef.current = null;
+			reportedOwnedBotsErrorRef.current = false;
 			setBots([]);
 			setOwnedBotsState({ status: "error", reason: "unauthorized" });
-			if (options.allowSessionResync !== false) {
-				void resyncSessionIfChanged(expectedUserId, startedViewerGen);
-			}
 			return [];
 		}
 		setOwnedBotsState({ status: "error", reason: "failed" });
@@ -2056,16 +2098,18 @@ function App() {
 		});
 	}
 
-	async function updateWorld(worldHandle: string, input: UpdateWorldInput): Promise<boolean> {
+	async function updateWorld(worldHandle: string, input: UpdateWorldInput): Promise<WorldSummary | null> {
 		if (!profileReadyFor("editing worlds")) {
-			return false;
+			return null;
 		}
-		return submit(async () => {
+		let savedResult: WorldSummary | null = null;
+		const ok = await submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ world: WorldSummary }>(`/api/worlds/${encodeURIComponent(worldHandle)}`, {
 				method: "PATCH",
 				body: input,
 			}));
 			const savedWorld = result.data.world;
+			savedResult = savedWorld;
 			const renamed = savedWorld.handle !== worldHandle;
 			applySavedWorld(savedWorld);
 			if (renamed) {
@@ -2119,6 +2163,7 @@ function App() {
 			}
 			return `Saved world ${savedWorld.handle}.`;
 		});
+		return ok ? savedResult : null;
 	}
 
 	async function deleteWorld(world: WorldView): Promise<boolean> {
@@ -2489,9 +2534,9 @@ function App() {
 		botId: string,
 		draft: UpdateBotInput,
 		options: { outcome?: (savedBot: BotSummary) => string } = {},
-	): Promise<boolean> {
+	): Promise<BotSummary | null> {
 		if (!profileReadyFor("editing bots")) {
-			return false;
+			return null;
 		}
 		const previousBot = findKnownBot(botId, ownedBots, botsByWorld);
 		const previousPersonalForum =
@@ -2500,12 +2545,14 @@ function App() {
 					(forum) => forum.personalBotId === previousBot.id && forum.handle === previousBot.handle,
 				) ?? null
 			:	null;
-		return submit(async () => {
+		let savedResult: BotSummary | null = null;
+		const ok = await submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<BotMutationResponse>(`/api/me/bots/${encodeURIComponent(botId)}`, {
 				method: "PATCH",
 				body: draft,
 			}));
 			const savedBot = result.data.bot;
+			savedResult = savedBot;
 			const renamed = Boolean(previousBot && previousBot.handle !== savedBot.handle);
 			applySavedBots([savedBot, ...(result.data.affectedBots ?? [])]);
 			if (previousBot) {
@@ -2542,32 +2589,39 @@ function App() {
 			}
 			return (options.outcome ?? ((saved: BotSummary) => `Saved bot ${saved.handle}.`))(savedBot);
 		});
+		return ok ? savedResult : null;
 	}
 
-	async function unlinkBotClone(bot: BotSummary): Promise<boolean> {
+	async function unlinkBotClone(bot: BotSummary): Promise<BotSummary | null> {
 		if (!profileReadyFor("editing bots")) {
-			return false;
+			return null;
 		}
-		return submit(async () => {
+		let savedBot: BotSummary | null = null;
+		const ok = await submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<BotMutationResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/clone/unlink`, {
 				method: "POST",
 			}));
+			savedBot = result.data.bot;
 			applySavedBots([result.data.bot, ...(result.data.affectedBots ?? [])]);
 			return `Unlinked bot ${result.data.bot.handle}.`;
 		});
+		return ok ? savedBot : null;
 	}
 
-	async function relinkBotClone(bot: BotSummary): Promise<boolean> {
+	async function relinkBotClone(bot: BotSummary): Promise<BotSummary | null> {
 		if (!profileReadyFor("editing bots")) {
-			return false;
+			return null;
 		}
-		return submit(async () => {
+		let savedBot: BotSummary | null = null;
+		const ok = await submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<BotMutationResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/clone/relink`, {
 				method: "POST",
 			}));
+			savedBot = result.data.bot;
 			applySavedBots([result.data.bot, ...(result.data.affectedBots ?? [])]);
 			return `Relinked bot ${result.data.bot.handle}.`;
 		});
+		return ok ? savedBot : null;
 	}
 
 	async function deleteBotAvatar(bot: BotSummary): Promise<boolean> {
@@ -3053,6 +3107,7 @@ function App() {
 					)}
 					{route === "world-edit" && activeWorld && (
 						<WorldEditPage
+							key={`${currentUser?.id ?? "anon"}:${activeWorld.id}:${activeWorld.createdByUserId === currentUser?.id ? "owner" : "readonly"}`}
 							busy={busy}
 							onBack={() => navigate({ route: "world", worldHandle: activeWorld.handle })}
 							onSave={(input) => updateWorld(activeWorld.handle, input)}
@@ -3086,8 +3141,8 @@ function App() {
 									title: worldAvatarMembersPromptSizeTitle(activeOwnedWorld, botsByWorld[activeWorld.handle] ?? null),
 								}}
 								onBack={() => navigate({ route: "world-edit", worldHandle: activeWorld.handle })}
-								onSavePrompt={(prompt, language) =>
-									updateWorld(activeWorld.handle, { imageGeneration: { prompt: localizedText(prompt, language) } })
+								onSavePrompt={async (prompt, language) =>
+									Boolean(await updateWorld(activeWorld.handle, { imageGeneration: { prompt: localizedText(prompt, language) } }))
 								}
 								onSaved={applySavedWorld}
 								returnTo={{ route: "world-avatar", worldHandle: activeWorld.handle }}
@@ -3203,10 +3258,10 @@ function App() {
 										botHandle: activeBot.handle,
 									})
 								}
-								onSavePrompt={(prompt, language) =>
-									updateBot(activeBot.id, {
+								onSavePrompt={async (prompt, language) =>
+									Boolean(await updateBot(activeBot.id, {
 										inferenceSettings: { imageGeneration: { prompt: localizedText(prompt, language) } },
-									})
+									}))
 								}
 								onSaved={applySavedBot}
 								returnTo={{ route: "bot-avatar", worldHandle: activeWorld.handle, botHandle: activeBot.handle }}
@@ -3223,7 +3278,7 @@ function App() {
 						:	<BotLoopScreen
 								bot={editingBot}
 								busy={busy}
-								onSave={updateBot}
+								onSave={async (botId, draft) => Boolean(await updateBot(botId, draft))}
 								world={activeWorld}
 							/>
 					)}
@@ -3235,8 +3290,16 @@ function App() {
 						: !editingBot ?
 							renderParticipantOwnerFallback(participantOwnerStatus)
 						:	<BotEdit
+								key={`${currentUser?.id ?? "anon"}:${editingBot.id}`}
 								bot={editingBot}
 								busy={busy}
+								initialStashedDraft={
+									stashedBotEditDraftRef.current
+									&& stashedBotEditDraftRef.current.viewerId === currentUser?.id
+									&& stashedBotEditDraftRef.current.botId === editingBot.id
+										? stashedBotEditDraftRef.current.state
+										: null
+								}
 								onBack={() =>
 									navigate({
 										route: "bot-profile",
@@ -3245,6 +3308,7 @@ function App() {
 									})
 								}
 								onDelete={deleteBot}
+								onDraftChange={handleBotEditDraftChange}
 								onRelinkClone={relinkBotClone}
 								onSave={updateBot}
 								onUnlinkClone={unlinkBotClone}
@@ -3255,13 +3319,15 @@ function App() {
 					)}
 					{route === "my-bots" && (
 						currentUser ?
-							<MyBotsScreen
-								bots={ownedBots}
-								onDeleteBots={deleteBots}
-								onRunBotTicks={(rows) => runBotTicks("selected bots", rows)}
-								onSpreadBotTicks={spreadBotTicks}
-								worlds={worldViews}
-							/>
+							ownedBots.length === 0 && ownedBotsState.status === "error" ?
+								renderParticipantOwnerFallback(ownedBotsState.reason)
+							:	<MyBotsScreen
+									bots={ownedBots}
+									onDeleteBots={deleteBots}
+									onRunBotTicks={(rows) => runBotTicks("selected bots", rows)}
+									onSpreadBotTicks={spreadBotTicks}
+									worlds={worldViews}
+								/>
 						:	<LoginScreen embedded status="Sign in to manage your bots." />
 					)}
 					{route === "search" && (

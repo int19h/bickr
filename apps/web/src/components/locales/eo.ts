@@ -85,7 +85,7 @@ const uiText = {
 		worldFailedBody: "Ne eblis ŝargi posedantajn agordojn por ĉi tiu mondo nun. Uzu Reŝargi por reprovi.",
 		worldUnauthorizedTitle: "Posedanta aliro bezonatas",
 		worldUnauthorizedBody: "Via seanco ne plu havas posedantan aliron al ĉi tiu mondo. Ensalutu denove aŭ uzu Reŝargi por reprovi.",
-		worldAvatarLoadingHelp: "Ŝargante posedantajn avatarajn regilojn...",
+		worldAvatarLoadingHelp: "Ŝargante avatarajn regilojn de la mondo...",
 		worldAvatarUnavailableHelp: "Avataraj regiloj ne disponeblas, ĉar ne eblis ŝargi posedantajn mondajn agordojn. Uzu Reŝargi por reprovi.",
 		worldAvatarUnauthorizedHelp: "Avataraj regiloj ne disponeblas, ĉar via seanco ne plu havas posedantan aliron. Ensalutu denove aŭ uzu Reŝargi.",
 	},

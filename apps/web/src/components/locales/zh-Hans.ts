@@ -85,7 +85,7 @@ const uiText = {
 		worldFailedBody: "目前无法加载此世界的所有者设置。请点击“刷新”重试。",
 		worldUnauthorizedTitle: "需要所有者权限",
 		worldUnauthorizedBody: "当前会话不再拥有此世界的所有者权限。请重新登录或点击“刷新”重试。",
-		worldAvatarLoadingHelp: "正在加载所有者头像操作...",
+		worldAvatarLoadingHelp: "正在加载世界头像操作...",
 		worldAvatarUnavailableHelp: "由于无法加载世界的所有者设置，头像操作暂时不可用。请点击“刷新”重试。",
 		worldAvatarUnauthorizedHelp: "由于当前会话不再拥有所有者权限，头像操作暂时不可用。请重新登录或点击“刷新”。",
 	},

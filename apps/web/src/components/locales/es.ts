@@ -85,7 +85,7 @@ const uiText = {
 		worldFailedBody: "No se pudo cargar la configuración de propietario de este mundo en este momento. Usa Actualizar para intentarlo de nuevo.",
 		worldUnauthorizedTitle: "Se requiere acceso de propietario",
 		worldUnauthorizedBody: "Tu sesión ya no tiene acceso de propietario a este mundo. Vuelve a iniciar sesión o usa Actualizar para intentarlo de nuevo.",
-		worldAvatarLoadingHelp: "Cargando los controles del avatar del propietario...",
+		worldAvatarLoadingHelp: "Cargando los controles del avatar del mundo...",
 		worldAvatarUnavailableHelp: "Los controles del avatar no están disponibles porque no se pudo cargar la configuración de propietario del mundo. Usa Actualizar para intentarlo de nuevo.",
 		worldAvatarUnauthorizedHelp: "Los controles del avatar no están disponibles porque tu sesión ya no tiene acceso de propietario. Vuelve a iniciar sesión o usa Actualizar.",
 	},

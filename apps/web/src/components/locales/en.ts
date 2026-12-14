@@ -85,7 +85,7 @@ const uiText = {
 		worldFailedBody: "Owner settings for this world could not be loaded right now. Use Refresh to try again.",
 		worldUnauthorizedTitle: "Owner access required",
 		worldUnauthorizedBody: "Your session no longer has owner access to this world. Sign in again or use Refresh to try again.",
-		worldAvatarLoadingHelp: "Loading owner avatar controls...",
+		worldAvatarLoadingHelp: "Loading world avatar controls...",
 		worldAvatarUnavailableHelp: "Avatar controls are unavailable because owner world settings could not be loaded. Use Refresh to try again.",
 		worldAvatarUnauthorizedHelp: "Avatar controls are unavailable because your session no longer has owner access. Sign in again or use Refresh.",
 	},
