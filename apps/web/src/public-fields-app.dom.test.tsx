@@ -1,4 +1,4 @@
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -1171,6 +1171,347 @@ describe("App minimal public-fields regressions (round 2)", () => {
 		expect(pendingOwnedWorlds).toHaveLength(1);
 		expect(box.textContent).toContain("Cargando los controles del avatar del mundo...");
 		expect(box.textContent).not.toContain("avatar del propietario");
+	});
+
+	it("Round 4 Finding 1: manual Refresh does not race an automatic retry and wins in both completion orders", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const primary = makeWorld();
+		const aliceScout = makeBot();
+		let meBotsCount = 0;
+		const heldMeBots: Array<(response: Response) => void> = [];
+		let holdFromCount = 3;
+
+		vi.stubGlobal("fetch", (input: string | URL) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: alice }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") {
+				meBotsCount += 1;
+				if (meBotsCount >= holdFromCount) {
+					return new Promise<Response>((resolve) => heldMeBots.push(resolve));
+				}
+				return Promise.resolve(errJson("server_error", "Service unavailable", 503));
+			}
+			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
+			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			if (url.pathname.endsWith("/context-budget")) return Promise.resolve(okJson({ budget: null }));
+			return Promise.resolve(okJson({}));
+		});
+
+		// 1. Fail first two GETs (initial + retry) -> failure screen, then press Refresh once.
+		window.history.replaceState(null, "", "/w/primary/u/scout/edit");
+		await act(async () => { root.render(<App />); });
+		await waitForUi(() => (box.textContent ?? "").includes("Could not load participant settings"));
+		expect(meBotsCount).toBe(2);
+
+		await act(async () => { findButton(box, "Refresh")!.click(); });
+		await flushUi(8);
+		// Only the single manual 3rd GET must be in flight (no 4th retry GET racing it).
+		expect(meBotsCount).toBe(3);
+		expect(heldMeBots).toHaveLength(1);
+		expect(box.textContent).toContain("Loading participant");
+
+		await act(async () => { heldMeBots.shift()!(okJson({ bots: [aliceScout] })); });
+		await waitForUi(() => [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].some((el) => el.value === "Owned bio."));
+		expect(meBotsCount).toBe(3);
+
+		// 2. Manual Refresh cancels an in-flight automatic retry in both completion orders.
+		for (const order of ["retry-fails-first", "manual-succeeds-first"] as const) {
+			await act(async () => { root.unmount(); });
+			root = createRoot(box);
+			meBotsCount = 0;
+			heldMeBots.length = 0;
+			holdFromCount = 2; // 1st fails 503 -> 2nd (auto retry) held -> manual click starts 3rd (held)
+
+			window.history.replaceState(null, "", "/w/primary/u/scout/edit");
+			await act(async () => { root.render(<App />); });
+			await waitForUi(() => meBotsCount === 2 && heldMeBots.length === 1);
+			expect(meBotsCount).toBe(2);
+
+			await act(async () => { findButton(box, "Refresh")!.click(); });
+			await flushUi(8);
+			// Exactly 3 requests: initial (1), auto retry (2), manual Refresh (3).
+			expect(meBotsCount).toBe(3);
+			expect(heldMeBots).toHaveLength(2);
+			const [resolveRetry, resolveManual] = heldMeBots.splice(0, 2);
+
+			if (order === "retry-fails-first") {
+				await act(async () => { resolveRetry!(errJson("server_error", "Service unavailable", 503)); });
+				await flushUi();
+				expect(meBotsCount).toBe(3);
+				await act(async () => { resolveManual!(okJson({ bots: [aliceScout] })); });
+			} else {
+				await act(async () => { resolveManual!(okJson({ bots: [aliceScout] })); });
+				await waitForUi(() => [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].some((el) => el.value === "Owned bio."));
+				await act(async () => { resolveRetry!(errJson("server_error", "Service unavailable", 503)); });
+			}
+			await flushUi(8);
+			expect(meBotsCount).toBe(3);
+			expect([...box.querySelectorAll<HTMLTextAreaElement>("textarea")].map((el) => el.value)).toContain("Owned bio.");
+			expect(box.textContent).not.toContain("Could not load participant settings");
+		}
+	});
+
+	it("Round 4 Finding 2: treats 401 and foreign owner rows as final denied states without retrying", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const bob = makeUser("usr_bob", "bob", "Bob");
+		const primary = makeWorld();
+		const aliceScout = makeBot();
+		const bobPete = makeBot({
+			id: "bot_pete",
+			ownerUserId: bob.id,
+			handle: "pete",
+			displayName: localizedText("Owned pete", en),
+			prompt: localizedText("Bob private prompt.", en),
+		});
+
+		for (const scenario of ["401-then-503", "foreign-then-empty"] as const) {
+			await act(async () => { root.unmount(); });
+			root = createRoot(box);
+			let meBotsCount = 0;
+
+			vi.stubGlobal("fetch", (input: string | URL) => {
+				const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+				if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: alice }));
+				if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+				if (url.pathname === "/api/me/bots") {
+					meBotsCount += 1;
+					if (meBotsCount === 1) return Promise.resolve(okJson({ bots: [aliceScout] }));
+					if (meBotsCount === 2) {
+						return scenario === "401-then-503"
+							? Promise.resolve(errJson("unauthorized", "Unauthorized", 401))
+							: Promise.resolve(okJson({ bots: [bobPete] }));
+					}
+					return scenario === "401-then-503"
+						? Promise.resolve(errJson("server_error", "Service unavailable", 503))
+						: Promise.resolve(okJson({ bots: [] }));
+				}
+				if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
+				if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
+				if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+				if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+				if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+				if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+				if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
+				if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+				if (url.pathname.endsWith("/context-budget")) return Promise.resolve(okJson({ budget: null }));
+				return Promise.resolve(okJson({}));
+			});
+
+			window.history.replaceState(null, "", "/w/primary/u/scout/edit");
+			await act(async () => { root.render(<App />); });
+			await waitForUi(() => [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].some((el) => el.value === "Owned bio."));
+			const bioArea = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].find((el) => el.value === "Owned bio.")!;
+			await setControlValue(bioArea, "UNSAVED OWNER DRAFT");
+
+			await act(async () => { findButton(box, "Refresh")!.click(); });
+			await flushUi(10);
+
+			// Must NOT automatically retry after denial (401 or foreign row); count stays 2.
+			expect(meBotsCount).toBe(2);
+			expect(box.textContent).toContain("Owner access required");
+			expect(box.textContent).not.toContain("Could not load participant settings");
+			expect(box.textContent).not.toContain("Participant settings unavailable");
+			expect(box.textContent).not.toContain("UNSAVED OWNER DRAFT");
+			expect(box.textContent).not.toContain("Bob private prompt.");
+		}
+	});
+
+	it("Round 4 Finding 3: preserves draft across late public list and shows non-blank denial across Edit, Avatar, Loop, Profile, and Notes", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const primary = makeWorld();
+		const aliceScout = makeBot();
+
+		// Part A: late public list (gap-delayed) preserves draft and never shows a blank main area.
+		let meBotsSeq: Array<"alice" | "empty" | "hold-alice"> = ["alice"];
+		const heldPublicBots: Array<(response: Response) => void> = [];
+		const heldMeBots: Array<() => void> = [];
+
+		vi.stubGlobal("fetch", (input: string | URL) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: alice }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") {
+				const next = meBotsSeq.length > 1 ? meBotsSeq.shift()! : meBotsSeq[0]!;
+				if (next === "alice") return Promise.resolve(okJson({ bots: [aliceScout] }));
+				if (next === "empty") return Promise.resolve(okJson({ bots: [] }));
+				return new Promise<Response>((resolve) => heldMeBots.push(() => resolve(okJson({ bots: [aliceScout] }))));
+			}
+			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
+			if (url.pathname === "/api/worlds/primary/bots") {
+				return new Promise<Response>((resolve) => heldPublicBots.push(resolve));
+			}
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			if (url.pathname.endsWith("/context-budget")) return Promise.resolve(okJson({ budget: null }));
+			return Promise.resolve(okJson({}));
+		});
+
+		window.history.replaceState(null, "", "/w/primary/u/scout/edit");
+		await act(async () => { root.render(<App />); });
+		await waitForUi(() => [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].some((el) => el.value === "Owned bio."));
+		const bioArea = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].find((el) => el.value === "Owned bio.")!;
+		await setControlValue(bioArea, "UNSAVED OWNER DRAFT");
+
+		// Press Refresh: empty owner list arrives while both public reads are pending.
+		meBotsSeq = ["empty", "hold-alice"];
+		await act(async () => { findButton(box, "Refresh")!.click(); });
+		await waitForUi(() => (box.textContent ?? "").includes("Loading participant") && heldMeBots.length === 1);
+		expect(box.textContent).toContain("Loading participant");
+		expect(box.textContent).not.toContain("UNSAVED OWNER DRAFT");
+
+		// Release public list with Scout and release owner retry with Scout -> draft restored.
+		await act(async () => {
+			while (heldPublicBots.length > 0) {
+				heldPublicBots.shift()!(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
+			}
+			heldMeBots.shift()!();
+		});
+		await waitForUi(() => [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].some((el) => el.value === "UNSAVED OWNER DRAFT"));
+		expect([...box.querySelectorAll<HTMLTextAreaElement>("textarea")].map((el) => el.value)).toContain("UNSAVED OWNER DRAFT");
+
+		// Part B: empty public list + 401 on Edit, Avatar, Loop, Profile, and Notes never leaves main area blank.
+		const routes = [
+			{ path: "/w/primary/u/scout/edit", readyText: "Owned bio." },
+			{ path: "/w/primary/u/scout/avatar", readyText: "Generate Avatar" },
+			{ path: "/w/primary/u/scout/loop", readyText: "Autonomous loop" },
+			{ path: "/w/primary/u/scout", readyText: "Owned scout" },
+			{ path: "/w/primary/u/scout?tab=notes", readyText: "Add note" },
+		];
+		for (const item of routes) {
+			await act(async () => { root.unmount(); });
+			root = createRoot(box);
+			let denyPhase = false;
+			let meBotsCalls = 0;
+
+			vi.stubGlobal("fetch", (input: string | URL) => {
+				const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+				if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: alice }));
+				if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+				if (url.pathname === "/api/me/bots") {
+					meBotsCalls += 1;
+					if (denyPhase) return Promise.resolve(errJson("unauthorized", "Unauthorized", 401));
+					return Promise.resolve(okJson({ bots: [aliceScout] }));
+				}
+				if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
+				if (url.pathname === "/api/worlds/primary/bots") {
+					return Promise.resolve(okJson({ worldId: primary.id, bots: denyPhase ? [] : [publicParticipantSummary(aliceScout)] }));
+				}
+				if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+				if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+				if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+				if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+				if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
+				if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+				if (url.pathname.endsWith("/follows")) return Promise.resolve(okJson({ graph: { following: [], followers: [] } }));
+				if (url.pathname.endsWith("/activity")) return Promise.resolve(okJson({ activities: [], nextCursor: null }));
+				if (url.pathname.endsWith("/notes")) return Promise.resolve(okJson({ ids: [] }));
+				if (url.pathname.endsWith("/runtime/status")) return Promise.resolve(okJson({ status: { running: false } }));
+				if (url.pathname.endsWith("/runtime/events")) return Promise.resolve(okJson({ events: [], nextAfter: 0 }));
+				if (url.pathname.endsWith("/runtime/messages")) {
+					return Promise.resolve(okJson({ page: { currentPage: 1, totalPages: 1, pages: [], compactionPageBySeq: {} }, messages: [], entries: [] }));
+				}
+				if (url.pathname.includes("effective-model")) {
+					return Promise.resolve(okJson({
+						model: { botId: aliceScout.id, effectiveModel: "openrouter/free" },
+						effectiveModels: { models: [{ botId: aliceScout.id, effectiveModel: "openrouter/free" }] },
+					}));
+				}
+				if (url.pathname.endsWith("/context-budget")) return Promise.resolve(okJson({ budget: null }));
+				return Promise.resolve(okJson({}));
+			});
+
+			window.history.replaceState(null, "", item.path);
+			await act(async () => { root.render(<App />); });
+			await waitForUi(() => (box.textContent ?? "").includes(item.readyText));
+
+			denyPhase = true;
+			await act(async () => { findButton(box, "Refresh")!.click(); });
+			await waitForUi(() => (box.textContent ?? "").includes("Owner access required"));
+
+			const mainText = box.querySelector("main")?.textContent ?? "";
+			expect(mainText).toContain("Owner access required");
+			expect(meBotsCalls).toBe(2);
+		}
+	});
+
+	it("Round 4 Finding 4: accepts server-normalized saves on both World Edit and Participant Edit under StrictMode", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		let currentWorld = makeWorld();
+		let currentBot = makeBot();
+
+		vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: alice }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") return Promise.resolve(okJson({ bots: [currentBot] }));
+			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(currentWorld, { forumCount: 0, botCount: 1 })] }));
+			if (url.pathname === `/api/me/worlds/${currentWorld.id}`) return Promise.resolve(okJson({ world: currentWorld }));
+			if (init?.method === "PATCH" && url.pathname === "/api/worlds/primary") {
+				const body = JSON.parse(String(init.body ?? "{}")) as { description?: { lang: LanguageTag | null; text: string } };
+				const trimmed = body.description ? { lang: body.description.lang, text: body.description.text.trim() } : currentWorld.description;
+				currentWorld = makeWorld({ ...currentWorld, description: trimmed });
+				return Promise.resolve(okJson({ world: currentWorld }));
+			}
+			if (init?.method === "PATCH" && url.pathname === `/api/me/bots/${currentBot.id}`) {
+				const body = JSON.parse(String(init.body ?? "{}")) as { shortBio?: { lang: LanguageTag | null; text: string } };
+				const trimmed = body.shortBio ? { lang: body.shortBio.lang, text: body.shortBio.text.trim() } : currentBot.shortBio;
+				currentBot = makeBot({ ...currentBot, shortBio: trimmed });
+				return Promise.resolve(okJson({ bot: currentBot }));
+			}
+			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: currentWorld.id, bots: [publicParticipantSummary(currentBot)] }));
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			if (url.pathname.endsWith("/context-budget")) return Promise.resolve(okJson({ budget: null }));
+			return Promise.resolve(okJson({}));
+		});
+
+		// 1. World Edit under StrictMode: save "  New text  " -> server normalizes to "New text", Save becomes disabled.
+		window.history.replaceState(null, "", "/w/primary/edit");
+		await act(async () => {
+			root.render(
+				<StrictMode>
+					<App />
+				</StrictMode>,
+			);
+		});
+		await waitForUi(() => [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].some((el) => el.value === "Public description."));
+		const descArea = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].find((el) => el.value === "Public description.")!;
+		await setControlValue(descArea, "  New text  ");
+		expect(findButton(box, "Save changes")?.disabled).toBe(false);
+		await act(async () => { findButton(box, "Save changes")!.click(); });
+		await waitForUi(() => descArea.value === "New text");
+		expect(descArea.value).toBe("New text");
+		expect(findButton(box, "Save changes")?.disabled).toBe(true);
+		expect(findButton(box, "Back")).toBeDefined();
+		expect(findButton(box, "Discard")).toBeUndefined();
+
+		// 2. Participant Edit under StrictMode: save "  New text  " -> server normalizes to "New text", Save becomes disabled.
+		await navigateTo("/w/primary/u/scout/edit");
+		await waitForUi(() => [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].some((el) => el.value === "Owned bio."));
+		const bioArea = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].find((el) => el.value === "Owned bio.")!;
+		await setControlValue(bioArea, "  New text  ");
+		expect(findButton(box, "Save changes")?.disabled).toBe(false);
+		await act(async () => { findButton(box, "Save changes")!.click(); });
+		await waitForUi(() => bioArea.value === "New text");
+		expect(bioArea.value).toBe("New text");
+		expect(findButton(box, "Save changes")?.disabled).toBe(true);
+		expect(findButton(box, "Back")).toBeDefined();
+		expect(findButton(box, "Discard")).toBeUndefined();
 	});
 });
 

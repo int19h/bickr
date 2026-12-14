@@ -136,8 +136,11 @@ export function WorldEditPage({
 	const draftKeyRef = useRef(draftKey);
 	draftKeyRef.current = draftKey;
 	const mountedRef = useRef(true);
-	useEffect(() => () => {
-		mountedRef.current = false;
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
 	}, []);
 	const [uploadOpen, setUploadOpen] = useState(false);
 	const [cropOpen, setCropOpen] = useState(false);
