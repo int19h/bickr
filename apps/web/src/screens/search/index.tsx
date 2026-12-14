@@ -1,13 +1,13 @@
 import { classifySubstringQuery } from "@bickr/shared/indexed-substring-search";
 import { maxSearchPage, postSearchPageSize } from "@bickr/shared/post-search";
 import type {
-	BotSummary,
 	GlobalInferenceCostPublicStats,
 	PostSearchResponse,
 	PostSearchResult,
 	PostSearchType,
 	ProjectedDirectorySearchResponse,
 	ProjectedDirectorySearchResult,
+	PublicBotSummary,
 	SearchEntityType,
 	SearchMode,
 	SearchResult,
@@ -986,7 +986,7 @@ export function BotProfileHoverLink({
 	className,
 	title,
 }: {
-	bot: BotSummary;
+	bot: Pick<PublicBotSummary, "handle" | "homeWorldHandle">;
 	children: ReactNode;
 	className?: string;
 	title?: string;

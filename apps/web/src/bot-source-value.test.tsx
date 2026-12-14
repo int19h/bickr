@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { localizedText, type BotSummary, type LanguageTag } from "@bickr/shared/model";
+import { localizedText, publicParticipantSummary, type BotSummary, type LanguageTag } from "@bickr/shared/model";
 import { BotSourceValue, ReferenceDataContext } from "./components/content";
 
 const en = "en" as LanguageTag;
@@ -76,7 +76,7 @@ describe("BotSourceValue", () => {
 				value={{
 					activeWorldHandle: "clone-world",
 					bots: [clone],
-					botsByWorld: { "clone-world": [clone] },
+					botsByWorld: { "clone-world": [publicParticipantSummary(clone)] },
 					forumsByWorld: {},
 					humans: [],
 					worlds: [],
@@ -123,7 +123,7 @@ describe("BotSourceValue", () => {
 				value={{
 					activeWorldHandle: "clone-world",
 					bots: [clone],
-					botsByWorld: { "clone-world": [clone], "source-world": [source] },
+					botsByWorld: { "clone-world": [publicParticipantSummary(clone)], "source-world": [publicParticipantSummary(source)] },
 					forumsByWorld: {},
 					humans: [],
 					worlds: [],

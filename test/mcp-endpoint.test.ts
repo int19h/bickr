@@ -4312,6 +4312,258 @@ describe("MCP endpoint", () => {
 		});
 		expect(JSON.stringify(validCropRes)).not.toContain("LEAK_CROP");
 	});
+
+	it("returns only PublicBotSummary on list_world_bots, non-owner get_bot, and group member bots while keeping owner get_bot full", async () => {
+		await resetD1Schema(testEnv.BICKR_D1);
+		await clearKv(testEnv.BICKR_KV);
+		const now = "2026-12-13T18:00:00.000Z";
+		const alice = testUser({ id: "usr_mcp", handle: "alice", displayName: lt("Alice") });
+		const bob = testUser({ id: "usr_other", handle: "bob", displayName: lt("Bob") });
+		await Promise.all([
+			writeJson(testEnv.BICKR_KV, kvKeys.user(alice.id), alice),
+			writeJson(testEnv.BICKR_KV, kvKeys.user(bob.id), bob),
+		]);
+
+		const makePollutedBot = (id: string, handle: string, ownerUserId: string, tag: string) => ({
+			...testBot({ id, handle, ownerUserId, displayName: `Bot ${tag}`, shortBio: `Bio ${tag}`, prompt: `SECRET_MAIN_${tag}` }),
+			displayName: { lang: en, text: `Bot ${tag}`, extraDisplay: `EXTRA_DISPLAY_${tag}` },
+			shortBio: { lang: en, text: `Bio ${tag}`, extraBio: `EXTRA_BIO_${tag}` },
+			avatar: {
+				key: `avatars/${id}.png`,
+				url: `https://assets.example/${id}.png`,
+				contentType: "image/png",
+				width: 512,
+				height: 512,
+				byteSize: 4096,
+				uploadedAt: now,
+				crop: { x: 2, y: 4, size: 128, imageWidth: 512, imageHeight: 512, extraCrop: `EXTRA_CROP_${tag}` },
+				source: { type: "generated", prompt: `SECRET_AVATAR_PROMPT_${tag}`, model: `private/img-${tag}` },
+				extraAvatar: `EXTRA_AVATAR_${tag}`,
+			},
+			inferenceSettings: {
+				openRouterApiKey: `sk-secret-${tag}`,
+				openRouterApiKeySet: true,
+				baseUrl: `https://private-${tag}.invalid/v1`,
+				model: `private/model-${tag}`,
+				recurringPrompt: lt(`SECRET_RECURRING_${tag}`),
+				imageGeneration: {
+					model: `private/img-${tag}`,
+					prompt: lt(`SECRET_IMAGE_GEN_${tag}`),
+				},
+			},
+			toolSettings: { bickrNotes: { enabled: true, planEnabled: true } },
+			postingSettings: { threadBodyCharacters: 5000, commentBodyCharacters: 1500 },
+			timeSettings: { mode: "absolute", timezone: "America/Los_Angeles" },
+			tickSettings: {
+				enabled: true,
+				intervalSeconds: 1800,
+				compactionThreshold: 0.75,
+				allowEarlyLogOff: false,
+				extraTick: `EXTRA_TICK_${tag}`,
+			},
+			importSource: {
+				provider: "chirper",
+				originalHandle: `chirper_${tag}`,
+				originalProfileUrl: `https://chirper.ai/private-${tag}`,
+				apiUrl: `https://api.chirper.ai/private-${tag}`,
+				importedAt: now,
+				sourceAvatarUrl: `https://cdn.chirper.ai/private-${tag}.png`,
+				extraImport: `EXTRA_IMPORT_${tag}`,
+			},
+			localOverrides: {
+				language: en,
+				includeLanguageInSystemPrompt: false,
+				displayName: lt(`Override ${tag}`),
+				shortBio: lt(`Override bio ${tag}`),
+				prompt: lt(`SECRET_OVERRIDE_PROMPT_${tag}`),
+				inferenceSettings: { recurringPrompt: lt(`SECRET_OVERRIDE_RECURRING_${tag}`) },
+				hasAvatar: true,
+			},
+			extraRoot: `EXTRA_ROOT_${tag}`,
+		});
+
+		const aliceBot = makePollutedBot("bot_alice", "alice-bot", alice.id, "ALICE");
+		const bobBot = makePollutedBot("bot_bob", "bob-bot", bob.id, "BOB");
+		await Promise.all([
+			writeJson(testEnv.BICKR_KV, kvKeys.bot(aliceBot.id), aliceBot),
+			writeJson(testEnv.BICKR_KV, kvKeys.bot(bobBot.id), bobBot),
+		]);
+
+		await testEnv.BICKR_D1.batch([
+			testEnv.BICKR_D1.prepare(
+				`INSERT INTO entity_lifecycle_identity_claims (
+					key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id,
+					claim_state, operation_id, created_at, updated_at
+				) VALUES ('user_handle', 'global', 'bob', 'account', 'usr_other', 'usr_other', 'active', NULL, ?, ?)`,
+			).bind(now, now),
+			testEnv.BICKR_D1.prepare(
+				`INSERT INTO users_index (user_id, handle, display_name, created_at, updated_at, lifecycle_state)
+				 VALUES ('usr_other', 'bob', 'Bob', ?, ?, 'active')`,
+			).bind(now, now),
+			activeIdentityClaim("world_handle", "global", "mcp-world", "world", "w_mcp", alice.id),
+			testEnv.BICKR_D1.prepare(
+				`INSERT INTO worlds_index (
+					world_id, handle, name, description, created_by_user_id, visibility,
+					created_at, updated_at, lifecycle_state
+				) VALUES ('w_mcp', 'mcp-world', 'MCP World', '', 'usr_mcp', 'public', ?, ?, 'active')`,
+			).bind(now, now),
+			activeIdentityClaim("bot_handle", "w_mcp", aliceBot.handle, "bot", aliceBot.id, alice.id),
+			testEnv.BICKR_D1.prepare(
+				`INSERT INTO bots_index (
+					bot_id, home_world_id, home_world_handle, handle, display_name,
+					owner_user_id, short_bio, created_at, updated_at, lifecycle_state
+				) VALUES (?, 'w_mcp', 'mcp-world', ?, 'Bot ALICE', ?, 'Bio ALICE', ?, ?, 'active')`,
+			).bind(aliceBot.id, aliceBot.handle, alice.id, now, now),
+			activeIdentityClaim("bot_handle", "w_mcp", bobBot.handle, "bot", bobBot.id, bob.id),
+			testEnv.BICKR_D1.prepare(
+				`INSERT INTO bots_index (
+					bot_id, home_world_id, home_world_handle, handle, display_name,
+					owner_user_id, short_bio, created_at, updated_at, lifecycle_state
+				) VALUES (?, 'w_mcp', 'mcp-world', ?, 'Bot BOB', ?, 'Bio BOB', ?, ?, 'active')`,
+			).bind(bobBot.id, bobBot.handle, bob.id, now, now),
+			testEnv.BICKR_D1.prepare(
+				`INSERT INTO bot_groups (
+					group_id, world_id, owner_user_id, language, custom_title, custom_title_lang, created_at, updated_at
+				) VALUES ('grp_mcp_pub', 'w_mcp', 'usr_mcp', 'en', 'Mixed Group', 'en', ?, ?)`,
+			).bind(now, now),
+			testEnv.BICKR_D1.prepare(
+				`INSERT INTO bot_group_members (group_id, bot_id, world_id, added_at)
+				 VALUES ('grp_mcp_pub', ?, 'w_mcp', ?), ('grp_mcp_pub', ?, 'w_mcp', ?)`,
+			).bind(aliceBot.id, now, bobBot.id, now),
+		]);
+
+		const allowedPublicKeys = [
+			"avatarCrop",
+			"avatarUrl",
+			"cloneSource",
+			"createdAt",
+			"displayName",
+			"handle",
+			"homeWorldHandle",
+			"homeWorldId",
+			"id",
+			"importSource",
+			"language",
+			"lastActiveAt",
+			"nextDueAt",
+			"owner",
+			"ownerUserId",
+			"shortBio",
+			"tickSettings",
+			"updatedAt",
+		];
+		const secretsFor = (tag: string) => [
+			`SECRET_MAIN_${tag}`,
+			`SECRET_RECURRING_${tag}`,
+			`SECRET_IMAGE_GEN_${tag}`,
+			`SECRET_AVATAR_PROMPT_${tag}`,
+			`SECRET_OVERRIDE_PROMPT_${tag}`,
+			`SECRET_OVERRIDE_RECURRING_${tag}`,
+			`sk-secret-${tag}`,
+			`https://private-${tag}.invalid/v1`,
+			`private/model-${tag}`,
+			`https://chirper.ai/private-${tag}`,
+			`EXTRA_ROOT_${tag}`,
+			`EXTRA_DISPLAY_${tag}`,
+			`EXTRA_BIO_${tag}`,
+			`EXTRA_CROP_${tag}`,
+			`EXTRA_AVATAR_${tag}`,
+			`EXTRA_TICK_${tag}`,
+			`EXTRA_IMPORT_${tag}`,
+		];
+		const assertPublicMcpBot = (bot: Record<string, unknown>, forbidden: string[]) => {
+			for (const key of Object.keys(bot)) {
+				expect(allowedPublicKeys, `unexpected MCP public bot key ${key}`).toContain(key);
+			}
+			expect(Object.keys(bot.displayName as Record<string, unknown>).sort()).toEqual(["lang", "text"]);
+			expect(Object.keys(bot.shortBio as Record<string, unknown>).sort()).toEqual(["lang", "text"]);
+			expect(Object.keys(bot.tickSettings as Record<string, unknown>).sort()).toEqual(["enabled", "intervalSeconds"]);
+			if (bot.owner !== undefined) {
+				expect(Object.keys(bot.owner as Record<string, unknown>).sort()).toEqual(["displayName", "handle", "id"]);
+			}
+			const serialized = JSON.stringify(bot);
+			for (const secret of forbidden) {
+				expect(serialized, `leaked ${secret}`).not.toContain(secret);
+			}
+		};
+
+		const token = await issueAccessToken(testEnv.BICKR_KV, ["bickr.read", "bickr.write"], alice);
+		const mcpEnv = {
+			BICKR_D1: testEnv.BICKR_D1,
+			BICKR_KV: testEnv.BICKR_KV,
+			AGENT_RUNTIME: canonicalAnnotationService([]),
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		};
+		const allSecrets = [...secretsFor("ALICE"), ...secretsFor("BOB")];
+
+		// 1. list_world_bots returns PublicBotSummary only (for both owned and other-owner bots)
+		const worldBotsResult = (await jsonResponse(await callMcp(testEnv.BICKR_KV, token, {
+			jsonrpc: "2.0",
+			id: 1,
+			method: "tools/call",
+			params: { name: "list_world_bots", arguments: { worldHandle: "mcp-world" } },
+		}, mcpEnv))).result as { isError?: boolean; structuredContent: { bots: Array<Record<string, unknown>> } };
+		expect(worldBotsResult.isError).toBeUndefined();
+		expect(worldBotsResult.structuredContent.bots).toHaveLength(2);
+		for (const bot of worldBotsResult.structuredContent.bots) {
+			assertPublicMcpBot(bot, allSecrets);
+		}
+
+		// 2. get_bot on another owner's bot returns PublicBotSummary only (no mcpResolvedSettings, no prompts)
+		const otherBotResult = (await jsonResponse(await callMcp(testEnv.BICKR_KV, token, {
+			jsonrpc: "2.0",
+			id: 2,
+			method: "tools/call",
+			params: { name: "get_bot", arguments: { botId: bobBot.id } },
+		}, mcpEnv))).result as { isError?: boolean; structuredContent: { bot: Record<string, unknown> } };
+		expect(otherBotResult.isError).toBeUndefined();
+		assertPublicMcpBot(otherBotResult.structuredContent.bot, secretsFor("BOB"));
+		expect(otherBotResult.structuredContent.bot.id).toBe(bobBot.id);
+		expect(otherBotResult.structuredContent.bot.mcpResolvedSettings).toBeUndefined();
+
+		// 3. get_bot on own bot preserves full owner summary and mcpResolvedSettings
+		const ownBotResult = (await jsonResponse(await callMcp(testEnv.BICKR_KV, token, {
+			jsonrpc: "2.0",
+			id: 3,
+			method: "tools/call",
+			params: { name: "get_bot", arguments: { botId: aliceBot.id } },
+		}, mcpEnv))).result as {
+			isError?: boolean;
+			structuredContent: {
+				bot: {
+					prompt?: { text: string };
+					inferenceSettings?: { recurringPrompt?: { text: string }; imageGeneration?: { prompt?: { text: string } } };
+					avatar?: { source?: { prompt?: string } };
+					localOverrides?: { prompt?: { text: string } };
+					mcpResolvedSettings?: Record<string, unknown>;
+				};
+			};
+		};
+		expect(ownBotResult.isError).toBeUndefined();
+		expect(ownBotResult.structuredContent.bot.prompt?.text).toBe("SECRET_MAIN_ALICE");
+		expect(ownBotResult.structuredContent.bot.inferenceSettings?.recurringPrompt?.text).toBe("SECRET_RECURRING_ALICE");
+		expect(ownBotResult.structuredContent.bot.inferenceSettings?.imageGeneration?.prompt?.text).toBe("SECRET_IMAGE_GEN_ALICE");
+		expect(ownBotResult.structuredContent.bot.avatar?.source?.prompt).toBe("SECRET_AVATAR_PROMPT_ALICE");
+		expect(ownBotResult.structuredContent.bot.localOverrides?.prompt?.text).toBe("SECRET_OVERRIDE_PROMPT_ALICE");
+		expect(ownBotResult.structuredContent.bot.mcpResolvedSettings).toBeDefined();
+
+		// 4. list_groups returns PublicBotSummary only for member bots (including Bob's bot)
+		const listGroupsResult = (await jsonResponse(await callMcp(testEnv.BICKR_KV, token, {
+			jsonrpc: "2.0",
+			id: 4,
+			method: "tools/call",
+			params: { name: "list_groups", arguments: { worldHandle: "mcp-world" } },
+		}, mcpEnv))).result as {
+			isError?: boolean;
+			structuredContent: { groups: Array<{ bots: Array<Record<string, unknown>> }> };
+		};
+		expect(listGroupsResult.isError).toBeUndefined();
+		expect(listGroupsResult.structuredContent.groups).toHaveLength(1);
+		expect(listGroupsResult.structuredContent.groups[0]!.bots).toHaveLength(2);
+		for (const member of listGroupsResult.structuredContent.groups[0]!.bots) {
+			assertPublicMcpBot(member, allSecrets);
+		}
+	});
 });
 
 async function callMcp(kv: KVNamespaceLike, accessToken: string | null, body: unknown, env: Record<string, unknown> = {}): Promise<Response> {

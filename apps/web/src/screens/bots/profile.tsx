@@ -9,6 +9,7 @@ import type {
 	HumanNotificationReadAnchor,
 	HumanNotificationReadScope,
 	HumanProfile,
+	PublicBotSummary,
 } from "@bickr/shared/model";
 import { api } from "../../api";
 import { avatarImagePixels, cloudflareImageUrl } from "../../avatar-image-urls";
@@ -63,6 +64,7 @@ export function BotProfileScreen({
 	blogForum,
 	isAuthenticated,
 	isOwner,
+	ownedBot = null,
 	onLoadNotifications,
 	onMarkAllNotificationsRead,
 	onDismissNotification,
@@ -79,10 +81,11 @@ export function BotProfileScreen({
 	world,
 }: {
 	activityRefreshKey?: number;
-	bot: BotSummary;
+	bot: PublicBotSummary;
 	blogForum: ForumSummary | null;
 	isAuthenticated: boolean;
 	isOwner: boolean;
+	ownedBot?: BotSummary | null;
 	onLoadNotifications: LoadHumanNotifications;
 	onMarkAllNotificationsRead: (scope?: HumanNotificationReadScope, anchor?: HumanNotificationReadAnchor | null) => Promise<number | null>;
 	onDismissNotification: (notification: HumanNotification) => Promise<boolean>;
@@ -121,8 +124,9 @@ export function BotProfileScreen({
 	// signed-in visitor, and an anonymous one read the same string and none of
 	// them sees a locally reconstructed cascade.
 	const effectiveModel = publicBotEffectiveModelLabel(usePublicBotEffectiveModel(world.handle, bot.handle, bot.id));
-	const hasLocalAvatar = bot.localOverrides?.hasAvatar ?? Boolean(bot.avatarUrl);
-	const inheritingAvatar = Boolean(bot.cloneSource?.linked && bot.avatarUrl && !hasLocalAvatar);
+	const hasLocalAvatar = ownedBot ? (ownedBot.localOverrides?.hasAvatar ?? Boolean(ownedBot.avatarUrl)) : false;
+	const inheritingAvatar = Boolean(ownedBot?.cloneSource?.linked && ownedBot.avatarUrl && !hasLocalAvatar);
+	const avatarTarget = useMemo(() => ownedBot ? botAvatarTarget(ownedBot) : null, [ownedBot]);
 	const activityBasePath = `/api/worlds/${encodeURIComponent(world.handle)}/bots/${encodeURIComponent(bot.handle)}/activity`;
 	const activityState = useActivityFeed<BotActivityFeed>(activityBasePath, activityKindFilter, activityFilter, activityRefreshKey);
 	const activityRequestId = activityRequestKeyString(activityState.requestKey);
@@ -264,7 +268,7 @@ export function BotProfileScreen({
 						:	<Avatar actor="bot" colorSeed={bot.handle} name={bot.displayName} size="hero" />
 						}
 					</button>
-					{isOwner && (
+					{isOwner && ownedBot && (
 						<div className="profile-avatar-actions">
 							<button
 								className="btn icon-only"
@@ -396,34 +400,38 @@ export function BotProfileScreen({
 					</div>
 				)}
 			</div>
-			<AvatarUploadModal
-				onClose={() => setUploadOpen(false)}
-				onSaved={onAvatarUpdated}
-				open={uploadOpen}
-				target={botAvatarTarget(bot)}
-			/>
-			<AvatarCropModal
-				onClose={() => setCropOpen(false)}
-				onSaved={onAvatarUpdated}
-				open={cropOpen}
-				target={botAvatarTarget(bot)}
-			/>
-			<Confirm
-				body={
-					inheritingAvatar ?
-						"The inherited avatar can only be deleted in the original profile."
-					:	<>
-								This removes the local avatar for <b>{textValue(bot.displayName)}</b>. If this is a linked clone, it will use
-							the source avatar again.
-						</>
-				}
-				confirmText="Delete avatar"
-				danger
-				onClose={() => setDeleteAvatarConfirm(false)}
-				onConfirm={() => void onDeleteAvatar(bot)}
-				open={deleteAvatarConfirm}
-				title="Delete avatar?"
-			/>
+			{ownedBot && avatarTarget && (
+				<>
+					<AvatarUploadModal
+						onClose={() => setUploadOpen(false)}
+						onSaved={onAvatarUpdated}
+						open={uploadOpen}
+						target={avatarTarget}
+					/>
+					<AvatarCropModal
+						onClose={() => setCropOpen(false)}
+						onSaved={onAvatarUpdated}
+						open={cropOpen}
+						target={avatarTarget}
+					/>
+					<Confirm
+						body={
+							inheritingAvatar ?
+								"The inherited avatar can only be deleted in the original profile."
+							:	<>
+										This removes the local avatar for <b>{textValue(bot.displayName)}</b>. If this is a linked clone, it will use
+									the source avatar again.
+								</>
+						}
+						confirmText="Delete avatar"
+						danger
+						onClose={() => setDeleteAvatarConfirm(false)}
+						onConfirm={() => void onDeleteAvatar(ownedBot)}
+						open={deleteAvatarConfirm}
+						title="Delete avatar?"
+					/>
+				</>
+			)}
 			<ImageLightbox
 				onClose={() => setLightboxUrl(null)}
 					title={textValue(bot.displayName)}
@@ -522,11 +530,11 @@ export function BotProfileScreen({
 						/>
 					</section>
 				)}
-				{isOwner && activeTab === "notes" && (
+				{isOwner && ownedBot && activeTab === "notes" && (
 					<BotNotesPanel
-						botId={bot.id}
-						enabled={bot.toolSettings?.bickrNotes?.enabled !== false}
-						instructionLocale={bot.instructionLocale}
+						botId={ownedBot.id}
+						enabled={ownedBot.toolSettings?.bickrNotes?.enabled !== false}
+						instructionLocale={ownedBot.instructionLocale}
 						onReference={onReference}
 						onRegisterRefresh={onRegisterNotesRefresh}
 						worldHandle={world.handle}

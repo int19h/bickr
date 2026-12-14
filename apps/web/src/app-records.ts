@@ -1,7 +1,11 @@
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { factoryText } from '@bickr/shared/localization';
 import { automaticInstructionLocale } from '@bickr/shared/instruction-language';
-import { selectWorldAvatarMembers, worldAvatarMembersPromptUserContent } from "@bickr/shared/avatar-prompts";
+import {
+	selectWorldAvatarMembers,
+	worldAvatarMembersPromptUserContent,
+	type WorldAvatarPromptMember,
+} from "@bickr/shared/avatar-prompts";
 import {
 	defaultProviderModel,
 	localizedTextString,
@@ -12,6 +16,7 @@ import type {
 	BotSummary,
 	CommentDocument,
 	ForumSummary,
+	PublicBotSummary,
 	PublicUser,
 	ThreadDocument,
 	UserProfile,
@@ -68,7 +73,7 @@ export function profileWithPreservedTranslationInference(
 	return { ...saved, translationInference: current.translationInference };
 }
 
-export function worldAvatarMembersPromptSizeTitle(world: WorldSummary, members: BotSummary[] | null): string {
+export function worldAvatarMembersPromptSizeTitle(world: WorldSummary, members: readonly WorldAvatarPromptMember[] | null): string {
 	if (!members) {
 		return "Member bios are still loading; prompt size will appear here once they are available.";
 	}
@@ -90,8 +95,8 @@ export function hasOwn<T>(record: Record<string, T>, key: string): boolean {
 export function findKnownBot(
 	botId: string,
 	ownedBots: BotSummary[],
-	botsByWorld: Record<string, BotSummary[]>,
-): BotSummary | null {
+	botsByWorld: Record<string, PublicBotSummary[]>,
+): BotSummary | PublicBotSummary | null {
 	return ownedBots.find((bot) => bot.id === botId) ??
 		Object.values(botsByWorld).flat().find((bot) => bot.id === botId) ??
 		null;
@@ -225,7 +230,7 @@ export function adjustWorldCounts(
 	);
 }
 
-export function botGroupWithBots(group: BotGroupSummary, bots: BotSummary[]): BotGroupSummary {
+export function botGroupWithBots(group: BotGroupSummary, bots: PublicBotSummary[]): BotGroupSummary {
 	const displayTitle =
 		textValue(group.customTitle) || (bots.length > 0 ? bots.map((bot) => `u/${bot.handle}`).join(", ") : "Empty group");
 	return {

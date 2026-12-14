@@ -5,8 +5,8 @@ import {
 	localizedText,
 	type BotActivityFeed,
 	type BotActivityItem,
-	type BotSummary,
 	type LanguageTag,
+	type PublicBotSummary,
 	type WorldActivityFeed,
 } from "@bickr/shared/model";
 import type { WorldView } from "../../components/content";
@@ -37,35 +37,16 @@ const world: WorldView = {
 	myBotCount: 0,
 };
 
-const bot: BotSummary = {
+const bot: PublicBotSummary = {
 	id: "bot_alpha",
 	homeWorldId: world.id,
 	homeWorldHandle: world.handle,
 	handle: "alpha",
 	language,
-	includeLanguageInSystemPrompt: false,
 	displayName: localizedText("Alpha", language),
 	ownerUserId: "usr_owner",
 	shortBio: localizedText("Alpha bio.", language),
-	inferenceSettings: {},
-	postingSettings: {},
-	effectivePostingSettings: { commentBodyCharacters: 2000, threadBodyCharacters: 6000 },
-	timeSettings: { mode: "relative", timezone: "UTC" },
-	tickSettings: { enabled: true, intervalSeconds: 3600, compactionThreshold: 0.75 },
-	effectiveTickSettings: {
-		enabled: true,
-		intervalSeconds: 3600,
-		compactionThreshold: 0.75,
-		allowEarlyLogOff: true,
-		contextWindowTokens: 16_000,
-		compactionSummaryPercent: 15,
-		compactionMaxCharacters: 12_000,
-		maxToolCallsPerTick: 16,
-		maxSuccessfulToolCallsPerIteration: 8,
-		maxGeneratedTokensPerTick: 16_000,
-		maxGeneratedTokensPerIteration: 4_000,
-		maxGeneratedTokensPerRequest: 5_000,
-	},
+	tickSettings: { enabled: true, intervalSeconds: 3600 },
 	createdAt: now,
 	updatedAt: now,
 };
@@ -295,7 +276,7 @@ describe("Activity feeds DOM behavior (T10)", () => {
 		expect(box.textContent).not.toContain("Stale replies error");
 
 		// Switching profile discards in-flight responses for previous profile
-		const beta: BotSummary = { ...bot, id: "bot_beta", handle: "beta", displayName: localizedText("Beta", language) };
+		const beta: PublicBotSummary = { ...bot, id: "bot_beta", handle: "beta", displayName: localizedText("Beta", language) };
 		await renderProfile({ bot: beta });
 		await resolveNext(
 			"/api/worlds/public/bots/alpha/activity?paging=cursor&kind=threads&limit=100",
@@ -502,7 +483,7 @@ describe("Activity feeds DOM behavior (T10)", () => {
 	});
 
 	it("sends exactly one unfiltered request on participant change, notification refresh, and world change (A4.5, A4.9)", async () => {
-		const botB: BotSummary = {
+		const botB: PublicBotSummary = {
 			...bot,
 			id: "bot_b",
 			handle: "beta",

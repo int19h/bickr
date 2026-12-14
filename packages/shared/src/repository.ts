@@ -27,6 +27,7 @@ import {
 	localizedText,
 	localizedTextFromStored,
 	localizedTextString,
+	publicParticipantSummary,
 	type AvatarImage,
 	type AuthProvider,
 	type BotCloneSource,
@@ -46,6 +47,7 @@ import {
 	type BotSummary,
 	type PublicBotInferenceSettings,
 	type PublicBotLocalOverrides,
+	type PublicBotSummary,
 	type BotTickSpreadResult,
 	type BotTranslationSettings,
 	type BotTranslationSettingsInput,
@@ -832,17 +834,27 @@ async function publicUsersByIds(db: D1DatabaseLike, userIds: string[]): Promise<
 	return users;
 }
 
-export function botPublicProfile(bot: BotDocument | BotSummary): BotPublicProfile {
+export function botPublicProfile(bot: BotDocument | BotSummary | PublicBotSummary): BotPublicProfile {
+	const avatarUrl = ("avatarUrl" in bot && bot.avatarUrl) || ("avatar" in bot && bot.avatar ? bot.avatar.url : undefined);
+	const rawCrop = ("avatarCrop" in bot && bot.avatarCrop) || ("avatar" in bot && bot.avatar?.crop ? bot.avatar.crop : undefined);
 	return {
 		id: bot.id,
 		homeWorldId: bot.homeWorldId,
 		homeWorldHandle: bot.homeWorldHandle,
 		handle: bot.handle,
 		language: bot.language,
-		displayName: bot.displayName,
-		shortBio: bot.shortBio,
-		...("avatarUrl" in bot && bot.avatarUrl ? { avatarUrl: bot.avatarUrl } : "avatar" in bot && bot.avatar ? { avatarUrl: bot.avatar.url } : {}),
-		...("avatarCrop" in bot && bot.avatarCrop ? { avatarCrop: bot.avatarCrop } : "avatar" in bot && bot.avatar?.crop ? { avatarCrop: bot.avatar.crop } : {}),
+		displayName: { lang: bot.displayName.lang ?? null, text: bot.displayName.text },
+		shortBio: { lang: bot.shortBio.lang ?? null, text: bot.shortBio.text },
+		...(avatarUrl ? { avatarUrl } : {}),
+		...(rawCrop ? {
+			avatarCrop: {
+				x: rawCrop.x,
+				y: rawCrop.y,
+				size: rawCrop.size,
+				imageWidth: rawCrop.imageWidth,
+				imageHeight: rawCrop.imageHeight,
+			},
+		} : {}),
 		createdAt: bot.createdAt,
 		updatedAt: bot.updatedAt,
 	};
@@ -1222,6 +1234,12 @@ async function attachBotOwners(db: D1DatabaseLike, bots: BotSummary[]): Promise<
 
 export type BotSummaryPage = {
 	bots: BotSummary[];
+	hasMore: boolean;
+	nextCursor?: string;
+};
+
+export type PublicBotSummaryPage = {
+	bots: PublicBotSummary[];
 	hasMore: boolean;
 	nextCursor?: string;
 };
@@ -2269,23 +2287,49 @@ export async function botByHandle(
 	return row ? botById(kv, db, row.id) : null;
 }
 
+export async function publicParticipantSummaryForBot(
+	db: D1DatabaseLike,
+	bot: EffectiveBotDocument,
+): Promise<PublicBotSummary> {
+	const [ownersById, runtime] = await Promise.all([
+		publicUsersByIds(db, [bot.ownerUserId]),
+		db
+			.prepare(
+				`SELECT
+					bots.last_active_at AS lastActiveAt,
+					runtime.next_due_at AS nextDueAt
+				 FROM bots_index bots
+				 LEFT JOIN bot_runtime_index runtime ON runtime.bot_id = bots.bot_id
+				 WHERE bots.bot_id = ?
+				 LIMIT 1`,
+			)
+			.bind(bot.id)
+			.first<{ lastActiveAt: string | null; nextDueAt: string | null }>(),
+	]);
+	return publicParticipantSummary(bot, {
+		owner: ownersById.get(bot.ownerUserId),
+		lastActiveAt: runtime?.lastActiveAt ?? null,
+		nextDueAt: runtime?.nextDueAt ?? null,
+	});
+}
+
 export async function listWorldBots(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	worldHandle: string,
-): Promise<BotSummary[]>;
+): Promise<PublicBotSummary[]>;
 export async function listWorldBots(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	worldHandle: string,
 	page: BotSummaryPageInput,
-): Promise<BotSummaryPage>;
+): Promise<PublicBotSummaryPage>;
 export async function listWorldBots(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	worldHandle: string,
 	page?: BotSummaryPageInput,
-): Promise<BotSummary[] | BotSummaryPage> {
+): Promise<PublicBotSummary[] | PublicBotSummaryPage> {
 	const world = await worldByHandle(db, worldHandle);
 	const paging = collectionPaging(page, { kind: "world_bots", scope: world.id });
 	const selectedPageSql = page
@@ -2324,14 +2368,15 @@ export async function listWorldBots(
 	const bots = await Promise.all(rows.map((row) => readJson<BotDocument>(kv, kvKeys.bot(row.id))));
 	const activeBots = bots.filter((bot): bot is BotDocument => Boolean(bot && !bot.deletedAt)).map((bot) => normalizeBotDefaults(bot));
 	const effectiveBots = await effectiveBotDocuments(kv, db, activeBots);
-	const summaries = await attachBotOwners(db, effectiveBots.map((bot) => {
+	const ownersById = await publicUsersByIds(db, effectiveBots.map((bot) => bot.ownerUserId));
+	const summaries = effectiveBots.map((bot) => {
 		const runtime = runtimeById.get(bot.id);
-		return botSummaryWithLastActive(bot, runtime?.lastActiveAt, {
-			includePrompt: false,
+		return publicParticipantSummary(bot, {
+			lastActiveAt: runtime?.lastActiveAt ?? null,
 			nextDueAt: runtime?.nextDueAt ?? null,
-			worldPostingSettings: world.postingSettings,
+			owner: ownersById.get(bot.ownerUserId),
 		});
-	}));
+	});
 	if (!page) return summaries;
 	const last = rows.at(-1);
 	return {
@@ -2722,15 +2767,14 @@ async function botGroupSummaries(
 		.filter((bot): bot is BotDocument => Boolean(bot && !bot.deletedAt))
 		.map((bot) => normalizeBotDefaults(bot));
 	const effectiveBots = await effectiveBotDocuments(kv, db, rawBots);
-	const worldPostingSettings = await worldPostingSettingsByIds(db, effectiveBots.map((bot) => bot.homeWorldId));
-	const botSummaries = await attachBotOwners(db, effectiveBots.map((bot) =>
-		publicBotSummary(bot, {
-			includePrompt: false,
-			worldPostingSettings: worldPostingSettings.get(bot.homeWorldId),
+	const ownersById = await publicUsersByIds(db, effectiveBots.map((bot) => bot.ownerUserId));
+	const botSummaries = effectiveBots.map((bot) =>
+		publicParticipantSummary(bot, {
+			owner: ownersById.get(bot.ownerUserId),
 		}),
-	));
+	);
 	const botsById = new Map(botSummaries.map((bot) => [bot.id, bot]));
-	const groupBots = new Map<string, BotSummary[]>();
+	const groupBots = new Map<string, PublicBotSummary[]>();
 	for (const row of memberRows) {
 		const bot = botsById.get(row.botId);
 		if (!bot) {
@@ -2743,7 +2787,7 @@ async function botGroupSummaries(
 	return groups.map((group) => botGroupSummary(group, groupBots.get(group.id) ?? []));
 }
 
-function botGroupSummary(group: BotGroupRow, bots: BotSummary[]): BotGroupSummary {
+function botGroupSummary(group: BotGroupRow, bots: PublicBotSummary[]): BotGroupSummary {
 	const language = languageFromStored(group.language);
 	const customTitle = group.customTitle ? localizedTextFromParts(group.customTitle, group.customTitleLang ?? group.language) : null;
 	const displayTitle = customTitle?.text ?? (bots.length > 0 ? bots.map((bot) => `u/${bot.handle}`).join(", ") : "Empty group");
@@ -3065,7 +3109,7 @@ async function groupBotsByWorld(db: D1DatabaseLike, bots: BotSummary[]): Promise
 			group = { world, bots: [] };
 			groups.set(world.id, group);
 		}
-		group.bots.push(bot);
+		group.bots.push(publicParticipantSummary(bot));
 	}
 	return [...groups.values()];
 }

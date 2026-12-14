@@ -5,6 +5,7 @@ import type {
 	AvatarCrop,
 	AvatarImage,
 	BotCloneSourceSummary,
+	BotDocument,
 	BotEffectivePostingSettings,
 	BotEffectiveTickSettings,
 	BotImageGenerationSettings,
@@ -333,6 +334,225 @@ export type BotSummary = {
 	updatedAt: string;
 };
 
+export type PublicParticipantOwner = {
+	id: string;
+	handle: string;
+	displayName: LocalizedText;
+	type?: never;
+	schemaVersion?: never;
+	revision?: never;
+	createdAt?: never;
+	updatedAt?: never;
+	deletedAt?: never;
+	language?: never;
+	uiLocale?: never;
+	avatar?: never;
+	avatarUrl?: never;
+	avatarCrop?: never;
+	inferenceSettings?: never;
+	profileComplete?: never;
+	profileCompletedAt?: never;
+};
+
+export type PublicParticipantTickSettings = {
+	enabled: boolean;
+	intervalSeconds: number;
+	allowEarlyLogOff?: never;
+	contextWindowTokens?: never;
+	compactionThreshold?: never;
+	compactionSummaryPercent?: never;
+	compactionMaxCharacters?: never;
+	maxToolCallsPerTick?: never;
+	maxSuccessfulToolCallsPerIteration?: never;
+	maxGeneratedTokensPerTick?: never;
+	maxGeneratedTokensPerIteration?: never;
+	maxGeneratedTokensPerRequest?: never;
+};
+
+export type PublicParticipantImportSource = {
+	provider: "chirper";
+	originalHandle: string;
+	originalProfileUrl?: never;
+	apiUrl?: never;
+	importedAt?: never;
+	sourceAvatarUrl?: never;
+};
+
+export type PublicParticipantCloneSourceBot = {
+	handle: string;
+	homeWorldHandle: string;
+	id?: never;
+	homeWorldId?: never;
+	language?: never;
+	instructionLocale?: never;
+	includeLanguageInSystemPrompt?: never;
+	displayName?: never;
+	shortBio?: never;
+	avatarUrl?: never;
+	avatarCrop?: never;
+};
+
+export type PublicParticipantCloneSource = {
+	sourceHandle: string;
+	sourceWorldHandle: string;
+	sourceBot?: PublicParticipantCloneSourceBot;
+	sourceBotId?: never;
+	sourceWorldId?: never;
+	clonedAt?: never;
+	linked?: never;
+	unlinkedAt?: never;
+	relinkedAt?: never;
+};
+
+/**
+ * The complete participant shape visible to non-owners and anonymous viewers.
+ *
+ * Only fields rendered by non-owner web UI screens appear here. Private fields
+ * are typed `never` so a `BotDocument` or owner `BotSummary` cannot be returned
+ * directly without passing through `publicParticipantSummary`.
+ */
+export type PublicBotSummary = {
+	id: string;
+	homeWorldId: string;
+	homeWorldHandle: string;
+	ownerUserId: string;
+	owner?: PublicParticipantOwner;
+	handle: string;
+	language: LanguageTag | null;
+	displayName: LocalizedText;
+	shortBio: LocalizedText;
+	avatarUrl?: string;
+	avatarCrop?: AvatarCrop;
+	tickSettings: PublicParticipantTickSettings;
+	importSource?: PublicParticipantImportSource;
+	cloneSource?: PublicParticipantCloneSource;
+	lastActiveAt?: string;
+	nextDueAt?: string | null;
+	createdAt: string;
+	updatedAt: string;
+	type?: never;
+	schemaVersion?: never;
+	revision?: never;
+	deletedAt?: never;
+	handleAtDeletion?: never;
+	instructionLanguage?: never;
+	instructionLocale?: never;
+	includeLanguageInSystemPrompt?: never;
+	avatar?: never;
+	prompt?: never;
+	inferenceSettings?: never;
+	toolSettings?: never;
+	postingSettings?: never;
+	effectivePostingSettings?: never;
+	timeSettings?: never;
+	effectiveTickSettings?: never;
+	localOverrides?: never;
+};
+
+function copyPublicLocalizedText(value: LocalizedText): LocalizedText {
+	return {
+		lang: value.lang ?? null,
+		text: value.text,
+	};
+}
+
+function copyPublicAvatarCrop(crop: AvatarCrop): AvatarCrop {
+	return {
+		x: crop.x,
+		y: crop.y,
+		size: crop.size,
+		imageWidth: crop.imageWidth,
+		imageHeight: crop.imageHeight,
+	};
+}
+
+function copyPublicParticipantOwner(
+	owner: PublicUser | PublicParticipantOwner,
+): PublicParticipantOwner {
+	return {
+		id: owner.id,
+		handle: owner.handle,
+		displayName: copyPublicLocalizedText(owner.displayName),
+	};
+}
+
+function copyPublicParticipantImportSource(
+	importSource: ChirperImportSource | PublicParticipantImportSource,
+): PublicParticipantImportSource {
+	return {
+		provider: importSource.provider,
+		originalHandle: importSource.originalHandle,
+	};
+}
+
+function copyPublicParticipantCloneSource(
+	cloneSource: BotCloneSourceSummary | PublicParticipantCloneSource,
+): PublicParticipantCloneSource {
+	return {
+		sourceHandle: cloneSource.sourceHandle,
+		sourceWorldHandle: cloneSource.sourceWorldHandle,
+		...(cloneSource.sourceBot ? {
+			sourceBot: {
+				handle: cloneSource.sourceBot.handle,
+				homeWorldHandle: cloneSource.sourceBot.homeWorldHandle,
+			},
+		} : {}),
+	};
+}
+
+/**
+ * Construct a `PublicBotSummary` field by field from source participant data.
+ * Never copies or spreads source records or nested objects.
+ */
+export function publicParticipantSummary(
+	bot: BotDocument | BotSummary | PublicBotSummary,
+	options: {
+		lastActiveAt?: string | null;
+		nextDueAt?: string | null;
+		owner?: PublicUser | PublicParticipantOwner;
+	} = {},
+): PublicBotSummary {
+	const existingOwner = "owner" in bot ? bot.owner : undefined;
+	const owner = options.owner ?? existingOwner;
+	const avatarUrl = ("avatar" in bot && bot.avatar ? bot.avatar.url : undefined)
+		?? ("avatarUrl" in bot ? bot.avatarUrl : undefined);
+	const avatarCrop = ("avatar" in bot && bot.avatar?.crop ? bot.avatar.crop : undefined)
+		?? ("avatarCrop" in bot ? bot.avatarCrop : undefined);
+	const lastActiveAt =
+		options.lastActiveAt !== undefined ?
+			(options.lastActiveAt ?? bot.createdAt)
+		: "lastActiveAt" in bot ? bot.lastActiveAt
+		: undefined;
+	const nextDueAt =
+		options.nextDueAt !== undefined ?
+			options.nextDueAt
+		: "nextDueAt" in bot ? bot.nextDueAt
+		: undefined;
+	return {
+		id: bot.id,
+		homeWorldId: bot.homeWorldId,
+		homeWorldHandle: bot.homeWorldHandle,
+		ownerUserId: bot.ownerUserId,
+		...(owner ? { owner: copyPublicParticipantOwner(owner) } : {}),
+		handle: bot.handle,
+		language: bot.language,
+		displayName: copyPublicLocalizedText(bot.displayName),
+		shortBio: copyPublicLocalizedText(bot.shortBio),
+		...(avatarUrl ? { avatarUrl } : {}),
+		...(avatarCrop ? { avatarCrop: copyPublicAvatarCrop(avatarCrop) } : {}),
+		tickSettings: {
+			enabled: bot.tickSettings.enabled,
+			intervalSeconds: bot.tickSettings.intervalSeconds,
+		},
+		...(bot.importSource ? { importSource: copyPublicParticipantImportSource(bot.importSource) } : {}),
+		...(bot.cloneSource ? { cloneSource: copyPublicParticipantCloneSource(bot.cloneSource) } : {}),
+		...(lastActiveAt !== undefined ? { lastActiveAt } : {}),
+		...(nextDueAt !== undefined ? { nextDueAt } : {}),
+		createdAt: bot.createdAt,
+		updatedAt: bot.updatedAt,
+	};
+}
+
 export type BotGroupTitleSource = "custom" | "members";
 
 export type BotGroupSummary = {
@@ -343,7 +563,7 @@ export type BotGroupSummary = {
 	customTitle: LocalizedText | null;
 	displayTitle: string;
 	titleSource: BotGroupTitleSource;
-	bots: BotSummary[];
+	bots: PublicBotSummary[];
 	createdAt: string;
 	updatedAt: string;
 };
@@ -485,7 +705,7 @@ export type HumanOwnedForumGroup = {
 
 export type HumanOwnedBotGroup = {
 	world: WorldSummary;
-	bots: BotSummary[];
+	bots: PublicBotSummary[];
 };
 
 export type HumanProfileDeleteBlockingBot = BotPublicProfile & {

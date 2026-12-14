@@ -3,6 +3,7 @@ import { instructionLanguageNames, type InstructionLanguagePreference, type Inst
 import type { IndexedEntityType } from "./index-versions";
 import {
 	localizedTextFromStored,
+	publicParticipantSummary,
 	schemaVersion as currentSchemaVersion,
 	type AvatarCrop,
 	type AvatarImage,
@@ -37,6 +38,11 @@ import {
 	type PostingSettings,
 	type PublicBotInferenceSettings,
 	type PublicBotLocalOverrides,
+	type PublicBotSummary,
+	type PublicParticipantCloneSource,
+	type PublicParticipantImportSource,
+	type PublicParticipantOwner,
+	type PublicParticipantTickSettings,
 	type PublicUser,
 	type ThreadDocument,
 	type ThreadReadState,
@@ -926,6 +932,107 @@ export function projectBotSummary(value: unknown): BotSummary | null {
 	};
 }
 
+function projectPublicParticipantOwner(value: unknown): PublicParticipantOwner | null {
+	if (!isPlainRecord(value)) return null;
+	const id = nonBlankId(value.id);
+	const handle = nonEmptyString(value.handle);
+	const displayName = projectLocalizedText(value.displayName);
+	if (!id || !handle || !displayName) return null;
+	return { id, handle, displayName };
+}
+
+function projectPublicParticipantTickSettings(value: unknown): PublicParticipantTickSettings | null {
+	if (!isPlainRecord(value)) return null;
+	const intervalSeconds = finiteNumber(value.intervalSeconds);
+	if (typeof value.enabled !== "boolean" || intervalSeconds === null) return null;
+	return {
+		enabled: value.enabled,
+		intervalSeconds,
+	};
+}
+
+function projectPublicParticipantImportSource(value: unknown): PublicParticipantImportSource | null {
+	if (!isPlainRecord(value)) return null;
+	const originalHandle = nonEmptyString(value.originalHandle);
+	if (value.provider !== "chirper" || !originalHandle) return null;
+	return {
+		provider: "chirper",
+		originalHandle,
+	};
+}
+
+function projectPublicParticipantCloneSource(value: unknown): PublicParticipantCloneSource | null {
+	if (!isPlainRecord(value)) return null;
+	const sourceHandle = nonEmptyString(value.sourceHandle);
+	const sourceWorldHandle = nonEmptyString(value.sourceWorldHandle);
+	if (!sourceHandle || !sourceWorldHandle) return null;
+	let sourceBot: PublicParticipantCloneSource["sourceBot"];
+	if (value.sourceBot !== undefined) {
+		if (!isPlainRecord(value.sourceBot)) return null;
+		const handle = nonEmptyString(value.sourceBot.handle);
+		const homeWorldHandle = nonEmptyString(value.sourceBot.homeWorldHandle);
+		if (!handle || !homeWorldHandle) return null;
+		sourceBot = { handle, homeWorldHandle };
+	}
+	return {
+		sourceHandle,
+		sourceWorldHandle,
+		...(sourceBot ? { sourceBot } : {}),
+	};
+}
+
+export function projectPublicBotSummary(value: unknown): PublicBotSummary | null {
+	if (!isPlainRecord(value)) return null;
+	const id = nonBlankId(value.id);
+	const homeWorldId = nonBlankId(value.homeWorldId);
+	const homeWorldHandle = nonEmptyString(value.homeWorldHandle);
+	const ownerUserId = nonBlankId(value.ownerUserId);
+	const handle = nonEmptyString(value.handle);
+	const language = nullableLanguageTag(value.language);
+	const displayName = language === undefined ? null : projectLocalizedText(value.displayName, language);
+	const shortBio = language === undefined ? null : projectLocalizedText(value.shortBio, language);
+	const createdAt = nonEmptyString(value.createdAt);
+	const updatedAt = nonEmptyString(value.updatedAt);
+	const owner = value.owner === undefined ? undefined : projectPublicParticipantOwner(value.owner);
+	const avatarUrl = optionalNonEmptyString(value.avatarUrl);
+	const avatarCrop = value.avatarCrop === undefined ? undefined : projectAvatarCrop(value.avatarCrop);
+	const tickSettings = projectPublicParticipantTickSettings(value.tickSettings);
+	const importSource = value.importSource === undefined ? undefined : projectPublicParticipantImportSource(value.importSource);
+	const cloneSource = value.cloneSource === undefined ? undefined : projectPublicParticipantCloneSource(value.cloneSource);
+	const lastActiveAt = optionalNonEmptyString(value.lastActiveAt);
+	const nextDueAt = value.nextDueAt === undefined || value.nextDueAt === null ? value.nextDueAt : nonEmptyString(value.nextDueAt);
+	if (
+		!id || !homeWorldId || !homeWorldHandle || !ownerUserId || !handle
+		|| language === undefined
+		|| !displayName || !shortBio || !createdAt || !updatedAt
+		|| owner === null || avatarUrl === null || avatarCrop === null
+		|| !tickSettings || importSource === null || cloneSource === null
+		|| lastActiveAt === null || (value.nextDueAt !== undefined && value.nextDueAt !== null && nextDueAt === null)
+	) {
+		return null;
+	}
+	return publicParticipantSummary({
+		id,
+		homeWorldId,
+		homeWorldHandle,
+		ownerUserId,
+		...(owner !== undefined ? { owner } : {}),
+		handle,
+		language,
+		displayName,
+		shortBio,
+		...(avatarUrl !== undefined ? { avatarUrl } : {}),
+		...(avatarCrop !== undefined ? { avatarCrop } : {}),
+		tickSettings,
+		...(importSource !== undefined ? { importSource } : {}),
+		...(cloneSource !== undefined ? { cloneSource } : {}),
+		...(lastActiveAt !== undefined ? { lastActiveAt } : {}),
+		...(nextDueAt !== undefined ? { nextDueAt } : {}),
+		createdAt,
+		updatedAt,
+	});
+}
+
 export function projectBotGroupSummary(value: unknown): BotGroupSummary | null {
 	if (!isPlainRecord(value)) return null;
 	const id = nonBlankId(value.id);
@@ -945,9 +1052,9 @@ export function projectBotGroupSummary(value: unknown): BotGroupSummary | null {
 	) {
 		return null;
 	}
-	const bots: BotSummary[] = [];
+	const bots: PublicBotSummary[] = [];
 	for (const bot of value.bots) {
-		const projected = projectBotSummary(bot);
+		const projected = projectPublicBotSummary(bot);
 		if (!projected) return null;
 		bots.push(projected);
 	}

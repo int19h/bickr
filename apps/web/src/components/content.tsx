@@ -12,6 +12,9 @@ import {
 	type BotSummary,
 	type ForumSummary,
 	type HumanProfile,
+	type LocalizedText,
+	type PublicBotSummary,
+	type PublicParticipantOwner,
 	type PublicUser,
 	type WorldListSummary,
 } from "@bickr/shared/model";
@@ -44,15 +47,17 @@ export type WorldView = WorldListSummary & {
 
 export type ReferenceKind = "world" | "forum" | "bot" | "human";
 export type { TextLike };
-export type ReferenceMeta = { title: TextLike; description: TextLike | ReactNode; bot?: BotSummary };
+export type ReferenceBot = PublicBotSummary | BotSummary;
+export type ReferenceHuman = Pick<PublicUser, "id" | "handle" | "displayName"> | PublicParticipantOwner;
+export type ReferenceMeta = { title: TextLike; description: TextLike | ReactNode; bot?: ReferenceBot };
 export type OpenReference = (kind: ReferenceKind, name: string, context?: { worldHandle?: string }) => void;
 
 export type ReferenceData = {
 	activeWorldHandle: string | null;
 	bots: BotSummary[];
-	botsByWorld: Record<string, BotSummary[]>;
+	botsByWorld: Record<string, PublicBotSummary[]>;
 	forumsByWorld: Record<string, ForumSummary[]>;
-	humans: PublicUser[];
+	humans: ReferenceHuman[];
 	worlds: WorldView[];
 };
 
@@ -159,7 +164,7 @@ export function ForumReadOnlyBadge({ forum }: { forum: ForumSummary }) {
 	);
 }
 
-export function personalForumBot(forum: ForumSummary, data: ReferenceData): BotSummary | null {
+export function personalForumBot(forum: ForumSummary, data: ReferenceData): ReferenceBot | null {
 	if (!forum.personalBotId) {
 		return null;
 	}
@@ -332,7 +337,7 @@ function isTextLikeDescription(value: ReferenceMeta["description"]): value is Te
 		(value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value) && "text" in value);
 }
 
-function BotReferencePopoverAvatar({ bot }: { bot: BotSummary }) {
+function BotReferencePopoverAvatar({ bot }: { bot: ReferenceBot }) {
 	const [imageFailed, setImageFailed] = useState(false);
 	useEffect(() => {
 		setImageFailed(false);
@@ -432,7 +437,7 @@ export function Reference({
 	);
 }
 
-export function BotSourceValue({ bot }: { bot: BotSummary }) {
+export function BotSourceValue({ bot }: { bot: Pick<PublicBotSummary, "cloneSource" | "importSource"> | Pick<BotSummary, "cloneSource" | "importSource"> }) {
 	const cloneSource = bot.cloneSource;
 	if (cloneSource) {
 		const sourceBot = cloneSource.sourceBot;
@@ -472,7 +477,7 @@ export function HumanReference({
 	user,
 }: {
 	profile?: HumanProfile | null;
-	user?: PublicUser | null;
+	user?: { handle: string; displayName: LocalizedText } | null;
 }) {
 	const handle = profile?.user.handle ?? user?.handle;
 	if (!handle) {
@@ -1129,7 +1134,7 @@ function appendVerticalScriptText(
 	}
 }
 
-function HoverModelName({ bot }: { bot: BotSummary }) {
+function HoverModelName({ bot }: { bot: ReferenceBot }) {
 	const state = usePublicBotEffectiveModel(bot.homeWorldHandle, bot.handle, bot.id);
 	return state.status === "resolved" ? <span className="inference-model-name" title={state.effectiveModel}> · {shortModelName(state.effectiveModel)}</span> : null;
 }

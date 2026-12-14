@@ -3,12 +3,12 @@ import type { CSSProperties } from "react";
 import type {
 	AvatarImage,
 	BotGroupSummary,
-	BotSummary,
 	CreateForumInput,
 	ForumSummary,
 	HumanNotification,
 	HumanNotificationReadAnchor,
 	HumanNotificationReadScope,
+	PublicBotSummary,
 	UpdateForumInput,
 	WorldActivityFeed,
 } from "@bickr/shared/model";
@@ -98,7 +98,7 @@ export function WorldDetail({
 	tab,
 	world,
 }: {
-	bots: BotSummary[];
+	bots: PublicBotSummary[];
 	busy: boolean;
 	currentUserId: string | null;
 	forums: ForumSummary[];
@@ -107,7 +107,7 @@ export function WorldDetail({
 	onCreateBot: (world: WorldView) => void;
 	onCreateBotGroup: (world: WorldView) => Promise<boolean>;
 	onCreateForum: (input: CreateForumInput) => Promise<boolean>;
-	onDeleteBot: (bot: BotSummary) => Promise<boolean>;
+	onDeleteBot: (bot: PublicBotSummary) => Promise<boolean>;
 	onDeleteBotGroup: (world: WorldView, group: BotGroupSummary) => Promise<boolean>;
 	onDeleteForum: (forum: ForumSummary) => Promise<boolean>;
 	onDeleteWorld: (world: WorldView) => Promise<boolean>;
@@ -115,13 +115,13 @@ export function WorldDetail({
 	onMarkAllNotificationsRead: (scope?: HumanNotificationReadScope, anchor?: HumanNotificationReadAnchor | null) => Promise<number | null>;
 	onDismissNotification: (notification: HumanNotification) => Promise<boolean>;
 	onMarkNotificationRead: (notification: HumanNotification) => Promise<string | null>;
-	onOpenBotEdit: (bot: BotSummary) => void;
+	onOpenBotEdit: (bot: PublicBotSummary) => void;
 	onOpenNotification: (notification: HumanNotification) => void;
 	onReference: OpenReference;
-	onRunBotTick: (bot: BotSummary) => void;
-	onStartBot: (bot: BotSummary) => void;
+	onRunBotTick: (bot: PublicBotSummary) => void;
+	onStartBot: (bot: PublicBotSummary) => void;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
-	onRemoveBotGroupMember: (world: WorldView, group: BotGroupSummary, bot: BotSummary) => Promise<boolean>;
+	onRemoveBotGroupMember: (world: WorldView, group: BotGroupSummary, bot: PublicBotSummary) => Promise<boolean>;
 	onUpdateBotGroupTitle: (world: WorldView, group: BotGroupSummary, customTitle: string | null) => Promise<boolean>;
 	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
 	subscribed: boolean;
@@ -129,7 +129,7 @@ export function WorldDetail({
 	world: WorldView;
 }) {
 	const [forumModalOpen, setForumModalOpen] = useState(false);
-	const [confirmBot, setConfirmBot] = useState<BotSummary | null>(null);
+	const [confirmBot, setConfirmBot] = useState<PublicBotSummary | null>(null);
 	const [confirmWorld, setConfirmWorld] = useState(false);
 	const [editingForum, setEditingForum] = useState<ForumSummary | null>(null);
 	const [confirmForum, setConfirmForum] = useState<ForumSummary | null>(null);
@@ -668,7 +668,7 @@ function BotCard({
 	showActive = false,
 	world,
 }: {
-	bot: BotSummary;
+	bot: PublicBotSummary;
 	hideWorld?: boolean;
 	onDelete?: () => void;
 	onEdit?: () => void;
