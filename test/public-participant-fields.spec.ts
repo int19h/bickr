@@ -43,6 +43,7 @@ import {
 	worlds,
 } from "./helpers/index-harness";
 import { onRequestGet as meWorldsRoute } from "../apps/web/functions/api/me/worlds";
+import { onRequestGet as meWorldByIdRoute } from "../apps/web/functions/api/me/worlds/[worldId]";
 import { onRequestGet as exportThreadRoute } from "../apps/web/functions/api/cli/export/thread";
 import { onRequestGet as exportForumRoute } from "../apps/web/functions/api/cli/export/forum";
 import { botText as resultBotText } from "../workers/agent-runtime/src/localization";
@@ -286,15 +287,16 @@ function assertExactDeleteBlockers(blockers: Array<Record<string, unknown>>, for
 		for (const bot of bots) {
 			const keys = Object.keys(bot).sort();
 			for (const key of keys) {
-				expect(["handle", "homeWorldHandle", "homeWorldId", "id", "owner"]).toContain(key);
+				expect(["handle", "homeWorldHandle", "id", "owner"]).toContain(key);
 			}
 			expect(keys).toContain("id");
 			expect(keys).toContain("handle");
-			expect(keys).toContain("homeWorldId");
 			expect(keys).toContain("homeWorldHandle");
+			expect("homeWorldId" in bot).toBe(false);
 			if (bot.owner !== undefined) {
 				const owner = bot.owner as Record<string, unknown>;
-				expect(Object.keys(owner).sort()).toEqual(["displayName", "handle", "id"]);
+				expect(Object.keys(owner).sort()).toEqual(["displayName", "handle"]);
+				expect("id" in owner).toBe(false);
 				expect(Object.keys(owner.displayName as Record<string, unknown>).sort()).toEqual(["lang", "text"]);
 			}
 		}
@@ -449,6 +451,7 @@ async function polluteWorldInKv(worldHandle: string, tag: string): Promise<strin
 				prompt: `SECRET_WORLD_AVATAR_PROMPT_${tag}`,
 				model: `private/world-image-${tag}`,
 				generatedAt: now,
+				extraSource: `EXTRA_WORLD_SOURCE_${tag}`,
 			},
 			extraAvatar: `EXTRA_WORLD_AVATAR_${tag}`,
 		},
@@ -457,6 +460,7 @@ async function polluteWorldInKv(worldHandle: string, tag: string): Promise<strin
 			prompt: lt(`SECRET_WORLD_IMAGE_GEN_PROMPT_${tag}`),
 			aspectRatio: "16:9",
 			imageSize: "2K",
+			extraImageGen: `EXTRA_WORLD_IMAGE_GEN_${tag}`,
 		},
 		extraWorldRoot: `EXTRA_WORLD_ROOT_${tag}`,
 	};
@@ -612,11 +616,20 @@ describe("public field boundaries across HTTP routes (whole-response checks)", (
 			}
 		}
 
-		// 2. GET /api/me/worlds — owner-only full WorldSummary (401 anonymous, excludes foreign worlds)
+		// 2. GET /api/me/worlds (bounded pages) & GET /api/me/worlds/:worldId (single-world owner read):
+		//    401 anonymous, 403 foreign owner, field-by-field avatar & imageGeneration stripping extra fields,
+		//    and 503 on missing/mismatched/stale KV documents.
 		const anonMeWorlds = await meWorldsRoute(
 			contextFor<typeof meWorldsRoute>(new Request("http://example.com/api/me/worlds")),
 		);
 		expect(anonMeWorlds.status).toBe(401);
+		const anonMeWorldById = await meWorldByIdRoute(
+			contextFor<typeof meWorldByIdRoute>(
+				new Request(`http://example.com/api/me/worlds/${primaryWorldId}`),
+				{ worldId: primaryWorldId },
+			),
+		);
+		expect(anonMeWorldById.status).toBe(401);
 
 		const bobMeWorlds = await meWorldsRoute(
 			contextFor<typeof meWorldsRoute>(new Request("http://example.com/api/me/worlds", { headers: { cookie: bobCookie } })),
@@ -624,17 +637,119 @@ describe("public field boundaries across HTTP routes (whole-response checks)", (
 		expect(bobMeWorlds.status).toBe(200);
 		expect((await bobMeWorlds.json() as { data: { worlds: unknown[] } }).data.worlds).toEqual([]);
 
-		const aliceMeWorlds = await meWorldsRoute(
-			contextFor<typeof meWorldsRoute>(new Request("http://example.com/api/me/worlds", { headers: { cookie: aliceCookie } })),
+		const bobMeWorldById = await meWorldByIdRoute(
+			contextFor<typeof meWorldByIdRoute>(
+				new Request(`http://example.com/api/me/worlds/${primaryWorldId}`, { headers: { cookie: bobCookie } }),
+				{ worldId: primaryWorldId },
+			),
 		);
-		expect(aliceMeWorlds.status).toBe(200);
-		const aliceWorldsBody = await aliceMeWorlds.json() as {
-			data: { worlds: Array<{ id: string; avatar?: { source?: { prompt?: string } }; imageGeneration?: { prompt?: { text: string } }; createdAt?: string }> };
+		expect(bobMeWorldById.status).toBe(403);
+		expect(await bobMeWorldById.text()).not.toContain("SECRET_WORLD_AVATAR_PROMPT_PRIMARY");
+
+		const aliceMeWorldById = await meWorldByIdRoute(
+			contextFor<typeof meWorldByIdRoute>(
+				new Request(`http://example.com/api/me/worlds/${primaryWorldId}`, { headers: { cookie: aliceCookie } }),
+				{ worldId: primaryWorldId },
+			),
+		);
+		expect(aliceMeWorldById.status).toBe(200);
+		const aliceSingleWorldBody = await aliceMeWorldById.json() as {
+			ok: true;
+			data: {
+				world: {
+					id: string;
+					avatar?: Record<string, unknown> & { crop?: Record<string, unknown>; source?: Record<string, unknown> & { prompt?: string } };
+					imageGeneration?: Record<string, unknown> & { prompt?: { text: string } };
+					createdAt?: string;
+				};
+			};
 		};
-		const ownedPrimary = aliceWorldsBody.data.worlds.find((w) => w.id === primaryWorldId)!;
+		const ownedPrimary = aliceSingleWorldBody.data.world;
 		expect(ownedPrimary.avatar?.source?.prompt).toBe("SECRET_WORLD_AVATAR_PROMPT_PRIMARY");
 		expect(ownedPrimary.imageGeneration?.prompt?.text).toBe("SECRET_WORLD_IMAGE_GEN_PROMPT_PRIMARY");
 		expect(ownedPrimary.createdAt).toBeTruthy();
+		// Unlisted nested fields on avatar, crop, source, imageGeneration, and root must be stripped!
+		const ownedPrimaryText = JSON.stringify(ownedPrimary);
+		for (const extra of [
+			"EXTRA_WORLD_ROOT_PRIMARY",
+			"EXTRA_WORLD_AVATAR_PRIMARY",
+			"EXTRA_WORLD_CROP_PRIMARY",
+			"EXTRA_WORLD_SOURCE_PRIMARY",
+			"EXTRA_WORLD_IMAGE_GEN_PRIMARY",
+		]) {
+			expect(ownedPrimaryText, `leaked unlisted field ${extra}`).not.toContain(extra);
+		}
+
+		// Bounded pagination on GET /api/me/worlds?limit=1
+		const page1Res = await meWorldsRoute(
+			contextFor<typeof meWorldsRoute>(new Request("http://example.com/api/me/worlds?limit=1", { headers: { cookie: aliceCookie } })),
+		);
+		expect(page1Res.status).toBe(200);
+		const page1Body = await page1Res.json() as { data: { worlds: Array<{ id: string }>; nextCursor?: string } };
+		expect(page1Body.data.worlds).toHaveLength(1);
+		expect(page1Body.data.nextCursor).toBeTruthy();
+		const page2Res = await meWorldsRoute(
+			contextFor<typeof meWorldsRoute>(
+				new Request(`http://example.com/api/me/worlds?limit=1&cursor=${encodeURIComponent(page1Body.data.nextCursor!)}`, {
+					headers: { cookie: aliceCookie },
+				}),
+			),
+		);
+		expect(page2Res.status).toBe(200);
+		const page2Body = await page2Res.json() as { data: { worlds: Array<{ id: string }> } };
+		expect(page2Body.data.worlds).toHaveLength(1);
+		expect(page2Body.data.worlds[0]!.id).not.toBe(page1Body.data.worlds[0]!.id);
+
+		// Missing, mismatched-owner, mismatched-ID, and stale KV documents must be rejected with 503, never returned!
+		const savedPrimaryKv = await testEnv.BICKR_KV.get(kvKeys.world(primaryWorldId), { type: "json" }) as Record<string, unknown>;
+		try {
+			// Mismatched owner
+			await writeJson(testEnv.BICKR_KV, kvKeys.world(primaryWorldId), { ...savedPrimaryKv, createdByUserId: bobUserId });
+			const wrongOwnerRes = await meWorldByIdRoute(
+				contextFor<typeof meWorldByIdRoute>(
+					new Request(`http://example.com/api/me/worlds/${primaryWorldId}`, { headers: { cookie: aliceCookie } }),
+					{ worldId: primaryWorldId },
+				),
+			);
+			expect(wrongOwnerRes.status).toBe(503);
+			expect(await wrongOwnerRes.text()).not.toContain("SECRET_WORLD_AVATAR_PROMPT_PRIMARY");
+
+			// Mismatched document ID
+			await writeJson(testEnv.BICKR_KV, kvKeys.world(primaryWorldId), { ...savedPrimaryKv, id: "wld_wrong_id" });
+			const wrongIdRes = await meWorldByIdRoute(
+				contextFor<typeof meWorldByIdRoute>(
+					new Request(`http://example.com/api/me/worlds/${primaryWorldId}`, { headers: { cookie: aliceCookie } }),
+					{ worldId: primaryWorldId },
+				),
+			);
+			expect(wrongIdRes.status).toBe(503);
+
+			// Stale KV document (older updatedAt than worlds_index)
+			await writeJson(testEnv.BICKR_KV, kvKeys.world(primaryWorldId), { ...savedPrimaryKv, updatedAt: "2020-01-01T00:00:00.000Z" });
+			const staleDocRes = await meWorldByIdRoute(
+				contextFor<typeof meWorldByIdRoute>(
+					new Request(`http://example.com/api/me/worlds/${primaryWorldId}`, { headers: { cookie: aliceCookie } }),
+					{ worldId: primaryWorldId },
+				),
+			);
+			expect(staleDocRes.status).toBe(503);
+
+			// Missing KV document
+			await testEnv.BICKR_KV.delete(kvKeys.world(primaryWorldId));
+			const missingDocRes = await meWorldByIdRoute(
+				contextFor<typeof meWorldByIdRoute>(
+					new Request(`http://example.com/api/me/worlds/${primaryWorldId}`, { headers: { cookie: aliceCookie } }),
+					{ worldId: primaryWorldId },
+				),
+			);
+			expect(missingDocRes.status).toBe(503);
+			const missingListRes = await meWorldsRoute(
+				contextFor<typeof meWorldsRoute>(new Request("http://example.com/api/me/worlds", { headers: { cookie: aliceCookie } })),
+			);
+			expect(missingListRes.status).toBe(503);
+		} finally {
+			await writeJson(testEnv.BICKR_KV, kvKeys.world(primaryWorldId), savedPrimaryKv);
+		}
 
 		// 3. GET /api/worlds/:worldHandle/bots — PublicBotSummary + empty legacy `inferenceSettings: {}` ONLY here;
 		//    real linked clone after rename exposes ONLY new handles; unavailable clone falls back; paused bot omits timing.

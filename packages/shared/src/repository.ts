@@ -31,6 +31,7 @@ import {
 	publicParticipantSummary,
 	publicWorldListSummary,
 	publicWorldSummary,
+	type AvatarCrop,
 	type AvatarImage,
 	type AuthProvider,
 	type BotCloneSource,
@@ -2842,17 +2843,79 @@ export async function humanProfileByHandle(
 	};
 }
 
+function verifiedOwnedWorldSummary(
+	raw: WorldDocument | null,
+	expected: { id: string; createdByUserId: string; updatedAt: string },
+	userId: string,
+): WorldSummary {
+	if (!raw || raw.type !== "world" || raw.deletedAt) {
+		throw new RepositoryError(
+			"server_error",
+			"World settings are temporarily unavailable.",
+			503,
+		);
+	}
+	const doc = normalizeWorldDefaults(raw);
+	if (
+		doc.id !== expected.id
+		|| doc.createdByUserId !== userId
+		|| doc.createdByUserId !== expected.createdByUserId
+		|| doc.updatedAt !== expected.updatedAt
+	) {
+		throw new RepositoryError(
+			"server_error",
+			"World settings are temporarily inconsistent. Please try again.",
+			503,
+		);
+	}
+	return worldSummaryFromDocument(doc);
+}
+
+export async function ownedWorldSummaryById(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	userId: string,
+	worldId: string,
+): Promise<WorldSummary> {
+	const row = await db
+		.prepare(
+			`SELECT
+				world_id AS id,
+				created_by_user_id AS createdByUserId,
+				updated_at AS updatedAt
+			 FROM worlds_index
+			 WHERE world_id = ? AND deleted_at IS NULL AND lifecycle_state = 'active'
+			 LIMIT 1`,
+		)
+		.bind(worldId)
+		.first<{ id: string; createdByUserId: string; updatedAt: string }>();
+	if (!row) {
+		throw new RepositoryError("not_found", "World was not found.", 404);
+	}
+	if (row.createdByUserId !== userId) {
+		throw new RepositoryError("forbidden", "Only the world's owner can access private world settings.", 403);
+	}
+	const raw = await readJson<WorldDocument>(kv, kvKeys.world(row.id));
+	return verifiedOwnedWorldSummary(raw, row, userId);
+}
+
 export async function listOwnedWorldDocuments(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	userId: string,
-): Promise<WorldSummary[]> {
-	const indexed = await listOwnedWorlds(db, userId);
-	const docs = await Promise.all(indexed.map((world) => readJson<WorldDocument>(kv, kvKeys.world(world.id))));
-	return indexed.map((world, index) => {
-		const doc = docs[index];
-		return doc && !doc.deletedAt ? worldSummaryFromDocument(normalizeWorldDefaults(doc)) : world;
-	});
+	page: BotSummaryPageInput = {},
+): Promise<WorldSummaryPage> {
+	const indexedPage = await listOwnedWorldsPage(db, userId, page);
+	const docs = await Promise.all(
+		indexedPage.worlds.map((world) => readJson<WorldDocument>(kv, kvKeys.world(world.id))),
+	);
+	return {
+		worlds: indexedPage.worlds.map((world, index) =>
+			verifiedOwnedWorldSummary(docs[index] ?? null, world, userId),
+		),
+		hasMore: indexedPage.hasMore,
+		nextCursor: indexedPage.nextCursor,
+	};
 }
 
 export async function listOwnedWorlds(db: D1DatabaseLike, userId: string): Promise<WorldSummary[]> {
@@ -3269,10 +3332,8 @@ async function foreignBotBlockersForOwnedWorlds(
 		worldId: string;
 		worldHandle: string;
 		botId: string;
-		homeWorldId: string;
 		homeWorldHandle: string;
 		handle: string;
-		ownerUserId: string;
 		ownerHandle: string | null;
 		ownerDisplayName: string | null;
 		ownerDisplayNameLang: string | null;
@@ -3284,10 +3345,8 @@ async function foreignBotBlockersForOwnedWorlds(
 				w.world_id AS worldId,
 				w.handle AS worldHandle,
 				b.bot_id AS botId,
-				b.home_world_id AS homeWorldId,
 				b.home_world_handle AS homeWorldHandle,
 				b.handle,
-				b.owner_user_id AS ownerUserId,
 				u.handle AS ownerHandle,
 				u.display_name AS ownerDisplayName,
 				u.display_name_lang AS ownerDisplayNameLang,
@@ -3322,13 +3381,11 @@ async function foreignBotBlockersForOwnedWorlds(
 		:	null;
 		group.bots.push({
 			id: row.botId,
-			homeWorldId: row.homeWorldId,
 			homeWorldHandle: row.homeWorldHandle,
 			handle: row.handle,
 			...(row.ownerHandle && ownerDisplayName ?
 				{
 					owner: {
-						id: row.ownerUserId,
 						handle: row.ownerHandle,
 						displayName: { lang: ownerDisplayName.lang ?? null, text: ownerDisplayName.text },
 					},
@@ -4224,22 +4281,104 @@ async function existingUserHandlesForBase(db: D1DatabaseLike, base: string): Pro
 	return new Set((result.results ?? []).map((row) => row.handle));
 }
 
+function copyLocalizedTextField(value: LocalizedText): LocalizedText {
+	return {
+		lang: value.lang ?? null,
+		text: value.text,
+	};
+}
+
+function copyAvatarCropField(crop: AvatarCrop): AvatarCrop {
+	return {
+		x: crop.x,
+		y: crop.y,
+		size: crop.size,
+		imageWidth: crop.imageWidth,
+		imageHeight: crop.imageHeight,
+	};
+}
+
+function copyAvatarSourceField(source: AvatarImage["source"]): AvatarImage["source"] {
+	if (!source) return undefined;
+	switch (source.type) {
+		case "upload":
+			return {
+				type: "upload",
+				uploadedAt: source.uploadedAt,
+				...(source.originalFilename !== undefined ? { originalFilename: source.originalFilename } : {}),
+			};
+		case "remote_url":
+			return {
+				type: "remote_url",
+				sourceUrl: source.sourceUrl,
+				importedAt: source.importedAt,
+			};
+		case "chirper":
+			return {
+				type: "chirper",
+				sourceUrl: source.sourceUrl,
+				originalHandle: source.originalHandle,
+				importedAt: source.importedAt,
+			};
+		case "generated":
+			return {
+				type: "generated",
+				model: source.model,
+				generatedAt: source.generatedAt,
+				...(source.cost !== undefined ? { cost: source.cost } : {}),
+				...(source.prompt !== undefined ? { prompt: source.prompt } : {}),
+			};
+		default:
+			return undefined;
+	}
+}
+
+function copyAvatarImageField(avatar: AvatarImage): AvatarImage {
+	const crop = avatar.crop ? copyAvatarCropField(avatar.crop) : undefined;
+	const source = copyAvatarSourceField(avatar.source);
+	return {
+		key: avatar.key,
+		url: avatar.url,
+		contentType: avatar.contentType,
+		...(avatar.byteLength !== undefined ? { byteLength: avatar.byteLength } : {}),
+		...(avatar.width !== undefined ? { width: avatar.width } : {}),
+		...(avatar.height !== undefined ? { height: avatar.height } : {}),
+		...(crop ? { crop } : {}),
+		...(source ? { source } : {}),
+		updatedAt: avatar.updatedAt,
+	};
+}
+
+function copyPostingSettingsField(settings: PostingSettings): PostingSettings {
+	return {
+		...(settings.threadBodyCharacters !== undefined ? { threadBodyCharacters: settings.threadBodyCharacters } : {}),
+		...(settings.commentBodyCharacters !== undefined ? { commentBodyCharacters: settings.commentBodyCharacters } : {}),
+	};
+}
+
+function copyThreadSettingsField(settings: ThreadSettings): ThreadSettings {
+	return {
+		...(settings.commentLimit !== undefined ? { commentLimit: settings.commentLimit } : {}),
+	};
+}
+
 export function worldSummaryFromDocument(world: WorldDocument): WorldSummary {
+	const avatar = world.avatar ? copyAvatarImageField(world.avatar) : undefined;
 	return {
 		id: world.id,
 		handle: world.handle,
 		language: world.language,
-		name: world.name,
-		description: world.description,
-		prompt: world.prompt ?? localizedText("", world.language),
+		name: copyLocalizedTextField(world.name),
+		description: copyLocalizedTextField(world.description),
+		prompt: copyLocalizedTextField(world.prompt ?? localizedText("", world.language)),
 		recurringPromptEnabled: world.recurringPromptEnabled,
-		recurringPrompt: world.recurringPrompt,
-		...(world.avatar ? { avatar: world.avatar, avatarUrl: world.avatar.url } : {}),
-		...(world.avatar?.crop ? { avatarCrop: world.avatar.crop } : {}),
+		recurringPrompt: copyLocalizedTextField(world.recurringPrompt),
+		...(avatar ? { avatar, avatarUrl: avatar.url } : {}),
+		...(avatar?.crop ? { avatarCrop: copyAvatarCropField(avatar.crop) } : {}),
 		...(world.imageGeneration ? { imageGeneration: cloneImageGenerationSettings(world.imageGeneration) } : {}),
-		initialBotNotification: world.initialBotNotification,
-		...(postingSettingsHasValues(world.postingSettings) ? { postingSettings: world.postingSettings } : {}),
-		...(threadSettingsHasValues(world.threadSettings) ? { threadSettings: world.threadSettings } : {}),
+		initialBotNotification: copyLocalizedTextField(world.initialBotNotification),
+		...(postingSettingsHasValues(world.postingSettings) && world.postingSettings ? { postingSettings: copyPostingSettingsField(world.postingSettings) } : {}),
+		...(threadSettingsHasValues(world.threadSettings) && world.threadSettings ? { threadSettings: copyThreadSettingsField(world.threadSettings) } : {}),
 		createdByUserId: world.createdByUserId,
 		createdAt: world.createdAt,
 		updatedAt: world.updatedAt,
@@ -5320,9 +5459,18 @@ function cloneJsonObject(value: JsonObject): JsonObject {
 
 function cloneImageGenerationSettings(settings: BotImageGenerationSettings): BotImageGenerationSettings {
 	return {
-		...settings,
-		...(settings.prompt ? { prompt: normalizedLocalizedText(settings.prompt) } : {}),
+		...(settings.model !== undefined ? { model: settings.model } : {}),
+		...(settings.prompt ? { prompt: copyLocalizedTextField(normalizedLocalizedText(settings.prompt)) } : {}),
 		...(settings.providerRouting ? { providerRouting: cloneJsonObject(settings.providerRouting) } : {}),
+		...(settings.aspectRatio !== undefined ? { aspectRatio: settings.aspectRatio } : {}),
+		...(settings.imageSize !== undefined ? { imageSize: settings.imageSize } : {}),
+		...(settings.temperature !== undefined ? { temperature: settings.temperature } : {}),
+		...(settings.topK !== undefined ? { topK: settings.topK } : {}),
+		...(settings.topP !== undefined ? { topP: settings.topP } : {}),
+		...(settings.minP !== undefined ? { minP: settings.minP } : {}),
+		...(settings.frequencyPenalty !== undefined ? { frequencyPenalty: settings.frequencyPenalty } : {}),
+		...(settings.presencePenalty !== undefined ? { presencePenalty: settings.presencePenalty } : {}),
+		...(settings.repetitionPenalty !== undefined ? { repetitionPenalty: settings.repetitionPenalty } : {}),
 	};
 }
 

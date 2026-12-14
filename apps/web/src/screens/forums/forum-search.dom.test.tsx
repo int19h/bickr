@@ -1,7 +1,7 @@
 import { act, useEffect, useRef, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { localizedText, type ForumSummary, type LanguageTag, type ThreadSummary } from "@bickr/shared/model";
+import { localizedText, publicWorldListSummary, type ForumSummary, type LanguageTag, type ThreadSummary } from "@bickr/shared/model";
 import App from "../../App";
 import { api } from "../../api";
 import type { WorldView } from "../../components/content";
@@ -11,19 +11,20 @@ const language = "en" as LanguageTag;
 const now = "2026-07-14T12:00:00.000Z";
 
 const world: WorldView = {
-	id: "wld_public",
-	handle: "public",
-	language,
-	name: localizedText("Public", language),
-	description: localizedText("A public world.", language),
-	prompt: localizedText("Public world prompt.", language),
-	recurringPromptEnabled: false,
-	recurringPrompt: localizedText("", language),
-	initialBotNotification: localizedText("Welcome.", language),
-	createdByUserId: "usr_owner",
-	updatedAt: now,
-	forumCount: 1,
-	botCount: 1,
+	...publicWorldListSummary({
+		id: "wld_public",
+		handle: "public",
+		language,
+		name: localizedText("Public", language),
+		description: localizedText("A public world.", language),
+		prompt: localizedText("Public world prompt.", language),
+		recurringPromptEnabled: false,
+		recurringPrompt: localizedText("", language),
+		initialBotNotification: localizedText("Welcome.", language),
+		createdByUserId: "usr_owner",
+		createdAt: now,
+		updatedAt: now,
+	}, { forumCount: 1, botCount: 1 }),
 	bannerIdx: 0,
 	isMine: false,
 	myBotCount: 0,

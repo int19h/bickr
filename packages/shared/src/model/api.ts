@@ -900,12 +900,33 @@ export type HumanProfileDeleteBlockingWorld = {
 	updatedAt?: never;
 };
 
+export type HumanProfileDeleteBlockingOwner = {
+	handle: string;
+	displayName: LocalizedText;
+	id?: never;
+	type?: never;
+	schemaVersion?: never;
+	revision?: never;
+	createdAt?: never;
+	updatedAt?: never;
+	deletedAt?: never;
+	language?: never;
+	uiLocale?: never;
+	avatar?: never;
+	avatarUrl?: never;
+	avatarCrop?: never;
+	inferenceSettings?: never;
+	profileComplete?: never;
+	profileCompletedAt?: never;
+};
+
 export type HumanProfileDeleteBlockingBot = {
 	id: string;
-	homeWorldId: string;
 	homeWorldHandle: string;
 	handle: string;
-	owner?: PublicParticipantOwner;
+	owner?: HumanProfileDeleteBlockingOwner;
+	homeWorldId?: never;
+	ownerUserId?: never;
 	language?: never;
 	displayName?: never;
 	shortBio?: never;

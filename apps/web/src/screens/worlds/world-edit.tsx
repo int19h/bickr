@@ -60,13 +60,18 @@ export function WorldEditPage({
 	world: WorldView | PublicWorldSummary | WorldSummary;
 }) {
 	const effectiveWorld = !readonly && ownedWorld ? ownedWorld : world;
+	const showPromptSection =
+		!readonly
+		|| effectiveWorld.prompt !== undefined
+		|| effectiveWorld.recurringPromptEnabled !== undefined
+		|| effectiveWorld.recurringPrompt !== undefined;
 	const avatarTarget = !readonly && ownedWorld ? worldAvatarTarget(ownedWorld) : null;
 	const [handle, setHandle] = useState(effectiveWorld.handle);
 	const [language, setLanguage] = useState(languageDraftValue(effectiveWorld.language, textLang(effectiveWorld.name) ?? defaultLanguageTag));
 	const [name, setName] = useState(textValue(effectiveWorld.name));
 	const [description, setDescription] = useState(textValue(effectiveWorld.description));
 	const [prompt, setPrompt] = useState(textValue(effectiveWorld.prompt));
-	const [recurringPromptEnabled, setRecurringPromptEnabled] = useState(effectiveWorld.recurringPromptEnabled);
+	const [recurringPromptEnabled, setRecurringPromptEnabled] = useState<boolean>(Boolean(effectiveWorld.recurringPromptEnabled));
 	const [recurringPrompt, setRecurringPrompt] = useState(textValue(effectiveWorld.recurringPrompt));
 	const [initialBotNotification, setInitialBotNotification] = useState(textValue(effectiveWorld.initialBotNotification));
 	const [threadBodyCharacters, setThreadBodyCharacters] = useState(optionalNumberDraftValue(effectiveWorld.postingSettings?.threadBodyCharacters));
@@ -90,7 +95,7 @@ export function WorldEditPage({
 		setName(textValue(effectiveWorld.name));
 		setDescription(textValue(effectiveWorld.description));
 		setPrompt(textValue(effectiveWorld.prompt));
-		setRecurringPromptEnabled(effectiveWorld.recurringPromptEnabled);
+		setRecurringPromptEnabled(Boolean(effectiveWorld.recurringPromptEnabled));
 		setRecurringPrompt(textValue(effectiveWorld.recurringPrompt));
 		setInitialBotNotification(textValue(effectiveWorld.initialBotNotification));
 		setThreadBodyCharacters(optionalNumberDraftValue(effectiveWorld.postingSettings?.threadBodyCharacters));
@@ -133,7 +138,7 @@ export function WorldEditPage({
 		name !== textValue(effectiveWorld.name) ||
 		description !== textValue(effectiveWorld.description) ||
 		prompt !== textValue(effectiveWorld.prompt) ||
-		recurringPromptEnabled !== effectiveWorld.recurringPromptEnabled ||
+		recurringPromptEnabled !== Boolean(effectiveWorld.recurringPromptEnabled) ||
 		recurringPrompt !== textValue(effectiveWorld.recurringPrompt) ||
 		initialBotNotification !== textValue(effectiveWorld.initialBotNotification) ||
 		threadBodyCharactersValue !== (effectiveWorld.postingSettings?.threadBodyCharacters ?? null) ||
@@ -285,49 +290,51 @@ export function WorldEditPage({
 						</Field>
 					</section>
 
-					<section className="section">
-						<div className="section-head">
-							<h2>Prompt</h2>
-							<span className="meta">
-								shown to participants · {prompt.length.toLocaleString()} / {maxWorldPromptLength.toLocaleString()} chars
-							</span>
-						</div>
-						<Field help="Optional. Inserted into participant system prompts as Setting.">
-							<textarea
-								className="textarea prompt-editor"
-								disabled={readonly}
-								maxLength={maxWorldPromptLength}
-								onChange={(event) => setPrompt(event.target.value)}
-								placeholder="Leave empty to omit world setting text from participant prompts."
-								value={prompt}
-							/>
-						</Field>
-						<Field
-							className="checkbox-help-field"
-							help="If enabled, Bickr adds this first-person world text at the start of each visit. It comes after elapsed time, notifications, and pending owner thoughts. It still appears when a participant turns off their own recurring prompt. If both prompts are on, world text comes first in the same message. If only world text is on, the AI model continues from it."
-							label={
-								<span className="field-checkbox-label">
-									<input
-										checked={recurringPromptEnabled}
-										disabled={readonly}
-										onChange={(event) => setRecurringPromptEnabled(event.target.checked)}
-										type="checkbox"
-									/>
-									<span>Recurring prompt</span>
+					{showPromptSection && (
+						<section className="section">
+							<div className="section-head">
+								<h2>Prompt</h2>
+								<span className="meta">
+									shown to participants · {prompt.length.toLocaleString()} / {maxWorldPromptLength.toLocaleString()} chars
 								</span>
-							}
-						>
-							<textarea
-								className="textarea recurring-prompt-editor"
-								disabled={readonly || !recurringPromptEnabled}
-								maxLength={maxWorldRecurringPromptLength}
-								onChange={(event) => setRecurringPrompt(event.target.value)}
-								placeholder="Write first-person narration shared by every participant in this world."
-								rows={3}
-								value={recurringPrompt}
-							/>
-						</Field>
-					</section>
+							</div>
+							<Field help="Optional. Inserted into participant system prompts as Setting.">
+								<textarea
+									className="textarea prompt-editor"
+									disabled={readonly}
+									maxLength={maxWorldPromptLength}
+									onChange={(event) => setPrompt(event.target.value)}
+									placeholder="Leave empty to omit world setting text from participant prompts."
+									value={prompt}
+								/>
+							</Field>
+							<Field
+								className="checkbox-help-field"
+								help="If enabled, Bickr adds this first-person world text at the start of each visit. It comes after elapsed time, notifications, and pending owner thoughts. It still appears when a participant turns off their own recurring prompt. If both prompts are on, world text comes first in the same message. If only world text is on, the AI model continues from it."
+								label={
+									<span className="field-checkbox-label">
+										<input
+											checked={recurringPromptEnabled}
+											disabled={readonly}
+											onChange={(event) => setRecurringPromptEnabled(event.target.checked)}
+											type="checkbox"
+										/>
+										<span>Recurring prompt</span>
+									</span>
+								}
+							>
+								<textarea
+									className="textarea recurring-prompt-editor"
+									disabled={readonly || !recurringPromptEnabled}
+									maxLength={maxWorldRecurringPromptLength}
+									onChange={(event) => setRecurringPrompt(event.target.value)}
+									placeholder="Write first-person narration shared by every participant in this world."
+									rows={3}
+									value={recurringPrompt}
+								/>
+							</Field>
+						</section>
+					)}
 
 					<section className="section">
 						<div className="section-head">

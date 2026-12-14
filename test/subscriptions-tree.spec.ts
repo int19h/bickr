@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { localizedText, type HumanSubscription, type HumanSubscriptionTree, type LanguageTag } from "../packages/shared/src/model";
+import { localizedText, publicWorldSummary, type HumanSubscription, type HumanSubscriptionTree, type LanguageTag } from "../packages/shared/src/model";
 import {
 	cycleSubscriptionContainer,
 	filterSubscriptionTree,
@@ -81,7 +81,7 @@ function sampleTree(): HumanSubscriptionTree {
 	return {
 		worlds: [{
 			type: "world",
-			world: {
+			world: publicWorldSummary({
 				id: "wld_alpha",
 				handle: "alpha",
 				language: en,
@@ -92,8 +92,9 @@ function sampleTree(): HumanSubscriptionTree {
 				recurringPrompt: lt(""),
 				initialBotNotification: lt("Welcome."),
 				createdByUserId: "usr_owner",
+				createdAt: now,
 				updatedAt: now,
-			},
+			}),
 			target: { scopeType: "world", scopeId: "wld_alpha", worldId: "wld_alpha" },
 			bots: [{
 				type: "bot",

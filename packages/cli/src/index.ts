@@ -1412,8 +1412,14 @@ async function readBot(ctx: CommandContext, ref: string): Promise<ReadBotResult>
 		throw new Error("Resolved bot reference was invalid.");
 	}
 	const publicBots = unwrap(await ctx.client.request<{ bots: PublicBotSummary[] }>(`/worlds/${encodeURIComponent(parts.worldHandle)}/bots`)).bots;
-	const publicBot = (id ? publicBots.find((bot) => bot.id === id) : undefined)
-		?? publicBots.find((bot) => bot.handle === parts.botHandle);
+	if (id) {
+		const byId = publicBots.find((bot) => bot.id === id);
+		if (!byId) {
+			throw new Error(`Bot reference ${ref} is stale: resolved ${id}, which is no longer present in w/${parts.worldHandle}.`);
+		}
+		return { kind: "public", bot: byId };
+	}
+	const publicBot = publicBots.find((bot) => bot.handle === parts.botHandle);
 	if (!publicBot) {
 		throw new Error("Bot was not found.");
 	}

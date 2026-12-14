@@ -147,4 +147,40 @@ describe("CLI public participant shape handling", () => {
 		expect(getRes.stdout).toContain("Time mode: relative");
 		expect(getRes.stdout).toContain("Time timezone: UTC");
 	}, 30_000);
+
+	it("fails with a stale-reference error instead of substituting a different participant when a resolved ID disappears", async () => {
+		const replacementBot = {
+			...legacyPublicBot,
+			id: "bot_replacement",
+			displayName: { lang: en, text: "Replacement Bot" },
+		};
+		stub = await startStubApi((request) => {
+			if (request.pathname === "/api/cli/refs" && request.method === "GET") {
+				return { body: { ok: true, data: { ref: { id: "bot_other", path: "/w/primary/u/other-bot", type: "bot" } } } };
+			}
+			if (request.pathname === "/api/worlds/primary/bots" && request.method === "GET") {
+				return { body: { ok: true, data: { bots: [replacementBot] } } };
+			}
+			if (request.pathname === "/api/me/bots" && request.method === "GET") {
+				return { body: { ok: true, data: { bots: [] } } };
+			}
+			return undefined;
+		});
+
+		const getRes = await runCli(stub.port, ["--format", "human", "bots", "get", "w/primary/u/other-bot"]);
+		expect(getRes.code).toBe(1);
+		expect(getRes.stdout).not.toContain("bot_replacement");
+		expect(getRes.stderr).toContain("stale");
+		expect(getRes.stderr).toContain("bot_other");
+
+		const avatarUrlRes = await runCli(stub.port, ["--format", "human", "bots", "avatar", "url", "w/primary/u/other-bot"]);
+		expect(avatarUrlRes.code).toBe(1);
+		expect(avatarUrlRes.stderr).toContain("stale");
+		expect(avatarUrlRes.stderr).toContain("bot_other");
+
+		const updateRes = await runCli(stub.port, ["bots", "update", "w/primary/u/other-bot", "--display-name", "Renamed"]);
+		expect(updateRes.code).toBe(1);
+		expect(updateRes.stderr).toContain("stale");
+		expect(updateRes.stderr).toContain("bot_other");
+	}, 30_000);
 });

@@ -2,7 +2,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	includePublicWorldPrompts,
 	localizedText,
+	publicWorldListSummary,
 	type BotSummary,
 	type LanguageTag,
 	type PublicBotSummary,
@@ -13,6 +15,7 @@ import {
 import App from "./App";
 
 const en = "en" as LanguageTag;
+const earlier = "2026-12-13T17:00:00.000Z";
 const now = "2026-12-13T18:00:00.000Z";
 const later = "2026-12-13T19:00:00.000Z";
 
@@ -32,29 +35,29 @@ const bob: PublicUser = {
 	profileComplete: true,
 };
 
-const publicWorld: PublicWorldListSummary = {
+const ownedWorld: WorldSummary = {
 	id: "wld_primary",
 	handle: "primary",
 	language: en,
 	name: localizedText("Primary World", en),
 	description: localizedText("Public description.", en),
-	prompt: localizedText("Public world prompt.", en),
-	recurringPromptEnabled: true,
-	recurringPrompt: localizedText("Shared recurring focus.", en),
-	initialBotNotification: localizedText("Welcome.", en),
-	createdByUserId: alice.id,
-	updatedAt: now,
-	forumCount: 1,
-	botCount: 2,
-};
-
-const ownedWorld: WorldSummary = {
-	...publicWorld,
 	prompt: localizedText("Owner world prompt.", en),
 	recurringPromptEnabled: true,
 	recurringPrompt: localizedText("Owner recurring focus.", en),
+	initialBotNotification: localizedText("Welcome.", en),
+	createdByUserId: alice.id,
 	createdAt: now,
+	updatedAt: now,
 };
+
+const publicWorld: PublicWorldListSummary = publicWorldListSummary(
+	{
+		...ownedWorld,
+		prompt: localizedText("Public world prompt.", en),
+		recurringPrompt: localizedText("Shared recurring focus.", en),
+	},
+	{ forumCount: 1, botCount: 2 },
+);
 
 function makeOwnedBot(overrides: Partial<BotSummary> & Pick<BotSummary, "id" | "handle" | "ownerUserId">): BotSummary {
 	return {
@@ -140,8 +143,8 @@ afterEach(() => {
 	(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
 
-describe("App owner state resolution by stable ID and owner world reads", () => {
-	it("never matches stale owned handle against another owner's participant on /edit", async () => {
+describe("App owner state resolution by stable ID, freshness, and owner world reads", () => {
+	it("shows loading while public world bots are pending and never opens a stale handle match before resolution", async () => {
 		window.history.replaceState({}, "", "/w/primary/u/scout/edit");
 		const aliceStaleScout = makeOwnedBot({ id: "bot_alice_old", handle: "scout", ownerUserId: alice.id });
 		const bobCurrentScout = makePublicBot({
@@ -153,6 +156,11 @@ describe("App owner state resolution by stable ID and owner world reads", () => 
 			nextDueAt: later,
 		});
 
+		let releasePublicBots!: () => void;
+		const publicBotsGate = new Promise<void>((resolve) => {
+			releasePublicBots = resolve;
+		});
+
 		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
 			const url = String(input);
 			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
@@ -161,20 +169,78 @@ describe("App owner state resolution by stable ID and owner world reads", () => 
 			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
 			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
 			if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { forums: [] } });
-			if (url === "/api/worlds/primary/bots") return jsonRes({ ok: true, data: { bots: [bobCurrentScout] } });
+			if (url === "/api/worlds/primary/bots") {
+				await publicBotsGate;
+				return jsonRes({ ok: true, data: { bots: [bobCurrentScout] } });
+			}
 			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
 			return jsonRes({ ok: true, data: {} });
 		}));
 
 		act(() => { root.render(<App />); });
-		await flush();
+		await flush(8);
 
-		// Must deny editing Bob's bot instead of mistakenly opening Alice's stale `bot_alice_old` by handle.
+		// While the public list is still pending, Alice's stale handle match must NEVER be rendered or editable.
+		expect(container.textContent).toContain("Loading participant");
+		expect(container.textContent).not.toContain("Owner private prompt.");
+
+		releasePublicBots();
+		await flush(8);
+
 		expect(container.textContent).toContain("Bot edit is owner-only");
 		expect(container.textContent).not.toContain("Owner private prompt.");
 	});
 
-	it("shows retryable error rather than owner-only denial when owner data is missing and refetch fails, then recovers on retry", async () => {
+	it("shows a retryable error instead of falling back to a stale handle match when the public world bot list fails", async () => {
+		window.history.replaceState({}, "", "/w/primary/u/scout/edit");
+		const aliceStaleScout = makeOwnedBot({ id: "bot_alice_old", handle: "scout", ownerUserId: alice.id });
+		const bobCurrentScout = makePublicBot({
+			id: "bot_bob_new",
+			handle: "scout",
+			ownerUserId: bob.id,
+			owner: { id: bob.id, handle: "bob", displayName: localizedText("Bob", en) },
+		});
+
+		let allowPublicBotsSuccess = false;
+		let worldBotsCalls = 0;
+		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+			const url = String(input);
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [aliceStaleScout] } });
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { forums: [] } });
+			if (url === "/api/worlds/primary/bots") {
+				worldBotsCalls += 1;
+				if (!allowPublicBotsSuccess) {
+					return jsonRes({ ok: false, error: "server_error", message: "World bot directory unavailable." }, 500);
+				}
+				return jsonRes({ ok: true, data: { bots: [bobCurrentScout] } });
+			}
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(8);
+
+		expect(container.textContent).toContain("Could not load world participants");
+		expect(container.textContent).not.toContain("Owner private prompt.");
+
+		const callsBeforeRetry = worldBotsCalls;
+		allowPublicBotsSuccess = true;
+		const retryButton = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.trim() === "Retry");
+		expect(retryButton).toBeDefined();
+		act(() => { retryButton!.click(); });
+		await flush(8);
+
+		expect(worldBotsCalls).toBe(callsBeforeRetry + 1);
+		expect(container.textContent).toContain("Bot edit is owner-only");
+		expect(container.textContent).not.toContain("Owner private prompt.");
+	});
+
+	it("shows Retry instead of stale editable data when an automatic owner bot refetch fails, then recovers on retry", async () => {
 		window.history.replaceState({}, "", "/w/primary/u/fresh-bot/edit");
 		const aliceFreshPublic = makePublicBot({
 			id: "bot_fresh",
@@ -182,6 +248,13 @@ describe("App owner state resolution by stable ID and owner world reads", () => 
 			ownerUserId: alice.id,
 			owner: { id: alice.id, handle: "alice", displayName: localizedText("Alice", en) },
 			updatedAt: later,
+		});
+		const aliceStaleOwned = makeOwnedBot({
+			id: "bot_fresh",
+			handle: "fresh-bot",
+			ownerUserId: alice.id,
+			prompt: localizedText("STALE_OWNER_PROMPT", en),
+			updatedAt: now,
 		});
 		const aliceFreshOwned = makeOwnedBot({
 			id: "bot_fresh",
@@ -199,14 +272,13 @@ describe("App owner state resolution by stable ID and owner world reads", () => 
 			if (url === "/api/me/bots") {
 				meBotsCalls += 1;
 				if (meBotsCalls === 1) {
-					// Initial boot response is missing the newly created bot.
-					return jsonRes({ ok: true, data: { bots: [] } });
+					// Initial boot response has an older timestamp for the same bot ID.
+					return jsonRes({ ok: true, data: { bots: [aliceStaleOwned] } });
 				}
 				if (meBotsCalls === 2) {
-					// Auto-refetch fails transiently.
+					// Automatic staleness refetch fails transiently.
 					return jsonRes({ ok: false, error: "server_error", message: "Owner bot store temporarily unavailable." }, 500);
 				}
-				// Manual retry succeeds with the owner bot.
 				return jsonRes({ ok: true, data: { bots: [aliceFreshOwned] } });
 			}
 			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
@@ -224,12 +296,12 @@ describe("App owner state resolution by stable ID and owner world reads", () => 
 		expect(meBotsCalls).toBe(2);
 		expect(container.textContent).toContain("Could not load owner settings");
 		expect(container.textContent).toContain("Owner bot store temporarily unavailable.");
+		expect(container.textContent).not.toContain("STALE_OWNER_PROMPT");
 		expect(container.textContent).not.toContain("Bot edit is owner-only");
 
 		const retryButton = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.trim() === "Retry");
 		expect(retryButton).toBeDefined();
 		act(() => { retryButton!.click(); });
-		// Wait for both the retry fetch and React.lazy(BotEditScreen) dynamic import to resolve.
 		await vi.waitFor(async () => {
 			await flush(2);
 			const textareas = Array.from(container.querySelectorAll("textarea")).map((el) => el.value);
@@ -242,18 +314,18 @@ describe("App owner state resolution by stable ID and owner world reads", () => 
 		expect(container.textContent).not.toContain("Could not load owner settings");
 	});
 
-	it("renders read-only World View for non-owners from public world data and loads /api/me/worlds for owners", async () => {
-		// 1. Non-owner (Bob) opens /w/primary/edit -> read-only view, never fetches /api/me/worlds.
+	it("renders read-only World View for non-owners, loads single owned world by ID for owners, retries stale world reads, and handles 401 as session change", async () => {
+		// 1. Non-owner (Bob) opens /w/primary/edit -> read-only view, never fetches /api/me/worlds/*.
 		window.history.replaceState({}, "", "/w/primary/edit");
-		let meWorldsCalls = 0;
+		let meWorldCalls = 0;
 		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
 			const url = String(input);
 			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: bob } });
 			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
 			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
-			if (url === "/api/me/worlds") {
-				meWorldsCalls += 1;
-				return jsonRes({ ok: true, data: { worlds: [] } });
+			if (url.startsWith("/api/me/worlds")) {
+				meWorldCalls += 1;
+				return jsonRes({ ok: true, data: { world: ownedWorld } });
 			}
 			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
 			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
@@ -266,27 +338,43 @@ describe("App owner state resolution by stable ID and owner world reads", () => 
 		act(() => { root.render(<App />); });
 		await flush(10);
 
-		expect(meWorldsCalls).toBe(0);
-		expect(container.textContent).toContain("Public world prompt.");
-		expect(container.textContent).toContain("Shared recurring focus.");
+		expect(meWorldCalls).toBe(0);
+		if (includePublicWorldPrompts) {
+			expect(container.textContent).toContain("Public world prompt.");
+			expect(container.textContent).toContain("Shared recurring focus.");
+		} else {
+			expect(container.textContent).not.toContain("Public world prompt.");
+		}
 		expect(container.textContent).not.toContain("Inference configuration");
 
 		act(() => { root.unmount(); });
 		root = createRoot(container);
 
-		// 2. Owner (Alice) opens /w/primary/edit -> loads /api/me/worlds, handles failure with retry, then renders editable owner view.
+		// 2. Owner (Alice) opens /w/primary/edit -> reads /api/me/worlds/wld_primary (bounded single-world read).
+		//    First read returns an older owner world -> must NOT expose stale editable values, retries automatically,
+		//    fails with 503 -> shows Retry -> manual retry returns matching version and opens editor.
+		const staleOwnedWorld: WorldSummary = {
+			...ownedWorld,
+			prompt: localizedText("STALE_WORLD_PROMPT", en),
+			updatedAt: earlier,
+		};
 		let aliceWorldCalls = 0;
+		const seenUrls: string[] = [];
 		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
 			const url = String(input);
+			seenUrls.push(url);
 			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
 			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
 			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
-			if (url === "/api/me/worlds") {
+			if (url === "/api/me/worlds/wld_primary") {
 				aliceWorldCalls += 1;
 				if (aliceWorldCalls === 1) {
-					return jsonRes({ ok: false, error: "server_error", message: "World owner store unavailable." }, 500);
+					return jsonRes({ ok: true, data: { world: staleOwnedWorld } });
 				}
-				return jsonRes({ ok: true, data: { worlds: [ownedWorld] } });
+				if (aliceWorldCalls === 2) {
+					return jsonRes({ ok: false, error: "world_record_unavailable", message: "World owner store unavailable." }, 503);
+				}
+				return jsonRes({ ok: true, data: { world: ownedWorld } });
 			}
 			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
 			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
@@ -299,17 +387,80 @@ describe("App owner state resolution by stable ID and owner world reads", () => 
 		act(() => { root.render(<App />); });
 		await flush(10);
 
-		expect(aliceWorldCalls).toBe(1);
+		expect(seenUrls).not.toContain("/api/me/worlds");
+		expect(aliceWorldCalls).toBe(2);
 		expect(container.textContent).toContain("Could not load world settings");
 		expect(container.textContent).toContain("World owner store unavailable.");
+		expect(container.textContent).not.toContain("STALE_WORLD_PROMPT");
 
 		const retryButton = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.trim() === "Retry");
 		expect(retryButton).toBeDefined();
 		act(() => { retryButton!.click(); });
 		await flush(10);
 
-		expect(aliceWorldCalls).toBe(2);
+		expect(aliceWorldCalls).toBe(3);
 		expect(container.textContent).toContain("Owner world prompt.");
 		expect(container.textContent).toContain("Inference configuration");
+
+		act(() => { root.unmount(); });
+		root = createRoot(container);
+
+		// 3. 401 from /api/me/worlds/wld_primary is handled as a session change (never endless loading).
+		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+			const url = String(input);
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+			if (url === "/api/me/worlds/wld_primary") {
+				return jsonRes({ ok: false, error: "unauthorized", message: "Sign in required." }, 401);
+			}
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { forums: [] } });
+			if (url === "/api/worlds/primary/bots") return jsonRes({ ok: true, data: { bots: [] } });
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(10);
+
+		// Session cleared -> native signed-out route transition runs instead of hanging on "Loading world settings".
+		expect(container.textContent).not.toContain("Loading world settings");
+		expect(container.textContent).toContain("Sign in");
+		expect(container.textContent).not.toContain("Inference configuration");
+		expect(window.location.pathname).toBe("/w/primary");
+
+		act(() => { root.unmount(); });
+		root = createRoot(container);
+
+		// 4. 401 from /api/me/bots is also handled as a session change (never endless loading).
+		window.history.replaceState({}, "", "/w/primary/u/fresh-bot/edit");
+		const aliceFreshPublic = makePublicBot({
+			id: "bot_fresh",
+			handle: "fresh-bot",
+			ownerUserId: alice.id,
+			owner: { id: alice.id, handle: "alice", displayName: localizedText("Alice", en) },
+		});
+		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+			const url = String(input);
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+			if (url === "/api/me/bots") {
+				return jsonRes({ ok: false, error: "unauthorized", message: "Sign in required." }, 401);
+			}
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { forums: [] } });
+			if (url === "/api/worlds/primary/bots") return jsonRes({ ok: true, data: { bots: [aliceFreshPublic] } });
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(10);
+
+		expect(container.textContent).not.toContain("Loading owner settings");
+		expect(container.textContent).toContain("Sign in");
 	});
 });

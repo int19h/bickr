@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
 	localizedText,
+	publicWorldSummary,
 	type ForumSummary,
 	type HumanSubscriptionTreeResponse,
 	type LanguageTag,
@@ -32,7 +33,7 @@ const forum: ForumSummary = {
 	updatedAt: now,
 };
 
-const world: PublicWorldSummary = {
+const world: PublicWorldSummary = publicWorldSummary({
 	id: forum.worldId,
 	handle: forum.worldHandle,
 	language,
@@ -43,8 +44,9 @@ const world: PublicWorldSummary = {
 	recurringPrompt: localizedText("", language),
 	initialBotNotification: localizedText("Welcome.", language),
 	createdByUserId: "usr_owner",
+	createdAt: now,
 	updatedAt: now,
-};
+});
 
 function subscriptionResponse(readOnly: boolean): HumanSubscriptionTreeResponse {
 	const target = { scopeType: "forum" as const, scopeId: forum.id, worldId: forum.worldId };

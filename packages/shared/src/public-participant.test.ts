@@ -22,6 +22,7 @@ import {
 	type BotTickSettings,
 	type ChirperImportSource,
 	type HumanProfileDeleteBlockingBot,
+	type HumanProfileDeleteBlockingOwner,
 	type HumanProfileDeleteBlockingWorld,
 	type InferenceAttribution,
 	type LanguageTag,
@@ -612,11 +613,13 @@ describe("publicParticipantSummary boundary", () => {
 			const blockingWorld: HumanProfileDeleteBlockingWorld = worldSummary;
 			// @ts-expect-error BotSummary cannot be assigned to HumanProfileDeleteBlockingBot
 			const blockingBot: HumanProfileDeleteBlockingBot = botSummary;
+			// @ts-expect-error PublicParticipantOwner (with id) cannot be assigned to HumanProfileDeleteBlockingOwner
+			const blockingOwner: HumanProfileDeleteBlockingOwner = publicParticipantOwner(ownerUser);
 			// @ts-expect-error InferenceAttribution cannot be assigned to PublicInferenceAttribution
 			const pubAttr: PublicInferenceAttribution = fullAttr;
 			return [
 				fromDoc, fromSummary, owner, human, tick, imp, clone,
-				pubWorldDoc, pubWorld, pubWorldList, blockingWorld, blockingBot, pubAttr,
+				pubWorldDoc, pubWorld, pubWorldList, blockingWorld, blockingBot, blockingOwner, pubAttr,
 			];
 		};
 		expect(typeof checkCompileTimeBoundary).toBe("function");

@@ -2,7 +2,7 @@ import { maxNoteContentLength } from "@bickr/shared/note-settings";
 import { beforeEach, describe, expect, it } from "vitest";
 import { env as testEnv } from "cloudflare:test";
 import { substringIndexFields } from "../packages/shared/src/indexed-substring-search";
-import { localizedText, type BotDocument, type LanguageTag, type LocalizedText, type UserDocument } from "../packages/shared/src/model";
+import { includePublicWorldPrompts, localizedText, type BotDocument, type LanguageTag, type LocalizedText, type UserDocument } from "../packages/shared/src/model";
 import { instructionLocales } from "../packages/shared/src/instruction-language";
 import { createWorld, createBot } from "./helpers/coordinator-mutations";
 import { inferenceConfigurationFields } from "../packages/shared/src/inference-configuration-owner";
@@ -4648,9 +4648,7 @@ describe("MCP endpoint", () => {
 			"language",
 			"name",
 			"postingSettings",
-			"prompt",
-			"recurringPrompt",
-			"recurringPromptEnabled",
+			...(includePublicWorldPrompts ? ["prompt", "recurringPrompt", "recurringPromptEnabled"] : []),
 			"threadSettings",
 			"updatedAt",
 		];

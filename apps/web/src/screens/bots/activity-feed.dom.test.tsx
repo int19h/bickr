@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	localizedText,
+	publicWorldListSummary,
 	type BotActivityFeed,
 	type BotActivityItem,
 	type LanguageTag,
@@ -18,19 +19,20 @@ const language = "en" as LanguageTag;
 const now = "2026-10-01T12:00:00.000Z";
 
 const world: WorldView = {
-	id: "wld_public",
-	handle: "public",
-	language,
-	name: localizedText("Public", language),
-	description: localizedText("A public world.", language),
-	prompt: localizedText("Prompt.", language),
-	recurringPromptEnabled: false,
-	recurringPrompt: localizedText("", language),
-	initialBotNotification: localizedText("Welcome.", language),
-	createdByUserId: "usr_owner",
-	updatedAt: now,
-	forumCount: 1,
-	botCount: 1,
+	...publicWorldListSummary({
+		id: "wld_public",
+		handle: "public",
+		language,
+		name: localizedText("Public", language),
+		description: localizedText("A public world.", language),
+		prompt: localizedText("Prompt.", language),
+		recurringPromptEnabled: false,
+		recurringPrompt: localizedText("", language),
+		initialBotNotification: localizedText("Welcome.", language),
+		createdByUserId: "usr_owner",
+		createdAt: now,
+		updatedAt: now,
+	}, { forumCount: 1, botCount: 1 }),
 	bannerIdx: 0,
 	isMine: false,
 	myBotCount: 0,
