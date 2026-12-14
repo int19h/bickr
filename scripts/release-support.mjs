@@ -28,6 +28,9 @@ export async function withReleaseLock(action) {
 		const lock = spawnSync("flock", ["--nonblock", "--conflict-exit-code", "99", "3"], {
 			stdio: ["ignore", "ignore", "inherit", fd],
 		});
+		if (lock.error?.code === "ENOENT") {
+			throw new Error("Install flock and add it to PATH. Pages builds and releases require flock.", { cause: lock.error });
+		}
 		if (lock.error) throw lock.error;
 		if (lock.status === 99) throw new Error("Another release or Pages build holds the worktree lock. Retry when it finishes.");
 		if (lock.status !== 0) throw new Error(`Cannot lock the release worktree (flock exit ${lock.status ?? lock.signal}).`);

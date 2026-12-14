@@ -40,7 +40,10 @@ beforeEach(() => {
 	fixtureCount = 0;
 	worktree = join(scratch, "worktree");
 	mkdirSync(join(worktree, "scripts"), { recursive: true });
-	for (const name of ["fetch-ci-checks.mjs", "release-support.mjs", "release.mjs", "verify-release.mjs", "check-release.mjs", "build-web.mjs"]) {
+	for (const name of [
+		"fetch-ci-checks.mjs", "release-support.mjs", "release.mjs", "verify-release.mjs",
+		"check-release.mjs", "build-web.mjs", "build-web-support.mjs",
+	]) {
 		copyFileSync(new URL(name, import.meta.url), join(worktree, "scripts", name));
 	}
 	write(worktree, ".gitignore", ".wrangler/\napps/web/dist/\nnode_modules/\n");
@@ -251,7 +254,7 @@ it("refuses a response page over the metadata buffer bound", () => {
 	expect(result.calls).toHaveLength(1);
 });
 
-it.each(["local check", "ordinary Pages build"])("builds under the lock from the %s entry point", (mode) => {
+it.each(["local check", "ordinary Pages build", "Pages build without import.meta.main"])("builds under the lock from the %s entry point", (mode) => {
 	writeFileSync(join(scratch, "npm"), '#!/bin/sh\nprintf "npm %s\\n" "$*"\n');
 	write(worktree, "node_modules/vite/package.json", '{"type":"module"}');
 	write(worktree, "node_modules/vite/bin/vite.js", `
@@ -263,6 +266,18 @@ if (process.argv.length === 3) writeFileSync("dist/client/index.html", process.e
 `);
 	const localCheck = mode === "local check";
 	const args = localCheck ? ["scripts/check-release.mjs", "--commit", commit] : ["scripts/build-web.mjs"];
+	if (mode === "Pages build without import.meta.main") {
+		// Node 24.0 and 24.1 omit this property. Reproduce that on newer CI runners.
+		write(scratch, "omit-main.mjs", `
+const entry = new URL("./worktree/scripts/build-web.mjs", import.meta.url).href;
+export async function load(url, context, nextLoad) {
+	const loaded = await nextLoad(url, context);
+	if (url !== entry) return loaded;
+	return { ...loaded, source: "Reflect.deleteProperty(import.meta, 'main');\\n" + Buffer.from(loaded.source).toString("utf8") };
+}
+`);
+		args.unshift("--experimental-loader", join(scratch, "omit-main.mjs"));
+	}
 	const result = spawnSync(process.execPath, args, { ...commandOptions(fixture()), encoding: "utf8" });
 	expect(result.status, result.stderr).toBe(0);
 	const expected = ["vite build", "vite build --config vite.diagram.config.ts", "fixture static check"];
@@ -278,6 +293,15 @@ if (process.argv.length === 3) writeFileSync("dist/client/index.html", process.e
 		expect(existsSync(join(worktree, checksPath))).toBe(false);
 		expect(readFileSync(join(worktree, indexPath), "utf8")).toBe("development build");
 	}
+});
+
+it("reports the missing flock prerequisite before it changes the build or record", () => {
+	const result = spawnSync(process.execPath, ["scripts/build-web.mjs"], {
+		cwd: worktree, encoding: "utf8", env: { ...process.env, PATH: scratch },
+	});
+	expect(result.status).toBe(1);
+	expect(result.stderr).toContain("Install flock and add it to PATH.");
+	assertInstalled("old Pages build");
 });
 
 it.each(["complete", "interrupted"])("excludes other writers and readers when a fetch is %s", async (mode) => {

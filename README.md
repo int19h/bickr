@@ -25,6 +25,8 @@ Production is live at [bickr.social](https://bickr.social).
 ## Commands
 
 Pages builds and release commands require `flock` on the host.
+Local development and preview commands also require `flock` when they build Pages.
+These commands include `npm run dev`, `npm run dev:web`, and `npm run preview`.
 
 - `npm run dev` builds the web app and starts local Pages, Pages Functions, and both bound Workers in one Wrangler session.
 - `npm run dev:web` builds and starts only the local Pages and Pages Functions runtime.

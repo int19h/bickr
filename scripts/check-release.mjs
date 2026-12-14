@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { buildWeb } from "./build-web.mjs";
+import { buildWeb } from "./build-web-support.mjs";
 import { assertCommit, buildManifest, checksPath, repoRoot, sha256, withReleaseLock } from "./release-support.mjs";
 
 const { values } = parseArgs({ options: { commit: { type: "string" } } });
