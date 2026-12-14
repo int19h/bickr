@@ -27,6 +27,11 @@ import {
 	localizedText,
 	localizedTextFromStored,
 	localizedTextString,
+	publicHumanProfileUser,
+	publicParticipantSummary,
+	publicWorldListSummary,
+	publicWorldSummary,
+	type AvatarCrop,
 	type AvatarImage,
 	type AuthProvider,
 	type BotCloneSource,
@@ -46,6 +51,10 @@ import {
 	type BotSummary,
 	type PublicBotInferenceSettings,
 	type PublicBotLocalOverrides,
+	type PublicBotSummary,
+	type PublicHumanProfileUser,
+	type PublicWorldListSummary,
+	type PublicWorldSummary,
 	type BotTickSpreadResult,
 	type BotTranslationSettings,
 	type BotTranslationSettingsInput,
@@ -832,17 +841,27 @@ async function publicUsersByIds(db: D1DatabaseLike, userIds: string[]): Promise<
 	return users;
 }
 
-export function botPublicProfile(bot: BotDocument | BotSummary): BotPublicProfile {
+export function botPublicProfile(bot: BotDocument | BotSummary | PublicBotSummary): BotPublicProfile {
+	const avatarUrl = ("avatarUrl" in bot && bot.avatarUrl) || ("avatar" in bot && bot.avatar ? bot.avatar.url : undefined);
+	const rawCrop = ("avatarCrop" in bot && bot.avatarCrop) || ("avatar" in bot && bot.avatar?.crop ? bot.avatar.crop : undefined);
 	return {
 		id: bot.id,
 		homeWorldId: bot.homeWorldId,
 		homeWorldHandle: bot.homeWorldHandle,
 		handle: bot.handle,
 		language: bot.language,
-		displayName: bot.displayName,
-		shortBio: bot.shortBio,
-		...("avatarUrl" in bot && bot.avatarUrl ? { avatarUrl: bot.avatarUrl } : "avatar" in bot && bot.avatar ? { avatarUrl: bot.avatar.url } : {}),
-		...("avatarCrop" in bot && bot.avatarCrop ? { avatarCrop: bot.avatarCrop } : "avatar" in bot && bot.avatar?.crop ? { avatarCrop: bot.avatar.crop } : {}),
+		displayName: { lang: bot.displayName.lang ?? null, text: bot.displayName.text },
+		shortBio: { lang: bot.shortBio.lang ?? null, text: bot.shortBio.text },
+		...(avatarUrl ? { avatarUrl } : {}),
+		...(rawCrop ? {
+			avatarCrop: {
+				x: rawCrop.x,
+				y: rawCrop.y,
+				size: rawCrop.size,
+				imageWidth: rawCrop.imageWidth,
+				imageHeight: rawCrop.imageHeight,
+			},
+		} : {}),
 		createdAt: bot.createdAt,
 		updatedAt: bot.updatedAt,
 	};
@@ -956,7 +975,7 @@ async function updateUserAvatar(
 	return userProfile(updated, await listUserAuthIdentities(db, updated.id));
 }
 
-export async function listWorlds(db: D1DatabaseLike): Promise<WorldListSummary[]> {
+export async function listWorlds(db: D1DatabaseLike): Promise<PublicWorldListSummary[]> {
 	const result = await db
 		.prepare(
 			`SELECT
@@ -981,10 +1000,10 @@ export async function listWorlds(db: D1DatabaseLike): Promise<WorldListSummary[]
 		)
 		.all<WorldSummaryIndexRow & Pick<WorldListSummary, "forumCount" | "botCount">>();
 
-	return (result.results ?? []).map(worldSummaryFromIndexRow);
+	return (result.results ?? []).map((row) => publicWorldListSummary(worldSummaryFromIndexRow(row)));
 }
 
-export type WorldSummaryPage<T extends WorldSummary = WorldSummary> = {
+export type WorldSummaryPage<T extends WorldSummary | PublicWorldSummary = WorldSummary> = {
 	worlds: T[];
 	hasMore: boolean;
 	nextCursor?: string;
@@ -993,7 +1012,7 @@ export type WorldSummaryPage<T extends WorldSummary = WorldSummary> = {
 export async function listWorldsPage(
 	db: D1DatabaseLike,
 	page: BotSummaryPageInput = {},
-): Promise<WorldSummaryPage<WorldListSummary>> {
+): Promise<WorldSummaryPage<PublicWorldListSummary>> {
 	const paging = collectionPaging(page, { kind: "worlds", scope: "global" });
 	const result = await db.prepare(
 		`WITH selected AS (
@@ -1025,7 +1044,7 @@ export async function listWorldsPage(
 	const last = selected.at(-1);
 	const hasMore = rows.length > paging.limit;
 	return {
-		worlds: selected.map(worldSummaryFromIndexRow),
+		worlds: selected.map((row) => publicWorldListSummary(worldSummaryFromIndexRow(row))),
 		hasMore,
 		...(hasMore && last ? { nextCursor: paging.cursor(last.createdAt, last.id) } : {}),
 	};
@@ -1098,7 +1117,10 @@ async function createWorld(
 	return worldSummaryFromDocument(world);
 }
 
-export async function listForums(db: D1DatabaseLike, worldHandle: string): Promise<ForumSummary[]> {
+export async function listForumsWithWorldId(
+	db: D1DatabaseLike,
+	worldHandle: string,
+): Promise<{ worldId: string; forums: ForumSummary[] }> {
 	const world = await worldByHandle(db, worldHandle);
 	const result = await db
 		.prepare(
@@ -1111,7 +1133,14 @@ export async function listForums(db: D1DatabaseLike, worldHandle: string): Promi
 		.bind(world.id)
 		.all<ForumSummaryIndexRow>();
 
-	return (result.results ?? []).map(forumSummaryFromIndexRow);
+	return {
+		worldId: world.id,
+		forums: (result.results ?? []).map(forumSummaryFromIndexRow),
+	};
+}
+
+export async function listForums(db: D1DatabaseLike, worldHandle: string): Promise<ForumSummary[]> {
+	return (await listForumsWithWorldId(db, worldHandle)).forums;
 }
 
 type WorldForumRow = { liveWorldId: string } & ({ id: null } | ForumSummaryIndexRow);
@@ -1222,6 +1251,12 @@ async function attachBotOwners(db: D1DatabaseLike, bots: BotSummary[]): Promise<
 
 export type BotSummaryPage = {
 	bots: BotSummary[];
+	hasMore: boolean;
+	nextCursor?: string;
+};
+
+export type PublicBotSummaryPage = {
+	bots: PublicBotSummary[];
 	hasMore: boolean;
 	nextCursor?: string;
 };
@@ -2269,23 +2304,38 @@ export async function botByHandle(
 	return row ? botById(kv, db, row.id) : null;
 }
 
-export async function listWorldBots(
-	kv: KVNamespaceLike,
+export async function publicParticipantSummaryForBot(
 	db: D1DatabaseLike,
-	worldHandle: string,
-): Promise<BotSummary[]>;
-export async function listWorldBots(
-	kv: KVNamespaceLike,
-	db: D1DatabaseLike,
-	worldHandle: string,
-	page: BotSummaryPageInput,
-): Promise<BotSummaryPage>;
-export async function listWorldBots(
+	bot: EffectiveBotDocument,
+): Promise<PublicBotSummary> {
+	const [ownersById, runtime] = await Promise.all([
+		publicUsersByIds(db, [bot.ownerUserId]),
+		db
+			.prepare(
+				`SELECT
+					bots.last_active_at AS lastActiveAt,
+					runtime.next_due_at AS nextDueAt
+				 FROM bots_index bots
+				 LEFT JOIN bot_runtime_index runtime ON runtime.bot_id = bots.bot_id
+				 WHERE bots.bot_id = ?
+				 LIMIT 1`,
+			)
+			.bind(bot.id)
+			.first<{ lastActiveAt: string | null; nextDueAt: string | null }>(),
+	]);
+	return publicParticipantSummary(bot, {
+		owner: ownersById.get(bot.ownerUserId),
+		lastActiveAt: runtime?.lastActiveAt ?? null,
+		nextDueAt: runtime?.nextDueAt ?? null,
+	});
+}
+
+async function listWorldBotsResolved(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	worldHandle: string,
 	page?: BotSummaryPageInput,
-): Promise<BotSummary[] | BotSummaryPage> {
+): Promise<{ worldId: string; bots: PublicBotSummary[]; hasMore: boolean; nextCursor?: string }> {
 	const world = await worldByHandle(db, worldHandle);
 	const paging = collectionPaging(page, { kind: "world_bots", scope: world.id });
 	const selectedPageSql = page
@@ -2324,20 +2374,59 @@ export async function listWorldBots(
 	const bots = await Promise.all(rows.map((row) => readJson<BotDocument>(kv, kvKeys.bot(row.id))));
 	const activeBots = bots.filter((bot): bot is BotDocument => Boolean(bot && !bot.deletedAt)).map((bot) => normalizeBotDefaults(bot));
 	const effectiveBots = await effectiveBotDocuments(kv, db, activeBots);
-	const summaries = await attachBotOwners(db, effectiveBots.map((bot) => {
+	const ownersById = await publicUsersByIds(db, effectiveBots.map((bot) => bot.ownerUserId));
+	const summaries = effectiveBots.map((bot) => {
 		const runtime = runtimeById.get(bot.id);
-		return botSummaryWithLastActive(bot, runtime?.lastActiveAt, {
-			includePrompt: false,
+		return publicParticipantSummary(bot, {
+			lastActiveAt: runtime?.lastActiveAt ?? null,
 			nextDueAt: runtime?.nextDueAt ?? null,
-			worldPostingSettings: world.postingSettings,
+			owner: ownersById.get(bot.ownerUserId),
 		});
-	}));
-	if (!page) return summaries;
+	});
 	const last = rows.at(-1);
 	return {
+		worldId: world.id,
 		bots: summaries,
 		hasMore,
 		...(hasMore && last ? { nextCursor: paging.cursor(last.createdAt, last.id) } : {}),
+	};
+}
+
+export async function listWorldBotsWithWorldId(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldHandle: string,
+): Promise<{ worldId: string; bots: PublicBotSummary[] }> {
+	const resolved = await listWorldBotsResolved(kv, db, worldHandle);
+	return {
+		worldId: resolved.worldId,
+		bots: resolved.bots,
+	};
+}
+
+export async function listWorldBots(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldHandle: string,
+): Promise<PublicBotSummary[]>;
+export async function listWorldBots(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldHandle: string,
+	page: BotSummaryPageInput,
+): Promise<PublicBotSummaryPage>;
+export async function listWorldBots(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldHandle: string,
+	page?: BotSummaryPageInput,
+): Promise<PublicBotSummary[] | PublicBotSummaryPage> {
+	const resolved = await listWorldBotsResolved(kv, db, worldHandle, page);
+	if (!page) return resolved.bots;
+	return {
+		bots: resolved.bots,
+		hasMore: resolved.hasMore,
+		...(resolved.nextCursor ? { nextCursor: resolved.nextCursor } : {}),
 	};
 }
 
@@ -2357,14 +2446,26 @@ type BotGroupMemberRow = {
 	botId: string;
 };
 
+export async function listBotGroupsWithWorldId(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldHandle: string,
+	userId: string,
+): Promise<{ worldId: string; groups: BotGroupSummary[] }> {
+	const world = await worldByHandle(db, worldHandle);
+	return {
+		worldId: world.id,
+		groups: await botGroupSummariesForOwner(kv, db, world.id, userId),
+	};
+}
+
 export async function listBotGroups(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	worldHandle: string,
 	userId: string,
 ): Promise<BotGroupSummary[]> {
-	const world = await worldByHandle(db, worldHandle);
-	return botGroupSummariesForOwner(kv, db, world.id, userId);
+	return (await listBotGroupsWithWorldId(kv, db, worldHandle, userId)).groups;
 }
 
 export async function listBotGroupsPage(
@@ -2722,15 +2823,14 @@ async function botGroupSummaries(
 		.filter((bot): bot is BotDocument => Boolean(bot && !bot.deletedAt))
 		.map((bot) => normalizeBotDefaults(bot));
 	const effectiveBots = await effectiveBotDocuments(kv, db, rawBots);
-	const worldPostingSettings = await worldPostingSettingsByIds(db, effectiveBots.map((bot) => bot.homeWorldId));
-	const botSummaries = await attachBotOwners(db, effectiveBots.map((bot) =>
-		publicBotSummary(bot, {
-			includePrompt: false,
-			worldPostingSettings: worldPostingSettings.get(bot.homeWorldId),
+	const ownersById = await publicUsersByIds(db, effectiveBots.map((bot) => bot.ownerUserId));
+	const botSummaries = effectiveBots.map((bot) =>
+		publicParticipantSummary(bot, {
+			owner: ownersById.get(bot.ownerUserId),
 		}),
-	));
+	);
 	const botsById = new Map(botSummaries.map((bot) => [bot.id, bot]));
-	const groupBots = new Map<string, BotSummary[]>();
+	const groupBots = new Map<string, PublicBotSummary[]>();
 	for (const row of memberRows) {
 		const bot = botsById.get(row.botId);
 		if (!bot) {
@@ -2743,7 +2843,7 @@ async function botGroupSummaries(
 	return groups.map((group) => botGroupSummary(group, groupBots.get(group.id) ?? []));
 }
 
-function botGroupSummary(group: BotGroupRow, bots: BotSummary[]): BotGroupSummary {
+function botGroupSummary(group: BotGroupRow, bots: PublicBotSummary[]): BotGroupSummary {
 	const language = languageFromStored(group.language);
 	const customTitle = group.customTitle ? localizedTextFromParts(group.customTitle, group.customTitleLang ?? group.language) : null;
 	const displayTitle = customTitle?.text ?? (bots.length > 0 ? bots.map((bot) => `u/${bot.handle}`).join(", ") : "Empty group");
@@ -2767,13 +2867,15 @@ export async function humanProfileByHandle(
 	handle: string,
 	viewerUserId?: string | null,
 ): Promise<HumanProfile> {
-	const user = await publicUserByHandle(db, handle);
-	const [worlds, forumsByWorld, bots, deleteEligibility] = await Promise.all([
+	const userRow = await publicUserByHandle(db, handle);
+	const user: PublicHumanProfileUser = publicHumanProfileUser(userRow);
+	const [ownedWorlds, forumsByWorld, bots, deleteEligibility] = await Promise.all([
 		listOwnedWorlds(db, user.id),
 		listOwnedForumsByWorld(db, user.id),
 		listUserBots(kv, db, user.id),
 		viewerUserId === user.id ? humanProfileDeleteEligibility(db, user.id) : Promise.resolve(undefined),
 	]);
+	const worlds = ownedWorlds.map((world) => publicWorldSummary(world));
 	const botsByWorld = await groupBotsByWorld(db, bots);
 	return {
 		user,
@@ -2787,6 +2889,158 @@ export async function humanProfileByHandle(
 		},
 		isSelf: viewerUserId === user.id,
 		...(deleteEligibility ? { deleteEligibility } : {}),
+	};
+}
+
+function tryVerifiedOwnedWorldSummary(
+	raw: WorldDocument | null,
+	expected: { id: string; createdByUserId: string },
+	userId: string,
+): WorldSummary | null {
+	if (!raw || raw.type !== "world" || raw.deletedAt) {
+		return null;
+	}
+	const doc = normalizeWorldDefaults(raw);
+	if (
+		doc.id !== expected.id
+		|| doc.createdByUserId !== userId
+		|| doc.createdByUserId !== expected.createdByUserId
+	) {
+		return null;
+	}
+	return worldSummaryFromDocument(doc);
+}
+
+function mergeNewerIndexedWorldFields(
+	docSummary: WorldSummary,
+	indexSummary: WorldSummary,
+): WorldSummary {
+	if (indexSummary.updatedAt <= docSummary.updatedAt) {
+		return docSummary;
+	}
+	// updateWorld updates worlds_index before KV (and never changes avatar metadata),
+	// whereas updateWorldAvatar updates KV before worlds_index. When worlds_index
+	// leads KV after a reread, explicitly select the newer indexed editable fields
+	// while keeping the verified document's avatar metadata if its URL still matches.
+	const keepDocAvatar =
+		docSummary.avatar
+		&& indexSummary.avatarUrl
+		&& docSummary.avatar.url === indexSummary.avatarUrl
+			? docSummary.avatar
+			: undefined;
+	return {
+		id: docSummary.id,
+		handle: indexSummary.handle,
+		language: indexSummary.language,
+		name: indexSummary.name,
+		description: indexSummary.description,
+		prompt: indexSummary.prompt,
+		recurringPromptEnabled: indexSummary.recurringPromptEnabled,
+		recurringPrompt: indexSummary.recurringPrompt,
+		...(keepDocAvatar ? { avatar: keepDocAvatar } : {}),
+		...(indexSummary.avatarUrl ? { avatarUrl: indexSummary.avatarUrl } : {}),
+		...(indexSummary.avatarCrop ? { avatarCrop: indexSummary.avatarCrop } : {}),
+		...(indexSummary.imageGeneration ? { imageGeneration: indexSummary.imageGeneration } : {}),
+		initialBotNotification: indexSummary.initialBotNotification,
+		...(indexSummary.postingSettings ? { postingSettings: indexSummary.postingSettings } : {}),
+		...(indexSummary.threadSettings ? { threadSettings: indexSummary.threadSettings } : {}),
+		createdByUserId: docSummary.createdByUserId,
+		createdAt: docSummary.createdAt,
+		updatedAt: indexSummary.updatedAt,
+	};
+}
+
+async function readOwnedWorldIndexSummary(
+	db: D1DatabaseLike,
+	worldId: string,
+): Promise<WorldSummary | null> {
+	const row = await db
+		.prepare(
+			`SELECT
+				${worldSummarySelectColumns()}
+			 FROM worlds_index
+			 WHERE world_id = ? AND deleted_at IS NULL AND lifecycle_state = 'active'
+			 LIMIT 1`,
+		)
+		.bind(worldId)
+		.first<WorldSummaryIndexRow>();
+	return row ? worldSummaryFromIndexRow(row) : null;
+}
+
+export async function ownedWorldSummaryById(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	userId: string,
+	worldId: string,
+): Promise<WorldSummary> {
+	const row = await readOwnedWorldIndexSummary(db, worldId);
+	if (!row) {
+		throw new RepositoryError("not_found", "World was not found.", 404);
+	}
+	if (row.createdByUserId !== userId) {
+		throw new RepositoryError("forbidden", "Only the world's owner can access private world settings.", 403);
+	}
+	const firstRaw = await readJson<WorldDocument>(kv, kvKeys.world(row.id));
+	const firstVerified = tryVerifiedOwnedWorldSummary(firstRaw, row, userId);
+	if (firstVerified && firstVerified.updatedAt === row.updatedAt) {
+		return firstVerified;
+	}
+	// A write updates KV and worlds_index in two steps, so a mismatch or
+	// version lag can be a transient stale read. Reread once on the server;
+	// keep strict ID and owner checks, keep the newer document when the index
+	// lags, and return the newer indexed fields explicitly when the index leads.
+	const rereadRow = await readOwnedWorldIndexSummary(db, worldId);
+	if (!rereadRow) {
+		throw new RepositoryError("not_found", "World was not found.", 404);
+	}
+	if (rereadRow.createdByUserId !== userId) {
+		throw new RepositoryError("forbidden", "Only the world's owner can access private world settings.", 403);
+	}
+	const rereadRaw = await readJson<WorldDocument>(kv, kvKeys.world(rereadRow.id));
+	const rereadVerified = tryVerifiedOwnedWorldSummary(rereadRaw, rereadRow, userId);
+	if (rereadVerified) {
+		return mergeNewerIndexedWorldFields(rereadVerified, rereadRow);
+	}
+	throw new RepositoryError(
+		"server_error",
+		"World settings are temporarily unavailable or inconsistent. Please try again.",
+		503,
+	);
+}
+
+export async function listOwnedWorldDocuments(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	userId: string,
+	page: BotSummaryPageInput = {},
+): Promise<WorldSummaryPage> {
+	const indexedPage = await listOwnedWorldsPage(db, userId, page);
+	const docs = await Promise.all(
+		indexedPage.worlds.map((world) => readJson<WorldDocument>(kv, kvKeys.world(world.id))),
+	);
+	const worlds = await Promise.all(
+		indexedPage.worlds.map(async (world, index) => {
+			const verified = tryVerifiedOwnedWorldSummary(docs[index] ?? null, world, userId);
+			if (verified && verified.updatedAt === world.updatedAt) {
+				return verified;
+			}
+			// Reread once on the server for a transient stale read before failing.
+			const rereadRaw = await readJson<WorldDocument>(kv, kvKeys.world(world.id));
+			const rereadVerified = tryVerifiedOwnedWorldSummary(rereadRaw, world, userId);
+			if (rereadVerified) {
+				return mergeNewerIndexedWorldFields(rereadVerified, world);
+			}
+			throw new RepositoryError(
+				"server_error",
+				"World settings are temporarily unavailable or inconsistent. Please try again.",
+				503,
+			);
+		}),
+	);
+	return {
+		worlds,
+		hasMore: indexedPage.hasMore,
+		nextCursor: indexedPage.nextCursor,
 	};
 }
 
@@ -3029,7 +3283,7 @@ async function listOwnedForumsByWorld(
 		)
 		.bind(userId)
 		.all<ForumSummaryIndexRow>();
-	const worldsById = await worldSummariesByIds(db, (result.results ?? []).map((row) => row.worldId));
+	const worldsById = await publicWorldSummariesByIds(db, (result.results ?? []).map((row) => row.worldId));
 	const groups = new Map<string, HumanOwnedForumGroup>();
 	for (const row of result.results ?? []) {
 		const world = worldsById.get(row.worldId);
@@ -3051,7 +3305,7 @@ async function listOwnedForumsByWorld(
 }
 
 async function groupBotsByWorld(db: D1DatabaseLike, bots: BotSummary[]): Promise<HumanOwnedBotGroup[]> {
-	const worldsById = await worldSummariesByIds(db, bots.map((bot) => bot.homeWorldId));
+	const worldsById = await publicWorldSummariesByIds(db, bots.map((bot) => bot.homeWorldId));
 	const groups = new Map<string, HumanOwnedBotGroup>();
 	for (const bot of [...bots].sort((left, right) =>
 		left.homeWorldHandle.localeCompare(right.homeWorldHandle) || left.handle.localeCompare(right.handle),
@@ -3065,9 +3319,25 @@ async function groupBotsByWorld(db: D1DatabaseLike, bots: BotSummary[]): Promise
 			group = { world, bots: [] };
 			groups.set(world.id, group);
 		}
-		group.bots.push(bot);
+		group.bots.push(publicParticipantSummary(bot));
 	}
 	return [...groups.values()];
+}
+
+export async function publicWorldSummariesByIds(
+	db: D1DatabaseLike,
+	worldIds: string[],
+): Promise<Map<string, PublicWorldSummary>> {
+	const summaries = await worldSummariesByIds(db, worldIds);
+	const worlds = new Map<string, PublicWorldSummary>();
+	for (const [id, world] of summaries) {
+		worlds.set(id, publicWorldSummary(world));
+	}
+	return worlds;
+}
+
+export async function publicWorldSummaryById(db: D1DatabaseLike, worldId: string): Promise<PublicWorldSummary> {
+	return publicWorldSummary(await worldSummaryById(db, worldId));
 }
 
 export async function worldSummariesByIds(
@@ -3186,55 +3456,27 @@ async function foreignBotBlockersForOwnedWorlds(
 ): Promise<HumanProfileDeleteBlocker[]> {
 	type BlockingBotRow = {
 		worldId: string;
+		worldHandle: string;
 		botId: string;
-		homeWorldId: string;
 		homeWorldHandle: string;
 		handle: string;
-		language: string | null;
-		displayName: string;
-		displayNameLang: string | null;
-		shortBio: string;
-		shortBioLang: string | null;
-		avatarUrl: string | null;
-		createdAt: string;
-		updatedAt: string;
-		ownerUserId: string;
 		ownerHandle: string | null;
 		ownerDisplayName: string | null;
 		ownerDisplayNameLang: string | null;
 		ownerLanguage: string | null;
-		ownerUiLocale: string | null;
-		ownerAvatarUrl: string | null;
-		ownerAvatarCrop: string | null;
-		ownerProfileCompletedAt: string | null;
-		avatarCrop: string | null;
 	};
 	const result = await db
 		.prepare(
 			`SELECT
 				w.world_id AS worldId,
+				w.handle AS worldHandle,
 				b.bot_id AS botId,
-				b.home_world_id AS homeWorldId,
 				b.home_world_handle AS homeWorldHandle,
 				b.handle,
-				b.language,
-				b.display_name AS displayName,
-				b.display_name_lang AS displayNameLang,
-				b.short_bio AS shortBio,
-				b.short_bio_lang AS shortBioLang,
-				b.avatar_url AS avatarUrl,
-				b.avatar_crop AS avatarCrop,
-				b.created_at AS createdAt,
-				b.updated_at AS updatedAt,
-				b.owner_user_id AS ownerUserId,
 				u.handle AS ownerHandle,
 				u.display_name AS ownerDisplayName,
 				u.display_name_lang AS ownerDisplayNameLang,
-				u.language AS ownerLanguage,
-				u.ui_locale AS ownerUiLocale,
-				u.avatar_url AS ownerAvatarUrl,
-				u.avatar_crop AS ownerAvatarCrop,
-				u.profile_completed_at AS ownerProfileCompletedAt
+				u.language AS ownerLanguage
 			 FROM worlds_index w
 			 JOIN bots_index b ON b.home_world_id = w.world_id AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'
 			 LEFT JOIN users_index u ON u.user_id = b.owner_user_id AND u.deleted_at IS NULL AND u.lifecycle_state = 'active'
@@ -3246,47 +3488,32 @@ async function foreignBotBlockersForOwnedWorlds(
 		)
 		.bind(userId, userId)
 		.all<BlockingBotRow>();
-	const worldsById = await worldSummariesByIds(db, (result.results ?? []).map((row) => row.worldId));
 	const groups = new Map<string, HumanProfileDeleteBlocker>();
 	for (const row of result.results ?? []) {
-		const world = worldsById.get(row.worldId);
-		if (!world) {
-			continue;
-		}
 		let group = groups.get(row.worldId);
 		if (!group) {
 			group = {
 				type: "foreign_bots_in_owned_world",
-				world,
+				world: {
+					id: row.worldId,
+					handle: row.worldHandle,
+				},
 				bots: [],
 			};
 			groups.set(row.worldId, group);
 		}
-		const avatarCrop = avatarCropFromJson(row.avatarCrop);
+		const ownerDisplayName = row.ownerHandle && row.ownerDisplayName ?
+			localizedTextFromParts(row.ownerDisplayName, row.ownerDisplayNameLang ?? row.ownerLanguage)
+		:	null;
 		group.bots.push({
 			id: row.botId,
-			homeWorldId: row.homeWorldId,
 			homeWorldHandle: row.homeWorldHandle,
 			handle: row.handle,
-			language: languageFromStored(row.language),
-			displayName: localizedTextFromParts(row.displayName, row.displayNameLang ?? row.language),
-			shortBio: localizedTextFromParts(row.shortBio, row.shortBioLang ?? row.language),
-			...(row.avatarUrl ? { avatarUrl: row.avatarUrl } : {}),
-			...(avatarCrop ? { avatarCrop } : {}),
-			createdAt: row.createdAt,
-			updatedAt: row.updatedAt,
-			...(row.ownerHandle && row.ownerDisplayName ?
+			...(row.ownerHandle && ownerDisplayName ?
 				{
 					owner: {
-						id: row.ownerUserId,
 						handle: row.ownerHandle,
-						language: languageFromStored(row.ownerLanguage),
-						...(uiLocaleFromStored(row.ownerUiLocale) ? { uiLocale: uiLocaleFromStored(row.ownerUiLocale) } : {}),
-						displayName: localizedTextFromParts(row.ownerDisplayName, row.ownerDisplayNameLang ?? row.ownerLanguage),
-						...(row.ownerAvatarUrl ? { avatarUrl: row.ownerAvatarUrl } : {}),
-						...(avatarCropFromJson(row.ownerAvatarCrop) ? { avatarCrop: avatarCropFromJson(row.ownerAvatarCrop) } : {}),
-						profileComplete: Boolean(row.ownerProfileCompletedAt),
-						...(row.ownerProfileCompletedAt ? { profileCompletedAt: row.ownerProfileCompletedAt } : {}),
+						displayName: { lang: ownerDisplayName.lang ?? null, text: ownerDisplayName.text },
 					},
 				}
 			:	{}),
@@ -4180,22 +4407,104 @@ async function existingUserHandlesForBase(db: D1DatabaseLike, base: string): Pro
 	return new Set((result.results ?? []).map((row) => row.handle));
 }
 
+function copyLocalizedTextField(value: LocalizedText): LocalizedText {
+	return {
+		lang: value.lang ?? null,
+		text: value.text,
+	};
+}
+
+function copyAvatarCropField(crop: AvatarCrop): AvatarCrop {
+	return {
+		x: crop.x,
+		y: crop.y,
+		size: crop.size,
+		imageWidth: crop.imageWidth,
+		imageHeight: crop.imageHeight,
+	};
+}
+
+function copyAvatarSourceField(source: AvatarImage["source"]): AvatarImage["source"] {
+	if (!source) return undefined;
+	switch (source.type) {
+		case "upload":
+			return {
+				type: "upload",
+				uploadedAt: source.uploadedAt,
+				...(source.originalFilename !== undefined ? { originalFilename: source.originalFilename } : {}),
+			};
+		case "remote_url":
+			return {
+				type: "remote_url",
+				sourceUrl: source.sourceUrl,
+				importedAt: source.importedAt,
+			};
+		case "chirper":
+			return {
+				type: "chirper",
+				sourceUrl: source.sourceUrl,
+				originalHandle: source.originalHandle,
+				importedAt: source.importedAt,
+			};
+		case "generated":
+			return {
+				type: "generated",
+				model: source.model,
+				generatedAt: source.generatedAt,
+				...(source.cost !== undefined ? { cost: source.cost } : {}),
+				...(source.prompt !== undefined ? { prompt: source.prompt } : {}),
+			};
+		default:
+			return undefined;
+	}
+}
+
+function copyAvatarImageField(avatar: AvatarImage): AvatarImage {
+	const crop = avatar.crop ? copyAvatarCropField(avatar.crop) : undefined;
+	const source = copyAvatarSourceField(avatar.source);
+	return {
+		key: avatar.key,
+		url: avatar.url,
+		contentType: avatar.contentType,
+		...(avatar.byteLength !== undefined ? { byteLength: avatar.byteLength } : {}),
+		...(avatar.width !== undefined ? { width: avatar.width } : {}),
+		...(avatar.height !== undefined ? { height: avatar.height } : {}),
+		...(crop ? { crop } : {}),
+		...(source ? { source } : {}),
+		updatedAt: avatar.updatedAt,
+	};
+}
+
+function copyPostingSettingsField(settings: PostingSettings): PostingSettings {
+	return {
+		...(settings.threadBodyCharacters !== undefined ? { threadBodyCharacters: settings.threadBodyCharacters } : {}),
+		...(settings.commentBodyCharacters !== undefined ? { commentBodyCharacters: settings.commentBodyCharacters } : {}),
+	};
+}
+
+function copyThreadSettingsField(settings: ThreadSettings): ThreadSettings {
+	return {
+		...(settings.commentLimit !== undefined ? { commentLimit: settings.commentLimit } : {}),
+	};
+}
+
 export function worldSummaryFromDocument(world: WorldDocument): WorldSummary {
+	const avatar = world.avatar ? copyAvatarImageField(world.avatar) : undefined;
 	return {
 		id: world.id,
 		handle: world.handle,
 		language: world.language,
-		name: world.name,
-		description: world.description,
-		prompt: world.prompt ?? localizedText("", world.language),
+		name: copyLocalizedTextField(world.name),
+		description: copyLocalizedTextField(world.description),
+		prompt: copyLocalizedTextField(world.prompt ?? localizedText("", world.language)),
 		recurringPromptEnabled: world.recurringPromptEnabled,
-		recurringPrompt: world.recurringPrompt,
-		...(world.avatar ? { avatar: world.avatar, avatarUrl: world.avatar.url } : {}),
-		...(world.avatar?.crop ? { avatarCrop: world.avatar.crop } : {}),
+		recurringPrompt: copyLocalizedTextField(world.recurringPrompt),
+		...(avatar ? { avatar, avatarUrl: avatar.url } : {}),
+		...(avatar?.crop ? { avatarCrop: copyAvatarCropField(avatar.crop) } : {}),
 		...(world.imageGeneration ? { imageGeneration: cloneImageGenerationSettings(world.imageGeneration) } : {}),
-		initialBotNotification: world.initialBotNotification,
-		...(postingSettingsHasValues(world.postingSettings) ? { postingSettings: world.postingSettings } : {}),
-		...(threadSettingsHasValues(world.threadSettings) ? { threadSettings: world.threadSettings } : {}),
+		initialBotNotification: copyLocalizedTextField(world.initialBotNotification),
+		...(postingSettingsHasValues(world.postingSettings) && world.postingSettings ? { postingSettings: copyPostingSettingsField(world.postingSettings) } : {}),
+		...(threadSettingsHasValues(world.threadSettings) && world.threadSettings ? { threadSettings: copyThreadSettingsField(world.threadSettings) } : {}),
 		createdByUserId: world.createdByUserId,
 		createdAt: world.createdAt,
 		updatedAt: world.updatedAt,
@@ -5276,9 +5585,18 @@ function cloneJsonObject(value: JsonObject): JsonObject {
 
 function cloneImageGenerationSettings(settings: BotImageGenerationSettings): BotImageGenerationSettings {
 	return {
-		...settings,
-		...(settings.prompt ? { prompt: normalizedLocalizedText(settings.prompt) } : {}),
+		...(settings.model !== undefined ? { model: settings.model } : {}),
+		...(settings.prompt ? { prompt: copyLocalizedTextField(normalizedLocalizedText(settings.prompt)) } : {}),
 		...(settings.providerRouting ? { providerRouting: cloneJsonObject(settings.providerRouting) } : {}),
+		...(settings.aspectRatio !== undefined ? { aspectRatio: settings.aspectRatio } : {}),
+		...(settings.imageSize !== undefined ? { imageSize: settings.imageSize } : {}),
+		...(settings.temperature !== undefined ? { temperature: settings.temperature } : {}),
+		...(settings.topK !== undefined ? { topK: settings.topK } : {}),
+		...(settings.topP !== undefined ? { topP: settings.topP } : {}),
+		...(settings.minP !== undefined ? { minP: settings.minP } : {}),
+		...(settings.frequencyPenalty !== undefined ? { frequencyPenalty: settings.frequencyPenalty } : {}),
+		...(settings.presencePenalty !== undefined ? { presencePenalty: settings.presencePenalty } : {}),
+		...(settings.repetitionPenalty !== undefined ? { repetitionPenalty: settings.repetitionPenalty } : {}),
 	};
 }
 

@@ -1,11 +1,11 @@
 import type { FactoryText } from './localization';
-import { localizedTextString, type BotSummary, type LocalizedText, type WorldDocument, type WorldSummary } from "./model";
+import { localizedTextString, type LocalizedText, type PublicBotSummary, type WorldDocument, type WorldSummary } from "./model";
 
 type WorldAvatarPromptWorld = Pick<WorldDocument | WorldSummary, "description" | "handle" | "name"> & {
 	prompt?: LocalizedText | string;
 };
 
-export type WorldAvatarPromptMember = Pick<BotSummary, "displayName" | "handle" | "shortBio">;
+export type WorldAvatarPromptMember = Pick<PublicBotSummary, "displayName" | "handle" | "shortBio">;
 export const worldAvatarMemberLimit = 100;
 export type WorldAvatarMemberSelection =
 	| { kind: "all"; members: readonly WorldAvatarPromptMember[] }

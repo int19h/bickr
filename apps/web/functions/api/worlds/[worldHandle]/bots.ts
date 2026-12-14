@@ -1,14 +1,35 @@
 import { normalizeHandleParam } from "@bickr/shared/validation";
 import { ok } from "@bickr/shared/api";
-import { listWorldBots } from "@bickr/shared/repository";
+import type { PublicBotSummary } from "@bickr/shared/model";
+import { listWorldBotsWithWorldId } from "@bickr/shared/repository";
 import { type AppEnv, requireCompleteUser } from "../../_auth";
 import { pageErrorResponse } from "../../_errors";
 import { forwardServiceJsonRequest } from "../../_proxy";
 
+// Temporary compatibility adapter for released clients (CLI released-502ce320
+// and already-open pre-fix browser sessions) that dereference
+// `bot.inferenceSettings` on the default HTTP world bot list. Always returns a
+// fresh empty object and never copies any settings or model data. Kept strictly
+// outside `PublicBotSummary`, groups, human profiles, and MCP; remove after
+// retiring pre-fix clients via the client-version cutover.
+type LegacyWorldBotListItem = Omit<PublicBotSummary, "inferenceSettings"> & {
+	inferenceSettings: Record<string, never>;
+};
+
+function legacyWorldBotListItem(
+	bot: PublicBotSummary,
+): LegacyWorldBotListItem {
+	return {
+		...bot,
+		inferenceSettings: {},
+	};
+}
+
 export const onRequestGet: PagesFunction<AppEnv, "worldHandle"> = async ({ env, params }) => {
 	try {
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
-		return ok({ bots: await listWorldBots(env.BICKR_KV, env.BICKR_D1, worldHandle) });
+		const { worldId, bots } = await listWorldBotsWithWorldId(env.BICKR_KV, env.BICKR_D1, worldHandle);
+		return ok({ worldId, bots: bots.map(legacyWorldBotListItem) });
 	} catch (error) {
 		return pageErrorResponse(error);
 	}

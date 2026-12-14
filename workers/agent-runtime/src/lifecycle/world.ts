@@ -306,10 +306,14 @@ export async function reserveWorldDelete(
 	context: LifecycleReservationContext,
 	userId: string,
 	worldHandle: string,
+	expectedWorldId?: string | null,
 ): Promise<LifecycleOperation> {
 	const idempotencyKey = lifecycleIdempotencyKey(context.request);
 	const existing = await lifecycleOperationByKey(context.env.BICKR_D1, userId, idempotencyKey);
 	if (existing) {
+		if (expectedWorldId && existing.entityId !== expectedWorldId) {
+			throw new RepositoryError("conflict", "World handle now refers to a different world.", 409);
+		}
 		const request: WorldDeleteLifecycleRequest = { kind: "world_delete", userId, worldId: existing.entityId, worldHandle };
 		return (await beginWorldDeleteLifecycle(context.env.BICKR_D1, {
 			ownerUserId: userId,
@@ -327,6 +331,9 @@ export async function reserveWorldDelete(
 		 LIMIT 1`,
 	).bind(worldHandle).first<{ worldId: string; ownerUserId: string }>();
 	if (!row) throw new RepositoryError("not_found", "World not found.", 404);
+	if (expectedWorldId && row.worldId !== expectedWorldId) {
+		throw new RepositoryError("conflict", "World handle now refers to a different world.", 409);
+	}
 	if (row.ownerUserId !== userId) throw new RepositoryError("forbidden", "Only the world owner can delete this world.", 403);
 	const bots = await context.env.BICKR_D1.prepare(
 		"SELECT COUNT(*) AS count FROM bots_index WHERE home_world_id = ? AND deleted_at IS NULL",

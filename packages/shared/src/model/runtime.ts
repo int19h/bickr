@@ -10,7 +10,22 @@ import type {
 import type { BotSummary } from "./api.ts";
 import type { ToolResultEnvelope } from "../tool-results.ts";
 
-/** Immutable generation metadata. Retained for the lifetime of its artifact, independent of loop logs. */
+/** Public generation metadata exposed on threads, comments, activities, and exports. */
+export type PublicInferenceAttributionSource = {
+	botId: string;
+	runId: string;
+	requestSeq: number;
+	worldHandle?: never;
+	botHandle?: never;
+};
+
+export type PublicInferenceAttribution = {
+	model: string;
+	parameters: JsonObject;
+	source: PublicInferenceAttributionSource;
+};
+
+/** Immutable generation metadata stored internally. Retained for the lifetime of its artifact, independent of loop logs. */
 export type InferenceAttribution = {
 	model: string;
 	parameters: JsonObject;

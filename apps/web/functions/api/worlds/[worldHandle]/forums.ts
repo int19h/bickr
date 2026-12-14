@@ -1,5 +1,5 @@
 import { ok } from "@bickr/shared/api";
-import { listForums } from "@bickr/shared/repository";
+import { listForumsWithWorldId } from "@bickr/shared/repository";
 import { normalizeHandleParam } from "@bickr/shared/validation";
 import { type AppEnv, requireCompleteUser } from "../../_auth";
 import { pageErrorResponse } from "../../_errors";
@@ -8,7 +8,7 @@ import { forwardServiceJsonRequest } from "../../_proxy";
 export const onRequestGet: PagesFunction<AppEnv, "worldHandle"> = async ({ env, params }) => {
 	try {
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
-		return ok({ forums: await listForums(env.BICKR_D1, worldHandle) });
+		return ok(await listForumsWithWorldId(env.BICKR_D1, worldHandle));
 	} catch (error) {
 		return pageErrorResponse(error);
 	}
