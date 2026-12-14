@@ -284,7 +284,12 @@ function App() {
 	const [ownedWorldState, setOwnedWorldState] = useState<OwnerReadState>({ status: "idle" });
 	const ownedWorldRequestIdRef = useRef(0);
 	const activeOwnedWorldTargetRef = useRef<{ viewerId: string; worldId: string } | null>(null);
-	const [ownedBotsRead, setOwnedBotsRead] = useState<OwnedBotsReadState>({ status: "idle" });
+	const [ownedBotsRead, setOwnedBotsReadState] = useState<OwnedBotsReadState>({ status: "idle" });
+	const ownedBotsReadRef = useRef<OwnedBotsReadState>({ status: "idle" });
+	function setOwnedBotsRead(next: OwnedBotsReadState): void {
+		ownedBotsReadRef.current = next;
+		setOwnedBotsReadState(next);
+	}
 	const [openParticipantTarget, setOpenParticipantTarget] = useState<OpenParticipantTarget | null>(null);
 	const knownParticipantTargetRef = useRef<OpenParticipantTarget | null>(null);
 	const ownedBotsRequestIdRef = useRef(0);
@@ -1879,7 +1884,26 @@ function App() {
 			}
 			const currentTarget = knownParticipantTargetRef.current;
 			const targetBotId = currentTarget && currentTarget.viewerId === expectedUserId ? currentTarget.botId : null;
-			const targetMissing = Boolean(targetBotId && !result.data.bots.some((bot) => bot.id === targetBotId));
+			const targetWrite = targetBotId ? ownedBotWriteSeqByIdRef.current.get(targetBotId) : undefined;
+			const targetHasNewerLocalUpsert = Boolean(
+				targetBotId
+				&& targetWrite
+				&& targetWrite.seq > startedMutationSeq
+				&& targetWrite.kind === "upsert"
+				&& botsRef.current.some((bot) => bot.id === targetBotId && bot.ownerUserId === expectedUserId),
+			);
+			const targetHasNewerLocalDelete = Boolean(
+				targetBotId
+				&& targetWrite
+				&& targetWrite.seq > startedMutationSeq
+				&& targetWrite.kind === "delete",
+			);
+			const targetMissing = Boolean(
+				targetBotId
+				&& !targetHasNewerLocalUpsert
+				&& !targetHasNewerLocalDelete
+				&& !result.data.bots.some((bot) => bot.id === targetBotId),
+			);
 			const alreadyRetriedTarget = Boolean(
 				targetBotId
 				&& retriedTargetsRef.current.loadId === loadId
@@ -1890,6 +1914,14 @@ function App() {
 				&& botsRef.current.some((bot) => bot.id === targetBotId && bot.ownerUserId === expectedUserId),
 			);
 			const preservedTargetBotId = targetMissing && !alreadyRetriedTarget && hasCachedTarget ? targetBotId : null;
+			if (retriedTargetsRef.current.loadId === loadId) {
+				for (const bot of result.data.bots) {
+					retriedTargetsRef.current.botIds.delete(bot.id);
+				}
+				if (targetHasNewerLocalUpsert && targetBotId) {
+					retriedTargetsRef.current.botIds.delete(targetBotId);
+				}
+			}
 			setBots((current) =>
 				reconcileOwnedBotsList(
 					current,
@@ -2600,9 +2632,14 @@ function App() {
 				&& previousViewerIdRef.current === expectedOwnerId
 				&& expectedOwnerId !== null
 				&& createdBot.ownerUserId === expectedOwnerId
+				&& ownedBotsReadRef.current.status !== "denied"
+				&& ownedBotWriteSeqByIdRef.current.get(createdBot.id)?.kind !== "delete"
 			) {
 				const writeSeq = ++ownedBotsMutationSeqRef.current;
 				ownedBotWriteSeqByIdRef.current.set(createdBot.id, { seq: writeSeq, kind: "upsert" });
+				if (activeRetryRef.current?.botId !== createdBot.id) {
+					retriedTargetsRef.current.botIds.delete(createdBot.id);
+				}
 				setBots((current) => [createdBot, ...current.filter((bot) => bot.id !== createdBot.id)]);
 			}
 			setBotsByWorld((current) => ({
@@ -2857,21 +2894,47 @@ function App() {
 				.filter((bot) => currentOwnerId !== null && bot.ownerUserId === currentOwnerId)
 				.map((bot) => [bot.id, bot]),
 		);
-		if (ownedSavedById.size > 0) {
-			const writeSeq = ++ownedBotsMutationSeqRef.current;
-			for (const botId of ownedSavedById.keys()) {
-				ownedBotWriteSeqByIdRef.current.set(botId, { seq: writeSeq, kind: "upsert" });
+		if (ownedSavedById.size > 0 && ownedBotsReadRef.current.status !== "denied") {
+			const eligible = new Map<string, BotSummary>();
+			for (const [botId, saved] of ownedSavedById) {
+				if (ownedBotWriteSeqByIdRef.current.get(botId)?.kind === "delete") {
+					continue;
+				}
+				eligible.set(botId, saved);
 			}
-			setBots((current) =>
-				current.map((bot) =>
-					ownedSavedById.has(bot.id) ?
-						{
-							...ownedSavedById.get(bot.id)!,
-							lastActiveAt: ownedSavedById.get(bot.id)!.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt,
+			if (eligible.size > 0) {
+				const writeSeq = ++ownedBotsMutationSeqRef.current;
+				for (const botId of eligible.keys()) {
+					ownedBotWriteSeqByIdRef.current.set(botId, { seq: writeSeq, kind: "upsert" });
+					if (activeRetryRef.current?.botId !== botId) {
+						retriedTargetsRef.current.botIds.delete(botId);
+					}
+				}
+				setBots((current) => {
+					const seen = new Set<string>();
+					const updated = current.map((bot) => {
+						const saved = eligible.get(bot.id);
+						if (!saved) {
+							return bot;
 						}
-					:	bot,
-				),
-			);
+						seen.add(bot.id);
+						return {
+							...saved,
+							lastActiveAt: saved.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt,
+						};
+					});
+					const inserted: BotSummary[] = [];
+					for (const [botId, saved] of eligible) {
+						if (!seen.has(botId)) {
+							inserted.push({
+								...saved,
+								lastActiveAt: saved.lastActiveAt ?? saved.createdAt,
+							});
+						}
+					}
+					return inserted.length > 0 ? [...inserted, ...updated] : updated;
+				});
+			}
 		}
 		setBotsByWorld((current) => {
 			const next = { ...current };
