@@ -56,18 +56,11 @@ export type PromptBudgetState =
 	| { status: "ready"; budget: BotContextBudget; requestKey: string }
 	| { status: "error"; message: string; requestKey: string };
 
-export type StashedBotEditDraft = {
-	draft: BotEditDraft;
-	syncedKey: string;
-};
-
 export function BotEdit({
 	bot,
 	busy,
-	initialStashedDraft = null,
 	onBack,
 	onDelete,
-	onDraftChange,
 	onRelinkClone,
 	onSave,
 	onUnlinkClone,
@@ -77,10 +70,8 @@ export function BotEdit({
 }: {
 	bot: BotSummary;
 	busy: boolean;
-	initialStashedDraft?: StashedBotEditDraft | null;
 	onBack: () => void;
 	onDelete: (bot: BotSummary) => Promise<boolean>;
-	onDraftChange?: (state: StashedBotEditDraft | null) => void;
 	onRelinkClone: (bot: BotSummary) => Promise<boolean | BotSummary | null>;
 	onSave: (botId: string, draft: UpdateBotInput) => Promise<boolean | BotSummary | null>;
 	onUnlinkClone: (bot: BotSummary) => Promise<boolean | BotSummary | null>;
@@ -90,9 +81,9 @@ export function BotEdit({
 }) {
 	const serverDraft = useMemo(() => botEditDraftFromBot(bot), [bot]);
 	const serverDraftKey = useMemo(() => JSON.stringify(serverDraft), [serverDraft]);
-	const [draft, setDraft] = useState<BotEditDraft>(() => initialStashedDraft?.draft ?? serverDraft);
+	const [draft, setDraft] = useState<BotEditDraft>(() => serverDraft);
 	const draftKey = useMemo(() => JSON.stringify(draft), [draft]);
-	const syncedRef = useRef({ id: bot.id, key: initialStashedDraft?.syncedKey ?? serverDraftKey });
+	const syncedRef = useRef({ id: bot.id, key: serverDraftKey });
 	const draftKeyRef = useRef(draftKey);
 	draftKeyRef.current = draftKey;
 	const mountedRef = useRef(true);
@@ -130,14 +121,6 @@ export function BotEdit({
 		syncedRef.current = { id: bot.id, key: serverDraftKey };
 		setDraft(serverDraft);
 	}, [bot.id, serverDraft, serverDraftKey]);
-
-	useEffect(() => {
-		if (!onDraftChange) {
-			return;
-		}
-		const hasLocalEdits = draftKey !== syncedRef.current.key;
-		onDraftChange(hasLocalEdits ? { draft, syncedKey: syncedRef.current.key } : null);
-	}, [draft, draftKey, onDraftChange]);
 
 	const parsedDraft = parseBotEditDraft(draft);
 	const {
