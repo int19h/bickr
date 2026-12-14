@@ -20,7 +20,7 @@ import {
 import { effectivePostingSettings } from "@bickr/shared/posting";
 import { defaultTickSettings } from "@bickr/shared/repository";
 import { maxBotPromptLength, maxBotReasoningPrefillLength } from "@bickr/shared/validation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isOpenRouterProviderBaseUrl } from "@bickr/shared/inference-settings";
 import { api } from "../../api";
 import { OpenRouterServerToolFields } from "../../components/openrouter-tool-fields";
@@ -79,7 +79,12 @@ export function BotEdit({
 	personalForumsLoaded: boolean;
 	world: WorldView | null;
 }) {
-	const [draft, setDraft] = useState<BotEditDraft>(() => botEditDraftFromBot(bot));
+	const serverDraft = useMemo(() => botEditDraftFromBot(bot), [bot]);
+	const serverDraftKey = useMemo(() => JSON.stringify(serverDraft), [serverDraft]);
+	const [draft, setDraft] = useState<BotEditDraft>(() => serverDraft);
+	const syncedRef = useRef({ id: bot.id, key: serverDraftKey });
+	const dirtyRef = useRef(false);
+	const acceptNextSyncRef = useRef(false);
 	const configurationTarget = {
 		kind: "bot",
 		botId: bot.id,
@@ -93,36 +98,23 @@ export function BotEdit({
 	const [promptBudget, setPromptBudget] = useState<PromptBudgetState>({ status: "idle" });
 
 	useEffect(() => {
-		setDraft(botEditDraftFromBot(bot));
-	}, [
-		bot.displayName,
-		bot.id,
-		bot.includeLanguageInSystemPrompt,
-		bot.instructionLanguage,
-		bot.instructionLocale,
-		bot.cloneSource?.linked,
-		bot.cloneSource?.sourceBot?.instructionLocale,
-		bot.inferenceSettings,
-		bot.language,
-		bot.localOverrides,
-		bot.prompt,
-		bot.shortBio,
-		bot.postingSettings.commentBodyCharacters,
-		bot.postingSettings.threadBodyCharacters,
-		bot.toolSettings,
-		bot.timeSettings,
-		bot.effectiveTickSettings.allowEarlyLogOff,
-		bot.tickSettings.contextWindowTokens,
-		bot.tickSettings.compactionSummaryPercent,
-		bot.tickSettings.compactionMaxCharacters,
-		bot.tickSettings.intervalSeconds,
-		bot.tickSettings.maxToolCallsPerTick,
-		bot.tickSettings.maxSuccessfulToolCallsPerIteration,
-		bot.tickSettings.maxGeneratedTokensPerTick,
-		bot.tickSettings.maxGeneratedTokensPerIteration,
-		bot.tickSettings.maxGeneratedTokensPerRequest,
-		bot.updatedAt,
-	]);
+		if (syncedRef.current.id !== bot.id) {
+			syncedRef.current = { id: bot.id, key: serverDraftKey };
+			acceptNextSyncRef.current = false;
+			setDraft(serverDraft);
+			return;
+		}
+		if (syncedRef.current.key === serverDraftKey) {
+			acceptNextSyncRef.current = false;
+			return;
+		}
+		if (dirtyRef.current && !acceptNextSyncRef.current) {
+			return;
+		}
+		syncedRef.current = { id: bot.id, key: serverDraftKey };
+		acceptNextSyncRef.current = false;
+		setDraft(serverDraft);
+	}, [bot.id, serverDraft, serverDraftKey]);
 
 	const parsedDraft = parseBotEditDraft(draft);
 	const {
@@ -208,6 +200,7 @@ export function BotEdit({
 		draft.recurringPrompt !== textValue(savedInferenceSettings.recurringPrompt ?? "") ||
 		toolDraftChanged(draft.tools, bot.toolSettings) ||
 		JSON.stringify(draft.timeSettings) !== JSON.stringify(bot.timeSettings);
+	dirtyRef.current = dirty;
 	const valid =
 		(linkedClone || draft.language.trim().length > 0) &&
 		effectiveDraftDisplayName.length > 0 &&
@@ -261,7 +254,11 @@ export function BotEdit({
 	}, [bot.id, dirty, promptBudgetRequestKey]);
 
 	async function save(): Promise<void> {
-		await onSave(bot.id, updateBotInputFromEditDraft(draft, parsedDraft, linkedClone));
+		acceptNextSyncRef.current = true;
+		const ok = await onSave(bot.id, updateBotInputFromEditDraft(draft, parsedDraft, linkedClone));
+		if (!ok) {
+			acceptNextSyncRef.current = false;
+		}
 	}
 
 	async function computePromptBudget(): Promise<void> {
@@ -837,7 +834,14 @@ export function BotEdit({
 				confirmText={cloneLinkConfirm === "unlink" ? "Unlink clone" : "Relink clone"}
 				danger={cloneLinkConfirm === "unlink"}
 				onClose={() => setCloneLinkConfirm(null)}
-				onConfirm={() => void (cloneLinkConfirm === "unlink" ? onUnlinkClone(bot) : onRelinkClone(bot))}
+				onConfirm={() => {
+					acceptNextSyncRef.current = true;
+					void (cloneLinkConfirm === "unlink" ? onUnlinkClone(bot) : onRelinkClone(bot)).then((ok) => {
+						if (!ok) {
+							acceptNextSyncRef.current = false;
+						}
+					});
+				}}
 				open={cloneLinkConfirm !== null}
 				title={cloneLinkConfirm === "unlink" ? "Unlink this clone?" : "Relink this clone?"}
 			/>

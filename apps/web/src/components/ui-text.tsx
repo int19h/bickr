@@ -68,6 +68,28 @@ export type UiText = {
 		fieldLabel: string;
 		fieldHelp: string;
 	};
+	ownerState: {
+		participantLoadingTitle: string;
+		participantLoadingBody: string;
+		participantUnavailableTitle: string;
+		participantUnavailableBody: string;
+		participantFailedTitle: string;
+		participantFailedBody: string;
+		participantUnauthorizedTitle: string;
+		participantUnauthorizedBody: string;
+		participantLoadError: string;
+		worldLoadingTitle: string;
+		worldLoadingBody: string;
+		worldUnavailableTitle: string;
+		worldUnavailableBody: string;
+		worldFailedTitle: string;
+		worldFailedBody: string;
+		worldUnauthorizedTitle: string;
+		worldUnauthorizedBody: string;
+		worldAvatarLoadingHelp: string;
+		worldAvatarUnavailableHelp: string;
+		worldAvatarUnauthorizedHelp: string;
+	};
 };
 
 type NonEnglishUiLocale = Exclude<SupportedUiLocale, "en">;

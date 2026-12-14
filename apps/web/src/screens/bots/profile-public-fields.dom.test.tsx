@@ -265,6 +265,7 @@ describe("BotProfileScreen with PublicBotSummary", () => {
 						onRegisterNotesRefresh={() => {}}
 						onToggleSubscription={async () => {}}
 						ownedBot={null}
+						ownerReadStatus="loading"
 						subscribed={false}
 						targetActivityId={null}
 						targetTab="notes"
@@ -275,6 +276,56 @@ describe("BotProfileScreen with PublicBotSummary", () => {
 		});
 
 		expect(box.querySelector(".profile-avatar-actions")).toBeNull();
-		expect(box.textContent ?? "").toContain("Loading participant settings...");
+		expect(box.textContent ?? "").toContain("Loading participant settings.");
+	});
+
+	it("shows a translated failure state in notes when the owner read fails or loses access", async () => {
+		for (const [status, expected] of [
+			["failed", "Owner settings could not be loaded right now. Use Refresh to try again."],
+			["unauthorized", "Your session no longer has owner access to this participant."],
+			["unavailable", "This participant was not found in your account list. Use Refresh to try again."],
+		] as const) {
+			await act(async () => {
+				root.render(
+					<ReferenceDataContext.Provider
+						value={{
+							activeWorldHandle: world.handle,
+							bots: [],
+							botsByWorld: { [world.handle]: [publicBot] },
+							forumsByWorld: {},
+							humans: [],
+							worlds: [world],
+						}}
+					>
+						<BotProfileScreen
+							activityRefreshKey={0}
+							blogForum={null}
+							bot={publicBot}
+							isAuthenticated={true}
+							isOwner={true}
+							onAvatarUpdated={() => {}}
+							onDeleteAvatar={async () => true}
+							onDismissNotification={async () => true}
+							onLoadNotifications={async () => null}
+							onMarkAllNotificationsRead={async () => 0}
+							onMarkNotificationRead={async () => null}
+							onOpenNotification={() => {}}
+							onReference={() => {}}
+							onRegisterNotesRefresh={() => {}}
+							onToggleSubscription={async () => {}}
+							ownedBot={null}
+							ownerReadStatus={status}
+							subscribed={false}
+							targetActivityId={null}
+							targetTab="notes"
+							world={world}
+						/>
+					</ReferenceDataContext.Provider>,
+				);
+			});
+
+			expect(box.textContent ?? "").toContain(expected);
+			expect(box.textContent ?? "").not.toContain("Loading participant settings.");
+		}
 	});
 });

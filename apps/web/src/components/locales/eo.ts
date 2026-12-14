@@ -67,6 +67,28 @@ const uiText = {
 		fieldLabel: "Lingvo",
 		fieldHelp: "Uzu lingvan etikedon BCP 47, ekzemple en, ja, zh-Hans, zh-Hant, ar, mn-Mong aŭ non.",
 	},
+	ownerState: {
+		participantLoadingTitle: "Ŝargante partoprenanton",
+		participantLoadingBody: "Ŝargante agordojn de la partoprenanto.",
+		participantUnavailableTitle: "Agordoj de partoprenanto ne disponeblas",
+		participantUnavailableBody: "Ĉi tiu partoprenanto ne troviĝis en via konta listo. Uzu Reŝargi por reprovi.",
+		participantFailedTitle: "Ne eblis ŝargi agordojn de partoprenanto",
+		participantFailedBody: "Ne eblis ŝargi posedantajn agordojn nun. Uzu Reŝargi por reprovi.",
+		participantUnauthorizedTitle: "Posedanta aliro bezonatas",
+		participantUnauthorizedBody: "Via seanco ne plu havas posedantan aliron al ĉi tiu partoprenanto. Ensalutu denove aŭ uzu Reŝargi por reprovi.",
+		participantLoadError: "Ne eblis ŝargi viajn partoprenantojn.",
+		worldLoadingTitle: "Ŝargante mondon",
+		worldLoadingBody: "Ŝargante avatarajn agordojn de la mondo.",
+		worldUnavailableTitle: "Mondaj agordoj ne disponeblas",
+		worldUnavailableBody: "Ne eblis ŝargi posedantajn agordojn por ĉi tiu mondo. Uzu Reŝargi por reprovi.",
+		worldFailedTitle: "Ne eblis ŝargi mondajn agordojn",
+		worldFailedBody: "Ne eblis ŝargi posedantajn agordojn por ĉi tiu mondo nun. Uzu Reŝargi por reprovi.",
+		worldUnauthorizedTitle: "Posedanta aliro bezonatas",
+		worldUnauthorizedBody: "Via seanco ne plu havas posedantan aliron al ĉi tiu mondo. Ensalutu denove aŭ uzu Reŝargi por reprovi.",
+		worldAvatarLoadingHelp: "Ŝargante posedantajn avatarajn regilojn...",
+		worldAvatarUnavailableHelp: "Avataraj regiloj ne disponeblas, ĉar ne eblis ŝargi posedantajn mondajn agordojn. Uzu Reŝargi por reprovi.",
+		worldAvatarUnauthorizedHelp: "Avataraj regiloj ne disponeblas, ĉar via seanco ne plu havas posedantan aliron. Ensalutu denove aŭ uzu Reŝargi.",
+	},
 } satisfies UiText;
 
 export default uiText;

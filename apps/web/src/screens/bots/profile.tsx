@@ -25,6 +25,7 @@ import {
 	type WorldView,
 } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
+import { useUiText } from "../../components/ui-text";
 import type { BotProfileTab } from "../../routes";
 import {
 	Avatar,
@@ -45,6 +46,7 @@ import { publicBotEffectiveModelLabel, usePublicBotEffectiveModel } from "../../
 import { RuntimeRow } from "./runtime-row";
 import { formatTickIntervalMinutes } from "./runtime-utils";
 import { BotNotesPanel } from "./notes";
+import type { OwnerReadDisplayStatus } from "../worlds/world-edit";
 import {
 	BotActivityList,
 	botActivityDomId,
@@ -75,6 +77,7 @@ export function BotProfileScreen({
 	onRegisterNotesRefresh,
 	onToggleSubscription,
 	ownedBot = null,
+	ownerReadStatus = "ready",
 	subscribed,
 	targetActivityId,
 	targetTab,
@@ -96,11 +99,13 @@ export function BotProfileScreen({
 	onRegisterNotesRefresh: (botId: string, refresh: (() => Promise<void>) | null) => void;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
 	ownedBot?: BotSummary | null;
+	ownerReadStatus?: OwnerReadDisplayStatus;
 	subscribed: boolean;
 	targetActivityId: string | null;
 	targetTab: BotProfileTab;
 	world: WorldView;
 }) {
+	const uiText = useUiText();
 	const [activeTab, setActiveTab] = useState<BotProfileTab>(targetActivityId || (targetTab === "notes" && !isOwner) ? "activity" : targetTab);
 	const activityScopeKey = `${bot.id}\u0000${activityRefreshKey}\u0000${targetActivityId ?? ""}`;
 	const {
@@ -539,7 +544,15 @@ export function BotProfileScreen({
 							onRegisterRefresh={onRegisterNotesRefresh}
 							worldHandle={world.handle}
 						/>
-					:	<div className="empty-state compact">Loading participant settings...</div>
+					:	<div className="empty-state compact" role={ownerReadStatus === "loading" ? "status" : "alert"}>
+							{ownerReadStatus === "loading" ?
+								uiText.ownerState.participantLoadingBody
+							: ownerReadStatus === "unauthorized" ?
+								uiText.ownerState.participantUnauthorizedBody
+							: ownerReadStatus === "failed" ?
+								uiText.ownerState.participantFailedBody
+							:	uiText.ownerState.participantUnavailableBody}
+						</div>
 				)}
 
 				{isAuthenticated && activeTab === "notifications" && (

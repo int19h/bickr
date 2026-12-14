@@ -1,0 +1,777 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	localizedText,
+	publicParticipantSummary,
+	publicWorldListSummary,
+	type BotSummary,
+	type LanguageTag,
+	type PublicUser,
+	type UiLocalePreference,
+	type WorldSummary,
+} from "@bickr/shared/model";
+import App from "./App";
+
+const en = "en" as LanguageTag;
+const now = "2026-12-14T10:00:00.000Z";
+
+function okJson(data: unknown, status = 200): Response {
+	return new Response(JSON.stringify({ ok: true, data }), {
+		status,
+		headers: { "content-type": "application/json" },
+	});
+}
+
+function errJson(error: string, message: string, status: number): Response {
+	return new Response(JSON.stringify({ ok: false, error, message }), {
+		status,
+		headers: { "content-type": "application/json" },
+	});
+}
+
+function makeUser(id: string, handle: string, displayName: string, uiLocale?: UiLocalePreference): PublicUser {
+	return {
+		id,
+		handle,
+		language: en,
+		...(uiLocale ? { uiLocale } : {}),
+		displayName: localizedText(displayName, en),
+		profileComplete: true,
+	};
+}
+
+function makeWorld(overrides: Partial<WorldSummary> = {}): WorldSummary {
+	return {
+		id: "wld_primary",
+		handle: "primary",
+		language: en,
+		name: localizedText("Primary World", en),
+		description: localizedText("Public description.", en),
+		prompt: localizedText("Owner world prompt.", en),
+		recurringPromptEnabled: true,
+		recurringPrompt: localizedText("Owner recurring focus.", en),
+		initialBotNotification: localizedText("Welcome.", en),
+		createdByUserId: "usr_alice",
+		createdAt: now,
+		updatedAt: now,
+		...overrides,
+	};
+}
+
+function makeBot(overrides: Partial<BotSummary> = {}): BotSummary {
+	return {
+		id: "bot_scout",
+		homeWorldId: "wld_primary",
+		homeWorldHandle: "primary",
+		ownerUserId: "usr_alice",
+		handle: "scout",
+		language: en,
+		instructionLanguage: { kind: "auto" },
+		instructionLocale: "en",
+		includeLanguageInSystemPrompt: false,
+		displayName: localizedText("Owned scout", en),
+		shortBio: localizedText("Owned bio.", en),
+		prompt: localizedText("Owner private prompt.", en),
+		inferenceSettings: {
+			model: "openai/gpt-4o-mini",
+			recurringPrompt: localizedText("Owner recurring thought.", en),
+		},
+		toolSettings: {},
+		postingSettings: {},
+		effectivePostingSettings: { commentBodyCharacters: 2_000, threadBodyCharacters: 6_000 },
+		timeSettings: { mode: "relative", timezone: "UTC" },
+		tickSettings: { enabled: true, intervalSeconds: 3600, compactionThreshold: 0.75 },
+		effectiveTickSettings: {
+			enabled: true,
+			intervalSeconds: 3600,
+			compactionThreshold: 0.75,
+			allowEarlyLogOff: true,
+			contextWindowTokens: 32_000,
+			compactionSummaryPercent: 15,
+			compactionMaxCharacters: 12_000,
+			maxToolCallsPerTick: 16,
+			maxSuccessfulToolCallsPerIteration: 8,
+			maxGeneratedTokensPerTick: 16_000,
+			maxGeneratedTokensPerIteration: 4_000,
+			maxGeneratedTokensPerRequest: 5_000,
+		},
+		createdAt: now,
+		updatedAt: now,
+		...overrides,
+	};
+}
+
+async function flushUi(ticks = 6): Promise<void> {
+	for (let i = 0; i < ticks; i += 1) {
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+	}
+}
+
+async function waitForUi(predicate: () => boolean, timeoutMs = 3_000): Promise<void> {
+	const deadline = Date.now() + timeoutMs;
+	while (Date.now() < deadline) {
+		if (predicate()) {
+			return;
+		}
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		});
+	}
+}
+
+async function setControlValue(control: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+	await act(async () => {
+		const proto = control instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+		const setter = Object.getOwnPropertyDescriptor(proto, "value")!.set!;
+		setter.call(control, value);
+		control.dispatchEvent(new Event("input", { bubbles: true }));
+		control.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+}
+
+async function navigateTo(path: string): Promise<void> {
+	await act(async () => {
+		window.history.pushState(null, "", path);
+		window.dispatchEvent(new PopStateEvent("popstate"));
+	});
+	await flushUi();
+}
+
+function findButton(box: HTMLElement, label: string): HTMLButtonElement | undefined {
+	return [...box.querySelectorAll<HTMLButtonElement>("button")].find(
+		(button) => button.textContent?.trim() === label || button.title === label || button.getAttribute("aria-label") === label,
+	);
+}
+
+let box: HTMLDivElement;
+let root: Root;
+let originalMatchMedia: typeof window.matchMedia;
+let originalPath: string;
+
+beforeEach(() => {
+	(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+	originalPath = `${window.location.pathname}${window.location.search}`;
+	originalMatchMedia = window.matchMedia;
+	Object.defineProperty(window, "matchMedia", {
+		configurable: true,
+		value: () => ({
+			matches: false,
+			media: "",
+			onchange: null,
+			addListener() {},
+			removeListener() {},
+			addEventListener() {},
+			removeEventListener() {},
+			dispatchEvent() { return false; },
+		}),
+	});
+	box = document.createElement("div");
+	document.body.append(box);
+	root = createRoot(box);
+});
+
+afterEach(async () => {
+	await act(async () => {
+		root.unmount();
+	});
+	box.remove();
+	window.history.replaceState(null, "", originalPath);
+	Object.defineProperty(window, "matchMedia", { configurable: true, value: originalMatchMedia });
+	vi.unstubAllGlobals();
+});
+
+describe("App minimal public-fields regressions (round 2)", () => {
+	it("Finding 1a: clears Alice's owner list on account switch to Bob and hides Alice's prompt in Clone existing", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const bob = makeUser("usr_bob", "bob", "Bob");
+		const primary = makeWorld({ id: "wld_primary", handle: "primary", name: localizedText("Primary World", en), createdByUserId: alice.id });
+		const second = makeWorld({ id: "wld_second", handle: "second", name: localizedText("Second World", en), createdByUserId: bob.id });
+		const aliceScout = makeBot();
+
+		let activeUser: PublicUser = alice;
+		let holdMeBots = false;
+		const pendingMeBots: Array<(response: Response) => void> = [];
+
+		vi.stubGlobal("fetch", (input: string | URL) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") {
+				return Promise.resolve(okJson({ authenticated: true, user: activeUser }));
+			}
+			if (url.pathname === "/api/me/profile") {
+				return Promise.resolve(okJson({ profile: { ...activeUser, inferenceSettings: {} } }));
+			}
+			if (url.pathname === "/api/me/bots") {
+				if (holdMeBots) {
+					return new Promise<Response>((resolve) => pendingMeBots.push(resolve));
+				}
+				return Promise.resolve(okJson({ bots: activeUser.id === alice.id ? [aliceScout] : [] }));
+			}
+			if (url.pathname === "/api/worlds") {
+				return Promise.resolve(okJson({
+					worlds: [
+						publicWorldListSummary(primary, { forumCount: 0, botCount: 1 }),
+						publicWorldListSummary(second, { forumCount: 0, botCount: 0 }),
+					],
+				}));
+			}
+			if (url.pathname === "/api/worlds/primary/bots") {
+				return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
+			}
+			if (url.pathname === "/api/worlds/second/bots") {
+				return Promise.resolve(okJson({ worldId: second.id, bots: [] }));
+			}
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			if (url.pathname === "/api/me/bots/token-spend") return Promise.resolve(okJson({ spendByBotId: {} }));
+			if (url.pathname.includes("effective-model")) return Promise.resolve(okJson({ effectiveModels: { models: [] } }));
+			return Promise.resolve(okJson({}));
+		});
+
+		window.history.replaceState(null, "", "/");
+		await act(async () => { root.render(<App />); });
+		await flushUi();
+		expect(box.textContent).toContain("hu/alice");
+
+		// Switch account to Bob elsewhere, hold Bob's /api/me/bots until React processes Bob's session.
+		activeUser = bob;
+		holdMeBots = true;
+		const refreshBtn = findButton(box, "Refresh");
+		expect(refreshBtn).toBeDefined();
+		await act(async () => { refreshBtn!.click(); });
+		await flushUi();
+		expect(box.textContent).toContain("hu/bob");
+		expect(pendingMeBots).toHaveLength(1);
+
+		await act(async () => { pendingMeBots.pop()!(okJson({ bots: [] })); });
+		await flushUi();
+
+		// My Bots must show 0 owned bots for Bob.
+		await navigateTo("/me/bots");
+		await waitForUi(() => (box.textContent ?? "").includes("You do not own any bots yet"));
+		expect(box.textContent).toContain("You do not own any bots yet");
+		expect(box.textContent).not.toContain("Owned scout");
+
+		// Open second world -> New bot -> Clone existing: Alice's Scout must not appear.
+		await navigateTo("/w/second?tab=bots");
+		const newBotBtn = findButton(box, "New bot");
+		expect(newBotBtn).toBeDefined();
+		await act(async () => { newBotBtn!.click(); });
+		await waitForUi(() => Boolean(findButton(document.body, "Clone existing")));
+		const cloneTab = findButton(document.body, "Clone existing");
+		expect(cloneTab).toBeDefined();
+		await act(async () => { cloneTab!.click(); });
+		await flushUi();
+		const modalText = document.body.textContent ?? "";
+		expect(modalText).not.toContain("Owned scout");
+		expect(modalText).not.toContain("Owner private prompt.");
+		const placeholders = [...document.querySelectorAll<HTMLTextAreaElement>("textarea")].map((el) => el.placeholder);
+		expect(placeholders.join("\n")).not.toContain("Owner private prompt.");
+	});
+
+	it("Finding 1b: keeps Alice's startup My Bots list when /me/bots opens directly", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const primary = makeWorld();
+		const aliceScout = makeBot();
+		const pendingMeBots: Array<(response: Response) => void> = [];
+
+		vi.stubGlobal("fetch", (input: string | URL) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: alice }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") return new Promise<Response>((resolve) => pendingMeBots.push(resolve));
+			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			if (url.pathname === "/api/me/bots/token-spend") return Promise.resolve(okJson({ spendByBotId: {} }));
+			if (url.pathname.includes("effective-model")) return Promise.resolve(okJson({ effectiveModels: { models: [] } }));
+			return Promise.resolve(okJson({}));
+		});
+
+		window.history.replaceState(null, "", "/me/bots");
+		await act(async () => { root.render(<App />); });
+		await flushUi();
+		expect(pendingMeBots).toHaveLength(1);
+
+		await act(async () => { pendingMeBots.pop()!(okJson({ bots: [aliceScout] })); });
+		await waitForUi(() => (box.textContent ?? "").includes("Owned scout"));
+
+		expect(box.textContent).toContain("Owned scout");
+		expect(box.textContent).not.toContain("You do not own any bots yet");
+	});
+
+	it("Finding 1c: rejects a mismatched account response on participant Refresh and resynchronizes session", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const bob = makeUser("usr_bob", "bob", "Bob");
+		const primary = makeWorld();
+		const aliceScout = makeBot();
+		const bobPete = makeBot({
+			id: "bot_pete",
+			ownerUserId: bob.id,
+			handle: "pete",
+			displayName: localizedText("Owned pete", en),
+			prompt: localizedText("Bob private prompt.", en),
+		});
+
+		let sessionUser: PublicUser = alice;
+		let meBotsResponse: BotSummary[] = [aliceScout];
+
+		vi.stubGlobal("fetch", (input: string | URL) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: sessionUser }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...sessionUser, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") return Promise.resolve(okJson({ bots: meBotsResponse }));
+			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
+			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			if (url.pathname.endsWith("/context-budget")) return Promise.resolve(okJson({ budget: null }));
+			return Promise.resolve(okJson({}));
+		});
+
+		window.history.replaceState(null, "", "/w/primary/u/scout/edit");
+		await act(async () => { root.render(<App />); });
+		await waitForUi(() => (box.textContent ?? "").includes("hu/alice") && Boolean(findButton(box, "Refresh")));
+		expect(box.textContent).toContain("hu/alice");
+
+		// Browser cookie switches to Bob in another tab; Alice clicks Refresh on the bot edit route.
+		sessionUser = bob;
+		meBotsResponse = [bobPete];
+		await act(async () => { findButton(box, "Refresh")!.click(); });
+		await waitForUi(() => (box.textContent ?? "").includes("hu/bob"));
+
+		// Session resynced to Bob; Bob cannot edit Alice's scout and never exposes Bob's prompt under Alice.
+		expect(box.textContent).toContain("hu/bob");
+		expect(box.textContent).toContain("Bot edit is owner-only");
+		expect(box.textContent).not.toContain("Bob private prompt.");
+	});
+
+	it("Finding 1d: ignores a late createBot private write after switching viewers", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const bob = makeUser("usr_bob", "bob", "Bob");
+		const primary = makeWorld({ id: "wld_primary", handle: "primary", name: localizedText("Primary World", en), createdByUserId: alice.id });
+		const second = makeWorld({ id: "wld_second", handle: "second", name: localizedText("Second World", en), createdByUserId: bob.id });
+		const aliceScout = makeBot();
+		let activeUser: PublicUser = alice;
+		let meBotsUnauthorized = false;
+		const pendingCreates: Array<(response: Response) => void> = [];
+
+		vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: activeUser }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...activeUser, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") {
+				if (meBotsUnauthorized) return Promise.resolve(errJson("unauthorized", "Unauthorized", 401));
+				return Promise.resolve(okJson({ bots: [] }));
+			}
+			if (url.pathname === "/api/worlds") {
+				return Promise.resolve(okJson({
+					worlds: [
+						publicWorldListSummary(primary, { forumCount: 0, botCount: 1 }),
+						publicWorldListSummary(second, { forumCount: 0, botCount: 0 }),
+					],
+				}));
+			}
+			if (init?.method === "POST" && url.pathname === "/api/worlds/primary/bots") {
+				return new Promise<Response>((resolve) => pendingCreates.push(resolve));
+			}
+			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: second.id, bots: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			if (url.pathname === "/api/me/bots/token-spend") return Promise.resolve(okJson({ spendByBotId: {} }));
+			if (url.pathname.includes("effective-model")) return Promise.resolve(okJson({ effectiveModels: { models: [] } }));
+			return Promise.resolve(okJson({}));
+		});
+
+		window.history.replaceState(null, "", "/w/primary?tab=bots");
+		await act(async () => { root.render(<App />); });
+		await waitForUi(() => Boolean(findButton(box, "New bot")));
+
+		// Start creating a bot as Alice and hold POST /api/worlds/primary/bots.
+		await act(async () => { findButton(box, "New bot")!.click(); });
+		await waitForUi(() => Boolean(findButton(document.body, "Create bot")));
+		const dialog = document.body.querySelector<HTMLElement>("[role='dialog']")!;
+		const inputs = [...dialog.querySelectorAll<HTMLInputElement>("input")];
+		const textareas = [...dialog.querySelectorAll<HTMLTextAreaElement>("textarea")];
+		const nameInput = inputs.find((el) => el.placeholder === "M. Ginsberg")!;
+		const handleInput = inputs.find((el) => el.placeholder === "ginsberg")!;
+		await setControlValue(nameInput, "Late Bot");
+		await setControlValue(handleInput, "late-bot");
+		await setControlValue(textareas[0]!, "Late bio.");
+		await setControlValue(textareas[1]!, "ALICE_LATE_SECRET_PROMPT");
+		const createBtn = findButton(dialog, "Create bot")!;
+		expect(createBtn.disabled).toBe(false);
+		await act(async () => { createBtn.click(); });
+		await waitForUi(() => pendingCreates.length === 1);
+		expect(pendingCreates).toHaveLength(1);
+
+		// Another tab switches session to Bob; navigating to Alice's bot triggers owner resync while createBot is still in flight.
+		activeUser = bob;
+		meBotsUnauthorized = true;
+		await navigateTo("/w/primary/u/scout/edit");
+		meBotsUnauthorized = false;
+		await waitForUi(() => (box.textContent ?? "").includes("hu/bob"));
+		expect(box.textContent).toContain("hu/bob");
+
+		// Release Alice's late POST response.
+		const aliceLateBot = makeBot({
+			id: "bot_late",
+			ownerUserId: alice.id,
+			handle: "late-bot",
+			displayName: localizedText("Late Bot", en),
+			prompt: localizedText("ALICE_LATE_SECRET_PROMPT", en),
+		});
+		await act(async () => { pendingCreates.pop()!(okJson({ bot: aliceLateBot }, 201)); });
+		await flushUi();
+
+		// Bob's My Bots list must stay empty and never contain Alice's late bot.
+		await navigateTo("/me/bots");
+		await waitForUi(() => (box.textContent ?? "").includes("You do not own any bots yet"));
+		expect(box.textContent).toContain("You do not own any bots yet");
+		expect(box.textContent).not.toContain("Late Bot");
+	});
+
+	it("Finding 2: preserves dirty drafts on World Edit and Participant Edit across delayed owner reads and Refresh", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const primary = makeWorld();
+		const aliceScout = makeBot();
+		const pendingOwnedWorlds: Array<(response: Response) => void> = [];
+
+		vi.stubGlobal("fetch", (input: string | URL) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: alice }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") return Promise.resolve(okJson({ bots: [makeBot()] }));
+			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
+			if (url.pathname === `/api/me/worlds/${primary.id}`) {
+				return new Promise<Response>((resolve) => pendingOwnedWorlds.push(resolve));
+			}
+			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			if (url.pathname.endsWith("/context-budget")) return Promise.resolve(okJson({ budget: null }));
+			return Promise.resolve(okJson({}));
+		});
+
+		// 1. World Edit: hold initial owner GET, type draft, release identical world, then Refresh.
+		window.history.replaceState(null, "", "/w/primary/edit");
+		await act(async () => { root.render(<App />); });
+		await flushUi();
+		expect(pendingOwnedWorlds).toHaveLength(1);
+
+		const descArea = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].find((el) => el.value === "Public description.")!;
+		expect(descArea).toBeDefined();
+		await setControlValue(descArea, "Keep this draft.");
+
+		await act(async () => { pendingOwnedWorlds.pop()!(okJson({ world: makeWorld() })); });
+		await flushUi();
+		expect(descArea.value).toBe("Keep this draft.");
+		expect(findButton(box, "Upload avatar")?.disabled).toBe(false);
+
+		// Topbar Refresh returns identical world with fresh object references.
+		await act(async () => { findButton(box, "Refresh")!.click(); });
+		await flushUi();
+		expect(pendingOwnedWorlds).toHaveLength(1);
+		await act(async () => { pendingOwnedWorlds.pop()!(okJson({ world: makeWorld() })); });
+		await flushUi();
+		expect(descArea.value).toBe("Keep this draft.");
+
+		// 2. Participant Edit: edit short bio and press Refresh.
+		await navigateTo("/w/primary/u/scout/edit");
+		const bioArea = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].find((el) => el.value === "Owned bio.")!;
+		expect(bioArea).toBeDefined();
+		await setControlValue(bioArea, "Keep this bio draft.");
+
+		await act(async () => { findButton(box, "Refresh")!.click(); });
+		await flushUi();
+		expect(bioArea.value).toBe("Keep this bio draft.");
+	});
+
+	it("Finding 3: keeps public directory independent of owner world GET and retires stale GET on save/rename", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const primary = makeWorld();
+		const pendingOwnedWorlds: Array<(response: Response) => void> = [];
+
+		vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: alice }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") return Promise.resolve(okJson({ bots: [] }));
+			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 0 })] }));
+			if (url.pathname === `/api/me/worlds/${primary.id}`) {
+				return new Promise<Response>((resolve) => pendingOwnedWorlds.push(resolve));
+			}
+			if (init?.method === "PATCH" && url.pathname === "/api/worlds/primary") {
+				const body = JSON.parse(String(init.body ?? "{}")) as { handle?: string; description?: { lang: LanguageTag | null; text: string } };
+				return Promise.resolve(okJson({
+					world: makeWorld({
+						handle: body.handle ?? primary.handle,
+						description: body.description ?? primary.description,
+					}),
+				}));
+			}
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: primary.id, bots: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			return Promise.resolve(okJson({}));
+		});
+
+		window.history.replaceState(null, "", "/w/primary/edit");
+		await act(async () => { root.render(<App />); });
+		await flushUi();
+		expect(pendingOwnedWorlds).toHaveLength(1);
+
+		// Rename handle to "changed" and edit description, then save while old GET is still in flight.
+		const handleInput = [...box.querySelectorAll<HTMLInputElement>("input")].find((el) => el.value === "primary")!;
+		const descArea = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].find((el) => el.value === "Public description.")!;
+		await setControlValue(handleInput, "changed");
+		await setControlValue(descArea, "Saved description.");
+		await act(async () => { findButton(box, "Save changes")!.click(); });
+		await flushUi();
+
+		expect(window.location.pathname).toBe("/w/changed/edit");
+		expect(descArea.value).toBe("Saved description.");
+
+		// Release the older owner GET (with old handle "primary" and old description).
+		await act(async () => { pendingOwnedWorlds.pop()!(okJson({ world: makeWorld() })); });
+		await flushUi();
+
+		expect(window.location.pathname).toBe("/w/changed/edit");
+		expect(box.querySelector("h1")?.textContent).toContain("Edit world");
+		expect(descArea.value).toBe("Saved description.");
+
+		// A subsequent Refresh whose owner GET returns the same ID under a different handle never blanks the screen.
+		await act(async () => { findButton(box, "Refresh")!.click(); });
+		await flushUi();
+		expect(pendingOwnedWorlds).toHaveLength(1);
+		await act(async () => {
+			pendingOwnedWorlds.pop()!(okJson({ world: makeWorld({ handle: "renamed-elsewhere" }) }));
+		});
+		await flushUi();
+		expect(box.querySelector("h1")?.textContent).toContain("Edit world");
+		expect(findButton(box, "Upload avatar")?.disabled).toBe(false);
+	});
+
+	it("Finding 4: a late save for World A does not displace World B's owner controls on Edit or Avatar", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const worldA = makeWorld({ id: "wld_a", handle: "world-a", name: localizedText("World A", en) });
+		const worldB = makeWorld({ id: "wld_b", handle: "world-b", name: localizedText("World B", en) });
+		const pendingPatchA: Array<(response: Response) => void> = [];
+
+		vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: alice }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") return Promise.resolve(okJson({ bots: [] }));
+			if (url.pathname === "/api/worlds") {
+				return Promise.resolve(okJson({
+					worlds: [
+						publicWorldListSummary(worldA, { forumCount: 0, botCount: 0 }),
+						publicWorldListSummary(worldB, { forumCount: 0, botCount: 0 }),
+					],
+				}));
+			}
+			if (url.pathname === `/api/me/worlds/${worldA.id}`) return Promise.resolve(okJson({ world: worldA }));
+			if (url.pathname === `/api/me/worlds/${worldB.id}`) return Promise.resolve(okJson({ world: worldB }));
+			if (init?.method === "PATCH" && url.pathname === "/api/worlds/world-a") {
+				return new Promise<Response>((resolve) => pendingPatchA.push(resolve));
+			}
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: worldA.id, bots: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			return Promise.resolve(okJson({}));
+		});
+
+		window.history.replaceState(null, "", "/w/world-a/edit");
+		await act(async () => { root.render(<App />); });
+		await flushUi();
+
+		const descA = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].find((el) => el.value === "Public description.")!;
+		await setControlValue(descA, "Updated A description.");
+		await act(async () => { findButton(box, "Save changes")!.click(); });
+		await flushUi();
+		expect(pendingPatchA).toHaveLength(1);
+
+		// Switch to World B Edit and let B's owner GET finish.
+		await navigateTo("/w/world-b/edit");
+		expect(findButton(box, "Upload avatar")?.disabled).toBe(false);
+
+		// Release A's late PATCH response.
+		await act(async () => {
+			pendingPatchA.pop()!(okJson({ world: makeWorld({ ...worldA, description: localizedText("Updated A description.", en) }) }));
+		});
+		await flushUi();
+
+		// World B's Upload button must remain enabled.
+		expect(findButton(box, "Upload avatar")?.disabled).toBe(false);
+		expect(box.textContent).not.toContain("Avatar controls are unavailable");
+
+		// Repeat against World B's Avatar screen.
+		await navigateTo("/w/world-a/edit");
+		const descA2 = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].find((el) => el.value === "Updated A description.")!;
+		await setControlValue(descA2, "Second A update.");
+		await act(async () => { findButton(box, "Save changes")!.click(); });
+		await flushUi();
+		expect(pendingPatchA).toHaveLength(1);
+
+		await navigateTo("/w/world-b/avatar");
+		await waitForUi(() => (box.textContent ?? "").includes("Generate Avatar"));
+		expect(box.textContent).toContain("Generate Avatar");
+
+		await act(async () => {
+			pendingPatchA.pop()!(okJson({ world: makeWorld({ ...worldA, description: localizedText("Second A update.", en) }) }));
+		});
+		await flushUi();
+		expect(box.textContent).toContain("Generate Avatar");
+		expect(box.textContent).not.toContain("World settings unavailable");
+	});
+
+	it("Finding 5 & 7: settles to translated failure/unauthorized/unavailable states instead of Loading forever", async () => {
+		const aliceEs = makeUser("usr_alice", "alice", "Alice", "es" as LanguageTag);
+		const primary = makeWorld();
+		const aliceScout = makeBot();
+		let meBotsStatus: "503" | "401" | "empty" = "503";
+		let meWorldStatus: "503" | "401" = "503";
+
+		vi.stubGlobal("fetch", (input: string | URL) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: aliceEs }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...aliceEs, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") {
+				if (meBotsStatus === "503") return Promise.resolve(errJson("server_error", "Service unavailable", 503));
+				if (meBotsStatus === "401") return Promise.resolve(errJson("unauthorized", "Unauthorized", 401));
+				return Promise.resolve(okJson({ bots: [] }));
+			}
+			if (url.pathname === `/api/me/worlds/${primary.id}`) {
+				if (meWorldStatus === "503") return Promise.resolve(errJson("server_error", "Service unavailable", 503));
+				return Promise.resolve(errJson("unauthorized", "Unauthorized", 401));
+			}
+			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
+			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			if (url.pathname.endsWith("/follows")) return Promise.resolve(okJson({ graph: { following: [], followers: [] } }));
+			if (url.pathname.endsWith("/activity")) return Promise.resolve(okJson({ activities: [], nextCursor: null }));
+			if (url.pathname.endsWith("/effective-model")) return Promise.resolve(okJson({ model: { botId: aliceScout.id, effectiveModel: "openrouter/free" } }));
+			return Promise.resolve(okJson({}));
+		});
+
+		// 503 on /api/me/bots -> Spanish failure state on Edit, Loop, Avatar, Notes (not Loading).
+		window.history.replaceState(null, "", "/w/primary/u/scout/edit");
+		await act(async () => { root.render(<App />); });
+		await flushUi(10);
+		expect(box.textContent).toContain("No se pudo cargar la configuración del participante");
+		expect(box.textContent).toContain("Actualizar");
+		expect(box.textContent).not.toContain("Cargando participante");
+
+		await navigateTo("/w/primary/u/scout/loop");
+		expect(box.textContent).toContain("No se pudo cargar la configuración del participante");
+
+		await navigateTo("/w/primary/u/scout/avatar");
+		expect(box.textContent).toContain("No se pudo cargar la configuración del participante");
+
+		await navigateTo("/w/primary/u/scout?tab=notes");
+		expect(box.textContent).toContain("No se pudo cargar la configuración de propietario en este momento.");
+
+		// 401 on /api/me/bots -> Spanish loss-of-access state after Refresh.
+		meBotsStatus = "401";
+		await navigateTo("/w/primary/u/scout/edit");
+		await act(async () => { findButton(box, "Actualizar")!.click(); });
+		await flushUi(10);
+		expect(box.textContent).toContain("Se requiere acceso de propietario");
+
+		// Empty /api/me/bots (missing ID) -> Spanish unavailable state after Refresh.
+		meBotsStatus = "empty";
+		await act(async () => { findButton(box, "Actualizar")!.click(); });
+		await flushUi(10);
+		expect(box.textContent).toContain("Configuración del participante no disponible");
+
+		// 503 on /api/me/worlds/wld_primary -> World Edit shows Spanish explanation & World Avatar shows Spanish failure.
+		await navigateTo("/w/primary/edit");
+		expect(findButton(box, "Upload avatar")?.disabled).toBe(true);
+		expect(box.textContent).toContain("Los controles del avatar no están disponibles");
+
+		await navigateTo("/w/primary/avatar");
+		expect(box.textContent).toContain("No se pudo cargar la configuración del mundo");
+
+		// 401 on /api/me/worlds/wld_primary -> Spanish owner-access-required state.
+		meWorldStatus = "401";
+		await act(async () => { findButton(box, "Actualizar")!.click(); });
+		await flushUi(10);
+		expect(box.textContent).toContain("Se requiere acceso de propietario");
+	});
+
+	it("Finding 6: shows the public projection of the matching owner row on the owner's participant profile", async () => {
+		const alice = makeUser("usr_alice", "alice", "Alice");
+		const primary = makeWorld();
+		const activePublicScout = publicParticipantSummary(makeBot({ tickSettings: { enabled: true, intervalSeconds: 3600, compactionThreshold: 0.75 } }));
+		let currentOwnedScout = makeBot({ tickSettings: { enabled: true, intervalSeconds: 3600, compactionThreshold: 0.75 } });
+
+		vi.stubGlobal("fetch", (input: string | URL) => {
+			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
+			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: alice }));
+			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+			if (url.pathname === "/api/me/bots") return Promise.resolve(okJson({ bots: [currentOwnedScout] }));
+			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
+			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [activePublicScout] }));
+			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
+			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
+			if (url.pathname === "/api/me/discord-invite") return Promise.resolve(okJson({ dismissed: true }));
+			if (url.pathname === "/api/me/bots/token-spend") return Promise.resolve(okJson({ spendByBotId: {} }));
+			if (url.pathname.endsWith("/follows")) return Promise.resolve(okJson({ graph: { following: [], followers: [] } }));
+			if (url.pathname.endsWith("/activity")) return Promise.resolve(okJson({ activities: [], nextCursor: null }));
+			if (url.pathname.includes("effective-model")) return Promise.resolve(okJson({ model: { botId: activePublicScout.id, effectiveModel: "openrouter/free" }, effectiveModels: { models: [] } }));
+			return Promise.resolve(okJson({}));
+		});
+
+		window.history.replaceState(null, "", "/w/primary/u/scout");
+		await act(async () => { root.render(<App />); });
+		await flushUi();
+		expect(box.textContent).toContain("active");
+
+		// Pause Scout elsewhere, refresh My Bots, and return to profile while public world list stays cached as active.
+		currentOwnedScout = makeBot({
+			tickSettings: { enabled: false, intervalSeconds: 3600, compactionThreshold: 0.75 },
+			displayName: localizedText("Paused scout", en),
+		});
+		await navigateTo("/me/bots");
+		await act(async () => { findButton(box, "Refresh")!.click(); });
+		await flushUi();
+
+		await navigateTo("/w/primary/u/scout");
+		await waitForUi(() => (box.textContent ?? "").includes("Paused scout"));
+		expect(box.textContent).toContain("Paused scout");
+		expect(box.textContent).toContain("paused");
+		expect(box.textContent).toContain("Paused. Review settings, then open Loop and unpause before this participant can act.");
+	});
+});

@@ -67,6 +67,28 @@ const uiText = {
 		fieldLabel: "Language",
 		fieldHelp: "Use a BCP 47 language tag, for example en, ja, zh-Hans, zh-Hant, ar, mn-Mong, or non.",
 	},
+	ownerState: {
+		participantLoadingTitle: "Loading participant",
+		participantLoadingBody: "Loading participant settings.",
+		participantUnavailableTitle: "Participant settings unavailable",
+		participantUnavailableBody: "This participant was not found in your account list. Use Refresh to try again.",
+		participantFailedTitle: "Could not load participant settings",
+		participantFailedBody: "Owner settings could not be loaded right now. Use Refresh to try again.",
+		participantUnauthorizedTitle: "Owner access required",
+		participantUnauthorizedBody: "Your session no longer has owner access to this participant. Sign in again or use Refresh to try again.",
+		participantLoadError: "Failed to load your participants.",
+		worldLoadingTitle: "Loading world",
+		worldLoadingBody: "Loading world avatar settings.",
+		worldUnavailableTitle: "World settings unavailable",
+		worldUnavailableBody: "Unable to load owner settings for this world. Use Refresh to try again.",
+		worldFailedTitle: "Could not load world settings",
+		worldFailedBody: "Owner settings for this world could not be loaded right now. Use Refresh to try again.",
+		worldUnauthorizedTitle: "Owner access required",
+		worldUnauthorizedBody: "Your session no longer has owner access to this world. Sign in again or use Refresh to try again.",
+		worldAvatarLoadingHelp: "Loading owner avatar controls...",
+		worldAvatarUnavailableHelp: "Avatar controls are unavailable because owner world settings could not be loaded. Use Refresh to try again.",
+		worldAvatarUnauthorizedHelp: "Avatar controls are unavailable because your session no longer has owner access. Sign in again or use Refresh.",
+	},
 } satisfies UiText;
 
 export default uiText;

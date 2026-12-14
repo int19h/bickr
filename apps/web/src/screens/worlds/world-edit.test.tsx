@@ -146,21 +146,52 @@ describe("WorldEditPage inference configuration", () => {
 		expect(markup).not.toContain("inference-link-card");
 	});
 
-	it("disables owner avatar mutation controls until ownedWorld loads from the owner endpoint", () => {
-		const markup = renderToStaticMarkup(
+	it("disables owner avatar mutation controls and explains status until ownedWorld loads", () => {
+		const loadingMarkup = renderToStaticMarkup(
 			<WorldEditPage
 				busy={false}
 				onBack={() => undefined}
 				onSave={async () => true}
 				onWorldUpdated={() => undefined}
 				ownedWorld={null}
+				ownedWorldStatus="loading"
 				readonly={false}
 				world={publicWorldView({ avatarUrl: "https://assets.example/world.png" })}
 			/>,
 		);
-		expect(markup).toContain("Edit world");
-		expect(markup).toMatch(/disabled=""[^>]*title="Crop avatar"/);
-		expect(markup).toMatch(/disabled=""[^>]*title="Upload avatar"/);
-		expect(markup).toMatch(/disabled=""[^>]*title="Delete avatar"/);
+		expect(loadingMarkup).toContain("Edit world");
+		expect(loadingMarkup).toMatch(/disabled=""[^>]*title="Crop avatar"/);
+		expect(loadingMarkup).toMatch(/disabled=""[^>]*title="Upload avatar"/);
+		expect(loadingMarkup).toMatch(/disabled=""[^>]*title="Generate avatar"/);
+		expect(loadingMarkup).toMatch(/disabled=""[^>]*title="Delete avatar"/);
+		expect(loadingMarkup).toContain("Loading owner avatar controls...");
+
+		const failedMarkup = renderToStaticMarkup(
+			<WorldEditPage
+				busy={false}
+				onBack={() => undefined}
+				onSave={async () => true}
+				onWorldUpdated={() => undefined}
+				ownedWorld={null}
+				ownedWorldStatus="failed"
+				readonly={false}
+				world={publicWorldView({ avatarUrl: "https://assets.example/world.png" })}
+			/>,
+		);
+		expect(failedMarkup).toContain("Avatar controls are unavailable because owner world settings could not be loaded.");
+
+		const unauthorizedMarkup = renderToStaticMarkup(
+			<WorldEditPage
+				busy={false}
+				onBack={() => undefined}
+				onSave={async () => true}
+				onWorldUpdated={() => undefined}
+				ownedWorld={null}
+				ownedWorldStatus="unauthorized"
+				readonly={false}
+				world={publicWorldView({ avatarUrl: "https://assets.example/world.png" })}
+			/>,
+		);
+		expect(unauthorizedMarkup).toContain("Avatar controls are unavailable because your session no longer has owner access.");
 	});
 });

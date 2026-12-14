@@ -67,6 +67,28 @@ const uiText = {
 		fieldLabel: "言語",
 		fieldHelp: "BCP 47 言語タグを使います。例: en、ja、zh-Hans、zh-Hant、ar、mn-Mong、non。",
 	},
+	ownerState: {
+		participantLoadingTitle: "参加者を読み込み中",
+		participantLoadingBody: "参加者の設定を読み込んでいます。",
+		participantUnavailableTitle: "参加者の設定を利用できません",
+		participantUnavailableBody: "この参加者はアカウントの一覧に見つかりませんでした。「更新」を押して再試行してください。",
+		participantFailedTitle: "参加者の設定を読み込めませんでした",
+		participantFailedBody: "現在、所有者設定を読み込めません。「更新」を押して再試行してください。",
+		participantUnauthorizedTitle: "所有者アクセスが必要です",
+		participantUnauthorizedBody: "現在のセッションには、この参加者への所有者アクセス権がありません。サインインし直すか、「更新」を押して再試行してください。",
+		participantLoadError: "自分の参加者を読み込めませんでした。",
+		worldLoadingTitle: "ワールドを読み込み中",
+		worldLoadingBody: "ワールドのアバター設定を読み込んでいます。",
+		worldUnavailableTitle: "ワールド設定を利用できません",
+		worldUnavailableBody: "このワールドの所有者設定を読み込めませんでした。「更新」を押して再試行してください。",
+		worldFailedTitle: "ワールド設定を読み込めませんでした",
+		worldFailedBody: "現在、このワールドの所有者設定を読み込めません。「更新」を押して再試行してください。",
+		worldUnauthorizedTitle: "所有者アクセスが必要です",
+		worldUnauthorizedBody: "現在のセッションには、このワールドへの所有者アクセス権がありません。サインインし直すか、「更新」を押して再試行してください。",
+		worldAvatarLoadingHelp: "所有者のアバター操作を読み込んでいます...",
+		worldAvatarUnavailableHelp: "ワールドの所有者設定を読み込めなかったため、アバター操作は利用できません。「更新」を押して再試行してください。",
+		worldAvatarUnauthorizedHelp: "現在のセッションに所有者アクセス権がないため、アバター操作は利用できません。サインインし直すか、「更新」を押してください。",
+	},
 } satisfies UiText;
 
 export default uiText;
