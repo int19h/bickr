@@ -30,6 +30,7 @@
 		"test": "vitest run",
 		"test:watch": "vitest",
 		"check:release": "node scripts/check-release.mjs",
+		"release:fetch-checks": "node scripts/fetch-ci-checks.mjs",
 		"localization:generate": "node scripts/generate-localization.ts",
 		"prepare": "npm run localization:generate",
 		"localization:check": "node scripts/localization/translation-sources.ts && node scripts/generate-localization.ts --check"

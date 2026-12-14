@@ -1,25 +1,30 @@
 # Release an approved commit
 
 A worktree is a separate checkout of the repository.
-Use a clean release worktree at the full commit that reviewers approved. A review
-of an earlier commit does not cover later changes. Production needs a fresh user
-instruction that names production for this task. A release command does not grant
-that permission.
+Use a clean release worktree at the reviewed merge commit. A review of an earlier
+commit does not cover later changes. Production needs a fresh user instruction
+that names production for this task. A release command does not grant that permission.
 
-Run the candidate checks once. This installs the lockfile, runs all tests with two
-workers, builds the app, and records the commit and file hashes:
+GitHub Actions is the test gate. The `Candidate checks` workflow runs `check:release`
+for each pull request head and push to `main`. It installs dependencies from the
+lockfile, runs all tests with two workers, and builds the app. Run the full suite
+locally only for new tests, changes likely to break many tests, or debugging.
+
+A build artifact holds generated files. The `candidate-<sha>` artifact contains
+the check record and Pages build for that commit. CI candidate artifacts expire after 14 days.
+
+Wait for `Candidate checks` to pass on the push of the merge commit to `main`.
+Install dependencies with `npm ci` in the release worktree if needed.
+Use GitHub CLI (`gh`) with access to `int19h/bickr` to fetch the record and build.
+Use the full merge commit SHA in the command below.
 
 ```sh
-npm run check:release -- --commit <full-commit-sha>
+npm run release:fetch-checks -- --commit <full-commit-sha>
 ```
 
-GitHub Actions runs the same command for the exact pull request head and each
-commit pushed to main. A build artifact holds generated files.
-This artifact contains the check record and Pages build.
-Its name includes the full checked commit.
-
-A green pull request head does not prove that a different merge commit passes. Run the checks on the merge candidate.
-These checks do not use Cloudflare credentials or deploy anything.
+The command compares the commit, lockfile hash, and Pages file hashes with the record.
+It replaces the local check record and Pages build after those comparisons pass.
+It prints the commit and the URL of the CI run.
 
 Show the selected targets without contacting Cloudflare:
 
@@ -60,29 +65,33 @@ before Vite generates the service worker. The test release sends the test
 environment opt-in cookie so the migration gateway serves the app.
 A successful upload alone does not set the release status to `verified`.
 
-For an authorized production release, use `--environment production` with the same
-reviewed commit. First make sure that its test release passes the release checks. Keep the record as evidence of the
-test result. Production uses the same checks and migration rules as test.
+If the user authorizes production, first make sure that the test release reports `verified`.
+Keep the test release record as evidence. Use the same commit, CI check record, and Pages build for production.
+The same migration rules apply to both environments.
+
+```sh
+npm run deploy -- --environment production --commit <full-commit-sha>
+```
 
 Each attempt creates a new JSON record and Wrangler operation file in
 `.wrangler/release/`. Use `--record /build/bickr/logs/<task>/release.json` to keep
 long-lived local evidence outside the worktree. Use `--checks <path>` for a saved
 check record. Its build hashes must match the local Pages build.
 
-Copy records to the task's artifact storage before removing a release worktree. After that copy, delete the local records. CI candidate artifacts expire after 14 days.
+Copy records to the task's artifact storage before removing a release worktree. After that copy, delete the local records.
 
 ## Release from GitHub Actions
 
-Two manual workflows run the same check and release scripts in GitHub Actions.
-Nothing starts them automatically. In the repository's Actions tab, select a
-workflow, select Run workflow, and choose a branch.
+Use the local release steps above. Two manual workflows in GitHub Actions need
+configuration before use. After setup, select a workflow in the repository's
+Actions tab. Select Run workflow. Choose a branch.
 
 - `Deploy to test` deploys the head commit of the branch that you select.
 - `Deploy to production` deploys the head commit of `main`. It fails for any other branch.
 - The `apply-migrations` option adds `--apply-migrations`. Review pending migrations before you select it.
 
-Each run checks out the commit, runs `check:release`, and then runs the release
-script. The shared job is in `.github/workflows/release.yml`. It uses the GitHub
+The manual workflows currently run `check:release` before the release script.
+The shared job is in `.github/workflows/release.yml`. It uses the GitHub
 environment `test` or `production`. Each environment needs the secret
 `CLOUDFLARE_API_TOKEN`. The token must be an account API token for the Bickr
 account with these permissions: Workers Scripts Edit, D1 Edit, and Cloudflare
@@ -131,6 +140,7 @@ The test service proxy does not exist in production.
 For production, send the same internal requests through the approved operator service channel.
 
 Use the clean release worktree at the reviewed commit.
+Fetch the CI check record and Pages build as described above.
 Keep the approved test proxy secret in `TEST_AUTH_SECRET` without printing its value.
 Use a host that `TEST_AUTH_ALLOWED_HOSTS` permits.
 The requests below send that secret only in the proxy header.
