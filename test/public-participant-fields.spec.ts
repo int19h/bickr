@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import {
 	addBotGroupMembersRoute,
 	authCookie,
@@ -724,17 +725,46 @@ describe("public field boundaries across HTTP routes (whole-response checks)", (
 			);
 			expect(wrongIdRes.status).toBe(503);
 
-			// Stale KV document (older updatedAt than worlds_index)
+			// Normal KV/D1 write lag (older updatedAt than worlds_index, matching id & owner):
+			// rereads once on the server and returns 200 rather than locking the owner out.
 			await writeJson(testEnv.BICKR_KV, kvKeys.world(primaryWorldId), { ...savedPrimaryKv, updatedAt: "2020-01-01T00:00:00.000Z" });
-			const staleDocRes = await meWorldByIdRoute(
+			const laggedDocRes = await meWorldByIdRoute(
 				contextFor<typeof meWorldByIdRoute>(
 					new Request(`http://example.com/api/me/worlds/${primaryWorldId}`, { headers: { cookie: aliceCookie } }),
 					{ worldId: primaryWorldId },
 				),
 			);
-			expect(staleDocRes.status).toBe(503);
+			expect(laggedDocRes.status).toBe(200);
+			const laggedDocBody = (await laggedDocRes.json()) as { ok: true; data: { world: { id: string; updatedAt: string } } };
+			expect(laggedDocBody.data.world.id).toBe(primaryWorldId);
 
-			// Missing KV document
+			// Transient KV miss on first read recovers on the server's single reread and returns 200.
+			await writeJson(testEnv.BICKR_KV, kvKeys.world(primaryWorldId), savedPrimaryKv);
+			const originalKvGet = testEnv.BICKR_KV.get.bind(testEnv.BICKR_KV);
+			let primaryWorldGetCalls = 0;
+			const kvGetSpy = vi.spyOn(testEnv.BICKR_KV, "get").mockImplementation(((key: string, ...rest: unknown[]) => {
+				if (key === kvKeys.world(primaryWorldId)) {
+					primaryWorldGetCalls += 1;
+					if (primaryWorldGetCalls === 1) {
+						return Promise.resolve(null);
+					}
+				}
+				return (originalKvGet as (...args: unknown[]) => unknown)(key, ...rest);
+			}) as typeof testEnv.BICKR_KV.get);
+			try {
+				const transientMissRes = await meWorldByIdRoute(
+					contextFor<typeof meWorldByIdRoute>(
+						new Request(`http://example.com/api/me/worlds/${primaryWorldId}`, { headers: { cookie: aliceCookie } }),
+						{ worldId: primaryWorldId },
+					),
+				);
+				expect(transientMissRes.status).toBe(200);
+				expect(primaryWorldGetCalls).toBe(2);
+			} finally {
+				kvGetSpy.mockRestore();
+			}
+
+			// Missing KV document (still missing after reread) returns 503.
 			await testEnv.BICKR_KV.delete(kvKeys.world(primaryWorldId));
 			const missingDocRes = await meWorldByIdRoute(
 				contextFor<typeof meWorldByIdRoute>(

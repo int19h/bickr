@@ -2843,41 +2843,30 @@ export async function humanProfileByHandle(
 	};
 }
 
-function verifiedOwnedWorldSummary(
+function tryVerifiedOwnedWorldSummary(
 	raw: WorldDocument | null,
-	expected: { id: string; createdByUserId: string; updatedAt: string },
+	expected: { id: string; createdByUserId: string },
 	userId: string,
-): WorldSummary {
+): WorldSummary | null {
 	if (!raw || raw.type !== "world" || raw.deletedAt) {
-		throw new RepositoryError(
-			"server_error",
-			"World settings are temporarily unavailable.",
-			503,
-		);
+		return null;
 	}
 	const doc = normalizeWorldDefaults(raw);
 	if (
 		doc.id !== expected.id
 		|| doc.createdByUserId !== userId
 		|| doc.createdByUserId !== expected.createdByUserId
-		|| doc.updatedAt !== expected.updatedAt
 	) {
-		throw new RepositoryError(
-			"server_error",
-			"World settings are temporarily inconsistent. Please try again.",
-			503,
-		);
+		return null;
 	}
 	return worldSummaryFromDocument(doc);
 }
 
-export async function ownedWorldSummaryById(
-	kv: KVNamespaceLike,
+async function readOwnedWorldIndexRow(
 	db: D1DatabaseLike,
-	userId: string,
 	worldId: string,
-): Promise<WorldSummary> {
-	const row = await db
+): Promise<{ id: string; createdByUserId: string; updatedAt: string } | null> {
+	return db
 		.prepare(
 			`SELECT
 				world_id AS id,
@@ -2889,14 +2878,46 @@ export async function ownedWorldSummaryById(
 		)
 		.bind(worldId)
 		.first<{ id: string; createdByUserId: string; updatedAt: string }>();
+}
+
+export async function ownedWorldSummaryById(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	userId: string,
+	worldId: string,
+): Promise<WorldSummary> {
+	const row = await readOwnedWorldIndexRow(db, worldId);
 	if (!row) {
 		throw new RepositoryError("not_found", "World was not found.", 404);
 	}
 	if (row.createdByUserId !== userId) {
 		throw new RepositoryError("forbidden", "Only the world's owner can access private world settings.", 403);
 	}
-	const raw = await readJson<WorldDocument>(kv, kvKeys.world(row.id));
-	return verifiedOwnedWorldSummary(raw, row, userId);
+	const firstRaw = await readJson<WorldDocument>(kv, kvKeys.world(row.id));
+	const firstVerified = tryVerifiedOwnedWorldSummary(firstRaw, row, userId);
+	if (firstVerified && firstVerified.updatedAt === row.updatedAt) {
+		return firstVerified;
+	}
+	// A write updates KV and worlds_index in two steps, so a mismatch or
+	// version lag can be a transient stale read. Reread once on the server;
+	// keep strict ID and owner checks, but do not fail solely on updatedAt lag.
+	const rereadRow = await readOwnedWorldIndexRow(db, worldId);
+	if (!rereadRow) {
+		throw new RepositoryError("not_found", "World was not found.", 404);
+	}
+	if (rereadRow.createdByUserId !== userId) {
+		throw new RepositoryError("forbidden", "Only the world's owner can access private world settings.", 403);
+	}
+	const rereadRaw = await readJson<WorldDocument>(kv, kvKeys.world(rereadRow.id));
+	const rereadVerified = tryVerifiedOwnedWorldSummary(rereadRaw, rereadRow, userId);
+	if (rereadVerified) {
+		return rereadVerified;
+	}
+	throw new RepositoryError(
+		"server_error",
+		"World settings are temporarily unavailable or inconsistent. Please try again.",
+		503,
+	);
 }
 
 export async function listOwnedWorldDocuments(
@@ -2909,10 +2930,27 @@ export async function listOwnedWorldDocuments(
 	const docs = await Promise.all(
 		indexedPage.worlds.map((world) => readJson<WorldDocument>(kv, kvKeys.world(world.id))),
 	);
+	const worlds = await Promise.all(
+		indexedPage.worlds.map(async (world, index) => {
+			const verified = tryVerifiedOwnedWorldSummary(docs[index] ?? null, world, userId);
+			if (verified && verified.updatedAt === world.updatedAt) {
+				return verified;
+			}
+			// Reread once on the server for a transient stale read before failing.
+			const rereadRaw = await readJson<WorldDocument>(kv, kvKeys.world(world.id));
+			const rereadVerified = tryVerifiedOwnedWorldSummary(rereadRaw, world, userId);
+			if (rereadVerified) {
+				return rereadVerified;
+			}
+			throw new RepositoryError(
+				"server_error",
+				"World settings are temporarily unavailable or inconsistent. Please try again.",
+				503,
+			);
+		}),
+	);
 	return {
-		worlds: indexedPage.worlds.map((world, index) =>
-			verifiedOwnedWorldSummary(docs[index] ?? null, world, userId),
-		),
+		worlds,
 		hasMore: indexedPage.hasMore,
 		nextCursor: indexedPage.nextCursor,
 	};

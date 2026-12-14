@@ -183,4 +183,68 @@ describe("CLI public participant shape handling", () => {
 		expect(updateRes.stderr).toContain("stale");
 		expect(updateRes.stderr).toContain("bot_other");
 	}, 30_000);
+
+	it("reuses the resolved bot ID for bots update language lookup without re-resolving the handle, and aborts before PATCH if that ID disappears", async () => {
+		const englishBot = { ...ownedBot, id: "bot_en", handle: "shared-handle", language: "en" };
+		const frenchBot = { ...ownedBot, id: "bot_fr", handle: "shared-handle", language: "fr" };
+		let refCalls = 0;
+		const patchBodies: Array<{ pathname: string; body: unknown }> = [];
+		let includeEnglishInMeBots = true;
+
+		stub = await startStubApi((request) => {
+			if (request.pathname === "/api/cli/refs" && request.method === "GET") {
+				refCalls += 1;
+				// If bots update ever resolved the handle a second time, it would see bot_fr instead of bot_en.
+				return {
+					body: {
+						ok: true,
+						data: {
+							ref: {
+								id: refCalls === 1 ? "bot_en" : "bot_fr",
+								path: "/w/primary/u/shared-handle",
+								type: "bot",
+							},
+						},
+					},
+				};
+			}
+			if (request.pathname === "/api/me/bots" && request.method === "GET") {
+				return {
+					body: {
+						ok: true,
+						data: { bots: includeEnglishInMeBots ? [englishBot, frenchBot] : [frenchBot] },
+					},
+				};
+			}
+			if (request.pathname.startsWith("/api/me/bots/") && request.method === "PATCH") {
+				patchBodies.push({ pathname: request.pathname, body: request.body });
+				return { body: { ok: true, data: { bot: englishBot } } };
+			}
+			return undefined;
+		});
+
+		const okRes = await runCli(stub.port, ["bots", "update", "w/primary/u/shared-handle", "--display-name", "Updated Name"]);
+		expect(okRes.code, okRes.stderr).toBe(0);
+		expect(refCalls).toBe(1);
+		expect(patchBodies).toEqual([
+			{
+				pathname: "/api/me/bots/bot_en",
+				body: {
+					displayName: { lang: "en", text: "Updated Name" },
+					language: "en",
+				},
+			},
+		]);
+
+		// Now the resolved ID disappears before the language lookup: must fail before PATCH.
+		refCalls = 0;
+		patchBodies.length = 0;
+		includeEnglishInMeBots = false;
+		const failRes = await runCli(stub.port, ["bots", "update", "w/primary/u/shared-handle", "--display-name", "Should Not Patch"]);
+		expect(failRes.code).toBe(1);
+		expect(refCalls).toBe(1);
+		expect(patchBodies).toEqual([]);
+		expect(failRes.stderr).toContain("stale");
+		expect(failRes.stderr).toContain("bot_en");
+	}, 30_000);
 });

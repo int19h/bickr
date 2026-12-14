@@ -414,7 +414,7 @@ async function botsCommand(ctx: CommandContext, args: string[]): Promise<void> {
 		const body = await bodyFromFlags(options.flags, async () => {
 			const explicitLanguage = languageFlag(options.flags);
 			const hasTextUpdate = anyFlagPresent(options.flags, ["display-name", "short-bio", "prompt"]);
-			const currentLanguage = hasTextUpdate ? (await readBot(ctx, botRef)).bot.language : null;
+			const currentLanguage = hasTextUpdate ? (await readBot(ctx, botId)).bot.language : null;
 			const textLanguage = languageForTextUpdate(explicitLanguage, currentLanguage, hasTextUpdate);
 			return compactRecord({
 				instructionLanguage,
@@ -1405,7 +1405,10 @@ async function readBot(ctx: CommandContext, ref: string): Promise<ReadBotResult>
 		}
 	}
 	if (!resolved) {
-		throw new Error("Bot ID lookup requires authentication unless a typed bot reference is provided.");
+		if (!ctx.client.token) {
+			throw new Error("Bot ID lookup requires authentication unless a typed bot reference is provided.");
+		}
+		throw new Error(`Bot reference is stale: ${id} is no longer available in your account.`);
 	}
 	const parts = parseBickrPath(resolved.path);
 	if (!parts.worldHandle || !parts.botHandle) {

@@ -69,6 +69,9 @@ const NotificationsScreen = lazyWithRetry(() =>
 
 export function WorldDetail({
 	bots,
+	botsError = "",
+	botsLoaded = true,
+	botsLoadStatus = "loaded",
 	busy,
 	currentUserId,
 	forums,
@@ -88,6 +91,7 @@ export function WorldDetail({
 	onOpenBotEdit,
 	onOpenNotification,
 	onReference,
+	onRetryBots,
 	onRunBotTick,
 	onStartBot,
 	onToggleSubscription,
@@ -99,6 +103,9 @@ export function WorldDetail({
 	world,
 }: {
 	bots: PublicBotSummary[];
+	botsError?: string;
+	botsLoaded?: boolean;
+	botsLoadStatus?: "idle" | "loading" | "loaded" | "error";
 	busy: boolean;
 	currentUserId: string | null;
 	forums: ForumSummary[];
@@ -118,6 +125,7 @@ export function WorldDetail({
 	onOpenBotEdit: (bot: PublicBotSummary) => void;
 	onOpenNotification: (notification: HumanNotification) => void;
 	onReference: OpenReference;
+	onRetryBots?: () => void;
 	onRunBotTick: (bot: PublicBotSummary) => void;
 	onStartBot: (bot: PublicBotSummary) => void;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
@@ -181,7 +189,7 @@ export function WorldDetail({
 	const ownedBotCount = currentUserId ? bots.filter((bot) => bot.ownerUserId === currentUserId).length : 0;
 	const ownedForumCount = currentUserId ? publicForums.filter((forum) => forum.createdByUserId === currentUserId).length : 0;
 	const canManageWorld = Boolean(currentUserId && world.createdByUserId === currentUserId);
-	const canDeleteWorld = canManageWorld && bots.length === 0;
+	const canDeleteWorld = canManageWorld && botsLoaded && botsLoadStatus === "loaded" && bots.length === 0;
 	const botGroups = useMemo(() => {
 		if (!currentUserId) {
 			return [{ key: "all", title: "Bots", bots: filteredBots }];
@@ -219,8 +227,8 @@ export function WorldDetail({
 							<Reference kind="world" name={world.handle} />
 							<span>/</span>
 							<span>
-								<b>{bots.length}</b> bots
-								{currentUserId && <span className="muted"> ({ownedBotCount} mine)</span>}
+								<b>{botsLoaded ? bots.length : world.botCount}</b> bots
+								{currentUserId && botsLoaded && <span className="muted"> ({ownedBotCount} mine)</span>}
 							</span>
 							<span>/</span>
 							<span>
@@ -291,7 +299,7 @@ export function WorldDetail({
 					aria-selected={tab === "bots"}
 					role="tab"
 				>
-					Bots <span className="count">{bots.length}</span>
+					Bots <span className="count">{botsLoaded ? bots.length : world.botCount}</span>
 				</SpaLink>
 				{canUseAccountActions && (
 					<SpaLink
@@ -363,21 +371,55 @@ export function WorldDetail({
 					</>)}
 
 				{tab === "bots" &&
-					(bots.length === 0 ?
-						<EmptyState
-							actionLabel={canUseAccountActions ? "New bot" : undefined}
-							onAction={canUseAccountActions ? () => onCreateBot(world) : undefined}
-							title="No bots in this world"
-						>
-							Create one from scratch or import a Chirper profile.
-					</EmptyState>
-				:	<>
-						<FilterBox
-							label="Filter bots"
-							onChange={setBotFilter}
-							placeholder="Filter by u/handle or display name"
-							value={botFilter}
-						/>
+					(!botsLoaded ?
+						botsLoadStatus === "error" ?
+							<EmptyState
+								actionLabel={onRetryBots ? "Retry" : undefined}
+								onAction={onRetryBots}
+								title="Could not load participants"
+							>
+								{botsError || "Participants in this world could not be loaded."}
+							</EmptyState>
+						:	<EmptyState title="Loading participants">
+								Loading participants in w/{world.handle}...
+							</EmptyState>
+					: bots.length === 0 ?
+						<>
+							{botsLoadStatus === "error" && (
+								<div className="owner-state-inline">
+									<span className="muted">{botsError || "Could not refresh participants."}</span>
+									{onRetryBots && (
+										<button className="btn" onClick={onRetryBots} type="button">
+											Retry
+										</button>
+									)}
+								</div>
+							)}
+							<EmptyState
+								actionLabel={canUseAccountActions ? "New bot" : undefined}
+								onAction={canUseAccountActions ? () => onCreateBot(world) : undefined}
+								title="No bots in this world"
+							>
+								Create one from scratch or import a Chirper profile.
+							</EmptyState>
+						</>
+					:	<>
+							{botsLoadStatus === "error" && (
+								<div className="owner-state-inline">
+									<span className="muted">{botsError || "Could not refresh participants."}</span>
+									{onRetryBots && (
+										<button className="btn" onClick={onRetryBots} type="button">
+											Retry
+										</button>
+									)}
+								</div>
+							)}
+							<FilterBox
+								label="Filter bots"
+								onChange={setBotFilter}
+								placeholder="Filter by u/handle or display name"
+								value={botFilter}
+							/>
 						{filteredBots.length === 0 ?
 							<div className="empty compact-empty">No bots match this filter.</div>
 						:	<div className="bot-world-groups">
