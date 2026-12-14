@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,14 +8,40 @@ export const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 export const accountId = "fe55e0fbc7fbba2097b5f1e31957470f";
 export const checksPath = join(repoRoot, ".wrangler/release/checks.json");
 export const buildDirectory = join(repoRoot, "apps/web/dist/client");
+const commandStdio = ["ignore", "pipe", "inherit"];
 
 export function run(command, args, options = {}) {
 	const result = spawnSync(command, args, {
-		cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], ...options,
+		cwd: repoRoot, encoding: "utf8", stdio: commandStdio, ...options,
 	});
 	if (result.error) throw result.error;
 	if (result.status !== 0) throw new Error(`${command} failed (exit ${result.status ?? result.signal}).`);
 	return result.stdout?.trim() ?? "";
+}
+
+export async function withReleaseLock(action) {
+	const directory = join(repoRoot, ".wrangler");
+	mkdirSync(directory, { recursive: true });
+	// Keep this inode. Removing the file lets another process lock a different inode.
+	const fd = openSync(join(directory, "release.lock"), "a");
+	try {
+		const lock = spawnSync("flock", ["--nonblock", "--conflict-exit-code", "99", "3"], {
+			stdio: ["ignore", "ignore", "inherit", fd],
+		});
+		if (lock.error?.code === "ENOENT") {
+			throw new Error("Install flock and add it to PATH. Pages builds and releases require flock.", { cause: lock.error });
+		}
+		if (lock.error) throw lock.error;
+		if (lock.status === 99) throw new Error("Another release or Pages build holds the worktree lock. Retry when it finishes.");
+		if (lock.status !== 0) throw new Error(`Cannot lock the release worktree (flock exit ${lock.status ?? lock.signal}).`);
+		// A child that still uses the build keeps the lock if this process exits.
+		const runLocked = (command, args, { stdio, ...options } = {}) => run(command, args, {
+			...options, stdio: [...(stdio === "inherit" ? ["inherit", "inherit", "inherit"] : commandStdio), fd],
+		});
+		return await action(runLocked);
+	} finally {
+		closeSync(fd);
+	}
 }
 
 export function assertCommit(commit) {
