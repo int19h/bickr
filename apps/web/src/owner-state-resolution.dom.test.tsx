@@ -12,6 +12,7 @@ import {
 	type PublicWorldListSummary,
 	type WorldSummary,
 } from "@bickr/shared/model";
+import { WorldDetail } from "./screens/worlds/world-detail";
 import App from "./App";
 
 const en = "en" as LanguageTag;
@@ -752,7 +753,7 @@ describe("App authoritative owner state, world detail list resilience, and exter
 		expect(container.textContent).toContain("World handle now refers to a different world.");
 	});
 
-	it("rejects mismatched world IDs on World Detail refresh, keeps last list, guards local delete, and binds world DELETE to world ID", async () => {
+	it("keeps last list on same-handle refresh error, guards local delete, binds world DELETE to world ID, and drops list on mismatched world ID", async () => {
 		window.history.replaceState({}, "", "/w/primary?tab=bots");
 		const worldABot = makePublicBot({
 			id: "bot_a",
@@ -790,20 +791,16 @@ describe("App authoritative owner state, world detail list resilience, and exter
 			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
 			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
 			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
-			if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { forums: [] } });
-			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+			if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { worldId: "wld_primary", forums: [] } });
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [] } });
 			if (url === "/api/worlds/primary/bots") {
 				worldBotsCalls += 1;
 				if (worldBotsCalls === 1) {
 					return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [worldABot] } });
 				}
 				if (worldBotsCalls === 2) {
-					// Different world B took handle "primary" and returns its nonempty list.
-					return jsonRes({ ok: true, data: { worldId: "wld_other", bots: [worldBBot] } });
-				}
-				if (worldBotsCalls === 3) {
-					// Different world B returns an empty list with its own worldId.
-					return jsonRes({ ok: true, data: { worldId: "wld_other", bots: [] } });
+					// Transient same-handle error -> keeps World A Bot with inline Retry and Delete disabled.
+					return jsonRes({ ok: false, error: "server_error", message: "Temporary participant load error." }, 500);
 				}
 				// Confirmed empty for wld_primary.
 				return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [] } });
@@ -816,7 +813,7 @@ describe("App authoritative owner state, world detail list resilience, and exter
 		expect(container.textContent).toContain("World A Bot");
 		expect(findButton("Delete")?.disabled).toBe(true);
 
-		// Refresh returns nonempty list belonging to wld_other -> keeps World A Bot, offers Retry, Delete stays disabled!
+		// Same-handle refresh fails (500) -> keeps World A Bot with inline Retry and keeps Delete disabled.
 		const refreshBtn = Array.from(container.querySelectorAll("button")).find(
 			(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
 		);
@@ -829,14 +826,6 @@ describe("App authoritative owner state, world detail list resilience, and exter
 		expect(container.textContent).not.toContain("No bots in this world");
 		expect(findButton("Delete")?.disabled).toBe(true);
 		expect(findButton("Retry")).toBeDefined();
-
-		// Retry returns empty list belonging to wld_other -> STILL keeps World A Bot and keeps Delete disabled!
-		act(() => { findButton("Retry")!.click(); });
-		await flush(10);
-
-		expect(worldBotsCalls).toBe(3);
-		expect(container.textContent).toContain("World A Bot");
-		expect(findButton("Delete")?.disabled).toBe(true);
 
 		// Local delete of the last cached participant empties the displayed list but must NOT enable world Delete!
 		const botDeleteBtn = Array.from(container.querySelectorAll("button")).find(
@@ -857,7 +846,7 @@ describe("App authoritative owner state, world detail list resilience, and exter
 		act(() => { findButton("Retry")!.click(); });
 		await flush(10);
 
-		expect(worldBotsCalls).toBe(4);
+		expect(worldBotsCalls).toBe(3);
 		const worldDeleteBtn = findButton("Delete");
 		expect(worldDeleteBtn?.disabled).toBe(false);
 		act(() => { worldDeleteBtn!.click(); });
@@ -868,6 +857,56 @@ describe("App authoritative owner state, world detail list resilience, and exter
 		await flush(10);
 
 		expect(deleteUrls).toEqual(["/api/worlds/primary?expectedWorldId=wld_primary"]);
+
+		// Separately verify mismatched world ID (both nonempty and empty for wld_other) drops cached list,
+		// marks handle unresolved, reloads /api/worlds, offers Retry, and keeps Delete disabled.
+		act(() => { root.unmount(); });
+		root = createRoot(container);
+		for (const mismatchedBots of [[worldBBot], []] as const) {
+			window.history.replaceState({}, "", "/w/primary?tab=bots");
+			let mismatchCalls = 0;
+			let worldsReloads = 0;
+			vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+				const url = String(input);
+				if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+				if (url === "/api/worlds") {
+					worldsReloads += 1;
+					return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+				}
+				if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+				if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+				if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+				if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { worldId: "wld_primary", forums: [] } });
+				if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [] } });
+				if (url === "/api/worlds/primary/bots") {
+					mismatchCalls += 1;
+					if (mismatchCalls === 1) return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [worldABot] } });
+					return jsonRes({ ok: true, data: { worldId: "wld_other", bots: [...mismatchedBots] } });
+				}
+				return jsonRes({ ok: true, data: {} });
+			}));
+
+			act(() => { root.render(<App />); });
+			await flush(10);
+			expect(container.textContent).toContain("World A Bot");
+
+			const refreshBtn2 = Array.from(container.querySelectorAll("button")).find(
+				(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+			);
+			act(() => { refreshBtn2!.click(); });
+			await flush(10);
+
+			expect(worldsReloads).toBe(2);
+			expect(container.textContent).not.toContain("World A Bot");
+			expect(container.textContent).not.toContain("World B Bot");
+			expect(container.textContent).not.toContain("No bots in this world");
+			expect(container.textContent).toContain("Could not load participants");
+			expect(findButton("Delete")?.disabled).toBe(true);
+			expect(findButton("Retry")).toBeDefined();
+
+			act(() => { root.unmount(); });
+			root = createRoot(container);
+		}
 	});
 
 	it("populates My bots after leaving a direct participant visit while keeping earlier visits from authorizing an editor", async () => {
@@ -1371,6 +1410,7 @@ describe("App authoritative owner state, world detail list resilience, and exter
 			let primaryForumsCalls = 0;
 			let ownerWorldCalls = 0;
 			let primaryGroupsCalls = 0;
+			let allowChangedLists = false;
 			const deleteForumUrls: string[] = [];
 
 			let releasePrimaryForums!: () => void;
@@ -1414,8 +1454,10 @@ describe("App authoritative owner state, world detail list resilience, and exter
 					return jsonRes({ ok: true, data: { worldId: "wld_other", forums: [forumB] } });
 				}
 				if (url === "/api/worlds/changed/forums") {
-					// Fail the new handle's forum fetch so World Detail relies on the cached list for World A.
-					return jsonRes({ ok: false, error: "server_error", message: "New handle forums unavailable." }, 500);
+					if (!allowChangedLists) {
+						return jsonRes({ ok: false, error: "server_error", message: "New handle forums unavailable." }, 500);
+					}
+					return jsonRes({ ok: true, data: { worldId: "wld_primary", forums: [{ ...forumA, worldHandle: "changed" }] } });
 				}
 				if (url === "/api/worlds/primary/bots") {
 					return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [] } });
@@ -1431,7 +1473,10 @@ describe("App authoritative owner state, world detail list resilience, and exter
 					return jsonRes({ ok: true, data: { worldId: "wld_other", groups: [groupB] } });
 				}
 				if (url === "/api/worlds/changed/groups") {
-					return jsonRes({ ok: false, error: "server_error", message: "New handle groups unavailable." }, 500);
+					if (!allowChangedLists) {
+						return jsonRes({ ok: false, error: "server_error", message: "New handle groups unavailable." }, 500);
+					}
+					return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [groupA] } });
 				}
 				return jsonRes({ ok: true, data: {} });
 			}));
@@ -1466,26 +1511,51 @@ describe("App authoritative owner state, world detail list resilience, and exter
 			expect(window.location.pathname).toBe("/w/changed/edit");
 
 			// Navigate back to World Detail (/w/changed):
-			// Description, Open link, and Delete mutation target must ALL belong to World A!
+			// After rename, old "primary" caches are dropped (not rewritten), so failed "changed"
+			// fetches show Retry with neither World B's rows nor stale "primary" rows.
 			const backBtn = container.querySelector<HTMLButtonElement>("button.back-link");
 			expect(backBtn).not.toBeNull();
 			act(() => { backBtn!.click(); });
 			await flush(8);
 
 			expect(window.location.pathname).toBe("/w/changed");
+			expect(container.textContent).toContain("Could not load forums");
+			expect(container.textContent).not.toContain("World B announcements description.");
+			expect(container.textContent).not.toContain("World A announcements description.");
+			expect(container.querySelector('a[href="/w/primary/f/announcements"]')).toBeNull();
+
+			// Retry Forums -> succeeds under "changed" and shows World A's description, link, and Delete action.
+			allowChangedLists = true;
+			const retryForumsBtn = Array.from(container.querySelectorAll("button")).find(
+				(btn) => btn.textContent?.trim() === "Retry",
+			);
+			expect(retryForumsBtn).toBeDefined();
+			act(() => { retryForumsBtn!.click(); });
+			await flush(8);
+
 			expect(container.textContent).toContain("World A announcements description.");
 			expect(container.textContent).not.toContain("World B announcements description.");
-
 			const forumOpenLink = container.querySelector<HTMLAnchorElement>('a[href="/w/changed/f/announcements"]');
 			expect(forumOpenLink).not.toBeNull();
 
-			// Also verify Groups tab kept World A's group and rejected World B's group.
+			// Groups tab had failed under "changed" too -> shows Retry (never World B's group or stale World A group),
+			// then recovers cleanly on Retry with World A's group.
 			const groupsTab = Array.from(container.querySelectorAll('a[role="tab"]')).find(
 				(el) => el.textContent?.includes("Groups"),
 			) as HTMLAnchorElement | undefined;
 			expect(groupsTab).toBeDefined();
 			act(() => { groupsTab!.click(); });
 			await flush(6);
+			expect(container.textContent).toContain("Could not load groups");
+			expect(container.textContent).not.toContain("World B Group");
+			expect(container.textContent).not.toContain("World A Group");
+
+			const retryGroupsBtn = Array.from(container.querySelectorAll("button")).find(
+				(btn) => btn.textContent?.trim() === "Retry",
+			);
+			expect(retryGroupsBtn).toBeDefined();
+			act(() => { retryGroupsBtn!.click(); });
+			await flush(8);
 			expect(container.textContent).toContain("World A Group");
 			expect(container.textContent).not.toContain("World B Group");
 
@@ -1515,5 +1585,772 @@ describe("App authoritative owner state, world detail list resilience, and exter
 			act(() => { root.unmount(); });
 			root = createRoot(container);
 		}
+	});
+
+	it("drops cached world lists after Refresh on Worlds renames a world, with each list delayed and failed independently", async () => {
+		const worldBAtSecond: PublicWorldListSummary = {
+			...publicWorld,
+			id: "wld_other",
+			handle: "second",
+			name: localizedText("World B", en),
+		};
+		const worldAAtChanged: PublicWorldListSummary = {
+			...publicWorld,
+			id: "wld_primary",
+			handle: "changed",
+			name: localizedText("Primary World", en),
+		};
+		const worldBAtPrimary: PublicWorldListSummary = {
+			...worldBAtSecond,
+			handle: "primary",
+		};
+		const forumAAtPrimary = {
+			id: "frm_world_a",
+			worldId: "wld_primary",
+			worldHandle: "primary",
+			handle: "announcements",
+			language: en,
+			description: localizedText("World A announcements.", en),
+			readOnly: false,
+			createdByUserId: alice.id,
+			createdAt: now,
+			updatedAt: now,
+		};
+		const forumAAtChanged = { ...forumAAtPrimary, worldHandle: "changed" };
+		const botAAtPrimary: PublicBotSummary = makePublicBot({
+			id: "bot_a",
+			homeWorldId: "wld_primary",
+			homeWorldHandle: "primary",
+			handle: "scout",
+			ownerUserId: alice.id,
+			displayName: localizedText("Scout A", en),
+		});
+		const botAAtChanged: PublicBotSummary = { ...botAAtPrimary, homeWorldHandle: "changed" };
+		const groupAAtPrimary = {
+			id: "grp_a",
+			worldId: "wld_primary",
+			ownerUserId: alice.id,
+			language: en,
+			customTitle: localizedText("Alpha Squad", en),
+			displayTitle: "Alpha Squad",
+			titleSource: "custom" as const,
+			bots: [botAAtPrimary],
+			createdAt: now,
+			updatedAt: now,
+		};
+		const groupAAtChanged = { ...groupAAtPrimary, bots: [botAAtChanged] };
+
+		for (const targetList of ["forums", "bots", "groups"] as const) {
+			for (const mode of ["delayed", "failed"] as const) {
+				window.history.replaceState({}, "", "/w/primary");
+				let worldsCalls = 0;
+				let failChangedTarget = mode === "failed";
+				let releaseDelayed!: () => void;
+				const delayedGate = new Promise<void>((resolve) => {
+					releaseDelayed = resolve;
+				});
+				const mutations: string[] = [];
+
+				vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+					const url = String(input);
+					const method = init?.method ?? "GET";
+					if (method !== "GET") {
+						mutations.push(`${method} ${url}`);
+						return jsonRes({ ok: true, data: {} });
+					}
+					if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+					if (url === "/api/worlds") {
+						worldsCalls += 1;
+						return jsonRes({
+							ok: true,
+							data: {
+								worlds: worldsCalls === 1 ? [publicWorld, worldBAtSecond] : [worldAAtChanged, worldBAtPrimary],
+							},
+						});
+					}
+					if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+					if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+					if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+					if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { worldId: "wld_primary", forums: [forumAAtPrimary] } });
+					if (url === "/api/worlds/primary/bots") return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [botAAtPrimary] } });
+					if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [groupAAtPrimary] } });
+					if (url === "/api/worlds/changed/forums") {
+						if (targetList === "forums") {
+							if (mode === "delayed") await delayedGate;
+							if (failChangedTarget) return jsonRes({ ok: false, error: "server_error", message: "Forums unavailable." }, 500);
+						}
+						return jsonRes({ ok: true, data: { worldId: "wld_primary", forums: [forumAAtChanged] } });
+					}
+					if (url === "/api/worlds/changed/bots") {
+						if (targetList === "bots") {
+							if (mode === "delayed") await delayedGate;
+							if (failChangedTarget) return jsonRes({ ok: false, error: "server_error", message: "Participants unavailable." }, 500);
+						}
+						return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [botAAtChanged] } });
+					}
+					if (url === "/api/worlds/changed/groups") {
+						if (targetList === "groups") {
+							if (mode === "delayed") await delayedGate;
+							if (failChangedTarget) return jsonRes({ ok: false, error: "server_error", message: "Groups unavailable." }, 500);
+						}
+						return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [groupAAtChanged] } });
+					}
+					return jsonRes({ ok: true, data: {} });
+				}));
+
+				act(() => { root.render(<App />); });
+				await flush(10);
+				expect(container.textContent).toContain("World A announcements.");
+
+				// Return to Worlds and press Refresh (A -> changed, B -> primary).
+				const worldsNavLink = Array.from(container.querySelectorAll("a")).find(
+					(a) => a.getAttribute("href") === "/" || a.getAttribute("href") === "/worlds",
+				);
+				expect(worldsNavLink).toBeDefined();
+				act(() => { worldsNavLink!.click(); });
+				await flush(6);
+
+				const refreshBtn = Array.from(container.querySelectorAll("button")).find(
+					(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+				);
+				expect(refreshBtn).toBeDefined();
+				act(() => { refreshBtn!.click(); });
+				await flush(8);
+
+				// Open World A at /w/changed.
+				const changedWorldLink = container.querySelector<HTMLAnchorElement>('a[href="/w/changed"]');
+				expect(changedWorldLink).not.toBeNull();
+				act(() => { changedWorldLink!.click(); });
+				await flush(6);
+
+				// Switch to the tab whose list is delayed or failed.
+				if (targetList === "bots") {
+					const botsTab = Array.from(container.querySelectorAll('a[role="tab"]')).find((el) => el.textContent?.includes("Bots")) as HTMLAnchorElement;
+					act(() => { botsTab.click(); });
+					await flush(4);
+				} else if (targetList === "groups") {
+					const groupsTab = Array.from(container.querySelectorAll('a[role="tab"]')).find((el) => el.textContent?.includes("Groups")) as HTMLAnchorElement;
+					act(() => { groupsTab.click(); });
+					await flush(4);
+				}
+
+				// Stale "primary" links and rows must NEVER appear while delayed or failed!
+				expect(container.querySelector('a[href^="/w/primary/"]')).toBeNull();
+				if (targetList === "forums") {
+					expect(container.textContent).not.toContain("World A announcements.");
+					expect(container.textContent).toContain(mode === "delayed" ? "Loading forums" : "Could not load forums");
+				} else if (targetList === "bots") {
+					expect(container.textContent).not.toContain("Scout A");
+					expect(container.textContent).toContain(mode === "delayed" ? "Loading participants" : "Could not load participants");
+				} else {
+					expect(container.textContent).not.toContain("Alpha Squad");
+					expect(container.textContent).toContain(mode === "delayed" ? "Loading groups" : "Could not load groups");
+				}
+
+				// Now let the target list succeed (release delay or click Retry) and verify the fresh "changed" links appear.
+				if (mode === "delayed") {
+					releaseDelayed();
+					await flush(8);
+				} else {
+					failChangedTarget = false;
+					const retryBtn = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.trim() === "Retry");
+					expect(retryBtn).toBeDefined();
+					act(() => { retryBtn!.click(); });
+					await flush(8);
+				}
+
+				expect(container.querySelector('a[href^="/w/primary/"]')).toBeNull();
+				if (targetList === "forums") {
+					expect(container.textContent).toContain("World A announcements.");
+					expect(container.querySelector('a[href="/w/changed/f/announcements"]')).not.toBeNull();
+				} else if (targetList === "bots") {
+					expect(container.textContent).toContain("Scout A");
+					expect(container.querySelector('a[href="/w/changed/u/scout"]')).not.toBeNull();
+				} else {
+					expect(container.textContent).toContain("Alpha Squad");
+					expect(container.querySelector('a[href="/w/changed/u/scout"]')).not.toBeNull();
+				}
+				expect(mutations).toEqual([]);
+
+				act(() => { root.unmount(); });
+				root = createRoot(container);
+			}
+		}
+	});
+
+	it("drops cached lists, closes open Delete dialogs without sending, and reloads /api/worlds when Refresh detects handle reassignment", async () => {
+		const worldBAtSecond: PublicWorldListSummary = {
+			...publicWorld,
+			id: "wld_other",
+			handle: "second",
+			name: localizedText("World B", en),
+		};
+		const worldAAtChanged: PublicWorldListSummary = {
+			...publicWorld,
+			id: "wld_primary",
+			handle: "changed",
+			name: localizedText("Primary World", en),
+		};
+		const worldBAtPrimary: PublicWorldListSummary = {
+			...worldBAtSecond,
+			handle: "primary",
+		};
+		const forumA = {
+			id: "frm_world_a",
+			worldId: "wld_primary",
+			worldHandle: "primary",
+			handle: "announcements",
+			language: en,
+			description: localizedText("World A announcements.", en),
+			readOnly: false,
+			createdByUserId: alice.id,
+			createdAt: now,
+			updatedAt: now,
+		};
+		const forumB = {
+			id: "frm_world_b",
+			worldId: "wld_other",
+			worldHandle: "primary",
+			handle: "announcements",
+			language: en,
+			description: localizedText("World B announcements.", en),
+			readOnly: false,
+			createdByUserId: alice.id,
+			createdAt: later,
+			updatedAt: later,
+		};
+		const groupA = {
+			id: "grp_a",
+			worldId: "wld_primary",
+			ownerUserId: alice.id,
+			language: en,
+			customTitle: localizedText("World A Group", en),
+			displayTitle: "World A Group",
+			titleSource: "custom" as const,
+			bots: [],
+			createdAt: now,
+			updatedAt: now,
+		};
+		const groupB = {
+			id: "grp_b",
+			worldId: "wld_other",
+			ownerUserId: alice.id,
+			language: en,
+			customTitle: localizedText("World B Group", en),
+			displayTitle: "World B Group",
+			titleSource: "custom" as const,
+			bots: [],
+			createdAt: later,
+			updatedAt: later,
+		};
+
+		// 1. Delete forum dialog is open while Refresh detects reassignment to World B.
+		window.history.replaceState({}, "", "/w/primary");
+		let worldsCalls = 0;
+		let primaryForumsCalls = 0;
+		let releaseMismatchForums!: () => void;
+		const mismatchForumsGate = new Promise<void>((resolve) => {
+			releaseMismatchForums = resolve;
+		});
+		let releaseWorldsReload!: () => void;
+		const worldsReloadGate = new Promise<void>((resolve) => {
+			releaseWorldsReload = resolve;
+		});
+		const deleteUrls: string[] = [];
+
+		vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+			const url = String(input);
+			const method = init?.method ?? "GET";
+			if (method === "DELETE") {
+				deleteUrls.push(url);
+				return jsonRes({ ok: true, data: {} });
+			}
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") {
+				worldsCalls += 1;
+				if (worldsCalls === 1) return jsonRes({ ok: true, data: { worlds: [publicWorld, worldBAtSecond] } });
+				await worldsReloadGate;
+				return jsonRes({ ok: true, data: { worlds: [worldAAtChanged, worldBAtPrimary] } });
+			}
+			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") {
+				primaryForumsCalls += 1;
+				if (primaryForumsCalls === 1) return jsonRes({ ok: true, data: { worldId: "wld_primary", forums: [forumA] } });
+				if (primaryForumsCalls === 2) {
+					await mismatchForumsGate;
+					return jsonRes({ ok: true, data: { worldId: "wld_other", forums: [forumB] } });
+				}
+				return jsonRes({ ok: true, data: { worldId: "wld_other", forums: [forumB] } });
+			}
+			if (url === "/api/worlds/primary/bots") {
+				return jsonRes({ ok: true, data: { worldId: primaryForumsCalls >= 2 ? "wld_other" : "wld_primary", bots: [] } });
+			}
+			if (url === "/api/worlds/primary/groups") {
+				return jsonRes({ ok: true, data: { worldId: primaryForumsCalls >= 2 ? "wld_other" : "wld_primary", groups: primaryForumsCalls >= 2 ? [groupB] : [groupA] } });
+			}
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(10);
+		expect(container.textContent).toContain("World A announcements.");
+
+		// Open Delete forum dialog, then trigger Refresh while Delete is open.
+		const forumDeleteBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("title") === "Delete forum" && btn.classList.contains("icon-btn"),
+		);
+		expect(forumDeleteBtn).toBeDefined();
+		act(() => { forumDeleteBtn!.click(); });
+		await flush(4);
+		expect(document.body.textContent).toContain("Delete this forum?");
+
+		const refreshBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+		);
+		expect(refreshBtn).toBeDefined();
+		act(() => { refreshBtn!.click(); });
+		await flush(4);
+
+		// Release the mismatched forums response (worldId = wld_other) while Delete dialog is open.
+		releaseMismatchForums();
+		await flush(8);
+
+		// World A's caches are dropped, handle is marked unresolved, /api/worlds reload is in flight,
+		// and the open Delete dialog closed without sending any DELETE request!
+		expect(deleteUrls).toEqual([]);
+		expect(document.body.textContent).not.toContain("Delete this forum?");
+		expect(container.textContent).not.toContain("World A announcements.");
+		expect(container.textContent).toContain("Loading forums");
+		expect(worldsCalls).toBe(2);
+
+		// Release /api/worlds reload -> /w/primary now resolves to World B and loads World B's forums cleanly.
+		releaseWorldsReload();
+		await flush(10);
+		expect(container.textContent).toContain("World B");
+		expect(container.textContent).toContain("World B announcements.");
+		expect(deleteUrls).toEqual([]);
+
+		act(() => { root.unmount(); });
+		root = createRoot(container);
+
+		// 2. Delete group dialog open while Refresh detects mismatch and /api/worlds reload fails once, then recovers on Retry.
+		window.history.replaceState({}, "", "/w/primary?tab=groups");
+		worldsCalls = 0;
+		let primaryGroupsCalls = 0;
+		let failWorldsReload = true;
+		const groupDeleteUrls: string[] = [];
+
+		vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+			const url = String(input);
+			const method = init?.method ?? "GET";
+			if (method === "DELETE") {
+				groupDeleteUrls.push(url);
+				return jsonRes({ ok: true, data: {} });
+			}
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") {
+				worldsCalls += 1;
+				if (worldsCalls === 1) return jsonRes({ ok: true, data: { worlds: [publicWorld, worldBAtSecond] } });
+				if (failWorldsReload) {
+					return jsonRes({ ok: false, error: "server_error", message: "World list temporarily unavailable." }, 503);
+				}
+				return jsonRes({ ok: true, data: { worlds: [worldAAtChanged, worldBAtPrimary] } });
+			}
+			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") {
+				return jsonRes({ ok: true, data: { worldId: primaryGroupsCalls >= 1 ? "wld_other" : "wld_primary", forums: primaryGroupsCalls >= 1 ? [forumB] : [forumA] } });
+			}
+			if (url === "/api/worlds/primary/bots") {
+				return jsonRes({ ok: true, data: { worldId: primaryGroupsCalls >= 1 ? "wld_other" : "wld_primary", bots: [] } });
+			}
+			if (url === "/api/worlds/primary/groups") {
+				primaryGroupsCalls += 1;
+				if (primaryGroupsCalls === 1) return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [groupA] } });
+				return jsonRes({ ok: true, data: { worldId: "wld_other", groups: [groupB] } });
+			}
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(10);
+		expect(container.textContent).toContain("World A Group");
+
+		// Open Delete group dialog on World A Group.
+		const groupDeleteBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("aria-label") === "Delete group",
+		);
+		expect(groupDeleteBtn).toBeDefined();
+		act(() => { groupDeleteBtn!.click(); });
+		await flush(4);
+		expect(document.body.textContent).toContain("Delete this group?");
+
+		// Trigger Refresh -> mismatch drops caches, closes Delete dialog, /api/worlds fails -> Retry shown.
+		const refreshBtn2 = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+		);
+		act(() => { refreshBtn2!.click(); });
+		await flush(10);
+
+		expect(groupDeleteUrls).toEqual([]);
+		expect(document.body.textContent).not.toContain("Delete this group?");
+		expect(container.textContent).not.toContain("World A Group");
+		expect(container.textContent).toContain("Could not load groups");
+
+		// Click Retry -> reloads /api/worlds -> switches /w/primary to World B -> loads World B Group.
+		failWorldsReload = false;
+		const retryGroupsBtn = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.trim() === "Retry");
+		expect(retryGroupsBtn).toBeDefined();
+		act(() => { retryGroupsBtn!.click(); });
+		await flush(10);
+		expect(container.textContent).toContain("World B Group");
+		expect(groupDeleteUrls).toEqual([]);
+
+		act(() => { root.unmount(); });
+		root = createRoot(container);
+
+		// 3. Same-viewer, same-handle Refresh with Delete forum open while a matching response arrives:
+		// dialog stays open and confirming sends DELETE to the matching handle.
+		window.history.replaceState({}, "", "/w/primary");
+		let matchingCalls = 0;
+		let releaseMatching!: () => void;
+		const matchingGate = new Promise<void>((resolve) => {
+			releaseMatching = resolve;
+		});
+		const matchingDeleteUrls: string[] = [];
+
+		vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+			const url = String(input);
+			const method = init?.method ?? "GET";
+			if (method === "DELETE" && url.includes("/forums/")) {
+				matchingDeleteUrls.push(url);
+				return jsonRes({ ok: true, data: { forum: forumA } });
+			}
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") {
+				matchingCalls += 1;
+				if (matchingCalls === 1) return jsonRes({ ok: true, data: { worldId: "wld_primary", forums: [forumA] } });
+				await matchingGate;
+				return jsonRes({ ok: true, data: { worldId: "wld_primary", forums: [forumA] } });
+			}
+			if (url === "/api/worlds/primary/bots") return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [] } });
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [] } });
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(10);
+
+		const refreshBtn3 = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+		);
+		act(() => { refreshBtn3!.click(); });
+		await flush(4);
+
+		const openDeleteBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("title") === "Delete forum" && btn.classList.contains("icon-btn"),
+		);
+		expect(openDeleteBtn).toBeDefined();
+		act(() => { openDeleteBtn!.click(); });
+		await flush(4);
+		expect(document.body.textContent).toContain("Delete this forum?");
+
+		releaseMatching();
+		await flush(8);
+		expect(document.body.textContent).toContain("Delete this forum?");
+
+		const confirmBtn = Array.from(document.body.querySelectorAll("button")).find(
+			(btn) => btn.textContent?.trim() === "Delete forum",
+		);
+		expect(confirmBtn).toBeDefined();
+		act(() => { confirmBtn!.click(); });
+		await flush(8);
+		expect(matchingDeleteUrls).toEqual(["/api/worlds/primary/forums/announcements"]);
+	});
+
+	it("drops Alice's cached groups on viewer change to Bob for empty, delayed, and failed 503 group responses, while keeping Bob's own groups on same-viewer 503", async () => {
+		const scoutBot = makePublicBot({
+			id: "bot_scout",
+			homeWorldId: "wld_primary",
+			homeWorldHandle: "primary",
+			handle: "scout",
+			ownerUserId: alice.id,
+		});
+		const aliceGroup = {
+			id: "grp_alice",
+			worldId: "wld_primary",
+			ownerUserId: alice.id,
+			language: en,
+			customTitle: localizedText("Alice Private Group", en),
+			displayTitle: "Alice Private Group",
+			titleSource: "custom" as const,
+			bots: [scoutBot],
+			createdAt: now,
+			updatedAt: now,
+		};
+		const bobGroup = {
+			id: "grp_bob",
+			worldId: "wld_primary",
+			ownerUserId: bob.id,
+			language: en,
+			customTitle: localizedText("Bob Group", en),
+			displayTitle: "Bob Group",
+			titleSource: "custom" as const,
+			bots: [],
+			createdAt: later,
+			updatedAt: later,
+		};
+
+		for (const bobGroupMode of ["empty", "delayed", "failed-503"] as const) {
+			window.history.replaceState({}, "", "/w/primary?tab=groups");
+			let activeViewer: PublicUser = alice;
+			let bobGroupCalls = 0;
+			let releaseBobGroups!: () => void;
+			const bobGroupsGate = new Promise<void>((resolve) => {
+				releaseBobGroups = resolve;
+			});
+
+			vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+				const url = String(input);
+				if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: activeViewer } });
+				if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+				if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+				if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+				if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+				if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { worldId: "wld_primary", forums: [] } });
+				if (url === "/api/worlds/primary/bots") return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [scoutBot] } });
+				if (url === "/api/worlds/primary/groups") {
+					if (activeViewer.id === alice.id) {
+						return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [aliceGroup] } });
+					}
+					bobGroupCalls += 1;
+					if (bobGroupMode === "empty") {
+						return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [] } });
+					}
+					if (bobGroupMode === "delayed") {
+						if (bobGroupCalls === 1) {
+							await bobGroupsGate;
+							return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [bobGroup] } });
+						}
+						// Second call (same-viewer Bob refresh) returns 503 -> must keep Bob's own group + inline Retry!
+						return jsonRes({ ok: false, error: "service_unavailable", message: "Groups temporarily unavailable." }, 503);
+					}
+					return jsonRes({ ok: false, error: "service_unavailable", message: "Groups temporarily unavailable." }, 503);
+				}
+				return jsonRes({ ok: true, data: {} });
+			}));
+
+			act(() => { root.render(<App />); });
+			await flush(10);
+			expect(container.textContent).toContain("Alice Private Group");
+
+			// Navigate to Worlds, switch active session to Bob (complete profile), and Refresh.
+			const worldsNavLink = Array.from(container.querySelectorAll("a")).find(
+				(a) => a.getAttribute("href") === "/" || a.getAttribute("href") === "/worlds",
+			);
+			expect(worldsNavLink).toBeDefined();
+			act(() => { worldsNavLink!.click(); });
+			await flush(6);
+
+			activeViewer = bob;
+			const refreshBtn = Array.from(container.querySelectorAll("button")).find(
+				(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+			);
+			expect(refreshBtn).toBeDefined();
+			act(() => { refreshBtn!.click(); });
+			await flush(8);
+
+			// Re-enter World A and open the Groups tab as Bob.
+			const primaryWorldLink = container.querySelector<HTMLAnchorElement>('a[href="/w/primary"]');
+			expect(primaryWorldLink).not.toBeNull();
+			act(() => { primaryWorldLink!.click(); });
+			await flush(6);
+			const groupsTab = Array.from(container.querySelectorAll('a[role="tab"]')).find(
+				(el) => el.textContent?.includes("Groups"),
+			) as HTMLAnchorElement | undefined;
+			expect(groupsTab).toBeDefined();
+			act(() => { groupsTab!.click(); });
+			await flush(6);
+
+			// Alice's group MUST NEVER be visible to Bob in any mode.
+			expect(container.textContent).not.toContain("Alice Private Group");
+			if (bobGroupMode === "empty") {
+				expect(container.textContent).toContain("No groups in this world");
+			} else if (bobGroupMode === "failed-503") {
+				expect(container.textContent).toContain("Could not load groups");
+			} else {
+				expect(container.textContent).toContain("Loading groups");
+				releaseBobGroups();
+				await flush(8);
+				expect(container.textContent).toContain("Bob Group");
+				expect(container.textContent).not.toContain("Alice Private Group");
+
+				// Same viewer (Bob) + same handle ("primary") failed refresh -> keeps Bob's group + inline Retry.
+				const sameViewerRefresh = Array.from(container.querySelectorAll("button")).find(
+					(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+				);
+				act(() => { sameViewerRefresh!.click(); });
+				await flush(8);
+				expect(container.textContent).toContain("Bob Group");
+				expect(container.textContent).toContain("Retry");
+			}
+
+			act(() => { root.unmount(); });
+			root = createRoot(container);
+		}
+	});
+
+	it("closes open forum and group dialogs without sending when target validation fails at submission", async () => {
+		const worldView = {
+			...publicWorld,
+			bannerIdx: 0,
+			isMine: true,
+			myBotCount: 0,
+		};
+		const forumA = {
+			id: "frm_a",
+			worldId: "wld_primary",
+			worldHandle: "primary",
+			handle: "announcements",
+			language: en,
+			description: localizedText("World A announcements.", en),
+			readOnly: false,
+			createdByUserId: alice.id,
+			createdAt: now,
+			updatedAt: now,
+		};
+		const groupA = {
+			id: "grp_a",
+			worldId: "wld_primary",
+			ownerUserId: alice.id,
+			language: en,
+			customTitle: localizedText("Alpha Squad", en),
+			displayTitle: "Alpha Squad",
+			titleSource: "custom" as const,
+			bots: [],
+			createdAt: now,
+			updatedAt: now,
+		};
+
+		let targetValid = true;
+		const onDeleteForum = vi.fn(async () => true);
+		const onUpdateForum = vi.fn(async () => true);
+		const onDeleteBotGroup = vi.fn(async () => true);
+
+		const renderDetail = (tab: "forums" | "groups") => {
+			act(() => {
+				root.render(
+					<WorldDetail
+						bots={[]}
+						busy={false}
+						canSubmitWorldTarget={() => targetValid}
+						currentUserId={alice.id}
+						forums={[forumA]}
+						groups={[groupA]}
+						onAddBotGroupMembers={async () => true}
+						onCreateBot={() => undefined}
+						onCreateBotGroup={async () => true}
+						onCreateForum={async () => true}
+						onDeleteBot={async () => true}
+						onDeleteBotGroup={onDeleteBotGroup}
+						onDeleteForum={onDeleteForum}
+						onDeleteWorld={async () => true}
+						onDismissNotification={async () => true}
+						onLoadNotifications={async () => null}
+						onMarkAllNotificationsRead={async () => 0}
+						onMarkNotificationRead={async () => null}
+						onOpenBotEdit={() => undefined}
+						onOpenNotification={() => undefined}
+						onReference={() => undefined}
+						onRemoveBotGroupMember={async () => true}
+						onRunBotTick={() => undefined}
+						onStartBot={() => undefined}
+						onToggleSubscription={async () => undefined}
+						onUpdateBotGroupTitle={async () => true}
+						onUpdateForum={onUpdateForum}
+						subscribed={false}
+						tab={tab}
+						world={worldView}
+					/>,
+				);
+			});
+		};
+
+		// 1. Delete forum dialog rejects submission without sending when live target becomes stale.
+		renderDetail("forums");
+		await flush(4);
+		const forumDeleteBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("title") === "Delete forum" && btn.classList.contains("icon-btn"),
+		);
+		expect(forumDeleteBtn).toBeDefined();
+		act(() => { forumDeleteBtn!.click(); });
+		await flush(4);
+		expect(document.body.textContent).toContain("Delete this forum?");
+
+		targetValid = false;
+		const confirmForumBtn = Array.from(document.body.querySelectorAll("button")).find(
+			(btn) => btn.textContent?.trim() === "Delete forum",
+		);
+		expect(confirmForumBtn).toBeDefined();
+		act(() => { confirmForumBtn!.click(); });
+		await flush(4);
+		expect(onDeleteForum).not.toHaveBeenCalled();
+		expect(document.body.textContent).not.toContain("Delete this forum?");
+
+		// 2. Edit forum dialog closes without sending when live target becomes stale at submission.
+		targetValid = true;
+		const forumEditBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("title") === "Edit forum" && btn.classList.contains("icon-btn"),
+		);
+		expect(forumEditBtn).toBeDefined();
+		act(() => { forumEditBtn!.click(); });
+		await flush(4);
+		const descTextarea = document.body.querySelector<HTMLTextAreaElement>("textarea");
+		expect(descTextarea).not.toBeNull();
+		act(() => {
+			const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+			setter.call(descTextarea!, "Changed description");
+			descTextarea!.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await flush(4);
+
+		targetValid = false;
+		const saveForumBtn = Array.from(document.body.querySelectorAll("button")).find(
+			(btn) => btn.textContent?.trim() === "Save changes",
+		);
+		expect(saveForumBtn).toBeDefined();
+		act(() => { saveForumBtn!.click(); });
+		await flush(4);
+		expect(onUpdateForum).not.toHaveBeenCalled();
+		expect(document.body.textContent).not.toContain("Edit forum");
+
+		// 3. Delete group dialog closes without sending when live target becomes stale at submission.
+		targetValid = true;
+		renderDetail("groups");
+		await flush(4);
+		const groupDeleteBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("aria-label") === "Delete group",
+		);
+		expect(groupDeleteBtn).toBeDefined();
+		act(() => { groupDeleteBtn!.click(); });
+		await flush(4);
+		expect(document.body.textContent).toContain("Delete this group?");
+
+		targetValid = false;
+		const confirmGroupBtn = Array.from(document.body.querySelectorAll("button")).find(
+			(btn) => btn.textContent?.trim() === "Delete group",
+		);
+		expect(confirmGroupBtn).toBeDefined();
+		act(() => { confirmGroupBtn!.click(); });
+		await flush(4);
+		expect(onDeleteBotGroup).not.toHaveBeenCalled();
+		expect(document.body.textContent).not.toContain("Delete this group?");
 	});
 });

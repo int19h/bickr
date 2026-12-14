@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { BotGroupSummary, PublicBotSummary } from "@bickr/shared/model";
+import type { WorldDialogTarget } from "../../app-records";
 import { Reference, TranslatableText, type WorldView } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
 import {
@@ -13,9 +14,16 @@ import {
 } from "../../ui";
 import { matchesFilter, sortBotsForCards } from "../../components/record-display";
 
+type GroupDialogTarget = WorldDialogTarget & {
+	itemId: string;
+	group: BotGroupSummary;
+};
+
 export function BotGroupsTab({
 	bots,
+	botsLoaded = true,
 	busy,
+	canSubmitWorldTarget,
 	currentUserId,
 	filter,
 	groups,
@@ -26,31 +34,63 @@ export function BotGroupsTab({
 	onRemoveMember,
 	onUpdateTitle,
 	world,
+	worldHandleResolved = true,
 }: {
 	bots: PublicBotSummary[];
+	botsLoaded?: boolean;
 	busy: boolean;
+	canSubmitWorldTarget?: (target: WorldDialogTarget) => boolean;
 	currentUserId: string;
 	filter: string;
 	groups: BotGroupSummary[];
-	onAddMembers: (group: BotGroupSummary, botIds: string[]) => Promise<boolean>;
+	onAddMembers: (group: BotGroupSummary, botIds: string[], target?: WorldDialogTarget) => Promise<boolean>;
 	onCreateGroup: () => Promise<boolean>;
-	onDeleteGroup: (group: BotGroupSummary) => Promise<boolean>;
+	onDeleteGroup: (group: BotGroupSummary, target?: WorldDialogTarget) => Promise<boolean>;
 	onFilterChange: (value: string) => void;
-	onRemoveMember: (group: BotGroupSummary, bot: PublicBotSummary) => Promise<boolean>;
-	onUpdateTitle: (group: BotGroupSummary, customTitle: string | null) => Promise<boolean>;
+	onRemoveMember: (group: BotGroupSummary, bot: PublicBotSummary, target?: WorldDialogTarget) => Promise<boolean>;
+	onUpdateTitle: (group: BotGroupSummary, customTitle: string | null, target?: WorldDialogTarget) => Promise<boolean>;
 	world: WorldView;
+	worldHandleResolved?: boolean;
 }) {
-	const [addTarget, setAddTarget] = useState<BotGroupSummary | null>(null);
-	const [confirmGroup, setConfirmGroup] = useState<BotGroupSummary | null>(null);
+	const [addTarget, setAddTarget] = useState<GroupDialogTarget | null>(null);
+	const [confirmGroup, setConfirmGroup] = useState<GroupDialogTarget | null>(null);
 	const filteredGroups = useMemo(
 		() => groups.filter((group) => matchesBotGroupFilter(filter, group)),
 		[filter, groups],
 	);
 
+	function matchesCurrentWorldTarget(target: WorldDialogTarget): boolean {
+		if (
+			!worldHandleResolved
+			|| target.viewerId !== currentUserId
+			|| target.worldId !== world.id
+			|| target.worldHandle !== world.handle
+		) {
+			return false;
+		}
+		return canSubmitWorldTarget ? canSubmitWorldTarget(target) : true;
+	}
+
+	useEffect(() => {
+		setAddTarget((current) => (current && matchesCurrentWorldTarget(current) && botsLoaded ? current : null));
+		setConfirmGroup((current) => (current && matchesCurrentWorldTarget(current) ? current : null));
+	}, [botsLoaded, currentUserId, world.handle, world.id, worldHandleResolved]);
+
+	function resolveLiveGroup(target: GroupDialogTarget): BotGroupSummary | null {
+		if (!matchesCurrentWorldTarget(target)) {
+			return null;
+		}
+		return groups.find((item) => item.id === target.itemId && item.worldId === target.worldId) ?? null;
+	}
+
 	if (groups.length === 0) {
 		return (
 			<>
-				<EmptyState actionLabel="New group" onAction={() => void onCreateGroup()} title="No groups in this world">
+				<EmptyState
+					actionLabel={worldHandleResolved ? "New group" : undefined}
+					onAction={worldHandleResolved ? () => void onCreateGroup() : undefined}
+					title="No groups in this world"
+				>
 					Groups collect bots in this world for later access-control setup.
 				</EmptyState>
 			</>
@@ -68,21 +108,50 @@ export function BotGroupsTab({
 			{filteredGroups.length === 0 ?
 				<div className="empty compact-empty">No groups match this filter.</div>
 			:	<div className="bot-world-groups">
-					{filteredGroups.map((group) => (
-						<BotGroupSection
-							busy={busy}
-							group={group}
-							key={group.id}
-							onAddBots={() => setAddTarget(group)}
-							onDelete={() => setConfirmGroup(group)}
-							onRemoveMember={(bot) => onRemoveMember(group, bot)}
-							onUpdateTitle={(customTitle) => onUpdateTitle(group, customTitle)}
-						/>
-					))}
+					{filteredGroups.map((group) => {
+						const target: GroupDialogTarget = {
+							viewerId: currentUserId,
+							worldId: world.id,
+							worldHandle: world.handle,
+							itemId: group.id,
+							group,
+						};
+						return (
+							<BotGroupSection
+								busy={busy}
+								canAddBots={botsLoaded && worldHandleResolved}
+								canEdit={worldHandleResolved}
+								currentUserId={currentUserId}
+								group={group}
+								key={group.id}
+								matchesCurrentWorldTarget={matchesCurrentWorldTarget}
+								onAddBots={() => setAddTarget(target)}
+								onDelete={() => setConfirmGroup(target)}
+								onRemoveMember={(bot) => {
+									if (!matchesCurrentWorldTarget(target)) {
+										return Promise.resolve(false);
+									}
+									return onRemoveMember(group, bot, target);
+								}}
+								onUpdateTitle={(customTitle, editTarget) => {
+									if (!matchesCurrentWorldTarget(editTarget)) {
+										return Promise.resolve(false);
+									}
+									const liveGroup = resolveLiveGroup(editTarget);
+									if (!liveGroup) {
+										return Promise.resolve(false);
+									}
+									return onUpdateTitle(liveGroup, customTitle, editTarget);
+								}}
+								world={world}
+								worldHandleResolved={worldHandleResolved}
+							/>
+						);
+					})}
 				</div>
 			}
 			<div className="bot-group-create-row">
-				<button className="btn primary" disabled={busy} onClick={() => void onCreateGroup()} type="button">
+				<button className="btn primary" disabled={busy || !worldHandleResolved} onClick={() => void onCreateGroup()} type="button">
 					<Icon name="plus" size={14} />
 					New group
 				</button>
@@ -91,8 +160,19 @@ export function BotGroupsTab({
 				bots={bots}
 				busy={busy}
 				currentUserId={currentUserId}
-				group={addTarget}
-				onAdd={onAddMembers}
+				group={addTarget?.group ?? null}
+				onAdd={async (_group, botIds) => {
+					if (!addTarget || !botsLoaded) {
+						setAddTarget(null);
+						return false;
+					}
+					const liveGroup = resolveLiveGroup(addTarget);
+					if (!liveGroup) {
+						setAddTarget(null);
+						return false;
+					}
+					return onAddMembers(liveGroup, botIds, addTarget);
+				}}
 				onClose={() => setAddTarget(null)}
 				world={world}
 			/>
@@ -100,7 +180,7 @@ export function BotGroupsTab({
 				body={
 					confirmGroup ?
 						<>
-							This will delete <b>{confirmGroup.displayTitle}</b>. The bots themselves will not be deleted.
+							This will delete <b>{confirmGroup.group.displayTitle}</b>. The bots themselves will not be deleted.
 						</>
 					:	null
 				}
@@ -108,9 +188,15 @@ export function BotGroupsTab({
 				danger
 				onClose={() => setConfirmGroup(null)}
 				onConfirm={() => {
-					if (confirmGroup) {
-						void onDeleteGroup(confirmGroup);
+					if (!confirmGroup) {
+						return;
 					}
+					const liveGroup = resolveLiveGroup(confirmGroup);
+					if (!liveGroup) {
+						setConfirmGroup(null);
+						return;
+					}
+					void onDeleteGroup(liveGroup, confirmGroup);
 				}}
 				open={Boolean(confirmGroup)}
 				title="Delete this group?"
@@ -120,32 +206,53 @@ export function BotGroupsTab({
 }
 function BotGroupSection({
 	busy,
+	canAddBots,
+	canEdit,
+	currentUserId,
 	group,
+	matchesCurrentWorldTarget,
 	onAddBots,
 	onDelete,
 	onRemoveMember,
 	onUpdateTitle,
+	world,
+	worldHandleResolved,
 }: {
 	busy: boolean;
+	canAddBots: boolean;
+	canEdit: boolean;
+	currentUserId: string;
 	group: BotGroupSummary;
+	matchesCurrentWorldTarget: (target: WorldDialogTarget) => boolean;
 	onAddBots: () => void;
 	onDelete: () => void;
 	onRemoveMember: (bot: PublicBotSummary) => Promise<boolean>;
-	onUpdateTitle: (customTitle: string | null) => Promise<boolean>;
+	onUpdateTitle: (customTitle: string | null, target: GroupDialogTarget) => Promise<boolean>;
+	world: WorldView;
+	worldHandleResolved: boolean;
 }) {
-	const [editing, setEditing] = useState(false);
-		const [draft, setDraft] = useState(textValue(group.customTitle));
+	const [editTarget, setEditTarget] = useState<GroupDialogTarget | null>(null);
+	const editing = Boolean(editTarget);
+	const [draft, setDraft] = useState(textValue(group.customTitle));
 
 	useEffect(() => {
-			if (!editing) {
-				setDraft(textValue(group.customTitle));
-			}
+		if (!editing) {
+			setDraft(textValue(group.customTitle));
+		}
 	}, [editing, group.customTitle, group.id]);
 
+	useEffect(() => {
+		setEditTarget((current) => (current && matchesCurrentWorldTarget(current) ? current : null));
+	}, [currentUserId, world.handle, world.id, worldHandleResolved]);
+
 	async function saveTitle(): Promise<void> {
-		const ok = await onUpdateTitle(draft.trim() || null);
+		if (!editTarget || !matchesCurrentWorldTarget(editTarget)) {
+			setEditTarget(null);
+			return;
+		}
+		const ok = await onUpdateTitle(draft.trim() || null, editTarget);
 		if (ok) {
-			setEditing(false);
+			setEditTarget(null);
 		}
 	}
 
@@ -171,7 +278,7 @@ function BotGroupSection({
 						<button className="btn compact primary" disabled={busy} type="submit">
 							Save
 						</button>
-						<button className="btn compact ghost" disabled={busy} onClick={() => setEditing(false)} type="button">
+						<button className="btn compact ghost" disabled={busy} onClick={() => setEditTarget(null)} type="button">
 							Cancel
 						</button>
 					</form>
@@ -182,8 +289,16 @@ function BotGroupSection({
 						<button
 							aria-label="Edit group title"
 							className="icon-btn bot-group-title-edit-trigger"
-							disabled={busy}
-							onClick={() => setEditing(true)}
+							disabled={busy || !canEdit}
+							onClick={() =>
+								setEditTarget({
+									viewerId: currentUserId,
+									worldId: world.id,
+									worldHandle: world.handle,
+									itemId: group.id,
+									group,
+								})
+							}
 							title="Edit group title"
 							type="button"
 						>
@@ -196,7 +311,7 @@ function BotGroupSection({
 					<button
 						aria-label="Delete group"
 						className="icon-btn danger"
-						disabled={busy}
+						disabled={busy || !canEdit}
 						onClick={onDelete}
 						title="Delete group"
 						type="button"
@@ -209,7 +324,7 @@ function BotGroupSection({
 				{group.bots.map((bot) => (
 					<GroupMemberBotCard bot={bot} key={bot.id} onRemove={() => onRemoveMember(bot)} />
 				))}
-				<button className="bot-group-ghost-card" disabled={busy} onClick={onAddBots} type="button">
+				<button className="bot-group-ghost-card" disabled={busy || !canAddBots} onClick={onAddBots} type="button">
 					<Icon name="plus" size={22} />
 					<span>Add bots</span>
 				</button>

@@ -60,6 +60,7 @@ import {
 	updateThreadDocumentAuthorAvatar,
 	visibleForums,
 	worldAvatarMembersPromptSizeTitle,
+	type WorldDialogTarget,
 } from "./app-records";
 import {
 	canonicalizeCurrentPath,
@@ -208,6 +209,87 @@ type SessionState = {
 	user: PublicUser | null;
 };
 
+type WorldScopedListEntry<T> = {
+	viewerId: string | null;
+	worldId: string;
+	worldHandle: string;
+	items: T[];
+};
+
+type WorldScopedBotsEntry = WorldScopedListEntry<PublicBotSummary> & {
+	confirmedEmpty: boolean;
+};
+
+type WorldScopedThreadsEntry = {
+	viewerId: string | null;
+	worldId: string;
+	worldHandle: string;
+	threads: Record<string, ThreadDocument>;
+};
+
+type WorldListLoadState = {
+	status: "idle" | "loading" | "loaded" | "error";
+	viewerId: string | null;
+	worldHandle: string | null;
+	worldId: string | null;
+	error?: string;
+};
+
+type UnresolvedWorldState = {
+	mismatchedHandle: string;
+	status: "reloading" | "error";
+	error: string;
+};
+
+const idleWorldListLoadState: WorldListLoadState = {
+	status: "idle",
+	viewerId: null,
+	worldHandle: null,
+	worldId: null,
+};
+
+function worldScopedCacheKey(viewerId: string | null, worldId: string): string {
+	return `${viewerId ?? "anon"}:${worldId}`;
+}
+
+function validWorldScopedEntry<T extends { viewerId: string | null; worldId: string; worldHandle: string }>(
+	cache: Record<string, T>,
+	viewerId: string | null,
+	world: { id: string; handle: string } | null | undefined,
+	unresolvedWorldsById: Record<string, UnresolvedWorldState>,
+): T | null {
+	if (!world || unresolvedWorldsById[world.id]) {
+		return null;
+	}
+	const entry = cache[worldScopedCacheKey(viewerId, world.id)];
+	if (
+		!entry
+		|| entry.viewerId !== viewerId
+		|| entry.worldId !== world.id
+		|| entry.worldHandle !== world.handle
+	) {
+		return null;
+	}
+	return entry;
+}
+
+function matchingWorldLoadState(
+	state: WorldListLoadState,
+	viewerId: string | null,
+	world: { id: string; handle: string } | null | undefined,
+): WorldListLoadState | null {
+	if (!world) {
+		return null;
+	}
+	if (state.viewerId !== viewerId || state.worldHandle !== world.handle) {
+		return null;
+	}
+	if (state.worldId !== null && state.worldId !== world.id) {
+		return null;
+	}
+	return state;
+}
+
 /**
  * The boot screen is the only place status text still renders: everything the
  * app has to say after boot goes to a toast. Init failures are reported as an
@@ -240,17 +322,26 @@ function App() {
 		error?: string;
 	} | null>(null);
 	const activeOwnerWorldVisitKeyRef = useRef<string | null>(null);
-	const [worldForumsByWorldId, setWorldForumsByWorldIdState] = useState<Record<string, ForumSummary[]>>({});
-	const worldForumsByWorldIdRef = useRef<Record<string, ForumSummary[]>>({});
-	function setWorldForumsByWorldId(
-		next: Record<string, ForumSummary[]> | ((current: Record<string, ForumSummary[]>) => Record<string, ForumSummary[]>),
+	const [worldForumsCache, setWorldForumsCacheState] = useState<Record<string, WorldScopedListEntry<ForumSummary>>>({});
+	const worldForumsCacheRef = useRef<Record<string, WorldScopedListEntry<ForumSummary>>>({});
+	function setWorldForumsCache(
+		next:
+			| Record<string, WorldScopedListEntry<ForumSummary>>
+			| ((current: Record<string, WorldScopedListEntry<ForumSummary>>) => Record<string, WorldScopedListEntry<ForumSummary>>),
 	): void {
-		const resolved = typeof next === "function" ? next(worldForumsByWorldIdRef.current) : next;
-		worldForumsByWorldIdRef.current = resolved;
-		setWorldForumsByWorldIdState(resolved);
+		const resolved = typeof next === "function" ? next(worldForumsCacheRef.current) : next;
+		worldForumsCacheRef.current = resolved;
+		setWorldForumsCacheState(resolved);
 	}
+	const [worldForumsLoadState, setWorldForumsLoadState] = useState<WorldListLoadState>(idleWorldListLoadState);
 	const forumsRequestSeqRef = useRef(0);
-	const [bots, setBots] = useState<BotSummary[]>([]);
+	const [bots, setBotsState] = useState<BotSummary[]>([]);
+	const botsRef = useRef<BotSummary[]>([]);
+	function setBots(next: BotSummary[] | ((current: BotSummary[]) => BotSummary[])): void {
+		const resolved = typeof next === "function" ? next(botsRef.current) : next;
+		botsRef.current = resolved;
+		setBotsState(resolved);
+	}
 	const [accountBotsStatus, setAccountBotsStatus] = useState<"unloaded" | "loading" | "loaded" | "error">("unloaded");
 	const [accountBotsError, setAccountBotsError] = useState("");
 	const botsRequestSeqRef = useRef(0);
@@ -261,18 +352,25 @@ function App() {
 		error?: string;
 	} | null>(null);
 	const activeOwnerBotVisitKeyRef = useRef<string | null>(null);
-	const [worldBotsByWorldId, setWorldBotsByWorldId] = useState<Record<string, PublicBotSummary[]>>({});
-	const [worldBotsConfirmedEmptyById, setWorldBotsConfirmedEmptyById] = useState<Record<string, boolean>>({});
-	const [worldBotsLoadState, setWorldBotsLoadState] = useState<{
-		status: "idle" | "loading" | "loaded" | "error";
-		worldHandle: string | null;
-		worldId: string | null;
-		error?: string;
-	}>({ status: "idle", worldHandle: null, worldId: null });
+	const [worldBotsCache, setWorldBotsCache] = useState<Record<string, WorldScopedBotsEntry>>({});
+	const [worldBotsLoadState, setWorldBotsLoadState] = useState<WorldListLoadState>(idleWorldListLoadState);
 	const worldBotsRequestSeqRef = useRef(0);
 	const activeWorldIdRef = useRef<string | null>(null);
-	const [botGroupsByWorldId, setBotGroupsByWorldId] = useState<Record<string, BotGroupSummary[]>>({});
+	const [worldGroupsCache, setWorldGroupsCache] = useState<Record<string, WorldScopedListEntry<BotGroupSummary>>>({});
+	const [worldGroupsLoadState, setWorldGroupsLoadState] = useState<WorldListLoadState>(idleWorldListLoadState);
 	const botGroupsRequestSeqRef = useRef(0);
+	const [unresolvedWorldsById, setUnresolvedWorldsByIdState] = useState<Record<string, UnresolvedWorldState>>({});
+	const unresolvedWorldsByIdRef = useRef<Record<string, UnresolvedWorldState>>({});
+	function setUnresolvedWorldsById(
+		next:
+			| Record<string, UnresolvedWorldState>
+			| ((current: Record<string, UnresolvedWorldState>) => Record<string, UnresolvedWorldState>),
+	): void {
+		const resolved = typeof next === "function" ? next(unresolvedWorldsByIdRef.current) : next;
+		unresolvedWorldsByIdRef.current = resolved;
+		setUnresolvedWorldsByIdState(resolved);
+	}
+	const inFlightWorldsReloadRef = useRef<{ viewerGen: number; worldId: string; mismatchedHandle: string } | null>(null);
 	/*
 	 * Forum visit state invariants:
 	 * - One record owns the active forum visit: { visitId, viewerGeneration, forumId,
@@ -347,7 +445,7 @@ function App() {
 	const viewerGenerationRef = useRef(0);
 	const [viewerGeneration, setViewerGeneration] = useState(0);
 	const [forumRestoredSortById, setForumRestoredSortById] = useState<Record<string, string>>({});
-	const [threadDocuments, setThreadDocuments] = useState<Record<string, ThreadDocument>>({});
+	const [worldThreadsCache, setWorldThreadsCache] = useState<Record<string, WorldScopedThreadsEntry>>({});
 	const [route, setRoute] = useState<Route>(initialRoute.route);
 	const [activeWorldHandle, setActiveWorldHandle] = useState<string | null>(
 		initialRoute.worldHandle ?? null,
@@ -475,23 +573,92 @@ function App() {
 	const uiText = useUiTextLocale(effectiveUiLocale);
 	const currentUser = session.authenticated ? session.user : null;
 	const currentViewerId = currentUser?.id ?? null;
+	const currentViewerIdRef = useRef<string | null>(currentViewerId);
+	currentViewerIdRef.current = currentViewerId;
 	const isAuthenticated = Boolean(currentUser);
 	const previousViewerIdRef = useRef<string | null>(currentViewerId);
 
 	function findForumById(forumId: string): ForumSummary | null {
-		const worldId = activeWorldIdRef.current;
-		if (worldId) {
-			const match = (worldForumsByWorldIdRef.current[worldId] ?? []).find((item) => item.id === forumId);
+		const viewerId = currentViewerIdRef.current;
+		const worldsById = new Map(worldsRef.current.map((world) => [world.id, world]));
+		const activeId = activeWorldIdRef.current;
+		if (activeId) {
+			const active = worldsById.get(activeId) ?? null;
+			const entry = validWorldScopedEntry(worldForumsCacheRef.current, viewerId, active, unresolvedWorldsByIdRef.current);
+			const match = entry?.items.find((item) => item.id === forumId);
 			if (match) return match;
 		}
-		for (const forums of Object.values(worldForumsByWorldIdRef.current)) {
-			const match = forums.find((item) => item.id === forumId);
+		for (const world of worldsRef.current) {
+			const entry = validWorldScopedEntry(worldForumsCacheRef.current, viewerId, world, unresolvedWorldsByIdRef.current);
+			const match = entry?.items.find((item) => item.id === forumId);
 			if (match) return match;
 		}
 		return null;
 	}
 
-	function resetForumStateForViewerChange(): void {
+	function dropWorldScopedCachesForWorld(worldId: string): void {
+		const dropForWorld = <T extends { worldId: string }>(current: Record<string, T>): Record<string, T> => {
+			let changed = false;
+			const next: Record<string, T> = {};
+			for (const [key, entry] of Object.entries(current)) {
+				if (entry.worldId === worldId) {
+					changed = true;
+				} else {
+					next[key] = entry;
+				}
+			}
+			return changed ? next : current;
+		};
+		setWorldBotsCache(dropForWorld);
+		setWorldForumsCache(dropForWorld);
+		setWorldGroupsCache(dropForWorld);
+		setWorldThreadsCache(dropForWorld);
+		setWorldBotsLoadState((current) => current.worldId === worldId ? idleWorldListLoadState : current);
+		setWorldForumsLoadState((current) => current.worldId === worldId ? idleWorldListLoadState : current);
+		setWorldGroupsLoadState((current) => current.worldId === worldId ? idleWorldListLoadState : current);
+	}
+
+	function clearUnresolvedWorld(worldId: string): void {
+		setUnresolvedWorldsById((current) => {
+			if (!hasOwn(current, worldId)) return current;
+			const next = { ...current };
+			delete next[worldId];
+			return next;
+		});
+	}
+
+	function applyLoadedWorldList(nextWorlds: PublicWorldListSummary[]): void {
+		const nextById = new Map(nextWorlds.map((world) => [world.id, world]));
+		for (const previousWorld of worldsRef.current) {
+			const nextWorld = nextById.get(previousWorld.id);
+			if (!nextWorld || nextWorld.handle !== previousWorld.handle) {
+				dropWorldScopedCachesForWorld(previousWorld.id);
+				clearUnresolvedWorld(previousWorld.id);
+			}
+		}
+		setWorlds(nextWorlds);
+	}
+
+	function hasResolvedWorldTarget(
+		expectedViewerId: string | null,
+		worldId: string,
+		worldHandle: string,
+	): boolean {
+		if (currentViewerIdRef.current !== expectedViewerId) {
+			return false;
+		}
+		if (unresolvedWorldsByIdRef.current[worldId]) {
+			return false;
+		}
+		const currentWorld = worldsRef.current.find((world) => world.id === worldId);
+		return Boolean(currentWorld && currentWorld.handle === worldHandle);
+	}
+
+	const canSubmitWorldTarget = useCallback((target: WorldDialogTarget): boolean => {
+		return hasResolvedWorldTarget(target.viewerId, target.worldId, target.worldHandle);
+	}, []);
+
+	function resetViewerScopedState(): void {
 		viewerGenerationRef.current += 1;
 		setViewerGeneration(viewerGenerationRef.current);
 		// Monotonic lifetime visitId, requestedGeneration, and requestId counters are never reset.
@@ -504,6 +671,22 @@ function App() {
 		storedUnfilteredSortByForumRef.current = {};
 		setForumRestoredSortById({});
 		setForumVisit(null);
+		setWorldBotsCache({});
+		setWorldBotsLoadState(idleWorldListLoadState);
+		setWorldForumsCache({});
+		setWorldForumsLoadState(idleWorldListLoadState);
+		setWorldGroupsCache({});
+		setWorldGroupsLoadState(idleWorldListLoadState);
+		setWorldThreadsCache({});
+		setUnresolvedWorldsById({});
+		inFlightWorldsReloadRef.current = null;
+		setOwnerBotVisit(null);
+		activeOwnerBotVisitKeyRef.current = null;
+		setOwnerWorldVisit(null);
+		activeOwnerWorldVisitKeyRef.current = null;
+		setBots([]);
+		setAccountBotsStatus("unloaded");
+		setAccountBotsError("");
 	}
 
 	useEffect(() => {
@@ -511,7 +694,7 @@ function App() {
 			return;
 		}
 		previousViewerIdRef.current = currentViewerId;
-		resetForumStateForViewerChange();
+		resetViewerScopedState();
 	}, [currentViewerId]);
 
 	useEffect(() => {
@@ -523,14 +706,16 @@ function App() {
 	useEffect(() => {
 		if (!session.authenticated || !session.user) {
 			setUserProfile(null);
-			setBotGroupsByWorldId({});
+			setWorldGroupsCache({});
+			setWorldGroupsLoadState(idleWorldListLoadState);
 			setHumanNotifications({ unreadCount: 0, notifications: [] });
 			setSubscriptions([]);
 			setSubscriptionTreeResponse(null);
 			return undefined;
 		}
 		if (!session.user.profileComplete) {
-			setBotGroupsByWorldId({});
+			setWorldGroupsCache({});
+			setWorldGroupsLoadState(idleWorldListLoadState);
 			setHumanNotifications({ unreadCount: 0, notifications: [] });
 			setSubscriptions([]);
 			setSubscriptionTreeResponse(null);
@@ -586,27 +771,29 @@ function App() {
 	const botsByWorld = useMemo<Record<string, PublicBotSummary[]>>(() => {
 		const byHandle: Record<string, PublicBotSummary[]> = {};
 		for (const world of worlds) {
-			if (hasOwn(worldBotsByWorldId, world.id)) {
-				byHandle[world.handle] = worldBotsByWorldId[world.id] ?? [];
+			const entry = validWorldScopedEntry(worldBotsCache, currentViewerId, world, unresolvedWorldsById);
+			if (entry) {
+				byHandle[world.handle] = entry.items;
 			}
 		}
 		return byHandle;
-	}, [worldBotsByWorldId, worlds]);
+	}, [currentViewerId, unresolvedWorldsById, worldBotsCache, worlds]);
 
 	const forumsByWorld = useMemo<Record<string, ForumSummary[]>>(() => {
 		const byHandle: Record<string, ForumSummary[]> = {};
 		for (const world of worlds) {
-			if (hasOwn(worldForumsByWorldId, world.id)) {
-				byHandle[world.handle] = worldForumsByWorldId[world.id] ?? [];
+			const entry = validWorldScopedEntry(worldForumsCache, currentViewerId, world, unresolvedWorldsById);
+			if (entry) {
+				byHandle[world.handle] = entry.items;
 			}
 		}
 		return byHandle;
-	}, [worldForumsByWorldId, worlds]);
+	}, [currentViewerId, unresolvedWorldsById, worldForumsCache, worlds]);
 
 	const worldViews = useMemo<WorldView[]>(() => {
 		return worlds.map((world) => {
-			const loadedBots = hasOwn(worldBotsByWorldId, world.id) ? worldBotsByWorldId[world.id] : undefined;
-			const loadedForums = hasOwn(worldForumsByWorldId, world.id) ? worldForumsByWorldId[world.id] : undefined;
+			const loadedBots = validWorldScopedEntry(worldBotsCache, currentViewerId, world, unresolvedWorldsById)?.items;
+			const loadedForums = validWorldScopedEntry(worldForumsCache, currentViewerId, world, unresolvedWorldsById)?.items;
 			return {
 				...world,
 				bannerIdx: hash(world.handle) % banners.length,
@@ -616,7 +803,7 @@ function App() {
 				myBotCount: bots.filter((bot) => bot.homeWorldId === world.id).length,
 			};
 		});
-	}, [bots, session.user, worldBotsByWorldId, worldForumsByWorldId, worlds]);
+	}, [bots, currentViewerId, session.user, unresolvedWorldsById, worldBotsCache, worldForumsCache, worlds]);
 
 	const activeWorld = useMemo(
 		() => worldViews.find((world) => world.handle === activeWorldHandle) ?? null,
@@ -626,7 +813,7 @@ function App() {
 	activeWorldIdRef.current = activeWorld?.id ?? null;
 
 	useEffect(() => {
-		if (activeWorld) {
+		if (activeWorld && !unresolvedWorldsByIdRef.current[activeWorld.id]) {
 			void loadForums(activeWorld.handle, activeWorld.id);
 			void loadWorldBots(activeWorld.handle, activeWorld.id);
 			if (session.authenticated && session.user?.profileComplete) {
@@ -662,9 +849,27 @@ function App() {
 			? ownedWorld
 			: null;
 	}, [activeOwnerWorldVisit?.status, activeOwnerWorldVisit?.world, editWorld, session.user?.id]);
+	const activeWorldUnresolved = activeWorld ? (unresolvedWorldsById[activeWorld.id] ?? null) : null;
+	const activeWorldHandleResolved = Boolean(activeWorld && !activeWorldUnresolved);
+	const activeWorldForumsEntry = validWorldScopedEntry(worldForumsCache, currentViewerId, activeWorld, unresolvedWorldsById);
+	const worldForumsLoaded = Boolean(activeWorldForumsEntry);
+	const activeWorldForumsState = matchingWorldLoadState(worldForumsLoadState, currentViewerId, activeWorld);
+	const activeWorldForumsLoadStatus: "idle" | "loading" | "loaded" | "error" =
+		activeWorldUnresolved ?
+			(activeWorldUnresolved.status === "error" ? "error" : "loading")
+		: activeWorldForumsState?.status === "error" ? "error"
+		: activeWorldForumsState?.status === "loading" ? "loading"
+		: worldForumsLoaded ? "loaded"
+		: "idle";
+	const activeWorldForumsError =
+		activeWorldUnresolved?.status === "error" ? activeWorldUnresolved.error
+		: activeWorldForumsState?.status === "error" ? (activeWorldForumsState.error ?? "World forums could not be loaded.")
+		: "";
 	const activeForums = useMemo<ForumSummary[]>(
-		() => activeWorld ? (worldForumsByWorldId[activeWorld.id] ?? []).filter((forum) => forum.worldId === activeWorld.id) : [],
-		[activeWorld, worldForumsByWorldId],
+		() => activeWorld && activeWorldForumsEntry
+			? activeWorldForumsEntry.items.filter((forum) => forum.worldId === activeWorld.id)
+			: [],
+		[activeWorld, activeWorldForumsEntry],
 	);
 	const activeForum = activeForums.find((forum) => forum.handle === activeForumHandle) ?? null;
 	const activeForumVisit =
@@ -675,33 +880,55 @@ function App() {
 		&& forumVisit.viewerGeneration === viewerGeneration
 			? forumVisit
 			: null;
-	const activeWorldBotsState =
-		activeWorld
-		&& worldBotsLoadState.worldHandle === activeWorld.handle
-		&& (worldBotsLoadState.worldId === null || worldBotsLoadState.worldId === activeWorld.id)
-			? worldBotsLoadState
-			: null;
-	const worldBotsLoaded = Boolean(activeWorld && hasOwn(worldBotsByWorldId, activeWorld.id));
+	const activeWorldBotsEntry = validWorldScopedEntry(worldBotsCache, currentViewerId, activeWorld, unresolvedWorldsById);
+	const activeWorldBotsState = matchingWorldLoadState(worldBotsLoadState, currentViewerId, activeWorld);
+	const worldBotsLoaded = Boolean(activeWorldBotsEntry);
+	const activeWorldBotsConfirmedEmpty = Boolean(activeWorldBotsEntry?.confirmedEmpty && activeWorldBotsEntry.items.length === 0);
 	const activeWorldBotsLoadStatus: "idle" | "loading" | "loaded" | "error" =
-		activeWorldBotsState?.status === "error" ? "error"
+		activeWorldUnresolved ?
+			(activeWorldUnresolved.status === "error" ? "error" : "loading")
+		: activeWorldBotsState?.status === "error" ? "error"
 		: activeWorldBotsState?.status === "loading" ? "loading"
 		: worldBotsLoaded ? "loaded"
 		: "idle";
+	const activeWorldBotsError =
+		activeWorldUnresolved?.status === "error" ? activeWorldUnresolved.error
+		: activeWorldBotsState?.status === "error" ? (activeWorldBotsState.error ?? "World participants could not be loaded.")
+		: "";
 	const activeBots = useMemo<PublicBotSummary[]>(
 		() => {
-			if (!activeWorld || !worldBotsLoaded) {
+			if (!activeWorld || !activeWorldBotsEntry) {
 				return [];
 			}
-			return (worldBotsByWorldId[activeWorld.id] ?? []).filter((bot) => bot.homeWorldId === activeWorld.id);
+			return activeWorldBotsEntry.items.filter((bot) => bot.homeWorldId === activeWorld.id);
 		},
-		[activeWorld, worldBotsByWorldId, worldBotsLoaded],
+		[activeWorld, activeWorldBotsEntry],
 	);
+	const activeWorldGroupsEntry = validWorldScopedEntry(worldGroupsCache, currentViewerId, activeWorld, unresolvedWorldsById);
+	const worldGroupsLoaded = Boolean(activeWorldGroupsEntry);
+	const activeWorldGroupsState = matchingWorldLoadState(worldGroupsLoadState, currentViewerId, activeWorld);
+	const activeWorldGroupsLoadStatus: "idle" | "loading" | "loaded" | "error" =
+		activeWorldUnresolved ?
+			(activeWorldUnresolved.status === "error" ? "error" : "loading")
+		: activeWorldGroupsState?.status === "error" ? "error"
+		: activeWorldGroupsState?.status === "loading" ? "loading"
+		: worldGroupsLoaded ? "loaded"
+		: "idle";
+	const activeWorldGroupsError =
+		activeWorldUnresolved?.status === "error" ? activeWorldUnresolved.error
+		: activeWorldGroupsState?.status === "error" ? (activeWorldGroupsState.error ?? "World groups could not be loaded.")
+		: "";
 	const activeBotGroups = useMemo<BotGroupSummary[]>(
-		() => activeWorld ? (botGroupsByWorldId[activeWorld.id] ?? []).filter((group) => group.worldId === activeWorld.id) : [],
-		[activeWorld, botGroupsByWorldId],
+		() => activeWorld && activeWorldGroupsEntry
+			? activeWorldGroupsEntry.items.filter((group) => group.worldId === activeWorld.id)
+			: [],
+		[activeWorld, activeWorldGroupsEntry],
 	);
 	const activeThreads = activeForumVisit?.shown?.threads ?? [];
-	const activeThread = activeThreadId ? (threadDocuments[activeThreadId] ?? null) : null;
+	const activeWorldThreadsEntry = validWorldScopedEntry(worldThreadsCache, currentViewerId, activeWorld, unresolvedWorldsById);
+	const activeThread = activeThreadId && activeWorldThreadsEntry
+		? (activeWorldThreadsEntry.threads[activeThreadId] ?? null)
+		: null;
 	const resolvedPublicBot = useMemo<PublicBotSummary | null>(() => {
 		if (!activeWorld || !activeBotHandle || !worldBotsLoaded) {
 			return null;
@@ -750,7 +977,30 @@ function App() {
 		visitOwnedBot ? worldViews.find((world) => world.id === visitOwnedBot.homeWorldId) ?? activeWorld : null;
 	const retryActiveWorldBots = useCallback(() => {
 		if (!activeWorld) return;
+		const unresolved = unresolvedWorldsByIdRef.current[activeWorld.id];
+		if (unresolved) {
+			void reloadWorldsAfterMismatch(activeWorld.id, unresolved.mismatchedHandle);
+			return;
+		}
 		void loadWorldBots(activeWorld.handle, activeWorld.id);
+	}, [activeWorld]);
+	const retryActiveWorldForums = useCallback(() => {
+		if (!activeWorld) return;
+		const unresolved = unresolvedWorldsByIdRef.current[activeWorld.id];
+		if (unresolved) {
+			void reloadWorldsAfterMismatch(activeWorld.id, unresolved.mismatchedHandle);
+			return;
+		}
+		void loadForums(activeWorld.handle, activeWorld.id);
+	}, [activeWorld]);
+	const retryActiveWorldGroups = useCallback(() => {
+		if (!activeWorld) return;
+		const unresolved = unresolvedWorldsByIdRef.current[activeWorld.id];
+		if (unresolved) {
+			void reloadWorldsAfterMismatch(activeWorld.id, unresolved.mismatchedHandle);
+			return;
+		}
+		void loadBotGroups(activeWorld.handle, activeWorld.id);
 	}, [activeWorld]);
 	const retryOwnerBotVisit = useCallback(() => {
 		if (!ownerBotVisitKey || !activeWorld || !activeBotHandle) return;
@@ -1150,10 +1400,13 @@ function App() {
 			}
 			if (route === "world-edit" || route === "world-avatar") {
 				if (editWorld) {
-					const requests: Promise<unknown>[] = [
-						loadForums(editWorld.handle, editWorld.id),
-						loadWorldBots(editWorld.handle, editWorld.id),
-					];
+					const unresolved = unresolvedWorldsByIdRef.current[editWorld.id];
+					const requests: Promise<unknown>[] = unresolved
+						? [reloadWorldsAfterMismatch(editWorld.id, unresolved.mismatchedHandle)]
+						: [
+							loadForums(editWorld.handle, editWorld.id),
+							loadWorldBots(editWorld.handle, editWorld.id),
+						];
 					if (isEditWorldOwner && ownerWorldVisitKey) {
 						requests.push(loadOwnerWorldVisit(ownerWorldVisitKey, routeVisitSeq, editWorld.id).catch(() => undefined));
 					}
@@ -1171,7 +1424,16 @@ function App() {
 				) &&
 				activeWorld
 			) {
-				const requests: Promise<unknown>[] = [loadForums(activeWorld.handle, activeWorld.id), loadWorldBots(activeWorld.handle, activeWorld.id)];
+				const unresolved = unresolvedWorldsByIdRef.current[activeWorld.id];
+				const requests: Promise<unknown>[] = unresolved
+					? [reloadWorldsAfterMismatch(activeWorld.id, unresolved.mismatchedHandle)]
+					: [
+						loadForums(activeWorld.handle, activeWorld.id),
+						loadWorldBots(activeWorld.handle, activeWorld.id),
+						...(route === "world" && session.authenticated && session.user?.profileComplete
+							? [loadBotGroups(activeWorld.handle, activeWorld.id)]
+							: []),
+					];
 				if (isAuthenticated && isBotRoute && ownerBotVisitKey && activeBotHandle) {
 					requests.push(loadOwnerBotVisit(ownerBotVisitKey, activeWorld.id, activeBotHandle).catch(() => undefined));
 				} else if (isAuthenticated) {
@@ -1218,6 +1480,12 @@ function App() {
 			]);
 			const nextSession: SessionState =
 				sessionResult.ok ? sessionResult.data : { authenticated: false, user: null };
+			const nextViewerId = nextSession.authenticated ? (nextSession.user?.id ?? null) : null;
+			if (previousViewerIdRef.current !== nextViewerId) {
+				previousViewerIdRef.current = nextViewerId;
+				currentViewerIdRef.current = nextViewerId;
+				resetViewerScopedState();
+			}
 
 			if (sessionResult.ok) {
 				setSession(nextSession);
@@ -1237,7 +1505,7 @@ function App() {
 
 			const nextWorlds = worldsResult.data.worlds;
 			if (worldsSyncSeqRef.current === startedWorldsSyncSeq) {
-				setWorlds(nextWorlds);
+				applyLoadedWorldList(nextWorlds);
 				setActiveWorldHandle((current) => {
 					if (current && nextWorlds.some((world) => world.handle === current)) {
 						return current;
@@ -1277,15 +1545,108 @@ function App() {
 		}
 	}
 
+	async function reloadWorldsAfterMismatch(worldId: string, mismatchedHandle: string): Promise<void> {
+		const startedViewerGen = viewerGenerationRef.current;
+		const inFlight = inFlightWorldsReloadRef.current;
+		if (
+			inFlight
+			&& inFlight.viewerGen === startedViewerGen
+			&& inFlight.worldId === worldId
+			&& inFlight.mismatchedHandle === mismatchedHandle
+		) {
+			return;
+		}
+		inFlightWorldsReloadRef.current = { viewerGen: startedViewerGen, worldId, mismatchedHandle };
+		setUnresolvedWorldsById((current) => ({
+			...current,
+			[worldId]: {
+				mismatchedHandle,
+				status: "reloading",
+				error: "World handle now refers to a different world.",
+			},
+		}));
+		const startedWorldsSyncSeq = ++worldsSyncSeqRef.current;
+		try {
+			const worldsResult = await api<{ worlds: PublicWorldListSummary[] }>("/api/worlds");
+			if (viewerGenerationRef.current !== startedViewerGen) {
+				return;
+			}
+			if (!worldsResult.ok) {
+				setUnresolvedWorldsById((current) =>
+					hasOwn(current, worldId)
+						? {
+							...current,
+							[worldId]: {
+								mismatchedHandle,
+								status: "error",
+								error: worldsResult.message,
+							},
+						}
+						: current,
+				);
+				reportError(worldsResult.message);
+				return;
+			}
+			if (worldsSyncSeqRef.current !== startedWorldsSyncSeq) {
+				return;
+			}
+			const nextWorlds = worldsResult.data.worlds;
+			applyLoadedWorldList(nextWorlds);
+			const reloadedWorld = nextWorlds.find((world) => world.id === worldId) ?? null;
+			if (!reloadedWorld || reloadedWorld.handle !== mismatchedHandle) {
+				clearUnresolvedWorld(worldId);
+			} else {
+				setUnresolvedWorldsById((current) => ({
+					...current,
+					[worldId]: {
+						mismatchedHandle,
+						status: "error",
+						error: "World handle now refers to a different world.",
+					},
+				}));
+			}
+		} finally {
+			const currentInFlight = inFlightWorldsReloadRef.current;
+			if (
+				currentInFlight
+				&& currentInFlight.viewerGen === startedViewerGen
+				&& currentInFlight.worldId === worldId
+				&& currentInFlight.mismatchedHandle === mismatchedHandle
+			) {
+				inFlightWorldsReloadRef.current = null;
+			}
+		}
+	}
+
+	function handleWorldHandleMismatch(worldId: string | null, mismatchedHandle: string): void {
+		reportError("World handle now refers to a different world.");
+		if (!worldId) {
+			return;
+		}
+		dropWorldScopedCachesForWorld(worldId);
+		void reloadWorldsAfterMismatch(worldId, mismatchedHandle);
+	}
+
 	async function loadForums(worldHandle: string, worldIdOverride?: string): Promise<ForumSummary[]> {
 		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = currentViewerIdRef.current;
 		const startedWorldId = worldIdOverride ?? worldsRef.current.find((world) => world.handle === worldHandle)?.id ?? null;
+		if (startedWorldId && unresolvedWorldsByIdRef.current[startedWorldId]) {
+			return [];
+		}
 		const requestSeq = ++forumsRequestSeqRef.current;
+		setWorldForumsLoadState({
+			status: "loading",
+			viewerId: startedViewerId,
+			worldHandle,
+			worldId: startedWorldId,
+		});
 		const result = await api<{ worldId?: string; forums: ForumSummary[] }>(
 			`/api/worlds/${encodeURIComponent(worldHandle)}/forums`,
 		);
 		if (
 			viewerGenerationRef.current !== startedViewerGen
+			|| currentViewerIdRef.current !== startedViewerId
 			|| forumsRequestSeqRef.current !== requestSeq
 			|| activeWorldHandleRef.current !== worldHandle
 		) {
@@ -1299,7 +1660,17 @@ function App() {
 		if (expectedWorldId && activeWorldIdRef.current && activeWorldIdRef.current !== expectedWorldId) {
 			return [];
 		}
+		if (expectedWorldId && unresolvedWorldsByIdRef.current[expectedWorldId]) {
+			return [];
+		}
 		if (!result.ok) {
+			setWorldForumsLoadState({
+				status: "error",
+				viewerId: startedViewerId,
+				worldHandle,
+				worldId: expectedWorldId,
+				error: result.message,
+			});
 			reportError(result.message);
 			return [];
 		}
@@ -1312,22 +1683,40 @@ function App() {
 			),
 		);
 		if (worldIdMismatch) {
-			reportError("World handle now refers to a different world.");
+			handleWorldHandleMismatch(expectedWorldId, worldHandle);
 			return [];
 		}
 		const resolvedWorldId = responseWorldId ?? expectedWorldId ?? result.data.forums[0]?.worldId ?? null;
 		if (resolvedWorldId && activeWorldIdRef.current && activeWorldIdRef.current !== resolvedWorldId) {
 			return [];
 		}
+		if (resolvedWorldId && !hasResolvedWorldTarget(startedViewerId, resolvedWorldId, worldHandle)) {
+			return [];
+		}
 		const scopedForums = resolvedWorldId
 			? result.data.forums.filter((forum) => forum.worldId === resolvedWorldId)
 			: result.data.forums;
 		if (resolvedWorldId) {
-			setWorldForumsByWorldId((current) => ({ ...current, [resolvedWorldId]: scopedForums }));
+			const cacheKey = worldScopedCacheKey(startedViewerId, resolvedWorldId);
+			setWorldForumsCache((current) => ({
+				...current,
+				[cacheKey]: {
+					viewerId: startedViewerId,
+					worldId: resolvedWorldId,
+					worldHandle,
+					items: scopedForums,
+				},
+			}));
 		}
+		setWorldForumsLoadState({
+			status: "loaded",
+			viewerId: startedViewerId,
+			worldHandle,
+			worldId: resolvedWorldId,
+		});
 		setWorlds((current) =>
 			current.map((world) =>
-				(resolvedWorldId ? world.id === resolvedWorldId : world.handle === worldHandle)
+				(resolvedWorldId ? world.id === resolvedWorldId && world.handle === worldHandle : world.handle === worldHandle)
 					? { ...world, forumCount: visibleForums(scopedForums).length }
 					: world,
 			),
@@ -1344,53 +1733,11 @@ function App() {
 		if (!previousHandle || previousHandle === nextHandle) {
 			return;
 		}
-		setWorldBotsByWorldId((current) => {
-			if (!hasOwn(current, worldId)) return current;
-			return {
-				...current,
-				[worldId]: (current[worldId] ?? [])
-					.filter((bot) => bot.homeWorldId === worldId)
-					.map((bot) => ({ ...bot, homeWorldHandle: nextHandle })),
-			};
-		});
-		setWorldBotsLoadState((current) =>
-			current.worldId === worldId
-				? { ...current, worldHandle: nextHandle, worldId }
-				: current,
-		);
-		setWorldForumsByWorldId((current) => {
-			if (!hasOwn(current, worldId)) return current;
-			return {
-				...current,
-				[worldId]: (current[worldId] ?? [])
-					.filter((forum) => forum.worldId === worldId)
-					.map((forum) => ({ ...forum, worldHandle: nextHandle })),
-			};
-		});
-		setBotGroupsByWorldId((current) => {
-			if (!hasOwn(current, worldId)) return current;
-			return {
-				...current,
-				[worldId]: (current[worldId] ?? [])
-					.filter((group) => group.worldId === worldId)
-					.map((group) =>
-						botGroupWithBots(
-							group,
-							group.bots.map((bot) => bot.homeWorldId === worldId ? { ...bot, homeWorldHandle: nextHandle } : bot),
-						),
-					),
-			};
-		});
-		setBots((current) =>
-			current.map((bot) =>
-				bot.homeWorldId === worldId
-					? { ...bot, homeWorldHandle: nextHandle }
-					: bot,
-			),
-		);
-		setThreadDocuments((current) =>
-			renameThreadDocuments(current, { worldId, worldHandle: previousHandle, nextWorldHandle: nextHandle }),
-		);
+		dropWorldScopedCachesForWorld(worldId);
+		clearUnresolvedWorld(worldId);
+		if (botsRef.current.some((bot) => bot.homeWorldId === worldId)) {
+			setAccountBotsStatus("unloaded");
+		}
 		if (
 			(routeRef.current === "world-edit" || routeRef.current === "world-avatar")
 			&& (expectedOwnerWorldVisitKey === undefined || activeOwnerWorldVisitKeyRef.current === expectedOwnerWorldVisitKey)
@@ -1407,15 +1754,28 @@ function App() {
 
 	async function loadWorldBots(worldHandle: string, worldIdOverride?: string): Promise<PublicBotSummary[]> {
 		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = currentViewerIdRef.current;
 		const startedWorldId = worldIdOverride ?? worldsRef.current.find((world) => world.handle === worldHandle)?.id ?? null;
+		if (startedWorldId && unresolvedWorldsByIdRef.current[startedWorldId]) {
+			return [];
+		}
 		const requestSeq = ++worldBotsRequestSeqRef.current;
 		if (startedWorldId) {
-			setWorldBotsConfirmedEmptyById((current) => (
-				current[startedWorldId] ? { ...current, [startedWorldId]: false } : current
-			));
+			const cacheKey = worldScopedCacheKey(startedViewerId, startedWorldId);
+			setWorldBotsCache((current) => {
+				const existing = current[cacheKey];
+				if (!existing || !existing.confirmedEmpty) {
+					return current;
+				}
+				return {
+					...current,
+					[cacheKey]: { ...existing, confirmedEmpty: false },
+				};
+			});
 		}
 		setWorldBotsLoadState({
 			status: "loading",
+			viewerId: startedViewerId,
 			worldHandle,
 			worldId: startedWorldId,
 		});
@@ -1424,6 +1784,7 @@ function App() {
 		);
 		if (
 			viewerGenerationRef.current !== startedViewerGen
+			|| currentViewerIdRef.current !== startedViewerId
 			|| worldBotsRequestSeqRef.current !== requestSeq
 			|| activeWorldHandleRef.current !== worldHandle
 		) {
@@ -1437,9 +1798,13 @@ function App() {
 		if (expectedWorldId && activeWorldIdRef.current && activeWorldIdRef.current !== expectedWorldId) {
 			return [];
 		}
+		if (expectedWorldId && unresolvedWorldsByIdRef.current[expectedWorldId]) {
+			return [];
+		}
 		if (!result.ok) {
 			setWorldBotsLoadState({
 				status: "error",
+				viewerId: startedViewerId,
 				worldHandle,
 				worldId: expectedWorldId,
 				error: result.message,
@@ -1456,41 +1821,39 @@ function App() {
 			),
 		);
 		if (worldIdMismatch) {
-			if (expectedWorldId) {
-				setWorldBotsConfirmedEmptyById((current) => (
-					current[expectedWorldId] ? { ...current, [expectedWorldId]: false } : current
-				));
-			}
-			const message = "World handle now refers to a different world.";
-			setWorldBotsLoadState({
-				status: "error",
-				worldHandle,
-				worldId: expectedWorldId,
-				error: message,
-			});
-			reportError(message);
+			handleWorldHandleMismatch(expectedWorldId, worldHandle);
 			return [];
 		}
 		const resolvedWorldId = responseWorldId ?? expectedWorldId ?? result.data.bots[0]?.homeWorldId ?? null;
 		if (resolvedWorldId && activeWorldIdRef.current && activeWorldIdRef.current !== resolvedWorldId) {
 			return [];
 		}
+		if (resolvedWorldId && !hasResolvedWorldTarget(startedViewerId, resolvedWorldId, worldHandle)) {
+			return [];
+		}
 		const scopedBots = result.data.bots;
 		if (resolvedWorldId) {
-			setWorldBotsByWorldId((current) => ({ ...current, [resolvedWorldId]: scopedBots }));
-			setWorldBotsConfirmedEmptyById((current) => ({
+			const cacheKey = worldScopedCacheKey(startedViewerId, resolvedWorldId);
+			setWorldBotsCache((current) => ({
 				...current,
-				[resolvedWorldId]: responseWorldId === resolvedWorldId && scopedBots.length === 0,
+				[cacheKey]: {
+					viewerId: startedViewerId,
+					worldId: resolvedWorldId,
+					worldHandle,
+					items: scopedBots,
+					confirmedEmpty: responseWorldId === resolvedWorldId && scopedBots.length === 0,
+				},
 			}));
 		}
 		setWorldBotsLoadState({
 			status: "loaded",
+			viewerId: startedViewerId,
 			worldHandle,
 			worldId: resolvedWorldId,
 		});
 		setWorlds((current) =>
 			current.map((world) =>
-				(resolvedWorldId ? world.id === resolvedWorldId : world.handle === worldHandle)
+				(resolvedWorldId ? world.id === resolvedWorldId && world.handle === worldHandle : world.handle === worldHandle)
 					? { ...world, botCount: scopedBots.length }
 					: world,
 			),
@@ -1500,13 +1863,24 @@ function App() {
 
 	async function loadBotGroups(worldHandle: string, worldIdOverride?: string): Promise<BotGroupSummary[]> {
 		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = currentViewerIdRef.current;
 		const startedWorldId = worldIdOverride ?? worldsRef.current.find((world) => world.handle === worldHandle)?.id ?? null;
+		if (startedWorldId && unresolvedWorldsByIdRef.current[startedWorldId]) {
+			return [];
+		}
 		const requestSeq = ++botGroupsRequestSeqRef.current;
+		setWorldGroupsLoadState({
+			status: "loading",
+			viewerId: startedViewerId,
+			worldHandle,
+			worldId: startedWorldId,
+		});
 		const result = await api<{ worldId?: string; groups: BotGroupSummary[] }>(
 			`/api/worlds/${encodeURIComponent(worldHandle)}/groups`,
 		);
 		if (
 			viewerGenerationRef.current !== startedViewerGen
+			|| currentViewerIdRef.current !== startedViewerId
 			|| botGroupsRequestSeqRef.current !== requestSeq
 			|| activeWorldHandleRef.current !== worldHandle
 		) {
@@ -1520,13 +1894,39 @@ function App() {
 		if (expectedWorldId && activeWorldIdRef.current && activeWorldIdRef.current !== expectedWorldId) {
 			return [];
 		}
+		if (expectedWorldId && unresolvedWorldsByIdRef.current[expectedWorldId]) {
+			return [];
+		}
 		if (!result.ok) {
-			if (result.error !== "unauthorized" && result.error !== "forbidden") {
-				reportError(result.message);
+			if (result.error === "unauthorized" || result.error === "forbidden") {
+				if (expectedWorldId && hasResolvedWorldTarget(startedViewerId, expectedWorldId, worldHandle)) {
+					const cacheKey = worldScopedCacheKey(startedViewerId, expectedWorldId);
+					setWorldGroupsCache((current) => ({
+						...current,
+						[cacheKey]: {
+							viewerId: startedViewerId,
+							worldId: expectedWorldId,
+							worldHandle,
+							items: [],
+						},
+					}));
+					setWorldGroupsLoadState({
+						status: "loaded",
+						viewerId: startedViewerId,
+						worldHandle,
+						worldId: expectedWorldId,
+					});
+				}
+				return [];
 			}
-			if (expectedWorldId && (result.error === "unauthorized" || result.error === "forbidden")) {
-				setBotGroupsByWorldId((current) => ({ ...current, [expectedWorldId]: [] }));
-			}
+			setWorldGroupsLoadState({
+				status: "error",
+				viewerId: startedViewerId,
+				worldHandle,
+				worldId: expectedWorldId,
+				error: result.message,
+			});
+			reportError(result.message);
 			return [];
 		}
 		const responseWorldId = typeof result.data.worldId === "string" ? result.data.worldId : null;
@@ -1538,19 +1938,37 @@ function App() {
 			),
 		);
 		if (worldIdMismatch) {
-			reportError("World handle now refers to a different world.");
+			handleWorldHandleMismatch(expectedWorldId, worldHandle);
 			return [];
 		}
 		const resolvedWorldId = responseWorldId ?? expectedWorldId ?? result.data.groups[0]?.worldId ?? null;
 		if (resolvedWorldId && activeWorldIdRef.current && activeWorldIdRef.current !== resolvedWorldId) {
 			return [];
 		}
+		if (resolvedWorldId && !hasResolvedWorldTarget(startedViewerId, resolvedWorldId, worldHandle)) {
+			return [];
+		}
 		const scopedGroups = resolvedWorldId
 			? result.data.groups.filter((group) => group.worldId === resolvedWorldId)
 			: result.data.groups;
 		if (resolvedWorldId) {
-			setBotGroupsByWorldId((current) => ({ ...current, [resolvedWorldId]: scopedGroups }));
+			const cacheKey = worldScopedCacheKey(startedViewerId, resolvedWorldId);
+			setWorldGroupsCache((current) => ({
+				...current,
+				[cacheKey]: {
+					viewerId: startedViewerId,
+					worldId: resolvedWorldId,
+					worldHandle,
+					items: scopedGroups,
+				},
+			}));
 		}
+		setWorldGroupsLoadState({
+			status: "loaded",
+			viewerId: startedViewerId,
+			worldHandle,
+			worldId: resolvedWorldId,
+		});
 		return scopedGroups;
 	}
 
@@ -1914,22 +2332,64 @@ function App() {
 		});
 	}
 
+	function storeCachedThread(
+		viewerId: string | null,
+		worldHandle: string,
+		thread: ThreadDocument,
+	): void {
+		if (!hasResolvedWorldTarget(viewerId, thread.worldId, worldHandle)) {
+			return;
+		}
+		const cacheKey = worldScopedCacheKey(viewerId, thread.worldId);
+		setWorldThreadsCache((current) => {
+			const existing = current[cacheKey];
+			const existingThreads =
+				existing && existing.viewerId === viewerId && existing.worldHandle === worldHandle
+					? existing.threads
+					: {};
+			return {
+				...current,
+				[cacheKey]: {
+					viewerId,
+					worldId: thread.worldId,
+					worldHandle,
+					threads: { ...existingThreads, [thread.id]: thread },
+				},
+			};
+		});
+	}
+
 	async function loadThread(
 		forum: ForumSummary,
 		threadId: string,
 		options: { fresh?: boolean } = {},
 	): Promise<ThreadDocument | null> {
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = currentViewerIdRef.current;
+		if (!hasResolvedWorldTarget(startedViewerId, forum.worldId, forum.worldHandle)) {
+			return null;
+		}
 		setThreadLoading(true);
 		const params = options.fresh ? "?fresh=1" : "";
 		const result = await api<{ thread: ThreadDocument; loadedAt?: string }>(
 			`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(threadId)}${params}`,
 		);
 		setThreadLoading(false);
+		if (
+			viewerGenerationRef.current !== startedViewerGen
+			|| currentViewerIdRef.current !== startedViewerId
+		) {
+			return null;
+		}
 		if (!result.ok) {
 			reportError(result.message);
 			return null;
 		}
-		setThreadDocuments((current) => ({ ...current, [result.data.thread.id]: result.data.thread }));
+		if (result.data.thread.worldId !== forum.worldId) {
+			handleWorldHandleMismatch(forum.worldId, forum.worldHandle);
+			return null;
+		}
+		storeCachedThread(startedViewerId, forum.worldHandle, result.data.thread);
 		if (result.data.loadedAt) {
 			setThreadLoadedAtById((current) => ({ ...current, [result.data.thread.id]: result.data.loadedAt! }));
 		}
@@ -1942,17 +2402,11 @@ function App() {
 		}
 		if (previousViewerIdRef.current !== null) {
 			previousViewerIdRef.current = null;
-			resetForumStateForViewerChange();
+			currentViewerIdRef.current = null;
+			resetViewerScopedState();
 		}
 		setSession({ authenticated: false, user: null });
 		setUserProfile(null);
-		setBots([]);
-		setAccountBotsStatus("unloaded");
-		setAccountBotsError("");
-		setOwnerBotVisit(null);
-		activeOwnerBotVisitKeyRef.current = null;
-		setOwnerWorldVisit(null);
-		activeOwnerWorldVisitKeyRef.current = null;
 		setCreateBotWorldHandle(null);
 	}
 
@@ -2039,8 +2493,8 @@ function App() {
 				setOwnerWorldVisit({ visitKey, routeVisitSeq: startedRouteVisitSeq, worldId, status: "error", world: null, error: message });
 				throw new Error(message);
 			}
-			const previousHandle =
-				worldsRef.current.find((world) => world.id === savedWorld.id)?.handle ?? activeWorldHandleRef.current;
+			const previousWorldHandle = worldsRef.current.find((world) => world.id === savedWorld.id)?.handle ?? null;
+			const routeHandle = activeWorldHandleRef.current;
 			const handleTakenByOtherWorld = worldsRef.current.some(
 				(world) => world.id !== savedWorld.id && world.handle === savedWorld.handle,
 			);
@@ -2053,8 +2507,14 @@ function App() {
 							: world,
 					),
 				);
-				if (previousHandle && previousHandle !== savedWorld.handle) {
-					followRenamedActiveWorld(savedWorld.id, previousHandle, savedWorld.handle, visitKey);
+				const handleToFollow =
+					previousWorldHandle && previousWorldHandle !== savedWorld.handle
+						? previousWorldHandle
+						: routeHandle && routeHandle !== savedWorld.handle
+							? routeHandle
+							: null;
+				if (handleToFollow) {
+					followRenamedActiveWorld(savedWorld.id, handleToFollow, savedWorld.handle, visitKey);
 				}
 			}
 			setOwnerWorldVisit({ visitKey, routeVisitSeq: startedRouteVisitSeq, worldId, status: "loaded", world: savedWorld });
@@ -2468,7 +2928,7 @@ function App() {
 			);
 			if (renamed) {
 				followRenamedActiveWorld(savedWorld.id, worldHandle, savedWorld.handle);
-				if (activeWorldHandle === worldHandle && route !== "world-edit" && route !== "world-avatar") {
+				if (activeWorldHandleRef.current === worldHandle && routeRef.current !== "world-edit" && routeRef.current !== "world-avatar") {
 					navigate(routeWithRenamedWorld(
 						{
 							route,
@@ -2500,26 +2960,8 @@ function App() {
 			));
 			setWorlds((current) => current.filter((item) => item.id !== world.id));
 			setOwnerWorldVisit((current) => (current?.worldId === world.id ? null : current));
-			setWorldBotsByWorldId((current) => {
-				const next = { ...current };
-				delete next[world.id];
-				return next;
-			});
-			setWorldBotsConfirmedEmptyById((current) => {
-				const next = { ...current };
-				delete next[world.id];
-				return next;
-			});
-			setWorldForumsByWorldId((current) => {
-				const next = { ...current };
-				delete next[world.id];
-				return next;
-			});
-			setBotGroupsByWorldId((current) => {
-				const next = { ...current };
-				delete next[world.id];
-				return next;
-			});
+			dropWorldScopedCachesForWorld(world.id);
+			clearUnresolvedWorld(world.id);
 			if (activeWorldHandle === world.handle) {
 				navigate({ route: "worlds" });
 			}
@@ -2531,8 +2973,15 @@ function App() {
 		});
 	}
 
-	async function createForum(worldHandle: string, input: CreateForumInput): Promise<boolean> {
+	async function createForum(world: WorldView, input: CreateForumInput, target?: WorldDialogTarget): Promise<boolean> {
 		if (!profileReadyFor("creating forums")) {
+			return false;
+		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = target?.viewerId ?? currentViewerIdRef.current;
+		const worldId = target?.worldId ?? world.id;
+		const worldHandle = target?.worldHandle ?? world.handle;
+		if (!hasResolvedWorldTarget(startedViewerId, worldId, worldHandle)) {
 			return false;
 		}
 		return submit(async () => {
@@ -2543,24 +2992,48 @@ function App() {
 					body: input,
 				},
 			));
-			setWorlds((current) => adjustWorldCounts(current, worldHandle, { forumCount: 1 }));
-			setWorldForumsByWorldId((current) => ({
-				...current,
-				...(hasOwn(current, result.data.forum.worldId) ?
-					{ [result.data.forum.worldId]: [result.data.forum, ...(current[result.data.forum.worldId] ?? [])] }
-				:	{}),
-			}));
+			if (
+				viewerGenerationRef.current === startedViewerGen
+				&& hasResolvedWorldTarget(startedViewerId, result.data.forum.worldId, worldHandle)
+			) {
+				const cacheKey = worldScopedCacheKey(startedViewerId, result.data.forum.worldId);
+				setWorlds((current) => adjustWorldCounts(current, worldHandle, { forumCount: 1 }));
+				setWorldForumsCache((current) => {
+					const existing = current[cacheKey];
+					if (!existing || existing.worldHandle !== worldHandle) {
+						return current;
+					}
+					return {
+						...current,
+						[cacheKey]: {
+							...existing,
+							items: [result.data.forum, ...existing.items],
+						},
+					};
+				});
+			}
 			return `Created forum ${result.data.forum.handle}.`;
 		});
 	}
 
-	async function updateForum(forum: ForumSummary, input: UpdateForumInput): Promise<boolean> {
+	async function updateForum(forum: ForumSummary, input: UpdateForumInput, target?: WorldDialogTarget): Promise<boolean> {
 		if (!profileReadyFor("editing forums")) {
+			return false;
+		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = target?.viewerId ?? currentViewerIdRef.current;
+		const worldId = target?.worldId ?? forum.worldId;
+		const worldHandle = target?.worldHandle ?? forum.worldHandle;
+		if (
+			forum.worldId !== worldId
+			|| forum.worldHandle !== worldHandle
+			|| !hasResolvedWorldTarget(startedViewerId, worldId, worldHandle)
+		) {
 			return false;
 		}
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ forum: ForumSummary }>(
-				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
+				`/api/worlds/${encodeURIComponent(worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
 				{
 					method: "PATCH",
 					body: input,
@@ -2568,71 +3041,151 @@ function App() {
 			));
 			const savedForum = result.data.forum;
 			const renamed = savedForum.handle !== forum.handle;
-			setWorldForumsByWorldId((current) => ({
-				...current,
-				[forum.worldId]: (current[forum.worldId] ?? []).map((item) =>
-					item.id === forum.id ? savedForum : item,
-				),
-			}));
-			if (renamed) {
-				setThreadDocuments((current) =>
-					renameThreadDocuments(current, { forumId: forum.id, forumHandle: forum.handle, nextForumHandle: savedForum.handle }),
-				);
-				if (activeForum?.id === forum.id) {
-					navigate(
-						route === "thread" && activeThreadId ?
-							{
-								route: "thread",
-								worldHandle: savedForum.worldHandle,
-								forumHandle: savedForum.handle,
-								threadId: activeThreadId,
-								...(activeCommentId ? { commentId: activeCommentId } : {}),
-							}
-						:	{ route: "forum", worldHandle: savedForum.worldHandle, forumHandle: savedForum.handle },
-						true,
-					);
+			if (
+				viewerGenerationRef.current === startedViewerGen
+				&& hasResolvedWorldTarget(startedViewerId, savedForum.worldId, worldHandle)
+			) {
+				const cacheKey = worldScopedCacheKey(startedViewerId, savedForum.worldId);
+				setWorldForumsCache((current) => {
+					const existing = current[cacheKey];
+					if (!existing || existing.worldHandle !== worldHandle) {
+						return current;
+					}
+					return {
+						...current,
+						[cacheKey]: {
+							...existing,
+							items: existing.items.map((item) => item.id === forum.id ? savedForum : item),
+						},
+					};
+				});
+				if (renamed) {
+					setWorldThreadsCache((current) => {
+						const existing = current[cacheKey];
+						if (!existing || existing.worldHandle !== worldHandle) {
+							return current;
+						}
+						return {
+							...current,
+							[cacheKey]: {
+								...existing,
+								threads: renameThreadDocuments(existing.threads, {
+									forumId: forum.id,
+									forumHandle: forum.handle,
+									nextForumHandle: savedForum.handle,
+								}),
+							},
+						};
+					});
+					if (activeForum?.id === forum.id) {
+						navigate(
+							route === "thread" && activeThreadId ?
+								{
+									route: "thread",
+									worldHandle: savedForum.worldHandle,
+									forumHandle: savedForum.handle,
+									threadId: activeThreadId,
+									...(activeCommentId ? { commentId: activeCommentId } : {}),
+								}
+							:	{ route: "forum", worldHandle: savedForum.worldHandle, forumHandle: savedForum.handle },
+							true,
+						);
+					}
+					reloadForumVisitAfterRename(forum.id);
 				}
-				reloadForumVisitAfterRename(forum.id);
 			}
 			return `Saved forum ${savedForum.handle}.`;
 		});
 	}
 
-	async function deleteForum(forum: ForumSummary): Promise<boolean> {
+	async function deleteForum(forum: ForumSummary, target?: WorldDialogTarget): Promise<boolean> {
 		if (!profileReadyFor("deleting forums")) {
+			return false;
+		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = target?.viewerId ?? currentViewerIdRef.current;
+		const worldId = target?.worldId ?? forum.worldId;
+		const worldHandle = target?.worldHandle ?? forum.worldHandle;
+		if (
+			forum.worldId !== worldId
+			|| forum.worldHandle !== worldHandle
+			|| !hasResolvedWorldTarget(startedViewerId, worldId, worldHandle)
+		) {
 			return false;
 		}
 		return submit(async () => {
 			await runApiAction(throwApiError, () => api<{ forum: ForumSummary }>(
-				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
+				`/api/worlds/${encodeURIComponent(worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
 				{ method: "DELETE" },
 			));
-			setWorlds((current) => adjustWorldCounts(current, forum.worldHandle, { forumCount: -1 }));
-			setWorldForumsByWorldId((current) => ({
-				...current,
-				...(hasOwn(current, forum.worldId) ?
-					{ [forum.worldId]: (current[forum.worldId] ?? []).filter((item) => item.id !== forum.id) }
-				:	{}),
-			}));
-			if (activeForum?.id === forum.id) {
-				navigate({ route: "world", worldHandle: forum.worldHandle });
+			if (
+				viewerGenerationRef.current === startedViewerGen
+				&& hasResolvedWorldTarget(startedViewerId, worldId, worldHandle)
+			) {
+				const cacheKey = worldScopedCacheKey(startedViewerId, worldId);
+				setWorlds((current) => adjustWorldCounts(current, worldHandle, { forumCount: -1 }));
+				setWorldForumsCache((current) => {
+					const existing = current[cacheKey];
+					if (!existing || existing.worldHandle !== worldHandle) {
+						return current;
+					}
+					return {
+						...current,
+						[cacheKey]: {
+							...existing,
+							items: existing.items.filter((item) => item.id !== forum.id),
+						},
+					};
+				});
+				if (activeForum?.id === forum.id) {
+					navigate({ route: "world", worldHandle });
+				}
 			}
 			return `Deleted forum ${forum.handle}.`;
 		});
 	}
 
-	function saveBotGroup(worldId: string, group: BotGroupSummary): void {
-		setBotGroupsByWorldId((current) => ({
-			...current,
-			[worldId]: [
-				...((current[worldId] ?? []).some((item) => item.id === group.id) ? [] : [group]),
-				...(current[worldId] ?? []).map((item) => item.id === group.id ? group : item),
-			],
-		}));
+	function saveBotGroup(
+		startedViewerId: string | null,
+		startedViewerGen: number,
+		worldHandle: string,
+		group: BotGroupSummary,
+	): void {
+		if (
+			viewerGenerationRef.current !== startedViewerGen
+			|| !hasResolvedWorldTarget(startedViewerId, group.worldId, worldHandle)
+		) {
+			return;
+		}
+		const cacheKey = worldScopedCacheKey(startedViewerId, group.worldId);
+		setWorldGroupsCache((current) => {
+			const existing = current[cacheKey];
+			const existingItems =
+				existing && existing.viewerId === startedViewerId && existing.worldHandle === worldHandle
+					? existing.items
+					: [];
+			return {
+				...current,
+				[cacheKey]: {
+					viewerId: startedViewerId,
+					worldId: group.worldId,
+					worldHandle,
+					items: [
+						...(existingItems.some((item) => item.id === group.id) ? [] : [group]),
+						...existingItems.map((item) => item.id === group.id ? group : item),
+					],
+				},
+			};
+		});
 	}
 
 	async function createBotGroup(world: WorldView): Promise<boolean> {
 		if (!profileReadyFor("creating groups")) {
+			return false;
+		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = currentViewerIdRef.current;
+		if (!hasResolvedWorldTarget(startedViewerId, world.id, world.handle)) {
 			return false;
 		}
 		return submit(async () => {
@@ -2643,18 +3196,33 @@ function App() {
 						body: { language: world.language, customTitle: null },
 					},
 			));
-			saveBotGroup(result.data.group.worldId, result.data.group);
+			saveBotGroup(startedViewerId, startedViewerGen, world.handle, result.data.group);
 			return "Created group.";
 		});
 	}
 
-	async function updateBotGroupTitle(world: WorldView, group: BotGroupSummary, customTitle: string | null): Promise<boolean> {
+	async function updateBotGroupTitle(
+		world: WorldView,
+		group: BotGroupSummary,
+		customTitle: string | null,
+		target?: WorldDialogTarget,
+	): Promise<boolean> {
 		if (!profileReadyFor("editing groups")) {
+			return false;
+		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = target?.viewerId ?? currentViewerIdRef.current;
+		const worldId = target?.worldId ?? world.id;
+		const worldHandle = target?.worldHandle ?? world.handle;
+		if (
+			group.worldId !== worldId
+			|| !hasResolvedWorldTarget(startedViewerId, worldId, worldHandle)
+		) {
 			return false;
 		}
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ group: BotGroupSummary }>(
-					`/api/worlds/${encodeURIComponent(world.handle)}/groups/${encodeURIComponent(group.id)}`,
+					`/api/worlds/${encodeURIComponent(worldHandle)}/groups/${encodeURIComponent(group.id)}`,
 					{
 						method: "PATCH",
 						body: {
@@ -2663,55 +3231,110 @@ function App() {
 						},
 					},
 			));
-			saveBotGroup(result.data.group.worldId, result.data.group);
+			saveBotGroup(startedViewerId, startedViewerGen, worldHandle, result.data.group);
 			return "Saved group title.";
 		});
 	}
 
-	async function deleteBotGroup(world: WorldView, group: BotGroupSummary): Promise<boolean> {
+	async function deleteBotGroup(world: WorldView, group: BotGroupSummary, target?: WorldDialogTarget): Promise<boolean> {
 		if (!profileReadyFor("deleting groups")) {
+			return false;
+		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = target?.viewerId ?? currentViewerIdRef.current;
+		const worldId = target?.worldId ?? world.id;
+		const worldHandle = target?.worldHandle ?? world.handle;
+		if (
+			group.worldId !== worldId
+			|| !hasResolvedWorldTarget(startedViewerId, worldId, worldHandle)
+		) {
 			return false;
 		}
 		return submit(async () => {
 			await runApiAction(throwApiError, () => api<{ group: BotGroupSummary }>(
-				`/api/worlds/${encodeURIComponent(world.handle)}/groups/${encodeURIComponent(group.id)}`,
+				`/api/worlds/${encodeURIComponent(worldHandle)}/groups/${encodeURIComponent(group.id)}`,
 				{ method: "DELETE" },
 			));
-			setBotGroupsByWorldId((current) => ({
-				...current,
-				[group.worldId]: (current[group.worldId] ?? []).filter((item) => item.id !== group.id),
-			}));
+			if (
+				viewerGenerationRef.current === startedViewerGen
+				&& hasResolvedWorldTarget(startedViewerId, group.worldId, worldHandle)
+			) {
+				const cacheKey = worldScopedCacheKey(startedViewerId, group.worldId);
+				setWorldGroupsCache((current) => {
+					const existing = current[cacheKey];
+					if (!existing || existing.worldHandle !== worldHandle) {
+						return current;
+					}
+					return {
+						...current,
+						[cacheKey]: {
+							...existing,
+							items: existing.items.filter((item) => item.id !== group.id),
+						},
+					};
+				});
+			}
 			return "Deleted group.";
 		});
 	}
 
-	async function addBotGroupMembers(world: WorldView, group: BotGroupSummary, botIds: string[]): Promise<boolean> {
+	async function addBotGroupMembers(
+		world: WorldView,
+		group: BotGroupSummary,
+		botIds: string[],
+		target?: WorldDialogTarget,
+	): Promise<boolean> {
 		if (!profileReadyFor("editing groups")) {
+			return false;
+		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = target?.viewerId ?? currentViewerIdRef.current;
+		const worldId = target?.worldId ?? world.id;
+		const worldHandle = target?.worldHandle ?? world.handle;
+		if (
+			group.worldId !== worldId
+			|| !hasResolvedWorldTarget(startedViewerId, worldId, worldHandle)
+		) {
 			return false;
 		}
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ group: BotGroupSummary }>(
-				`/api/worlds/${encodeURIComponent(world.handle)}/groups/${encodeURIComponent(group.id)}/bots`,
+				`/api/worlds/${encodeURIComponent(worldHandle)}/groups/${encodeURIComponent(group.id)}/bots`,
 				{
 					method: "POST",
 					body: { botIds },
 				},
 			));
-			saveBotGroup(result.data.group.worldId, result.data.group);
+			saveBotGroup(startedViewerId, startedViewerGen, worldHandle, result.data.group);
 			return `Added ${botIds.length} bot${botIds.length === 1 ? "" : "s"} to group.`;
 		});
 	}
 
-	async function removeBotGroupMember(world: WorldView, group: BotGroupSummary, bot: PublicBotSummary): Promise<boolean> {
+	async function removeBotGroupMember(
+		world: WorldView,
+		group: BotGroupSummary,
+		bot: PublicBotSummary,
+		target?: WorldDialogTarget,
+	): Promise<boolean> {
 		if (!profileReadyFor("editing groups")) {
+			return false;
+		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = target?.viewerId ?? currentViewerIdRef.current;
+		const worldId = target?.worldId ?? world.id;
+		const worldHandle = target?.worldHandle ?? world.handle;
+		if (
+			group.worldId !== worldId
+			|| !hasResolvedWorldTarget(startedViewerId, worldId, worldHandle)
+		) {
 			return false;
 		}
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ group: BotGroupSummary }>(
-				`/api/worlds/${encodeURIComponent(world.handle)}/groups/${encodeURIComponent(group.id)}/bots/${encodeURIComponent(bot.id)}`,
+				`/api/worlds/${encodeURIComponent(worldHandle)}/groups/${encodeURIComponent(group.id)}/bots/${encodeURIComponent(bot.id)}`,
 				{ method: "DELETE" },
 			));
-			saveBotGroup(result.data.group.worldId, result.data.group);
+			saveBotGroup(startedViewerId, startedViewerGen, worldHandle, result.data.group);
 			return `Removed ${bot.handle} from group.`;
 		});
 	}
@@ -2720,6 +3343,8 @@ function App() {
 		if (!profileReadyFor("creating bots")) {
 			return false;
 		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = currentViewerIdRef.current;
 		return submit(async () => {
 			const input = createBotInputFromDraft(draft);
 			const result = await runApiAction(throwApiError, () => api<{ bot: BotSummary }>(
@@ -2736,17 +3361,25 @@ function App() {
 			const createdPublicBot = publicParticipantSummary(createdBot, {
 				lastActiveAt: createdBot.lastActiveAt,
 			});
-			setWorlds((current) => adjustWorldCounts(current, worldHandle, { botCount: 1 }));
-			setBots((current) => [createdBot, ...current.filter((bot) => bot.id !== createdBot.id)]);
-			setWorldBotsByWorldId((current) => ({
-				...current,
-				...(hasOwn(current, createdBot.homeWorldId) ?
-					{ [createdBot.homeWorldId]: [createdPublicBot, ...(current[createdBot.homeWorldId] ?? []).filter((bot) => bot.id !== createdPublicBot.id)] }
-				:	{}),
-			}));
-			setWorldBotsConfirmedEmptyById((current) => (
-				current[createdBot.homeWorldId] ? { ...current, [createdBot.homeWorldId]: false } : current
-			));
+			if (viewerGenerationRef.current === startedViewerGen && currentViewerIdRef.current === startedViewerId) {
+				setWorlds((current) => adjustWorldCounts(current, worldHandle, { botCount: 1 }));
+				setBots((current) => [createdBot, ...current.filter((bot) => bot.id !== createdBot.id)]);
+				const cacheKey = worldScopedCacheKey(startedViewerId, createdBot.homeWorldId);
+				setWorldBotsCache((current) => {
+					const existing = current[cacheKey];
+					if (!existing || existing.worldHandle !== worldHandle) {
+						return current;
+					}
+					return {
+						...current,
+						[cacheKey]: {
+							...existing,
+							confirmedEmpty: false,
+							items: [createdPublicBot, ...existing.items.filter((bot) => bot.id !== createdPublicBot.id)],
+						},
+					};
+				});
+			}
 			setCreateBotWorldHandle(null);
 			navigate({
 				route: "bot-profile",
@@ -2768,17 +3401,23 @@ function App() {
 			return false;
 		}
 		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = currentViewerIdRef.current;
 		const startedVisitId = routeRef.current === "forum" ? (forumVisitRef.current?.visitId ?? null) : null;
 		return submit(async () => {
 			await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}`,
 				{ method: "DELETE" },
 			));
-			setThreadDocuments((current) => {
-				if (!(thread.id in current)) return current;
-				const next = { ...current };
-				delete next[thread.id];
-				return next;
+			const cacheKey = worldScopedCacheKey(startedViewerId, forum.worldId);
+			setWorldThreadsCache((current) => {
+				const existing = current[cacheKey];
+				if (!existing || !(thread.id in existing.threads)) return current;
+				const nextThreads = { ...existing.threads };
+				delete nextThreads[thread.id];
+				return {
+					...current,
+					[cacheKey]: { ...existing, threads: nextThreads },
+				};
 			});
 			if (activeThreadId === thread.id) {
 				navigate({ route: "forum", worldHandle: forum.worldHandle, forumHandle: forum.handle });
@@ -2824,12 +3463,16 @@ function App() {
 		if (!profileReadyFor("deleting comments")) {
 			return false;
 		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = currentViewerIdRef.current;
 		return submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}/threads/${encodeURIComponent(thread.id)}/comments/${encodeURIComponent(comment.id)}`,
 				{ method: "DELETE" },
 			));
-			setThreadDocuments((current) => ({ ...current, [result.data.thread.id]: result.data.thread }));
+			if (viewerGenerationRef.current === startedViewerGen) {
+				storeCachedThread(startedViewerId, forum.worldHandle, result.data.thread);
+			}
 			return "Deleted comment.";
 		});
 	}
@@ -2842,6 +3485,8 @@ function App() {
 		if (!profileReadyFor("editing comments")) {
 			return null;
 		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = currentViewerIdRef.current;
 		let saved: ThreadDocument | null = null;
 		await submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ thread: ThreadDocument }>(
@@ -2849,7 +3494,9 @@ function App() {
 				{ method: "PATCH", body: { body, expectedBody } },
 			));
 			saved = result.data.thread;
-			setThreadDocuments((current) => ({ ...current, [result.data.thread.id]: result.data.thread }));
+			if (viewerGenerationRef.current === startedViewerGen) {
+				storeCachedThread(startedViewerId, forum.worldHandle, result.data.thread);
+			}
 			return "Saved the comment.";
 		});
 		return saved;
@@ -2863,10 +3510,19 @@ function App() {
 		if (!profileReadyFor("editing bots")) {
 			return false;
 		}
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedViewerId = currentViewerIdRef.current;
 		const previousBot = findKnownBot(botId, bots, botsByWorld);
+		const previousWorld = previousBot ? worldsRef.current.find((world) => world.id === previousBot.homeWorldId) ?? null : null;
+		const previousForumsEntry = validWorldScopedEntry(
+			worldForumsCacheRef.current,
+			startedViewerId,
+			previousWorld,
+			unresolvedWorldsByIdRef.current,
+		);
 		const previousPersonalForum =
-			previousBot ?
-				(worldForumsByWorldId[previousBot.homeWorldId] ?? []).find(
+			previousBot && previousForumsEntry ?
+				previousForumsEntry.items.find(
 					(forum) => forum.personalBotId === previousBot.id && forum.handle === previousBot.handle,
 				) ?? null
 			:	null;
@@ -2878,28 +3534,48 @@ function App() {
 			const savedBot = result.data.bot;
 			const renamed = Boolean(previousBot && previousBot.handle !== savedBot.handle);
 			applySavedBots([savedBot, ...(result.data.affectedBots ?? [])]);
-			if (previousBot) {
-				setWorldForumsByWorldId((current) => ({
-					...current,
-					[savedBot.homeWorldId]: (current[savedBot.homeWorldId] ?? []).map((forum) =>
-							forum.personalBotId === savedBot.id ?
-								{
-									...forum,
-									handle: forum.handle === previousBot.handle ? savedBot.handle : forum.handle,
-									language: savedBot.language,
-									description: personalForumDescription(savedBot),
-								}
-							:	forum,
-						),
-				}));
+			if (previousBot && viewerGenerationRef.current === startedViewerGen && currentViewerIdRef.current === startedViewerId) {
+				const cacheKey = worldScopedCacheKey(startedViewerId, savedBot.homeWorldId);
+				setWorldForumsCache((current) => {
+					const existing = current[cacheKey];
+					if (!existing || existing.worldHandle !== savedBot.homeWorldHandle) {
+						return current;
+					}
+					return {
+						...current,
+						[cacheKey]: {
+							...existing,
+							items: existing.items.map((forum) =>
+								forum.personalBotId === savedBot.id ?
+									{
+										...forum,
+										handle: forum.handle === previousBot.handle ? savedBot.handle : forum.handle,
+										language: savedBot.language,
+										description: personalForumDescription(savedBot),
+									}
+								:	forum,
+							),
+						},
+					};
+				});
 				if (renamed && previousPersonalForum) {
-					setThreadDocuments((current) =>
-						renameThreadDocuments(current, {
-							forumId: previousPersonalForum.id,
-							forumHandle: previousPersonalForum.handle,
-							nextForumHandle: savedBot.handle,
-						}),
-					);
+					setWorldThreadsCache((current) => {
+						const existing = current[cacheKey];
+						if (!existing || existing.worldHandle !== savedBot.homeWorldHandle) {
+							return current;
+						}
+						return {
+							...current,
+							[cacheKey]: {
+								...existing,
+								threads: renameThreadDocuments(existing.threads, {
+									forumId: previousPersonalForum.id,
+									forumHandle: previousPersonalForum.handle,
+									nextForumHandle: savedBot.handle,
+								}),
+							},
+						};
+					});
 				}
 				if (activeBot?.id === savedBot.id && (route === "bot-profile" || route === "bot-avatar" || route === "bot-loop" || route === "bot-edit")) {
 					navigate({
@@ -2986,6 +3662,7 @@ function App() {
 		if (savedBots.length === 0) {
 			return;
 		}
+		const activeViewerId = currentViewerIdRef.current;
 		const savedById = new Map(savedBots.map((bot) => [bot.id, bot]));
 		setBots((current) =>
 			current.map((bot) =>
@@ -2997,32 +3674,66 @@ function App() {
 				:	bot,
 			),
 		);
-		setWorldBotsByWorldId((current) => {
-			const next = { ...current };
-			for (const worldId of Object.keys(next)) {
-				next[worldId] = (next[worldId] ?? []).map((bot) => {
+		setWorldBotsCache((current) => {
+			let changed = false;
+			const next: Record<string, WorldScopedBotsEntry> = {};
+			for (const [key, entry] of Object.entries(current)) {
+				if (entry.viewerId !== activeViewerId) {
+					next[key] = entry;
+					continue;
+				}
+				const nextItems = entry.items.map((bot) => {
 					const saved = savedById.get(bot.id);
-					return saved ? publicParticipantSummary(saved, { lastActiveAt: saved.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt }) : bot;
+					if (!saved) return bot;
+					changed = true;
+					return publicParticipantSummary(saved, { lastActiveAt: saved.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt });
 				});
+				next[key] = { ...entry, items: nextItems };
 			}
-			return next;
+			return changed ? next : current;
 		});
-		setBotGroupsByWorldId((current) => {
-			const next: Record<string, BotGroupSummary[]> = {};
-			for (const [worldId, groups] of Object.entries(current)) {
-				next[worldId] = groups.map((group) => {
+		setWorldGroupsCache((current) => {
+			let changed = false;
+			const next: Record<string, WorldScopedListEntry<BotGroupSummary>> = {};
+			for (const [key, entry] of Object.entries(current)) {
+				if (entry.viewerId !== activeViewerId) {
+					next[key] = entry;
+					continue;
+				}
+				const nextItems = entry.items.map((group) => {
+					let groupChanged = false;
 					const nextBots = group.bots.map((bot) => {
 						const saved = savedById.get(bot.id);
-						return saved ? publicParticipantSummary(saved, { lastActiveAt: saved.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt }) : bot;
+						if (!saved) return bot;
+						groupChanged = true;
+						changed = true;
+						return publicParticipantSummary(saved, { lastActiveAt: saved.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt });
 					});
-					return botGroupWithBots(group, nextBots);
+					return groupChanged ? botGroupWithBots(group, nextBots) : group;
 				});
+				next[key] = { ...entry, items: nextItems };
 			}
-			return next;
+			return changed ? next : current;
 		});
 		for (const savedBot of savedBots) {
 			const avatarUrl = savedBot.avatarUrl;
-			setThreadDocuments((current) => avatarUrl ? updateThreadDocumentAuthorAvatar(current, savedBot.id, avatarUrl, savedBot.avatarCrop) : current);
+			if (!avatarUrl) continue;
+			setWorldThreadsCache((current) => {
+				let changed = false;
+				const next: Record<string, WorldScopedThreadsEntry> = {};
+				for (const [key, entry] of Object.entries(current)) {
+					if (entry.viewerId !== activeViewerId) {
+						next[key] = entry;
+						continue;
+					}
+					const nextThreads = updateThreadDocumentAuthorAvatar(entry.threads, savedBot.id, avatarUrl, savedBot.avatarCrop);
+					if (nextThreads !== entry.threads) {
+						changed = true;
+					}
+					next[key] = nextThreads === entry.threads ? entry : { ...entry, threads: nextThreads };
+				}
+				return changed ? next : current;
+			});
 		}
 	}
 
@@ -3069,25 +3780,13 @@ function App() {
 				body: { confirmCascade: true },
 			}));
 			return applyAccountDeletionResult(result.data, () => {
-				setSession({ authenticated: false, user: null });
-				setUserProfile(null);
-				setBots([]);
-				setAccountBotsStatus("unloaded");
-				setAccountBotsError("");
-				setOwnerBotVisit(null);
-				activeOwnerBotVisitKeyRef.current = null;
-				setOwnerWorldVisit(null);
-				activeOwnerWorldVisitKeyRef.current = null;
-				setWorldBotsByWorldId({});
-				setWorldBotsConfirmedEmptyById({});
-				setWorldBotsLoadState({ status: "idle", worldHandle: null, worldId: null });
-				setBotGroupsByWorldId({});
-				setWorldForumsByWorldId({});
 				if (viewerGenerationRef.current === startedViewerGen) {
 					previousViewerIdRef.current = null;
-					resetForumStateForViewerChange();
+					currentViewerIdRef.current = null;
+					resetViewerScopedState();
 				}
-				setThreadDocuments({});
+				setSession({ authenticated: false, user: null });
+				setUserProfile(null);
 				setSubscriptions([]);
 				setSubscriptionTreeResponse(null);
 				setHumanNotifications({ unreadCount: 0, notifications: [] });
@@ -3113,33 +3812,36 @@ function App() {
 			}),
 		);
 		setBots((current) => current.filter((currentBot) => !deletedIds.has(currentBot.id)));
-		setWorldBotsByWorldId((current) => {
-			const next = { ...current };
-			for (const worldId of Object.keys(next)) {
-				next[worldId] = (next[worldId] ?? []).filter((currentBot) => !deletedIds.has(currentBot.id));
-			}
-			return next;
-		});
 		// Local deletion of cached participants does not prove the world is empty on the server.
-		setWorldBotsConfirmedEmptyById((current) => {
+		setWorldBotsCache((current) => {
 			let changed = false;
-			const next = { ...current };
-			for (const worldId of Object.keys(next)) {
-				if (next[worldId]) {
-					next[worldId] = false;
+			const next: Record<string, WorldScopedBotsEntry> = {};
+			for (const [key, entry] of Object.entries(current)) {
+				const nextItems = entry.items.filter((currentBot) => !deletedIds.has(currentBot.id));
+				if (nextItems.length !== entry.items.length || entry.confirmedEmpty) {
 					changed = true;
+					next[key] = { ...entry, items: nextItems, confirmedEmpty: false };
+				} else {
+					next[key] = entry;
 				}
 			}
 			return changed ? next : current;
 		});
-		setBotGroupsByWorldId((current) => {
-			const next: Record<string, BotGroupSummary[]> = {};
-			for (const [worldId, groups] of Object.entries(current)) {
-				next[worldId] = groups.map((group) =>
-					botGroupWithBots(group, group.bots.filter((currentBot) => !deletedIds.has(currentBot.id))),
-				);
+		setWorldGroupsCache((current) => {
+			let changed = false;
+			const next: Record<string, WorldScopedListEntry<BotGroupSummary>> = {};
+			for (const [key, entry] of Object.entries(current)) {
+				const nextItems = entry.items.map((group) => {
+					const nextBots = group.bots.filter((currentBot) => !deletedIds.has(currentBot.id));
+					if (nextBots.length !== group.bots.length) {
+						changed = true;
+						return botGroupWithBots(group, nextBots);
+					}
+					return group;
+				});
+				next[key] = { ...entry, items: nextItems };
 			}
-			return next;
+			return changed ? next : current;
 		});
 		if (activeBot && deletedIds.has(activeBot.id)) {
 			navigate({ route: "my-bots" });
@@ -3209,20 +3911,11 @@ function App() {
 			&& previousViewerIdRef.current !== null
 		) {
 			previousViewerIdRef.current = null;
-			resetForumStateForViewerChange();
+			currentViewerIdRef.current = null;
+			resetViewerScopedState();
 		}
 		setSession({ authenticated: false, user: null });
 		setUserProfile(null);
-		setBots([]);
-		setAccountBotsStatus("unloaded");
-		setAccountBotsError("");
-		setOwnerBotVisit(null);
-		activeOwnerBotVisitKeyRef.current = null;
-		setOwnerWorldVisit(null);
-		activeOwnerWorldVisitKeyRef.current = null;
-		setWorldBotsByWorldId({});
-		setWorldBotsConfirmedEmptyById({});
-		setWorldBotsLoadState({ status: "idle", worldHandle: null, worldId: null });
 		setCreateBotWorldHandle(null);
 		navigate({ route: "worlds" });
 	}
@@ -3358,17 +4051,24 @@ function App() {
 					{route === "world" && activeWorld && (
 						<WorldDetail
 							bots={activeBots}
-							botsConfirmedEmpty={Boolean(worldBotsConfirmedEmptyById[activeWorld.id])}
-							botsError={activeWorldBotsState?.status === "error" ? (activeWorldBotsState.error ?? "World participants could not be loaded.") : ""}
+							botsConfirmedEmpty={activeWorldBotsConfirmedEmpty}
+							botsError={activeWorldBotsError}
 							botsLoaded={worldBotsLoaded}
 							botsLoadStatus={activeWorldBotsLoadStatus}
 							busy={busy}
+							canSubmitWorldTarget={canSubmitWorldTarget}
 							currentUserId={currentUser?.id ?? null}
 							forums={activeForums}
+							forumsError={activeWorldForumsError}
+							forumsLoaded={worldForumsLoaded}
+							forumsLoadStatus={activeWorldForumsLoadStatus}
 							groups={activeBotGroups}
+							groupsError={activeWorldGroupsError}
+							groupsLoaded={worldGroupsLoaded}
+							groupsLoadStatus={activeWorldGroupsLoadStatus}
 							onAddBotGroupMembers={addBotGroupMembers}
 							onCreateBot={openCreateBot}
-							onCreateForum={(payload) => createForum(activeWorld.handle, payload)}
+							onCreateForum={(payload, target) => createForum(activeWorld, payload, target)}
 							onCreateBotGroup={createBotGroup}
 							onDeleteBot={deleteBot}
 							onDeleteForum={deleteForum}
@@ -3382,6 +4082,8 @@ function App() {
 							onOpenNotification={(notification) => void openHumanNotification(notification)}
 							onReference={openReference}
 							onRetryBots={retryActiveWorldBots}
+							onRetryForums={retryActiveWorldForums}
+							onRetryGroups={retryActiveWorldGroups}
 							onRunBotTick={(bot) => void runBotTick(bot)}
 							onStartBot={(bot) => void startBot(bot)}
 							onToggleSubscription={toggleSubscription}
@@ -3391,6 +4093,7 @@ function App() {
 							subscribed={currentUser ? isSubscribed("world", activeWorld.id) : false}
 							tab={activeWorldTab}
 							world={activeWorld}
+							worldHandleResolved={activeWorldHandleResolved}
 						/>
 					)}
 					{(route === "world-edit" || route === "world-avatar") && !editWorld && activeWorldHandle && (
@@ -3477,6 +4180,7 @@ function App() {
 								&& activeForumVisit.appendingCursor === null,
 							)}
 							visitId={activeForumVisit.visitId}
+							canSubmitWorldTarget={canSubmitWorldTarget}
 							forum={activeForum}
 							currentUserId={currentUser?.id ?? null}
 							loadedAt={activeForumVisit.shown?.loadedAt}
@@ -3571,13 +4275,13 @@ function App() {
 										{activeOwnerBotVisit.error || "Owner participant settings could not be loaded."}
 									</EmptyState>
 								)}
-								{!worldBotsLoaded && activeWorldBotsState?.status === "error" ? (
+								{!worldBotsLoaded && activeWorldBotsLoadStatus === "error" ? (
 									<EmptyState
 										actionLabel={isAuthenticated && activeOwnerBotVisit?.status === "error" ? "Retry participants" : "Retry"}
 										onAction={retryActiveWorldBots}
 										title="Could not load world participants"
 									>
-										{activeWorldBotsState.error || "World participants could not be loaded."}
+										{activeWorldBotsError || "World participants could not be loaded."}
 									</EmptyState>
 								) : !worldBotsLoaded ? (
 									<EmptyState title="Loading participant">
@@ -3685,7 +4389,7 @@ function App() {
 									onSave={updateBot}
 									onUnlinkClone={unlinkBotClone}
 									personalForum={activeBotBlogForum}
-									personalForumsLoaded={editingWorld ? hasOwn(worldForumsByWorldId, editingWorld.id) : false}
+									personalForumsLoaded={Boolean(validWorldScopedEntry(worldForumsCache, currentViewerId, editingWorld, unresolvedWorldsById))}
 									world={editingWorld}
 								/>
 							:	<PermissionState title="Bot edit is owner-only">

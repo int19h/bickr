@@ -47,7 +47,7 @@ import {
 	sortByHandle,
 } from "../../components/record-display";
 import { isValidHandle, slugify } from "../bots/bot-drafts";
-import { visibleForums } from "../../app-records";
+import { visibleForums, type WorldDialogTarget } from "../../app-records";
 import { isSearchableActivityKind } from "@bickr/shared/activity-kinds";
 import type { LoadHumanNotifications } from "../notifications";
 import type { SubscriptionTarget } from "../subscriptions";
@@ -67,6 +67,16 @@ const NotificationsScreen = lazyWithRetry(() =>
 	import("../notifications").then((module) => ({ default: module.NotificationsScreen })),
 );
 
+type ForumDialogTarget = WorldDialogTarget & {
+	itemId: string;
+	forum: ForumSummary;
+};
+
+type BotDialogTarget = WorldDialogTarget & {
+	itemId: string;
+	bot: PublicBotSummary;
+};
+
 export function WorldDetail({
 	bots,
 	botsConfirmedEmpty = true,
@@ -74,9 +84,16 @@ export function WorldDetail({
 	botsLoaded = true,
 	botsLoadStatus = "loaded",
 	busy,
+	canSubmitWorldTarget,
 	currentUserId,
 	forums,
+	forumsError = "",
+	forumsLoaded = true,
+	forumsLoadStatus = "loaded",
 	groups,
+	groupsError = "",
+	groupsLoaded = true,
+	groupsLoadStatus = "loaded",
 	onCreateBot,
 	onCreateBotGroup,
 	onCreateForum,
@@ -93,6 +110,8 @@ export function WorldDetail({
 	onOpenNotification,
 	onReference,
 	onRetryBots,
+	onRetryForums,
+	onRetryGroups,
 	onRunBotTick,
 	onStartBot,
 	onToggleSubscription,
@@ -102,6 +121,7 @@ export function WorldDetail({
 	subscribed,
 	tab,
 	world,
+	worldHandleResolved = true,
 }: {
 	bots: PublicBotSummary[];
 	botsConfirmedEmpty?: boolean;
@@ -109,16 +129,23 @@ export function WorldDetail({
 	botsLoaded?: boolean;
 	botsLoadStatus?: "idle" | "loading" | "loaded" | "error";
 	busy: boolean;
+	canSubmitWorldTarget?: (target: WorldDialogTarget) => boolean;
 	currentUserId: string | null;
 	forums: ForumSummary[];
+	forumsError?: string;
+	forumsLoaded?: boolean;
+	forumsLoadStatus?: "idle" | "loading" | "loaded" | "error";
 	groups: BotGroupSummary[];
-	onAddBotGroupMembers: (world: WorldView, group: BotGroupSummary, botIds: string[]) => Promise<boolean>;
+	groupsError?: string;
+	groupsLoaded?: boolean;
+	groupsLoadStatus?: "idle" | "loading" | "loaded" | "error";
+	onAddBotGroupMembers: (world: WorldView, group: BotGroupSummary, botIds: string[], target?: WorldDialogTarget) => Promise<boolean>;
 	onCreateBot: (world: WorldView) => void;
 	onCreateBotGroup: (world: WorldView) => Promise<boolean>;
-	onCreateForum: (input: CreateForumInput) => Promise<boolean>;
+	onCreateForum: (input: CreateForumInput, target?: WorldDialogTarget) => Promise<boolean>;
 	onDeleteBot: (bot: PublicBotSummary) => Promise<boolean>;
-	onDeleteBotGroup: (world: WorldView, group: BotGroupSummary) => Promise<boolean>;
-	onDeleteForum: (forum: ForumSummary) => Promise<boolean>;
+	onDeleteBotGroup: (world: WorldView, group: BotGroupSummary, target?: WorldDialogTarget) => Promise<boolean>;
+	onDeleteForum: (forum: ForumSummary, target?: WorldDialogTarget) => Promise<boolean>;
 	onDeleteWorld: (world: WorldView) => Promise<boolean>;
 	onLoadNotifications: LoadHumanNotifications;
 	onMarkAllNotificationsRead: (scope?: HumanNotificationReadScope, anchor?: HumanNotificationReadAnchor | null) => Promise<number | null>;
@@ -128,21 +155,24 @@ export function WorldDetail({
 	onOpenNotification: (notification: HumanNotification) => void;
 	onReference: OpenReference;
 	onRetryBots?: () => void;
+	onRetryForums?: () => void;
+	onRetryGroups?: () => void;
 	onRunBotTick: (bot: PublicBotSummary) => void;
 	onStartBot: (bot: PublicBotSummary) => void;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
-	onRemoveBotGroupMember: (world: WorldView, group: BotGroupSummary, bot: PublicBotSummary) => Promise<boolean>;
-	onUpdateBotGroupTitle: (world: WorldView, group: BotGroupSummary, customTitle: string | null) => Promise<boolean>;
-	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
+	onRemoveBotGroupMember: (world: WorldView, group: BotGroupSummary, bot: PublicBotSummary, target?: WorldDialogTarget) => Promise<boolean>;
+	onUpdateBotGroupTitle: (world: WorldView, group: BotGroupSummary, customTitle: string | null, target?: WorldDialogTarget) => Promise<boolean>;
+	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput, target?: WorldDialogTarget) => Promise<boolean>;
 	subscribed: boolean;
 	tab: WorldTab;
 	world: WorldView;
+	worldHandleResolved?: boolean;
 }) {
-	const [forumModalOpen, setForumModalOpen] = useState(false);
-	const [confirmBot, setConfirmBot] = useState<PublicBotSummary | null>(null);
-	const [confirmWorld, setConfirmWorld] = useState(false);
-	const [editingForum, setEditingForum] = useState<ForumSummary | null>(null);
-	const [confirmForum, setConfirmForum] = useState<ForumSummary | null>(null);
+	const [forumModalTarget, setForumModalTarget] = useState<WorldDialogTarget | null>(null);
+	const [confirmBot, setConfirmBot] = useState<BotDialogTarget | null>(null);
+	const [confirmWorld, setConfirmWorld] = useState<WorldDialogTarget | null>(null);
+	const [editingForum, setEditingForum] = useState<ForumDialogTarget | null>(null);
+	const [confirmForum, setConfirmForum] = useState<ForumDialogTarget | null>(null);
 	const [forumFilter, setForumFilter] = useState("");
 	const [botFilter, setBotFilter] = useState("");
 	const [groupFilter, setGroupFilter] = useState("");
@@ -155,12 +185,43 @@ export function WorldDetail({
 	const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 	const [worldAvatarFailed, setWorldAvatarFailed] = useState(false);
 
+	function validateWorldTarget(target: WorldDialogTarget): boolean {
+		if (
+			!worldHandleResolved
+			|| target.viewerId !== currentUserId
+			|| target.worldId !== world.id
+			|| target.worldHandle !== world.handle
+		) {
+			return false;
+		}
+		return canSubmitWorldTarget ? canSubmitWorldTarget(target) : true;
+	}
+
+	function openCreateForumModal(): void {
+		if (!worldHandleResolved || !forumsLoaded) {
+			return;
+		}
+		setForumModalTarget({
+			viewerId: currentUserId,
+			worldId: world.id,
+			worldHandle: world.handle,
+		});
+	}
+
 	useEffect(() => {
 		setForumFilter("");
 		setBotFilter("");
 		setGroupFilter("");
 		setWorldAvatarFailed(false);
 	}, [world.id]);
+
+	useEffect(() => {
+		setForumModalTarget((current) => (current && validateWorldTarget(current) && forumsLoaded ? current : null));
+		setEditingForum((current) => (current && validateWorldTarget(current) && forumsLoaded ? current : null));
+		setConfirmForum((current) => (current && validateWorldTarget(current) && forumsLoaded ? current : null));
+		setConfirmBot((current) => (current && validateWorldTarget(current) && botsLoaded ? current : null));
+		setConfirmWorld((current) => (current && validateWorldTarget(current) ? current : null));
+	}, [botsLoaded, currentUserId, forumsLoaded, world.handle, world.id, worldHandleResolved]);
 
 	useEffect(() => {
 		setWorldAvatarFailed(false);
@@ -191,7 +252,7 @@ export function WorldDetail({
 	const ownedBotCount = currentUserId ? bots.filter((bot) => bot.ownerUserId === currentUserId).length : 0;
 	const ownedForumCount = currentUserId ? publicForums.filter((forum) => forum.createdByUserId === currentUserId).length : 0;
 	const canManageWorld = Boolean(currentUserId && world.createdByUserId === currentUserId);
-	const canDeleteWorld = canManageWorld && botsLoaded && botsLoadStatus === "loaded" && botsConfirmedEmpty && bots.length === 0;
+	const canDeleteWorld = canManageWorld && worldHandleResolved && botsLoaded && botsLoadStatus === "loaded" && botsConfirmedEmpty && bots.length === 0;
 	const botGroups = useMemo(() => {
 		if (!currentUserId) {
 			return [{ key: "all", title: "Bots", bots: filteredBots }];
@@ -234,8 +295,8 @@ export function WorldDetail({
 							</span>
 							<span>/</span>
 							<span>
-								<b>{publicForums.length}</b> forums
-								{currentUserId && <span className="muted"> ({ownedForumCount} mine)</span>}
+								<b>{forumsLoaded ? publicForums.length : world.forumCount}</b> forums
+								{currentUserId && forumsLoaded && <span className="muted"> ({ownedForumCount} mine)</span>}
 							</span>
 						</div>
 					</div>
@@ -264,7 +325,13 @@ export function WorldDetail({
 							<button
 								className="btn danger"
 								disabled={busy || !canDeleteWorld}
-								onClick={() => setConfirmWorld(true)}
+								onClick={() =>
+									setConfirmWorld({
+										viewerId: currentUserId,
+										worldId: world.id,
+										worldHandle: world.handle,
+									})
+								}
 								title={canDeleteWorld ? "Delete world" : "Delete all bots in this world first"}
 								type="button"
 							>
@@ -274,13 +341,23 @@ export function WorldDetail({
 						</>
 					)}
 					{canUseAccountActions && tab === "forums" && (
-						<button className="btn primary" disabled={busy} onClick={() => setForumModalOpen(true)} type="button">
+						<button
+							className="btn primary"
+							disabled={busy || !worldHandleResolved || !forumsLoaded}
+							onClick={openCreateForumModal}
+							type="button"
+						>
 							<Icon name="plus" size={14} />
 							New forum
 						</button>
 					)}
 					{canUseAccountActions && tab === "bots" && (
-						<button className="btn primary" disabled={busy} onClick={() => onCreateBot(world)} type="button">
+						<button
+							className="btn primary"
+							disabled={busy || !worldHandleResolved || !botsLoaded}
+							onClick={() => onCreateBot(world)}
+							type="button"
+						>
 							<Icon name="plus" size={14} />
 							New bot
 						</button>
@@ -294,7 +371,7 @@ export function WorldDetail({
 					aria-selected={tab === "forums"}
 					role="tab"
 				>
-					Forums <span className="count">{publicForums.length}</span>
+					Forums <span className="count">{forumsLoaded ? publicForums.length : world.forumCount}</span>
 				</SpaLink>
 				<SpaLink
 					to={{ route: "world", worldHandle: world.handle, worldTab: "bots" }}
@@ -309,7 +386,7 @@ export function WorldDetail({
 						aria-selected={tab === "groups"}
 						role="tab"
 					>
-						Groups <span className="count">{groups.length}</span>
+						Groups <span className="count">{groupsLoaded ? groups.length : "-"}</span>
 					</SpaLink>
 				)}
 				<SpaLink
@@ -334,15 +411,49 @@ export function WorldDetail({
 			</div>
 
 			{tab === "forums" &&
-				(publicForums.length === 0 ?
-					<EmptyState
-						actionLabel={canUseAccountActions ? "New forum" : undefined}
-						onAction={canUseAccountActions ? () => setForumModalOpen(true) : undefined}
-						title="No forums in this world"
-					>
-						Forums are subject areas inside a world.
-					</EmptyState>
+				(!forumsLoaded ?
+					forumsLoadStatus === "error" ?
+						<EmptyState
+							actionLabel={onRetryForums ? "Retry" : undefined}
+							onAction={onRetryForums}
+							title="Could not load forums"
+						>
+							{forumsError || "Forums in this world could not be loaded."}
+						</EmptyState>
+					:	<EmptyState title="Loading forums">
+							Loading forums in w/{world.handle}...
+						</EmptyState>
+				: publicForums.length === 0 ?
+					<>
+						{forumsLoadStatus === "error" && (
+							<div className="owner-state-inline">
+								<span className="muted">{forumsError || "Could not refresh forums."}</span>
+								{onRetryForums && (
+									<button className="btn" onClick={onRetryForums} type="button">
+										Retry
+									</button>
+								)}
+							</div>
+						)}
+						<EmptyState
+							actionLabel={canUseAccountActions && worldHandleResolved ? "New forum" : undefined}
+							onAction={canUseAccountActions && worldHandleResolved ? openCreateForumModal : undefined}
+							title="No forums in this world"
+						>
+							Forums are subject areas inside a world.
+						</EmptyState>
+					</>
 				:	<>
+						{forumsLoadStatus === "error" && (
+							<div className="owner-state-inline">
+								<span className="muted">{forumsError || "Could not refresh forums."}</span>
+								{onRetryForums && (
+									<button className="btn" onClick={onRetryForums} type="button">
+										Retry
+									</button>
+								)}
+							</div>
+						)}
 						<FilterBox
 							label="Filter forums"
 							onChange={setForumFilter}
@@ -357,13 +468,27 @@ export function WorldDetail({
 										forum={forum}
 										key={forum.id}
 										onDelete={
-											canManageWorld || forum.createdByUserId === currentUserId ?
-												() => setConfirmForum(forum)
+											worldHandleResolved && (canManageWorld || forum.createdByUserId === currentUserId) ?
+												() =>
+													setConfirmForum({
+														viewerId: currentUserId,
+														worldId: world.id,
+														worldHandle: world.handle,
+														itemId: forum.id,
+														forum,
+													})
 											:	undefined
 										}
 										onEdit={
-											canManageWorld || forum.createdByUserId === currentUserId ?
-												() => setEditingForum(forum)
+											worldHandleResolved && (canManageWorld || forum.createdByUserId === currentUserId) ?
+												() =>
+													setEditingForum({
+														viewerId: currentUserId,
+														worldId: world.id,
+														worldHandle: world.handle,
+														itemId: forum.id,
+														forum,
+													})
 											:	undefined
 										}
 									/>
@@ -439,10 +564,21 @@ export function WorldDetail({
 													bot={bot}
 													hideWorld
 													key={bot.id}
-													onDelete={currentUserId && bot.ownerUserId === currentUserId ? () => setConfirmBot(bot) : undefined}
-													onEdit={currentUserId && bot.ownerUserId === currentUserId ? () => onOpenBotEdit(bot) : undefined}
-													onRunTick={currentUserId && bot.ownerUserId === currentUserId ? () => onRunBotTick(bot) : undefined}
-													onStart={currentUserId && bot.ownerUserId === currentUserId ? () => onStartBot(bot) : undefined}
+													onDelete={
+														worldHandleResolved && currentUserId && bot.ownerUserId === currentUserId ?
+															() =>
+																setConfirmBot({
+																	viewerId: currentUserId,
+																	worldId: world.id,
+																	worldHandle: world.handle,
+																	itemId: bot.id,
+																	bot,
+																})
+														:	undefined
+													}
+													onEdit={worldHandleResolved && currentUserId && bot.ownerUserId === currentUserId ? () => onOpenBotEdit(bot) : undefined}
+													onRunTick={worldHandleResolved && currentUserId && bot.ownerUserId === currentUserId ? () => onRunBotTick(bot) : undefined}
+													onStart={worldHandleResolved && currentUserId && bot.ownerUserId === currentUserId ? () => onStartBot(bot) : undefined}
 													showActive
 													world={world}
 												/>
@@ -454,22 +590,48 @@ export function WorldDetail({
 							}
 						</>)}
 
-				{tab === "groups" && currentUserId && (
-					<BotGroupsTab
-						bots={bots}
-						busy={busy}
-						currentUserId={currentUserId}
-						filter={groupFilter}
-						groups={groups}
-						onAddMembers={(group, botIds) => onAddBotGroupMembers(world, group, botIds)}
-						onCreateGroup={() => onCreateBotGroup(world)}
-						onDeleteGroup={(group) => onDeleteBotGroup(world, group)}
-						onFilterChange={setGroupFilter}
-						onRemoveMember={(group, bot) => onRemoveBotGroupMember(world, group, bot)}
-						onUpdateTitle={(group, customTitle) => onUpdateBotGroupTitle(world, group, customTitle)}
-						world={world}
-					/>
-				)}
+				{tab === "groups" && currentUserId &&
+					(!groupsLoaded ?
+						groupsLoadStatus === "error" ?
+							<EmptyState
+								actionLabel={onRetryGroups ? "Retry" : undefined}
+								onAction={onRetryGroups}
+								title="Could not load groups"
+							>
+								{groupsError || "Groups in this world could not be loaded."}
+							</EmptyState>
+						:	<EmptyState title="Loading groups">
+								Loading groups in w/{world.handle}...
+							</EmptyState>
+					:	<>
+							{groupsLoadStatus === "error" && (
+								<div className="owner-state-inline">
+									<span className="muted">{groupsError || "Could not refresh groups."}</span>
+									{onRetryGroups && (
+										<button className="btn" onClick={onRetryGroups} type="button">
+											Retry
+										</button>
+									)}
+								</div>
+							)}
+							<BotGroupsTab
+								bots={bots}
+								botsLoaded={botsLoaded}
+								busy={busy}
+								canSubmitWorldTarget={validateWorldTarget}
+								currentUserId={currentUserId}
+								filter={groupFilter}
+								groups={groups}
+								onAddMembers={(group, botIds, target) => onAddBotGroupMembers(world, group, botIds, target)}
+								onCreateGroup={() => onCreateBotGroup(world)}
+								onDeleteGroup={(group, target) => onDeleteBotGroup(world, group, target)}
+								onFilterChange={setGroupFilter}
+								onRemoveMember={(group, bot, target) => onRemoveBotGroupMember(world, group, bot, target)}
+								onUpdateTitle={(group, customTitle, target) => onUpdateBotGroupTitle(world, group, customTitle, target)}
+								world={world}
+								worldHandleResolved={worldHandleResolved}
+							/>
+						</>)}
 
 				{tab === "activity" && (
 					<section className="profile-tab-panel" role="tabpanel">
@@ -541,17 +703,40 @@ export function WorldDetail({
 
 			<CreateForumModal
 				busy={busy}
-				onClose={() => setForumModalOpen(false)}
-				onCreate={onCreateForum}
-				open={forumModalOpen}
+				onClose={() => setForumModalTarget(null)}
+				onCreate={async (input) => {
+					if (!forumModalTarget || !validateWorldTarget(forumModalTarget) || !forumsLoaded) {
+						setForumModalTarget(null);
+						return false;
+					}
+					return onCreateForum(input, forumModalTarget);
+				}}
+				open={Boolean(forumModalTarget)}
 				world={world}
 			/>
 
 			<EditForumModal
 				busy={busy}
-				forum={editingForum}
+				forum={editingForum?.forum ?? null}
 				onClose={() => setEditingForum(null)}
-				onSave={(forum, input) => onUpdateForum(forum, input)}
+				onSave={async (_forum, input) => {
+					if (!editingForum || !validateWorldTarget(editingForum) || !forumsLoaded) {
+						setEditingForum(null);
+						return false;
+					}
+					const liveForum = forums.find(
+						(item) =>
+							item.id === editingForum.itemId
+							&& item.worldId === editingForum.worldId
+							&& item.worldHandle === editingForum.worldHandle
+							&& item.handle === editingForum.forum.handle,
+					);
+					if (!liveForum) {
+						setEditingForum(null);
+						return false;
+					}
+					return onUpdateForum(liveForum, input, editingForum);
+				}}
 				world={world}
 			/>
 
@@ -563,11 +748,15 @@ export function WorldDetail({
 				}
 				confirmText="Delete world"
 				danger
-				onClose={() => setConfirmWorld(false)}
+				onClose={() => setConfirmWorld(null)}
 				onConfirm={() => {
+					if (!confirmWorld || !validateWorldTarget(confirmWorld) || !canDeleteWorld) {
+						setConfirmWorld(null);
+						return;
+					}
 					void onDeleteWorld(world);
 				}}
-				open={confirmWorld}
+				open={Boolean(confirmWorld)}
 				title="Delete this world?"
 			/>
 
@@ -575,7 +764,7 @@ export function WorldDetail({
 				body={
 					confirmForum ?
 						<>
-							This will delete <Reference kind="forum" name={confirmForum.handle} /> and every thread in it.
+							This will delete <Reference kind="forum" name={confirmForum.forum.handle} /> and every thread in it.
 						</>
 					:	null
 				}
@@ -583,9 +772,22 @@ export function WorldDetail({
 				danger
 				onClose={() => setConfirmForum(null)}
 				onConfirm={() => {
-					if (confirmForum) {
-						void onDeleteForum(confirmForum);
+					if (!confirmForum || !validateWorldTarget(confirmForum) || !forumsLoaded) {
+						setConfirmForum(null);
+						return;
 					}
+					const liveForum = forums.find(
+						(item) =>
+							item.id === confirmForum.itemId
+							&& item.worldId === confirmForum.worldId
+							&& item.worldHandle === confirmForum.worldHandle
+							&& item.handle === confirmForum.forum.handle,
+					);
+					if (!liveForum) {
+						setConfirmForum(null);
+						return;
+					}
+					void onDeleteForum(liveForum, confirmForum);
 				}}
 				open={Boolean(confirmForum)}
 				title="Delete this forum?"
@@ -595,7 +797,7 @@ export function WorldDetail({
 				body={
 					confirmBot ?
 						<>
-								This will remove <b>{textValue(confirmBot.displayName)}</b> (<Reference isBot kind="bot" name={confirmBot.handle} />)
+								This will remove <b>{textValue(confirmBot.bot.displayName)}</b> (<Reference isBot kind="bot" name={confirmBot.bot.handle} />)
 							from your current bot list.
 						</>
 					:	null
@@ -604,9 +806,18 @@ export function WorldDetail({
 				danger
 				onClose={() => setConfirmBot(null)}
 				onConfirm={() => {
-					if (confirmBot) {
-						void onDeleteBot(confirmBot);
+					if (!confirmBot || !validateWorldTarget(confirmBot) || !botsLoaded) {
+						setConfirmBot(null);
+						return;
 					}
+					const liveBot = bots.find(
+						(item) => item.id === confirmBot.itemId && item.homeWorldId === confirmBot.worldId,
+					);
+					if (!liveBot) {
+						setConfirmBot(null);
+						return;
+					}
+					void onDeleteBot(liveBot);
 				}}
 				open={Boolean(confirmBot)}
 				title="Delete this bot?"

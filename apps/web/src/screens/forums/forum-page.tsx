@@ -34,6 +34,7 @@ import {
 import { useRequestIdentity } from "../../use-request-identity";
 import { formatFullDate } from "../chrome";
 import type { SubscriptionTarget } from "../subscriptions";
+import type { WorldDialogTarget } from "../../app-records";
 import { EditForumModal } from "./forum-components";
 import { SpotlightPanel } from "./spotlight-panel";
 
@@ -86,6 +87,7 @@ const searchDebounceMs = 250;
 function ForumPageContent({
 	appendError = "",
 	canLoadMore = false,
+	canSubmitWorldTarget,
 	currentUserId,
 	forum,
 	loadedAt,
@@ -109,20 +111,21 @@ function ForumPageContent({
 }: {
 	appendError?: string;
 	canLoadMore?: boolean;
+	canSubmitWorldTarget?: (target: WorldDialogTarget) => boolean;
 	currentUserId: string | null;
 	forum: ForumSummary;
 	loadedAt?: string;
 	loading: boolean;
 	loadingMore?: boolean;
 	onDebouncedRefresh?: (options: ForumThreadRefreshOptions) => Promise<ThreadSummary[]>;
-	onDeleteForum: (forum: ForumSummary) => Promise<boolean>;
+	onDeleteForum: (forum: ForumSummary, target?: WorldDialogTarget) => Promise<boolean>;
 	onDeleteThread: (thread: ThreadSummary) => Promise<boolean>;
 	onIntentChange?: (intent: ForumThreadRefreshOptions) => void;
 	onLoadMore?: () => void;
 	onReference: OpenReference;
 	onRefresh: (options?: ForumThreadRefreshOptions) => Promise<ThreadSummary[]>;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
-	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
+	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput, target?: WorldDialogTarget) => Promise<boolean>;
 	ownedBots: BotSummary[];
 	restoredSort?: string;
 	shownView?: ForumShownView;
@@ -139,9 +142,28 @@ function ForumPageContent({
 	const searchedBackTo = shownView?.searchedBackTo;
 	const [selected, setSelected] = useState<Record<string, boolean>>({});
 	const [activityNotice, setActivityNotice] = useState<ForumActivityNotice | null>(null);
-	const [editOpen, setEditOpen] = useState(false);
-	const [confirmForumDelete, setConfirmForumDelete] = useState(false);
+	const [editTarget, setEditTarget] = useState<WorldDialogTarget | null>(null);
+	const [confirmForumDeleteTarget, setConfirmForumDeleteTarget] = useState<WorldDialogTarget | null>(null);
 	const [confirmThread, setConfirmThread] = useState<ThreadSummary | null>(null);
+
+	function validateForumDialogTarget(target: WorldDialogTarget): boolean {
+		if (
+			target.viewerId !== currentUserId
+			|| target.worldId !== world.id
+			|| target.worldHandle !== world.handle
+			|| target.itemId !== forum.id
+			|| forum.worldId !== world.id
+			|| forum.worldHandle !== world.handle
+		) {
+			return false;
+		}
+		return canSubmitWorldTarget ? canSubmitWorldTarget(target) : true;
+	}
+
+	useEffect(() => {
+		setEditTarget((current) => (current && validateForumDialogTarget(current) ? current : null));
+		setConfirmForumDeleteTarget((current) => (current && validateForumDialogTarget(current) ? current : null));
+	}, [currentUserId, forum.id, forum.worldHandle, forum.worldId, world.handle, world.id]);
 	const selectedIds = Object.keys(selected).filter((id) => selected[id]);
 	const selectableThreads = useMemo(() => threads.slice(0, maxSpotlightThreads), [threads]);
 	const allSelectableSelected =
@@ -288,11 +310,33 @@ function ForumPageContent({
 					)}
 					{canModerateForum && (
 						<>
-							<button className="btn" onClick={() => setEditOpen(true)} type="button">
+							<button
+								className="btn"
+								onClick={() =>
+									setEditTarget({
+										viewerId: currentUserId,
+										worldId: world.id,
+										worldHandle: world.handle,
+										itemId: forum.id,
+									})
+								}
+								type="button"
+							>
 								<Icon name="edit" size={14} />
 								Edit
 							</button>
-							<button className="btn danger" onClick={() => setConfirmForumDelete(true)} type="button">
+							<button
+								className="btn danger"
+								onClick={() =>
+									setConfirmForumDeleteTarget({
+										viewerId: currentUserId,
+										worldId: world.id,
+										worldHandle: world.handle,
+										itemId: forum.id,
+									})
+								}
+								type="button"
+							>
 								<Icon name="trash" size={14} />
 								Delete
 							</button>
@@ -483,9 +527,15 @@ function ForumPageContent({
 
 			<EditForumModal
 				busy={false}
-				forum={editOpen ? forum : null}
-				onClose={() => setEditOpen(false)}
-				onSave={onUpdateForum}
+				forum={editTarget ? forum : null}
+				onClose={() => setEditTarget(null)}
+				onSave={async (targetForum, input) => {
+					if (!editTarget || !validateForumDialogTarget(editTarget)) {
+						setEditTarget(null);
+						return false;
+					}
+					return onUpdateForum(targetForum, input, editTarget);
+				}}
 				world={world}
 			/>
 
@@ -497,11 +547,15 @@ function ForumPageContent({
 				}
 				confirmText="Delete forum"
 				danger
-				onClose={() => setConfirmForumDelete(false)}
+				onClose={() => setConfirmForumDeleteTarget(null)}
 				onConfirm={() => {
-					void onDeleteForum(forum);
+					if (!confirmForumDeleteTarget || !validateForumDialogTarget(confirmForumDeleteTarget)) {
+						setConfirmForumDeleteTarget(null);
+						return;
+					}
+					void onDeleteForum(forum, confirmForumDeleteTarget);
 				}}
-				open={confirmForumDelete}
+				open={Boolean(confirmForumDeleteTarget)}
 				title="Delete this forum?"
 			/>
 
