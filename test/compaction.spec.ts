@@ -1861,7 +1861,7 @@ describe("Compaction", () => {
 		});
 
 		it("compacts old context from local token estimates before provider inference", async () => {
-			const bot = fakeBotDocument({ contextWindowTokens: 16_000 });
+			const bot = fakeBotDocument({ contextWindowTokens: 20_000 });
 			const calibration = { tokensPerCharacter: 0.25, sampleCount: 0 };
 			const allowedPromptTokens = providerCompactionSummaryLimitsForChat(bot, [], calibration).nextCompactionTokens;
 			let activeMessages: Array<Record<string, unknown>> = [
@@ -1945,7 +1945,7 @@ describe("Compaction", () => {
 		});
 
 		it("compacts current tick messages when local prompt estimates overflow", async () => {
-			const bot = fakeBotDocument({ contextWindowTokens: 16_000 });
+			const bot = fakeBotDocument({ contextWindowTokens: 20_000 });
 			const calibration = { tokensPerCharacter: 0.25, sampleCount: 0 };
 			const allowedPromptTokens = providerCompactionSummaryLimitsForChat(bot, [], calibration).nextCompactionTokens;
 			let activeMessages: Array<Record<string, unknown>> = [
@@ -2038,7 +2038,7 @@ describe("Compaction", () => {
 	});
 
 	it("compacts a contiguous provider-history prefix when recurring context precedes current tool results", async () => {
-		const bot = fakeBotDocument({ contextWindowTokens: 16_000 });
+		const bot = fakeBotDocument({ contextWindowTokens: 20_000 });
 		const calibration = { tokensPerCharacter: 0.25, sampleCount: 0 };
 		const currentRunId = "run-recurring-current-tool";
 		const rows = [

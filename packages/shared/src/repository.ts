@@ -300,7 +300,7 @@ export const defaultTickSettings: BotEffectiveTickSettings = {
 	maxSuccessfulToolCallsPerIteration: 8,
 	maxGeneratedTokensPerTick: 15_000,
 	maxGeneratedTokensPerIteration: 30_000,
-	maxGeneratedTokensPerRequest: 5_000,
+	maxGeneratedTokensPerRequest: 8_000,
 };
 const defaultInferenceSettings: BotInferenceSettings = {};
 const defaultToolSettings: BotToolSettings = { bickrNotes: { enabled: true } };

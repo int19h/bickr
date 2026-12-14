@@ -3,8 +3,11 @@ import {
 	defaultProviderModel,
 	type BotLoopMessageOrigin,
 } from '@bickr/shared/model';
+import { defaultTickSettings } from '@bickr/shared/repository';
 
-export const providerContextCompletionReserveTokens = 5_000;
+// Fallback output limit for a request built without a participant's tick
+// settings. It is the default per-request limit, so the two cannot drift apart.
+export const providerContextCompletionReserveTokens = defaultTickSettings.maxGeneratedTokensPerRequest;
 
 export const stopRequestStateKey = 'stop_requested_run_id';
 

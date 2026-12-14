@@ -195,7 +195,7 @@ it("checks a cleared budget field against the default that the save stores", () 
 	const valid = (patch: Partial<ReturnType<typeof botEditDraftFromBot>>) =>
 		maxGeneratedTokensPerRequestDraftValid(parseBotEditDraft({ ...botEditDraftFromBot(target), ...patch }));
 	expect(valid({})).toBe(true);
-	// A smaller window with a cleared output limit saves 40,000/5,000, which the server accepts.
+	// A smaller window with a cleared output limit saves 40,000/8,000, which the server accepts.
 	const smaller = { ...botEditDraftFromBot(target), contextWindowTokens: "40000", maxGeneratedTokensPerRequest: "" };
 	expect(valid(smaller)).toBe(true);
 	expect(parseUpdateBotInput(updateBotInputFromEditDraft(smaller, parseBotEditDraft(smaller), false)).tickSettings).toMatchObject({ contextWindowTokens: 40_000, maxGeneratedTokensPerRequest: null });

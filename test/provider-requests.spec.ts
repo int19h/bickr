@@ -458,12 +458,12 @@ describe("Provider requests", () => {
 		}).readCommentTreeTokenBudget.bind(cachedBudgetRuntime);
 		const expectedReadCommentTreeTokenBudget = Math.max(
 			1,
-			Math.floor(Math.max(0, 10_000 - 2_000 - 1_500 - providerContextCompletionReserveTokens) / 4),
+			Math.floor(Math.max(0, 20_000 - 2_000 - 1_500 - providerContextCompletionReserveTokens) / 4),
 		);
 		await expect(
 			readCommentTreeTokenBudget({
 				...bot,
-				tickSettings: { ...bot.tickSettings, contextWindowTokens: 10_000 },
+				tickSettings: { ...bot.tickSettings, contextWindowTokens: 20_000 },
 			}),
 		).resolves.toBe(expectedReadCommentTreeTokenBudget);
 
