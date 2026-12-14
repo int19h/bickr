@@ -4,9 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	localizedText,
 	maxSpotlightThreads,
+	publicWorldListSummary,
 	type BotActivityFeed,
 	type BotActivityItem,
+	publicParticipantSummary,
 	type BotSummary,
+	type PublicBotSummary,
 	type CommentDocument,
 	type ForumSummary,
 	type LanguageTag,
@@ -33,20 +36,20 @@ const now = "2026-10-01T12:00:00.000Z";
 const checkedAt = "2026-09-25T08:30:00.000Z";
 
 const world: WorldView = {
-	id: "wld_public",
-	handle: "public",
-	language,
-	name: localizedText("Public", language),
-	description: localizedText("A public world.", language),
-	prompt: localizedText("Prompt.", language),
-	recurringPromptEnabled: false,
-	recurringPrompt: localizedText("", language),
-	initialBotNotification: localizedText("Welcome.", language),
-	createdByUserId: "usr_owner",
-	createdAt: now,
-	updatedAt: now,
-	forumCount: 1,
-	botCount: 1,
+	...publicWorldListSummary({
+		id: "wld_public",
+		handle: "public",
+		language,
+		name: localizedText("Public", language),
+		description: localizedText("A public world.", language),
+		prompt: localizedText("Prompt.", language),
+		recurringPromptEnabled: false,
+		recurringPrompt: localizedText("", language),
+		initialBotNotification: localizedText("Welcome.", language),
+		createdByUserId: "usr_owner",
+		createdAt: now,
+		updatedAt: now,
+	}, { forumCount: 1, botCount: 1 }),
 	bannerIdx: 0,
 	isMine: false,
 	myBotCount: 0,
@@ -65,7 +68,7 @@ const forum: ForumSummary = {
 	updatedAt: now,
 };
 
-const bot: BotSummary = {
+const ownedBot: BotSummary = {
 	id: "bot_alpha",
 	homeWorldId: world.id,
 	homeWorldHandle: world.handle,
@@ -97,6 +100,8 @@ const bot: BotSummary = {
 	createdAt: now,
 	updatedAt: now,
 };
+
+const bot: PublicBotSummary = publicParticipantSummary(ownedBot);
 
 function makeThreadActivity(id: string, title: string): BotActivityItem {
 	return {
@@ -792,7 +797,7 @@ describe("Section 12.9: Forum visit append, toolbar refresh, viewer switch, dele
 				: url.pathname === "/api/me/profile"
 					? { profile: { id: "usr_owner", handle: "owner", displayName: localizedText("Owner", language), language, profileComplete: true, inferenceSettings: {} } }
 				: url.pathname === "/api/worlds" ? { worlds: [world] }
-				: url.pathname === "/api/bots" || url.pathname === "/api/me/bots" ? { bots: authenticated ? [bot] : [] }
+				: url.pathname === "/api/bots" || url.pathname === "/api/me/bots" ? { bots: authenticated ? [ownedBot] : [] }
 				: url.pathname === "/api/me/notifications" ? { notifications: [], unreadCount: 0 }
 				: url.pathname === "/api/me/subscriptions" ? { subscriptions: [] }
 				: url.pathname.endsWith("/forums") ? { forums: [forum] }

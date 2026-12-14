@@ -1,6 +1,5 @@
 import {
 	localizedTextString,
-	type BotSummary,
 } from "@bickr/shared/model";
 import {
 	formatShortDate,
@@ -73,7 +72,12 @@ export function sortByHandle<T extends { handle: string }>(items: T[]): T[] {
 	return [...items].sort((left, right) => compareHandles(left.handle, right.handle));
 }
 
-function compareBotCardOrder(left: BotSummary, right: BotSummary): number {
+type CardSortableBot = {
+	handle: string;
+	tickSettings: { enabled: boolean };
+};
+
+function compareBotCardOrder(left: CardSortableBot, right: CardSortableBot): number {
 	const leftPaused = !left.tickSettings.enabled;
 	const rightPaused = !right.tickSettings.enabled;
 	if (leftPaused !== rightPaused) {
@@ -82,7 +86,7 @@ function compareBotCardOrder(left: BotSummary, right: BotSummary): number {
 	return compareHandles(left.handle, right.handle);
 }
 
-export function sortBotsForCards<T extends BotSummary>(items: T[]): T[] {
+export function sortBotsForCards<T extends CardSortableBot>(items: T[]): T[] {
 	return [...items].sort(compareBotCardOrder);
 }
 

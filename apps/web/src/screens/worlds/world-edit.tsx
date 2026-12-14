@@ -47,6 +47,7 @@ export function WorldEditPage({
 	onBack,
 	onSave,
 	onWorldUpdated,
+	ownedWorld = null,
 	readonly,
 	world,
 }: {
@@ -54,16 +55,26 @@ export function WorldEditPage({
 	onBack: () => void;
 	onSave: (input: UpdateWorldInput) => Promise<boolean>;
 	onWorldUpdated: (world: WorldSummary) => void;
+	ownedWorld?: WorldSummary | null;
 	readonly: boolean;
 	world: WorldView;
 }) {
+	const ownerWorld = !readonly && ownedWorld?.id === world.id ? ownedWorld : null;
+	const avatarTarget = ownerWorld ? worldAvatarTarget(ownerWorld) : null;
+	const promptField = ownerWorld?.prompt ?? world.prompt;
+	const recurringPromptEnabledField = ownerWorld?.recurringPromptEnabled ?? world.recurringPromptEnabled;
+	const recurringPromptField = ownerWorld?.recurringPrompt ?? world.recurringPrompt;
+	const hasPromptFields =
+		promptField !== undefined
+		&& recurringPromptEnabledField !== undefined
+		&& recurringPromptField !== undefined;
 	const [handle, setHandle] = useState(world.handle);
 	const [language, setLanguage] = useState(languageDraftValue(world.language, textLang(world.name) ?? defaultLanguageTag));
 	const [name, setName] = useState(textValue(world.name));
 	const [description, setDescription] = useState(textValue(world.description));
-	const [prompt, setPrompt] = useState(textValue(world.prompt));
-	const [recurringPromptEnabled, setRecurringPromptEnabled] = useState(world.recurringPromptEnabled);
-	const [recurringPrompt, setRecurringPrompt] = useState(textValue(world.recurringPrompt));
+	const [prompt, setPrompt] = useState(textValue(promptField));
+	const [recurringPromptEnabled, setRecurringPromptEnabled] = useState(Boolean(recurringPromptEnabledField));
+	const [recurringPrompt, setRecurringPrompt] = useState(textValue(recurringPromptField));
 	const [initialBotNotification, setInitialBotNotification] = useState(textValue(world.initialBotNotification));
 	const [threadBodyCharacters, setThreadBodyCharacters] = useState(optionalNumberDraftValue(world.postingSettings?.threadBodyCharacters));
 	const [commentBodyCharacters, setCommentBodyCharacters] = useState(optionalNumberDraftValue(world.postingSettings?.commentBodyCharacters));
@@ -85,9 +96,9 @@ export function WorldEditPage({
 		setLanguage(languageDraftValue(world.language, textLang(world.name) ?? defaultLanguageTag));
 		setName(textValue(world.name));
 		setDescription(textValue(world.description));
-		setPrompt(textValue(world.prompt));
-		setRecurringPromptEnabled(world.recurringPromptEnabled);
-		setRecurringPrompt(textValue(world.recurringPrompt));
+		setPrompt(textValue(promptField));
+		setRecurringPromptEnabled(Boolean(recurringPromptEnabledField));
+		setRecurringPrompt(textValue(recurringPromptField));
 		setInitialBotNotification(textValue(world.initialBotNotification));
 		setThreadBodyCharacters(optionalNumberDraftValue(world.postingSettings?.threadBodyCharacters));
 		setCommentBodyCharacters(optionalNumberDraftValue(world.postingSettings?.commentBodyCharacters));
@@ -98,9 +109,9 @@ export function WorldEditPage({
 		world.initialBotNotification,
 		world.language,
 		world.name,
-		world.prompt,
-		world.recurringPrompt,
-		world.recurringPromptEnabled,
+		promptField,
+		recurringPromptField,
+		recurringPromptEnabledField,
 		world.postingSettings?.commentBodyCharacters,
 		world.postingSettings?.threadBodyCharacters,
 		world.threadSettings?.commentLimit,
@@ -128,9 +139,9 @@ export function WorldEditPage({
 		savedLanguage !== world.language ||
 		name !== textValue(world.name) ||
 		description !== textValue(world.description) ||
-		prompt !== textValue(world.prompt) ||
-		recurringPromptEnabled !== world.recurringPromptEnabled ||
-		recurringPrompt !== textValue(world.recurringPrompt) ||
+		(hasPromptFields && prompt !== textValue(promptField)) ||
+		(hasPromptFields && recurringPromptEnabled !== Boolean(recurringPromptEnabledField)) ||
+		(hasPromptFields && recurringPrompt !== textValue(recurringPromptField)) ||
 		initialBotNotification !== textValue(world.initialBotNotification) ||
 		threadBodyCharactersValue !== (world.postingSettings?.threadBodyCharacters ?? null) ||
 		commentBodyCharactersValue !== (world.postingSettings?.commentBodyCharacters ?? null) ||
@@ -158,8 +169,10 @@ export function WorldEditPage({
 	}
 
 	async function deleteAvatar(): Promise<void> {
-		const target = worldAvatarTarget(world);
-		const result = await runApiAction((message) => toast.push(message, "error"), () => api<WorldMutationResponse>(target.endpoints.clear, {
+		if (!avatarTarget) {
+			return;
+		}
+		const result = await runApiAction((message) => toast.push(message, "error"), () => api<WorldMutationResponse>(avatarTarget.endpoints.clear, {
 			method: "DELETE",
 		}));
 		if (!result) {
@@ -224,7 +237,7 @@ export function WorldEditPage({
 							<div className="profile-avatar-actions">
 								<button
 									className="btn icon-only"
-									disabled={readonly || !world.avatarUrl}
+									disabled={readonly || !avatarTarget || !world.avatarUrl}
 									onClick={() => setCropOpen(true)}
 									title="Crop avatar"
 									type="button"
@@ -233,7 +246,7 @@ export function WorldEditPage({
 								</button>
 								<button
 									className="btn icon-only"
-									disabled={readonly}
+									disabled={readonly || !avatarTarget}
 									onClick={() => setUploadOpen(true)}
 									title="Upload avatar"
 									type="button"
@@ -254,7 +267,7 @@ export function WorldEditPage({
 								}
 								<button
 									className="btn icon-only danger"
-									disabled={readonly || !world.avatarUrl}
+									disabled={readonly || !avatarTarget || !world.avatarUrl}
 									onClick={() => setDeleteAvatarConfirm(true)}
 									title="Delete avatar"
 									type="button"
@@ -278,7 +291,7 @@ export function WorldEditPage({
 						</Field>
 					</section>
 
-					<section className="section">
+					{hasPromptFields && <section className="section">
 						<div className="section-head">
 							<h2>Prompt</h2>
 							<span className="meta">
@@ -320,7 +333,7 @@ export function WorldEditPage({
 								value={recurringPrompt}
 							/>
 						</Field>
-					</section>
+					</section>}
 
 					<section className="section">
 						<div className="section-head">
@@ -367,20 +380,21 @@ export function WorldEditPage({
 				</div>
 			</div>
 
+			{avatarTarget && <>
 			<AvatarUploadModal
 				onClose={() => setUploadOpen(false)}
 				onSaved={onWorldUpdated}
 				open={uploadOpen && !readonly}
-				target={worldAvatarTarget(world)}
+				target={avatarTarget}
 			/>
 			<AvatarCropModal
 				onClose={() => setCropOpen(false)}
 				onSaved={onWorldUpdated}
 				open={cropOpen && !readonly}
-				target={worldAvatarTarget(world)}
+				target={avatarTarget}
 			/>
-				<Confirm
-					body={<>This removes the avatar for <b>{textValue(world.name)}</b>.</>}
+			<Confirm
+				body={<>This removes the avatar for <b>{textValue(world.name)}</b>.</>}
 				confirmText="Delete avatar"
 				danger
 				onClose={() => setDeleteAvatarConfirm(false)}
@@ -388,6 +402,7 @@ export function WorldEditPage({
 				open={deleteAvatarConfirm && !readonly}
 				title="Delete avatar?"
 			/>
+			</>}
 				<ImageLightbox onClose={() => setLightboxUrl(null)} title={textValue(world.name)} url={lightboxUrl} />
 		</div>
 	);

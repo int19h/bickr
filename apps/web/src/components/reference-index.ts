@@ -1,14 +1,14 @@
-import type { BotSummary, ForumSummary, PublicUser } from "@bickr/shared/model";
-import type { ReferenceData, WorldView } from "./content";
+import type { ForumSummary } from "@bickr/shared/model";
+import type { ReferenceBot, ReferenceData, ReferenceHuman, WorldView } from "./content";
 
 const indices = new WeakMap<ReferenceData, ReferenceIndex>();
 type ReferenceIndex = {
 	worlds: Map<string, WorldView>;
 	forums: Map<string, Map<string, ForumSummary>>;
-	bots: Map<string, BotSummary>;
-	botsByHandle: Map<string, BotSummary>;
-	worldBots: Map<string, Map<string, BotSummary>>;
-	humans: Map<string, PublicUser>;
+	bots: Map<string, ReferenceBot>;
+	botsByHandle: Map<string, ReferenceBot>;
+	worldBots: Map<string, Map<string, ReferenceBot>>;
+	humans: Map<string, ReferenceHuman>;
 	ownedWorlds: Map<string, string[]>;
 	ownedBotCounts: Map<string, number>;
 };
@@ -23,7 +23,7 @@ function byHandle<T extends { handle: string }>(items: readonly T[]): Map<string
 export function referenceIndex(data: ReferenceData): ReferenceIndex {
 	const cached = indices.get(data);
 	if (cached) return cached;
-	const bots = new Map<string, BotSummary>();
+	const bots = new Map<string, ReferenceBot>();
 	for (const bot of data.bots) bots.set(bot.id, bot);
 	for (const list of Object.values(data.botsByWorld)) for (const bot of list) bots.set(bot.id, bot);
 	const ownedWorlds = new Map<string, string[]>();
@@ -45,7 +45,7 @@ export function referenceIndex(data: ReferenceData): ReferenceIndex {
 	return index;
 }
 
-export function referenceBot(data: ReferenceData, name: string, explicitWorld?: string): BotSummary | undefined {
+export function referenceBot(data: ReferenceData, name: string, explicitWorld?: string): ReferenceBot | undefined {
 	const index = referenceIndex(data);
 	const world = explicitWorld ?? data.activeWorldHandle;
 	return (world ? index.worldBots.get(world)?.get(name) : undefined)

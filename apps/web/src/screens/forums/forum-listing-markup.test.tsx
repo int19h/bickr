@@ -2,10 +2,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
 	localizedText,
+	publicWorldSummary,
 	type ForumSummary,
 	type HumanSubscriptionTreeResponse,
 	type LanguageTag,
-	type WorldSummary,
+	type PublicWorldSummary,
 } from "@bickr/shared/model";
 import { ForumRow } from "./forum-components";
 import { SubscriptionsScreen } from "../subscriptions";
@@ -32,7 +33,7 @@ const forum: ForumSummary = {
 	updatedAt: now,
 };
 
-const world: WorldSummary = {
+const world: PublicWorldSummary = publicWorldSummary({
 	id: forum.worldId,
 	handle: forum.worldHandle,
 	language,
@@ -45,7 +46,7 @@ const world: WorldSummary = {
 	createdByUserId: "usr_owner",
 	createdAt: now,
 	updatedAt: now,
-};
+});
 
 function subscriptionResponse(readOnly: boolean): HumanSubscriptionTreeResponse {
 	const target = { scopeType: "forum" as const, scopeId: forum.id, worldId: forum.worldId };

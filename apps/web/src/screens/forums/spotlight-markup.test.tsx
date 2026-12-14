@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	localizedText,
+	publicWorldListSummary,
 	type CommentDocument,
 	type ForumSummary,
 	type LanguageTag,
@@ -40,20 +41,20 @@ const comment: CommentDocument & { replies: [] } = {
 };
 
 const world: WorldView = {
-	id: "wld_public",
-	handle: "public",
-	language,
-	name: localizedText("Public", language),
-	description: localizedText("A public world.", language),
-	prompt: localizedText("Public world prompt.", language),
-	recurringPromptEnabled: false,
-	recurringPrompt: localizedText("", language),
-	initialBotNotification: localizedText("Welcome.", language),
-	createdByUserId: "usr_owner",
-	createdAt: now,
-	updatedAt: now,
-	forumCount: 1,
-	botCount: 1,
+	...publicWorldListSummary({
+		id: "wld_public",
+		handle: "public",
+		language,
+		name: localizedText("Public", language),
+		description: localizedText("A public world.", language),
+		prompt: localizedText("Public world prompt.", language),
+		recurringPromptEnabled: false,
+		recurringPrompt: localizedText("", language),
+		initialBotNotification: localizedText("Welcome.", language),
+		createdByUserId: "usr_owner",
+		createdAt: now,
+		updatedAt: now,
+	}, { forumCount: 1, botCount: 1 }),
 	bannerIdx: 0,
 	isMine: false,
 	myBotCount: 0,

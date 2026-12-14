@@ -1,6 +1,6 @@
 import type {
-	BotSummary,
 	ForumSummary,
+	PublicBotSummary,
 	PublicUser,
 	ThreadDocument,
 } from "@bickr/shared/model";
@@ -41,7 +41,7 @@ export function clientRouteTitle({
 	worldHandle,
 	worldTab,
 }: {
-	bot: BotSummary | null;
+	bot: PublicBotSummary | null;
 	botActivityId: string | null;
 	botHandle: string | null;
 	botProfileTab: BotProfileTab;

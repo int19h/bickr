@@ -1,13 +1,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { localizedText, type LanguageTag } from "@bickr/shared/model";
+import {
+	includePublicWorldPrompts,
+	localizedText,
+	publicWorldListSummary,
+	type LanguageTag,
+	type WorldSummary,
+} from "@bickr/shared/model";
 import type { WorldView } from "../../components/content";
 import { WorldEditPage, worldRecurringPromptIsValid } from "./world-edit";
 
 const en = "en" as LanguageTag;
 const now = "2026-07-30T12:00:00.000Z";
 
-function world(overrides: Partial<WorldView> = {}): WorldView {
+function ownerWorld(overrides: Partial<WorldSummary> = {}): WorldSummary {
 	return {
 		id: "wld_recurring",
 		handle: "recurring",
@@ -21,31 +27,38 @@ function world(overrides: Partial<WorldView> = {}): WorldView {
 		createdByUserId: "usr_owner",
 		createdAt: now,
 		updatedAt: now,
-		forumCount: 1,
-		botCount: 1,
-		bannerIdx: 0,
-		isMine: true,
-		myBotCount: 1,
 		...overrides,
 	};
 }
 
-function render(worldValue: WorldView, readonly = false): string {
+function publicWorldView(overrides: Partial<WorldSummary> = {}): WorldView {
+	return {
+		...publicWorldListSummary(ownerWorld(overrides), { forumCount: 1, botCount: 1 }),
+		bannerIdx: 0,
+		isMine: true,
+		myBotCount: 1,
+	};
+}
+
+function render(overrides: Partial<WorldSummary> = {}, readonly = false): string {
+	const fullWorld = ownerWorld(overrides);
+	const view = publicWorldView(overrides);
 	return renderToStaticMarkup(
 		<WorldEditPage
 			busy={false}
 			onBack={() => undefined}
 			onSave={async () => true}
 			onWorldUpdated={() => undefined}
+			ownedWorld={readonly ? null : fullWorld}
 			readonly={readonly}
-			world={worldValue}
+			world={view}
 		/>,
 	);
 }
 
 describe("WorldEditPage recurring prompt", () => {
 	it("shows the enabled world text and explains world-first single-message behavior", () => {
-		const markup = render(world());
+		const markup = render();
 
 		expect(markup).toContain("I remember this world&#x27;s shared focus.");
 		expect(markup).toContain("world text comes first in the same message");
@@ -53,11 +66,50 @@ describe("WorldEditPage recurring prompt", () => {
 	});
 
 	it("disables the textarea when the world contribution is off or read-only", () => {
-		expect(render(world({
+		expect(render({
 			recurringPromptEnabled: false,
 			recurringPrompt: localizedText("Saved for later.", en),
-		}))).toMatch(/class="textarea recurring-prompt-editor" disabled=""/);
-		expect(render(world(), true)).toMatch(/class="textarea recurring-prompt-editor" disabled=""/);
+		})).toMatch(/class="textarea recurring-prompt-editor" disabled=""/);
+		const readonlyMarkup = render({}, true);
+		if (includePublicWorldPrompts) {
+			expect(readonlyMarkup).toMatch(/class="textarea recurring-prompt-editor" disabled=""/);
+		} else {
+			expect(readonlyMarkup).not.toContain("recurring-prompt-editor");
+			expect(readonlyMarkup).not.toContain("A careful setting.");
+		}
+	});
+
+	it("handles absent prompt fields cleanly in read-only mode", () => {
+		const viewWithoutPrompts = {
+			id: "wld_no_prompts",
+			handle: "no-prompts",
+			language: en,
+			name: localizedText("Public World", en),
+			description: localizedText("No prompt fields supplied.", en),
+			initialBotNotification: localizedText("Welcome.", en),
+			createdByUserId: "usr_owner",
+			updatedAt: now,
+			forumCount: 1,
+			botCount: 1,
+			bannerIdx: 0,
+			isMine: false,
+			myBotCount: 0,
+		} as unknown as WorldView;
+		const markup = renderToStaticMarkup(
+			<WorldEditPage
+				busy={false}
+				onBack={() => undefined}
+				onSave={async () => true}
+				onWorldUpdated={() => undefined}
+				ownedWorld={null}
+				readonly={true}
+				world={viewWithoutPrompts}
+			/>,
+		);
+		expect(markup).toContain("Public World");
+		expect(markup).toContain("Initial participant notification");
+		expect(markup).not.toContain("prompt-editor");
+		expect(markup).not.toContain("recurring-prompt-editor");
 	});
 
 	it("requires nonblank enabled text while allowing disabled drafts", () => {
@@ -69,7 +121,7 @@ describe("WorldEditPage recurring prompt", () => {
 
 describe("WorldEditPage inference configuration", () => {
 	it("shows the world's fixed-configuration action and keeps prompts and policy on this screen", () => {
-		const markup = render(world());
+		const markup = render();
 
 		expect(markup).toContain("Inference configuration");
 		expect(markup).toContain("Provider, model, loop, compaction, and image inference for this world live in its reusable configuration");
@@ -88,9 +140,27 @@ describe("WorldEditPage inference configuration", () => {
 	});
 
 	it("hides the owner-only configuration action in the read-only view", () => {
-		const markup = render(world(), true);
+		const markup = render({}, true);
 		expect(markup).not.toContain("Inference configuration");
 		expect(markup).not.toContain("Open inference configuration for w/recurring");
 		expect(markup).not.toContain("inference-link-card");
+	});
+
+	it("disables owner avatar mutation controls until ownedWorld loads from the owner endpoint", () => {
+		const markup = renderToStaticMarkup(
+			<WorldEditPage
+				busy={false}
+				onBack={() => undefined}
+				onSave={async () => true}
+				onWorldUpdated={() => undefined}
+				ownedWorld={null}
+				readonly={false}
+				world={publicWorldView({ avatarUrl: "https://assets.example/world.png" })}
+			/>,
+		);
+		expect(markup).toContain("Edit world");
+		expect(markup).toMatch(/disabled=""[^>]*title="Crop avatar"/);
+		expect(markup).toMatch(/disabled=""[^>]*title="Upload avatar"/);
+		expect(markup).toMatch(/disabled=""[^>]*title="Delete avatar"/);
 	});
 });
