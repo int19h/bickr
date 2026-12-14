@@ -30,7 +30,7 @@ describe('participant context budgets', () => {
 	});
 	it('keeps the per-request output limit within half of the context window', () => {
 		const settings = (patch: Parameters<typeof mergeTickSettings>[1]) => mergeTickSettings(undefined, patch);
-		expect(defaultTickSettings.maxGeneratedTokensPerRequest).toBe(5_000);
+		expect(defaultTickSettings.maxGeneratedTokensPerRequest).toBe(8_000);
 		expect(() => assertTickTokenBudget(settings({}))).not.toThrow();
 		expect(() => assertTickTokenBudget(settings({ maxGeneratedTokensPerRequest: 20_000 }))).not.toThrow();
 		expect(() => assertTickTokenBudget(settings({ maxGeneratedTokensPerRequest: 20_001 }))).toThrow('at most half of the context window (20000 tokens)');

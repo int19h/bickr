@@ -712,13 +712,13 @@ describe("Submissions and usage", () => {
 		const totalReservedTokens = 2_000 + 1_500 + providerContextCompletionReserveTokens;
 		expect(
 			promptContextBudgetFromCounts({
-				contextWindowTokens: 10_000,
+				contextWindowTokens: 20_000,
 				fixedSystemTokens: 2_000,
 				personaPromptTokens: 1_500,
 				responseReserveTokens: providerContextCompletionReserveTokens,
 			}),
 		).toMatchObject({
-			remainingLoopTokens: Math.max(0, 10_000 - totalReservedTokens),
+			remainingLoopTokens: Math.max(0, 20_000 - totalReservedTokens),
 			overBudgetTokens: 0,
 			totalReservedTokens,
 		});
