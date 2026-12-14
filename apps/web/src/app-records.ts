@@ -127,6 +127,7 @@ export function sortBotsForCascadeDelete(bots: BotSummary[]): BotSummary[] {
 export function renameThreadDocuments(
 	current: Record<string, ThreadDocument>,
 	rename: {
+		worldId?: string;
 		worldHandle?: string;
 		nextWorldHandle?: string;
 		forumId?: string;
@@ -135,18 +136,21 @@ export function renameThreadDocuments(
 	},
 ): Record<string, ThreadDocument> {
 	return Object.fromEntries(
-		Object.entries(current).map(([threadId, thread]) => [
-			threadId,
-			{
-				...thread,
-				...(rename.worldHandle && thread.worldHandle === rename.worldHandle ?
-					{ worldHandle: rename.nextWorldHandle ?? thread.worldHandle }
-				:	{}),
-				...(rename.forumId && thread.forumId === rename.forumId && thread.forumHandle === rename.forumHandle ?
-					{ forumHandle: rename.nextForumHandle ?? thread.forumHandle }
-				:	{}),
-			},
-		]),
+		Object.entries(current).map(([threadId, thread]) => {
+			const matchesWorld = rename.worldId
+				? thread.worldId === rename.worldId
+				: Boolean(rename.worldHandle && thread.worldHandle === rename.worldHandle);
+			return [
+				threadId,
+				{
+					...thread,
+					...(matchesWorld && rename.nextWorldHandle ? { worldHandle: rename.nextWorldHandle } : {}),
+					...(rename.forumId && thread.forumId === rename.forumId && thread.forumHandle === rename.forumHandle ?
+						{ forumHandle: rename.nextForumHandle ?? thread.forumHandle }
+					:	{}),
+				},
+			];
+		}),
 	);
 }
 

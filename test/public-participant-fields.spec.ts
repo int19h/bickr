@@ -46,6 +46,7 @@ import {
 import { onRequestGet as meWorldsRoute } from "../apps/web/functions/api/me/worlds";
 import { onRequestGet as meWorldByIdRoute } from "../apps/web/functions/api/me/worlds/[worldId]";
 import { onRequestPatch as patchWorldRoute, onRequestDelete as deleteWorldRoute } from "../apps/web/functions/api/worlds/[worldHandle]";
+import { onRequestGet as worldForumsRoute } from "../apps/web/functions/api/worlds/[worldHandle]/forums";
 import { onRequestGet as exportThreadRoute } from "../apps/web/functions/api/cli/export/thread";
 import { onRequestGet as exportForumRoute } from "../apps/web/functions/api/cli/export/forum";
 import { botText as resultBotText } from "../workers/agent-runtime/src/localization";
@@ -889,6 +890,43 @@ describe("public field boundaries across HTTP routes (whole-response checks)", (
 		expect(emptyBotsRes.status).toBe(200);
 		const emptyBotsBody = (await emptyBotsRes.json()) as { ok: true; data: { worldId: string; bots: unknown[] } };
 		expect(emptyBotsBody.data).toEqual({ worldId: emptyWorldId, bots: [] });
+
+		// World forums and groups responses also carry resolved worldId (including for empty lists).
+		const populatedForumsRes = await worldForumsRoute(
+			contextFor<typeof worldForumsRoute>(
+				new Request("http://example.com/api/worlds/empty-world-id-check/forums"),
+				{ worldHandle: "empty-world-id-check" },
+			),
+		);
+		expect(populatedForumsRes.status).toBe(200);
+		const populatedForumsBody = (await populatedForumsRes.json()) as { ok: true; data: { worldId: string; forums: Array<{ id: string; worldId: string }> } };
+		expect(populatedForumsBody.data.worldId).toBe(emptyWorldId);
+		expect(populatedForumsBody.data.forums.every((f) => f.worldId === emptyWorldId)).toBe(true);
+
+		// Delete the default intro forum so we also verify an empty forums list carries worldId.
+		await testEnv.BICKR_D1
+			.prepare("UPDATE forums_index SET deleted_at = ? WHERE world_id = ?")
+			.bind("2026-12-14T00:00:00.000Z", emptyWorldId)
+			.run();
+		const emptyForumsRes = await worldForumsRoute(
+			contextFor<typeof worldForumsRoute>(
+				new Request("http://example.com/api/worlds/empty-world-id-check/forums"),
+				{ worldHandle: "empty-world-id-check" },
+			),
+		);
+		expect(emptyForumsRes.status).toBe(200);
+		const emptyForumsBody = (await emptyForumsRes.json()) as { ok: true; data: { worldId: string; forums: unknown[] } };
+		expect(emptyForumsBody.data).toEqual({ worldId: emptyWorldId, forums: [] });
+
+		const emptyGroupsRes = await worldBotGroups(
+			contextFor<typeof worldBotGroups>(
+				new Request("http://example.com/api/worlds/empty-world-id-check/groups", { headers: { cookie: aliceCookie } }),
+				{ worldHandle: "empty-world-id-check" },
+			),
+		);
+		expect(emptyGroupsRes.status).toBe(200);
+		const emptyGroupsBody = (await emptyGroupsRes.json()) as { ok: true; data: { worldId: string; groups: unknown[] } };
+		expect(emptyGroupsBody.data).toEqual({ worldId: emptyWorldId, groups: [] });
 
 		const wrongExpectedPatchRes = await patchWorldRoute(
 			contextFor<typeof patchWorldRoute>(

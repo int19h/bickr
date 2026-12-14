@@ -1117,7 +1117,10 @@ async function createWorld(
 	return worldSummaryFromDocument(world);
 }
 
-export async function listForums(db: D1DatabaseLike, worldHandle: string): Promise<ForumSummary[]> {
+export async function listForumsWithWorldId(
+	db: D1DatabaseLike,
+	worldHandle: string,
+): Promise<{ worldId: string; forums: ForumSummary[] }> {
 	const world = await worldByHandle(db, worldHandle);
 	const result = await db
 		.prepare(
@@ -1130,7 +1133,14 @@ export async function listForums(db: D1DatabaseLike, worldHandle: string): Promi
 		.bind(world.id)
 		.all<ForumSummaryIndexRow>();
 
-	return (result.results ?? []).map(forumSummaryFromIndexRow);
+	return {
+		worldId: world.id,
+		forums: (result.results ?? []).map(forumSummaryFromIndexRow),
+	};
+}
+
+export async function listForums(db: D1DatabaseLike, worldHandle: string): Promise<ForumSummary[]> {
+	return (await listForumsWithWorldId(db, worldHandle)).forums;
 }
 
 type WorldForumRow = { liveWorldId: string } & ({ id: null } | ForumSummaryIndexRow);
@@ -2436,14 +2446,26 @@ type BotGroupMemberRow = {
 	botId: string;
 };
 
+export async function listBotGroupsWithWorldId(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldHandle: string,
+	userId: string,
+): Promise<{ worldId: string; groups: BotGroupSummary[] }> {
+	const world = await worldByHandle(db, worldHandle);
+	return {
+		worldId: world.id,
+		groups: await botGroupSummariesForOwner(kv, db, world.id, userId),
+	};
+}
+
 export async function listBotGroups(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	worldHandle: string,
 	userId: string,
 ): Promise<BotGroupSummary[]> {
-	const world = await worldByHandle(db, worldHandle);
-	return botGroupSummariesForOwner(kv, db, world.id, userId);
+	return (await listBotGroupsWithWorldId(kv, db, worldHandle, userId)).groups;
 }
 
 export async function listBotGroupsPage(

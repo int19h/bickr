@@ -1310,4 +1310,210 @@ describe("App authoritative owner state, world detail list resilience, and exter
 			root = createRoot(container);
 		}
 	});
+
+	it("rejects forums and groups from a different world on Refresh after world rename and handle reuse in both response orders", async () => {
+		const forumA = {
+			id: "frm_world_a",
+			worldId: "wld_primary",
+			worldHandle: "primary",
+			handle: "announcements",
+			language: en,
+			description: localizedText("World A announcements description.", en),
+			readOnly: false,
+			createdByUserId: alice.id,
+			createdAt: now,
+			updatedAt: now,
+		};
+		const forumB = {
+			id: "frm_world_b",
+			worldId: "wld_other",
+			worldHandle: "primary",
+			handle: "announcements",
+			language: en,
+			description: localizedText("World B announcements description.", en),
+			readOnly: false,
+			createdByUserId: alice.id,
+			createdAt: later,
+			updatedAt: later,
+		};
+		const groupA = {
+			id: "grp_world_a",
+			worldId: "wld_primary",
+			ownerUserId: alice.id,
+			language: en,
+			customTitle: localizedText("World A Group", en),
+			displayTitle: "World A Group",
+			titleSource: "custom" as const,
+			bots: [],
+			createdAt: now,
+			updatedAt: now,
+		};
+		const groupB = {
+			id: "grp_world_b",
+			worldId: "wld_other",
+			ownerUserId: alice.id,
+			language: en,
+			customTitle: localizedText("World B Group", en),
+			displayTitle: "World B Group",
+			titleSource: "custom" as const,
+			bots: [],
+			createdAt: later,
+			updatedAt: later,
+		};
+		const worldARenamed: WorldSummary = {
+			...ownedWorld,
+			handle: "changed",
+			updatedAt: later,
+		};
+
+		for (const order of ["forums-first", "owner-first", "empty-b-forums"] as const) {
+			window.history.replaceState({}, "", "/w/primary/edit");
+			let primaryForumsCalls = 0;
+			let ownerWorldCalls = 0;
+			let primaryGroupsCalls = 0;
+			const deleteForumUrls: string[] = [];
+
+			let releasePrimaryForums!: () => void;
+			const primaryForumsGate = new Promise<void>((resolve) => {
+				releasePrimaryForums = resolve;
+			});
+			let releaseOwnerWorld!: () => void;
+			const ownerWorldGate = new Promise<void>((resolve) => {
+				releaseOwnerWorld = resolve;
+			});
+
+			vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+				const url = String(input);
+				const method = init?.method ?? "GET";
+				if (method === "DELETE" && url.includes("/forums/")) {
+					deleteForumUrls.push(url);
+					return jsonRes({ ok: true, data: { forum: { ...forumA, worldHandle: "changed" } } });
+				}
+				if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+				if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+				if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+				if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+				if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+				if (url === "/api/me/worlds/wld_primary") {
+					ownerWorldCalls += 1;
+					if (ownerWorldCalls === 1) {
+						return jsonRes({ ok: true, data: { world: ownedWorld } });
+					}
+					await ownerWorldGate;
+					return jsonRes({ ok: true, data: { world: worldARenamed } });
+				}
+				if (url === "/api/worlds/primary/forums") {
+					primaryForumsCalls += 1;
+					if (primaryForumsCalls === 1) {
+						return jsonRes({ ok: true, data: { worldId: "wld_primary", forums: [forumA] } });
+					}
+					await primaryForumsGate;
+					if (order === "empty-b-forums") {
+						return jsonRes({ ok: true, data: { worldId: "wld_other", forums: [] } });
+					}
+					return jsonRes({ ok: true, data: { worldId: "wld_other", forums: [forumB] } });
+				}
+				if (url === "/api/worlds/changed/forums") {
+					// Fail the new handle's forum fetch so World Detail relies on the cached list for World A.
+					return jsonRes({ ok: false, error: "server_error", message: "New handle forums unavailable." }, 500);
+				}
+				if (url === "/api/worlds/primary/bots") {
+					return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [] } });
+				}
+				if (url === "/api/worlds/changed/bots") {
+					return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [] } });
+				}
+				if (url === "/api/worlds/primary/groups") {
+					primaryGroupsCalls += 1;
+					if (primaryGroupsCalls === 1) {
+						return jsonRes({ ok: true, data: { worldId: "wld_primary", groups: [groupA] } });
+					}
+					return jsonRes({ ok: true, data: { worldId: "wld_other", groups: [groupB] } });
+				}
+				if (url === "/api/worlds/changed/groups") {
+					return jsonRes({ ok: false, error: "server_error", message: "New handle groups unavailable." }, 500);
+				}
+				return jsonRes({ ok: true, data: {} });
+			}));
+
+			act(() => { root.render(<App />); });
+			await flush(10);
+			expect(primaryForumsCalls).toBe(1);
+			expect(ownerWorldCalls).toBe(1);
+
+			// Trigger Refresh on /w/primary/edit after external rename (A -> changed, B -> primary).
+			const refreshBtn = Array.from(container.querySelectorAll("button")).find(
+				(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+			);
+			expect(refreshBtn).toBeDefined();
+			act(() => { refreshBtn!.click(); });
+			await flush(4);
+			expect(primaryForumsCalls).toBe(2);
+			expect(ownerWorldCalls).toBe(2);
+
+			if (order === "owner-first") {
+				releaseOwnerWorld();
+				await flush(8);
+				releasePrimaryForums();
+				await flush(8);
+			} else {
+				releasePrimaryForums();
+				await flush(8);
+				releaseOwnerWorld();
+				await flush(8);
+			}
+
+			expect(window.location.pathname).toBe("/w/changed/edit");
+
+			// Navigate back to World Detail (/w/changed):
+			// Description, Open link, and Delete mutation target must ALL belong to World A!
+			const backBtn = container.querySelector<HTMLButtonElement>("button.back-link");
+			expect(backBtn).not.toBeNull();
+			act(() => { backBtn!.click(); });
+			await flush(8);
+
+			expect(window.location.pathname).toBe("/w/changed");
+			expect(container.textContent).toContain("World A announcements description.");
+			expect(container.textContent).not.toContain("World B announcements description.");
+
+			const forumOpenLink = container.querySelector<HTMLAnchorElement>('a[href="/w/changed/f/announcements"]');
+			expect(forumOpenLink).not.toBeNull();
+
+			// Also verify Groups tab kept World A's group and rejected World B's group.
+			const groupsTab = Array.from(container.querySelectorAll('a[role="tab"]')).find(
+				(el) => el.textContent?.includes("Groups"),
+			) as HTMLAnchorElement | undefined;
+			expect(groupsTab).toBeDefined();
+			act(() => { groupsTab!.click(); });
+			await flush(6);
+			expect(container.textContent).toContain("World A Group");
+			expect(container.textContent).not.toContain("World B Group");
+
+			// Switch back to Forums tab and confirm Delete forum targets World A (/api/worlds/changed/forums/announcements).
+			const forumsTab = Array.from(container.querySelectorAll('a[role="tab"]')).find(
+				(el) => el.textContent?.includes("Forums"),
+			) as HTMLAnchorElement | undefined;
+			expect(forumsTab).toBeDefined();
+			act(() => { forumsTab!.click(); });
+			await flush(6);
+
+			const forumDeleteBtn = Array.from(container.querySelectorAll("button")).find(
+				(btn) => btn.getAttribute("title") === "Delete forum" && btn.classList.contains("icon-btn"),
+			);
+			expect(forumDeleteBtn).toBeDefined();
+			act(() => { forumDeleteBtn!.click(); });
+			await flush(4);
+			const confirmDeleteForumBtn = Array.from(document.body.querySelectorAll("button")).find(
+				(btn) => btn.textContent?.trim() === "Delete forum",
+			);
+			expect(confirmDeleteForumBtn).toBeDefined();
+			act(() => { confirmDeleteForumBtn!.click(); });
+			await flush(8);
+
+			expect(deleteForumUrls).toEqual(["/api/worlds/changed/forums/announcements"]);
+
+			act(() => { root.unmount(); });
+			root = createRoot(container);
+		}
+	});
 });

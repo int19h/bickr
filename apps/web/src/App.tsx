@@ -240,15 +240,16 @@ function App() {
 		error?: string;
 	} | null>(null);
 	const activeOwnerWorldVisitKeyRef = useRef<string | null>(null);
-	const [forumsByWorld, setForumsByWorldState] = useState<Record<string, ForumSummary[]>>({});
-	const forumsByWorldRef = useRef<Record<string, ForumSummary[]>>({});
-	function setForumsByWorld(
+	const [worldForumsByWorldId, setWorldForumsByWorldIdState] = useState<Record<string, ForumSummary[]>>({});
+	const worldForumsByWorldIdRef = useRef<Record<string, ForumSummary[]>>({});
+	function setWorldForumsByWorldId(
 		next: Record<string, ForumSummary[]> | ((current: Record<string, ForumSummary[]>) => Record<string, ForumSummary[]>),
 	): void {
-		const resolved = typeof next === "function" ? next(forumsByWorldRef.current) : next;
-		forumsByWorldRef.current = resolved;
-		setForumsByWorldState(resolved);
+		const resolved = typeof next === "function" ? next(worldForumsByWorldIdRef.current) : next;
+		worldForumsByWorldIdRef.current = resolved;
+		setWorldForumsByWorldIdState(resolved);
 	}
+	const forumsRequestSeqRef = useRef(0);
 	const [bots, setBots] = useState<BotSummary[]>([]);
 	const [accountBotsStatus, setAccountBotsStatus] = useState<"unloaded" | "loading" | "loaded" | "error">("unloaded");
 	const [accountBotsError, setAccountBotsError] = useState("");
@@ -270,7 +271,8 @@ function App() {
 	}>({ status: "idle", worldHandle: null, worldId: null });
 	const worldBotsRequestSeqRef = useRef(0);
 	const activeWorldIdRef = useRef<string | null>(null);
-	const [botGroupsByWorld, setBotGroupsByWorld] = useState<Record<string, BotGroupSummary[]>>({});
+	const [botGroupsByWorldId, setBotGroupsByWorldId] = useState<Record<string, BotGroupSummary[]>>({});
+	const botGroupsRequestSeqRef = useRef(0);
 	/*
 	 * Forum visit state invariants:
 	 * - One record owns the active forum visit: { visitId, viewerGeneration, forumId,
@@ -477,11 +479,16 @@ function App() {
 	const previousViewerIdRef = useRef<string | null>(currentViewerId);
 
 	function findForumById(forumId: string): ForumSummary | null {
-		const worldHandle = activeWorldHandleRef.current;
-		if (!worldHandle) {
-			return null;
+		const worldId = activeWorldIdRef.current;
+		if (worldId) {
+			const match = (worldForumsByWorldIdRef.current[worldId] ?? []).find((item) => item.id === forumId);
+			if (match) return match;
 		}
-		return (forumsByWorldRef.current[worldHandle] ?? []).find((item) => item.id === forumId) ?? null;
+		for (const forums of Object.values(worldForumsByWorldIdRef.current)) {
+			const match = forums.find((item) => item.id === forumId);
+			if (match) return match;
+		}
+		return null;
 	}
 
 	function resetForumStateForViewerChange(): void {
@@ -516,14 +523,14 @@ function App() {
 	useEffect(() => {
 		if (!session.authenticated || !session.user) {
 			setUserProfile(null);
-			setBotGroupsByWorld({});
+			setBotGroupsByWorldId({});
 			setHumanNotifications({ unreadCount: 0, notifications: [] });
 			setSubscriptions([]);
 			setSubscriptionTreeResponse(null);
 			return undefined;
 		}
 		if (!session.user.profileComplete) {
-			setBotGroupsByWorld({});
+			setBotGroupsByWorldId({});
 			setHumanNotifications({ unreadCount: 0, notifications: [] });
 			setSubscriptions([]);
 			setSubscriptionTreeResponse(null);
@@ -586,10 +593,20 @@ function App() {
 		return byHandle;
 	}, [worldBotsByWorldId, worlds]);
 
+	const forumsByWorld = useMemo<Record<string, ForumSummary[]>>(() => {
+		const byHandle: Record<string, ForumSummary[]> = {};
+		for (const world of worlds) {
+			if (hasOwn(worldForumsByWorldId, world.id)) {
+				byHandle[world.handle] = worldForumsByWorldId[world.id] ?? [];
+			}
+		}
+		return byHandle;
+	}, [worldForumsByWorldId, worlds]);
+
 	const worldViews = useMemo<WorldView[]>(() => {
 		return worlds.map((world) => {
 			const loadedBots = hasOwn(worldBotsByWorldId, world.id) ? worldBotsByWorldId[world.id] : undefined;
-			const loadedForums = forumsByWorld[world.handle];
+			const loadedForums = hasOwn(worldForumsByWorldId, world.id) ? worldForumsByWorldId[world.id] : undefined;
 			return {
 				...world,
 				bannerIdx: hash(world.handle) % banners.length,
@@ -599,7 +616,7 @@ function App() {
 				myBotCount: bots.filter((bot) => bot.homeWorldId === world.id).length,
 			};
 		});
-	}, [bots, forumsByWorld, session.user, worldBotsByWorldId, worlds]);
+	}, [bots, session.user, worldBotsByWorldId, worldForumsByWorldId, worlds]);
 
 	const activeWorld = useMemo(
 		() => worldViews.find((world) => world.handle === activeWorldHandle) ?? null,
@@ -610,10 +627,10 @@ function App() {
 
 	useEffect(() => {
 		if (activeWorld) {
-			void loadForums(activeWorld.handle);
+			void loadForums(activeWorld.handle, activeWorld.id);
 			void loadWorldBots(activeWorld.handle, activeWorld.id);
 			if (session.authenticated && session.user?.profileComplete) {
-				void loadBotGroups(activeWorld.handle);
+				void loadBotGroups(activeWorld.handle, activeWorld.id);
 			}
 		}
 	}, [activeWorld?.id, activeWorld?.handle, session.authenticated, session.user?.id, session.user?.profileComplete]);
@@ -645,7 +662,10 @@ function App() {
 			? ownedWorld
 			: null;
 	}, [activeOwnerWorldVisit?.status, activeOwnerWorldVisit?.world, editWorld, session.user?.id]);
-	const activeForums = activeWorld ? (forumsByWorld[activeWorld.handle] ?? []) : [];
+	const activeForums = useMemo<ForumSummary[]>(
+		() => activeWorld ? (worldForumsByWorldId[activeWorld.id] ?? []).filter((forum) => forum.worldId === activeWorld.id) : [],
+		[activeWorld, worldForumsByWorldId],
+	);
 	const activeForum = activeForums.find((forum) => forum.handle === activeForumHandle) ?? null;
 	const activeForumVisit =
 		route === "forum"
@@ -676,7 +696,10 @@ function App() {
 		},
 		[activeWorld, worldBotsByWorldId, worldBotsLoaded],
 	);
-	const activeBotGroups = activeWorld ? (botGroupsByWorld[activeWorld.handle] ?? []) : [];
+	const activeBotGroups = useMemo<BotGroupSummary[]>(
+		() => activeWorld ? (botGroupsByWorldId[activeWorld.id] ?? []).filter((group) => group.worldId === activeWorld.id) : [],
+		[activeWorld, botGroupsByWorldId],
+	);
 	const activeThreads = activeForumVisit?.shown?.threads ?? [];
 	const activeThread = activeThreadId ? (threadDocuments[activeThreadId] ?? null) : null;
 	const resolvedPublicBot = useMemo<PublicBotSummary | null>(() => {
@@ -1128,7 +1151,7 @@ function App() {
 			if (route === "world-edit" || route === "world-avatar") {
 				if (editWorld) {
 					const requests: Promise<unknown>[] = [
-						loadForums(editWorld.handle),
+						loadForums(editWorld.handle, editWorld.id),
 						loadWorldBots(editWorld.handle, editWorld.id),
 					];
 					if (isEditWorldOwner && ownerWorldVisitKey) {
@@ -1148,7 +1171,7 @@ function App() {
 				) &&
 				activeWorld
 			) {
-				const requests: Promise<unknown>[] = [loadForums(activeWorld.handle), loadWorldBots(activeWorld.handle, activeWorld.id)];
+				const requests: Promise<unknown>[] = [loadForums(activeWorld.handle, activeWorld.id), loadWorldBots(activeWorld.handle, activeWorld.id)];
 				if (isAuthenticated && isBotRoute && ownerBotVisitKey && activeBotHandle) {
 					requests.push(loadOwnerBotVisit(ownerBotVisitKey, activeWorld.id, activeBotHandle).catch(() => undefined));
 				} else if (isAuthenticated) {
@@ -1254,21 +1277,62 @@ function App() {
 		}
 	}
 
-	async function loadForums(worldHandle: string): Promise<ForumSummary[]> {
-		const result = await api<{ forums: ForumSummary[] }>(
+	async function loadForums(worldHandle: string, worldIdOverride?: string): Promise<ForumSummary[]> {
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedWorldId = worldIdOverride ?? worldsRef.current.find((world) => world.handle === worldHandle)?.id ?? null;
+		const requestSeq = ++forumsRequestSeqRef.current;
+		const result = await api<{ worldId?: string; forums: ForumSummary[] }>(
 			`/api/worlds/${encodeURIComponent(worldHandle)}/forums`,
 		);
+		if (
+			viewerGenerationRef.current !== startedViewerGen
+			|| forumsRequestSeqRef.current !== requestSeq
+			|| activeWorldHandleRef.current !== worldHandle
+		) {
+			return [];
+		}
+		const currentWorld = worldsRef.current.find((world) => world.handle === worldHandle) ?? null;
+		if (startedWorldId && currentWorld && currentWorld.id !== startedWorldId) {
+			return [];
+		}
+		const expectedWorldId = startedWorldId ?? currentWorld?.id ?? null;
+		if (expectedWorldId && activeWorldIdRef.current && activeWorldIdRef.current !== expectedWorldId) {
+			return [];
+		}
 		if (!result.ok) {
 			reportError(result.message);
 			return [];
 		}
-		setForumsByWorld((current) => ({ ...current, [worldHandle]: result.data.forums }));
-		setWorlds((current) =>
-			current.map((world) =>
-				world.handle === worldHandle ? { ...world, forumCount: visibleForums(result.data.forums).length } : world,
+		const responseWorldId = typeof result.data.worldId === "string" ? result.data.worldId : null;
+		const worldIdMismatch = Boolean(
+			expectedWorldId
+			&& (
+				(responseWorldId !== null && responseWorldId !== expectedWorldId)
+				|| result.data.forums.some((forum) => forum.worldId !== expectedWorldId)
 			),
 		);
-		return result.data.forums;
+		if (worldIdMismatch) {
+			reportError("World handle now refers to a different world.");
+			return [];
+		}
+		const resolvedWorldId = responseWorldId ?? expectedWorldId ?? result.data.forums[0]?.worldId ?? null;
+		if (resolvedWorldId && activeWorldIdRef.current && activeWorldIdRef.current !== resolvedWorldId) {
+			return [];
+		}
+		const scopedForums = resolvedWorldId
+			? result.data.forums.filter((forum) => forum.worldId === resolvedWorldId)
+			: result.data.forums;
+		if (resolvedWorldId) {
+			setWorldForumsByWorldId((current) => ({ ...current, [resolvedWorldId]: scopedForums }));
+		}
+		setWorlds((current) =>
+			current.map((world) =>
+				(resolvedWorldId ? world.id === resolvedWorldId : world.handle === worldHandle)
+					? { ...world, forumCount: visibleForums(scopedForums).length }
+					: world,
+			),
+		);
+		return scopedForums;
 	}
 
 	function followRenamedActiveWorld(
@@ -1284,7 +1348,9 @@ function App() {
 			if (!hasOwn(current, worldId)) return current;
 			return {
 				...current,
-				[worldId]: (current[worldId] ?? []).map((bot) => ({ ...bot, homeWorldHandle: nextHandle })),
+				[worldId]: (current[worldId] ?? [])
+					.filter((bot) => bot.homeWorldId === worldId)
+					.map((bot) => ({ ...bot, homeWorldHandle: nextHandle })),
 			};
 		});
 		setWorldBotsLoadState((current) =>
@@ -1292,23 +1358,28 @@ function App() {
 				? { ...current, worldHandle: nextHandle, worldId }
 				: current,
 		);
-		setForumsByWorld((current) => {
-			const next = { ...current };
-			const renamedForums = next[previousHandle]?.map((forum) => ({ ...forum, worldHandle: nextHandle }));
-			delete next[previousHandle];
-			if (renamedForums) {
-				next[nextHandle] = renamedForums;
-			}
-			return next;
+		setWorldForumsByWorldId((current) => {
+			if (!hasOwn(current, worldId)) return current;
+			return {
+				...current,
+				[worldId]: (current[worldId] ?? [])
+					.filter((forum) => forum.worldId === worldId)
+					.map((forum) => ({ ...forum, worldHandle: nextHandle })),
+			};
 		});
-		setBotGroupsByWorld((current) => {
-			const next = { ...current };
-			const renamedGroups = next[previousHandle];
-			delete next[previousHandle];
-			if (renamedGroups) {
-				next[nextHandle] = renamedGroups;
-			}
-			return next;
+		setBotGroupsByWorldId((current) => {
+			if (!hasOwn(current, worldId)) return current;
+			return {
+				...current,
+				[worldId]: (current[worldId] ?? [])
+					.filter((group) => group.worldId === worldId)
+					.map((group) =>
+						botGroupWithBots(
+							group,
+							group.bots.map((bot) => bot.homeWorldId === worldId ? { ...bot, homeWorldHandle: nextHandle } : bot),
+						),
+					),
+			};
 		});
 		setBots((current) =>
 			current.map((bot) =>
@@ -1317,7 +1388,9 @@ function App() {
 					: bot,
 			),
 		);
-		setThreadDocuments((current) => renameThreadDocuments(current, { worldHandle: previousHandle, nextWorldHandle: nextHandle }));
+		setThreadDocuments((current) =>
+			renameThreadDocuments(current, { worldId, worldHandle: previousHandle, nextWorldHandle: nextHandle }),
+		);
 		if (
 			(routeRef.current === "world-edit" || routeRef.current === "world-avatar")
 			&& (expectedOwnerWorldVisitKey === undefined || activeOwnerWorldVisitKeyRef.current === expectedOwnerWorldVisitKey)
@@ -1425,19 +1498,60 @@ function App() {
 		return scopedBots;
 	}
 
-	async function loadBotGroups(worldHandle: string): Promise<BotGroupSummary[]> {
-		const result = await api<{ groups: BotGroupSummary[] }>(
+	async function loadBotGroups(worldHandle: string, worldIdOverride?: string): Promise<BotGroupSummary[]> {
+		const startedViewerGen = viewerGenerationRef.current;
+		const startedWorldId = worldIdOverride ?? worldsRef.current.find((world) => world.handle === worldHandle)?.id ?? null;
+		const requestSeq = ++botGroupsRequestSeqRef.current;
+		const result = await api<{ worldId?: string; groups: BotGroupSummary[] }>(
 			`/api/worlds/${encodeURIComponent(worldHandle)}/groups`,
 		);
+		if (
+			viewerGenerationRef.current !== startedViewerGen
+			|| botGroupsRequestSeqRef.current !== requestSeq
+			|| activeWorldHandleRef.current !== worldHandle
+		) {
+			return [];
+		}
+		const currentWorld = worldsRef.current.find((world) => world.handle === worldHandle) ?? null;
+		if (startedWorldId && currentWorld && currentWorld.id !== startedWorldId) {
+			return [];
+		}
+		const expectedWorldId = startedWorldId ?? currentWorld?.id ?? null;
+		if (expectedWorldId && activeWorldIdRef.current && activeWorldIdRef.current !== expectedWorldId) {
+			return [];
+		}
 		if (!result.ok) {
 			if (result.error !== "unauthorized" && result.error !== "forbidden") {
 				reportError(result.message);
 			}
-			setBotGroupsByWorld((current) => ({ ...current, [worldHandle]: [] }));
+			if (expectedWorldId && (result.error === "unauthorized" || result.error === "forbidden")) {
+				setBotGroupsByWorldId((current) => ({ ...current, [expectedWorldId]: [] }));
+			}
 			return [];
 		}
-		setBotGroupsByWorld((current) => ({ ...current, [worldHandle]: result.data.groups }));
-		return result.data.groups;
+		const responseWorldId = typeof result.data.worldId === "string" ? result.data.worldId : null;
+		const worldIdMismatch = Boolean(
+			expectedWorldId
+			&& (
+				(responseWorldId !== null && responseWorldId !== expectedWorldId)
+				|| result.data.groups.some((group) => group.worldId !== expectedWorldId)
+			),
+		);
+		if (worldIdMismatch) {
+			reportError("World handle now refers to a different world.");
+			return [];
+		}
+		const resolvedWorldId = responseWorldId ?? expectedWorldId ?? result.data.groups[0]?.worldId ?? null;
+		if (resolvedWorldId && activeWorldIdRef.current && activeWorldIdRef.current !== resolvedWorldId) {
+			return [];
+		}
+		const scopedGroups = resolvedWorldId
+			? result.data.groups.filter((group) => group.worldId === resolvedWorldId)
+			: result.data.groups;
+		if (resolvedWorldId) {
+			setBotGroupsByWorldId((current) => ({ ...current, [resolvedWorldId]: scopedGroups }));
+		}
+		return scopedGroups;
 	}
 
 	function updateForumThreadIntent(
@@ -2396,14 +2510,14 @@ function App() {
 				delete next[world.id];
 				return next;
 			});
-			setForumsByWorld((current) => {
+			setWorldForumsByWorldId((current) => {
 				const next = { ...current };
-				delete next[world.handle];
+				delete next[world.id];
 				return next;
 			});
-			setBotGroupsByWorld((current) => {
+			setBotGroupsByWorldId((current) => {
 				const next = { ...current };
-				delete next[world.handle];
+				delete next[world.id];
 				return next;
 			});
 			if (activeWorldHandle === world.handle) {
@@ -2430,10 +2544,10 @@ function App() {
 				},
 			));
 			setWorlds((current) => adjustWorldCounts(current, worldHandle, { forumCount: 1 }));
-			setForumsByWorld((current) => ({
+			setWorldForumsByWorldId((current) => ({
 				...current,
-				...(hasOwn(current, worldHandle) ?
-					{ [worldHandle]: [result.data.forum, ...(current[worldHandle] ?? [])] }
+				...(hasOwn(current, result.data.forum.worldId) ?
+					{ [result.data.forum.worldId]: [result.data.forum, ...(current[result.data.forum.worldId] ?? [])] }
 				:	{}),
 			}));
 			return `Created forum ${result.data.forum.handle}.`;
@@ -2454,9 +2568,9 @@ function App() {
 			));
 			const savedForum = result.data.forum;
 			const renamed = savedForum.handle !== forum.handle;
-			setForumsByWorld((current) => ({
+			setWorldForumsByWorldId((current) => ({
 				...current,
-				[forum.worldHandle]: (current[forum.worldHandle] ?? []).map((item) =>
+				[forum.worldId]: (current[forum.worldId] ?? []).map((item) =>
 					item.id === forum.id ? savedForum : item,
 				),
 			}));
@@ -2494,10 +2608,10 @@ function App() {
 				{ method: "DELETE" },
 			));
 			setWorlds((current) => adjustWorldCounts(current, forum.worldHandle, { forumCount: -1 }));
-			setForumsByWorld((current) => ({
+			setWorldForumsByWorldId((current) => ({
 				...current,
-				...(hasOwn(current, forum.worldHandle) ?
-					{ [forum.worldHandle]: (current[forum.worldHandle] ?? []).filter((item) => item.id !== forum.id) }
+				...(hasOwn(current, forum.worldId) ?
+					{ [forum.worldId]: (current[forum.worldId] ?? []).filter((item) => item.id !== forum.id) }
 				:	{}),
 			}));
 			if (activeForum?.id === forum.id) {
@@ -2507,12 +2621,12 @@ function App() {
 		});
 	}
 
-	function saveBotGroup(worldHandle: string, group: BotGroupSummary): void {
-		setBotGroupsByWorld((current) => ({
+	function saveBotGroup(worldId: string, group: BotGroupSummary): void {
+		setBotGroupsByWorldId((current) => ({
 			...current,
-			[worldHandle]: [
-				...((current[worldHandle] ?? []).some((item) => item.id === group.id) ? [] : [group]),
-				...(current[worldHandle] ?? []).map((item) => item.id === group.id ? group : item),
+			[worldId]: [
+				...((current[worldId] ?? []).some((item) => item.id === group.id) ? [] : [group]),
+				...(current[worldId] ?? []).map((item) => item.id === group.id ? group : item),
 			],
 		}));
 	}
@@ -2529,7 +2643,7 @@ function App() {
 						body: { language: world.language, customTitle: null },
 					},
 			));
-			saveBotGroup(world.handle, result.data.group);
+			saveBotGroup(result.data.group.worldId, result.data.group);
 			return "Created group.";
 		});
 	}
@@ -2549,7 +2663,7 @@ function App() {
 						},
 					},
 			));
-			saveBotGroup(world.handle, result.data.group);
+			saveBotGroup(result.data.group.worldId, result.data.group);
 			return "Saved group title.";
 		});
 	}
@@ -2563,9 +2677,9 @@ function App() {
 				`/api/worlds/${encodeURIComponent(world.handle)}/groups/${encodeURIComponent(group.id)}`,
 				{ method: "DELETE" },
 			));
-			setBotGroupsByWorld((current) => ({
+			setBotGroupsByWorldId((current) => ({
 				...current,
-				[world.handle]: (current[world.handle] ?? []).filter((item) => item.id !== group.id),
+				[group.worldId]: (current[group.worldId] ?? []).filter((item) => item.id !== group.id),
 			}));
 			return "Deleted group.";
 		});
@@ -2583,7 +2697,7 @@ function App() {
 					body: { botIds },
 				},
 			));
-			saveBotGroup(world.handle, result.data.group);
+			saveBotGroup(result.data.group.worldId, result.data.group);
 			return `Added ${botIds.length} bot${botIds.length === 1 ? "" : "s"} to group.`;
 		});
 	}
@@ -2597,7 +2711,7 @@ function App() {
 				`/api/worlds/${encodeURIComponent(world.handle)}/groups/${encodeURIComponent(group.id)}/bots/${encodeURIComponent(bot.id)}`,
 				{ method: "DELETE" },
 			));
-			saveBotGroup(world.handle, result.data.group);
+			saveBotGroup(result.data.group.worldId, result.data.group);
 			return `Removed ${bot.handle} from group.`;
 		});
 	}
@@ -2639,7 +2753,7 @@ function App() {
 				worldHandle,
 				botHandle: createdBot.handle,
 			});
-			void loadForums(worldHandle).catch((error) => {
+			void loadForums(worldHandle, createdBot.homeWorldId).catch((error) => {
 				reportError(error instanceof Error ? error.message : "Failed to refresh forums after creating the bot.");
 			});
 			void loadSubscriptions().catch((error) => {
@@ -2752,7 +2866,7 @@ function App() {
 		const previousBot = findKnownBot(botId, bots, botsByWorld);
 		const previousPersonalForum =
 			previousBot ?
-				(forumsByWorld[previousBot.homeWorldHandle] ?? []).find(
+				(worldForumsByWorldId[previousBot.homeWorldId] ?? []).find(
 					(forum) => forum.personalBotId === previousBot.id && forum.handle === previousBot.handle,
 				) ?? null
 			:	null;
@@ -2765,9 +2879,9 @@ function App() {
 			const renamed = Boolean(previousBot && previousBot.handle !== savedBot.handle);
 			applySavedBots([savedBot, ...(result.data.affectedBots ?? [])]);
 			if (previousBot) {
-				setForumsByWorld((current) => ({
+				setWorldForumsByWorldId((current) => ({
 					...current,
-					[savedBot.homeWorldHandle]: (current[savedBot.homeWorldHandle] ?? []).map((forum) =>
+					[savedBot.homeWorldId]: (current[savedBot.homeWorldId] ?? []).map((forum) =>
 							forum.personalBotId === savedBot.id ?
 								{
 									...forum,
@@ -2893,10 +3007,10 @@ function App() {
 			}
 			return next;
 		});
-		setBotGroupsByWorld((current) => {
+		setBotGroupsByWorldId((current) => {
 			const next: Record<string, BotGroupSummary[]> = {};
-			for (const [worldHandle, groups] of Object.entries(current)) {
-				next[worldHandle] = groups.map((group) => {
+			for (const [worldId, groups] of Object.entries(current)) {
+				next[worldId] = groups.map((group) => {
 					const nextBots = group.bots.map((bot) => {
 						const saved = savedById.get(bot.id);
 						return saved ? publicParticipantSummary(saved, { lastActiveAt: saved.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt }) : bot;
@@ -2967,8 +3081,8 @@ function App() {
 				setWorldBotsByWorldId({});
 				setWorldBotsConfirmedEmptyById({});
 				setWorldBotsLoadState({ status: "idle", worldHandle: null, worldId: null });
-				setBotGroupsByWorld({});
-				setForumsByWorld({});
+				setBotGroupsByWorldId({});
+				setWorldForumsByWorldId({});
 				if (viewerGenerationRef.current === startedViewerGen) {
 					previousViewerIdRef.current = null;
 					resetForumStateForViewerChange();
@@ -3018,10 +3132,10 @@ function App() {
 			}
 			return changed ? next : current;
 		});
-		setBotGroupsByWorld((current) => {
+		setBotGroupsByWorldId((current) => {
 			const next: Record<string, BotGroupSummary[]> = {};
-			for (const [worldHandle, groups] of Object.entries(current)) {
-				next[worldHandle] = groups.map((group) =>
+			for (const [worldId, groups] of Object.entries(current)) {
+				next[worldId] = groups.map((group) =>
 					botGroupWithBots(group, group.bots.filter((currentBot) => !deletedIds.has(currentBot.id))),
 				);
 			}
@@ -3571,7 +3685,7 @@ function App() {
 									onSave={updateBot}
 									onUnlinkClone={unlinkBotClone}
 									personalForum={activeBotBlogForum}
-									personalForumsLoaded={editingWorld ? hasOwn(forumsByWorld, editingWorld.handle) : false}
+									personalForumsLoaded={editingWorld ? hasOwn(worldForumsByWorldId, editingWorld.id) : false}
 									world={editingWorld}
 								/>
 							:	<PermissionState title="Bot edit is owner-only">
