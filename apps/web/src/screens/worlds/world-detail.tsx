@@ -69,6 +69,7 @@ const NotificationsScreen = lazyWithRetry(() =>
 
 export function WorldDetail({
 	bots,
+	botsConfirmedEmpty = true,
 	botsError = "",
 	botsLoaded = true,
 	botsLoadStatus = "loaded",
@@ -103,6 +104,7 @@ export function WorldDetail({
 	world,
 }: {
 	bots: PublicBotSummary[];
+	botsConfirmedEmpty?: boolean;
 	botsError?: string;
 	botsLoaded?: boolean;
 	botsLoadStatus?: "idle" | "loading" | "loaded" | "error";
@@ -189,7 +191,7 @@ export function WorldDetail({
 	const ownedBotCount = currentUserId ? bots.filter((bot) => bot.ownerUserId === currentUserId).length : 0;
 	const ownedForumCount = currentUserId ? publicForums.filter((forum) => forum.createdByUserId === currentUserId).length : 0;
 	const canManageWorld = Boolean(currentUserId && world.createdByUserId === currentUserId);
-	const canDeleteWorld = canManageWorld && botsLoaded && botsLoadStatus === "loaded" && bots.length === 0;
+	const canDeleteWorld = canManageWorld && botsLoaded && botsLoadStatus === "loaded" && botsConfirmedEmpty && bots.length === 0;
 	const botGroups = useMemo(() => {
 		if (!currentUserId) {
 			return [{ key: "all", title: "Bots", bots: filteredBots }];

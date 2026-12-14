@@ -602,6 +602,16 @@ async function handleWorldCoordinatorMutation(
 	}
 	const userId = requireUserHeader(request);
 	const worldHandle = normalizeHandle(decodeURIComponent(worldMatch[1] ?? ""));
+	const expectedWorldId = url.searchParams.get("expectedWorldId")?.trim() || null;
+	if (expectedWorldId) {
+		const currentRow = await env.BICKR_D1
+			.prepare("SELECT world_id AS id FROM worlds_index WHERE handle = ? AND deleted_at IS NULL AND lifecycle_state = 'active' LIMIT 1")
+			.bind(worldHandle)
+			.first<{ id: string }>();
+		if (currentRow && currentRow.id !== expectedWorldId) {
+			throw new RepositoryError("conflict", "World handle now refers to a different world.", 409);
+		}
+	}
 	if (request.method === "PATCH") {
 		const input = parseUpdateWorldInput(await readJsonBody(request));
 		const updatedAt = new Date().toISOString();

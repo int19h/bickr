@@ -1281,8 +1281,12 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 	'update-world': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
+			const expectedWorldId = new URL(context.request.url).searchParams.get('expectedWorldId')?.trim() || null;
 				const input = parseUpdateWorldInput(await readJsonBody(context.request));
 				const world = await worldForUpdateMutation(context, worldHandle, input.handle);
+				if (expectedWorldId && world.id !== expectedWorldId) {
+					throw new RepositoryError('conflict', 'World handle now refers to a different world.', 409);
+				}
 				const compatibilityFieldMask = input.imageGeneration === undefined
 					? null
 					: legacyImageCompatibilityFieldMask(input.imageGeneration);
@@ -1299,7 +1303,8 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 	'delete-world': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
-			const operation = await reserveWorldDelete(context, userId, worldHandle);
+			const expectedWorldId = new URL(context.request.url).searchParams.get('expectedWorldId')?.trim() || null;
+			const operation = await reserveWorldDelete(context, userId, worldHandle, expectedWorldId);
 			await runWorldDeleteOperation(context, operation);
 			const deleted = await readJson<WorldDocument>(context.env.BICKR_KV, kvKeys.world(operation.entityId));
 			if (!deleted?.deletedAt) {

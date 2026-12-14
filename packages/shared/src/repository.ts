@@ -2320,23 +2320,12 @@ export async function publicParticipantSummaryForBot(
 	});
 }
 
-export async function listWorldBots(
-	kv: KVNamespaceLike,
-	db: D1DatabaseLike,
-	worldHandle: string,
-): Promise<PublicBotSummary[]>;
-export async function listWorldBots(
-	kv: KVNamespaceLike,
-	db: D1DatabaseLike,
-	worldHandle: string,
-	page: BotSummaryPageInput,
-): Promise<PublicBotSummaryPage>;
-export async function listWorldBots(
+async function listWorldBotsResolved(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	worldHandle: string,
 	page?: BotSummaryPageInput,
-): Promise<PublicBotSummary[] | PublicBotSummaryPage> {
+): Promise<{ worldId: string; bots: PublicBotSummary[]; hasMore: boolean; nextCursor?: string }> {
 	const world = await worldByHandle(db, worldHandle);
 	const paging = collectionPaging(page, { kind: "world_bots", scope: world.id });
 	const selectedPageSql = page
@@ -2384,12 +2373,50 @@ export async function listWorldBots(
 			owner: ownersById.get(bot.ownerUserId),
 		});
 	});
-	if (!page) return summaries;
 	const last = rows.at(-1);
 	return {
+		worldId: world.id,
 		bots: summaries,
 		hasMore,
 		...(hasMore && last ? { nextCursor: paging.cursor(last.createdAt, last.id) } : {}),
+	};
+}
+
+export async function listWorldBotsWithWorldId(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldHandle: string,
+): Promise<{ worldId: string; bots: PublicBotSummary[] }> {
+	const resolved = await listWorldBotsResolved(kv, db, worldHandle);
+	return {
+		worldId: resolved.worldId,
+		bots: resolved.bots,
+	};
+}
+
+export async function listWorldBots(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldHandle: string,
+): Promise<PublicBotSummary[]>;
+export async function listWorldBots(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldHandle: string,
+	page: BotSummaryPageInput,
+): Promise<PublicBotSummaryPage>;
+export async function listWorldBots(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldHandle: string,
+	page?: BotSummaryPageInput,
+): Promise<PublicBotSummary[] | PublicBotSummaryPage> {
+	const resolved = await listWorldBotsResolved(kv, db, worldHandle, page);
+	if (!page) return resolved.bots;
+	return {
+		bots: resolved.bots,
+		hasMore: resolved.hasMore,
+		...(resolved.nextCursor ? { nextCursor: resolved.nextCursor } : {}),
 	};
 }
 
@@ -2862,22 +2889,60 @@ function tryVerifiedOwnedWorldSummary(
 	return worldSummaryFromDocument(doc);
 }
 
-async function readOwnedWorldIndexRow(
+function mergeNewerIndexedWorldFields(
+	docSummary: WorldSummary,
+	indexSummary: WorldSummary,
+): WorldSummary {
+	if (indexSummary.updatedAt <= docSummary.updatedAt) {
+		return docSummary;
+	}
+	// updateWorld updates worlds_index before KV (and never changes avatar metadata),
+	// whereas updateWorldAvatar updates KV before worlds_index. When worlds_index
+	// leads KV after a reread, explicitly select the newer indexed editable fields
+	// while keeping the verified document's avatar metadata if its URL still matches.
+	const keepDocAvatar =
+		docSummary.avatar
+		&& indexSummary.avatarUrl
+		&& docSummary.avatar.url === indexSummary.avatarUrl
+			? docSummary.avatar
+			: undefined;
+	return {
+		id: docSummary.id,
+		handle: indexSummary.handle,
+		language: indexSummary.language,
+		name: indexSummary.name,
+		description: indexSummary.description,
+		prompt: indexSummary.prompt,
+		recurringPromptEnabled: indexSummary.recurringPromptEnabled,
+		recurringPrompt: indexSummary.recurringPrompt,
+		...(keepDocAvatar ? { avatar: keepDocAvatar } : {}),
+		...(indexSummary.avatarUrl ? { avatarUrl: indexSummary.avatarUrl } : {}),
+		...(indexSummary.avatarCrop ? { avatarCrop: indexSummary.avatarCrop } : {}),
+		...(indexSummary.imageGeneration ? { imageGeneration: indexSummary.imageGeneration } : {}),
+		initialBotNotification: indexSummary.initialBotNotification,
+		...(indexSummary.postingSettings ? { postingSettings: indexSummary.postingSettings } : {}),
+		...(indexSummary.threadSettings ? { threadSettings: indexSummary.threadSettings } : {}),
+		createdByUserId: docSummary.createdByUserId,
+		createdAt: docSummary.createdAt,
+		updatedAt: indexSummary.updatedAt,
+	};
+}
+
+async function readOwnedWorldIndexSummary(
 	db: D1DatabaseLike,
 	worldId: string,
-): Promise<{ id: string; createdByUserId: string; updatedAt: string } | null> {
-	return db
+): Promise<WorldSummary | null> {
+	const row = await db
 		.prepare(
 			`SELECT
-				world_id AS id,
-				created_by_user_id AS createdByUserId,
-				updated_at AS updatedAt
+				${worldSummarySelectColumns()}
 			 FROM worlds_index
 			 WHERE world_id = ? AND deleted_at IS NULL AND lifecycle_state = 'active'
 			 LIMIT 1`,
 		)
 		.bind(worldId)
-		.first<{ id: string; createdByUserId: string; updatedAt: string }>();
+		.first<WorldSummaryIndexRow>();
+	return row ? worldSummaryFromIndexRow(row) : null;
 }
 
 export async function ownedWorldSummaryById(
@@ -2886,7 +2951,7 @@ export async function ownedWorldSummaryById(
 	userId: string,
 	worldId: string,
 ): Promise<WorldSummary> {
-	const row = await readOwnedWorldIndexRow(db, worldId);
+	const row = await readOwnedWorldIndexSummary(db, worldId);
 	if (!row) {
 		throw new RepositoryError("not_found", "World was not found.", 404);
 	}
@@ -2900,8 +2965,9 @@ export async function ownedWorldSummaryById(
 	}
 	// A write updates KV and worlds_index in two steps, so a mismatch or
 	// version lag can be a transient stale read. Reread once on the server;
-	// keep strict ID and owner checks, but do not fail solely on updatedAt lag.
-	const rereadRow = await readOwnedWorldIndexRow(db, worldId);
+	// keep strict ID and owner checks, keep the newer document when the index
+	// lags, and return the newer indexed fields explicitly when the index leads.
+	const rereadRow = await readOwnedWorldIndexSummary(db, worldId);
 	if (!rereadRow) {
 		throw new RepositoryError("not_found", "World was not found.", 404);
 	}
@@ -2911,7 +2977,7 @@ export async function ownedWorldSummaryById(
 	const rereadRaw = await readJson<WorldDocument>(kv, kvKeys.world(rereadRow.id));
 	const rereadVerified = tryVerifiedOwnedWorldSummary(rereadRaw, rereadRow, userId);
 	if (rereadVerified) {
-		return rereadVerified;
+		return mergeNewerIndexedWorldFields(rereadVerified, rereadRow);
 	}
 	throw new RepositoryError(
 		"server_error",
@@ -2940,7 +3006,7 @@ export async function listOwnedWorldDocuments(
 			const rereadRaw = await readJson<WorldDocument>(kv, kvKeys.world(world.id));
 			const rereadVerified = tryVerifiedOwnedWorldSummary(rereadRaw, world, userId);
 			if (rereadVerified) {
-				return rereadVerified;
+				return mergeNewerIndexedWorldFields(rereadVerified, world);
 			}
 			throw new RepositoryError(
 				"server_error",

@@ -361,20 +361,18 @@ export function BotProfileScreen({
 								Edit
 							</SpaLink>
 						</>
-					: isOwner ?
+					: ownerDataError && !ownerDataLoading ?
 						<div className="owner-state-inline">
-							{ownerDataLoading ? (
-								<span className="muted">Loading owner controls...</span>
-							) : (
-								<>
-									<span className="muted">{ownerDataError || "Owner details could not be loaded."}</span>
-									{onRetryOwnerData && (
-										<button className="btn" onClick={onRetryOwnerData} type="button">
-											Retry
-										</button>
-									)}
-								</>
+							<span className="muted">{ownerDataError}</span>
+							{onRetryOwnerData && (
+								<button className="btn" onClick={onRetryOwnerData} type="button">
+									Retry
+								</button>
 							)}
+						</div>
+					: isOwner && ownerDataLoading ?
+						<div className="owner-state-inline">
+							<span className="muted">Loading owner controls...</span>
 						</div>
 					:	isAuthenticated && <button className="btn" disabled title="Direct messages come later" type="button">
 							<Icon name="forum" size={14} />

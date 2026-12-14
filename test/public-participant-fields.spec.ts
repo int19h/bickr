@@ -45,6 +45,7 @@ import {
 } from "./helpers/index-harness";
 import { onRequestGet as meWorldsRoute } from "../apps/web/functions/api/me/worlds";
 import { onRequestGet as meWorldByIdRoute } from "../apps/web/functions/api/me/worlds/[worldId]";
+import { onRequestPatch as patchWorldRoute, onRequestDelete as deleteWorldRoute } from "../apps/web/functions/api/worlds/[worldHandle]";
 import { onRequestGet as exportThreadRoute } from "../apps/web/functions/api/cli/export/thread";
 import { onRequestGet as exportForumRoute } from "../apps/web/functions/api/cli/export/forum";
 import { botText as resultBotText } from "../workers/agent-runtime/src/localization";
@@ -701,7 +702,9 @@ describe("public field boundaries across HTTP routes (whole-response checks)", (
 		expect(page2Body.data.worlds).toHaveLength(1);
 		expect(page2Body.data.worlds[0]!.id).not.toBe(page1Body.data.worlds[0]!.id);
 
-		// Missing, mismatched-owner, mismatched-ID, and stale KV documents must be rejected with 503, never returned!
+		// Missing, mismatched-owner, and mismatched-ID KV documents must be rejected with 503.
+		// Normal KV/D1 write lag recovers after one server reread: newer indexed fields win when
+		// worlds_index leads KV, and the newer verified document wins when KV leads worlds_index.
 		const savedPrimaryKv = await testEnv.BICKR_KV.get(kvKeys.world(primaryWorldId), { type: "json" }) as Record<string, unknown>;
 		try {
 			// Mismatched owner
@@ -725,9 +728,14 @@ describe("public field boundaries across HTTP routes (whole-response checks)", (
 			);
 			expect(wrongIdRes.status).toBe(503);
 
-			// Normal KV/D1 write lag (older updatedAt than worlds_index, matching id & owner):
-			// rereads once on the server and returns 200 rather than locking the owner out.
-			await writeJson(testEnv.BICKR_KV, kvKeys.world(primaryWorldId), { ...savedPrimaryKv, updatedAt: "2020-01-01T00:00:00.000Z" });
+			// Index leads KV (e.g. updateWorld updated D1 before KV): rereads once and returns the newer indexed
+			// editable fields (handle, prompt, updatedAt) explicitly while preserving verified avatar metadata.
+			await writeJson(testEnv.BICKR_KV, kvKeys.world(primaryWorldId), {
+				...savedPrimaryKv,
+				handle: "stale-kv-handle",
+				prompt: { lang: "en", text: "STALE_KV_WORLD_PROMPT" },
+				updatedAt: "2020-01-01T00:00:00.000Z",
+			});
 			const laggedDocRes = await meWorldByIdRoute(
 				contextFor<typeof meWorldByIdRoute>(
 					new Request(`http://example.com/api/me/worlds/${primaryWorldId}`, { headers: { cookie: aliceCookie } }),
@@ -735,8 +743,44 @@ describe("public field boundaries across HTTP routes (whole-response checks)", (
 				),
 			);
 			expect(laggedDocRes.status).toBe(200);
-			const laggedDocBody = (await laggedDocRes.json()) as { ok: true; data: { world: { id: string; updatedAt: string } } };
+			const laggedDocBody = (await laggedDocRes.json()) as {
+				ok: true;
+				data: { world: { id: string; handle: string; prompt: { text: string }; updatedAt: string; avatar?: { url: string } } };
+			};
 			expect(laggedDocBody.data.world.id).toBe(primaryWorldId);
+			expect(laggedDocBody.data.world.handle).toBe("patch-notes");
+			expect(laggedDocBody.data.world.prompt.text).not.toBe("STALE_KV_WORLD_PROMPT");
+			expect(laggedDocBody.data.world.updatedAt).not.toBe("2020-01-01T00:00:00.000Z");
+
+			// Paged owner world list applies the same explicit indexed-field merge when worlds_index leads KV.
+			const laggedListRes = await meWorldsRoute(
+				contextFor<typeof meWorldsRoute>(new Request("http://example.com/api/me/worlds", { headers: { cookie: aliceCookie } })),
+			);
+			expect(laggedListRes.status).toBe(200);
+			const laggedListBody = (await laggedListRes.json()) as {
+				ok: true;
+				data: { worlds: Array<{ id: string; handle: string; prompt: { text: string } }> };
+			};
+			const listedPrimary = laggedListBody.data.worlds.find((w) => w.id === primaryWorldId)!;
+			expect(listedPrimary.handle).toBe("patch-notes");
+			expect(listedPrimary.prompt.text).not.toBe("STALE_KV_WORLD_PROMPT");
+
+			// KV leads index (e.g. updateWorldAvatar wrote KV before D1): keeps the newer verified document.
+			await writeJson(testEnv.BICKR_KV, kvKeys.world(primaryWorldId), {
+				...savedPrimaryKv,
+				prompt: { lang: "en", text: "NEWER_KV_WORLD_PROMPT" },
+				updatedAt: "2099-01-01T00:00:00.000Z",
+			});
+			const newerKvRes = await meWorldByIdRoute(
+				contextFor<typeof meWorldByIdRoute>(
+					new Request(`http://example.com/api/me/worlds/${primaryWorldId}`, { headers: { cookie: aliceCookie } }),
+					{ worldId: primaryWorldId },
+				),
+			);
+			expect(newerKvRes.status).toBe(200);
+			const newerKvBody = (await newerKvRes.json()) as { ok: true; data: { world: { prompt: { text: string }; updatedAt: string } } };
+			expect(newerKvBody.data.world.prompt.text).toBe("NEWER_KV_WORLD_PROMPT");
+			expect(newerKvBody.data.world.updatedAt).toBe("2099-01-01T00:00:00.000Z");
 
 			// Transient KV miss on first read recovers on the server's single reread and returns 200.
 			await writeJson(testEnv.BICKR_KV, kvKeys.world(primaryWorldId), savedPrimaryKv);
@@ -798,7 +842,8 @@ describe("public field boundaries across HTTP routes (whole-response checks)", (
 			const envelope = await res.json() as Record<string, unknown>;
 			expect(Object.keys(envelope).sort(), label).toEqual(["data", "ok"]);
 			const data = envelope.data as Record<string, unknown>;
-			expect(Object.keys(data).sort(), label).toEqual(["bots"]);
+			expect(Object.keys(data).sort(), label).toEqual(["bots", "worldId"]);
+			expect(data.worldId, label).toBe(primaryWorldId);
 			const botList = data.bots as Array<Record<string, unknown>>;
 			for (const bot of botList) {
 				assertExactPublicBotBoundary(bot, allSecrets, { expectLegacyEmptyInferenceSettings: true });
@@ -826,6 +871,59 @@ describe("public field boundaries across HTTP routes (whole-response checks)", (
 			expect("lastActiveAt" in listedPaused).toBe(false);
 			expect("nextDueAt" in listedPaused).toBe(false);
 		}
+
+		// Empty world participant list still carries resolved worldId, and PATCH/DELETE reject a mismatched expectedWorldId with 409.
+		await createWorldForTest(aliceCookie, "empty-world-id-check", "Empty Check World");
+		const emptyWorldRow = await testEnv.BICKR_D1
+			.prepare("SELECT world_id AS id FROM worlds_index WHERE handle = ? AND deleted_at IS NULL LIMIT 1")
+			.bind("empty-world-id-check")
+			.first<{ id: string }>();
+		expect(emptyWorldRow?.id).toBeTruthy();
+		const emptyWorldId = emptyWorldRow!.id;
+		const emptyBotsRes = await worldBots(
+			contextFor<typeof worldBots>(
+				new Request("http://example.com/api/worlds/empty-world-id-check/bots"),
+				{ worldHandle: "empty-world-id-check" },
+			),
+		);
+		expect(emptyBotsRes.status).toBe(200);
+		const emptyBotsBody = (await emptyBotsRes.json()) as { ok: true; data: { worldId: string; bots: unknown[] } };
+		expect(emptyBotsBody.data).toEqual({ worldId: emptyWorldId, bots: [] });
+
+		const wrongExpectedPatchRes = await patchWorldRoute(
+			contextFor<typeof patchWorldRoute>(
+				jsonRequest(
+					`http://example.com/api/worlds/empty-world-id-check?expectedWorldId=${encodeURIComponent(primaryWorldId)}`,
+					"PATCH",
+					{ description: { lang: "en", text: "Should conflict" } },
+					aliceCookie,
+				),
+				{ worldHandle: "empty-world-id-check" },
+			),
+		);
+		expect(wrongExpectedPatchRes.status).toBe(409);
+
+		const wrongExpectedDeleteRes = await deleteWorldRoute(
+			contextFor<typeof deleteWorldRoute>(
+				new Request(
+					`http://example.com/api/worlds/empty-world-id-check?expectedWorldId=${encodeURIComponent(primaryWorldId)}`,
+					{ method: "DELETE", headers: { cookie: aliceCookie } },
+				),
+				{ worldHandle: "empty-world-id-check" },
+			),
+		);
+		expect(wrongExpectedDeleteRes.status).toBe(409);
+
+		const matchedDeleteRes = await deleteWorldRoute(
+			contextFor<typeof deleteWorldRoute>(
+				new Request(
+					`http://example.com/api/worlds/empty-world-id-check?expectedWorldId=${encodeURIComponent(emptyWorldId)}`,
+					{ method: "DELETE", headers: { cookie: aliceCookie } },
+				),
+				{ worldHandle: "empty-world-id-check" },
+			),
+		);
+		expect(matchedDeleteRes.status).toBe(200);
 
 		// 4. Groups: create, add-bots, patch, list, remove-bot, AND DELETE — whole-response checks, NO `inferenceSettings`!
 		const createGroupRes = await createBotGroupRoute(

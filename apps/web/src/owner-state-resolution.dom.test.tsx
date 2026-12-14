@@ -464,7 +464,7 @@ describe("App authoritative owner state, world detail list resilience, and exter
 		act(() => { saveButton!.click(); });
 		await flush(8);
 
-		expect(patchUrls).toEqual(["/api/worlds/changed"]);
+		expect(patchUrls).toEqual(["/api/worlds/changed?expectedWorldId=wld_primary"]);
 
 		act(() => { root.unmount(); });
 		root = createRoot(container);
@@ -548,12 +548,12 @@ describe("App authoritative owner state, world detail list resilience, and exter
 					return jsonRes({ ok: false, error: "server_error", message: "Initial bots load failed." }, 500);
 				}
 				if (worldBotsCalls === 2) {
-					return jsonRes({ ok: true, data: { bots: [alicePublicBot] } });
+					return jsonRes({ ok: true, data: { worldId: publicWorld.id, bots: [alicePublicBot] } });
 				}
 				if (worldBotsCalls === 3) {
 					return jsonRes({ ok: false, error: "server_error", message: "Refresh bots load failed." }, 500);
 				}
-				return jsonRes({ ok: true, data: { bots: [] } });
+				return jsonRes({ ok: true, data: { worldId: publicWorld.id, bots: [] } });
 			}
 			return jsonRes({ ok: true, data: {} });
 		}));
@@ -664,5 +664,397 @@ describe("App authoritative owner state, world detail list resilience, and exter
 		expect(container.textContent).toContain("Scout Profile");
 		expect(container.textContent).not.toContain("Owner profile controls unavailable.");
 		expect(container.querySelector('a[href="/w/primary/u/scout/edit"]')).toBeNull();
+	});
+
+	it("keeps world edit pinned to the original world ID on handle collision and avoids competing public world refreshes", async () => {
+		// World B holds "primary" first in the list; World A moved to "changed".
+		const worldB: WorldSummary = {
+			...ownedWorld,
+			id: "wld_other",
+			handle: "primary",
+			name: localizedText("Different world", en),
+			prompt: localizedText("World B private prompt.", en),
+			updatedAt: later,
+		};
+		const publicWorldB: PublicWorldListSummary = publicWorldListSummary(worldB, { forumCount: 1, botCount: 0 });
+		const worldAMovedPublic: PublicWorldListSummary = publicWorldListSummary(
+			{ ...ownedWorld, handle: "changed", updatedAt: later },
+			{ forumCount: 1, botCount: 0 },
+		);
+
+		window.history.replaceState({}, "", "/w/changed/edit");
+		let worldsListCalls = 0;
+		const ownerWorldRequests: string[] = [];
+		const patchUrls: string[] = [];
+
+		vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+			const url = String(input);
+			const method = init?.method ?? "GET";
+			if (method === "PATCH" && url.startsWith("/api/worlds/")) {
+				patchUrls.push(url);
+				return jsonRes({ ok: false, error: "conflict", message: "World handle now refers to a different world." }, 409);
+			}
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") {
+				worldsListCalls += 1;
+				return jsonRes({ ok: true, data: { worlds: [publicWorldB, worldAMovedPublic] } });
+			}
+			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+			if (url.startsWith("/api/me/worlds/")) {
+				ownerWorldRequests.push(url);
+				if (url === "/api/me/worlds/wld_primary") {
+					// Simulate an owner answer returning World A still carrying its old "primary" handle.
+					return jsonRes({ ok: true, data: { world: { ...ownedWorld, handle: "primary" } } });
+				}
+				return jsonRes({ ok: true, data: { world: worldB } });
+			}
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url.endsWith("/forums")) return jsonRes({ ok: true, data: { forums: [] } });
+			if (url.endsWith("/bots")) return jsonRes({ ok: true, data: { worldId: ownedWorld.id, bots: [] } });
+			if (url.endsWith("/groups")) return jsonRes({ ok: true, data: { groups: [] } });
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(10);
+
+		// Must stay pinned to World A: never switches to World B, never fetches /api/me/worlds/wld_other, URL stays /w/changed/edit.
+		expect(ownerWorldRequests).toEqual(["/api/me/worlds/wld_primary"]);
+		expect(window.location.pathname).toBe("/w/changed/edit");
+		expect(container.textContent).toContain("Owner world prompt.");
+		expect(container.textContent).not.toContain("Different world");
+		expect(container.textContent).not.toContain("World B private prompt.");
+
+		// Manual Refresh on world-edit does NOT issue a competing GET /api/worlds request.
+		const refreshBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+		);
+		expect(refreshBtn).toBeDefined();
+		act(() => { refreshBtn!.click(); });
+		await flush(8);
+		expect(worldsListCalls).toBe(1);
+		expect(ownerWorldRequests).toEqual(["/api/me/worlds/wld_primary", "/api/me/worlds/wld_primary"]);
+
+		// Saving binds expectedWorldId=wld_primary so the server rejects any handle collision with 409.
+		const nameInput = Array.from(container.querySelectorAll("input")).find((el) => el.value === "Primary World");
+		expect(nameInput).toBeDefined();
+		act(() => {
+			const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+			setter.call(nameInput!, "Updated Name");
+			nameInput!.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await flush(4);
+		act(() => { findButton("Save changes")!.click(); });
+		await flush(8);
+
+		expect(patchUrls).toEqual(["/api/worlds/primary?expectedWorldId=wld_primary"]);
+		expect(container.textContent).toContain("World handle now refers to a different world.");
+	});
+
+	it("rejects mismatched world IDs on World Detail refresh, keeps last list, guards local delete, and binds world DELETE to world ID", async () => {
+		window.history.replaceState({}, "", "/w/primary?tab=bots");
+		const worldABot = makePublicBot({
+			id: "bot_a",
+			homeWorldId: "wld_primary",
+			homeWorldHandle: "primary",
+			handle: "bot-a",
+			displayName: localizedText("World A Bot", en),
+			ownerUserId: alice.id,
+			owner: { id: alice.id, handle: "alice", displayName: localizedText("Alice", en) },
+		});
+		const worldBBot = makePublicBot({
+			id: "bot_b",
+			homeWorldId: "wld_other",
+			homeWorldHandle: "primary",
+			handle: "bot-b",
+			displayName: localizedText("World B Bot", en),
+			ownerUserId: bob.id,
+			owner: { id: bob.id, handle: "bob", displayName: localizedText("Bob", en) },
+		});
+
+		let worldBotsCalls = 0;
+		const deleteUrls: string[] = [];
+		vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+			const url = String(input);
+			const method = init?.method ?? "GET";
+			if (method === "DELETE" && url.startsWith("/api/me/bots/")) {
+				return jsonRes({ ok: true, data: { bot: makeOwnedBot({ id: "bot_a", handle: "bot-a", ownerUserId: alice.id }) } });
+			}
+			if (method === "DELETE" && url.startsWith("/api/worlds/")) {
+				deleteUrls.push(url);
+				return jsonRes({ ok: true, data: { world: ownedWorld } });
+			}
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+			if (url === "/api/me/bots") return jsonRes({ ok: true, data: { bots: [] } });
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { forums: [] } });
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+			if (url === "/api/worlds/primary/bots") {
+				worldBotsCalls += 1;
+				if (worldBotsCalls === 1) {
+					return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [worldABot] } });
+				}
+				if (worldBotsCalls === 2) {
+					// Different world B took handle "primary" and returns its nonempty list.
+					return jsonRes({ ok: true, data: { worldId: "wld_other", bots: [worldBBot] } });
+				}
+				if (worldBotsCalls === 3) {
+					// Different world B returns an empty list with its own worldId.
+					return jsonRes({ ok: true, data: { worldId: "wld_other", bots: [] } });
+				}
+				// Confirmed empty for wld_primary.
+				return jsonRes({ ok: true, data: { worldId: "wld_primary", bots: [] } });
+			}
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(10);
+		expect(container.textContent).toContain("World A Bot");
+		expect(findButton("Delete")?.disabled).toBe(true);
+
+		// Refresh returns nonempty list belonging to wld_other -> keeps World A Bot, offers Retry, Delete stays disabled!
+		const refreshBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("aria-label")?.toLowerCase().includes("refresh") || btn.getAttribute("title")?.toLowerCase().includes("refresh"),
+		);
+		act(() => { refreshBtn!.click(); });
+		await flush(10);
+
+		expect(worldBotsCalls).toBe(2);
+		expect(container.textContent).toContain("World A Bot");
+		expect(container.textContent).not.toContain("World B Bot");
+		expect(container.textContent).not.toContain("No bots in this world");
+		expect(findButton("Delete")?.disabled).toBe(true);
+		expect(findButton("Retry")).toBeDefined();
+
+		// Retry returns empty list belonging to wld_other -> STILL keeps World A Bot and keeps Delete disabled!
+		act(() => { findButton("Retry")!.click(); });
+		await flush(10);
+
+		expect(worldBotsCalls).toBe(3);
+		expect(container.textContent).toContain("World A Bot");
+		expect(findButton("Delete")?.disabled).toBe(true);
+
+		// Local delete of the last cached participant empties the displayed list but must NOT enable world Delete!
+		const botDeleteBtn = Array.from(container.querySelectorAll("button")).find(
+			(btn) => btn.getAttribute("title") === "Delete" && btn.classList.contains("icon-btn"),
+		);
+		expect(botDeleteBtn).toBeDefined();
+		act(() => { botDeleteBtn!.click(); });
+		await flush(4);
+		const confirmBotDeleteBtn = Array.from(document.body.querySelectorAll("button")).find((btn) => btn.textContent?.trim() === "Delete bot");
+		expect(confirmBotDeleteBtn).toBeDefined();
+		act(() => { confirmBotDeleteBtn!.click(); });
+		await flush(10);
+
+		expect(container.textContent).toContain("No bots in this world");
+		expect(findButton("Delete")?.disabled).toBe(true);
+
+		// Now Retry returns confirmed empty for wld_primary -> enables Delete and sends expectedWorldId=wld_primary!
+		act(() => { findButton("Retry")!.click(); });
+		await flush(10);
+
+		expect(worldBotsCalls).toBe(4);
+		const worldDeleteBtn = findButton("Delete");
+		expect(worldDeleteBtn?.disabled).toBe(false);
+		act(() => { worldDeleteBtn!.click(); });
+		await flush(4);
+		const confirmWorldDeleteBtn = Array.from(document.body.querySelectorAll("button")).find((btn) => btn.textContent?.trim() === "Delete world");
+		expect(confirmWorldDeleteBtn).toBeDefined();
+		act(() => { confirmWorldDeleteBtn!.click(); });
+		await flush(10);
+
+		expect(deleteUrls).toEqual(["/api/worlds/primary?expectedWorldId=wld_primary"]);
+	});
+
+	it("populates My bots after leaving a direct participant visit while keeping earlier visits from authorizing an editor", async () => {
+		window.history.replaceState({}, "", "/w/primary/u/scout/edit");
+		const aliceBot = makeOwnedBot({
+			id: "bot_alice_one",
+			handle: "alice-bot",
+			displayName: localizedText("Alice Account Bot", en),
+			ownerUserId: alice.id,
+		});
+
+		let meBotsCalls = 0;
+		let releaseFirstMeBots!: () => void;
+		const firstMeBotsGate = new Promise<void>((resolve) => {
+			releaseFirstMeBots = resolve;
+		});
+
+		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+			const url = String(input);
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+			if (url === "/api/me/bots") {
+				meBotsCalls += 1;
+				if (meBotsCalls === 1) {
+					await firstMeBotsGate;
+					return jsonRes({ ok: true, data: { bots: [aliceBot] } });
+				}
+				return jsonRes({ ok: true, data: { bots: [] } });
+			}
+			if (url === "/api/me/bots/token-spend") return jsonRes({ ok: true, data: { spendByBotId: {} } });
+			if (url.includes("effective-models") || url.includes("/inference/")) {
+				return jsonRes({ ok: true, data: { effectiveModels: { models: [] } } });
+			}
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { forums: [] } });
+			if (url === "/api/worlds/primary/bots") return jsonRes({ ok: true, data: { worldId: publicWorld.id, bots: [] } });
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(8);
+		expect(meBotsCalls).toBe(1);
+		expect(container.textContent).toContain("Loading owner settings");
+
+		// Leave to /me/bots before the first /api/me/bots response resolves.
+		act(() => {
+			window.history.pushState({}, "", "/me/bots");
+			window.dispatchEvent(new PopStateEvent("popstate"));
+		});
+		await flush(6);
+
+		// While the account list is still loading, My bots must show Loading (never "You do not own any bots yet").
+		expect(container.textContent).toContain("Loading your bots");
+		expect(container.textContent).not.toContain("You do not own any bots yet");
+
+		// Release the single in-flight /api/me/bots response -> My bots displays the owned participant with only 1 request.
+		releaseFirstMeBots();
+		await vi.waitFor(async () => {
+			await flush(2);
+			expect(container.textContent).toContain("Alice Account Bot");
+		}, { timeout: 5000, interval: 25 });
+		expect(meBotsCalls).toBe(1);
+
+		// Navigating to /w/primary/u/alice-bot/edit still starts a fresh owner visit (earlier visit never authorizes editor).
+		act(() => {
+			window.history.pushState({}, "", "/w/primary/u/alice-bot/edit");
+			window.dispatchEvent(new PopStateEvent("popstate"));
+		});
+		await flush(8);
+		expect(meBotsCalls).toBe(2);
+		expect(container.textContent).toContain("Bot edit is owner-only");
+	});
+
+	it("shows profile owner Retry independently of cached Bob row, delayed public list, or failed public list", async () => {
+		// 1. Cached public row names Bob, Alice returns and /api/me/bots fails -> keeps Bob visible AND shows Retry.
+		window.history.replaceState({}, "", "/w/primary/u/scout");
+		const bobPublicScout = makePublicBot({
+			id: "bot_bob_scout",
+			handle: "scout",
+			displayName: localizedText("Bob Scout Profile", en),
+			ownerUserId: bob.id,
+			owner: { id: bob.id, handle: "bob", displayName: localizedText("Bob", en) },
+		});
+		const aliceReassignedScout = makeOwnedBot({
+			id: "bot_alice_scout",
+			handle: "scout",
+			displayName: localizedText("Alice Reassigned Scout", en),
+			ownerUserId: alice.id,
+		});
+
+		let meBotsCalls = 0;
+		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+			const url = String(input);
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+			if (url === "/api/me/bots") {
+				meBotsCalls += 1;
+				if (meBotsCalls === 1) {
+					return jsonRes({ ok: false, error: "server_error", message: "Owner check failed." }, 500);
+				}
+				return jsonRes({ ok: true, data: { bots: [aliceReassignedScout] } });
+			}
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { forums: [] } });
+			if (url === "/api/worlds/primary/bots") return jsonRes({ ok: true, data: { worldId: publicWorld.id, bots: [bobPublicScout] } });
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+			if (url.includes("/activity")) return jsonRes({ ok: true, data: { activities: [] } });
+			if (url.includes("/follows")) return jsonRes({ ok: true, data: { graph: { followers: [], following: [] } } });
+			if (url.includes("/effective-model")) return jsonRes({ ok: true, data: { model: null } });
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await vi.waitFor(async () => {
+			await flush(2);
+			expect(container.textContent).toContain("Bob Scout Profile");
+		}, { timeout: 5000, interval: 25 });
+		expect(container.textContent).toContain("Owner check failed.");
+		expect(findButton("Retry")).toBeDefined();
+
+		act(() => { findButton("Retry")!.click(); });
+		await flush(10);
+		expect(meBotsCalls).toBe(2);
+		expect(container.textContent).toContain("Alice Reassigned Scout");
+		expect(container.querySelector('a[href="/w/primary/u/scout/edit"]')).not.toBeNull();
+
+		act(() => { root.unmount(); });
+		root = createRoot(container);
+
+		// 2. No public row yet: public list delayed then fails, owner read fails immediately ->
+		//    owner Retry is shown immediately while public list is pending, and BOTH Retries appear when both fail.
+		window.history.replaceState({}, "", "/w/primary/u/scout");
+		let releasePublicBots!: () => void;
+		const publicBotsGate = new Promise<void>((resolve) => {
+			releasePublicBots = resolve;
+		});
+		let ownerRetryCalls = 0;
+		let publicRetryCalls = 0;
+
+		vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+			const url = String(input);
+			if (url === "/api/session") return jsonRes({ ok: true, data: { authenticated: true, user: alice } });
+			if (url === "/api/worlds") return jsonRes({ ok: true, data: { worlds: [publicWorld] } });
+			if (url === "/api/me/bots") {
+				ownerRetryCalls += 1;
+				return jsonRes({ ok: false, error: "server_error", message: "Owner store offline." }, 500);
+			}
+			if (url === "/api/me/notifications?limit=1") return jsonRes({ ok: true, data: { notifications: [], unreadCount: 0 } });
+			if (url === "/api/me/subscriptions") return jsonRes({ ok: true, data: { subscriptions: [] } });
+			if (url === "/api/worlds/primary/forums") return jsonRes({ ok: true, data: { forums: [] } });
+			if (url === "/api/worlds/primary/bots") {
+				publicRetryCalls += 1;
+				if (publicRetryCalls === 1) {
+					await publicBotsGate;
+				}
+				return jsonRes({ ok: false, error: "server_error", message: "Public list offline." }, 500);
+			}
+			if (url === "/api/worlds/primary/groups") return jsonRes({ ok: true, data: { groups: [] } });
+			return jsonRes({ ok: true, data: {} });
+		}));
+
+		act(() => { root.render(<App />); });
+		await flush(10);
+
+		// Owner failure and Retry are visible immediately while public list is still pending.
+		expect(container.textContent).toContain("Could not load owner settings");
+		expect(container.textContent).toContain("Owner store offline.");
+		expect(findButton("Retry")).toBeDefined();
+
+		// Release public list failure -> BOTH owner Retry and public list Retry are visible and wired independently.
+		releasePublicBots();
+		await flush(10);
+		expect(container.textContent).toContain("Could not load owner settings");
+		expect(container.textContent).toContain("Could not load world participants");
+		expect(findButton("Retry")).toBeDefined();
+		expect(findButton("Retry participants")).toBeDefined();
+
+		act(() => { findButton("Retry")!.click(); });
+		await flush(6);
+		expect(ownerRetryCalls).toBe(2);
+		expect(publicRetryCalls).toBe(1);
+
+		act(() => { findButton("Retry participants")!.click(); });
+		await flush(6);
+		expect(publicRetryCalls).toBe(2);
 	});
 });

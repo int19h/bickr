@@ -1,7 +1,7 @@
 import { normalizeHandleParam } from "@bickr/shared/validation";
 import { ok } from "@bickr/shared/api";
 import type { PublicBotSummary } from "@bickr/shared/model";
-import { listWorldBots } from "@bickr/shared/repository";
+import { listWorldBotsWithWorldId } from "@bickr/shared/repository";
 import { type AppEnv, requireCompleteUser } from "../../_auth";
 import { pageErrorResponse } from "../../_errors";
 import { forwardServiceJsonRequest } from "../../_proxy";
@@ -28,8 +28,8 @@ function legacyWorldBotListItem(
 export const onRequestGet: PagesFunction<AppEnv, "worldHandle"> = async ({ env, params }) => {
 	try {
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
-		const bots = await listWorldBots(env.BICKR_KV, env.BICKR_D1, worldHandle);
-		return ok({ bots: bots.map(legacyWorldBotListItem) });
+		const { worldId, bots } = await listWorldBotsWithWorldId(env.BICKR_KV, env.BICKR_D1, worldHandle);
+		return ok({ worldId, bots: bots.map(legacyWorldBotListItem) });
 	} catch (error) {
 		return pageErrorResponse(error);
 	}
