@@ -3214,7 +3214,7 @@ function App() {
 					<HoverTooltipContext.Provider value={hoverTooltip}>
 					<TranslationContext.Provider value={translationContext}>
 				<Suspense fallback={<LoadingScreen status="Loading screen..." />}>
-				<div className="shell">
+				<div className={isParticipantRoute ? "shell participant-view" : "shell"}>
 				<Topbar
 					activeWorldHandle={activeWorldHandle}
 					busy={busy}
