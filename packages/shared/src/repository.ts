@@ -6,6 +6,7 @@ import { factoryText } from './localization';
 import { automaticInstructionLocale, instructionContentLanguage } from './instruction-language';
 import { resolveInstructionLocale } from "./instruction-language";
 import type { EffectiveBotDocument } from "./model";
+import { projectBotDocument } from "./internal-documents";
 import { commitForumCreation, retryForumCreation } from "./forum-creation";
 import { makeId, randomToken, sha256Hex } from "./ids";
 import { isD1UniqueConstraintError } from "./d1-errors";
@@ -2190,6 +2191,8 @@ type BotIndexChainEntry = {
 	ownerUserId: string;
 	present: boolean;
 	cloneSource: BotCloneSource | null;
+	indexedRevision: number | null;
+	homeWorldId: string | null;
 };
 type BotIndexChain = ReadonlyMap<string, BotIndexChainEntry>;
 
@@ -2198,6 +2201,8 @@ type BotIndexChainRow = Partial<BotCloneSourceRow> & {
 	deletedAt: string | null;
 	lifecycleState: string | null;
 	ownerUserId: string | null;
+	indexedRevision?: number | null;
+	homeWorldId?: string | null;
 };
 
 /**
@@ -2212,7 +2217,7 @@ type BotIndexChainRow = Partial<BotCloneSourceRow> & {
  * resolution still applies its own depth and cycle checks, so a cycle only
  * repeats rows here.
  */
-async function loadBotIndexChain(db: D1DatabaseLike, botId: string): Promise<BotIndexChain> {
+async function loadBotIndexChain(db: D1DatabaseLike, botId: string, forRepair = false): Promise<BotIndexChain> {
 	const result = await db
 		.prepare(
 			`WITH RECURSIVE chain(bot_id, depth) AS (
@@ -2221,7 +2226,7 @@ async function loadBotIndexChain(db: D1DatabaseLike, botId: string): Promise<Bot
 				SELECT clone.source_bot_id, chain.depth + 1
 				  FROM chain
 				  JOIN bot_clone_sources AS clone ON clone.bot_id = chain.bot_id
-				 WHERE chain.depth < ?2
+				 WHERE chain.depth < ?2 ${forRepair ? "AND clone.linked = 1" : ""}
 			)
 			SELECT
 				chain.bot_id AS chainBotId,
@@ -2237,9 +2242,11 @@ async function loadBotIndexChain(db: D1DatabaseLike, botId: string): Promise<Bot
 				clone.linked,
 				clone.unlinked_at AS unlinkedAt,
 				clone.relinked_at AS relinkedAt
+				${forRepair ? ", oi.revision AS indexedRevision, bot.home_world_id AS homeWorldId" : ""}
 			 FROM chain
 			 LEFT JOIN bots_index AS bot ON bot.bot_id = chain.bot_id
 			 LEFT JOIN bot_clone_sources AS clone ON clone.bot_id = chain.bot_id
+			 ${forRepair ? "LEFT JOIN objects_index AS oi ON oi.object_id = chain.bot_id AND oi.object_type = 'bot'" : ""}
 			 ORDER BY chain.depth
 			 LIMIT ?3`,
 		)
@@ -2254,6 +2261,8 @@ async function loadBotIndexChain(db: D1DatabaseLike, botId: string): Promise<Bot
 			lifecycleState: row.lifecycleState ?? "",
 			ownerUserId: row.ownerUserId ?? "",
 			cloneSource: row.botId ? cloneSourceFromRow(row as BotCloneSourceRow) : null,
+			indexedRevision: row.indexedRevision ?? null,
+			homeWorldId: row.homeWorldId ?? null,
 		});
 	}
 	return chain;
@@ -3695,8 +3704,8 @@ async function effectiveBotDocument(
 
 	const chained = context.chain?.get(normalized.id);
 	const cloneSource = chained ? chained.cloneSource : await cloneSourceByBotId(db, normalized.id);
-	const localOverrides = cloneSource ? botLocalOverrides(normalized) : undefined;
 	if (!cloneSource?.linked) {
+		const localOverrides = cloneSource ? botLocalOverrides(normalized) : undefined;
 		const sourceSummary = cloneSource && cloneSource.sourceBotId !== normalized.id ?
 			await cloneSourceSummary(kv, db, cloneSource, context, depth)
 		:	cloneSource ?? undefined;
@@ -3717,36 +3726,87 @@ async function effectiveBotDocument(
 	try {
 		const sourceRaw = await sourceRawBotForLinkedClone(kv, db, cloneSource, normalized.ownerUserId, context.creationRecovery, context.chain);
 		const sourceEffective = await effectiveBotDocument(kv, db, sourceRaw, context, depth + 1);
-		const effectiveLanguage = normalized.language ?? sourceEffective.language;
-		const effectiveIncludeLanguageInSystemPrompt =
-			normalized.includeLanguageInSystemPrompt ?? sourceEffective.includeLanguageInSystemPrompt ?? false;
-		const inheritedInference = hasInferenceText(normalized.inferenceSettings.model) ?
-			normalized.inferenceSettings
-		:	cloneInferenceSettings(sourceEffective.inferenceSettings);
-		const resolved: EffectiveBotDocument = {
-			...normalized,
-			language: effectiveLanguage,
-			includeLanguageInSystemPrompt: effectiveIncludeLanguageInSystemPrompt,
-			instructionLocale: resolveInstructionLocale(normalized.instructionLanguage, effectiveLanguage, sourceEffective.instructionLocale),
-			displayName: hasProfileText(normalized.displayName) ?
-				localizedTextWithFallbackLang(normalized.displayName, effectiveLanguage)
-			:	sourceEffective.displayName,
-			shortBio: hasProfileText(normalized.shortBio) ?
-				localizedTextWithFallbackLang(normalized.shortBio, effectiveLanguage)
-			:	sourceEffective.shortBio,
-			prompt: hasProfileText(normalized.prompt) ?
-				localizedTextWithFallbackLang(normalized.prompt, effectiveLanguage)
-			:	sourceEffective.prompt,
-			inferenceSettings: inheritedInference,
-			...(normalized.avatar ? { avatar: normalized.avatar } : sourceEffective.avatar ? { avatar: sourceEffective.avatar } : { avatar: undefined }),
-			cloneSource: { ...cloneSource, sourceBot: cloneSourceBotProfile(sourceEffective) },
-			...(localOverrides ? { localOverrides } : {}),
-		};
+		const resolved = effectiveLinkedBot(normalized, cloneSource, sourceEffective);
 		context.cache.set(normalized.id, resolved);
 		return resolved;
 	} finally {
 		context.visiting.delete(normalized.id);
 	}
+}
+
+function effectiveLinkedBot(
+	bot: BotDocument,
+	cloneSource: BotCloneSource,
+	source: EffectiveBotDocument,
+): EffectiveBotDocument {
+	const language = bot.language ?? source.language;
+	return {
+		...bot,
+		language,
+		includeLanguageInSystemPrompt: bot.includeLanguageInSystemPrompt ?? source.includeLanguageInSystemPrompt ?? false,
+		instructionLocale: resolveInstructionLocale(bot.instructionLanguage, language, source.instructionLocale),
+		displayName: hasProfileText(bot.displayName) ? localizedTextWithFallbackLang(bot.displayName, language) : source.displayName,
+		shortBio: hasProfileText(bot.shortBio) ? localizedTextWithFallbackLang(bot.shortBio, language) : source.shortBio,
+		prompt: hasProfileText(bot.prompt) ? localizedTextWithFallbackLang(bot.prompt, language) : source.prompt,
+		inferenceSettings: hasInferenceText(bot.inferenceSettings.model) ? bot.inferenceSettings : cloneInferenceSettings(source.inferenceSettings),
+		avatar: bot.avatar ?? source.avatar,
+		cloneSource: { ...cloneSource, sourceBot: cloneSourceBotProfile(source) },
+		localOverrides: botLocalOverrides(bot),
+	};
+}
+
+export const linkedCloneRepairDeferralReasons = ["missing_ancestor", "invalid_ancestor", "older_ancestor"] as const;
+export type LinkedCloneRepairDeferralReason = typeof linkedCloneRepairDeferralReasons[number];
+
+/** Use only under the clone owner's mutation queue. */
+export async function resolveLinkedCloneForIndexRepair(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	bot: BotDocument,
+): Promise<
+	| { kind: "unlinked" }
+	| { kind: "deferred"; reason: LinkedCloneRepairDeferralReason }
+	| { kind: "resolved"; bot: EffectiveBotDocument }
+> {
+	const chain = await loadBotIndexChain(db, bot.id, true);
+	const links: Array<{ bot: BotDocument; source: BotCloneSource }> = [];
+	const seen = new Set<string>([bot.id]);
+	let current = normalizeBotDefaults(bot);
+	while (true) {
+		const source = chain.get(current.id)?.cloneSource;
+		if (!source?.linked) break;
+		if (seen.has(source.sourceBotId) || links.length >= maxCloneChainDepth) {
+			return { kind: "deferred", reason: "invalid_ancestor" };
+		}
+		const row = chain.get(source.sourceBotId);
+		if (!row?.present || row.deletedAt !== null || row.lifecycleState !== "active" || row.indexedRevision === null) {
+			return { kind: "deferred", reason: "missing_ancestor" };
+		}
+		let raw: unknown;
+		try {
+			raw = await readJson<unknown>(kv, kvKeys.bot(source.sourceBotId));
+		} catch (error) {
+			if (error instanceof SyntaxError) return { kind: "deferred", reason: "invalid_ancestor" };
+			throw error;
+		}
+		if (raw === null) return { kind: "deferred", reason: "missing_ancestor" };
+		const ancestor = projectBotDocument(raw);
+		if (!ancestor || ancestor.id !== source.sourceBotId || ancestor.ownerUserId !== bot.ownerUserId ||
+			row.ownerUserId !== bot.ownerUserId || ancestor.homeWorldId !== row.homeWorldId || ancestor.deletedAt) {
+			return { kind: "deferred", reason: "invalid_ancestor" };
+		}
+		if (ancestor.revision < row.indexedRevision) return { kind: "deferred", reason: "older_ancestor" };
+		links.push({ bot: current, source });
+		seen.add(ancestor.id);
+		// Keep the original, validated document, as the normal writer does.
+		current = normalizeBotDefaults(raw as BotDocument);
+	}
+	if (!links.length) return { kind: "unlinked" };
+	if (current.instructionLanguage?.kind === "source") return { kind: "deferred", reason: "invalid_ancestor" };
+	// An unlinked source's label is optional metadata and supplies no inherited fields.
+	let effective = effectiveStandaloneBot(current);
+	for (const link of links.reverse()) effective = effectiveLinkedBot(link.bot, link.source, effective);
+	return { kind: "resolved", bot: effective };
 }
 
 async function sourceRawBotForLinkedClone(
@@ -4251,7 +4311,14 @@ export async function upsertBotIndexProjection(
 	bot: BotDocument,
 	options: { lifecycleState?: "active" | "pending" } = {},
 ): Promise<EffectiveBotDocument> {
-	const effective = await effectiveBotDocument(kv, db, bot);
+	return writeEffectiveBotIndexProjection(db, await effectiveBotDocument(kv, db, bot), options);
+}
+
+export async function writeEffectiveBotIndexProjection(
+	db: D1DatabaseLike,
+	effective: EffectiveBotDocument,
+	options: { lifecycleState?: "active" | "pending" } = {},
+): Promise<EffectiveBotDocument> {
 	if (options.lifecycleState === "pending") {
 		await upsertBotIndex(db, effective, options);
 	} else {

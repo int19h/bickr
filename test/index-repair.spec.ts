@@ -3,6 +3,7 @@ import { repairOwnedObjectIndex } from "@bickr/shared/index-repair";
 import {
 	authCookie,
 	createBotForTest,
+	createBotInWorld,
 	createForumForTest,
 	createThreadForTest,
 	createWorldForTest,
@@ -20,9 +21,99 @@ import {
 	type ObjectIndexRepairOwnerEnv,
 } from "@bickr/shared/index-repair";
 import { entityIndexVersions } from "@bickr/shared/index-versions";
-import { schemaVersion } from "@bickr/shared/model";
+import { localizedText, schemaVersion } from "@bickr/shared/model";
+import { rawBotById } from "@bickr/shared/repository";
+import { parseLanguageTag } from "@bickr/shared/validation";
 
 describe("KV-to-index repair sweep", () => {
+	it("restores inherited profile changes through generations without replacing overrides", async () => {
+		const { source, child, grandchild } = await cloneRepairFixture();
+		const raw = await rawBotById(testEnv.BICKR_KV, testEnv.BICKR_D1, source.id);
+		const lang = parseLanguageTag("fr");
+		const next = { ...raw, revision: raw.revision + 1, displayName: localizedText("Nouveau", lang), shortBio: localizedText("Bio", lang) };
+		await testEnv.BICKR_KV.put(kvKeys.bot(source.id), JSON.stringify(next));
+		await testEnv.BICKR_D1.prepare("UPDATE objects_index SET revision = ? WHERE object_id = ?").bind(next.revision, source.id).run();
+		await testEnv.BICKR_D1.prepare("UPDATE bots_index SET avatar_url = 'stale', avatar_crop = ? WHERE bot_id IN (?, ?)")
+			.bind(JSON.stringify({ x: 0, y: 0, size: 100, imageWidth: 100, imageHeight: 100 }), child.id, grandchild.id).run();
+		const env = { BICKR_D1: testEnv.BICKR_D1, BICKR_KV: testEnv.BICKR_KV };
+		expect(await repairObjectIndexes(env)).toMatchObject({ attempted: 2, repaired: 2, deferred: {} });
+		for (const [id, bio] of [[child.id, "Bio"], [grandchild.id, "Override"]]) {
+			expect(await env.BICKR_D1.prepare("SELECT display_name, display_name_lang, short_bio, avatar_url, avatar_crop FROM bots_index WHERE bot_id = ?").bind(id).first())
+				.toEqual({ display_name: "Nouveau", display_name_lang: "fr", short_bio: bio, avatar_url: null, avatar_crop: null });
+		}
+		expect(await repairObjectIndexes(env)).toMatchObject({ attempted: 2, repaired: 0, deferred: {} });
+	});
+
+	it("defers a missing or older ancestor, continues ordinary repair, and revisits on the next pass", async () => {
+		const { source, child, grandchild } = await cloneRepairFixture();
+		const env = { BICKR_D1: testEnv.BICKR_D1, BICKR_KV: testEnv.BICKR_KV };
+		const raw = await rawBotById(env.BICKR_KV, env.BICKR_D1, source.id);
+		const [other] = await seedDriftedUserObjects(1);
+		await env.BICKR_KV.delete(kvKeys.bot(source.id));
+		expect(await repairObjectIndexes(env)).toMatchObject({ attempted: 3, repaired: 1, deferred: { missing_ancestor: 2 } });
+		expect((await objectIndexRows()).find((row) => row.id === other)?.revision).toBe(1);
+		await env.BICKR_KV.put(kvKeys.bot(source.id), "{invalid JSON");
+		expect(await repairObjectIndexes(env)).toMatchObject({ attempted: 2, repaired: 0, deferred: { invalid_ancestor: 2 } });
+		await env.BICKR_D1.prepare("UPDATE objects_index SET revision = ? WHERE object_id = ?").bind(raw.revision + 1, source.id).run();
+		await env.BICKR_KV.put(kvKeys.bot(source.id), JSON.stringify(raw));
+		expect(await repairObjectIndexes(env)).toMatchObject({ attempted: 2, repaired: 0, deferred: { older_ancestor: 2 } });
+		await env.BICKR_KV.put(kvKeys.bot(source.id), JSON.stringify({ ...raw, revision: raw.revision + 1, displayName: localizedText("Restored", null) }));
+		expect(await repairObjectIndexes(env)).toMatchObject({ attempted: 2, repaired: 2, deferred: {} });
+		for (const id of [child.id, grandchild.id]) {
+			expect(await env.BICKR_D1.prepare("SELECT display_name FROM bots_index WHERE bot_id = ?").bind(id).first()).toEqual({ display_name: "Restored" });
+		}
+	});
+
+	it("rechecks unlink and deletion after discovery and skips linked comparisons in scoped tasks", async () => {
+		const { child, grandchild } = await cloneRepairFixture();
+		const env = { BICKR_D1: testEnv.BICKR_D1, BICKR_KV: testEnv.BICKR_KV };
+		const raw = await rawBotById(env.BICKR_KV, env.BICKR_D1, child.id);
+		expect(await repairObjectIndexes(env, { scope: { kind: "world", worldId: raw.homeWorldId } })).toMatchObject({ attempted: 0, repaired: 0 });
+		// Race both transitions before the first discovered candidate reaches its owner.
+		expect(await runRepairObjectIndexes({ ...env, repairOwnedObject: async (request) => {
+			await env.BICKR_D1.batch([
+				env.BICKR_D1.prepare("UPDATE bot_clone_sources SET linked = 0 WHERE bot_id = ?").bind(child.id),
+				env.BICKR_D1.prepare("UPDATE bots_index SET lifecycle_state = 'deleting' WHERE bot_id = ?").bind(grandchild.id),
+			]);
+			return repairOwnedObjectIndex(env, request);
+		} })).toMatchObject({ attempted: 2, repaired: 0, deferred: {} });
+	});
+
+	it.each([151, 500])("counts all dispatches and resumes without skipping any of %i candidates", async (count) => {
+		const env = { BICKR_D1: testEnv.BICKR_D1, BICKR_KV: testEnv.BICKR_KV };
+		const ids = Array.from({ length: count }, (_, index) => `bot_cmp_${String(index).padStart(3, "0")}`);
+		const now = "2026-07-11T00:00:00.000Z";
+		await env.BICKR_D1.batch([
+			env.BICKR_D1.prepare(`INSERT INTO entity_lifecycle_identity_claims
+				(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+				SELECT 'bot_handle', 'w', value, 'bot', value, 'u', 'active', ?2, ?2 FROM json_each(?1)`).bind(JSON.stringify(ids), now),
+			env.BICKR_D1.prepare(`INSERT INTO bots_index
+				(bot_id, home_world_id, home_world_handle, handle, display_name, owner_user_id, short_bio, created_at, updated_at)
+				SELECT value, 'w', 'world', value, '', 'u', '', ?2, ?2 FROM json_each(?1)`).bind(JSON.stringify(ids), now),
+			env.BICKR_D1.prepare(`INSERT INTO objects_index(object_id, object_type, revision, index_version, updated_at)
+				SELECT value, 'bot', 1, ?2, ?3 FROM json_each(?1)`).bind(JSON.stringify(ids), entityIndexVersions.bot, now),
+			env.BICKR_D1.prepare(`INSERT INTO bot_clone_sources(bot_id, source_bot_id, source_world_id, source_world_handle, source_handle, cloned_at)
+				SELECT value, 'missing', 'w', 'world', 'source', ?2 FROM json_each(?1)`).bind(JSON.stringify(ids), now),
+		]);
+		const [other] = await seedDriftedUserObjects(1);
+		const attempted: string[] = [];
+		const run = () => runRepairObjectIndexes({ ...env, repairOwnedObject: async (request) => {
+			attempted.push(request.id);
+			if (request.entityType !== "bot") return repairOwnedObjectIndex(env, request);
+			expect(request.compareLinkedClone).toBe(true);
+			if (attempted.length === 1) return { kind: "missing" };
+			if (attempted.length === 2) return { kind: "deferred", reason: "missing_ancestor" };
+			return { kind: "unchanged" };
+		} });
+		expect(await run()).toMatchObject({ scanned: 150, attempted: 150, repaired: 0, deferred: { missing_ancestor: 1 }, budgetExhausted: true });
+		expect(await objectIndexRepairCursor()).toEqual({ afterObjectId: ids[149] });
+		for (let processed = 150; processed < count + 1; processed += 150) {
+			const result = await run();
+			expect(result.attempted).toBe(Math.min(150, count + 1 - processed));
+		}
+		expect(attempted).toEqual([...ids, other]);
+		expect(await objectIndexRepairCursor()).toBeNull();
+	});
 	it("never replaces a hidden lifecycle projection with a live KV snapshot", async () => {
 		const cookie = await authCookie();
 		await seedWorld(cookie);
@@ -168,6 +259,8 @@ describe("KV-to-index repair sweep", () => {
 		expect(first).toEqual({
 			scanned: 2,
 			repaired: 2,
+			attempted: 2,
+			deferred: {},
 			budgetExhausted: true,
 		});
 
@@ -193,6 +286,8 @@ describe("KV-to-index repair sweep", () => {
 		expect(first).toEqual({
 			scanned: objectIndexRepairMaxRepairsPerRun,
 			repaired: objectIndexRepairMaxRepairsPerRun,
+			attempted: objectIndexRepairMaxRepairsPerRun,
+			deferred: {},
 			budgetExhausted: true,
 		});
 		expect(await objectIndexRepairCursor()).toEqual({
@@ -206,6 +301,8 @@ describe("KV-to-index repair sweep", () => {
 		expect(second).toEqual({
 			scanned: 1,
 			repaired: 1,
+			attempted: 1,
+			deferred: {},
 			budgetExhausted: false,
 		});
 		expect(await objectIndexRepairCursor()).toBeNull();
@@ -290,6 +387,19 @@ describe("KV-to-index repair sweep", () => {
 		expect(remaining.results?.[0]?.count).toBeGreaterThan(0);
 	});
 });
+
+async function cloneRepairFixture() {
+	const cookie = await authCookie();
+	await seedWorld(cookie);
+	const source = await createBotForTest(cookie, "repair-source");
+	const child = await createBotInWorld(cookie, "patch-notes", {
+		handle: "repair-child", displayName: "", shortBio: "", prompt: "", cloneSourceBotId: source.id,
+	});
+	const grandchild = await createBotInWorld(cookie, "patch-notes", {
+		handle: "repair-grandchild", displayName: "", shortBio: "Override", prompt: "", cloneSourceBotId: child.id,
+	});
+	return { source, child, grandchild };
+}
 
 async function objectIndexRows(): Promise<Array<{ id: string; revision: number; indexVersion: number }>> {
 	const result = await testEnv.BICKR_D1.prepare(

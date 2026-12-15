@@ -532,11 +532,14 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 			}
 			const deletedReferenceHandle = input && typeof input === 'object' ? (input as { deletedReferenceHandle?: unknown }).deletedReferenceHandle : undefined;
 			if (deletedReferenceHandle !== undefined && deletedReferenceHandle !== true) throw new InputError('deletedReferenceHandle must be true.');
+			const compareLinkedClone = input && typeof input === 'object' ? (input as { compareLinkedClone?: unknown }).compareLinkedClone : undefined;
+			if (compareLinkedClone !== undefined && (compareLinkedClone !== true || !context.match[2])) throw new InputError('compareLinkedClone is only supported for bots.');
 			const request = {
 				entityType: context.match[2] ? 'bot' as const : 'user' as const,
 				id: context.match[2] ? decodeURIComponent(context.match[2]) : ownerId,
 				...(documentUpdatedAt ? { documentUpdatedAt } : {}),
 				...(deletedReferenceHandle ? { deletedReferenceHandle: true as const } : {}),
+				...(compareLinkedClone ? { compareLinkedClone: true as const } : {}),
 			};
 			const actualOwner = await indexedObjectOwner(context.env, request);
 			if (!actualOwner) return ok({ repair: { kind: 'missing' } });

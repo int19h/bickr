@@ -6,7 +6,10 @@ import { entityIndexVersions, type IndexedEntityType } from "./index-versions";
 import { RepositoryError } from "./repository-error";
 import { type ObjectIndexRepairScope } from "./object-index-scope";
 import {
+	avatarCropFromJson,
+	avatarCropJson,
 	type BotDocument,
+	type EffectiveBotDocument,
 	type ForumDocument,
 	localizedTextFromStored,
 	type ThreadDocument,
@@ -14,10 +17,14 @@ import {
 	type WorldDocument,
 } from "./model";
 import {
+	linkedCloneRepairDeferralReasons,
+	type LinkedCloneRepairDeferralReason,
+	resolveLinkedCloneForIndexRepair,
 	upsertBotIndexProjection,
 	upsertForumIndexProjection,
 	upsertUserIndexProjection,
 	upsertWorldIndexProjection,
+	writeEffectiveBotIndexProjection,
 } from "./repository";
 import {
 	deleteSearchVector,
@@ -43,7 +50,7 @@ export type { ObjectIndexRepairScope } from "./object-index-scope";
 
 // This sweep shares the daily invocation with other daily maintenance tasks.
 // Notification pruning uses a separate cron invocation and subrequest budget.
-// Each pass scans at most 500 rows and sends at most 150 repairs to coordinators.
+// Each invocation scans at most 500 rows and dispatches at most 150 repairs.
 export const objectIndexRepairChunkSize = 25;
 export const objectIndexRepairMaxRowsPerRun = 500;
 export const objectIndexRepairMaxRepairsPerRun = 150;
@@ -51,6 +58,8 @@ export const objectIndexRepairMaxRepairsPerRun = 150;
 export type ObjectIndexRepairResult = {
 	scanned: number;
 	repaired: number;
+	attempted: number;
+	deferred: Partial<Record<LinkedCloneRepairDeferralReason, number>>;
 	budgetExhausted: boolean;
 	afterObjectId?: string;
 };
@@ -69,9 +78,10 @@ export type ObjectIndexRepairOwnerEnv = SearchVectorEnv & {
 
 // Remove deletedReferenceHandle after both handle censuses reach zero and the
 // tool-result view schema version advances. Delete its backfill reader with it.
-export type OwnedObjectIndexRepairRequest = { entityType: IndexedEntityType; id: string; documentUpdatedAt?: string; deletedReferenceHandle?: true };
+export type OwnedObjectIndexRepairRequest = { entityType: IndexedEntityType; id: string; documentUpdatedAt?: string; deletedReferenceHandle?: true; compareLinkedClone?: true };
 export type OwnedObjectIndexRepairResult =
 	| { kind: "missing" | "unchanged" }
+	| { kind: "deferred"; reason: LinkedCloneRepairDeferralReason }
 	| { kind: "repaired"; document: IndexedDocument };
 
 export type ObjectIndexRepairEnv = ObjectIndexRepairOwnerEnv & {
@@ -91,6 +101,15 @@ type ObjectIndexRow = {
 	indexedForumLanguage: string | null;
 	indexedForumDescription: string | null;
 	indexedForumDescriptionLang: string | null;
+	linkedClone: number;
+	botOwnerId: string | null;
+	botHomeWorldId: string | null;
+	botDisplayName: string | null;
+	botDisplayNameLang: string | null;
+	botShortBio: string | null;
+	botShortBioLang: string | null;
+	botAvatarUrl: string | null;
+	botAvatarCrop: string | null;
 };
 
 type ObjectIndexRepairCursor = {
@@ -117,6 +136,8 @@ export async function repairObjectIndexes(
 		"maxRepairsPerRun",
 	);
 	let repaired = 0;
+	let attempted = 0;
+	const deferred: ObjectIndexRepairResult["deferred"] = {};
 	let afterObjectId: string | undefined;
 	const iteration = await runBoundedSweep<ObjectIndexRow, string>({
 		chunkSize: options.chunkSize ?? objectIndexRepairChunkSize,
@@ -124,29 +145,34 @@ export async function repairObjectIndexes(
 		...(initialCursor ? { initialCursor } : {}),
 		loadChunk: (cursor, limit) => loadObjectIndexChunk(env.BICKR_D1, cursor, limit, options.scope),
 		processChunk: async (rows) => {
-			const documents = await Promise.all(rows.map((row) => readIndexedDocument(env.BICKR_KV, row)));
+			const documents = await Promise.all(rows.map((row) =>
+				row.linkedClone ? null : readIndexedDocument(env.BICKR_KV, row)));
 			for (let index = 0; index < rows.length; index += 1) {
 				const row = rows[index];
 				const storedDocument = documents[index];
-				if (!row || !storedDocument || !isIndexedEntityType(row.objectType)) {
+				if (!row || !isIndexedEntityType(row.objectType)) {
 					continue;
 				}
 				const currentIndexVersion = entityIndexVersions[row.objectType];
-				if (storedDocument.revision <= row.revision && row.indexVersion >= currentIndexVersion) {
+				if (!row.linkedClone && (!storedDocument ||
+					(storedDocument.revision <= row.revision && row.indexVersion >= currentIndexVersion))) {
 					continue;
 				}
 				const repairRequest: OwnedObjectIndexRepairRequest = {
 					entityType: row.objectType,
 					id: row.objectId,
+					...(row.linkedClone ? { compareLinkedClone: true } : {}),
 					...(options.documentUpdatedAt ? { documentUpdatedAt: options.documentUpdatedAt } : {}),
 				};
+				attempted += 1;
 				const rawResult = await env.repairOwnedObject(repairRequest);
 				const result = parseOwnedObjectIndexRepairResult(rawResult, repairRequest);
 				if (!result) {
 					throw new RepositoryError("server_error", "Object index repair returned an invalid result.", 502);
 				}
 				if (result.kind === "repaired") repaired += 1;
-				if (repaired >= maxRepairsPerRun) {
+				if (result.kind === "deferred") deferred[result.reason] = (deferred[result.reason] ?? 0) + 1;
+				if (attempted >= maxRepairsPerRun) {
 					return {
 						kind: "stop",
 						processedItems: index + 1,
@@ -177,6 +203,8 @@ export async function repairObjectIndexes(
 	return {
 		scanned: iteration.scanned,
 		repaired,
+		attempted,
+		deferred,
 		budgetExhausted: iteration.budgetExhausted,
 		...(options.scope && afterObjectId ? { afterObjectId } : {}),
 	};
@@ -189,7 +217,7 @@ export async function repairOwnedObjectIndex(
 	options: { document?: IndexedDocument } = {},
 ): Promise<OwnedObjectIndexRepairResult> {
 	if (request.deletedReferenceHandle) return backfillOwnedDeletedReferenceHandle(env.BICKR_KV, env.BICKR_D1, request);
-	const row = (await loadObjectIndexChunk(env.BICKR_D1, undefined, 1, undefined, request.id)).items[0];
+	const row = (await loadObjectIndexChunk(env.BICKR_D1, undefined, 1, undefined, request.id, request.compareLinkedClone)).items[0];
 	if (!row || row.objectType !== request.entityType) return { kind: "missing" };
 	// Lifecycle transitions publish their visibility fence before KV. Only the
 	// lifecycle operation may finish that transition; repair must not activate it.
@@ -198,12 +226,32 @@ export async function repairOwnedObjectIndex(
 	if (!stored || stored.id !== request.id || stored.type !== request.entityType) return { kind: "missing" };
 	// KV can lag the committed index even inside the owning writer. A stale
 	// snapshot must never overwrite a newer projection or gain a new revision.
-	if (stored.revision < row.revision || (stored.revision === row.revision && row.indexVersion >= entityIndexVersions[stored.type])) {
+	if (stored.revision < row.revision) return { kind: "unchanged" };
+	const ordinaryRepair = stored.revision > row.revision || row.indexVersion < entityIndexVersions[stored.type];
+	let effectiveBot: EffectiveBotDocument | undefined;
+	if (request.compareLinkedClone && stored.type === "bot") {
+		if (stored.deletedAt || stored.ownerUserId !== row.botOwnerId || stored.homeWorldId !== row.botHomeWorldId) {
+			return { kind: "unchanged" };
+		}
+		if (row.linkedClone) {
+			const resolution = await resolveLinkedCloneForIndexRepair(env.BICKR_KV, env.BICKR_D1, stored);
+			if (resolution.kind === "deferred") return resolution;
+			if (resolution.kind === "resolved") effectiveBot = resolution.bot;
+		}
+	}
+	if (!ordinaryRepair && (!effectiveBot || linkedProfileMatches(row, effectiveBot))) {
 		return { kind: "unchanged" };
 	}
 	const document = await convergeDerivedRouteFields(env.BICKR_KV, stored, row, request.documentUpdatedAt);
-	await repairIndexProjection(env, document, entityIndexVersions[document.type]);
+	await repairIndexProjection(env, document, entityIndexVersions[document.type], effectiveBot);
 	return { kind: "repaired", document };
+}
+
+function linkedProfileMatches(row: ObjectIndexRow, bot: EffectiveBotDocument): boolean {
+	return bot.displayName.text === row.botDisplayName && bot.displayName.lang === row.botDisplayNameLang &&
+		bot.shortBio.text === row.botShortBio && bot.shortBio.lang === row.botShortBioLang &&
+		(bot.avatar?.url ?? null) === row.botAvatarUrl &&
+		avatarCropJson(avatarCropFromJson(avatarCropJson(bot.avatar?.crop))) === avatarCropJson(avatarCropFromJson(row.botAvatarCrop));
 }
 
 export async function runObjectIndexConvergenceBatch(
@@ -237,6 +285,7 @@ async function loadObjectIndexChunk(
 	limit: number,
 	scope?: ObjectIndexRepairScope,
 	objectId?: string,
+	compareLinkedClone = !scope && !objectId,
 ) {
 	const { clause, values } = objectId ? { clause: "oi.object_id = ?", values: [objectId] } : objectIndexScopeClause(scope);
 	const cursorClause = cursor ? " AND oi.object_id > ?" : "";
@@ -258,7 +307,13 @@ async function loadObjectIndexChunk(
 			        object_forum.handle AS indexedForumHandle,
 			        object_forum.language AS indexedForumLanguage,
 			        object_forum.description AS indexedForumDescription,
-			        object_forum.description_lang AS indexedForumDescriptionLang
+			        object_forum.description_lang AS indexedForumDescriptionLang,
+			        ${compareLinkedClone ? `CASE WHEN object_bot.lifecycle_state = 'active'
+			          AND object_bot.deleted_at IS NULL AND clone.linked = 1 THEN 1 ELSE 0 END AS linkedClone,
+			          object_bot.owner_user_id AS botOwnerId, object_bot.home_world_id AS botHomeWorldId,
+			          object_bot.display_name AS botDisplayName, object_bot.display_name_lang AS botDisplayNameLang,
+			          object_bot.short_bio AS botShortBio, object_bot.short_bio_lang AS botShortBioLang,
+			          object_bot.avatar_url AS botAvatarUrl, object_bot.avatar_crop AS botAvatarCrop` : "0 AS linkedClone"}
 			 FROM objects_index oi
 			 LEFT JOIN users_index object_user
 			   ON oi.object_type = 'user' AND object_user.user_id = oi.object_id
@@ -268,6 +323,7 @@ async function loadObjectIndexChunk(
 			   ON oi.object_type = 'forum' AND object_forum.forum_id = oi.object_id
 			 LEFT JOIN bots_index object_bot
 			   ON oi.object_type = 'bot' AND object_bot.bot_id = oi.object_id
+			 ${compareLinkedClone ? "LEFT JOIN bot_clone_sources clone ON clone.bot_id = object_bot.bot_id" : ""}
 			 LEFT JOIN threads_index object_thread
 			   ON oi.object_type = 'thread' AND object_thread.thread_id = oi.object_id
 			 LEFT JOIN worlds_index canonical_world
@@ -323,7 +379,15 @@ async function readIndexedDocument(
 		return null;
 	}
 	const key = indexedDocumentKey(row.objectType, row.objectId);
-	const value = await readJson<unknown>(kv, key);
+	let value: unknown;
+	try {
+		value = await readJson<unknown>(kv, key);
+	} catch (error) {
+		// Invalid stored JSON cannot repair this row. A linked descendant can
+		// still report its typed deferral when visited under the owner queue.
+		if (error instanceof SyntaxError) return null;
+		throw error;
+	}
 	if (!value || typeof value !== "object" || Array.isArray(value)) {
 		return null;
 	}
@@ -442,6 +506,7 @@ async function repairIndexProjection(
 	env: ObjectIndexRepairOwnerEnv,
 	document: IndexedDocument,
 	indexVersion: number,
+	effectiveBot?: EffectiveBotDocument,
 ): Promise<void> {
 	switch (document.type) {
 		case "user": {
@@ -470,7 +535,14 @@ async function repairIndexProjection(
 			return;
 		}
 		case "bot": {
-			const projected = await upsertBotIndexProjection(env.BICKR_KV, env.BICKR_D1, document);
+			const projected = effectiveBot
+				? await writeEffectiveBotIndexProjection(env.BICKR_D1, {
+					...effectiveBot,
+					homeWorldHandle: document.homeWorldHandle,
+					revision: document.revision,
+					updatedAt: document.updatedAt,
+				})
+				: await upsertBotIndexProjection(env.BICKR_KV, env.BICKR_D1, document);
 			if (projected.deletedAt) {
 				await deleteSearchVector(env, "bot", projected.id);
 			} else {
@@ -513,6 +585,10 @@ export function parseOwnedObjectIndexRepairResult(
 	if (record.kind === "missing" || record.kind === "unchanged") {
 		return { kind: record.kind };
 	}
+	if (record.kind === "deferred") {
+		const reason = linkedCloneRepairDeferralReasons.find((reason) => reason === record.reason);
+		return expected.entityType === "bot" && reason ? { kind: "deferred", reason } : null;
+	}
 	if (record.kind === "repaired") {
 		const document = projectIndexedDocument(record.document, expected.entityType, expected.id);
 		if (!document) {
@@ -532,7 +608,7 @@ export async function requestObjectIndexRepair(
 	const headers = new Headers({ "content-type": "application/json" });
 	addInternalServiceAuthHeader(headers, secret);
 	const response = await service.fetch(new Request(internalServiceUrl(`/maintenance/indexes/${request.entityType}/${encodeURIComponent(request.id)}`), {
-		method: "POST", headers, body: JSON.stringify({ documentUpdatedAt: request.documentUpdatedAt, deletedReferenceHandle: request.deletedReferenceHandle }),
+		method: "POST", headers, body: JSON.stringify({ documentUpdatedAt: request.documentUpdatedAt, deletedReferenceHandle: request.deletedReferenceHandle, compareLinkedClone: request.compareLinkedClone }),
 	}));
 	return decodeInternalServiceResponse(
 		response,
