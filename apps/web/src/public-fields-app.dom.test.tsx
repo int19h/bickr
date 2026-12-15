@@ -1465,7 +1465,7 @@ function textareaWith(value: string): HTMLTextAreaElement | undefined {
 	return [...box.querySelectorAll("textarea")].find((item) => item.value === value);
 }
 
-async function click(label: string, container = box) {
+async function click(label: string, container: HTMLElement = box) {
 	const button = findButton(container, label);
 	expect(button, label).toBeDefined();
 	expect(button?.disabled, label).toBe(false);

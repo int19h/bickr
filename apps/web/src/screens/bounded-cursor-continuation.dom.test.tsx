@@ -9,7 +9,7 @@ import {
 	type BotActivityItem,
 	publicParticipantSummary,
 	type BotSummary,
-	type PublicParticipantDetail,
+	type PublicBotSummary,
 	type CommentDocument,
 	type ForumSummary,
 	type LanguageTag,
@@ -101,7 +101,7 @@ const ownedBot: BotSummary = {
 	updatedAt: now,
 };
 
-const bot: PublicParticipantDetail = { ...publicParticipantSummary(ownedBot), tick: "enabled", tickIntervalSeconds: 3600 };
+const bot: PublicBotSummary = publicParticipantSummary(ownedBot);
 
 function makeThreadActivity(id: string, title: string): BotActivityItem {
 	return {
@@ -256,7 +256,7 @@ describe("Section 12.9: Activity continuation, generation guards, and deep-link 
 			root.render(
 				<BotProfileScreen
 					activityRefreshKey={0}
-					bot={bot}
+					bot={{ ...bot, tick: "enabled", tickIntervalSeconds: 3600 }}
 					blogForum={null}
 					isAuthenticated={false}
 					isOwner={false}

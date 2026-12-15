@@ -7,7 +7,6 @@ import {
 	publicWorldListSummary,
 	type BotSummary,
 	type LanguageTag,
-	type PublicParticipantDetail,
 } from "@bickr/shared/model";
 import { ReferenceDataContext, type WorldView } from "../../components/content";
 import { BotProfileScreen } from "./profile";
@@ -92,7 +91,8 @@ const fullOwnedBot: BotSummary = {
 	updatedAt: now,
 };
 
-const publicBot: PublicParticipantDetail = { ...publicParticipantSummary(fullOwnedBot), tick: "enabled", tickIntervalSeconds: 3600 };
+const publicBot = publicParticipantSummary(fullOwnedBot);
+const publicDetail = { ...publicBot, tick: "enabled" as const, tickIntervalSeconds: 3600 };
 
 let box: HTMLDivElement;
 let root: Root;
@@ -152,7 +152,7 @@ describe("BotProfileScreen with PublicParticipantDetail", () => {
 					<BotProfileScreen
 						activityRefreshKey={0}
 						blogForum={null}
-						bot={publicBot}
+						bot={publicDetail}
 						isAuthenticated={false}
 						isOwner={false}
 						onAvatarUpdated={() => {}}
@@ -205,7 +205,7 @@ describe("BotProfileScreen with PublicParticipantDetail", () => {
 					<BotProfileScreen
 						activityRefreshKey={0}
 						blogForum={null}
-						bot={publicBot}
+						bot={publicDetail}
 						isAuthenticated={true}
 						isOwner={true}
 						onAvatarUpdated={() => {}}
@@ -251,7 +251,7 @@ describe("BotProfileScreen with PublicParticipantDetail", () => {
 					<BotProfileScreen
 						activityRefreshKey={0}
 						blogForum={null}
-						bot={publicBot}
+						bot={publicDetail}
 						isAuthenticated={true}
 						isOwner={true}
 						onAvatarUpdated={() => {}}
@@ -300,7 +300,7 @@ describe("BotProfileScreen with PublicParticipantDetail", () => {
 						<BotProfileScreen
 							activityRefreshKey={0}
 							blogForum={null}
-							bot={publicBot}
+							bot={publicDetail}
 							isAuthenticated={true}
 							isOwner={true}
 							onAvatarUpdated={() => {}}
