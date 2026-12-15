@@ -140,6 +140,19 @@ describe("My Bots table helpers", () => {
 		expect(selection.title).toBe("Spread checked bot ticks across their schedules");
 	});
 
+	it("keeps unknown tick state distinct from paused for both actions", () => {
+		const active = tickBot("active", "enabled");
+		const unknown = tickBot("missing-runtime", "unknown");
+		for (const select of [myBotsRunTickSelection, myBotsSpreadTickSelection]) {
+			expect(select([active, unknown])).toMatchObject({
+				targetBots: [active],
+				pausedCount: 0,
+				selectedCount: 2,
+			});
+			expect(select([unknown]).disabled).toBe(true);
+		}
+	});
+
 	it("disables tick spreading when every checked bot is paused", () => {
 		const selection = myBotsSpreadTickSelection([
 			tickBot("paused-one", "paused"),

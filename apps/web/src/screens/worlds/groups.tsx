@@ -87,7 +87,7 @@ export function BotGroupsTab({
 						<BotGroupSection
 							busy={busy || !groupsCurrent}
 							canAdd={botsRead.kind === "current"}
-							canRemove={groupsCurrent}
+							canRemove={groupsCurrent && botsRead.kind === "current"}
 							group={group}
 							key={group.id}
 							onAddBots={() => setAddTargetId(group.id)}

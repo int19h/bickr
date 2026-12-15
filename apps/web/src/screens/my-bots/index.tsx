@@ -358,7 +358,7 @@ export function MyBotsScreen({
 												<input
 													aria-label={allVisibleSelected ? "Clear visible bot selection" : "Select all visible bots"}
 													checked={allVisibleSelected}
-													disabled={visibleBotIds.length === 0}
+													disabled={!current || visibleBotIds.length === 0}
 													onChange={toggleAllVisible}
 													ref={selectAllRef}
 													type="checkbox"
@@ -389,6 +389,7 @@ export function MyBotsScreen({
 															<MyBotsGroupCheckbox
 																allSelected={allGroupSelected}
 																botIds={groupBotIds}
+																disabled={!current}
 																label={`w/${group.worldHandle}`}
 																onToggle={toggleGroup}
 																someSelected={someGroupSelected}
@@ -421,6 +422,7 @@ export function MyBotsScreen({
 																<input
 																	aria-label={`Select u/${bot.handle}`}
 																	checked={selected}
+																	disabled={!current}
 																	onChange={() => toggleBot(bot.id)}
 																	type="checkbox"
 																/>
@@ -647,12 +649,14 @@ function MyBotsSortHeader({
 function MyBotsGroupCheckbox({
 	allSelected,
 	botIds,
+	disabled,
 	label,
 	onToggle,
 	someSelected,
 }: {
 	allSelected: boolean;
 	botIds: string[];
+	disabled: boolean;
 	label: string;
 	onToggle: (botIds: string[]) => void;
 	someSelected: boolean;
@@ -668,7 +672,7 @@ function MyBotsGroupCheckbox({
 			aria-label={allSelected ? `Clear ${label} bot selection` : `Select all bots in ${label}`}
 			checked={allSelected}
 			className="bot-table-group-checkbox"
-			disabled={botIds.length === 0}
+			disabled={disabled || botIds.length === 0}
 			onChange={() => onToggle(botIds)}
 			ref={inputRef}
 			type="checkbox"
