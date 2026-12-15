@@ -6,7 +6,7 @@ import { factoryText } from './localization';
 import { automaticInstructionLocale, instructionContentLanguage } from './instruction-language';
 import { resolveInstructionLocale } from "./instruction-language";
 import type { EffectiveBotDocument } from "./model";
-import { projectBotDocument } from "./internal-documents";
+import { projectBotDocument, projectBotSummary } from "./internal-documents";
 import { commitForumCreation, retryForumCreation } from "./forum-creation";
 import { makeId, randomToken, sha256Hex } from "./ids";
 import { isD1UniqueConstraintError } from "./d1-errors";
@@ -2294,6 +2294,52 @@ export async function botSummaryById(
 		owner: publicUser(owner),
 		worldPostingSettings,
 	});
+}
+
+export async function activeParticipantDetailDocument(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	identity: { id: string; ownerUserId: string; homeWorldId: string },
+): Promise<EffectiveBotDocument> {
+	const chain = await loadBotIndexChain(db, identity.id);
+	const entry = chain.get(identity.id);
+	if (!entry?.present || entry.deletedAt !== null || entry.lifecycleState !== "active" || entry.ownerUserId !== identity.ownerUserId) {
+		throw new RepositoryError("not_found", "Bot not found.", 404);
+	}
+	const bot = await readJson<BotDocument>(kv, kvKeys.bot(identity.id));
+	if (!bot || bot.type !== "bot" || bot.deletedAt || bot.id !== identity.id ||
+		bot.ownerUserId !== identity.ownerUserId || bot.homeWorldId !== identity.homeWorldId) {
+		throw new RepositoryError("not_found", "Bot not found.", 404);
+	}
+	return effectiveBotDocument(kv, db, bot, { ...emptyEffectiveBotContext(), chain });
+}
+
+export async function ownedParticipantDetail(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	ownerUserId: string,
+	botId: string,
+): Promise<BotSummary> {
+	const row = await db.prepare(
+		`SELECT b.bot_id AS id, b.home_world_id AS homeWorldId, b.last_active_at AS lastActiveAt, runtime.next_due_at AS nextDueAt
+		 FROM bots_index AS b
+		 LEFT JOIN bot_runtime_index AS runtime ON runtime.bot_id = b.bot_id
+		 WHERE b.bot_id = ? AND b.owner_user_id = ? AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'`,
+	).bind(botId, ownerUserId).first<{ id: string; homeWorldId: string; lastActiveAt: string | null; nextDueAt: string | null }>();
+	if (!row) throw new RepositoryError("not_found", "Bot not found.", 404);
+	const bot = await activeParticipantDetailDocument(kv, db, { id: row.id, homeWorldId: row.homeWorldId, ownerUserId });
+	const [owners, worldPostingSettings] = await Promise.all([
+		publicUsersByIds(db, [ownerUserId]),
+		worldPostingSettingsById(db, row.homeWorldId),
+	]);
+	const summary = projectBotSummary(botSummaryWithLastActive(bot, row.lastActiveAt, {
+		includeToolSettings: true,
+		nextDueAt: row.nextDueAt,
+		owner: owners.get(ownerUserId),
+		worldPostingSettings,
+	}));
+	if (!summary) throw new RepositoryError("server_error", "The stored participant profile is invalid.", 500);
+	return summary;
 }
 
 export async function botByHandle(

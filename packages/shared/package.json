@@ -103,6 +103,7 @@
 		"./account-export-repository": "./src/account-export-repository.ts",
 		"./participant-time": "./src/participant-time.ts",
 		"./participant-lists": "./src/participant-lists.ts",
+		"./participant-details": "./src/participant-details.ts",
 		"./participant-time-migration": "./src/participant-time-migration.ts"
 	},
 	"dependencies": {

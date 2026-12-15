@@ -1,6 +1,17 @@
-import { type AppEnv, requireCompleteUser } from "../../_auth";
+import { ok } from "@bickr/shared/api";
+import { ownedParticipantDetail } from "@bickr/shared/repository";
+import { type AppEnv, requireCompleteUser, requireUser } from "../../_auth";
 import { pageErrorResponse } from "../../_errors";
 import { serviceRequest } from "../../_proxy";
+
+export const onRequestGet: PagesFunction<AppEnv, "botId"> = async ({ env, request, params }) => {
+	try {
+		const user = await requireUser(env, request);
+		return ok({ bot: await ownedParticipantDetail(env.BICKR_KV, env.BICKR_D1, user.id, singleParam(params.botId)) });
+	} catch (error) {
+		return pageErrorResponse(error, { pureRead: true });
+	}
+};
 
 export const onRequestPatch: PagesFunction<AppEnv, "botId"> = async ({ env, request, params }) => {
 	try {

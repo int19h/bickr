@@ -1,6 +1,8 @@
 import { onRequestGet as getOwner } from "../apps/web/functions/api/me/bots";
 import { onRequestGet as getWorld } from "../apps/web/functions/api/worlds/[worldHandle]/bots";
 import { onRequestGet as getGroups } from "../apps/web/functions/api/worlds/[worldHandle]/groups";
+import { onRequestGet as getPublicDetail } from "../apps/web/functions/api/worlds/[worldHandle]/bots/[botHandle]";
+import { onRequestGet as getOwnerDetail } from "../apps/web/functions/api/me/bots/[botId]";
 import { requireUser, type AppEnv } from "../apps/web/functions/api/_auth";
 import { rawBotById } from "@bickr/shared/repository";
 import { kvKeys } from "@bickr/shared/storage";
@@ -172,7 +174,7 @@ it("keeps statement counts fixed with more than 99 public owners", async () => {
 });
 
 it("bounds both participant collections and retains the full list at the cap", async () => {
-	const { cookie, world, owner } = await setup();
+	const { cookie, world, owner, raw } = await setup();
 	await seedParticipants(world, owner, 0, 999);
 	for (const kind of ["owner", "world"] as const) {
 		const response = await read(kind, cookie);
@@ -181,6 +183,12 @@ it("bounds both participant collections and retains the full list at the cap", a
 	await seedParticipants(world, owner, 999, 1);
 	await expectOverflow(await read("owner", cookie), "owner_participants", 1000);
 	await expectOverflow(await read("world", ""), "world_participants", 1000);
+	const publicRequest = new Request(`http://example.com/api/worlds/${worldHandle}/bots/${raw.handle}`);
+	const publicDetail = await getPublicDetail(contextFor<typeof getPublicDetail>(publicRequest, { worldHandle, botHandle: raw.handle }));
+	expect(publicDetail.status).toBe(200);
+	const ownerRequest = new Request(`http://example.com/api/me/bots/${raw.id}`, { headers: { cookie } });
+	const ownerDetail = await getOwnerDetail(contextFor<typeof getOwnerDetail>(ownerRequest, { botId: raw.id }));
+	expect(ownerDetail.status).toBe(200);
 });
 
 it("returns deduplicated ordered members and preserves empty groups and scope", async () => {

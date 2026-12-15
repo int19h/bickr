@@ -506,6 +506,15 @@ export type PublicParticipantCloneSource = {
 	relinkedAt?: never;
 };
 
+export type PublicParticipantDetail = Pick<BotListItem,
+	"id" | "handle" | "homeWorldId" | "homeWorldHandle" | "ownerUserId" | "owner" |
+	"displayName" | "shortBio" | "avatarUrl" | "avatarCrop" | "tick" | "createdAt" | "updatedAt"
+> & {
+	tickIntervalSeconds: number | null;
+	cloneSource?: PublicParticipantCloneSource;
+	importSource?: PublicParticipantImportSource;
+};
+
 /**
  * The complete participant shape visible to non-owners and anonymous viewers.
  *
@@ -551,14 +560,14 @@ export type PublicBotSummary = {
 	localOverrides?: never;
 };
 
-function copyPublicLocalizedText(value: LocalizedText): LocalizedText {
+export function copyPublicLocalizedText(value: LocalizedText): LocalizedText {
 	return {
 		lang: value.lang ?? null,
 		text: value.text,
 	};
 }
 
-function copyPublicAvatarCrop(crop: AvatarCrop): AvatarCrop {
+export function copyPublicAvatarCrop(crop: AvatarCrop): AvatarCrop {
 	return {
 		x: crop.x,
 		y: crop.y,
