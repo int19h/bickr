@@ -11,7 +11,7 @@ import type {
 	InferenceParentImpact,
 	RedactedInferenceConfigurationDto,
 } from "@bickr/shared/inference-configuration-owner";
-import type { ApiFailure } from "../api";
+import { api, type ApiFailure } from "../api";
 import { SpaLink } from "../components/navigation";
 import type { InferenceReturnTarget, ParsedRoute } from "../routes";
 import { Confirm, EmptyState, FilterBox, Icon, Modal, ToastContext } from "../ui";
@@ -61,14 +61,11 @@ export function InferenceConfigurationEditorScreen(props: Parameters<typeof Infe
 
 function InferenceConfigurationEditorScreenContent({
 	configurationId,
-	modelSuggestions = [],
 	onInferenceChanged,
 	onNavigate,
 	returnTo,
 }: {
 	configurationId: string;
-	/** Nonbinding completions from the models this owner's participants use. */
-	modelSuggestions?: readonly string[];
 	/**
 	 * Any successful mutation can move the effective result of a Translation
 	 * role that inherits through this entry, so its annotation is refreshed.
@@ -92,6 +89,20 @@ function InferenceConfigurationEditorScreenContent({
 	// The same catalogue the previous editor offered, kept as non-binding
 	// completions: a custom value is still stored exactly as typed.
 	const imageModelsQuery = useApiQuery<{ models: { id: string; name?: string }[] }>("/api/openrouter/image-models", []);
+
+	const [modelSuggestions, setModelSuggestions] = useState<string[]>([]);
+	useEffect(() => {
+		const controller = new AbortController();
+		queueMicrotask(async () => {
+			if (controller.signal.aborted) return;
+			const result = await api<{ models: string[] }>("/api/me/inference-configurations/model-suggestions",
+				{ signal: controller.signal });
+			if (!controller.signal.aborted && result.ok && Array.isArray(result.data?.models)) {
+				setModelSuggestions(result.data.models.filter((model) => typeof model === "string"));
+			}
+		});
+		return () => controller.abort();
+	}, []);
 
 	// Read by the focus listener, which must see the drafts as they are when the
 	// window comes back rather than the ones its subscription closed over.
@@ -620,7 +631,7 @@ export function fieldSuggestions(
 ): Partial<Record<InferenceConfigurationField, InferenceFieldSuggestion[]>> {
 	const imageModel = dto.imagePreviews.participant.model ?? "";
 	return {
-		model: [...new Set([...ownedModels, dto.effectiveModel].filter(Boolean))]
+		model: [...new Set([...ownedModels, dto.effectiveModel].map((value) => value.trim()).filter(Boolean))]
 			.sort((left, right) => left.localeCompare(right))
 			.map((value) => ({ value })),
 		imageModel: imageModels.map((model) => ({ value: model.id, ...(model.name ? { label: `${model.name} (${model.id})` } : {}) })),
