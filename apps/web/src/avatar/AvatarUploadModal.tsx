@@ -11,11 +11,15 @@ function throwApiError(message: string): never {
 }
 
 export function AvatarUploadModal<TMutationResponse, TSaved>({
+	busy = false,
+	onWrite = (action) => action(),
 	onClose,
 	onSaved,
 	open,
 	target,
 }: {
+	busy?: boolean;
+	onWrite?: (action: () => Promise<void>) => Promise<void>;
 	onClose: () => void;
 	onSaved: (saved: TSaved, affectedBots?: BotSummary[]) => void;
 	open: boolean;
@@ -73,7 +77,7 @@ export function AvatarUploadModal<TMutationResponse, TSaved>({
 						<button className="btn ghost" disabled={saving} onClick={onClose} type="button">
 							Cancel
 						</button>
-						<button className="btn primary" disabled={!canSubmit || saving} onClick={() => void submitAvatar()} type="button">
+						<button className="btn primary" disabled={busy || !canSubmit || saving} onClick={() => void onWrite(submitAvatar)} type="button">
 							{saving ? "Saving..." : "Save avatar"}
 						</button>
 					</div>

@@ -49,11 +49,15 @@ function throwApiError(message: string): never {
 }
 
 export function AvatarCropModal<TMutationResponse, TSaved>({
+	busy = false,
+	onWrite = (action) => action(),
 	onClose,
 	onSaved,
 	open,
 	target,
 }: {
+	busy?: boolean;
+	onWrite?: (action: () => Promise<void>) => Promise<void>;
 	onClose: () => void;
 	onSaved: (saved: TSaved, affectedBots?: BotSummary[]) => void;
 	open: boolean;
@@ -246,7 +250,7 @@ export function AvatarCropModal<TMutationResponse, TSaved>({
 						<button className="btn ghost" disabled={saving} onClick={onClose} type="button">
 							Cancel
 						</button>
-						<button className="btn primary" disabled={!draft || !imageReady || saving} onClick={() => void saveCrop()} type="button">
+						<button className="btn primary" disabled={busy || !draft || !imageReady || saving} onClick={() => void onWrite(saveCrop)} type="button">
 							{saving ? "Saving..." : "Save"}
 						</button>
 					</div>

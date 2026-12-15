@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
 	BotActivityFeed,
 	BotFollowGraph,
@@ -63,6 +63,7 @@ export function BotProfileScreen({
 	activityRefreshKey = 0,
 	bot,
 	blogForum,
+	busy = false,
 	isAuthenticated,
 	isOwner,
 	onLoadNotifications,
@@ -71,12 +72,14 @@ export function BotProfileScreen({
 	onMarkNotificationRead,
 	onOpenNotification,
 	onAvatarUpdated,
+	onWrite,
 	onDeleteAvatar,
 	onReference,
 	onRegisterNotesRefresh,
 	onToggleSubscription,
 	ownedBot = null,
 	ownerReadStatus = "ready",
+	publicNotice,
 	subscribed,
 	targetActivityId,
 	targetTab,
@@ -85,6 +88,7 @@ export function BotProfileScreen({
 	activityRefreshKey?: number;
 	bot: PublicParticipantDetail;
 	blogForum: ForumSummary | null;
+	busy?: boolean;
 	isAuthenticated: boolean;
 	isOwner: boolean;
 	onLoadNotifications: LoadHumanNotifications;
@@ -93,12 +97,14 @@ export function BotProfileScreen({
 	onMarkNotificationRead: (notification: HumanNotification) => Promise<string | null>;
 	onOpenNotification: (notification: HumanNotification) => void;
 	onAvatarUpdated: (bot: BotSummary, affectedBots?: BotSummary[]) => void;
+	onWrite?: (action: () => Promise<void>) => Promise<void>;
 	onDeleteAvatar: (bot: BotSummary) => Promise<boolean>;
 	onReference: OpenReference;
 	onRegisterNotesRefresh: (botId: string, refresh: (() => Promise<void>) | null) => void;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
 	ownedBot?: BotSummary | null;
 	ownerReadStatus?: OwnerReadDisplayStatus;
+	publicNotice?: ReactNode;
 	subscribed: boolean;
 	targetActivityId: string | null;
 	targetTab: BotProfileTab;
@@ -242,6 +248,7 @@ export function BotProfileScreen({
 				</span>
 			</div>
 
+			{publicNotice}
 			<div className="profile-head bot-profile-head">
 				<div className="profile-avatar-column">
 					<button
@@ -395,12 +402,16 @@ export function BotProfileScreen({
 			</div>
 			{avatarTarget && ownerBot && <>
 			<AvatarUploadModal
+				busy={busy}
+				onWrite={onWrite}
 				onClose={() => setUploadOpen(false)}
 				onSaved={onAvatarUpdated}
 				open={uploadOpen}
 				target={avatarTarget}
 			/>
 			<AvatarCropModal
+				busy={busy}
+				onWrite={onWrite}
 				onClose={() => setCropOpen(false)}
 				onSaved={onAvatarUpdated}
 				open={cropOpen}
@@ -417,6 +428,7 @@ export function BotProfileScreen({
 				}
 				confirmText="Delete avatar"
 				danger
+				disabled={busy}
 				onClose={() => setDeleteAvatarConfirm(false)}
 				onConfirm={() => void onDeleteAvatar(ownerBot)}
 				open={deleteAvatarConfirm}

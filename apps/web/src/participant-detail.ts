@@ -111,7 +111,7 @@ export function useDetailRead<T>(
 
 	async function refresh(): Promise<void> {
 		const { scope, load, options } = settings.current;
-		if (!scope) return;
+		if (!scope || options.isCurrent?.() === false) return;
 		invalidate();
 		const controller = new AbortController();
 		pending.current = controller;
@@ -171,6 +171,9 @@ export function useDetailRead<T>(
 		state: stored.scope === scope ? stored.state : { kind: "loading" } as DetailRead<T>,
 		snapshot,
 		refresh,
+		refreshAutomatically() {
+			if (snapshot.current.state.kind !== "unauthorized") void refresh();
+		},
 		invalidate,
 		replace(state: DetailRead<T>, nextScope = settings.current.scope) {
 			invalidate();

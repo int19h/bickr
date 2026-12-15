@@ -117,7 +117,7 @@ function renderFamilies<TMutationResponse, TSaved>(target: AvatarTarget<TMutatio
 				breadcrumb={<div className="thread-crumb">avatar breadcrumb</div>}
 				fallbackAvatar={<span>fallback avatar</span>}
 				onBack={() => undefined}
-				onSavePrompt={async () => true}
+				onSavePrompt={async () => ""}
 				onSaved={() => undefined}
 				returnTo={{ route: "profile-avatar" }}
 				target={target}

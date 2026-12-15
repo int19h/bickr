@@ -116,13 +116,21 @@ export type AvatarGenerationScreenProps<TMutationResponse, TSaved> = {
 	// these saves carry none, so localized fields must be stamped null. Only
 	// the generation/apply payloads (validated by the avatar endpoints against
 	// the entity's effective language chain) use target.owner.language.
-	onSavePrompt: (prompt: string, language: LanguageTag | null) => Promise<boolean>;
+	onSavePrompt: (prompt: string, language: LanguageTag | null) => Promise<string | null>;
+	busy?: boolean;
+	onWrite?: (action: () => Promise<void>) => Promise<void>;
 	onSaved: (saved: TSaved, affectedBots?: BotSummary[]) => void;
 	returnTo: InferenceReturnTarget;
 	target: AvatarTarget<TMutationResponse, TSaved>;
 };
 
-export function AvatarGenerationScreen<TMutationResponse, TSaved>({
+export function AvatarGenerationScreen<TMutationResponse, TSaved>(props: AvatarGenerationScreenProps<TMutationResponse, TSaved>) {
+	return <AvatarGenerationContent key={props.target.owner.key} {...props} />;
+}
+
+function AvatarGenerationContent<TMutationResponse, TSaved>({
+	busy = false,
+	onWrite = (action) => action(),
 	breadcrumb,
 	fallbackAvatar,
 	membersPrompt,
@@ -139,7 +147,7 @@ export function AvatarGenerationScreen<TMutationResponse, TSaved>({
 	const models = modelsQuery.data?.models ?? [];
 	const [prompt, setPrompt] = useState(target.generation.prompt);
 	const [settingsDrafts, setSettingsDrafts] = useState<AvatarSettingsDrafts>({});
-	const [includeCurrentAvatar, setIncludeCurrentAvatar] = useState(Boolean(target.owner.avatarUrl));
+	const [includeCurrentAvatarChoice, setIncludeCurrentAvatar] = useState<boolean | null>(null);
 	const [candidate, setCandidate] = useState<AvatarImage | null>(null);
 	const [chatEntries, setChatEntries] = useState<AvatarGenerationChatEntry[]>([]);
 	const [generating, setGenerating] = useState(false);
@@ -158,16 +166,16 @@ export function AvatarGenerationScreen<TMutationResponse, TSaved>({
 		? [...avatarImageSettingsFields, ...avatarPromptFillSettingsFields]
 		: avatarImageSettingsFields;
 
+	const syncedPrompt = useRef(target.generation.prompt);
 	useEffect(() => {
-		setPrompt(target.generation.prompt);
-		setIncludeCurrentAvatar(Boolean(target.owner.avatarUrl));
+		const previous = syncedPrompt.current;
+		syncedPrompt.current = target.generation.prompt;
+		setPrompt((current) => current === previous ? target.generation.prompt : current);
+	}, [target.generation.prompt]);
+
+	useEffect(() => {
 		setCurrentAvatarFailed(false);
-		setCandidate(null);
-		setChatEntries([]);
-		setSettingsDrafts({});
-		setMessage("");
-		setError("");
-	}, [target.generation.prompt, target.owner.avatarUrl, target.owner.key]);
+	}, [target.owner.avatarUrl]);
 
 	useEffect(() => {
 		return () => {
@@ -183,13 +191,7 @@ export function AvatarGenerationScreen<TMutationResponse, TSaved>({
 	const selectedSupportsImageInput = Boolean(selectedModel?.inputModalities.includes("image"));
 	const selectedSupportsTextOutput = Boolean(selectedModel?.outputModalities.includes("text"));
 	const currentAvatarAvailable = Boolean(target.owner.avatarUrl && !currentAvatarFailed);
-	useEffect(() => {
-		if (!selectedSupportsImageInput || !currentAvatarAvailable) {
-			setIncludeCurrentAvatar(false);
-			return;
-		}
-		setIncludeCurrentAvatar(true);
-	}, [currentAvatarAvailable, selectedSupportsImageInput]);
+	const includeCurrentAvatar = currentAvatarAvailable && selectedSupportsImageInput && (includeCurrentAvatarChoice ?? true);
 
 	const model = effectiveModel;
 	const promptAllowed = prompt.trim().length > 0 || (includeCurrentAvatar && currentAvatarAvailable);
@@ -369,9 +371,14 @@ export function AvatarGenerationScreen<TMutationResponse, TSaved>({
 			configuration.reload();
 			return false;
 		}
-		setSettingsDrafts({});
+		clearSubmittedSettings();
 		configuration.reload();
 		return true;
+	}
+
+	function clearSubmittedSettings(): void {
+		setSettingsDrafts((current) => Object.fromEntries(Object.entries(current)
+			.filter(([field, value]) => value !== settingsDrafts[field as keyof AvatarSettingsDrafts])));
 	}
 
 	function settingsSaveErrorMessage(failure: ApiFailure): string {
@@ -401,11 +408,13 @@ export function AvatarGenerationScreen<TMutationResponse, TSaved>({
 				}));
 				const saved = target.readSaved(result.data);
 				onSaved(saved.saved, saved.affectedBots);
-				setCandidate(null);
+				setPrompt((current) => current === prompt ? saved.prompt : current);
+				setCandidate((current) => current === candidate ? null : current);
 				setMessage("Avatar saved.");
 			} else {
-				const ok = await onSavePrompt(prompt, null);
-				if (ok) {
+				const savedPrompt = await onSavePrompt(prompt, null);
+				if (savedPrompt !== null) {
+					setPrompt((current) => current === prompt ? savedPrompt : current);
 					setMessage("Image generation settings saved.");
 				}
 			}
@@ -451,7 +460,7 @@ export function AvatarGenerationScreen<TMutationResponse, TSaved>({
 				configuration.reload();
 				return;
 			}
-			setSettingsDrafts({});
+			clearSubmittedSettings();
 			configuration.reload();
 			setMessage(target.uiText.discardedSettings);
 		} finally {
@@ -473,7 +482,7 @@ export function AvatarGenerationScreen<TMutationResponse, TSaved>({
 					    fields save into the linked configuration; a prompt-only save
 					    still works when no image model resolves — that is exactly when
 					    an owner writes the prompt first and chooses a model afterwards. */}
-					<button className="btn primary" disabled={saving || Boolean(settingsDraftError)} onClick={() => void save()} type="button">
+					<button className="btn primary" disabled={busy || saving || Boolean(settingsDraftError)} onClick={() => void onWrite(save)} type="button">
 						{saving ? "Saving..." : "Save"}
 					</button>
 				</div>
@@ -494,12 +503,12 @@ export function AvatarGenerationScreen<TMutationResponse, TSaved>({
 					<button
 						className="btn ghost compact"
 						disabled={
-							saving ||
+							busy || saving ||
 							!configurationFields ||
 							!(avatarSettingsOverridden(editableFields, configurationFields) ||
 								avatarSettingsChanged(editableFields, settingsDrafts, configurationFields))
 						}
-						onClick={() => void resetSettings()}
+						onClick={() => void onWrite(resetSettings)}
 						type="button"
 					>
 						Reset
@@ -579,7 +588,7 @@ export function AvatarGenerationScreen<TMutationResponse, TSaved>({
 								return (
 									<button
 										className={`btn compact ${active ? "danger" : "ghost"}`}
-										disabled={active ? false : generating || promptFillActive || !available}
+										disabled={active ? false : saving || generating || promptFillActive || !available}
 										key={option.mode}
 										onClick={() => (active ? abortPromptFill() : void fillPrompt(option.mode))}
 										title={option.requirement === "members" ? membersPrompt?.title : undefined}
@@ -630,7 +639,7 @@ export function AvatarGenerationScreen<TMutationResponse, TSaved>({
 							{candidateCost !== null && <span className="avatar-generation-cost">{formatTokenCost(candidateCost)}</span>}
 							{candidate && <span className="unsaved-tag">unsaved</span>}
 						</span>
-						<button className={`btn compact generate-avatar-btn ${generating ? "danger" : "primary"}`} disabled={generating ? false : !canGenerate} onClick={() => generating ? abortGeneration() : void generate()} type="button">
+						<button className={`btn compact generate-avatar-btn ${generating ? "danger" : "primary"}`} disabled={generating ? false : saving || !canGenerate} onClick={() => generating ? abortGeneration() : void generate()} type="button">
 							{generating ? "Abort" : "Generate"}
 						</button>
 					</div>

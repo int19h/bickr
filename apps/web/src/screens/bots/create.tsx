@@ -27,6 +27,7 @@ export function CreateBotModal({
 	busy,
 	onClose,
 	onCreate,
+	onRetryClone,
 	onSelectClone,
 	open,
 	ownedBots,
@@ -37,6 +38,7 @@ export function CreateBotModal({
 	busy: boolean;
 	onClose: () => void;
 	onCreate: (draft: BotDraft) => Promise<boolean>;
+	onRetryClone: () => void;
 	onSelectClone: (source: ParticipantIdentity) => void;
 	open: boolean;
 	ownedBots: Array<ParticipantIdentity & Pick<BotSummary, "displayName" | "shortBio" | "avatarUrl" | "avatarCrop"> & { tickSettings: { enabled: boolean } }>;
@@ -44,7 +46,7 @@ export function CreateBotModal({
 	source: DetailRead<BotSummary> | null;
 	world: WorldView | null;
 }) {
-	const { ownerState } = useUiText();
+	const { ownerState, topbar } = useUiText();
 	const [tab, setTab] = useState<BotCreateTab>("manual");
 		const [manualDraft, setManualDraft] = useState<BotDraft>(() => emptyBotDraftForLanguage(world?.language));
 	const [manualTouchedHandle, setManualTouchedHandle] = useState(false);
@@ -308,11 +310,15 @@ export function CreateBotModal({
 					}
 
 					{source && source.kind !== "ready" && (
-						<div className="runtime-message" role="status">
+						<div className={source.kind === "loading" ? "runtime-message" : "runtime-message error"}
+							role={source.kind === "loading" ? "status" : "alert"}>
 							{source.kind === "loading" ? ownerState.participantLoadingBody
 								: source.kind === "failed" ? ownerState.participantFailedBody
 								: source.kind === "unauthorized" ? ownerState.participantUnauthorizedBody
 								: ownerState.participantUnavailableBody}
+							{source.kind !== "loading" && (
+								<>{" "}<button className="btn compact" onClick={onRetryClone} type="button">{topbar.refresh}</button></>
+							)}
 						</div>
 					)}
 					{selectedCloneSource && (
