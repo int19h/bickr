@@ -1272,7 +1272,7 @@ describe("Section 6.4.2: Thread page capped comment activity banner", () => {
 					onReference={() => {}}
 					onRefresh={async () => doc}
 					onToggleSubscription={async () => {}}
-					ownedBots={[]}
+					ownedBots={[]}					ownedBotsRead={{ kind: "current" }}					onReadOwnedBots={async () => []}
 					subscriptions={[]}
 					targetCommentId={null}
 					thread={doc}

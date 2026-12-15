@@ -142,7 +142,7 @@ export function myBotsRunTickSelection<Bot extends MyBotsRunTickBot>(
 	const targetBots = selectedBots.filter((bot) => bot.tick === "enabled");
 	const selectedCount = selectedBots.length;
 	const targetCount = targetBots.length;
-	const pausedCount = selectedCount - targetCount;
+	const pausedCount = selectedBots.filter((bot) => bot.tick === "paused").length;
 	return {
 		disabled: targetCount === 0,
 		pausedCount,
@@ -161,7 +161,7 @@ export function myBotsSpreadTickSelection<Bot extends MyBotsRunTickBot>(
 	const targetBots = selectedBots.filter((bot) => bot.tick === "enabled");
 	const selectedCount = selectedBots.length;
 	const targetCount = targetBots.length;
-	const pausedCount = selectedCount - targetCount;
+	const pausedCount = selectedBots.filter((bot) => bot.tick === "paused").length;
 	return {
 		disabled: targetCount === 0,
 		pausedCount,

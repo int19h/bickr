@@ -1,3 +1,6 @@
+import { ParticipantListNotice } from "../../components/participant-list-notice";
+import { useUiText } from "../../components/ui-text";
+import { participantTicks, participantTicksChanged, type ParticipantListRead } from "../../participant-list-read";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { maxSpotlightFocusLength } from "@bickr/shared/validation";
 import { makeId } from "@bickr/shared/ids";
@@ -30,6 +33,8 @@ export function SpotlightPanel({
 	initialFocusText = "",
 	onClear,
 	ownedBots,
+	ownedBotsRead,
+	onReadOwnedBots,
 	targetType,
 	threadId,
 	threadIds,
@@ -40,6 +45,8 @@ export function SpotlightPanel({
 	initialFocusText?: string;
 	onClear: () => void;
 	ownedBots: OwnedBotListItem[];
+	ownedBotsRead: ParticipantListRead;
+	onReadOwnedBots: () => Promise<OwnedBotListItem[] | null>;
 	targetType: SpotlightTargetType;
 	threadId?: string;
 	threadIds: string[];
@@ -50,6 +57,7 @@ export function SpotlightPanel({
 	const [botSearch, setBotSearch] = useState("");
 	const [focusText, setFocusText] = useState(() => initialFocusText);
 	const [autoStartTick, setAutoStartTick] = useState(() => readStoredBoolean("bickr.spotlight.autoStartTick", true));
+	const [checking, setChecking] = useState(false);
 	const [run, setRun] = useState<SpotlightRun | null>(null);
 	// Keyed by participant rather than accumulated: a participant has one
 	// current reason for still being owed the spotlight, and a retry replaces it
@@ -66,10 +74,20 @@ export function SpotlightPanel({
 	// id.
 	const spotlightRunRef = useRef<{ key: string; spotlightId: string } | null>(null);
 	const abortRef = useRef<AbortController | null>(null);
-	const sending = run !== null;
+	const sending = checking || run !== null;
+	const current = ownedBotsRead.kind === "current";
+	const { participantLists, topbar } = useUiText();
 	const focusTooLong = focusText.length > maxSpotlightFocusLength;
+	useEffect(() => {
+		if (ownedBotsRead.kind !== "denied") return;
+		abortRef.current?.abort();
+		setSelectedBots({});
+		setChecking(false);
+		setFailures({});
+		setMessage("");
+	}, [ownedBotsRead.kind]);
 	const worldOwnedBots = useMemo(
-		() => ownedBots.filter((bot) => bot.homeWorldId === world.id || bot.homeWorldHandle === world.handle),
+		() => ownedBots.filter((bot) => bot.homeWorldId === world.id),
 		[ownedBots, world.handle, world.id],
 	);
 	const eligibleBots = useMemo(
@@ -77,24 +95,19 @@ export function SpotlightPanel({
 			sortByHandle(worldOwnedBots.filter((bot) => bot.tick === "enabled")),
 		[worldOwnedBots],
 	);
+	const pickedIds = Object.keys(selectedBots).filter((id) => selectedBots[id]);
+	const unresolved = pickedIds.some((id) => !worldOwnedBots.some((bot) => bot.id === id && bot.tick !== "unknown"));
 	const visibleBots = useMemo(
-		() =>
-			eligibleBots.filter((bot) => matchesFilter(botSearch, bot.displayName, bot.handle)),
-		[botSearch, eligibleBots],
+		() => sortByHandle(worldOwnedBots.filter((bot) => (bot.tick === "enabled" || selectedBots[bot.id])
+			&& matchesFilter(botSearch, bot.displayName, bot.handle))),
+		[botSearch, selectedBots, worldOwnedBots],
 	);
 	const botIds = eligibleBots.filter((bot) => selectedBots[bot.id]).map((bot) => bot.id);
 	const targetIds = targetType === "threads" ? threadIds : commentIds;
 	const handleById = useMemo(() => new Map(ownedBots.map((bot) => [bot.id, bot.handle])), [ownedBots]);
 	const failureEntries = Object.entries(failures);
-	const allVisibleSelected = visibleBots.length > 0 && visibleBots.every((bot) => selectedBots[bot.id]);
-
-	useEffect(() => {
-		const eligibleIds = new Set(eligibleBots.map((bot) => bot.id));
-		setSelectedBots((current) => {
-			const next = Object.fromEntries(Object.entries(current).filter(([botId, selected]) => selected && eligibleIds.has(botId)));
-			return Object.keys(next).length === Object.keys(current).length ? current : next;
-		});
-	}, [eligibleBots]);
+	const selectable = visibleBots.filter((bot) => bot.tick === "enabled");
+	const allVisibleSelected = selectable.length > 0 && selectable.every((bot) => selectedBots[bot.id]);
 
 	useEffect(() => {
 		window.localStorage.setItem("bickr.spotlight.autoStartTick", autoStartTick ? "true" : "false");
@@ -119,7 +132,7 @@ export function SpotlightPanel({
 	function toggleVisibleSelection(): void {
 		setSelectedBots((current) => {
 			const next = { ...current };
-			for (const bot of visibleBots) {
+			for (const bot of selectable) {
 				next[bot.id] = !allVisibleSelected;
 			}
 			return next;
@@ -127,12 +140,24 @@ export function SpotlightPanel({
 	}
 
 	async function send(): Promise<void> {
-		if (botIds.length === 0 || targetIds.length === 0 || sending || focusTooLong) {
+		if (!current || pickedIds.length === 0 || targetIds.length === 0 || sending || focusTooLong) {
 			return;
 		}
 		const controller = new AbortController();
 		abortRef.current = controller;
-		const snapshot = botIds;
+		setChecking(true);
+		const before = participantTicks(pickedIds, worldOwnedBots);
+		const fresh = await onReadOwnedBots();
+		if (controller.signal.aborted) return;
+		setChecking(false);
+		if (!fresh) return;
+		const ticks = participantTicks(pickedIds, fresh.filter((bot) => bot.homeWorldId === world.id));
+		if (participantTicksChanged(before, ticks)) {
+			setMessage(participantLists.changedTargets);
+			return;
+		}
+		const snapshot = pickedIds.filter((id) => ticks[id] === "enabled");
+		if (snapshot.length === 0) return;
 		const runKey = JSON.stringify([targetType, [...targetIds].sort(), focusText.trim() ? focusText : ""]);
 		if (spotlightRunRef.current?.key !== runKey) {
 			spotlightRunRef.current = { key: runKey, spotlightId: makeId("spt") };
@@ -225,13 +250,20 @@ export function SpotlightPanel({
 				</div>
 			</div>
 
-			{eligibleBots.length === 0 ?
+			<ParticipantListNotice read={ownedBotsRead} onRetry={() => void onReadOwnedBots()} />
+			{current && eligibleBots.length === 0 && (
 				<div className="empty compact-empty spot-list-empty">
 					{worldOwnedBots.length === 0 ?
 						"You need to own at least one bot in this world before sending a spotlight."
-					:	"All owned bots in this world are paused. Unpause one before sending a spotlight."}
+					: worldOwnedBots.some((bot) => bot.tick === "unknown") ? participantLists.unknownTick
+					: "All owned bots in this world are paused. Unpause one before sending a spotlight."}
+					{" "}<button className="btn compact" onClick={() => void onReadOwnedBots()} type="button">{topbar.refresh}</button>
 				</div>
-			: visibleBots.length === 0 ?
+			)}
+			{current && eligibleBots.length > 0 && pickedIds.length > 0 && botIds.length === 0 && (
+				<button className="btn compact" onClick={() => void onReadOwnedBots()} type="button">{topbar.refresh}</button>
+			)}
+			{visibleBots.length === 0 ? current && eligibleBots.length > 0 &&
 				<div className="empty compact-empty spot-list-empty">No unpaused bots match this filter.</div>
 			:	<div className="bot-pick-list">
 					{visibleBots.map((bot) => {
@@ -241,7 +273,7 @@ export function SpotlightPanel({
 								<input
 									checked={Boolean(selectedBots[bot.id])}
 									className="cb"
-									disabled={sending}
+									disabled={sending || !current}
 									onChange={(event) => setSelectedBots((current) => ({ ...current, [bot.id]: event.target.checked }))}
 									type="checkbox"
 								/>
@@ -251,6 +283,7 @@ export function SpotlightPanel({
 									<span className="hd">
 										u/{bot.handle}
 										{showHomeWorld ? ` / w/${bot.homeWorldHandle}` : ""}
+										{bot.tick === "unknown" ? ` · ${participantLists.unknownTick}` : bot.tick === "paused" ? ` · ${participantLists.paused}` : ""}
 									</span>
 								</span>
 							</label>
@@ -259,9 +292,9 @@ export function SpotlightPanel({
 					{/* Last in the list, as asked for, but stuck to the bottom of the
 					    scroll region so a long fleet cannot hide it. */}
 					<div className="bot-pick-all">
-						<button className="clear-link" disabled={sending} onClick={toggleVisibleSelection} type="button">
-							{allVisibleSelected ? `Unselect all (${visibleBots.length})` : `Select all (${visibleBots.length})`}
-						</button>
+						{selectable.length > 0 && <button className="clear-link" disabled={sending || !current} onClick={toggleVisibleSelection} type="button">
+							{allVisibleSelected ? `Unselect all (${selectable.length})` : `Select all (${selectable.length})`}
+						</button>}
 					</div>
 				</div>
 			}
@@ -303,6 +336,10 @@ export function SpotlightPanel({
 				</Field>
 
 				<div aria-live="polite" className="spot-results">
+					{unresolved && <div className="spot-status">
+						{participantLists.unknownTick}{" "}
+						<button className="btn compact" disabled={sending} onClick={() => setSelectedBots({})} type="button">{participantLists.clearSelection}</button>
+					</div>}
 					{message && <div className="spot-status">{message}</div>}
 					{failureEntries.length > 0 && (
 						<div className="spot-failures">
@@ -318,7 +355,8 @@ export function SpotlightPanel({
 
 			<div className="foot">
 				<span className="leftnote">
-					{eligibleBots.length === 0 ? "No eligible owned bots in this world."
+					{!current ? null
+					: eligibleBots.length === 0 ? "No eligible owned bots in this world."
 					: sending ? "Delivering. Close to stop the rest."
 					: botIds.length === 0 ? "Pick at least one bot."
 					: autoStartTick ?
@@ -345,7 +383,7 @@ export function SpotlightPanel({
 					</div>
 				:	<button
 						className="btn primary"
-						disabled={eligibleBots.length === 0 || botIds.length === 0 || targetIds.length === 0 || focusTooLong}
+						disabled={!current || sending || botIds.length === 0 || targetIds.length === 0 || focusTooLong}
 						onClick={() => void send()}
 						type="button"
 					>

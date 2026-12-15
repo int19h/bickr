@@ -20,7 +20,7 @@ import {
 	type WorldView,
 } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
-import { languageDraftValue, languageInputValue } from "../../components/ui-text";
+import { languageDraftValue, languageInputValue, useUiText } from "../../components/ui-text";
 import { defaultLanguageTag } from "../../language";
 import { lazyWithRetry } from "../../dynamic-import";
 import type { WorldTab } from "../../routes";
@@ -406,6 +406,7 @@ export function WorldDetail({
 													key={bot.id}
 													onDelete={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => setConfirmBot(bot) : undefined}
 													onEdit={currentUserId && bot.ownerUserId === currentUserId ? () => onOpenBotEdit(bot) : undefined}
+													onRefreshTick={currentUserId && bot.ownerUserId === currentUserId ? onListRetry : undefined}
 													onRunTick={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => onRunBotTick(bot) : undefined}
 													onStart={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => onStartBot(bot) : undefined}
 													showActive
@@ -676,6 +677,7 @@ function BotCard({
 	onDelete,
 	onEdit,
 	onRunTick,
+	onRefreshTick,
 	onStart,
 	showActive = false,
 	world,
@@ -685,11 +687,13 @@ function BotCard({
 	onDelete?: () => void;
 	onEdit?: () => void;
 	onRunTick?: () => void;
+	onRefreshTick?: () => void;
 	onStart?: () => void;
 	showActive?: boolean;
 	world?: WorldView | null;
 }) {
 	const canManage = Boolean(onDelete || onEdit);
+	const { participantLists, topbar } = useUiText();
 	const paused = bot.tick === "paused";
 	const cardClassName = ["bot-card", paused ? "paused" : "", canManage ? "manageable" : ""].filter(Boolean).join(" ");
 	return (
@@ -735,7 +739,9 @@ function BotCard({
 						world ? <Reference kind="world" name={world.handle} /> : `w/${bot.homeWorldHandle}`
 					) : showActive ?
 						paused ?
-							<span className="bot-status-label paused">PAUSED</span>
+							<span className="bot-status-label paused">{participantLists.paused}</span>
+						: bot.tick === "unknown" ?
+							<span className="bot-status-label">{participantLists.unknownTick}</span>
 						:	<span>
 								active <TimeAgoLabel suffix value={bot.lastActiveAt ?? bot.createdAt} />; next tick{" "}
 								<TimeUntilLabel value={bot.nextDueAt} />
@@ -753,7 +759,9 @@ function BotCard({
 							<Icon name="play" size={12} />
 							Start
 						</button>
-					) : onRunTick ? (
+					) : bot.tick === "unknown" && onRefreshTick ? (
+						<button className="btn compact" onClick={onRefreshTick} type="button">{topbar.refresh}</button>
+					) : bot.tick === "enabled" && onRunTick ? (
 						<button
 							className="btn compact bot-run-tick"
 							onClick={onRunTick}

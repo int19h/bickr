@@ -69,6 +69,8 @@ export type UiText = {
 		fieldHelp: string;
 	};
 	participantLists: {
+		paused: string;
+		clearSelection: string;
 		loading: string;
 		stale: string;
 		failed: string;

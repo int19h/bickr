@@ -689,7 +689,6 @@ function App() {
 	const activeBotsRead = worldBotsRead[activeWorld?.handle ?? ""] ?? { kind: "pending" };
 	const activeGroupsRead = ownedBotsRead.kind === "denied" ? { kind: "denied" } as const
 		: groupsRead[activeWorld?.handle ?? ""] ?? { kind: "pending" };
-	const currentOwnedBots = ownedBotsRead.kind === "current" ? ownedBots : [];
 	const activeBotGroups = activeWorld ? (botGroupsByWorld[activeWorld.handle] ?? []) : [];
 	const activeThreads = activeForumVisit?.shown?.threads ?? [];
 	const activeThread = activeThreadId ? (threadDocuments[activeThreadId] ?? null) : null;
@@ -2140,11 +2139,25 @@ function App() {
 		}
 	}
 
+	async function refreshWorldTick(bot: BotListItem): Promise<BotListItem | null> {
+		const rows = await loadWorldBots(bot.homeWorldHandle);
+		if (!rows) return null;
+		const fresh = rows.find((row) => row.id === bot.id && row.homeWorldId === bot.homeWorldId
+			&& row.ownerUserId === previousViewerIdRef.current);
+		if (!fresh || fresh.tick !== bot.tick) {
+			pushToast(uiText.participantLists.changedTargets);
+			return null;
+		}
+		return fresh;
+	}
+
 	async function runBotTick(bot: BotListItem): Promise<void> {
 		if (!profileReadyFor("running bot actions")) {
 			return;
 		}
-		const result = await startBotTick(bot);
+		const fresh = await refreshWorldTick(bot);
+		if (fresh?.tick !== "enabled") return;
+		const result = await startBotTick(fresh);
 		if (result.status === "started") {
 			pushToast(`Started tick for u/${bot.handle}.`, "success");
 			return;
@@ -2214,11 +2227,9 @@ function App() {
 	}
 
 	async function startBot(bot: BotListItem): Promise<void> {
-		if (bot.tick === "enabled") {
-			void runBotTick(bot);
-			return;
-		}
-		await updateBot(bot.id, { tickSettings: { enabled: true } }, {
+		const fresh = await refreshWorldTick(bot);
+		if (fresh?.tick !== "paused") return;
+		await updateBot(fresh.id, { tickSettings: { enabled: true } }, {
 			outcome: (savedBot) => `Started bot ${savedBot.handle}. Its next tick will be scheduled ASAP.`,
 		});
 	}
@@ -3345,7 +3356,9 @@ function App() {
 							shownView={activeForumVisit.shown ?? undefined}
 							onToggleSubscription={toggleSubscription}
 							onUpdateForum={updateForum}
-							ownedBots={currentOwnedBots}
+							ownedBots={ownedBots}
+							ownedBotsRead={ownedBotsRead}
+							onReadOwnedBots={loadBots}
 							subscribed={currentUser ? isSubscribed("forum", activeForum.id) : false}
 							threads={activeThreads}
 							world={activeWorld}
@@ -3353,6 +3366,7 @@ function App() {
 					)}
 					{route === "thread" && activeWorld && activeForum && (
 						<ThreadPage
+							key={viewerGeneration}
 							activityCheckToken={activeThreadId ? threadActivityCheckVersionById[activeThreadId] ?? 0 : 0}
 							currentUserId={currentUser?.id ?? null}
 							forum={activeForum}
@@ -3367,7 +3381,9 @@ function App() {
 							onReference={openReference}
 							onRefresh={() => activeThreadId ? loadThread(activeForum, activeThreadId, { fresh: true }) : Promise.resolve(null)}
 							onToggleSubscription={toggleSubscription}
-							ownedBots={currentOwnedBots}
+							ownedBots={ownedBots}
+							ownedBotsRead={ownedBotsRead}
+							onReadOwnedBots={loadBots}
 							subscriptions={currentUser ? subscriptions : []}
 							targetCommentId={activeCommentId}
 							thread={activeThread}
@@ -3514,7 +3530,7 @@ function App() {
 									key={`${viewerGeneration}:${accessAtRender}`}
 									bots={ownedBots}
 									read={ownedBotsRead}
-									onRetry={() => void loadBots(previousViewerIdRef.current, { keepDenial: accessDenied })}
+									onReadBots={loadBots}
 									onDeleteBots={deleteBots}
 									onRunBotTicks={(rows) => runBotTicks("selected bots", rows)}
 									onSpreadBotTicks={spreadBotTicks}

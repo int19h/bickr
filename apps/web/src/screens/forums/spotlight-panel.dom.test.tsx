@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { StrictMode, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -148,7 +149,23 @@ afterEach(() => {
 	}
 });
 
-function mountPanel(bots: OwnedBotListItem[], initialFocusText = ""): void {
+function mountPanel(bots: OwnedBotListItem[], initialFocusText = "", project = () => bots): void {
+	function Harness() {
+		const [rows, setRows] = useState(bots);
+		return <SpotlightPanel
+			commentIds={["cmt_one"]}
+			forum={forum}
+			initialFocusText={initialFocusText}
+			onClear={() => { cleared += 1; }}
+			ownedBots={rows}
+			ownedBotsRead={{ kind: "current" }}
+			onReadOwnedBots={async () => { const current = project(); setRows(current); return current; }}
+			targetType="comments"
+			threadId="thr_one"
+			threadIds={[]}
+			world={world}
+		/>;
+	}
 	const container = document.createElement("div");
 	document.body.append(container);
 	const root = createRoot(container);
@@ -157,19 +174,7 @@ function mountPanel(bots: OwnedBotListItem[], initialFocusText = ""): void {
 		root.render(
 			<StrictMode>
 				<ToastContext.Provider value={{ push: (message) => toasts.push(String(message)) }}>
-					<SpotlightPanel
-						commentIds={["cmt_one"]}
-						forum={forum}
-						initialFocusText={initialFocusText}
-						onClear={() => {
-							cleared += 1;
-						}}
-						ownedBots={bots}
-						targetType="comments"
-						threadId="thr_one"
-						threadIds={[]}
-						world={world}
-					/>
+					<Harness />
 				</ToastContext.Provider>
 			</StrictMode>,
 		);
@@ -249,6 +254,44 @@ describe("Spotlight panel", () => {
 		clickText("Send");
 		await settle();
 		expect(harness.calls[0]?.focusText).toBe("Corrected focus");
+	});
+
+	it.each(["paused", "unknown"] as const)("rechecks selected recipients that become %s", async (tick) => {
+		const first = bot(1);
+		const second = bot(2);
+		let fresh = [first, second];
+		const harness = stubFetch((call) => ({ deliveries: call.botIds.map(started) }));
+		mountPanel(fresh, "Keep this focus", () => fresh);
+		clickText("Select all");
+		fresh = [{ ...first, tick }, second];
+		clickText("Send");
+		await settle();
+		expect(harness.calls).toHaveLength(0);
+		expect(checkboxes().map((box) => box.checked)).toEqual([true, true]);
+		expect(container().textContent).toContain("The available targets changed.");
+		expect(container().querySelector("textarea")?.value).toBe("Keep this focus");
+		clickText("Send");
+		await settle();
+		expect(harness.calls.map((call) => call.botIds)).toEqual([[second.id]]);
+	});
+
+	it("retains the paused selection through a refresh and sends only after a new click", async () => {
+		const first = bot(1);
+		let fresh: OwnedBotListItem[] = [first];
+		const harness = stubFetch((call) => ({ deliveries: call.botIds.map(started) }));
+		mountPanel(fresh, "", () => fresh);
+		clickText("Select all");
+		fresh = [{ ...first, tick: "paused" }];
+		clickText("Send");
+		await settle();
+		fresh = [first];
+		clickText("Refresh");
+		await settle();
+		expect(harness.calls).toHaveLength(0);
+		expect(checkboxes()[0]?.checked).toBe(true);
+		clickText("Send");
+		await settle();
+		expect(harness.calls[0]?.botIds).toEqual([first.id]);
 	});
 
 	it("selects and unselects the participants the filter currently shows", () => {

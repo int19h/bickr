@@ -68,6 +68,8 @@ const uiText = {
 		fieldHelp: "使用 BCP 47 语言标签，例如 en、ja、zh-Hans、zh-Hant、ar、mn-Mong 或 non。",
 	},
 	participantLists: {
+		paused: "已暂停",
+		clearSelection: "清除选择",
 		loading: "正在加载列表…",
 		stale: "此列表需要刷新。",
 		failed: "无法加载列表。",

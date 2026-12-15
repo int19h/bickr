@@ -68,6 +68,8 @@ const uiText = {
 		fieldHelp: "BCP 47 言語タグを使います。例: en、ja、zh-Hans、zh-Hant、ar、mn-Mong、non。",
 	},
 	participantLists: {
+		paused: "一時停止中",
+		clearSelection: "選択を解除",
 		loading: "一覧を読み込んでいます…",
 		stale: "この一覧を更新してください。",
 		failed: "一覧を読み込めませんでした。",

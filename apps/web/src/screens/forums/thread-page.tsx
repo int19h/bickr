@@ -1,3 +1,4 @@
+import type { ParticipantListRead } from "../../participant-list-read";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
 	OwnedBotListItem,
@@ -58,6 +59,8 @@ type ThreadPageProps = {
 	onRefresh: () => Promise<ThreadDocument | null>;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
 	ownedBots: OwnedBotListItem[];
+	ownedBotsRead: ParticipantListRead;
+	onReadOwnedBots: () => Promise<OwnedBotListItem[] | null>;
 	subscriptions: HumanSubscription[];
 	targetCommentId: string | null;
 	thread: ThreadDocument | null;
@@ -98,6 +101,8 @@ function ThreadPageBody({
 	onRefresh,
 	onToggleSubscription,
 	ownedBots,
+	ownedBotsRead,
+	onReadOwnedBots,
 	subscriptions,
 	targetCommentId,
 	thread,
@@ -114,7 +119,7 @@ function ThreadPageBody({
 	const commentTree = useMemo(() => buildCommentTree(thread?.comments ?? [], thread?.rootCommentId), [thread?.comments, thread?.rootCommentId]);
 	const threadCommentIds = useMemo(() => thread?.comments.map((comment) => comment.id) ?? [], [thread?.comments]);
 	const selectedCommentIds = Object.keys(selectedComments).filter((id) => selectedComments[id]);
-	const ownedBotIds = useMemo(() => new Set(ownedBots.map((bot) => bot.id)), [ownedBots]);
+	const ownedBotIds = useMemo(() => new Set((ownedBotsRead.kind === "current" ? ownedBots : []).map((bot) => bot.id)), [ownedBots, ownedBotsRead.kind]);
 	const canUseAccountActions = Boolean(currentUserId);
 	const canModerateForum = Boolean(currentUserId && (world.createdByUserId === currentUserId || forum.createdByUserId === currentUserId));
 	const commentParentById = useMemo(
@@ -322,6 +327,8 @@ function ThreadPageBody({
 						selectionCapture.reset();
 					}}
 					ownedBots={ownedBots}
+					ownedBotsRead={ownedBotsRead}
+					onReadOwnedBots={onReadOwnedBots}
 					targetType="threads"
 					threadIds={[thread.id]}
 					world={world}
@@ -338,6 +345,8 @@ function ThreadPageBody({
 						selectionCapture.reset();
 					}}
 					ownedBots={ownedBots}
+					ownedBotsRead={ownedBotsRead}
+					onReadOwnedBots={onReadOwnedBots}
 					targetType="comments"
 					threadId={thread.id}
 					threadIds={[]}

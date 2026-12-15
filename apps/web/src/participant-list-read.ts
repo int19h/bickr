@@ -1,4 +1,4 @@
-import type { BotGroupList, BotGroupListMember, ParticipantListCollection } from "@bickr/shared/model";
+import type { BotGroupList, BotGroupListMember, BotListItem, BotListTick, ParticipantListCollection } from "@bickr/shared/model";
 import type { ApiFailure } from "./api";
 import { createRequestIdentity } from "./use-request-identity";
 
@@ -52,4 +52,13 @@ export function groupListRows(list: BotGroupList): ParticipantGroup[] | null {
 		groups.push({ ...group, bots });
 	}
 	return groups;
+}
+
+export function participantTicks(ids: readonly string[], rows: readonly BotListItem[]): Record<string, BotListTick | null> {
+	const tickById = new Map(rows.map((row) => [row.id, row.tick]));
+	return Object.fromEntries(ids.map((id) => [id, tickById.get(id) ?? null]));
+}
+
+export function participantTicksChanged(before: Record<string, BotListTick | null>, after: Record<string, BotListTick | null>): boolean {
+	return Object.keys(before).some((id) => before[id] !== after[id]);
 }

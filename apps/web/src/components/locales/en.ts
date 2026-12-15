@@ -68,6 +68,8 @@ const uiText = {
 		fieldHelp: "Use a BCP 47 language tag, for example en, ja, zh-Hans, zh-Hant, ar, mn-Mong, or non.",
 	},
 	participantLists: {
+		paused: "Paused",
+		clearSelection: "Clear selection",
 		loading: "Loading the list…",
 		stale: "This list needs a refresh.",
 		failed: "Could not load the list.",

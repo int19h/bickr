@@ -1,3 +1,4 @@
+import type { ParticipantListRead } from "../../participant-list-read";
 import { hotWindowCap } from "@bickr/shared/bounded-search";
 import { hotThreadWindowDays } from "@bickr/shared/content-limits";
 import { classifySubstringQuery } from "@bickr/shared/indexed-substring-search";
@@ -101,6 +102,8 @@ function ForumPageContent({
 	onToggleSubscription,
 	onUpdateForum,
 	ownedBots,
+	ownedBotsRead,
+	onReadOwnedBots,
 	restoredSort,
 	shownView,
 	subscribed,
@@ -124,6 +127,8 @@ function ForumPageContent({
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
 	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
 	ownedBots: OwnedBotListItem[];
+	ownedBotsRead: ParticipantListRead;
+	onReadOwnedBots: () => Promise<OwnedBotListItem[] | null>;
 	restoredSort?: string;
 	shownView?: ForumShownView;
 	subscribed: boolean;
@@ -147,7 +152,7 @@ function ForumPageContent({
 	const allSelectableSelected =
 		selectableThreads.length > 0 && selectableThreads.every((thread) => Boolean(selected[thread.id]));
 	const selectionCapReached = selectedIds.length >= maxSpotlightThreads;
-	const ownedBotIds = useMemo(() => new Set(ownedBots.map((bot) => bot.id)), [ownedBots]);
+	const ownedBotIds = useMemo(() => new Set((ownedBotsRead.kind === "current" ? ownedBots : []).map((bot) => bot.id)), [ownedBots, ownedBotsRead.kind]);
 	const canUseAccountActions = Boolean(currentUserId);
 	const canModerateForum = Boolean(currentUserId && (world.createdByUserId === currentUserId || forum.createdByUserId === currentUserId));
 
@@ -475,6 +480,8 @@ function ForumPageContent({
 					forum={forum}
 					onClear={() => setSelected({})}
 					ownedBots={ownedBots}
+					ownedBotsRead={ownedBotsRead}
+					onReadOwnedBots={onReadOwnedBots}
 					targetType="threads"
 					threadIds={selectedIds}
 					world={world}

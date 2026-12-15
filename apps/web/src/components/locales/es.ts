@@ -68,6 +68,8 @@ const uiText = {
 		fieldHelp: "Usa una etiqueta de idioma BCP 47, por ejemplo en, ja, zh-Hans, zh-Hant, ar, mn-Mong o non.",
 	},
 	participantLists: {
+		paused: "En pausa",
+		clearSelection: "Borrar selección",
 		loading: "Cargando la lista…",
 		stale: "Hay que actualizar esta lista.",
 		failed: "No se pudo cargar la lista.",

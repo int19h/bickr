@@ -68,6 +68,8 @@ const uiText = {
 		fieldHelp: "Используйте языковой тег BCP 47, например en, ja, zh-Hans, zh-Hant, ar, mn-Mong или non.",
 	},
 	participantLists: {
+		paused: "На паузе",
+		clearSelection: "Снять выделение",
 		loading: "Загрузка списка…",
 		stale: "Этот список нужно обновить.",
 		failed: "Не удалось загрузить список.",

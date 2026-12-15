@@ -1634,6 +1634,85 @@ describe("participant detail visits", () => {
 		await flushUi();
 	});
 
+	it.each([["paused", "enabled", "Start"], ["enabled", "paused", "Run now"]] as const)(
+		"asks for a new world action when %s becomes %s before %s",
+		async (before, after, action) => {
+			const { routes, requests, scout, primary } = participantFixture();
+			let tick: "paused" | "enabled" = before;
+			const list = "GET /api/worlds/primary/bots";
+			routes.set(list, () => okJson({ worldId: primary.id, bots: [{ ...scout, tick }] }));
+			routes.set(`PATCH ${scoutDetailPath}`, () => {
+				tick = "enabled";
+				return okJson({ bot: scout, affectedBots: [] });
+			});
+			routes.set(`POST ${scoutDetailPath}/runtime/tick`, () => okJson({ run: { runId: "run_scout", status: "started" } }));
+			await openApp("/w/primary?tab=bots");
+			tick = after;
+			await click(action);
+			expect(box.textContent).toContain("The available targets changed.");
+			expect(requests).not.toContain(`PATCH ${scoutDetailPath}`);
+			expect(requests).not.toContain(`POST ${scoutDetailPath}/runtime/tick`);
+			await click(after === "enabled" ? "Run now" : "Start");
+			expect(requests).toContain(after === "enabled" ? `POST ${scoutDetailPath}/runtime/tick` : `PATCH ${scoutDetailPath}`);
+		},
+	);
+
+	it.each([
+		["Run tick", "Run 1 tick", "enabled", "paused"],
+		["Run tick", "Run 1 tick", "paused", "enabled"],
+		["Spread ticks", "Spread ticks", "enabled", "paused"],
+		["Spread ticks", "Spread ticks", "paused", "enabled"],
+	] as const)("rechecks each recipient of %s after an external %s change (%s → %s)",
+		async (open, submit, before, after) => {
+			const { routes, requests, scout, pip, primary } = participantFixture();
+			const mystery = { ...pip, id: "bot_mystery", handle: "mystery", tick: "unknown" };
+			let tick: "paused" | "enabled" = before;
+			let spreadBody: unknown;
+			const projected = () => [{ ...scout, tick }, { ...pip, tick: "enabled" }, mystery];
+			routes.set("GET /api/me/bots", () => okJson({ bots: projected() }));
+			routes.set("GET /api/worlds/primary/bots", () => okJson({ worldId: primary.id, bots: projected() }));
+			for (const path of [scoutDetailPath, pipDetailPath]) {
+				routes.set(`POST ${path}/runtime/tick`, () => okJson({ run: { runId: "run", status: "started" } }));
+			}
+			routes.set("POST /api/me/bots/spread-ticks", (init) => {
+				spreadBody = JSON.parse(String(init?.body));
+				return okJson({ spread: { scheduled: [], skipped: { paused: 0, running: 0, changed: 0 } } });
+			});
+			const writes = () => requests.filter((entry) => entry.startsWith("POST") && /runtime\/tick|spread-ticks/.test(entry));
+			await openApp("/me/bots");
+			for (const handle of ["scout", "pip", "mystery"]) {
+				await act(async () => box.querySelector<HTMLInputElement>(`input[aria-label='Select u/${handle}']`)!.click());
+			}
+			await click(open);
+			tick = after;
+			const dialog = () => document.querySelector<HTMLElement>("[role='dialog']")!;
+			await click(submit === "Run 1 tick" && before === "enabled" ? "Run 2 ticks" : submit, dialog());
+			expect(dialog().textContent).toContain("The available targets changed.");
+			expect(dialog().textContent).toContain("Tick state unknown");
+			expect(writes()).toEqual([]);
+			await click(submit === "Run 1 tick" && after === "enabled" ? "Run 2 ticks" : submit, dialog());
+			if (open === "Spread ticks") {
+				expect(writes()).toEqual(["POST /api/me/bots/spread-ticks?reply=short"]);
+				expect(spreadBody).toEqual({ botIds: [scout.id, pip.id] });
+				expect(requests.filter((entry) => entry === "GET /api/me/bots?view=list")).toHaveLength(4);
+			} else {
+				expect(writes()).toHaveLength(after === "enabled" ? 2 : 1);
+			}
+			expect(box.querySelector<HTMLInputElement>("input[aria-label='Select u/mystery']")?.checked).toBe(true);
+		},
+	);
+
+	it("shows an unknown world tick without offering Run or Start", async () => {
+		const { routes, scout, primary } = participantFixture();
+		routes.set("GET /api/worlds/primary/bots", () => okJson({ worldId: primary.id, bots: [{ ...scout, tick: "unknown" }] }));
+		await openApp("/w/primary?tab=bots");
+		const card = box.querySelector<HTMLElement>(".bot-card")!;
+		expect(card.textContent).toContain("Tick state unknown");
+		expect(findButton(card, "Start")).toBeUndefined();
+		expect(findButton(card, "Run now")).toBeUndefined();
+		expect(findButton(card, "Refresh")).toBeDefined();
+	});
+
 	it("publishes the latest complete world list and drops an obsolete failure", async () => {
 		const { routes, scout, primary, requests } = participantFixture();
 		const worldList = "GET /api/worlds/primary/bots";

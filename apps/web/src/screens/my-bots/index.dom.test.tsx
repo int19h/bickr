@@ -1,12 +1,12 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OwnedBotListItem, BotTickSpreadResult } from "@bickr/shared/model";
+import type { OwnedBotListItem, BotTickSpreadOutcome } from "@bickr/shared/model";
 import { MyBotsScreen } from "./index";
 
 let container: HTMLDivElement;
 let root: Root;
-let onSpreadBotTicks: ReturnType<typeof vi.fn<(bots: OwnedBotListItem[]) => Promise<BotTickSpreadResult | null>>>;
+let onSpreadBotTicks: ReturnType<typeof vi.fn<(bots: OwnedBotListItem[]) => Promise<BotTickSpreadOutcome | null>>>;
 
 function bot(handle: string, options: { enabled?: boolean } = {}): OwnedBotListItem {
 	return {
@@ -73,6 +73,7 @@ async function render(bots: OwnedBotListItem[]): Promise<void> {
 	await act(async () => root.render(
 		<MyBotsScreen
 			bots={bots}
+			onReadBots={async () => bots}
 			onDeleteBots={async () => ({ deleted: [], failed: [] })}
 			onRunBotTicks={async () => undefined}
 			onSpreadBotTicks={onSpreadBotTicks}

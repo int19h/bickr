@@ -68,6 +68,8 @@ const uiText = {
 		fieldHelp: "Uzu lingvan etikedon BCP 47, ekzemple en, ja, zh-Hans, zh-Hant, ar, mn-Mong aŭ non.",
 	},
 	participantLists: {
+		paused: "Paŭzita",
+		clearSelection: "Nuligi elekton",
 		loading: "Ŝargante la liston…",
 		stale: "Ĉi tiu listo bezonas aktualigon.",
 		failed: "Ne eblis ŝargi la liston.",

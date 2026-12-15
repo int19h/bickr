@@ -1,5 +1,6 @@
 import { ParticipantListNotice } from "../../components/participant-list-notice";
-import type { ParticipantListRead } from "../../participant-list-read";
+import { participantTicks, participantTicksChanged, type ParticipantListRead } from "../../participant-list-read";
+import { useUiText } from "../../components/ui-text";
 import type { OwnedBotListItem, BotTickSpreadOutcome, BotTokenSpendSummary } from "@bickr/shared/model";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -32,7 +33,12 @@ import {
 	matchesFilter,
 } from "../../components/record-display";
 
-type MyBotsConfirmAction = "delete" | "spread" | "tick";
+type TickAction = "spread" | "tick";
+type MyBotsConfirmation = { kind: "delete" } | {
+	kind: TickAction;
+	ticks: ReturnType<typeof participantTicks>;
+	status: "ready" | "checking" | "changed";
+};
 
 type MyBotTableRecord = {
 	bot: OwnedBotListItem;
@@ -46,7 +52,7 @@ type MyBotTableRecord = {
 export function MyBotsScreen({
 	bots,
 	read = { kind: "current" },
-	onRetry = () => {},
+	onReadBots,
 	onDeleteBots,
 	onRunBotTicks,
 	onSpreadBotTicks,
@@ -54,14 +60,19 @@ export function MyBotsScreen({
 }: {
 	bots: OwnedBotListItem[];
 	read?: ParticipantListRead;
-	onRetry?: () => void;
+	onReadBots: () => Promise<OwnedBotListItem[] | null>;
 	onDeleteBots: (bots: OwnedBotListItem[]) => Promise<{ deleted: OwnedBotListItem[]; failed: OwnedBotListItem[] }>;
 	onRunBotTicks: (bots: OwnedBotListItem[]) => Promise<void>;
 	onSpreadBotTicks: (bots: OwnedBotListItem[]) => Promise<BotTickSpreadOutcome | null>;
 	worlds: WorldView[];
 }) {
 	const [botFilter, setBotFilter] = useState("");
-	const [confirmAction, setConfirmAction] = useState<MyBotsConfirmAction | null>(null);
+	const [confirm, setConfirm] = useState<MyBotsConfirmation | null>(null);
+	const confirmRef = useRef(confirm);
+	confirmRef.current = confirm;
+	useEffect(() => () => { confirmRef.current = null; }, []);
+	const confirmAction = confirm?.kind;
+	const { participantLists, topbar } = useUiText();
 	const [selectedBotIds, setSelectedBotIds] = useState<Set<string>>(() => new Set());
 	const [sort, setSort] = useState<MyBotsSortState>(() => readMyBotsSortState());
 	const [spendByBotId, setSpendByBotId] = useState<Record<string, MyBotSpendLoadState>>({});
@@ -153,36 +164,14 @@ export function MyBotsScreen({
 		() => groups.flatMap((group) => group.rows.map((row) => row.bot.id)),
 		[groups],
 	);
-	const selectedRecords = useMemo(
-		() => groups.flatMap((group) => group.rows).filter((row) => selectedBotIds.has(row.bot.id)),
-		[groups, selectedBotIds],
-	);
-	const selectedBots = useMemo(
-		() => selectedRecords.map((record) => record.bot),
-		[selectedRecords],
-	);
+	const selectedBots = useMemo(() => bots.filter((bot) => selectedBotIds.has(bot.id)), [bots, selectedBotIds]);
 	const overallSpendTotal = useMemo(() => myBotsSpendTotal(groups.flatMap((group) => group.rows)), [groups]);
 	const selectedTickRun = useMemo(() => myBotsRunTickSelection(selectedBots), [selectedBots]);
 	const selectedTickSpread = useMemo(() => myBotsSpreadTickSelection(selectedBots), [selectedBots]);
-	const selectedCount = selectedBots.length;
+	const selectedCount = selectedBotIds.size;
+	const hasUnknownSelection = selectedCount !== selectedBots.length || selectedBots.some((bot) => bot.tick === "unknown");
 	const allVisibleSelected = visibleBotIds.length > 0 && visibleBotIds.every((id) => selectedBotIds.has(id));
-	const someVisibleSelected = selectedCount > 0;
-
-	useEffect(() => {
-		const visibleIds = new Set(visibleBotIds);
-		setSelectedBotIds((current) => {
-			let changed = false;
-			const next = new Set<string>();
-			for (const id of current) {
-				if (visibleIds.has(id)) {
-					next.add(id);
-				} else {
-					changed = true;
-				}
-			}
-			return changed ? next : current;
-		});
-	}, [visibleBotIds]);
+	const someVisibleSelected = visibleBotIds.some((id) => selectedBotIds.has(id));
 
 	useEffect(() => {
 		if (selectAllRef.current) {
@@ -255,18 +244,37 @@ export function MyBotsScreen({
 		}
 	}
 
-	async function runSelectedTicks(): Promise<void> {
-		if (selectedTickRun.disabled) {
-			return;
-		}
-		await onRunBotTicks(selectedTickRun.targetBots);
+	function openTickConfirmation(kind: TickAction): void {
+		setConfirm({ kind, ticks: participantTicks([...selectedBotIds], bots), status: "ready" });
 	}
 
-	async function spreadTicks(): Promise<void> {
-		if (selectedTickSpread.disabled) {
+	function closeConfirmation(): void {
+		confirmRef.current = null;
+		setConfirm(null);
+	}
+
+	async function confirmTicks(intent: Exclude<MyBotsConfirmation, { kind: "delete" }>): Promise<void> {
+		const ids = Object.keys(intent.ticks);
+		const checking = { ...intent, status: "checking" } as const;
+		confirmRef.current = checking;
+		setConfirm(checking);
+		const fresh = await onReadBots();
+		if (confirmRef.current !== checking) return;
+		if (!fresh) {
+			setConfirm(intent);
 			return;
 		}
-		await onSpreadBotTicks(selectedBots);
+		const ticks = participantTicks(ids, fresh);
+		if (participantTicksChanged(intent.ticks, ticks)) {
+			setConfirm({ ...intent, ticks, status: "changed" });
+			return;
+		}
+		closeConfirmation();
+		if (intent.kind === "spread") {
+			await onSpreadBotTicks(fresh.filter((row) => ticks[row.id] === "enabled" || ticks[row.id] === "paused"));
+		} else {
+			await onRunBotTicks(fresh.filter((row) => ticks[row.id] === "enabled"));
+		}
 	}
 
 	return (
@@ -282,15 +290,15 @@ export function MyBotsScreen({
 							<span className="selection-count">
 								{selectedCount} selected
 							</span>
-							<button className="btn danger" onClick={() => setConfirmAction("delete")} type="button">
+							<button className="btn danger" disabled={selectedBots.length !== selectedCount} onClick={() => setConfirm({ kind: "delete" })} type="button">
 								<Icon name="trash" size={14} />
 								Delete
 							</button>
 							<button
 								className="btn"
 								disabled={selectedTickRun.disabled}
-								onClick={() => setConfirmAction("tick")}
-								title={selectedTickRun.title}
+								onClick={() => openTickConfirmation("tick")}
+								title={hasUnknownSelection && selectedTickRun.disabled ? participantLists.unknownTick : selectedTickRun.title}
 								type="button"
 							>
 								<Icon name="refresh" size={14} />
@@ -299,18 +307,25 @@ export function MyBotsScreen({
 							<button
 								className="btn"
 								disabled={selectedTickSpread.disabled}
-								onClick={() => setConfirmAction("spread")}
-								title={selectedTickSpread.title}
+								onClick={() => openTickConfirmation("spread")}
+								title={hasUnknownSelection && selectedTickSpread.disabled ? participantLists.unknownTick : selectedTickSpread.title}
 								type="button"
 							>
 								<Icon name="clock" size={14} />
 								Spread ticks
 							</button>
+							{selectedTickRun.disabled && (
+								<button className="btn" onClick={() => void onReadBots()} type="button">{topbar.refresh}</button>
+							)}
 						</>
 					)}
 				</div>
 			</div>
-			<ParticipantListNotice read={read} onRetry={onRetry} />
+			<ParticipantListNotice read={read} onRetry={() => void onReadBots()} />
+			{hasUnknownSelection && <div className="runtime-message" role="status">
+				{participantLists.unknownTick}{" "}
+				<button className="btn compact" onClick={() => setSelectedBotIds(new Set())} type="button">{participantLists.clearSelection}</button>
+			</div>}
 			{bots.length === 0 ?
 				current && <EmptyState title="You do not own any bots yet">
 					Create one from a world's Bots tab.
@@ -399,7 +414,7 @@ export function MyBotsScreen({
 													const selected = selectedBotIds.has(bot.id);
 													return (
 														<tr
-															className={`bot-table-row ${selected ? "selected" : ""} ${bot.tick === "enabled" ? "" : "paused"}`.trim()}
+															className={`bot-table-row ${selected ? "selected" : ""} ${bot.tick === "paused" ? "paused" : ""}`.trim()}
 															key={bot.id}
 														>
 															<td className="bot-table-check-cell">
@@ -437,7 +452,8 @@ export function MyBotsScreen({
 															<td className="bot-table-time-cell">
 																{bot.tick === "enabled" ?
 																	<TimeUntilLabel value={bot.nextDueAt} />
-																:	<span className="bot-status-label paused">Paused</span>}
+																: bot.tick === "paused" ? <span className="bot-status-label paused">{participantLists.paused}</span>
+																: <span className="bot-status-label">{participantLists.unknownTick}</span>}
 															</td>
 															<td className="bot-table-model-cell">
 																{record.effectiveModel ?
@@ -472,8 +488,13 @@ export function MyBotsScreen({
 				</>
 			}
 			<Confirm
-				body={
-					confirmAction === "delete" ?
+				body={<>
+					{confirm && confirm.kind !== "delete" && <>
+						<ParticipantListNotice read={read} onRetry={() => void onReadBots()} />
+						{confirm.status === "changed" && <div className="runtime-message" role="alert">{participantLists.changedTargets}</div>}
+						{hasUnknownSelection && <div className="runtime-message" role="status">{participantLists.unknownTick}</div>}
+					</>}
+					{confirmAction === "delete" ?
 						<>
 							This will remove {selectedCount} selected bot{selectedCount === 1 ? "" : "s"} from your active bot list.
 						</>
@@ -492,8 +513,8 @@ export function MyBotsScreen({
 							)}
 							{" "}A checked bot that is running when you confirm stays unchanged.
 						</>
-					:	null
-				}
+					:	null}
+				</>}
 				confirmText={
 					confirmAction === "delete" ?
 						`Delete ${selectedCount} bot${selectedCount === 1 ? "" : "s"}`
@@ -502,17 +523,18 @@ export function MyBotsScreen({
 					:	"Spread ticks"
 				}
 				danger={confirmAction === "delete"}
-				onClose={() => setConfirmAction(null)}
+				disabled={!current || (confirm?.kind !== "delete" && (
+					confirm?.status === "checking" || selectedTickRun.disabled
+				))}
+				onClose={closeConfirmation}
 				onConfirm={() => {
-					if (confirmAction === "delete") {
-						void deleteSelectedBots();
-					} else if (confirmAction === "tick") {
-						void runSelectedTicks();
-					} else if (confirmAction === "spread") {
-						void spreadTicks();
+					if (confirm?.kind === "delete") void deleteSelectedBots();
+					else if (confirm) {
+						void confirmTicks(confirm);
+						return false;
 					}
 				}}
-				open={current && Boolean(confirmAction)}
+				open={Boolean(confirm)}
 				title={
 					confirmAction === "delete" ? "Delete selected bots?"
 					: confirmAction === "tick" ? "Run selected ticks?"
