@@ -178,8 +178,9 @@ function AvatarGenerationContent<TMutationResponse, TSaved>({
 	}, [dirty, savedPrompt, loadedPrompt]);
 
 	useEffect(() => {
+		// A changed saved prompt lets the same avatar retry after a load failure.
 		setCurrentAvatarFailed(false);
-	}, [avatarUrl, avatarSrc]);
+	}, [avatarUrl, avatarSrc, savedPrompt]);
 
 	useEffect(() => {
 		if (!configurationFields) return;

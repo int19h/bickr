@@ -2216,6 +2216,72 @@ describe("participant detail visits", () => {
 		expect(generated).toEqual([expect.objectContaining({ prompt: "My unsaved draft", includeCurrentAvatar: true })]);
 	});
 
+	it.each([
+		{ action: "Save", useAsInput: true },
+		{ action: "Refresh", useAsInput: true },
+		{ action: "Refresh", useAsInput: false },
+	])("retries the same avatar after $action (Use as input: $useAsInput)", async ({ action, useAsInput }) => {
+		const { scout, routes, rows, withAvatar } = avatarFixture();
+		const avatarUrl = "https://images.example/original.png";
+		const originalPrompt = "Original avatar prompt";
+		const storedPrompt = "Updated avatar prompt";
+		rows.set(scout.id, withAvatar(originalPrompt, avatarUrl));
+		const updatedBot = withAvatar(storedPrompt, avatarUrl);
+		routes.set(`PATCH ${scoutDetailPath}`, (init) => {
+			expect(JSON.parse(String(init?.body))).toMatchObject({
+				inferenceSettings: { imageGeneration: { prompt: { text: "Unsaved avatar prompt" } } },
+			});
+			rows.set(scout.id, updatedBot);
+			return okJson({ bot: updatedBot });
+		});
+		const generated: unknown[] = [];
+		routes.set(`POST ${scoutDetailPath}/avatar/generate`, (init) => {
+			generated.push(JSON.parse(String(init?.body)));
+			return new Response("", { headers: { "content-type": "text/event-stream" } });
+		});
+
+		await openApp("/w/primary/u/scout/avatar");
+		await waitForUi(() => findButton(box, "Generate")?.disabled === false);
+		const pane = box.querySelector<HTMLElement>(".avatar-pane:not(.generated)")!;
+		const preview = pane.querySelector<HTMLButtonElement>(".avatar-large-preview")!;
+		const checkbox = pane.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+		const image = () => preview.querySelector("img");
+		const previewSrc = image()?.getAttribute("src");
+		expect(previewSrc).toContain("/cdn-cgi/image/");
+		expect(checkbox).toMatchObject({ checked: true, disabled: false });
+		if (!useAsInput) {
+			await act(async () => checkbox.click());
+			expect(checkbox.checked).toBe(false);
+		}
+
+		async function failPreviewAndFallback() {
+			await act(async () => image()!.dispatchEvent(new Event("error")));
+			expect(image()?.getAttribute("src")).toBe(avatarUrl);
+			await act(async () => image()!.dispatchEvent(new Event("error")));
+			expect(image()).toBeNull();
+			expect(preview.querySelector(".avatar.hero")).not.toBeNull();
+			expect(preview.disabled).toBe(true);
+			expect(checkbox).toMatchObject({ checked: false, disabled: true });
+		}
+
+		await failPreviewAndFallback();
+		if (action === "Save") {
+			await setControlValue(textareaWith(originalPrompt)!, "Unsaved avatar prompt");
+			expect(image()).toBeNull();
+		} else {
+			expect(textareaWith(originalPrompt)).toBeDefined();
+			rows.set(scout.id, updatedBot);
+		}
+		await click(action);
+		expect(textareaWith(storedPrompt)).toBeDefined();
+		expect(image()?.getAttribute("src")).toBe(previewSrc);
+		expect(preview.disabled).toBe(false);
+		expect(checkbox).toMatchObject({ checked: useAsInput, disabled: false });
+		await click("Generate");
+		expect(generated).toEqual([expect.objectContaining({ prompt: storedPrompt, includeCurrentAvatar: useAsInput })]);
+		await failPreviewAndFallback();
+	});
+
 	it("drops a reverted Avatar override before a conflict reload and sends only the edited setting", async () => {
 		const { scout, routes, rows, withAvatar, changeRatio } = avatarFixture();
 		const patches: unknown[] = [];
