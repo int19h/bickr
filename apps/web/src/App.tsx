@@ -1418,7 +1418,11 @@ function App() {
 		};
 		if (scope !== "groups") {
 			ownerListRequests.invalidate();
-			if (!ownerListDenied(ownedBotsReadRef.current)) setOwnedBotsRead({ kind: "stale" });
+			const read = ownedBotsReadRef.current;
+			if (read.kind !== "denied") {
+				// A write retires the recovery read without starting another one.
+				setOwnedBotsRead({ kind: ownerListDenied(read) ? "denied" : "stale" });
+			}
 			invalidate(worldBotRequests, setWorldBotsRead);
 		}
 		if (scope !== "tick") invalidate(groupRequests, setGroupsRead);
@@ -3209,6 +3213,13 @@ function App() {
 		);
 	}
 
+	const profileAvatarError = profileRead === "failed" ? (
+		<div className="runtime-message" role="alert">
+			{uiText.profile.avatarLoadFailed}{" "}
+			<button className="btn compact" onClick={() => void loadUserProfile()} type="button">{uiText.topbar.refresh}</button>
+		</div>
+	) : null;
+
 	const content =
 		initializing && !(isParticipantView(initialRoute.route) && participantEntryReady) ?
 			<LoadingScreen status={bootStatusText} />
@@ -3644,16 +3655,11 @@ function App() {
 							/>
 						:	<LoginScreen embedded status="Sign in to edit your profile." />
 					)}
-					{route === "profile-avatar" && (<>
-						{profileRead === "failed" && (
-							<div className="runtime-message" role="alert">
-								{uiText.profile.avatarLoadFailed}{" "}
-								<button className="btn compact" onClick={() => void loadUserProfile()} type="button">{uiText.topbar.refresh}</button>
-							</div>
-						)}
-						{userProfile ?
+					{route === "profile-avatar" && (
+						userProfile ?
 							<UserAvatarGenerationScreen
-								breadcrumb={
+								breadcrumb={<>
+									{profileAvatarError}
 									<div className="thread-crumb">
 										<SpaLink className="linklike" to={{ route: "profile" }}>
 											<Reference kind="human" link={false} name={userProfile.handle} />
@@ -3661,7 +3667,7 @@ function App() {
 										<span>/</span>
 										<span>avatar</span>
 									</div>
-								}
+								</>}
 								fallbackAvatar={<Avatar actor="user" colorSeed={userProfile.handle} name={userProfile.displayName} size="hero" />}
 								onBack={() => navigate({ route: "profile" })}
 								onSavePrompt={async (prompt, language) => {
@@ -3672,10 +3678,12 @@ function App() {
 								returnTo={{ route: "profile-avatar" }}
 								target={userAvatarTarget(userProfile)}
 							/>
-						: profileRead !== "failed" && <EmptyState title="Loading profile">
-								Loading profile avatar settings.
-							</EmptyState>}
-					</>)}
+						: <div className="main-inner avatar-generation-screen">
+								{profileAvatarError ?? <EmptyState title="Loading profile">
+									Loading profile avatar settings.
+								</EmptyState>}
+							</div>
+					)}
 				</main>
 			</div>
 

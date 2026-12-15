@@ -80,6 +80,7 @@ export function MyBotsScreen({
 	const [spendByBotId, setSpendByBotId] = useState<Record<string, MyBotSpendLoadState>>({});
 	const selectAllRef = useRef<HTMLInputElement>(null);
 	const current = read.kind === "current";
+	const reloading = read.kind === "pending" || (deleting && read.kind === "stale");
 	const spendFetchKey = useMemo(() => bots.map((bot) => bot.id).sort(compareHandles).join("\u0000"), [bots]);
 
 	// The current model is whatever the graph resolves for each participant, so
@@ -289,15 +290,15 @@ export function MyBotsScreen({
 				</div>
 				<div className="actions bot-table-bulk-actions">
 					{selectedCount > 0 && <span className="selection-count">{selectedCount} selected</span>}
-					{current && selectedCount > 0 && (
+					{(current || reloading) && selectedCount > 0 && (
 						<>
-							<button className="btn danger" onClick={() => setConfirm({ kind: "delete", ids: selectedBots.map((bot) => bot.id) })} type="button">
+							<button className="btn danger" disabled={!current} onClick={() => setConfirm({ kind: "delete", ids: selectedBots.map((bot) => bot.id) })} type="button">
 								<Icon name="trash" size={14} />
 								Delete
 							</button>
 							<button
 								className="btn"
-								disabled={selectedTickRun.disabled}
+								disabled={!current || selectedTickRun.disabled}
 								onClick={() => openTickConfirmation("tick")}
 								title={hasUnknownSelection && selectedTickRun.disabled ? participantLists.unavailableTargets : selectedTickRun.title}
 								type="button"
@@ -307,7 +308,7 @@ export function MyBotsScreen({
 							</button>
 							<button
 								className="btn"
-								disabled={selectedTickSpread.disabled}
+								disabled={!current || selectedTickSpread.disabled}
 								onClick={() => openTickConfirmation("spread")}
 								title={hasUnknownSelection && selectedTickSpread.disabled ? participantLists.unavailableTargets : selectedTickSpread.title}
 								type="button"
@@ -316,13 +317,14 @@ export function MyBotsScreen({
 								Spread ticks
 							</button>
 							{selectedTickRun.disabled && (
-								<button className="btn" onClick={() => void onReadBots()} type="button">{topbar.refresh}</button>
+								<button className="btn" disabled={!current} onClick={() => void onReadBots()} type="button">{topbar.refresh}</button>
 							)}
 						</>
 					)}
 				</div>
 			</div>
-			{(!deleting || read.kind !== "stale") && <ParticipantListNotice read={read} onRetry={() => void onReadBots()} />}
+			{(!deleting || read.kind !== "stale") &&
+				<ParticipantListNotice hasRows={visibleRecords.length > 0} read={read} onRetry={() => void onReadBots()} />}
 			{bots.length === 0 ?
 				current && <EmptyState title="You do not own any bots yet">
 					Create one from a world's Bots tab.
@@ -488,8 +490,9 @@ export function MyBotsScreen({
 			}
 			<Confirm
 				body={<>
+					{confirm && (confirm.kind !== "delete" || read.kind === "pending") &&
+						<ParticipantListNotice read={read} onRetry={() => void onReadBots()} />}
 					{confirm && confirm.kind !== "delete" && <>
-						<ParticipantListNotice read={read} onRetry={() => void onReadBots()} />
 						{confirm.status === "changed" && <div className="runtime-message" role="alert">{participantLists.changedTargets}</div>}
 						{confirmedBots.some((bot) => bot.tick === "unknown") && <div className="runtime-message" role="status">{participantLists.unavailableTargets}</div>}
 					</>}

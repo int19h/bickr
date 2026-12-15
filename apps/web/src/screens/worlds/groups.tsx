@@ -78,8 +78,8 @@ export function BotGroupsTab({
 
 	return (
 		<>
-			<ParticipantListNotice read={groupsRead} onRetry={onGroupsRetry} />
-			<ParticipantListNotice read={botsRead} onRetry={onListRetry} />
+			<ParticipantListNotice hasRows={filteredGroups.length > 0} read={groupsRead} onRetry={onGroupsRetry} />
+			<ParticipantListNotice hasRows={filteredGroups.length > 0} read={botsRead} onRetry={onListRetry} />
 			<FilterBox
 				label="Filter groups"
 				onChange={onFilterChange}

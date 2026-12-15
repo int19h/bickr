@@ -2977,6 +2977,8 @@ describe("compact-list review regressions", () => {
 		const heldWorld = holdResponse();
 		routes.set(worldList, () => heldWorld.promise);
 		await click("Refresh");
+		const pageNotices = [...main().querySelectorAll(".runtime-message[role='status']")].filter((notice) => !dialog().contains(notice));
+		expect(pageNotices).toHaveLength(0);
 		expect(dialog().textContent).toContain("Loading the list");
 		expect(dialog().textContent).not.toContain("1 bot");
 		await heldWorld.resolve(outage());
@@ -3009,7 +3011,7 @@ describe("compact-list review regressions", () => {
 			: okJson({ profile: { ...alice, id: "usr_other", inferenceSettings: {} } }));
 		await openApp("/me/profile/avatar");
 		expect(requests.filter((path) => path === "GET /api/me/profile")).toHaveLength(1);
-		expect(main().textContent).toContain("Could not load account avatar settings.");
+		expect(main().querySelector(".main-inner [role='alert']")?.textContent ?? "").toContain("Could not load account avatar settings.");
 		expect(main().textContent).not.toContain("Loading profile avatar settings.");
 		routes.delete("GET /api/me/profile");
 		await click("Refresh", main());
@@ -3142,7 +3144,7 @@ describe("compact-list review regressions", () => {
 		await openApp("/w/primary?tab=bots");
 		routes.set(worldList, () => held.promise);
 		await click("Start");
-		expect(main().textContent).toContain("Loading the list…");
+		expect(main().textContent).not.toContain("Loading the list…");
 		expect(findButton(main(), "Refresh")).toBeUndefined();
 		routes.set(worldList, list);
 		routes.set(`PATCH ${scoutDetailPath}`, () => okJson({ bot: scout, affectedBots: [] }));
@@ -3192,5 +3194,105 @@ describe("compact-list review regressions", () => {
 		expect(findButton(main(), "Refresh")).toBeUndefined();
 		await held.resolve(denied());
 		expect(findButton(main(), "Refresh")).toBeDefined();
+	});
+
+	it.each(["retry starts first", "delete starts first", "retry completes first"])(
+		"R3.1 handles owner recovery overlapping a world deletion when %s", async (order) => {
+			const { primary, scout, rows, routes, requests } = participantFixture();
+			const worldBots = () => okJson({ worldId: primary.id, bots: [...rows.values()] });
+			const ownerReads = () => requests.filter((request) => request === `${ownerList}?view=list`).length;
+			const groupReads = () => requests.filter((request) => /\/groups\?view=list$/.test(request)).length;
+			routes.set(worldList, worldBots);
+			routes.set(groupList, () => groupRows(primary));
+			await openApp("/me/bots");
+			await waitForUi(() => Boolean(main()?.querySelector(".bot-table-row")));
+			routes.set(ownerList, denied);
+			await click("Refresh");
+			expect(main().textContent).toContain("You no longer have access to this list.");
+
+			const recovery = holdResponse();
+			const deletion = holdResponse();
+			const beforeDeletion = [...rows.values()];
+			routes.set(ownerList, () => recovery.promise);
+			routes.set(detailDelete(scout.id), () => deletion.promise);
+			const startRetry = async () => {
+				await navigateTo("/w/primary?tab=groups");
+				await click("Refresh", main());
+				expect(main().textContent).toContain("Loading the list…");
+			};
+			if (order === "retry starts first") await startRetry();
+			await navigateTo("/w/primary?tab=bots");
+			const card = [...main().querySelectorAll<HTMLElement>(".bot-card")].find((item) => item.textContent?.includes("Owned scout"))!;
+			await click("Delete", card);
+			await click("Delete bot", dialog());
+			if (order !== "retry starts first") await startRetry();
+			else await navigateTo("/w/primary?tab=groups");
+
+			routes.delete(ownerList);
+			const readsBeforeWrite = ownerReads();
+			const groupsBeforeWrite = groupReads();
+			if (order === "retry completes first") {
+				await recovery.resolve(okJson({ bots: beforeDeletion }));
+				expect(groupReads()).toBe(groupsBeforeWrite + 1);
+			}
+			rows.delete(scout.id);
+			await deletion.resolve(okJson({ bot: scout }));
+			if (order === "retry completes first") {
+				await navigateTo("/me/bots");
+				expect(ownerReads()).toBe(readsBeforeWrite + 1);
+				expect(main().textContent).toContain("Owned pip");
+				expect(main().textContent).not.toContain("Owned scout");
+				return;
+			}
+
+			expect(main().textContent).toContain("You no longer have access to this list.");
+			await recovery.resolve(okJson({ bots: beforeDeletion }));
+			for (const path of ["/w/second?tab=groups", "/w/primary?tab=groups", "/me/bots"]) {
+				await navigateTo(path);
+				expect(main().textContent).toContain("You no longer have access to this list.");
+				expect(main().textContent).not.toContain("My collection");
+				expect(main().textContent).not.toContain("Owned scout");
+				expect(findButton(main(), "Refresh")?.disabled).toBe(false);
+			}
+			expect(ownerReads()).toBe(readsBeforeWrite);
+			expect(groupReads()).toBe(groupsBeforeWrite);
+			await click("Refresh", main());
+			expect(main().textContent).toContain("Owned pip");
+			expect(main().textContent).not.toContain("Owned scout");
+			await navigateTo("/w/primary?tab=groups");
+			expect(main().textContent).toContain("My collection");
+			expect(ownerReads()).toBe(readsBeforeWrite + 1);
+			expect(groupReads()).toBe(groupsBeforeWrite + 1);
+		},
+	);
+
+	it.each(["Refresh", "Run tick", "Delete"])("R3.2 keeps the My Bots table and disabled actions in place during %s", async (action) => {
+		const { routes, rows } = participantFixture();
+		const held = holdResponse();
+		await openApp("/me/bots");
+		await select("scout");
+		const table = main().querySelector("table");
+		const actions = ["Delete", "Run tick", "Spread ticks"].map((label) => [label, findButton(main(), label)] as const);
+		routes.set(ownerList, () => held.promise);
+		await click(action);
+		if (action === "Run tick") {
+			await click("Run 1 tick", dialog());
+		} else if (action === "Delete") {
+			await click("Refresh");
+		}
+		if (action !== "Refresh") {
+			expect(dialog().textContent).toContain("Loading the list…");
+			expect(findButton(dialog(), action === "Delete" ? "Delete 1 bot" : "Run 1 tick")?.disabled).toBe(true);
+		}
+		expect(main().querySelector("table")).toBe(table);
+		expect(main().querySelector(".main-inner > .runtime-message[role='status']")).toBeNull();
+		for (const [label, button] of actions) {
+			expect(findButton(main(), label)).toBe(button);
+			expect(button?.disabled).toBe(true);
+		}
+		if (action !== "Refresh") await click("Cancel", dialog());
+		await held.resolve(okJson({ bots: [...rows.values()] }));
+		expect(main().querySelector("table")).toBe(table);
+		for (const [, button] of actions) expect(button?.disabled).toBe(false);
 	});
 });

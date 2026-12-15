@@ -250,7 +250,7 @@ export function SpotlightPanel({
 				</div>
 			</div>
 
-			<ParticipantListNotice read={ownedBotsRead} onRetry={() => void onReadOwnedBots()} />
+			<ParticipantListNotice hasRows={visibleBots.length > 0} read={ownedBotsRead} onRetry={() => void onReadOwnedBots()} />
 			{current && eligibleBots.length === 0 && (
 				<div className="empty compact-empty spot-list-empty">
 					{worldOwnedBots.length === 0 ?
