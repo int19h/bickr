@@ -92,7 +92,6 @@ import {
 } from "@bickr/shared/validation";
 import { json } from "@bickr/shared/http";
 import {
-	isCloneRepairOwnerId,
 	parseOwnedObjectIndexRepairResult,
 	type ObjectIndexConvergenceTask,
 	repairObjectIndexes,
@@ -2221,9 +2220,7 @@ async function objectIndexRepairInput(request: Request, url: URL): Promise<Owned
 	}
 	const deletedReferenceHandle = body && typeof body === 'object' ? (body as { deletedReferenceHandle?: unknown }).deletedReferenceHandle : undefined;
 	if (deletedReferenceHandle !== undefined && deletedReferenceHandle !== true) throw new InputError('deletedReferenceHandle must be true.');
-	const compareLinkedClone = body && typeof body === 'object' ? (body as { compareLinkedClone?: unknown }).compareLinkedClone : undefined;
-	if (compareLinkedClone !== undefined && (compareLinkedClone !== true || match[1] !== "bot")) throw new InputError("compareLinkedClone is only supported for bots.");
-	return { entityType: match[1] as OwnedObjectIndexRepairRequest["entityType"], id: decodeURIComponent(match[2] ?? ""), ...(documentUpdatedAt ? { documentUpdatedAt } : {}), ...(deletedReferenceHandle ? { deletedReferenceHandle: true } : {}), ...(compareLinkedClone ? { compareLinkedClone: true } : {}) };
+	return { entityType: match[1] as OwnedObjectIndexRepairRequest["entityType"], id: decodeURIComponent(match[2] ?? ""), ...(documentUpdatedAt ? { documentUpdatedAt } : {}), ...(deletedReferenceHandle ? { deletedReferenceHandle: true } : {}) };
 }
 
 function indexRepairEnvironment(env: ForumCoordinatorEnv, coordinator?: CoordinatorContext) {
@@ -2237,11 +2234,8 @@ async function routeObjectIndexRepair(env: ForumCoordinatorEnv, input: OwnedObje
 		}
 		const owner = input.entityType === "bot" ? await env.BICKR_D1.prepare(`SELECT owner_user_id AS ownerUserId FROM bots_index WHERE bot_id = ?`).bind(input.id).first<{ ownerUserId: string }>() : null;
 		if (input.entityType === "bot" && !owner) return { kind: "missing" };
-		if (input.compareLinkedClone && owner && !isCloneRepairOwnerId(owner.ownerUserId)) {
-			return { kind: "deferred", reason: "invalid_candidate" };
-		}
 		const path = input.entityType === "bot" ? `/users/${encodeURIComponent(owner!.ownerUserId)}/bots/${encodeURIComponent(input.id)}/repair-index` : `/users/${encodeURIComponent(input.id)}/repair-index`;
-		const request = internalJsonRequest(env, path, { documentUpdatedAt: input.documentUpdatedAt, deletedReferenceHandle: input.deletedReferenceHandle, compareLinkedClone: input.compareLinkedClone });
+		const request = internalJsonRequest(env, path, { documentUpdatedAt: input.documentUpdatedAt, deletedReferenceHandle: input.deletedReferenceHandle });
 		request.headers.set("x-bickr-scheduler", "1");
 		request.headers.set("x-bickr-user-id", owner?.ownerUserId ?? input.id);
 		const response = await env.AGENT_RUNTIME_SERVICE.fetch(request);

@@ -40,7 +40,7 @@ import {
 } from '@bickr/shared/entity-lifecycle';
 import { makeId } from '@bickr/shared/ids';
 import { json } from '@bickr/shared/http';
-import { isCloneRepairOwnerId, type ObjectIndexConvergenceTask, repairOwnedObjectIndex, runObjectIndexConvergenceBatch } from '@bickr/shared/index-repair';
+import { type ObjectIndexConvergenceTask, repairOwnedObjectIndex, runObjectIndexConvergenceBatch } from '@bickr/shared/index-repair';
 import { accountIndexRepairEnvironment, indexedObjectOwner } from './index-repair-owner';
 import {
 	providerEnvironmentSettingsFromBindings,
@@ -534,19 +534,13 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 			}
 			const deletedReferenceHandle = input && typeof input === 'object' ? (input as { deletedReferenceHandle?: unknown }).deletedReferenceHandle : undefined;
 			if (deletedReferenceHandle !== undefined && deletedReferenceHandle !== true) throw new InputError('deletedReferenceHandle must be true.');
-			const compareLinkedClone = input && typeof input === 'object' ? (input as { compareLinkedClone?: unknown }).compareLinkedClone : undefined;
-			if (compareLinkedClone !== undefined && (compareLinkedClone !== true || !context.match[2])) throw new InputError('compareLinkedClone is only supported for bots.');
 			const request = {
 				entityType: context.match[2] ? 'bot' as const : 'user' as const,
 				id: context.match[2] ? decodeURIComponent(context.match[2]) : ownerId,
 				...(documentUpdatedAt ? { documentUpdatedAt } : {}),
 				...(deletedReferenceHandle ? { deletedReferenceHandle: true as const } : {}),
-				...(compareLinkedClone ? { compareLinkedClone: true as const } : {}),
 			};
 			const actualOwner = await indexedObjectOwner(context.env, request);
-			if (request.compareLinkedClone && actualOwner !== null && !isCloneRepairOwnerId(actualOwner)) {
-				return ok({ repair: { kind: 'deferred', reason: 'invalid_candidate' } });
-			}
 			if (!actualOwner) return ok({ repair: { kind: 'missing' } });
 			if (actualOwner !== ownerId) throw new RepositoryError('forbidden', 'This account does not own the index entry.', 403);
 			return ok({ repair: await repairOwnedObjectIndex(context.env, request) });
