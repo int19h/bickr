@@ -1,6 +1,6 @@
 import { type AppEnv, requireCompleteUser } from "../../_auth";
 import { pageErrorResponse } from "../../_errors";
-import { forwardServiceJsonRequest } from "../../_proxy";
+import { forwardServiceJsonRequest, shortMutationReplySuffix } from "../../_proxy";
 
 export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => {
 	try {
@@ -9,7 +9,7 @@ export const onRequestPost: PagesFunction<AppEnv> = async ({ env, request }) => 
 			env.AGENT_RUNTIME,
 			env,
 			request,
-			`/users/${encodeURIComponent(user.id)}/bots/spread-ticks`,
+			`/users/${encodeURIComponent(user.id)}/bots/spread-ticks${shortMutationReplySuffix(request)}`,
 			user.id,
 		);
 	} catch (error) {

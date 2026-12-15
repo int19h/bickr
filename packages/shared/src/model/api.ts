@@ -790,6 +790,8 @@ export type BotGroupList = {
 	members: BotGroupListMember[];
 };
 
+export type ShortBotGroupReply = { groupId: string };
+
 export type BotPublicProfile = {
 	id: string;
 	homeWorldId: string;

@@ -398,8 +398,7 @@ export type BotTickSpreadScheduledBot = {
 	orderRelaxed: boolean;
 };
 
-export type BotTickSpreadResult = {
-	bots: BotSummary[];
+export type BotTickSpreadOutcome = {
 	scheduled: BotTickSpreadScheduledBot[];
 	skipped: {
 		paused: number;
@@ -410,6 +409,8 @@ export type BotTickSpreadResult = {
 	exactHyperperiodSeconds?: number;
 	usedApproximateHorizon: boolean;
 };
+
+export type BotTickSpreadResult = BotTickSpreadOutcome & { bots: BotSummary[] };
 
 export type BotContextBudgetInput = {
 	instructionLanguage?: InstructionLanguagePreference;

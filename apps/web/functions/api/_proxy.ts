@@ -16,6 +16,10 @@ const forwardedServiceRequestHeaders = [
 	"sec-websocket-extensions",
 ];
 
+export function shortMutationReplySuffix(request: Request): "" | "?reply=short" {
+	return new URL(request.url).searchParams.get("reply") === "short" ? "?reply=short" : "";
+}
+
 export function serviceRequest(
 	env: InternalServiceAuthEnv,
 	request: Request,
