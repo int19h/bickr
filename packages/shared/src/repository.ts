@@ -6,7 +6,7 @@ import { factoryText } from './localization';
 import { automaticInstructionLocale, instructionContentLanguage } from './instruction-language';
 import { resolveInstructionLocale } from "./instruction-language";
 import type { EffectiveBotDocument } from "./model";
-import { projectBotDocument, projectBotSummary } from "./internal-documents";
+import { projectBotDocument, projectBotSummary } from "./document-projections";
 import type { BotGroupWriteReply } from "./owner-world-mutation";
 import { commitForumCreation, retryForumCreation } from "./forum-creation";
 import { makeId, randomToken, sha256Hex } from "./ids";
@@ -3850,7 +3850,7 @@ export const linkedCloneRepairDeferralReasons = ["invalid_candidate", "missing_a
 export type LinkedCloneRepairDeferralReason = typeof linkedCloneRepairDeferralReasons[number];
 
 export function validatedCloneRepairDocument(value: unknown): BotDocument | null {
-	const document = projectBotDocument(value);
+	const document = projectBotDocument(value, normalizeBotDefaults);
 	if (!document || document.revision < 0 || !isStoredRepairHandle(document.handle) ||
 		!isStoredRepairHandle(document.homeWorldHandle) || !isStoredRepairTimestamp(document.createdAt) ||
 		!isStoredRepairTimestamp(document.updatedAt) || !document.timeSettings ||
