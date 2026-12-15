@@ -1,5 +1,5 @@
 import type { BotSummary, UpdateBotInput } from "@bickr/shared/model";
-import { Reference, type WorldView } from "../../components/content";
+import { Reference } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
 import { Avatar, Icon, textValue } from "../../ui";
 import { BotRuntimePanel } from "./loop-runtime";
@@ -10,12 +10,10 @@ export function BotLoopScreen({
 	bot,
 	busy,
 	onSave,
-	world,
 }: {
 	bot: BotSummary;
 	busy: boolean;
 	onSave: (botId: string, draft: UpdateBotInput) => Promise<boolean>;
-	world: WorldView;
 }) {
 	return (
 		<div className="main-inner loop-screen">
@@ -34,7 +32,7 @@ export function BotLoopScreen({
 						</h1>
 					<p className="sub">
 						<Reference isBot kind="bot" name={bot.handle} /> in{" "}
-						<Reference kind="world" name={world.handle} />. Internal loop transcript and controls.
+						<Reference kind="world" name={bot.homeWorldHandle} />. Internal loop transcript and controls.
 					</p>
 				</div>
 				<div className="actions">

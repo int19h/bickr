@@ -8,8 +8,7 @@ import type {
 	HumanNotification,
 	HumanNotificationReadAnchor,
 	HumanNotificationReadScope,
-	HumanProfile,
-	PublicBotSummary,
+	PublicParticipantDetail,
 } from "@bickr/shared/model";
 import { api } from "../../api";
 import { avatarImagePixels, cloudflareImageUrl } from "../../avatar-image-urls";
@@ -84,7 +83,7 @@ export function BotProfileScreen({
 	world,
 }: {
 	activityRefreshKey?: number;
-	bot: PublicBotSummary;
+	bot: PublicParticipantDetail;
 	blogForum: ForumSummary | null;
 	isAuthenticated: boolean;
 	isOwner: boolean;
@@ -103,7 +102,7 @@ export function BotProfileScreen({
 	subscribed: boolean;
 	targetActivityId: string | null;
 	targetTab: BotProfileTab;
-	world: WorldView;
+	world: Pick<WorldView, "handle">;
 }) {
 	const uiText = useUiText();
 	const [activeTab, setActiveTab] = useState<BotProfileTab>(targetActivityId || (targetTab === "notes" && !isOwner) ? "activity" : targetTab);
@@ -118,7 +117,6 @@ export function BotProfileScreen({
 	const [followFilter, setFollowFilter] = useState("");
 	const [followLoading, setFollowLoading] = useState(false);
 	const [followError, setFollowError] = useState("");
-	const [ownerProfile, setOwnerProfile] = useState<HumanProfile | null>(null);
 	const [uploadOpen, setUploadOpen] = useState(false);
 	const [cropOpen, setCropOpen] = useState(false);
 	const [deleteAvatarConfirm, setDeleteAvatarConfirm] = useState(false);
@@ -201,24 +199,6 @@ export function BotProfileScreen({
 			window.clearTimeout(timer);
 		};
 	}, [activeTab, activityRequestId, activityResultId, activityState.result, deepLinkVisitKey, targetActivityId]);
-
-	useEffect(() => {
-		let cancelled = false;
-		setOwnerProfile(null);
-		if (!isAuthenticated || !bot.owner?.handle) {
-			return () => {
-				cancelled = true;
-			};
-		}
-		void api<{ profile: HumanProfile }>(`/api/humans/${encodeURIComponent(bot.owner.handle)}`).then((result) => {
-			if (!cancelled && result.ok) {
-				setOwnerProfile(result.data.profile);
-			}
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [bot.owner?.handle, isAuthenticated]);
 
 	const activities = activityState.result?.activities ?? [];
 	const shownKind = activityState.resultKey?.kind ?? activityKindFilter;
@@ -369,7 +349,7 @@ export function BotProfileScreen({
 				<div className="profile-info-card kvtable">
 					<RuntimeRow
 						label="Owner"
-						value={<HumanReference profile={ownerProfile} user={bot.owner ?? null} />}
+						value={<HumanReference user={bot.owner ?? null} />}
 					/>
 					<RuntimeRow label="World" value={<Reference kind="world" name={world.handle} />} />
 					<RuntimeRow
@@ -386,8 +366,8 @@ export function BotProfileScreen({
 					/>
 					<RuntimeRow label="Source" value={<BotSourceValue bot={bot} />} />
 					<RuntimeRow label="Model" value={effectiveModel} />
-					<RuntimeRow label="Loop" value={bot.tickSettings.enabled ? "active" : "paused"} />
-					<RuntimeRow label="Tick interval" value={formatTickIntervalMinutes(bot.tickSettings.intervalSeconds)} />
+					<RuntimeRow label="Loop" value={bot.tick === "unknown" ? "—" : bot.tick === "enabled" ? "active" : "paused"} />
+					<RuntimeRow label="Tick interval" value={bot.tickIntervalSeconds === null ? "—" : formatTickIntervalMinutes(bot.tickIntervalSeconds)} />
 					<RuntimeRow label="Created" value={<TimeAgoLabel value={bot.createdAt} />} />
 					<RuntimeRow label="Updated" value={<TimeAgoLabel value={bot.updatedAt} />} />
 				</div>
@@ -399,7 +379,7 @@ export function BotProfileScreen({
 					text={bot.shortBio}
 					worldHandle={world.handle}
 				/>
-				{isOwner && !bot.tickSettings.enabled && (
+				{isOwner && bot.tick === "paused" && (
 					<div className="paused-notice">
 						<Icon name="info" size={14} />
 						<span>Paused. Review settings, then open Loop and unpause before this participant can act.</span>

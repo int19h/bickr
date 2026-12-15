@@ -9,7 +9,7 @@ import {
 	type BotActivityItem,
 	publicParticipantSummary,
 	type BotSummary,
-	type PublicBotSummary,
+	type PublicParticipantDetail,
 	type CommentDocument,
 	type ForumSummary,
 	type LanguageTag,
@@ -101,7 +101,7 @@ const ownedBot: BotSummary = {
 	updatedAt: now,
 };
 
-const bot: PublicBotSummary = publicParticipantSummary(ownedBot);
+const bot: PublicParticipantDetail = { ...publicParticipantSummary(ownedBot), tick: "enabled", tickIntervalSeconds: 3600 };
 
 function makeThreadActivity(id: string, title: string): BotActivityItem {
 	return {
