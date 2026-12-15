@@ -3154,6 +3154,41 @@ describe("compact-list review regressions", () => {
 		expect(requests.filter((path) => path === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
 	});
 
+	it("shows world participant loading and retry only on the Bots tab", async () => {
+		const { primary, scout, routes, requests } = participantFixture();
+		const held = holdResponse();
+		const worldReads = () => requests.filter((request) => request === `${worldList}?view=list`).length;
+		routes.set(worldList, () => held.promise);
+		const checkOtherTabs = async () => {
+			const activeTab = () => main().querySelector('[role="tab"][aria-selected="true"]')?.textContent?.toLowerCase();
+			for (const tab of ["forums", "activity", "notifications"]) {
+				await navigateTo(`/w/primary?tab=${tab}`);
+				await waitForUi(() => activeTab()?.includes(tab) ?? false);
+				expect(activeTab()).toContain(tab);
+				expect(main().textContent).not.toContain("Loading the list…");
+				expect(main().textContent).not.toContain("Could not load the list.");
+			}
+		};
+
+		await openApp("/w/primary?tab=forums");
+		await checkOtherTabs();
+		await navigateTo("/w/primary?tab=bots");
+		expect(main().textContent).toContain("Loading the list…");
+		expect(findButton(main(), "Refresh")).toBeUndefined();
+		await navigateTo("/w/primary?tab=activity");
+		await held.resolve(outage());
+		await checkOtherTabs();
+		expect(worldReads()).toBe(1);
+
+		await navigateTo("/w/primary?tab=bots");
+		expect(main().textContent).toContain("Could not load the list.");
+		routes.set(worldList, () => okJson({ worldId: primary.id, bots: [scout] }));
+		await click("Refresh", main());
+		expect(main().textContent).toContain("Owned scout");
+		expect(main().textContent).not.toContain("Could not load the list.");
+		expect(worldReads()).toBe(2);
+	});
+
 	it("R2.9 logs each accepted overflow once with its collection and cap", async () => {
 		const { routes } = participantFixture();
 		const log = vi.spyOn(console, "warn").mockImplementation(() => {});
