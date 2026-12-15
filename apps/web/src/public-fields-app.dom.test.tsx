@@ -1330,11 +1330,12 @@ function participantFixture() {
 		});
 		const values = [...rows.values()];
 		if (path === "/api/me/bots") return okJson({ bots: values.filter((bot) => bot.ownerUserId === result.viewer.id) });
-		if (path.endsWith("/bots")) return okJson({ bots: [], worldId: primary.id });
+		const worldId = path.includes("/second/") ? second.id : primary.id;
+		if (path.endsWith("/bots")) return okJson({ bots: [], worldId });
 		const detail = detailResponse(path, values, method);
 		if (detail) return detail;
 		if (path.endsWith("/forums")) return okJson({ forums: [] });
-		if (path.endsWith("/groups")) return okJson({ groups: [] });
+		if (path.endsWith("/groups")) return okJson({ groups: [], worldId });
 		if (path.endsWith("/subscriptions")) return okJson({ subscriptions: [] });
 		if (path.endsWith("/notifications")) return okJson({ unreadCount: 0, notifications: [] });
 		if (path.endsWith("/discord-invite")) return okJson({ dismissed: true });
@@ -1531,6 +1532,22 @@ describe("participant detail visits", () => {
 		]);
 		await held.resolve(outage());
 		await flushUi();
+	});
+
+	it("publishes the latest complete world list and drops an obsolete failure", async () => {
+		const { routes, scout, primary, requests } = participantFixture();
+		const worldList = "GET /api/worlds/primary/bots";
+		const first = holdResponse();
+		routes.set(worldList, () => first.promise);
+		await openApp("/w/primary?tab=bots");
+		expect(requests).toContain(worldList);
+		routes.set(worldList, () => okJson({ worldId: primary.id, bots: [publicParticipantSummary(scout)] }));
+		await click("Refresh");
+		expect(box.querySelector(".bot-card")?.textContent).toContain("Owned scout");
+		await first.resolve(outage());
+		await flushUi();
+		expect(box.querySelector(".bot-card")?.textContent).toContain("Owned scout");
+		expect(box.querySelector(".toast-error")).toBeNull();
 	});
 
 	it("keeps the named world and shows a final state even with an unrelated world list", async () => {
@@ -2253,7 +2270,7 @@ describe("participant detail visits", () => {
 		const { routes, scout, requests } = fixture;
 		await openApp("/w/primary/u/scout");
 		const latest = { ...scout, shortBio: localizedText("Fresh public bio", en) };
-		routes.set("GET /api/worlds/primary/bots", () => okJson({ bots: [publicParticipantSummary(latest)] }));
+		routes.set("GET /api/worlds/primary/bots", () => okJson({ worldId: latest.homeWorldId, bots: [publicParticipantSummary(latest)] }));
 		routes.set(`GET ${scoutPublicPath}`, outage);
 		await click("Refresh");
 		expect(box.textContent).toContain("Owned bio.");

@@ -143,6 +143,8 @@ import {
 	useToasts,
 } from "./ui";
 import { runApiAction } from "./use-api";
+import { useRequestIdentity } from "./use-request-identity";
+import { participantListFailure, worldListRequests, type ParticipantListRead } from "./participant-list-read";
 import { botTickStartConcurrency, mapWithConcurrency } from "./bounded-concurrency";
 
 import {
@@ -158,7 +160,6 @@ type OwnerReadState =
 	| { status: "loading" }
 	| { status: "ready" }
 	| { status: "error"; reason: "unauthorized" | "unavailable" | "failed" };
-type OwnedBotsReadState = { status: "idle" | "loading" | "ready" | "failed" | "denied" };
 function participantScope(generation: number, visit: number, target: ParticipantRoute): string {
 	return JSON.stringify([generation, visit, target.homeWorldHandle, target.handle]);
 }
@@ -283,13 +284,22 @@ function App() {
 	const [ownedWorldState, setOwnedWorldState] = useState<OwnerReadState>({ status: "idle" });
 	const ownedWorldRequestIdRef = useRef(0);
 	const activeOwnedWorldTargetRef = useRef<{ viewerId: string; worldId: string } | null>(null);
-	const [ownedBotsRead, setOwnedBotsReadState] = useState<OwnedBotsReadState>({ status: "idle" });
-	const ownedBotsReadRef = useRef<OwnedBotsReadState>({ status: "idle" });
-	function setOwnedBotsRead(next: OwnedBotsReadState): void {
+	const [ownedBotsRead, setOwnedBotsReadState] = useState<ParticipantListRead>({ kind: "pending" });
+	const ownedBotsReadRef = useRef<ParticipantListRead>({ kind: "pending" });
+	function setOwnedBotsRead(next: ParticipantListRead): void {
 		ownedBotsReadRef.current = next;
 		setOwnedBotsReadState(next);
 	}
-	const ownedBotsRequestIdRef = useRef(0);
+	const ownerListRequests = useRequestIdentity();
+	const profileRequests = useRequestIdentity();
+	const [worldBotRequests] = useState(worldListRequests);
+	const [groupRequests] = useState(worldListRequests);
+	const [, setWorldBotsRead] = useState<Record<string, ParticipantListRead>>({});
+	const [, setGroupsRead] = useState<Record<string, ParticipantListRead>>({});
+	useLayoutEffect(() => () => {
+		worldBotRequests.clear();
+		groupRequests.clear();
+	}, [worldBotRequests, groupRequests]);
 	const ownedBotsAbortRef = useRef<AbortController | null>(null);
 	const participantAccessRef = useRef(0);
 	const privateDetailControls = useRef<{ clear: () => void; invalidate: () => void } | null>(null);
@@ -562,11 +572,18 @@ function App() {
 		setCloneChoice(null);
 		setCreateBotWorldHandle(null);
 		ownedBotWriteSeqByIdRef.current.clear();
-		ownedBotsRequestIdRef.current += 1;
+		ownerListRequests.invalidate();
+		profileRequests.invalidate();
+		worldBotRequests.clear();
+		groupRequests.clear();
+		setWorldBotsRead({});
+		setGroupsRead({});
+		setBotGroupsByWorld({});
+		setUserProfile(null);
 		ownedBotsAbortRef.current?.abort();
 		ownedBotsAbortRef.current = null;
 		setBots([]);
-		setOwnedBotsRead({ status: "idle" });
+		setOwnedBotsRead({ kind: "pending" });
 		clearOwnedWorld();
 		resetForumStateForViewerChange();
 	}
@@ -592,14 +609,15 @@ function App() {
 	}, [effectiveUiLocale]);
 
 	useEffect(() => {
-		if (activeWorldHandle) {
-			void loadForums(activeWorldHandle);
-			void loadWorldBots(activeWorldHandle);
-			if (session.authenticated && session.user?.profileComplete) {
-				void loadBotGroups(activeWorldHandle);
-			}
-		}
+		if (activeWorldHandle) void loadForums(activeWorldHandle);
 	}, [activeWorldHandle, session.authenticated, session.user?.id, session.user?.profileComplete]);
+
+	const activeListWorldId = worlds.find((world) => world.handle === activeWorldHandle)?.id;
+	useEffect(() => {
+		if (!activeWorldHandle || !activeListWorldId) return;
+		void loadWorldBots(activeWorldHandle);
+		if (session.authenticated && session.user?.profileComplete) void loadBotGroups(activeWorldHandle);
+	}, [activeWorldHandle, activeListWorldId, session.authenticated, session.user?.id, session.user?.profileComplete]);
 
 	useEffect(() => {
 		if (!session.authenticated || !session.user) {
@@ -735,7 +753,7 @@ function App() {
 		};
 	}, [publicScope, knownParticipant, activePublicBot]);
 
-	const accessDenied = ownedBotsRead.status === "denied";
+	const accessDenied = ownedBotsRead.kind === "denied";
 	const ownerScope = publicScope && knownParticipant && !accessDenied ? ownerDetailScope(publicScope, knownParticipant) : null;
 	const cloneScope = cloneChoice && createBotWorldHandle && !accessDenied
 		? ownerDetailScope(String(viewerGeneration), cloneChoice) : null;
@@ -1293,7 +1311,7 @@ function App() {
 				await loadBots(nextViewerId, { fallbackError: "Failed to load app data." });
 			} else {
 				setBots([]);
-				setOwnedBotsRead({ status: "idle" });
+				setOwnedBotsRead({ kind: "pending" });
 				clearOwnedWorld();
 			}
 		} catch (error) {
@@ -1363,48 +1381,56 @@ function App() {
 		return null;
 	}
 
+	async function readWorldList<T extends { worldId: string }, Rows>(
+		worldHandle: string, collection: "bots" | "groups", publish: (result: T) => Rows,
+	): Promise<Rows | null> {
+		const worldId = worlds.find((world) => world.handle === worldHandle)?.id;
+		if (!worldId) return null;
+		const generation = viewerGenerationRef.current;
+		const viewerId = previousViewerIdRef.current;
+		const requests = collection === "bots" ? worldBotRequests : groupRequests;
+		const setRead = collection === "bots" ? setWorldBotsRead : setGroupsRead;
+		const current = requests.begin(worldHandle);
+		setRead((reads) => ({ ...reads, [worldHandle]: { kind: reads[worldHandle]?.kind === "current" ? "stale" : "pending" } }));
+		const result = await api<T>(`/api/worlds/${encodeURIComponent(worldHandle)}/${collection}`, { includeFailureStatus: true });
+		if (!current() || generation !== viewerGenerationRef.current || viewerId !== previousViewerIdRef.current) return null;
+		if (!result.ok || result.data?.worldId !== worldId) {
+			const failed = result.ok ? { kind: "failed" as const, message: uiText.ownerState.participantLoadError } : participantListFailure(result);
+			setRead((reads) => ({ ...reads, [worldHandle]: failed }));
+			if (failed.kind !== "denied") reportError(result.ok ? uiText.ownerState.participantLoadError : result.message);
+			return null;
+		}
+		const rows = publish(result.data);
+		setRead((reads) => ({ ...reads, [worldHandle]: { kind: "current" } }));
+		return rows;
+	}
+
 	async function loadWorldBots(worldHandle: string): Promise<PublicBotSummary[]> {
 		const startedMutationSeq = ownedBotsMutationSeqRef.current;
-		const viewer = viewerGenerationRef.current;
-		const result = await api<{ bots: PublicBotSummary[] }>(
-			`/api/worlds/${encodeURIComponent(worldHandle)}/bots`,
-		);
-		if (viewer !== viewerGenerationRef.current) return [];
-		if (!result.ok) {
-			reportError(result.message);
-			return [];
-		}
-		// Reuse the fleet's write ordering for saves during the initial world read.
-		const newerRows = botsRef.current.filter((bot) => bot.homeWorldHandle === worldHandle
-			&& (ownedBotWriteSeqByIdRef.current.get(bot.id)?.seq ?? 0) > startedMutationSeq);
-		const publicBots = reconcileBotList(
-			newerRows.map((bot) => publicParticipantSummary(bot)),
-			result.data.bots.map((bot) => publicParticipantSummary(bot)),
-			ownedBotWriteSeqByIdRef.current,
-			startedMutationSeq,
-		);
-		setBotsByWorld((current) => ({ ...current, [worldHandle]: publicBots }));
-		setWorlds((current) =>
-			current.map((world) =>
-				world.handle === worldHandle ? { ...world, botCount: publicBots.length } : world,
-			),
-		);
-		return publicBots;
+		return await readWorldList<{ worldId: string; bots: PublicBotSummary[] }, PublicBotSummary[]>(worldHandle, "bots", (result) => {
+			const newerRows = botsRef.current.filter((bot) => bot.homeWorldHandle === worldHandle
+				&& (ownedBotWriteSeqByIdRef.current.get(bot.id)?.seq ?? 0) > startedMutationSeq);
+			const publicBots = reconcileBotList(
+				newerRows.map((bot) => publicParticipantSummary(bot)),
+				result.bots.map((bot) => publicParticipantSummary(bot)),
+				ownedBotWriteSeqByIdRef.current,
+				startedMutationSeq,
+			);
+			setBotsByWorld((current) => ({ ...current, [worldHandle]: publicBots }));
+			setWorlds((current) =>
+				current.map((world) =>
+					world.handle === worldHandle ? { ...world, botCount: publicBots.length } : world,
+				),
+			);
+			return publicBots;
+		}) ?? [];
 	}
 
 	async function loadBotGroups(worldHandle: string): Promise<BotGroupSummary[]> {
-		const result = await api<{ groups: BotGroupSummary[] }>(
-			`/api/worlds/${encodeURIComponent(worldHandle)}/groups`,
-		);
-		if (!result.ok) {
-			if (result.error !== "unauthorized" && result.error !== "forbidden") {
-				reportError(result.message);
-			}
-			setBotGroupsByWorld((current) => ({ ...current, [worldHandle]: [] }));
-			return [];
-		}
-		setBotGroupsByWorld((current) => ({ ...current, [worldHandle]: result.data.groups }));
-		return result.data.groups;
+		return await readWorldList<{ worldId: string; groups: BotGroupSummary[] }, BotGroupSummary[]>(worldHandle, "groups", (result) => {
+			setBotGroupsByWorld((current) => ({ ...current, [worldHandle]: result.groups }));
+			return result.groups;
+		}) ?? [];
 	}
 
 	function updateForumThreadIntent(
@@ -1792,12 +1818,12 @@ function App() {
 	function denyParticipantAccess(): void {
 		participantAccessRef.current += 1;
 		privateDetailControls.current?.clear();
-		ownedBotsRequestIdRef.current += 1;
+		ownerListRequests.invalidate();
 		ownedBotsAbortRef.current?.abort();
 		ownedBotsAbortRef.current = null;
 		setCloneChoice(null);
 		setBots([]);
-		setOwnedBotsRead({ status: "denied" });
+		setOwnedBotsRead({ kind: "denied" });
 	}
 
 	async function loadBots(
@@ -1805,21 +1831,21 @@ function App() {
 		options: { fallbackError?: string; keepDenial?: boolean } = {},
 	): Promise<BotSummary[]> {
 		const startedViewerGen = viewerGenerationRef.current;
-		const requestId = ++ownedBotsRequestIdRef.current;
+		const current = ownerListRequests.begin();
 		ownedBotsAbortRef.current?.abort();
 		if (!expectedUserId) {
 			ownedBotsAbortRef.current = null;
 			setBots([]);
-			setOwnedBotsRead({ status: "idle" });
+			setOwnedBotsRead({ kind: "pending" });
 			return [];
 		}
 		const startedMutationSeq = ownedBotsMutationSeqRef.current;
 		const controller = new AbortController();
 		ownedBotsAbortRef.current = controller;
-		if (!options.keepDenial) setOwnedBotsRead({ status: "loading" });
+		if (!options.keepDenial) setOwnedBotsRead({ kind: botsRef.current.length ? "stale" : "pending" });
 		const result = await api<{ bots: BotSummary[] }>("/api/me/bots", { signal: controller.signal, includeFailureStatus: true });
 		if (ownedBotsAbortRef.current === controller) ownedBotsAbortRef.current = null;
-		if (requestId !== ownedBotsRequestIdRef.current || viewerGenerationRef.current !== startedViewerGen
+		if (!current() || viewerGenerationRef.current !== startedViewerGen
 			|| previousViewerIdRef.current !== expectedUserId) return [];
 		if (result.ok) {
 			if (result.data.bots.some((bot) => bot.ownerUserId !== expectedUserId)) {
@@ -1827,29 +1853,31 @@ function App() {
 				return [];
 			}
 			setBots((current) => reconcileBotList(current, result.data.bots, ownedBotWriteSeqByIdRef.current, startedMutationSeq));
-			setOwnedBotsRead({ status: "ready" });
+			setOwnedBotsRead({ kind: "current" });
 			return result.data.bots;
 		}
 		if (result.error === "unauthorized" || result.status === 401) {
 			denyParticipantAccess();
 			return [];
 		}
-		if (!options.keepDenial) setOwnedBotsRead({ status: "failed" });
+		if (!options.keepDenial) setOwnedBotsRead(participantListFailure(result));
 		reportError(result.message || options.fallbackError || uiText.ownerState.participantLoadError);
 		return [];
 	}
 
 	async function loadUserProfile(): Promise<UserProfile | null> {
+		const viewerId = previousViewerIdRef.current;
+		if (!viewerId) return null;
+		const generation = viewerGenerationRef.current;
+		const current = profileRequests.begin();
 		const result = await api<{ profile: UserProfile }>("/api/me/profile");
-		if (result.ok) {
+		if (!current() || viewerGenerationRef.current !== generation || previousViewerIdRef.current !== viewerId) return null;
+		if (result.ok && result.data?.profile?.id === viewerId) {
 			setUserProfile(result.data.profile);
 			return result.data.profile;
 		}
-		if (result.error === "unauthorized") {
-			setUserProfile(null);
-			return null;
-		}
-		reportError(result.message);
+		if (!result.ok && result.error === "unauthorized") setUserProfile(null);
+		else reportError(result.ok ? uiText.ownerState.participantLoadError : result.message);
 		return null;
 	}
 
@@ -2524,7 +2552,7 @@ function App() {
 				&& previousViewerIdRef.current === expectedOwnerId
 				&& expectedOwnerId !== null
 				&& createdBot.ownerUserId === expectedOwnerId
-				&& ownedBotsReadRef.current.status !== "denied"
+				&& ownedBotsReadRef.current.kind !== "denied"
 				&& ownedBotWriteSeqByIdRef.current.get(createdBot.id)?.kind !== "delete"
 			) {
 				const writeSeq = ++ownedBotsMutationSeqRef.current;
@@ -2648,7 +2676,7 @@ function App() {
 		const viewer = viewerGeneration;
 		const access = accessAtRender;
 		return () => viewer === viewerGenerationRef.current && access === participantAccessRef.current
-			&& ownedBotsReadRef.current.status !== "denied";
+			&& ownedBotsReadRef.current.kind !== "denied";
 	}
 
 	function liveViewDependsOnParticipant(bot: ParticipantIdentity): boolean {
@@ -2818,7 +2846,7 @@ function App() {
 				.filter((bot) => currentOwnerId !== null && bot.ownerUserId === currentOwnerId)
 				.map((bot) => [bot.id, bot]),
 		);
-		if (ownedSavedById.size > 0 && ownedBotsReadRef.current.status !== "denied") {
+		if (ownedSavedById.size > 0 && ownedBotsReadRef.current.kind !== "denied") {
 			const eligible = new Map<string, BotSummary>();
 			for (const [botId, saved] of ownedSavedById) {
 				if (ownedBotWriteSeqByIdRef.current.get(botId)?.kind === "delete") {
@@ -2937,7 +2965,7 @@ function App() {
 					ownedBotsAbortRef.current?.abort();
 					ownedBotsAbortRef.current = null;
 					setBots([]);
-					setOwnedBotsRead({ status: "idle" });
+					setOwnedBotsRead({ kind: "pending" });
 					clearOwnedWorld();
 				}
 				setSession({ authenticated: false, user: null });
@@ -3067,7 +3095,7 @@ function App() {
 			ownedBotsAbortRef.current?.abort();
 			ownedBotsAbortRef.current = null;
 			setBots([]);
-			setOwnedBotsRead({ status: "idle" });
+			setOwnedBotsRead({ kind: "pending" });
 			clearOwnedWorld();
 		}
 		setSession({ authenticated: false, user: null });
@@ -3552,8 +3580,8 @@ function App() {
 					)}
 					{route === "my-bots" && (
 						currentUser ?
-							ownedBots.length === 0 && (ownedBotsRead.status === "denied" || ownedBotsRead.status === "failed") ?
-								renderParticipantOwnerFallback(ownedBotsRead.status === "denied" ? "unauthorized" : "failed")
+							ownedBots.length === 0 && (ownedBotsRead.kind === "denied" || ownedBotsRead.kind === "failed") ?
+								renderParticipantOwnerFallback(ownedBotsRead.kind === "denied" ? "unauthorized" : "failed")
 							:	<MyBotsScreen
 									bots={ownedBots}
 									onDeleteBots={deleteBots}
