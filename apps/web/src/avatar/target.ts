@@ -67,7 +67,7 @@ export type AvatarTarget<TMutationResponse, TSaved> = {
 	};
 	kind: AvatarTargetKind;
 	owner: AvatarTargetOwner;
-	readSaved(response: TMutationResponse): { affectedBots?: BotSummary[]; saved: TSaved };
+	readSaved(response: TMutationResponse): { affectedBots?: BotSummary[]; saved: TSaved; prompt: string };
 	uiText: {
 		cropEmpty: string;
 		discardedSettings: string;
@@ -122,7 +122,7 @@ export function botAvatarTarget(bot: BotSummary): AvatarTarget<BotMutationRespon
 				},
 			],
 		},
-		readSaved: (response) => ({ saved: response.bot, affectedBots: response.affectedBots }),
+		readSaved: (response) => ({ saved: response.bot, affectedBots: response.affectedBots, prompt: localizedTextString(response.bot.inferenceSettings.imageGeneration?.prompt) }),
 		uiText: {
 			cropEmpty: "This participant does not have an avatar to crop.",
 			discardedSettings: "Participant image generation settings reset.",
@@ -163,7 +163,7 @@ export function userAvatarTarget(profile: UserAvatarTargetInput): AvatarTarget<U
 			prompt: localizedTextString(profile.inferenceSettings?.imageGeneration?.prompt),
 			promptFillOptions: [{ ...currentAvatarPromptFill, visibleWhenUnavailable: false }],
 		},
-		readSaved: (response) => ({ saved: response.profile }),
+		readSaved: (response) => ({ saved: response.profile, prompt: localizedTextString(response.profile.inferenceSettings?.imageGeneration?.prompt) }),
 		uiText: {
 			cropEmpty: "Your profile does not have an avatar to crop.",
 			discardedSettings: "Profile image generation settings reset.",
@@ -214,7 +214,7 @@ export function worldAvatarTarget(world: WorldSummary): AvatarTarget<WorldMutati
 				},
 			],
 		},
-		readSaved: (response) => ({ saved: response.world }),
+		readSaved: (response) => ({ saved: response.world, prompt: localizedTextString(response.world.imageGeneration?.prompt) }),
 		uiText: {
 			cropEmpty: "This world does not have an avatar to crop.",
 			discardedSettings: "World image generation settings reset.",

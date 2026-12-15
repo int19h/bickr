@@ -96,16 +96,6 @@ export function hasOwn<T>(record: Record<string, T>, key: string): boolean {
 	return Object.prototype.hasOwnProperty.call(record, key);
 }
 
-export function findKnownBot(
-	botId: string,
-	ownedBots: BotSummary[],
-	botsByWorld: Record<string, PublicBotSummary[]>,
-): BotSummary | PublicBotSummary | null {
-	return ownedBots.find((bot) => bot.id === botId) ??
-		Object.values(botsByWorld).flat().find((bot) => bot.id === botId) ??
-		null;
-}
-
 export function sortBotsForCascadeDelete(bots: BotSummary[]): BotSummary[] {
 	const byId = new Map(bots.map((bot) => [bot.id, bot]));
 	const depthCache = new Map<string, number>();

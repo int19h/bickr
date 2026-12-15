@@ -133,3 +133,12 @@ describe("apiResponseErrorMessage", () => {
 		await expect(apiResponseErrorMessage(response)).resolves.toBe("Bad Gateway");
 	});
 });
+
+it("exposes the HTTP status when requested even if the error body is not JSON", async () => {
+	mockFetch(new Response("Authentication required", { status: 401 }));
+	await expect(api("/api/me/bots/id", { includeFailureStatus: true })).resolves.toMatchObject({
+		ok: false,
+		error: "server_error",
+		status: 401,
+	});
+});

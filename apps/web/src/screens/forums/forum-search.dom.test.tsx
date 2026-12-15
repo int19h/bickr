@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { localizedText, publicWorldListSummary, type ForumSummary, type LanguageTag, type ThreadSummary, type WorldSummary } from "@bickr/shared/model";
 import App from "../../App";
 import { api } from "../../api";
+import { ownerPublicDetail } from "../../participant-detail";
 import type { WorldView } from "../../components/content";
 import { ForumPage, type ForumShownView, type ForumThreadRefreshOptions } from "./forum-page";
 
@@ -1701,6 +1702,8 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 						}
 					: url.pathname === "/api/worlds" ? { worlds: [world] }
 					: url.pathname === `/api/me/worlds/${world.id}` ? { world: currentOwnedWorld }
+					: url.pathname === `/api/worlds/${world.handle}/bots/${ownedBot.handle}` ? { bot: ownerPublicDetail(ownedBot) }
+					: url.pathname === `/api/me/bots/${ownedBot.id}` && authenticated ? { bot: ownedBot }
 					: url.pathname === "/api/bots" || url.pathname === "/api/me/bots" ? { bots: authenticated ? [ownedBot] : [] }
 					: url.pathname === "/api/me/notifications" ? { notifications: [], unreadCount: 0 }
 					: url.pathname === "/api/me/subscriptions" ? { subscriptions: [] }

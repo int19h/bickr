@@ -3,7 +3,7 @@ import { BodyReadTimeoutError, withBodyDeadline } from "@bickr/shared/bounded-bo
 
 export type ApiSuccess<T> = { ok: true; data: T };
 /** `details` carries typed causes; owner screens branch on it, never on `message`. */
-export type ApiFailure = { ok: false; error: string; message: string; details?: ApiErrorDetails };
+export type ApiFailure = { ok: false; error: string; message: string; details?: ApiErrorDetails; status?: number };
 export type ApiResult<T> = ApiSuccess<T> | ApiFailure;
 
 export type ApiRequestOptions = {
@@ -13,6 +13,7 @@ export type ApiRequestOptions = {
 	signal?: AbortSignal;
 	/** Upper bound on the whole request, after which it is reported as a timeout. */
 	timeoutMs?: number;
+	includeFailureStatus?: boolean;
 };
 
 export async function api<T = unknown>(
@@ -54,29 +55,35 @@ async function requestJson<T>(
 	} catch {
 		return { ok: false, error: "network_error", message: "Network request failed." };
 	}
+	const failure = (result: ApiFailure): ApiFailure =>
+		options?.includeFailureStatus ? { ...result, status: response.status } : result;
 	let text: string;
 	try {
 		text = await response.text();
 	} catch {
-		return { ok: false, error: "network_error", message: "Failed to read the network response." };
+		return failure({ ok: false, error: "network_error", message: "Failed to read the network response." });
 	}
 	let payload: unknown = null;
 	try {
 		payload = text ? JSON.parse(text) : null;
 	} catch {
-		return {
+		return failure({
 			ok: false,
 			error: "server_error",
 			message: response.ok ? "Response was not JSON." : response.statusText,
-		};
+		});
 	}
 	if (payload && typeof payload === "object" && "ok" in payload) {
-		return payload as ApiResult<T>;
+		const result = payload as ApiResult<T>;
+		if (options?.includeFailureStatus && !response.ok && result.ok) {
+			return failure({ ok: false, error: "server_error", message: response.statusText });
+		}
+		return result.ok ? result : failure(result);
 	}
 	if (response.ok) {
 		return { ok: true, data: payload as T };
 	}
-	return { ok: false, error: "server_error", message: response.statusText || "Request failed." };
+	return failure({ ok: false, error: "server_error", message: response.statusText || "Request failed." });
 }
 
 export async function apiResponseErrorMessage(response: Response): Promise<string> {

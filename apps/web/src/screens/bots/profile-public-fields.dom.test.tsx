@@ -7,7 +7,6 @@ import {
 	publicWorldListSummary,
 	type BotSummary,
 	type LanguageTag,
-	type PublicBotSummary,
 } from "@bickr/shared/model";
 import { ReferenceDataContext, type WorldView } from "../../components/content";
 import { BotProfileScreen } from "./profile";
@@ -92,7 +91,8 @@ const fullOwnedBot: BotSummary = {
 	updatedAt: now,
 };
 
-const publicBot: PublicBotSummary = publicParticipantSummary(fullOwnedBot);
+const publicBot = publicParticipantSummary(fullOwnedBot);
+const publicDetail = { ...publicBot, tick: "enabled" as const, tickIntervalSeconds: 3600 };
 
 let box: HTMLDivElement;
 let root: Root;
@@ -135,8 +135,8 @@ afterEach(async () => {
 	vi.unstubAllGlobals();
 });
 
-describe("BotProfileScreen with PublicBotSummary", () => {
-	it("renders a non-owner profile cleanly from PublicBotSummary alone without private fields", async () => {
+describe("BotProfileScreen with PublicParticipantDetail", () => {
+	it("renders a non-owner profile cleanly from PublicParticipantDetail alone without private fields", async () => {
 		await act(async () => {
 			root.render(
 				<ReferenceDataContext.Provider
@@ -152,7 +152,7 @@ describe("BotProfileScreen with PublicBotSummary", () => {
 					<BotProfileScreen
 						activityRefreshKey={0}
 						blogForum={null}
-						bot={publicBot}
+						bot={publicDetail}
 						isAuthenticated={false}
 						isOwner={false}
 						onAvatarUpdated={() => {}}
@@ -189,7 +189,7 @@ describe("BotProfileScreen with PublicBotSummary", () => {
 		expect(text).not.toContain("Notes");
 	});
 
-	it("renders owner controls when ownedBot is provided alongside PublicBotSummary", async () => {
+	it("renders owner controls when ownedBot is provided alongside PublicParticipantDetail", async () => {
 		await act(async () => {
 			root.render(
 				<ReferenceDataContext.Provider
@@ -205,7 +205,7 @@ describe("BotProfileScreen with PublicBotSummary", () => {
 					<BotProfileScreen
 						activityRefreshKey={0}
 						blogForum={null}
-						bot={publicBot}
+						bot={publicDetail}
 						isAuthenticated={true}
 						isOwner={true}
 						onAvatarUpdated={() => {}}
@@ -251,7 +251,7 @@ describe("BotProfileScreen with PublicBotSummary", () => {
 					<BotProfileScreen
 						activityRefreshKey={0}
 						blogForum={null}
-						bot={publicBot}
+						bot={publicDetail}
 						isAuthenticated={true}
 						isOwner={true}
 						onAvatarUpdated={() => {}}
@@ -281,9 +281,9 @@ describe("BotProfileScreen with PublicBotSummary", () => {
 
 	it("shows a translated failure state in notes when the owner read fails or loses access", async () => {
 		for (const [status, expected] of [
-			["failed", "Owner settings could not be loaded right now. Use Refresh to try again."],
+			["failed", "Participant settings could not be loaded right now. Use Refresh to try again."],
 			["unauthorized", "Your session no longer has owner access to this participant."],
-			["unavailable", "This participant was not found in your account list. Use Refresh to try again."],
+			["unavailable", "This participant is unavailable. Use Refresh to try again."],
 		] as const) {
 			await act(async () => {
 				root.render(
@@ -300,7 +300,7 @@ describe("BotProfileScreen with PublicBotSummary", () => {
 						<BotProfileScreen
 							activityRefreshKey={0}
 							blogForum={null}
-							bot={publicBot}
+							bot={publicDetail}
 							isAuthenticated={true}
 							isOwner={true}
 							onAvatarUpdated={() => {}}

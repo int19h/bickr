@@ -6,9 +6,10 @@ import { api } from "../../api";
 import { LanguageField, textLang } from "../../components/form-fields";
 import { matchesFilter, sortBotsForCards } from "../../components/record-display";
 import { Reference, TranslatableText, type WorldView } from "../../components/content";
-import { languageDraftValue } from "../../components/ui-text";
+import { languageDraftValue, useUiText } from "../../components/ui-text";
 import { defaultLanguageTag } from "../../language";
 import { Avatar, Field, Icon, Modal, textValue } from "../../ui";
+import { participantIdentity, type DetailRead, type ParticipantIdentity } from "../../participant-detail";
 import { runApiAction } from "../../use-api";
 import {
 	botDraftFromExistingBot,
@@ -23,24 +24,34 @@ export type BotCreateTab = "manual" | "clone" | "chirper";
 export type ImportState = "idle" | "loading" | "preview" | "error";
 
 export function CreateBotModal({
+	accessDenied,
 	busy,
 	onClose,
 	onCreate,
+	onRetryClone,
+	onSelectClone,
 	open,
 	ownedBots,
+	selectedCloneId,
+	source,
 	world,
 }: {
+	accessDenied: boolean;
 	busy: boolean;
 	onClose: () => void;
 	onCreate: (draft: BotDraft) => Promise<boolean>;
+	onRetryClone: () => void;
+	onSelectClone: (source: ParticipantIdentity) => void;
 	open: boolean;
-	ownedBots: BotSummary[];
+	ownedBots: Array<ParticipantIdentity & Pick<BotSummary, "displayName" | "shortBio" | "avatarUrl" | "avatarCrop"> & { tickSettings: { enabled: boolean } }>;
+	selectedCloneId: string | null;
+	source: DetailRead<BotSummary> | null;
 	world: WorldView | null;
 }) {
-	const [tab, setTab] = useState<BotCreateTab>("manual");
+	const { ownerState, topbar } = useUiText();
+	const [tab, setTab] = useState<BotCreateTab>(accessDenied ? "clone" : "manual");
 		const [manualDraft, setManualDraft] = useState<BotDraft>(() => emptyBotDraftForLanguage(world?.language));
 	const [manualTouchedHandle, setManualTouchedHandle] = useState(false);
-	const [selectedCloneId, setSelectedCloneId] = useState<string | null>(null);
 		const [cloneDraft, setCloneDraft] = useState<BotDraft>(() => emptyBotDraftForLanguage(world?.language));
 	const [cloneSearch, setCloneSearch] = useState("");
 	const [chirperSource, setChirperSource] = useState("");
@@ -62,7 +73,7 @@ export function CreateBotModal({
 		() => cloneSources.filter((bot) => matchesFilter(cloneSearch, bot.displayName, bot.handle)),
 		[cloneSearch, cloneSources],
 	);
-	const selectedCloneSource = selectedCloneId ? cloneSources.find((bot) => bot.id === selectedCloneId) ?? null : null;
+	const selectedCloneSource = source?.value ?? null;
 
 	useEffect(() => {
 		if (!manualTouchedHandle) {
@@ -75,7 +86,6 @@ export function CreateBotModal({
 				setTab("manual");
 				setManualDraft(emptyBotDraftForLanguage(world?.language));
 				setManualTouchedHandle(false);
-				setSelectedCloneId(null);
 				setCloneDraft(emptyBotDraftForLanguage(world?.language));
 				setCloneSearch("");
 				setChirperSource("");
@@ -86,11 +96,12 @@ export function CreateBotModal({
 		}, [open, world?.language]);
 
 	const manualValid = isValidBotDraft(manualDraft);
-	const cloneValid = selectedCloneId !== null && isValidCloneBotDraft(cloneDraft);
+	const cloneValid = selectedCloneSource?.id === selectedCloneId && isValidCloneBotDraft(cloneDraft);
 	const importValid = importState === "preview" && isValidBotDraft(importDraft);
 
-	function selectCloneSource(bot: BotSummary): void {
-		setSelectedCloneId(bot.id);
+	function selectCloneSource(bot: ParticipantIdentity): void {
+		if (selectedCloneId === bot.id) return;
+		onSelectClone(participantIdentity(bot));
 		setCloneDraft(botDraftFromExistingBot(bot));
 	}
 
@@ -257,7 +268,7 @@ export function CreateBotModal({
 
 			{tab === "clone" && world && (
 				<div className="clone-tab">
-					{cloneSources.length === 0 ?
+					{accessDenied ? null : cloneSources.length === 0 ?
 						<div className="empty compact-empty">No owned bots in other worlds.</div>
 					:	<div className="clone-source-picker">
 							<div className="mini-label">Clone from</div>
@@ -300,6 +311,18 @@ export function CreateBotModal({
 						</div>
 					}
 
+					{source && source.kind !== "ready" && (
+						<div className={source.kind === "loading" ? "runtime-message" : "runtime-message error"}
+							role={source.kind === "loading" ? "status" : "alert"}>
+							{source.kind === "loading" ? ownerState.participantLoadingBody
+								: source.kind === "failed" ? ownerState.participantFailedBody
+								: source.kind === "unauthorized" ? ownerState.participantUnauthorizedBody
+								: ownerState.participantUnavailableBody}
+							{source.kind !== "loading" && (
+								<>{" "}<button className="btn compact" onClick={onRetryClone} type="button">{topbar.refresh}</button></>
+							)}
+						</div>
+					)}
 					{selectedCloneSource && (
 						<div className="clone-draft-fields">
 							<Field help={`bickr.local/w/${world.handle}/u/${cloneDraft.handle || "..."}`} hint="editable" label="Bickr handle">

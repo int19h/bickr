@@ -93,3 +93,35 @@ it("keeps an in-flight save active when a stale-conflict reload is clicked", asy
 	expect(box.textContent).not.toContain("now at revision 2");
 	expect(changed).toHaveBeenCalledTimes(1);
 });
+
+it("loads owner model suggestions when the editor opens and keeps the existing model catalogs", async () => {
+	await render("cfg_A");
+	const complete = pending.get("/api/me/inference-configurations/model-suggestions")!;
+	expect(complete).toBeDefined();
+	await respond("cfg_A");
+	await act(async () => {
+		complete({ models: [" z/model ", " ", "a/model", "a/model", "test"] });
+		pending.get("/api/openrouter/image-models")!({ models: [{ id: "image/catalog", name: "Image model" }] });
+	});
+	const options = [...box.querySelectorAll("datalist")].map((list) =>
+		[...list.querySelectorAll("option")].map((option) => option.value));
+	expect(options).toContainEqual(["a/model", "test", "z/model"]);
+	expect(options).toContainEqual(["image/catalog"]);
+});
+
+it("keeps the editor usable when suggestions fail and ignores an earlier editor's suggestions", async () => {
+	const suggestions = "/api/me/inference-configurations/model-suggestions";
+	const originalFetch = globalThis.fetch;
+	vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+		if (input === suggestions && pending.has(suggestions)) return Promise.resolve(new Response(null, { status: 503 }));
+		return originalFetch(input, init);
+	});
+	await render("cfg_A");
+	const old = pending.get(suggestions)!;
+	await render("cfg_B");
+	await respond("cfg_B");
+	await act(async () => old({ models: ["old/model"] }));
+	expect(box.querySelector("h1")?.textContent).toBe("cfg_BCustom");
+	expect([...box.querySelectorAll("option")].map((option) => option.value)).not.toContain("old/model");
+	expect(box.querySelector("[aria-label='Override Model']")).not.toBeNull();
+});

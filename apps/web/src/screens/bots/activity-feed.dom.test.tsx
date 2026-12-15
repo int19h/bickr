@@ -133,12 +133,14 @@ async function typeFilter(value: string) {
 	});
 }
 
-async function renderProfile(extra: Partial<ComponentProps<typeof BotProfileScreen>> = {}) {
+async function renderProfile(
+	{ bot: profile = bot, ...extra }: Omit<Partial<ComponentProps<typeof BotProfileScreen>>, "bot"> & { bot?: PublicBotSummary } = {},
+) {
 	await act(async () => {
 		root.render(
 			<BotProfileScreen
 				activityRefreshKey={0}
-				bot={bot}
+				bot={{ ...profile, tick: "enabled", tickIntervalSeconds: 3600 }}
 				blogForum={null}
 				isAuthenticated={false}
 				isOwner={false}

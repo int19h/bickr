@@ -256,7 +256,7 @@ describe("Section 12.9: Activity continuation, generation guards, and deep-link 
 			root.render(
 				<BotProfileScreen
 					activityRefreshKey={0}
-					bot={bot}
+					bot={{ ...bot, tick: "enabled", tickIntervalSeconds: 3600 }}
 					blogForum={null}
 					isAuthenticated={false}
 					isOwner={false}

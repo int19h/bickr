@@ -41,7 +41,7 @@ export function clientRouteTitle({
 	worldHandle,
 	worldTab,
 }: {
-	bot: PublicBotSummary | null;
+	bot: Pick<PublicBotSummary, "handle"> | null;
 	botActivityId: string | null;
 	botHandle: string | null;
 	botProfileTab: BotProfileTab;

@@ -428,7 +428,7 @@ export function isValidCloneBotDraft(draft: BotDraft): boolean {
 	return isValidHandle(draft.handle) && draft.prompt.length <= maxBotPromptLength;
 }
 
-export function botDraftFromExistingBot(bot: BotSummary): BotDraft {
+export function botDraftFromExistingBot(bot: Pick<BotSummary, "id" | "handle">): BotDraft {
 	return {
 		instructionLanguage: defaultNewBotInstructionLanguage(),
 		handle: bot.handle,
