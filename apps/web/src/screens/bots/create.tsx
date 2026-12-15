@@ -1,3 +1,5 @@
+import { ParticipantListNotice } from "../../components/participant-list-notice";
+import type { ParticipantListRead } from "../../participant-list-read";
 import type { BotSummary, ChirperImportPreview, OwnedBotListItem } from "@bickr/shared/model";
 import { defaultNewBotInstructionLanguage } from "@bickr/shared/instruction-language";
 import { maxBotPromptLength } from "@bickr/shared/validation";
@@ -25,6 +27,8 @@ export type ImportState = "idle" | "loading" | "preview" | "error";
 
 export function CreateBotModal({
 	accessDenied,
+	listRead = { kind: "current" },
+	onRetryList = () => {},
 	busy,
 	onClose,
 	onCreate,
@@ -37,6 +41,8 @@ export function CreateBotModal({
 	world,
 }: {
 	accessDenied: boolean;
+	listRead?: ParticipantListRead;
+	onRetryList?: () => void;
 	busy: boolean;
 	onClose: () => void;
 	onCreate: (draft: BotDraft) => Promise<boolean>;
@@ -96,7 +102,9 @@ export function CreateBotModal({
 		}, [open, world?.language]);
 
 	const manualValid = isValidBotDraft(manualDraft);
-	const cloneValid = selectedCloneSource?.id === selectedCloneId && isValidCloneBotDraft(cloneDraft);
+	const cloneInList = cloneSources.some((row) => row.id === selectedCloneId);
+	const cloneValid = listRead.kind === "current" && cloneInList
+		&& selectedCloneSource?.id === selectedCloneId && isValidCloneBotDraft(cloneDraft);
 	const importValid = importState === "preview" && isValidBotDraft(importDraft);
 
 	function selectCloneSource(bot: ParticipantIdentity): void {
@@ -268,7 +276,8 @@ export function CreateBotModal({
 
 			{tab === "clone" && world && (
 				<div className="clone-tab">
-					{accessDenied ? null : cloneSources.length === 0 ?
+					{!accessDenied && <ParticipantListNotice read={listRead} onRetry={onRetryList} />}
+					{accessDenied || listRead.kind !== "current" ? null : cloneSources.length === 0 ?
 						<div className="empty compact-empty">No owned bots in other worlds.</div>
 					:	<div className="clone-source-picker">
 							<div className="mini-label">Clone from</div>
@@ -311,6 +320,9 @@ export function CreateBotModal({
 						</div>
 					}
 
+					{listRead.kind === "current" && selectedCloneId && !cloneInList && (
+						<div className="runtime-message" role="alert">{ownerState.participantUnavailableBody}</div>
+					)}
 					{source && source.kind !== "ready" && (
 						<div className={source.kind === "loading" ? "runtime-message" : "runtime-message error"}
 							role={source.kind === "loading" ? "status" : "alert"}>

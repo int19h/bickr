@@ -488,6 +488,10 @@ describe("Section 12.9: Activity continuation, generation guards, and deep-link 
 			root.render(
 				<WorldDetail
 					bots={[]}
+					botsRead={{ kind: "current" }}
+					groupsRead={{ kind: "current" }}
+					onListRetry={() => {}}
+					onGroupsRetry={() => {}}
 					busy={false}
 					currentUserId={null}
 					forums={[]}

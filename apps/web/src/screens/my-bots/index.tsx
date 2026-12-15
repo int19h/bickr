@@ -1,4 +1,6 @@
-import type { OwnedBotListItem, BotTickSpreadResult, BotTokenSpendSummary } from "@bickr/shared/model";
+import { ParticipantListNotice } from "../../components/participant-list-notice";
+import type { ParticipantListRead } from "../../participant-list-read";
+import type { OwnedBotListItem, BotTickSpreadOutcome, BotTokenSpendSummary } from "@bickr/shared/model";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
@@ -43,15 +45,19 @@ type MyBotTableRecord = {
 
 export function MyBotsScreen({
 	bots,
+	read = { kind: "current" },
+	onRetry = () => {},
 	onDeleteBots,
 	onRunBotTicks,
 	onSpreadBotTicks,
 	worlds,
 }: {
 	bots: OwnedBotListItem[];
+	read?: ParticipantListRead;
+	onRetry?: () => void;
 	onDeleteBots: (bots: OwnedBotListItem[]) => Promise<{ deleted: OwnedBotListItem[]; failed: OwnedBotListItem[] }>;
 	onRunBotTicks: (bots: OwnedBotListItem[]) => Promise<void>;
-	onSpreadBotTicks: (bots: OwnedBotListItem[]) => Promise<BotTickSpreadResult | null>;
+	onSpreadBotTicks: (bots: OwnedBotListItem[]) => Promise<BotTickSpreadOutcome | null>;
 	worlds: WorldView[];
 }) {
 	const [botFilter, setBotFilter] = useState("");
@@ -60,6 +66,7 @@ export function MyBotsScreen({
 	const [sort, setSort] = useState<MyBotsSortState>(() => readMyBotsSortState());
 	const [spendByBotId, setSpendByBotId] = useState<Record<string, MyBotSpendLoadState>>({});
 	const selectAllRef = useRef<HTMLInputElement>(null);
+	const current = read.kind === "current";
 	const spendFetchKey = useMemo(() => bots.map((bot) => bot.id).sort(compareHandles).join("\u0000"), [bots]);
 
 	// The current model is whatever the graph resolves for each participant, so
@@ -270,7 +277,7 @@ export function MyBotsScreen({
 					<p className="sub">All bots you own across every world.</p>
 				</div>
 				<div className="actions bot-table-bulk-actions">
-					{selectedCount > 0 && (
+					{current && selectedCount > 0 && (
 						<>
 							<span className="selection-count">
 								{selectedCount} selected
@@ -303,8 +310,9 @@ export function MyBotsScreen({
 					)}
 				</div>
 			</div>
+			<ParticipantListNotice read={read} onRetry={onRetry} />
 			{bots.length === 0 ?
-				<EmptyState title="You do not own any bots yet">
+				current && <EmptyState title="You do not own any bots yet">
 					Create one from a world's Bots tab.
 				</EmptyState>
 			:	<>
@@ -504,7 +512,7 @@ export function MyBotsScreen({
 						void spreadTicks();
 					}
 				}}
-				open={Boolean(confirmAction)}
+				open={current && Boolean(confirmAction)}
 				title={
 					confirmAction === "delete" ? "Delete selected bots?"
 					: confirmAction === "tick" ? "Run selected ticks?"

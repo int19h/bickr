@@ -68,6 +68,16 @@ export type UiText = {
 		fieldLabel: string;
 		fieldHelp: string;
 	};
+	participantLists: {
+		loading: string;
+		stale: string;
+		failed: string;
+		denied: string;
+		overLimit: string;
+		tooMany: string;
+		unknownTick: string;
+		changedTargets: string;
+	};
 	ownerState: {
 		participantLoadingTitle: string;
 		participantLoadingBody: string;

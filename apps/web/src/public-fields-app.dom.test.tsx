@@ -1477,7 +1477,11 @@ describe("participant detail visits", () => {
 		expect(findButton(box, "Save changes")?.disabled).toBe(true);
 		expect(findButton(box, "Refresh")?.disabled).toBe(true);
 		const saved = { ...scout, displayName: localizedText("Saved Scout name", en), shortBio: localizedText("Normalized bio.", en) };
-		await patch.resolve(okJson({ bot: saved }));
+		// The server projection, as returned by the replacement GETs, supplies
+		// the rows. The write result can normalize detail independently.
+		routes.set("GET /api/me/bots", () => okJson({ bots: [saved] }));
+		routes.set("GET /api/worlds/primary/bots", () => okJson({ bots: [publicParticipantSummary(saved)], worldId: primary.id }));
+		await patch.resolve(okJson({ bot: saved, affectedBots: [] }));
 		if (!listFirst) await lists();
 		expect(textareaWith("Typed during save")).toBeDefined();
 		expect(findButton(box, "Save changes")?.disabled).toBe(false);
@@ -1489,6 +1493,78 @@ describe("participant detail visits", () => {
 		expect(requests.filter((request) => request === "GET /api/worlds/primary/bots?view=list")).toHaveLength(worldReads);
 		await navigateTo("/me/bots");
 		expect(box.querySelector(".bot-table-row")?.textContent).toContain("Saved Scout name");
+	});
+
+	it("keeps a successful edit when lists fail and retries only the read", async () => {
+		const { routes, requests, scout } = participantFixture();
+		const saved = { ...scout, shortBio: localizedText("Saved description.", en) };
+		routes.set(`PATCH ${scoutDetailPath}`, () => {
+			routes.set("GET /api/me/bots", outage);
+			routes.set("GET /api/worlds/primary/bots", outage);
+			return okJson({ bot: saved, affectedBots: [] });
+		});
+		await openApp(scoutEditPath);
+		await setControlValue(textareaWith("Owned bio.")!, "Description to save.");
+		await click("Save changes");
+		expect(textareaWith("Saved description.")).toBeDefined();
+		await navigateTo("/me/bots");
+		expect(box.textContent).toContain("Could not load the list.");
+		const dbRow = { ...saved, displayName: localizedText("Name from the D1 projection", en) };
+		routes.set("GET /api/me/bots", () => okJson({ bots: [dbRow] }));
+		await click("Refresh", box.querySelector(".main")!);
+		expect(box.textContent).toContain("Name from the D1 projection");
+		expect(box.textContent).not.toContain("Could not load the list.");
+		expect(requests.filter((path) => path === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
+	});
+
+	it.each([
+		["owner_participants", 1000, "/api/me/bots", "/me/bots"],
+		["world_participants", 1000, "/api/worlds/primary/bots", "/w/primary?tab=bots"],
+		["group_members", 1000, "/api/worlds/primary/groups", "/w/primary?tab=groups"],
+		["groups", 500, "/api/worlds/primary/groups", "/w/primary?tab=groups"],
+		["group_memberships", 99000, "/api/worlds/primary/groups", "/w/primary?tab=groups"],
+	] as const)("surfaces %s overflow without falling back to a full list", async (collection, cap, endpoint, path) => {
+		const { routes, requests } = participantFixture();
+		routes.set(`GET ${endpoint}`, () => new Response(JSON.stringify({
+			ok: false, error: "list_overflow", message: "The list exceeds its limit.",
+			details: { listOverflow: { collection, cap } },
+		}), { status: 409 }));
+		await openApp(path);
+		expect(box.textContent).toContain(`This list exceeds its limit of ${cap}.`);
+		expect(box.textContent).not.toMatch(/No (bots|groups) in this world|do not own any bots/);
+		if (collection === "world_participants") expect((box.querySelector("button[title='Delete all bots in this world first']") as HTMLButtonElement)?.disabled).toBe(true);
+		expect(requests).not.toContain(`GET ${endpoint}`);
+		expect(requests.filter((entry) => entry === `GET ${endpoint}?view=list`)).toHaveLength(1);
+		await navigateTo("/w/primary/u/scout");
+		expect(box.textContent).toContain("Owned scout");
+	});
+
+	it("waits for complete streamed groups and sources a short write from the next group list", async () => {
+		const { routes, requests, primary } = participantFixture();
+		const group = { id: "grp_one", worldId: primary.id, ownerUserId: primary.createdByUserId, memberIds: [],
+			displayTitle: "Complete group", language: en, customTitle: null, titleSource: "members", createdAt: now, updatedAt: now };
+		let stream!: ReadableStreamDefaultController<Uint8Array>;
+		const body = new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } });
+		routes.set("GET /api/worlds/primary/groups", () => new Response(body));
+		const encode = new TextEncoder();
+		await openApp("/w/primary?tab=groups");
+		const prefix = JSON.stringify({ ok: true, data: { worldId: primary.id, groups: [group], members: [] } });
+		await act(async () => stream.enqueue(encode.encode(prefix.slice(0, -2))));
+		expect(box.textContent).toContain("Loading the list…");
+		expect(box.textContent).not.toContain("Complete group");
+		expect(findButton(box, "New group")).toBeUndefined();
+		await act(async () => { stream.enqueue(encode.encode(prefix.slice(-2))); stream.close(); });
+		await flushUi();
+		expect(box.textContent).toContain("Complete group");
+		routes.set("POST /api/worlds/primary/groups", () => {
+			routes.set("GET /api/worlds/primary/groups", () => okJson({ worldId: primary.id, members: [],
+				groups: [group, { ...group, id: "grp_two", displayTitle: "Title from next GET" }] }));
+			return okJson({ groupId: "grp_two" }, 201);
+		});
+		await click("New group");
+		expect(requests).toContain("POST /api/worlds/primary/groups?reply=short");
+		expect(requests.filter((entry) => entry === "GET /api/worlds/primary/groups?view=list")).toHaveLength(2);
+		expect(box.textContent).toContain("Title from next GET");
 	});
 
 	it("keeps Edit controls busy during the legacy Refresh bundle and leaves detail independent", async () => {
@@ -1538,6 +1614,16 @@ describe("participant detail visits", () => {
 			await click("Refresh");
 		}
 		const pipCard = () => [...box.querySelectorAll<HTMLElement>(".bot-card")].find((card) => card.textContent?.includes("u/pip"))!;
+		if (kind === "refresh") {
+			expect(pipCard()).toBeDefined();
+			expect(findButton(pipCard(), "Start")).toBeUndefined();
+			expect(findButton(pipCard(), "Delete")).toBeUndefined();
+			await held.resolve(outage());
+			await flushUi();
+			expect(box.textContent).toContain("Could not load the list.");
+			expect(requests.filter((request) => request.endsWith(pipDetailPath) && !request.startsWith("GET"))).toEqual([]);
+			return;
+		}
 		await click("Start", pipCard());
 		await click("Delete", pipCard());
 		await click("Delete bot", document.body);
@@ -2015,6 +2101,9 @@ describe("participant detail visits", () => {
 		routes.set("GET /api/worlds/primary/groups", () => groups.promise);
 		routes.set(`DELETE ${scoutDetailPath}`, () => {
 			rows.delete(scout.id);
+			routes.delete("GET /api/me/bots");
+			routes.delete("GET /api/worlds/primary/bots");
+			routes.delete("GET /api/worlds/primary/groups");
 			return okJson({ bot: scout });
 		});
 		await openApp(scoutEditPath);

@@ -169,6 +169,10 @@ async function renderWorld(extra: Partial<ComponentProps<typeof WorldDetail>> = 
 		root.render(
 			<WorldDetail
 				bots={[]}
+				botsRead={{ kind: "current" }}
+				groupsRead={{ kind: "current" }}
+				onListRetry={() => {}}
+				onGroupsRetry={() => {}}
 				busy={false}
 				currentUserId={null}
 				forums={[]}

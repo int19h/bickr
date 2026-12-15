@@ -67,6 +67,16 @@ const uiText = {
 		fieldLabel: "Язык",
 		fieldHelp: "Используйте языковой тег BCP 47, например en, ja, zh-Hans, zh-Hant, ar, mn-Mong или non.",
 	},
+	participantLists: {
+		loading: "Загрузка списка…",
+		stale: "Этот список нужно обновить.",
+		failed: "Не удалось загрузить список.",
+		denied: "У вас больше нет доступа к этому списку.",
+		overLimit: "Этот список превышает предел в {cap} записей.",
+		tooMany: "Выберите не более {cap} участников.",
+		unknownTick: "Состояние цикла неизвестно",
+		changedTargets: "Доступные участники изменились. Проверьте выбор и подтвердите его снова.",
+	},
 	ownerState: {
 		participantLoadingTitle: "Загрузка участника",
 		participantLoadingBody: "Загрузка настроек участника.",

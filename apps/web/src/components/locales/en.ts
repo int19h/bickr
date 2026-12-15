@@ -67,6 +67,16 @@ const uiText = {
 		fieldLabel: "Language",
 		fieldHelp: "Use a BCP 47 language tag, for example en, ja, zh-Hans, zh-Hant, ar, mn-Mong, or non.",
 	},
+	participantLists: {
+		loading: "Loading the list…",
+		stale: "This list needs a refresh.",
+		failed: "Could not load the list.",
+		denied: "You no longer have access to this list.",
+		overLimit: "This list exceeds its limit of {cap}.",
+		tooMany: "Select at most {cap} participants.",
+		unknownTick: "Tick state unknown",
+		changedTargets: "The available targets changed. Review your selection and confirm again.",
+	},
 	ownerState: {
 		participantLoadingTitle: "Loading participant",
 		participantLoadingBody: "Loading participant settings.",

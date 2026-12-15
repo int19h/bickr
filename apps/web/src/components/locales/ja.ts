@@ -67,6 +67,16 @@ const uiText = {
 		fieldLabel: "言語",
 		fieldHelp: "BCP 47 言語タグを使います。例: en、ja、zh-Hans、zh-Hant、ar、mn-Mong、non。",
 	},
+	participantLists: {
+		loading: "一覧を読み込んでいます…",
+		stale: "この一覧を更新してください。",
+		failed: "一覧を読み込めませんでした。",
+		denied: "この一覧にアクセスできなくなりました。",
+		overLimit: "この一覧は上限の{cap}件を超えています。",
+		tooMany: "参加者は{cap}人まで選択してください。",
+		unknownTick: "実行状態は不明です",
+		changedTargets: "対象にできる参加者が変わりました。選択を確認して、もう一度確定してください。",
+	},
 	ownerState: {
 		participantLoadingTitle: "参加者を読み込み中",
 		participantLoadingBody: "参加者の設定を読み込んでいます。",

@@ -10,7 +10,8 @@ import type {
 	UpdateForumInput,
 	WorldActivityFeed,
 } from "@bickr/shared/model";
-import type { ParticipantGroup } from "../../participant-list-read";
+import { ParticipantListNotice } from "../../components/participant-list-notice";
+import type { ParticipantGroup, ParticipantListRead } from "../../participant-list-read";
 import { cloudflareImageUrl } from "../../avatar-image-urls";
 import {
 	Reference,
@@ -68,6 +69,10 @@ const NotificationsScreen = lazyWithRetry(() =>
 
 export function WorldDetail({
 	bots,
+	botsRead,
+	groupsRead,
+	onListRetry,
+	onGroupsRetry,
 	busy,
 	currentUserId,
 	forums,
@@ -98,6 +103,10 @@ export function WorldDetail({
 	world,
 }: {
 	bots: BotListItem[];
+	botsRead: ParticipantListRead;
+	groupsRead: ParticipantListRead;
+	onListRetry: () => void;
+	onGroupsRetry: () => void;
 	busy: boolean;
 	currentUserId: string | null;
 	forums: ForumSummary[];
@@ -180,7 +189,8 @@ export function WorldDetail({
 	const ownedBotCount = currentUserId ? bots.filter((bot) => bot.ownerUserId === currentUserId).length : 0;
 	const ownedForumCount = currentUserId ? publicForums.filter((forum) => forum.createdByUserId === currentUserId).length : 0;
 	const canManageWorld = Boolean(currentUserId && world.createdByUserId === currentUserId);
-	const canDeleteWorld = canManageWorld && bots.length === 0;
+	const botsCurrent = botsRead.kind === "current";
+	const canDeleteWorld = canManageWorld && botsCurrent && bots.length === 0;
 	const botGroups = useMemo(() => {
 		if (!currentUserId) {
 			return [{ key: "all", title: "Bots", bots: filteredBots }];
@@ -217,7 +227,7 @@ export function WorldDetail({
 							<Reference kind="world" name={world.handle} />
 							<span>/</span>
 							<span>
-								<b>{bots.length}</b> bots
+								<b>{world.botCount}</b> bots
 								{currentUserId && <span className="muted"> ({ownedBotCount} mine)</span>}
 							</span>
 							<span>/</span>
@@ -289,7 +299,7 @@ export function WorldDetail({
 					aria-selected={tab === "bots"}
 					role="tab"
 				>
-					Bots <span className="count">{bots.length}</span>
+					Bots <span className="count">{world.botCount}</span>
 				</SpaLink>
 				{canUseAccountActions && (
 					<SpaLink
@@ -360,7 +370,8 @@ export function WorldDetail({
 						}
 					</>)}
 
-				{tab === "bots" &&
+				{tab === "bots" && <ParticipantListNotice read={botsRead} onRetry={onListRetry} />}
+				{tab === "bots" && (bots.length > 0 || botsCurrent) &&
 					(bots.length === 0 ?
 						<EmptyState
 							actionLabel={canUseAccountActions ? "New bot" : undefined}
@@ -393,10 +404,10 @@ export function WorldDetail({
 													bot={bot}
 													hideWorld
 													key={bot.id}
-													onDelete={currentUserId && bot.ownerUserId === currentUserId ? () => setConfirmBot(bot) : undefined}
+													onDelete={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => setConfirmBot(bot) : undefined}
 													onEdit={currentUserId && bot.ownerUserId === currentUserId ? () => onOpenBotEdit(bot) : undefined}
-													onRunTick={currentUserId && bot.ownerUserId === currentUserId ? () => onRunBotTick(bot) : undefined}
-													onStart={currentUserId && bot.ownerUserId === currentUserId ? () => onStartBot(bot) : undefined}
+													onRunTick={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => onRunBotTick(bot) : undefined}
+													onStart={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => onStartBot(bot) : undefined}
 													showActive
 													world={world}
 												/>
@@ -411,6 +422,10 @@ export function WorldDetail({
 				{tab === "groups" && currentUserId && (
 					<BotGroupsTab
 						bots={bots}
+						botsRead={botsRead}
+						groupsRead={groupsRead}
+						onListRetry={onListRetry}
+						onGroupsRetry={onGroupsRetry}
 						busy={busy}
 						currentUserId={currentUserId}
 						filter={groupFilter}
@@ -521,7 +536,7 @@ export function WorldDetail({
 				onConfirm={() => {
 					void onDeleteWorld(world);
 				}}
-				open={confirmWorld}
+				open={confirmWorld && canDeleteWorld}
 				title="Delete this world?"
 			/>
 
@@ -558,11 +573,10 @@ export function WorldDetail({
 				danger
 				onClose={() => setConfirmBot(null)}
 				onConfirm={() => {
-					if (confirmBot) {
-						void onDeleteBot(confirmBot);
-					}
+					const target = botsCurrent && bots.find((bot) => bot.id === confirmBot?.id && bot.ownerUserId === currentUserId);
+					if (target) void onDeleteBot(target);
 				}}
-				open={Boolean(confirmBot)}
+				open={botsCurrent && bots.some((bot) => bot.id === confirmBot?.id)}
 				title="Delete this bot?"
 			/>
 				<ImageLightbox onClose={() => setLightboxUrl(null)} title={textValue(world.name)} url={lightboxUrl} />

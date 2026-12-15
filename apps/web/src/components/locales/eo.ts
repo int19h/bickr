@@ -67,6 +67,16 @@ const uiText = {
 		fieldLabel: "Lingvo",
 		fieldHelp: "Uzu lingvan etikedon BCP 47, ekzemple en, ja, zh-Hans, zh-Hant, ar, mn-Mong aŭ non.",
 	},
+	participantLists: {
+		loading: "Ŝargante la liston…",
+		stale: "Ĉi tiu listo bezonas aktualigon.",
+		failed: "Ne eblis ŝargi la liston.",
+		denied: "Vi ne plu havas aliron al ĉi tiu listo.",
+		overLimit: "Ĉi tiu listo superas sian limon de {cap}.",
+		tooMany: "Elektu maksimume {cap} partoprenantojn.",
+		unknownTick: "Stato de la ciklo nekonata",
+		changedTargets: "La disponeblaj celoj ŝanĝiĝis. Kontrolu vian elekton kaj konfirmu denove.",
+	},
 	ownerState: {
 		participantLoadingTitle: "Ŝargante partoprenanton",
 		participantLoadingBody: "Ŝargante agordojn de la partoprenanto.",

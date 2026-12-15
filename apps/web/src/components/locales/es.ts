@@ -67,6 +67,16 @@ const uiText = {
 		fieldLabel: "Idioma",
 		fieldHelp: "Usa una etiqueta de idioma BCP 47, por ejemplo en, ja, zh-Hans, zh-Hant, ar, mn-Mong o non.",
 	},
+	participantLists: {
+		loading: "Cargando la lista…",
+		stale: "Hay que actualizar esta lista.",
+		failed: "No se pudo cargar la lista.",
+		denied: "Ya no tienes acceso a esta lista.",
+		overLimit: "Esta lista supera el límite de {cap}.",
+		tooMany: "Selecciona un máximo de {cap} participantes.",
+		unknownTick: "Estado del ciclo desconocido",
+		changedTargets: "Los destinatarios disponibles han cambiado. Revisa tu selección y vuelve a confirmar.",
+	},
 	ownerState: {
 		participantLoadingTitle: "Cargando participante",
 		participantLoadingBody: "Cargando la configuración del participante.",

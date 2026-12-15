@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { BotGroupListMember, BotListItem } from "@bickr/shared/model";
-import type { ParticipantGroup } from "../../participant-list-read";
+import { ParticipantListNotice } from "../../components/participant-list-notice";
+import { useUiText } from "../../components/ui-text";
+import type { ParticipantGroup, ParticipantListRead } from "../../participant-list-read";
 import { Reference, TranslatableText, type WorldView } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
 import {
@@ -16,6 +18,10 @@ import { matchesFilter, sortBotsForCards } from "../../components/record-display
 
 export function BotGroupsTab({
 	bots,
+	botsRead,
+	groupsRead,
+	onListRetry,
+	onGroupsRetry,
 	busy,
 	currentUserId,
 	filter,
@@ -29,6 +35,10 @@ export function BotGroupsTab({
 	world,
 }: {
 	bots: BotListItem[];
+	botsRead: ParticipantListRead;
+	groupsRead: ParticipantListRead;
+	onListRetry: () => void;
+	onGroupsRetry: () => void;
 	busy: boolean;
 	currentUserId: string;
 	filter: string;
@@ -41,8 +51,11 @@ export function BotGroupsTab({
 	onUpdateTitle: (group: ParticipantGroup, customTitle: string | null) => Promise<boolean>;
 	world: WorldView;
 }) {
-	const [addTarget, setAddTarget] = useState<ParticipantGroup | null>(null);
-	const [confirmGroup, setConfirmGroup] = useState<ParticipantGroup | null>(null);
+	const [addTargetId, setAddTargetId] = useState<string | null>(null);
+	const addTarget = groups.find((group) => group.id === addTargetId) ?? null;
+	const [confirmGroupId, setConfirmGroupId] = useState<string | null>(null);
+	const confirmGroup = groups.find((group) => group.id === confirmGroupId) ?? null;
+	const groupsCurrent = groupsRead.kind === "current";
 	const filteredGroups = useMemo(
 		() => groups.filter((group) => matchesBotGroupFilter(filter, group)),
 		[filter, groups],
@@ -50,16 +63,17 @@ export function BotGroupsTab({
 
 	if (groups.length === 0) {
 		return (
-			<>
+			!groupsCurrent ? <ParticipantListNotice read={groupsRead} onRetry={onGroupsRetry} /> :
 				<EmptyState actionLabel="New group" onAction={() => void onCreateGroup()} title="No groups in this world">
 					Groups collect bots in this world for later access-control setup.
 				</EmptyState>
-			</>
 		);
 	}
 
 	return (
 		<>
+			<ParticipantListNotice read={groupsRead} onRetry={onGroupsRetry} />
+			<ParticipantListNotice read={botsRead} onRetry={onListRetry} />
 			<FilterBox
 				label="Filter groups"
 				onChange={onFilterChange}
@@ -71,11 +85,13 @@ export function BotGroupsTab({
 			:	<div className="bot-world-groups">
 					{filteredGroups.map((group) => (
 						<BotGroupSection
-							busy={busy}
+							busy={busy || !groupsCurrent}
+							canAdd={botsRead.kind === "current"}
+							canRemove={groupsCurrent}
 							group={group}
 							key={group.id}
-							onAddBots={() => setAddTarget(group)}
-							onDelete={() => setConfirmGroup(group)}
+							onAddBots={() => setAddTargetId(group.id)}
+							onDelete={() => setConfirmGroupId(group.id)}
 							onRemoveMember={(bot) => onRemoveMember(group, bot)}
 							onUpdateTitle={(customTitle) => onUpdateTitle(group, customTitle)}
 						/>
@@ -83,18 +99,22 @@ export function BotGroupsTab({
 				</div>
 			}
 			<div className="bot-group-create-row">
-				<button className="btn primary" disabled={busy} onClick={() => void onCreateGroup()} type="button">
+				<button className="btn primary" disabled={busy || !groupsCurrent} onClick={() => void onCreateGroup()} type="button">
 					<Icon name="plus" size={14} />
 					New group
 				</button>
 			</div>
 			<AddBotsToGroupModal
 				bots={bots}
+				botsRead={botsRead}
+				groupsRead={groupsRead}
+				onListRetry={onListRetry}
+				onGroupsRetry={onGroupsRetry}
 				busy={busy}
 				currentUserId={currentUserId}
 				group={addTarget}
 				onAdd={onAddMembers}
-				onClose={() => setAddTarget(null)}
+				onClose={() => setAddTargetId(null)}
 				world={world}
 			/>
 			<Confirm
@@ -107,13 +127,13 @@ export function BotGroupsTab({
 				}
 				confirmText="Delete group"
 				danger
-				onClose={() => setConfirmGroup(null)}
+				onClose={() => setConfirmGroupId(null)}
 				onConfirm={() => {
-					if (confirmGroup) {
+					if (confirmGroup && groupsCurrent) {
 						void onDeleteGroup(confirmGroup);
 					}
 				}}
-				open={Boolean(confirmGroup)}
+				open={Boolean(confirmGroup) && groupsCurrent}
 				title="Delete this group?"
 			/>
 		</>
@@ -121,6 +141,8 @@ export function BotGroupsTab({
 }
 function BotGroupSection({
 	busy,
+	canAdd,
+	canRemove,
 	group,
 	onAddBots,
 	onDelete,
@@ -128,6 +150,8 @@ function BotGroupSection({
 	onUpdateTitle,
 }: {
 	busy: boolean;
+	canAdd: boolean;
+	canRemove: boolean;
 	group: ParticipantGroup;
 	onAddBots: () => void;
 	onDelete: () => void;
@@ -158,7 +182,7 @@ function BotGroupSection({
 						className="bot-group-title-edit"
 						onSubmit={(event) => {
 							event.preventDefault();
-							void saveTitle();
+							if (!busy) void saveTitle();
 						}}
 					>
 						<input
@@ -208,9 +232,9 @@ function BotGroupSection({
 			</div>
 			<div className="bot-grid">
 				{group.bots.map((bot) => (
-					<GroupMemberBotCard bot={bot} key={bot.id} onRemove={() => onRemoveMember(bot)} />
+					<GroupMemberBotCard bot={bot} disabled={!canRemove} key={bot.id} onRemove={() => onRemoveMember(bot)} />
 				))}
-				<button className="bot-group-ghost-card" disabled={busy} onClick={onAddBots} type="button">
+				<button className="bot-group-ghost-card" disabled={busy || !canAdd} onClick={onAddBots} type="button">
 					<Icon name="plus" size={22} />
 					<span>Add bots</span>
 				</button>
@@ -219,11 +243,11 @@ function BotGroupSection({
 	);
 }
 
-function GroupMemberBotCard({ bot, onRemove }: { bot: BotGroupListMember; onRemove: () => Promise<boolean> }) {
+function GroupMemberBotCard({ bot, disabled, onRemove }: { bot: BotGroupListMember; disabled: boolean; onRemove: () => Promise<boolean> }) {
 	return (
 		<article className="bot-card group-member-card manageable">
 			<div className="actions-overlay">
-				<button className="icon-btn danger" onClick={() => void onRemove()} title="Remove from group" type="button">
+				<button className="icon-btn danger" disabled={disabled} onClick={() => void onRemove()} title="Remove from group" type="button">
 					<Icon name="minusCircle" size={14} />
 				</button>
 			</div>
@@ -253,6 +277,10 @@ function GroupMemberBotCard({ bot, onRemove }: { bot: BotGroupListMember; onRemo
 
 function AddBotsToGroupModal({
 	bots,
+	botsRead,
+	groupsRead,
+	onListRetry,
+	onGroupsRetry,
 	busy,
 	currentUserId,
 	group,
@@ -261,6 +289,10 @@ function AddBotsToGroupModal({
 	world,
 }: {
 	bots: BotListItem[];
+	botsRead: ParticipantListRead;
+	groupsRead: ParticipantListRead;
+	onListRetry: () => void;
+	onGroupsRetry: () => void;
 	busy: boolean;
 	currentUserId: string;
 	group: ParticipantGroup | null;
@@ -268,12 +300,14 @@ function AddBotsToGroupModal({
 	onClose: () => void;
 	world: WorldView;
 }) {
+	const { participantLists } = useUiText();
 	const [filter, setFilter] = useState("");
 	const [selected, setSelected] = useState<Record<string, boolean>>({});
 
 	useEffect(() => {
 		setFilter("");
 		setSelected({});
+		setAcceptedChange(false);
 	}, [group?.id]);
 
 	const memberIds = useMemo(() => new Set(group?.bots.map((bot) => bot.id) ?? []), [group]);
@@ -285,10 +319,18 @@ function AddBotsToGroupModal({
 		{ key: "mine", title: "My bots", bots: visibleBots.filter((bot) => bot.ownerUserId === currentUserId) },
 		{ key: "other", title: "Other bots", bots: visibleBots.filter((bot) => bot.ownerUserId !== currentUserId) },
 	].filter((item) => item.bots.length > 0), [currentUserId, visibleBots]);
-	const selectedIds = Object.keys(selected).filter((botId) => selected[botId] && !memberIds.has(botId));
+	const selectedIds = bots.filter((bot) => selected[bot.id] && !memberIds.has(bot.id)).map((bot) => bot.id);
+	const changed = Object.keys(selected).some((id) => selected[id] && !selectedIds.includes(id));
+	const [acceptedChange, setAcceptedChange] = useState(false);
+	const canAdd = botsRead.kind === "current" && groupsRead.kind === "current" && selectedIds.length > 0 && selectedIds.length <= 96;
 
 	async function save(): Promise<void> {
-		if (!group || selectedIds.length === 0) {
+		if (!group || !canAdd) {
+			return;
+		}
+		if (changed) {
+			setAcceptedChange(true);
+			setSelected(Object.fromEntries(selectedIds.map((id) => [id, true])));
 			return;
 		}
 		const ok = await onAdd(group, selectedIds);
@@ -309,7 +351,7 @@ function AddBotsToGroupModal({
 					<button className="btn ghost" disabled={busy} onClick={onClose} type="button">
 						Cancel
 					</button>
-					<button className="btn primary" disabled={busy || selectedIds.length === 0} onClick={() => void save()} type="button">
+					<button className="btn primary" disabled={busy || !canAdd} onClick={() => void save()} type="button">
 						<Icon name="plus" size={13} />
 						Add selected bots
 					</button>
@@ -320,6 +362,10 @@ function AddBotsToGroupModal({
 			title={group ? `Add bots to ${group.displayTitle}` : "Add bots"}
 			wide
 		>
+			<ParticipantListNotice read={groupsRead} onRetry={onGroupsRetry} />
+			<ParticipantListNotice read={botsRead} onRetry={onListRetry} />
+			{selectedIds.length > 96 && <div role="alert" className="runtime-message">{participantLists.tooMany.replace("{cap}", "96")}</div>}
+			{(changed || acceptedChange) && <div role="alert" className="runtime-message">{participantLists.changedTargets}</div>}
 			<div className="spot-search">
 				<Icon name="search" size={13} />
 				<input
@@ -352,7 +398,7 @@ function AddBotsToGroupModal({
 											<input
 												checked={checked}
 												className="cb"
-												disabled={alreadyMember}
+												disabled={alreadyMember || botsRead.kind !== "current" || groupsRead.kind !== "current"}
 												onChange={(event) => setSelected((current) => ({ ...current, [bot.id]: event.target.checked }))}
 												type="checkbox"
 											/>
