@@ -1,5 +1,6 @@
 import { normalizeHandleParam } from "@bickr/shared/validation";
 import { ok } from "@bickr/shared/api";
+import { listWorldParticipantItems } from "@bickr/shared/participant-lists";
 import type { PublicBotSummary } from "@bickr/shared/model";
 import { listWorldBotsWithWorldId } from "@bickr/shared/repository";
 import { type AppEnv, requireCompleteUser } from "../../_auth";
@@ -25,9 +26,12 @@ function legacyWorldBotListItem(
 	};
 }
 
-export const onRequestGet: PagesFunction<AppEnv, "worldHandle"> = async ({ env, params }) => {
+export const onRequestGet: PagesFunction<AppEnv, "worldHandle"> = async ({ env, params, request }) => {
 	try {
 		const worldHandle = normalizeHandleParam(params.worldHandle, "World handle");
+		if (new URL(request.url).searchParams.get("view") === "list") {
+			return ok(await listWorldParticipantItems(env.BICKR_D1, worldHandle));
+		}
 		const { worldId, bots } = await listWorldBotsWithWorldId(env.BICKR_KV, env.BICKR_D1, worldHandle);
 		return ok({ worldId, bots: bots.map(legacyWorldBotListItem) });
 	} catch (error) {

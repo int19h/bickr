@@ -687,6 +687,20 @@ function normalizedSearchKey(query: string | undefined): string {
 	return query ? normalizedInferenceConfigurationName(query).key : "";
 }
 
+export async function listOwnerModelSuggestions(db: D1DatabaseLike, ownerUserId: string): Promise<string[]> {
+	const result = await db.prepare(
+		`SELECT DISTINCT trim(json_extract(overrides_json, '$.model.value')) AS model
+		 FROM inference_configurations
+		 WHERE owner_user_id = ?
+		   AND json_extract(overrides_json, '$.model.kind') = 'value'
+		   AND json_type(overrides_json, '$.model.value') = 'text'
+		   AND trim(json_extract(overrides_json, '$.model.value')) <> ''
+		 ORDER BY model
+		 LIMIT 100`,
+	).bind(ownerUserId).all<{ model: string }>();
+	return (result.results ?? []).map((row) => row.model);
+}
+
 export async function listInferenceConfigurations(
 	db: D1DatabaseLike,
 	ownerUserId: string,

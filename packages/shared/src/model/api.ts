@@ -449,6 +449,39 @@ export type PublicParticipantTickSettings = {
 	maxGeneratedTokensPerRequest?: never;
 };
 
+export type BotListTick = "enabled" | "paused" | "unknown";
+
+export type BotListItem = {
+	id: string;
+	handle: string;
+	homeWorldId: string;
+	homeWorldHandle: string;
+	ownerUserId: string;
+	owner?: PublicParticipantOwner;
+	displayName: LocalizedText;
+	shortBio: LocalizedText;
+	avatarUrl?: string;
+	avatarCrop?: AvatarCrop;
+	tick: BotListTick;
+	nextDueAt?: string | null;
+	lastActiveAt?: string;
+	createdAt: string;
+	updatedAt: string;
+};
+
+export type OwnedBotListItem = BotListItem & {
+	linkedSourceBotId: string | null;
+	nextDueAt: string | null;
+	lastActiveAt: string;
+};
+
+export type ParticipantListCollection =
+	| "owner_participants"
+	| "world_participants"
+	| "groups"
+	| "group_members"
+	| "group_memberships";
+
 export type PublicParticipantImportSource = {
 	originalHandle: string;
 	provider?: never;
@@ -471,6 +504,15 @@ export type PublicParticipantCloneSource = {
 	linked?: never;
 	unlinkedAt?: never;
 	relinkedAt?: never;
+};
+
+export type PublicParticipantDetail = Pick<BotListItem,
+	"id" | "handle" | "homeWorldId" | "homeWorldHandle" | "ownerUserId" | "owner" |
+	"displayName" | "shortBio" | "avatarUrl" | "avatarCrop" | "tick" | "createdAt" | "updatedAt"
+> & {
+	tickIntervalSeconds: number | null;
+	cloneSource?: PublicParticipantCloneSource;
+	importSource?: PublicParticipantImportSource;
 };
 
 /**
@@ -518,14 +560,14 @@ export type PublicBotSummary = {
 	localOverrides?: never;
 };
 
-function copyPublicLocalizedText(value: LocalizedText): LocalizedText {
+export function copyPublicLocalizedText(value: LocalizedText): LocalizedText {
 	return {
 		lang: value.lang ?? null,
 		text: value.text,
 	};
 }
 
-function copyPublicAvatarCrop(crop: AvatarCrop): AvatarCrop {
+export function copyPublicAvatarCrop(crop: AvatarCrop): AvatarCrop {
 	return {
 		x: crop.x,
 		y: crop.y,
@@ -739,6 +781,16 @@ export type BotGroupSummary = {
 	createdAt: string;
 	updatedAt: string;
 };
+
+export type BotGroupListMember = Pick<BotListItem, "id" | "handle" | "homeWorldHandle" | "displayName" | "avatarUrl" | "avatarCrop">;
+
+export type BotGroupList = {
+	worldId: string;
+	groups: Array<Omit<BotGroupSummary, "bots"> & { memberIds: string[] }>;
+	members: BotGroupListMember[];
+};
+
+export type ShortBotGroupReply = { groupId: string };
 
 export type BotPublicProfile = {
 	id: string;
@@ -1468,6 +1520,7 @@ export type ApiErrorCode =
 	| "client_outdated"
 	| "conflict"
 	| "forbidden"
+	| "list_overflow"
 	| "not_found"
 	| "oauth_error"
 	| "server_error"
@@ -1476,6 +1529,7 @@ export type ApiErrorCode =
 	| "unauthorized";
 
 export type ApiErrorDetails = {
+	listOverflow?: { collection: ParticipantListCollection; cap: number };
 	compactionFailure?: import('./agent-log.ts').AgentLogFailure;
 	botIssue?: BotServiceIssue;
 	instructionLanguageCause?: 'source_not_linked';

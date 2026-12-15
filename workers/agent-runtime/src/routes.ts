@@ -26,6 +26,7 @@ import {
 	type AgentRuntimeRouteDeclarationMatch,
 	type BotRuntimeDispatchRouteDeclaration,
 } from '@bickr/shared/service-route-policy';
+import { shortGroupReplyFromUrl } from '@bickr/shared/owner-world-mutation';
 import type { AccountMutationResult } from '@bickr/shared/account-mutation-protocol';
 import {
 	copyAvatarImage,
@@ -247,7 +248,7 @@ import {
 } from './lifecycle/bot';
 import {
 	requestOwnerWorldMutation,
-	requiredBotGroupMutationResult,
+	botGroupMutationReply,
 	requiredWorldMutationResult,
 	reserveWorldCreate,
 	reserveWorldDelete,
@@ -393,6 +394,7 @@ const loggableRepositoryErrorCodes = {
 	bad_request: true,
 	conflict: true,
 	forbidden: true,
+	list_overflow: true,
 	not_found: true,
 	server_error: true,
 	unauthorized: true,
@@ -1186,8 +1188,10 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 	'spread-owned-bot-ticks': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const input = parseSpreadBotTicksInput(await readJsonBody(context.request));
-			const spread = await spreadUserBotTicks(context.env.BICKR_KV, context.env.BICKR_D1, userId, input.botIds);
-			return ok({ spread, coordinator: context.objectId });
+			const outcome = await spreadUserBotTicks(context.env.BICKR_D1, userId, input.botIds);
+			if (context.url.searchParams.get('reply') === 'short') return ok({ spread: outcome });
+			const bots = await listUserBots(context.env.BICKR_KV, context.env.BICKR_D1, userId);
+			return ok({ spread: { bots, ...outcome }, coordinator: context.objectId });
 		},
 	'user-avatar-prompt': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
@@ -1318,10 +1322,11 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
 			const result = await requestOwnerWorldMutation(context, world.id, userId, {
 				kind: 'bot_group_create',
+				...shortGroupReplyFromUrl(context.url),
 				worldHandle,
 				input: parseCreateBotGroupInput(await readJsonBody(context.request)),
 			});
-			return ok({ group: requiredBotGroupMutationResult(result, 'bot_group_created'), coordinator: context.objectId }, { status: 201 });
+			return ok(botGroupMutationReply(result, context.objectId), { status: 201 });
 		},
 	'update-bot-group': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
@@ -1329,20 +1334,23 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
 			const result = await requestOwnerWorldMutation(context, world.id, userId, {
 				kind: 'bot_group_update',
+				...shortGroupReplyFromUrl(context.url),
 				worldHandle,
 				groupId: decodeURIComponent(context.match[3] ?? ''),
 				input: parseUpdateBotGroupInput(await readJsonBody(context.request)),
 			});
-			return ok({ group: requiredBotGroupMutationResult(result, 'bot_group_updated'), coordinator: context.objectId });
+			return ok(botGroupMutationReply(result, context.objectId));
 		},
 	'delete-bot-group': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
 			const result = await requestOwnerWorldMutation(context, world.id, userId, {
-				kind: 'bot_group_delete', worldHandle, groupId: decodeURIComponent(context.match[3] ?? ''),
+				kind: 'bot_group_delete',
+				...shortGroupReplyFromUrl(context.url),
+				worldHandle, groupId: decodeURIComponent(context.match[3] ?? ''),
 			});
-			return ok({ group: requiredBotGroupMutationResult(result, 'bot_group_deleted'), coordinator: context.objectId });
+			return ok(botGroupMutationReply(result, context.objectId));
 		},
 	'add-bot-group-members': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
@@ -1350,11 +1358,12 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
 			const result = await requestOwnerWorldMutation(context, world.id, userId, {
 				kind: 'bot_group_members_add',
+				...shortGroupReplyFromUrl(context.url),
 				worldHandle,
 				groupId: decodeURIComponent(context.match[3] ?? ''),
 				input: parseAddBotGroupMembersInput(await readJsonBody(context.request)),
 			});
-			return ok({ group: requiredBotGroupMutationResult(result, 'bot_group_updated'), coordinator: context.objectId });
+			return ok(botGroupMutationReply(result, context.objectId));
 		},
 	'remove-bot-group-member': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
@@ -1362,11 +1371,12 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 			const world = await worldByHandle(context.env.BICKR_D1, worldHandle);
 			const result = await requestOwnerWorldMutation(context, world.id, userId, {
 				kind: 'bot_group_member_remove',
+				...shortGroupReplyFromUrl(context.url),
 				worldHandle,
 				groupId: decodeURIComponent(context.match[3] ?? ''),
 				botId: decodeURIComponent(context.match[4] ?? ''),
 			});
-			return ok({ group: requiredBotGroupMutationResult(result, 'bot_group_updated'), coordinator: context.objectId });
+			return ok(botGroupMutationReply(result, context.objectId));
 		},
 	'context-budget-migration-sweep': async context => {
 			if (!isTrustedInternalServiceRequest(context.request, context.env.INTERNAL_SERVICE_SECRET)) throw new RepositoryError('unauthorized', 'Authentication is required.', 401);

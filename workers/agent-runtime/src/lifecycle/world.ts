@@ -30,7 +30,7 @@ import {
 } from "@bickr/shared/inference-configuration-repository";
 import { deterministicId, makeId } from "@bickr/shared/ids";
 import { addInternalServiceAuthHeader, decodeInternalServiceResponse, internalServiceUrl } from "@bickr/shared/internal-service";
-import type { BotGroupSummary, CreateWorldInput, WorldDocument, WorldSummary } from "@bickr/shared/model";
+import type { BotGroupSummary, CreateWorldInput, ShortBotGroupReply, WorldDocument, WorldSummary } from "@bickr/shared/model";
 import {
 	parseOwnerWorldMutationResult,
 	type OwnerWorldMutation,
@@ -269,14 +269,29 @@ function matchesOwnerWorldMutationIdentity(
 		case "avatar_update":
 			return result.kind === "world_updated" && result.world.id === worldId;
 		case "bot_group_create":
-			return result.kind === "bot_group_created" && result.group.worldId === worldId;
+			return matchesBotGroupMutation(result, worldId, "bot_group_created", mutation.shortReply);
 		case "bot_group_update":
 		case "bot_group_members_add":
 		case "bot_group_member_remove":
-			return result.kind === "bot_group_updated" && result.group.worldId === worldId && result.group.id === mutation.groupId;
+			return matchesBotGroupMutation(result, worldId, "bot_group_updated", mutation.shortReply, mutation.groupId);
 		case "bot_group_delete":
-			return result.kind === "bot_group_deleted" && result.group.worldId === worldId && result.group.id === mutation.groupId;
+			return matchesBotGroupMutation(result, worldId, "bot_group_deleted", mutation.shortReply, mutation.groupId);
 	}
+}
+
+function matchesBotGroupMutation(
+	result: OwnerWorldMutationResult,
+	worldId: string,
+	operation: "bot_group_created" | "bot_group_updated" | "bot_group_deleted",
+	shortReply: true | undefined,
+	groupId?: string,
+): boolean {
+	if (shortReply) {
+		return result.kind === "bot_group_short" && result.operation === operation && result.worldId === worldId &&
+			(groupId === undefined || result.groupId === groupId);
+	}
+	return result.kind === operation && result.group.worldId === worldId &&
+		(groupId === undefined || result.group.id === groupId);
 }
 
 export function requiredWorldMutationResult(result: OwnerWorldMutationResult): WorldSummary {
@@ -284,21 +299,21 @@ export function requiredWorldMutationResult(result: OwnerWorldMutationResult): W
 		case "world_updated": return result.world;
 		case "bot_group_created":
 		case "bot_group_updated":
+		case "bot_group_short":
 		case "bot_group_deleted": throw new RepositoryError("server_error", "World coordinator returned a bot-group result for a world mutation.", 500);
 	}
 }
 
-export function requiredBotGroupMutationResult(
+export function botGroupMutationReply(
 	result: OwnerWorldMutationResult,
-	expectedKind: "bot_group_created" | "bot_group_updated" | "bot_group_deleted",
-): BotGroupSummary {
+	coordinator: string,
+): ShortBotGroupReply | { group: BotGroupSummary; coordinator: string } {
 	switch (result.kind) {
 		case "world_updated": throw new RepositoryError("server_error", "World coordinator returned a world result for a bot-group mutation.", 500);
+		case "bot_group_short": return { groupId: result.groupId };
 		case "bot_group_created":
 		case "bot_group_updated":
-		case "bot_group_deleted":
-			if (result.kind !== expectedKind) throw new RepositoryError("server_error", "World coordinator returned the wrong bot-group mutation result.", 500);
-			return result.group;
+		case "bot_group_deleted": return { group: result.group, coordinator };
 	}
 }
 

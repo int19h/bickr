@@ -6,6 +6,7 @@ import { factoryText } from './localization';
 import { automaticInstructionLocale, instructionContentLanguage } from './instruction-language';
 import { resolveInstructionLocale } from "./instruction-language";
 import type { EffectiveBotDocument } from "./model";
+import type { BotGroupWriteReply } from "./owner-world-mutation";
 import { commitForumCreation, retryForumCreation } from "./forum-creation";
 import { makeId, randomToken, sha256Hex } from "./ids";
 import { isD1UniqueConstraintError } from "./d1-errors";
@@ -55,7 +56,7 @@ import {
 	type PublicHumanProfileUser,
 	type PublicWorldListSummary,
 	type PublicWorldSummary,
-	type BotTickSpreadResult,
+	type BotTickSpreadOutcome,
 	type BotTranslationSettings,
 	type BotTranslationSettingsInput,
 	type BotToolSettings,
@@ -811,7 +812,7 @@ async function publicUserByHandle(db: D1DatabaseLike, handle: string): Promise<P
 	return publicUserFromIndexRow(row);
 }
 
-async function publicUsersByIds(db: D1DatabaseLike, userIds: string[]): Promise<Map<string, PublicUser>> {
+export async function publicUsersByIds(db: D1DatabaseLike, userIds: string[]): Promise<Map<string, PublicUser>> {
 	const ids = [...new Set(userIds.filter(Boolean))];
 	const users = new Map<string, PublicUser>();
 	for (const batch of chunks(ids, d1SafeBoundParameters)) {
@@ -1434,12 +1435,11 @@ type UserBotRuntimeSpreadRow = {
 };
 
 async function spreadUserBotTicks(
-	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	userId: string,
 	botIds: readonly string[],
 	now = new Date().toISOString(),
-): Promise<BotTickSpreadResult> {
+): Promise<BotTickSpreadOutcome> {
 	const selectedBotIds = [...new Set(botIds)];
 	const result = await db
 		.prepare(
@@ -1496,7 +1496,6 @@ async function spreadUserBotTicks(
 	});
 
 	return {
-		bots: await listUserBots(kv, db, userId),
 		scheduled: outcome.scheduled,
 		skipped: outcome.skipped,
 		...(outcome.anchorBotId ? { anchorBotId: outcome.anchorBotId } : {}),
@@ -2287,6 +2286,24 @@ export async function botSummaryById(
 	});
 }
 
+export async function activeParticipantDetailDocument(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	identity: { id: string; ownerUserId: string; homeWorldId: string },
+): Promise<EffectiveBotDocument> {
+	const chain = await loadBotIndexChain(db, identity.id);
+	const entry = chain.get(identity.id);
+	if (!entry?.present || entry.deletedAt !== null || entry.lifecycleState !== "active" || entry.ownerUserId !== identity.ownerUserId) {
+		throw new RepositoryError("not_found", "Bot not found.", 404);
+	}
+	const bot = await readJson<BotDocument>(kv, kvKeys.bot(identity.id));
+	if (!bot || bot.type !== "bot" || bot.deletedAt || bot.id !== identity.id ||
+		bot.ownerUserId !== identity.ownerUserId || bot.homeWorldId !== identity.homeWorldId) {
+		throw new RepositoryError("not_found", "Bot not found.", 404);
+	}
+	return effectiveBotDocument(kv, db, bot, { ...emptyEffectiveBotContext(), chain });
+}
+
 export async function botByHandle(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
@@ -2430,7 +2447,7 @@ export async function listWorldBots(
 	};
 }
 
-type BotGroupRow = {
+export type BotGroupRow = {
 	id: string;
 	worldId: string;
 	ownerUserId: string;
@@ -2522,8 +2539,9 @@ async function createBotGroup(
 	worldHandle: string,
 	userId: string,
 	input: CreateBotGroupInput,
+	shortReply: boolean,
 	now = new Date().toISOString(),
-): Promise<BotGroupSummary> {
+): Promise<BotGroupWriteReply> {
 	const world = await worldByHandle(db, worldHandle);
 	const ownership = await db
 		.prepare(
@@ -2556,7 +2574,7 @@ async function createBotGroup(
 		)
 		.bind(group.id, group.worldId, group.ownerUserId, group.language, group.customTitle, group.customTitleLang, group.createdAt, group.updatedAt)
 		.run();
-	return botGroupSummary(group, []);
+	return shortReply ? { kind: "group_id", groupId: group.id } : { kind: "group_summary", group: botGroupSummary(group, []) };
 }
 
 async function updateBotGroup(
@@ -2566,8 +2584,9 @@ async function updateBotGroup(
 	userId: string,
 	groupId: string,
 	input: UpdateBotGroupInput,
+	shortReply: boolean,
 	now = new Date().toISOString(),
-): Promise<BotGroupSummary> {
+): Promise<BotGroupWriteReply> {
 	const { world } = await botGroupForOwner(db, worldHandle, userId, groupId);
 	await db
 		.prepare(
@@ -2577,7 +2596,7 @@ async function updateBotGroup(
 		)
 		.bind(input.language, input.customTitle?.text ?? null, input.customTitle?.lang ?? null, now, groupId, world.id, userId)
 		.run();
-	return botGroupSummaryForOwner(kv, db, world.id, userId, groupId);
+	return botGroupWriteReply(kv, db, world.id, userId, groupId, shortReply);
 }
 
 async function deleteBotGroup(
@@ -2586,10 +2605,11 @@ async function deleteBotGroup(
 	worldHandle: string,
 	userId: string,
 	groupId: string,
+	shortReply: boolean,
 	now = new Date().toISOString(),
-): Promise<BotGroupSummary> {
+): Promise<BotGroupWriteReply> {
 	const { world } = await botGroupForOwner(db, worldHandle, userId, groupId);
-	const group = await botGroupSummaryForOwner(kv, db, world.id, userId, groupId);
+	const reply = await botGroupWriteReply(kv, db, world.id, userId, groupId, shortReply);
 	await db.batch([
 		db
 			.prepare(
@@ -2600,7 +2620,7 @@ async function deleteBotGroup(
 			.bind(now, now, groupId, world.id, userId),
 		db.prepare(`DELETE FROM bot_group_members WHERE group_id = ? AND world_id = ?`).bind(groupId, world.id),
 	]);
-	return group;
+	return reply;
 }
 
 async function addBotGroupMembers(
@@ -2610,8 +2630,12 @@ async function addBotGroupMembers(
 	userId: string,
 	groupId: string,
 	input: AddBotGroupMembersInput,
+	shortReply: boolean,
 	now = new Date().toISOString(),
-): Promise<BotGroupSummary> {
+): Promise<BotGroupWriteReply> {
+	if (shortReply && input.botIds.length > 96) {
+		throw new RepositoryError("bad_request", "You can add at most 96 participants at once.", 400);
+	}
 	const { world } = await botGroupForOwner(db, worldHandle, userId, groupId);
 	const placeholders = input.botIds.map(() => "?").join(", ");
 	const activeRows = await db
@@ -2643,7 +2667,7 @@ async function addBotGroupMembers(
 			)
 			.bind(now, groupId, world.id, userId),
 	]);
-	return botGroupSummaryForOwner(kv, db, world.id, userId, groupId);
+	return botGroupWriteReply(kv, db, world.id, userId, groupId, shortReply);
 }
 
 async function removeBotGroupMember(
@@ -2653,8 +2677,9 @@ async function removeBotGroupMember(
 	userId: string,
 	groupId: string,
 	botId: string,
+	shortReply: boolean,
 	now = new Date().toISOString(),
-): Promise<BotGroupSummary> {
+): Promise<BotGroupWriteReply> {
 	const { world } = await botGroupForOwner(db, worldHandle, userId, groupId);
 	await db.batch([
 		db.prepare(`DELETE FROM bot_group_members WHERE group_id = ? AND bot_id = ? AND world_id = ?`).bind(groupId, botId, world.id),
@@ -2666,7 +2691,20 @@ async function removeBotGroupMember(
 			)
 			.bind(now, groupId, world.id, userId),
 	]);
-	return botGroupSummaryForOwner(kv, db, world.id, userId, groupId);
+	return botGroupWriteReply(kv, db, world.id, userId, groupId, shortReply);
+}
+
+async function botGroupWriteReply(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	worldId: string,
+	userId: string,
+	groupId: string,
+	shortReply: boolean,
+): Promise<BotGroupWriteReply> {
+	return shortReply
+		? { kind: "group_id", groupId }
+		: { kind: "group_summary", group: await botGroupSummaryForOwner(kv, db, worldId, userId, groupId) };
 }
 
 export const deleteBotGroupMembershipsByBotSql = "DELETE FROM bot_group_members WHERE bot_id = ?";
@@ -2844,9 +2882,14 @@ async function botGroupSummaries(
 }
 
 function botGroupSummary(group: BotGroupRow, bots: PublicBotSummary[]): BotGroupSummary {
+	const { createdAt, updatedAt, ...metadata } = botGroupMetadata(group, bots);
+	return { ...metadata, bots, createdAt, updatedAt };
+}
+
+export function botGroupMetadata(group: BotGroupRow, members: ReadonlyArray<{ handle: string }>): Omit<BotGroupSummary, "bots"> {
 	const language = languageFromStored(group.language);
 	const customTitle = group.customTitle ? localizedTextFromParts(group.customTitle, group.customTitleLang ?? group.language) : null;
-	const displayTitle = customTitle?.text ?? (bots.length > 0 ? bots.map((bot) => `u/${bot.handle}`).join(", ") : "Empty group");
+	const displayTitle = customTitle?.text ?? (members.length > 0 ? members.map((bot) => `u/${bot.handle}`).join(", ") : "Empty group");
 	return {
 		id: group.id,
 		worldId: group.worldId,
@@ -2855,7 +2898,6 @@ function botGroupSummary(group: BotGroupRow, bots: PublicBotSummary[]): BotGroup
 		customTitle,
 		displayTitle,
 		titleSource: customTitle ? "custom" : "members",
-		bots,
 		createdAt: group.createdAt,
 		updatedAt: group.updatedAt,
 	};
@@ -4703,7 +4745,7 @@ function publicBotLocalOverrides(
 	};
 }
 
-function botSummaryWithLastActive(
+export function botSummaryWithLastActive(
 	bot: EffectiveBotDocument,
 	lastActiveAt?: string | null,
 	options: {

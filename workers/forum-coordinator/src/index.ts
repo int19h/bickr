@@ -34,7 +34,7 @@ import {
 	coordinatorGovernanceMutations,
 } from "@bickr/shared/governance";
 import { worldCoordinatorRepositoryMutations, RepositoryError, rawForumSummaryById } from "@bickr/shared/repository";
-import { parseOwnerWorldMutation } from "@bickr/shared/owner-world-mutation";
+import { parseOwnerWorldMutation, type BotGroupMutationOperation, type BotGroupWriteReply, type OwnerWorldMutationResult } from "@bickr/shared/owner-world-mutation";
 import type { WorldLifecycleMutationResult } from "@bickr/shared/world-lifecycle-protocol";
 import { deleteSearchVector, upsertForumSearchVector, upsertWorldSearchVector } from "@bickr/shared/search";
 import { isForumCoordinatorPureReadRoute } from "@bickr/shared/service-route-policy";
@@ -402,6 +402,18 @@ async function runCommittedFollowUp(label: string, fn: () => Promise<void>): Pro
 	}
 }
 
+function sendGroupMutationReply(
+	coordinator: string | undefined,
+	worldId: string,
+	operation: BotGroupMutationOperation,
+	reply: BotGroupWriteReply,
+): Response {
+	const result: OwnerWorldMutationResult = reply.kind === "group_id"
+		? { kind: "bot_group_short", operation, worldId, groupId: reply.groupId }
+		: { kind: operation, group: reply.group };
+	return ok({ result, coordinator }, { status: operation === "bot_group_created" ? 201 : 200 });
+}
+
 async function handleWorldCoordinatorMutation(
 	request: Request,
 	env: ForumCoordinatorEnv,
@@ -559,40 +571,25 @@ async function handleWorldCoordinatorMutation(
 					coordinator: coordinator.objectId,
 				});
 			case "bot_group_create":
-				return ok({ result: {
-					kind: "bot_group_created",
-					group: await createBotGroup(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.input),
-				},
-					coordinator: coordinator.objectId,
-				}, { status: 201 });
+				return sendGroupMutationReply(coordinator.objectId, worldId, "bot_group_created",
+					await createBotGroup(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.input, mutation.shortReply === true),
+				);
 			case "bot_group_update":
-				return ok({ result: {
-					kind: "bot_group_updated",
-					group: await updateBotGroup(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.groupId, mutation.input),
-				},
-					coordinator: coordinator.objectId,
-				});
+				return sendGroupMutationReply(coordinator.objectId, worldId, "bot_group_updated",
+					await updateBotGroup(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.groupId, mutation.input, mutation.shortReply === true),
+				);
 			case "bot_group_delete":
-				return ok({ result: {
-					kind: "bot_group_deleted",
-					group: await deleteBotGroup(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.groupId),
-				},
-					coordinator: coordinator.objectId,
-				});
+				return sendGroupMutationReply(coordinator.objectId, worldId, "bot_group_deleted",
+					await deleteBotGroup(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.groupId, mutation.shortReply === true),
+				);
 			case "bot_group_members_add":
-				return ok({ result: {
-					kind: "bot_group_updated",
-					group: await addBotGroupMembers(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.groupId, mutation.input),
-				},
-					coordinator: coordinator.objectId,
-				});
+				return sendGroupMutationReply(coordinator.objectId, worldId, "bot_group_updated",
+					await addBotGroupMembers(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.groupId, mutation.input, mutation.shortReply === true),
+				);
 			case "bot_group_member_remove":
-				return ok({ result: {
-					kind: "bot_group_updated",
-					group: await removeBotGroupMember(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.groupId, mutation.botId),
-				},
-					coordinator: coordinator.objectId,
-				});
+				return sendGroupMutationReply(coordinator.objectId, worldId, "bot_group_updated",
+					await removeBotGroupMember(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.groupId, mutation.botId, mutation.shortReply === true),
+				);
 		}
 	}
 
