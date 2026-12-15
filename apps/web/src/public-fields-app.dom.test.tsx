@@ -865,11 +865,15 @@ describe("App minimal public-fields regressions (round 2)", () => {
 		let sessionUser: PublicUser = alice;
 		let holdWorlds = false;
 		let denyOwnedWorld = false;
+		let releaseSession: ((response: Response) => void) | null = null;
 		const pendingWorlds: Array<(response: Response) => void> = [];
 
 		vi.stubGlobal("fetch", (input: string | URL) => {
 			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
-			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: sessionUser }));
+			if (url.pathname === "/api/session") {
+				if (holdWorlds) return new Promise<Response>((resolve) => { releaseSession = resolve; });
+				return Promise.resolve(okJson({ authenticated: true, user: sessionUser }));
+			}
 			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...sessionUser, inferenceSettings: {} } }));
 			if (url.pathname === "/api/me/bots") return Promise.resolve(okJson({ bots: [] }));
 			if (url.pathname === "/api/worlds") {
@@ -894,7 +898,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 		await act(async () => { root.render(<App />); });
 		await waitForUi(() => (box.textContent ?? "").includes("hu/alice") && Boolean(findButton(box, "Refresh")));
 
-		// Refresh Worlds after session switches to Bob, holding /api/worlds.
+		// Hold both boot reads so the editor opens before the viewer changes.
 		sessionUser = bob;
 		holdWorlds = true;
 		denyOwnedWorld = true;
@@ -911,11 +915,8 @@ describe("App minimal public-fields regressions (round 2)", () => {
 		await setControlValue(descArea, "UNSAVED DESCRIPTION DRAFT");
 		expect(promptArea.value).toBe("UNSAVED OWNER DRAFT");
 
-		// Release /api/worlds so Bob becomes the displayed viewer and World Edit flips to read-only View world.
-		holdWorlds = false;
-		await act(async () => {
-			pendingWorlds.pop()!(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 0 })] }));
-		});
+		// The new viewer is published as soon as the session resolves.
+		await act(async () => releaseSession!(okJson({ authenticated: true, user: sessionUser })));
 		await waitForUi(() => (box.textContent ?? "").includes("hu/bob") && (box.textContent ?? "").includes("View world"));
 
 		const readonlyTextareas = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].map((el) => el.value);
@@ -923,6 +924,10 @@ describe("App minimal public-fields regressions (round 2)", () => {
 		expect(readonlyTextareas).toContain("Public description.");
 		expect(readonlyTextareas.join("\n")).not.toContain("UNSAVED OWNER DRAFT");
 		expect(readonlyTextareas.join("\n")).not.toContain("UNSAVED DESCRIPTION DRAFT");
+		holdWorlds = false;
+		await act(async () => pendingWorlds.pop()!(okJson({
+			worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 0 })],
+		})));
 	});
 
 	it("Round 3 Finding 3: untouched forms accept fresh values, dirty forms keep edits, and late prior-visit saves apply cleanly", async () => {
@@ -1338,6 +1343,7 @@ function participantFixture() {
 		const custom = routes.get(`${method} ${path}`);
 		if (custom) return custom(init);
 		if (path === "/api/session") return okJson({ authenticated: true, user: result.viewer });
+		if (path === "/api/me/auth/credentials") return okJson({ credentials: [], nextCursor: null });
 		if (path === "/api/me/profile") return okJson({ profile: { ...result.viewer, inferenceSettings: {} } });
 		if (path === "/api/worlds") return okJson({
 			worlds: [primary, second].map((world) => publicWorldListSummary(world, { forumCount: 0, botCount: 2 })),
@@ -1435,6 +1441,99 @@ async function click(label: string, container: HTMLElement = box) {
 }
 
 describe("participant detail visits", () => {
+	it.each(["owner", "profile"] as const)("starts both private reads before worlds and waits when %s fails", async (fails) => {
+		const { routes, requests, alice, primary } = participantFixture();
+		const worlds = holdResponse();
+		const profile = holdResponse();
+		const fleet = holdResponse();
+		routes.set("GET /api/worlds", () => worlds.promise);
+		routes.set("GET /api/me/profile", () => profile.promise);
+		routes.set("GET /api/me/bots", () => fleet.promise);
+		await openApp("/me/bots");
+		expect(requests.filter((path) => path === "GET /api/session")).toHaveLength(1);
+		expect(requests.filter((path) => path === "GET /api/me/profile")).toHaveLength(1);
+		expect(requests.filter((path) => path === "GET /api/me/bots?view=list")).toHaveLength(1);
+		expect(box.textContent).toContain("Loading local data...");
+		await worlds.resolve(okJson({ worlds: [publicWorldListSummary(primary, { botCount: 2, forumCount: 0 })] }));
+		await (fails === "owner" ? fleet : profile).resolve(outage());
+		expect(box.textContent).toContain("Loading local data...");
+		if (fails === "owner") await profile.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+		else await fleet.resolve(okJson({ bots: [] }));
+		await flushUi();
+		expect(box.textContent).not.toContain("Loading local data...");
+		expect(box.querySelector(".toast-error")).not.toBeNull();
+		expect(box.textContent).toContain(fails === "owner" ? "Could not load the list." : "You do not own any bots yet");
+	});
+
+	it("keeps My Bots loading after opening a direct participant before the fleet is ready", async () => {
+		const { routes, scout } = participantFixture();
+		const fleet = holdResponse();
+		routes.set("GET /api/me/bots", () => fleet.promise);
+		await openApp("/w/primary/u/scout");
+		expect(box.textContent).toContain("Owned scout");
+		await navigateTo("/me/bots");
+		expect(box.textContent).toContain("Loading the list…");
+		expect(box.textContent).not.toContain("Loading local data...");
+		expect(box.textContent).not.toContain("You do not own any bots yet");
+		await fleet.resolve(okJson({ bots: [scout] }));
+		expect(box.textContent).toContain("Owned scout");
+	});
+
+	it("holds world deletion and uses the summary count until its full world list arrives", async () => {
+		const { routes, primary } = participantFixture();
+		const worldList = holdResponse();
+		const groups = holdResponse();
+		routes.set("GET /api/worlds/primary/bots", () => worldList.promise);
+		routes.set("GET /api/worlds/primary/groups", () => groups.promise);
+		await openApp("/w/primary?tab=bots");
+		const deleteButton = () => [...box.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+			button.title === "Delete all bots in this world first" || button.title === "Delete world");
+		expect(box.textContent).toContain("Loading the list…");
+		expect(box.textContent).not.toContain("No bots in this world");
+		expect(box.textContent).toContain("2 bots");
+		expect(deleteButton()?.disabled).toBe(true);
+		await worldList.resolve(okJson({ worldId: primary.id, bots: [] }));
+		expect(deleteButton()?.disabled).toBe(false);
+		await click("Delete");
+		expect(document.querySelector("[role='dialog']")?.textContent).toContain("Delete this world?");
+		await groups.resolve(okJson({ worldId: primary.id, groups: [], members: [] }));
+	});
+
+	it.each(["different", "same"] as const)("rejects the old boot fleet after sign-out and login as the %s viewer", async (next) => {
+		const fixture = participantFixture();
+		const { routes, requests, scout, alice } = fixture;
+		const oldFleet = holdResponse();
+		routes.set("GET /api/me/bots", () => oldFleet.promise);
+		await openApp("/w/primary/u/scout");
+		expect(box.textContent).toContain("Owned scout");
+		await navigateTo("/");
+		routes.set("GET /api/session", () => okJson({ authenticated: false, user: null }));
+		await click("Refresh");
+		routes.delete("GET /api/session");
+		fixture.viewer = next === "same" ? alice : makeUser("usr_else", "else-user", "Else User");
+		const current = { ...scout, id: "bot_new", ownerUserId: fixture.viewer.id, displayName: localizedText("Current owner row", en) };
+		routes.set("GET /api/me/bots", () => okJson({ bots: [current] }));
+		await click("Refresh");
+		await oldFleet.resolve(okJson({ bots: [scout] }));
+		await navigateTo("/me/bots");
+		expect(box.textContent).toContain("Current owner row");
+		expect(box.textContent).not.toContain("Owned scout");
+		expect(requests.filter((path) => path === "GET /api/me/profile")).toHaveLength(2);
+		expect(requests.filter((path) => path === "GET /api/me/bots?view=list")).toHaveLength(2);
+	});
+
+	it("loads one profile and fleet before delayed worlds for an incomplete account", async () => {
+		const fixture = participantFixture();
+		fixture.viewer = { ...fixture.alice, profileComplete: false };
+		const worlds = holdResponse();
+		fixture.routes.set("GET /api/worlds", () => worlds.promise);
+		await openApp("/");
+		expect(fixture.requests.filter((path) => path === "GET /api/me/profile")).toHaveLength(1);
+		expect(fixture.requests.filter((path) => path === "GET /api/me/bots?view=list")).toHaveLength(1);
+		await worlds.resolve(okJson({ worlds: [] }));
+		expect(location.pathname).toBe("/me/profile");
+	});
+
 	it.each([
 		["", "Owned scout"],
 		["/edit", "Save changes"],
@@ -1565,6 +1664,127 @@ describe("participant detail visits", () => {
 		expect(requests).toContain("POST /api/worlds/primary/groups?reply=short");
 		expect(requests.filter((entry) => entry === "GET /api/worlds/primary/groups?view=list")).toHaveLength(2);
 		expect(box.textContent).toContain("Title from next GET");
+	});
+
+	it("requires at most 96 group additions and refetches after each short group reply", async () => {
+		const { routes, requests, scout, primary } = participantFixture();
+		const candidates = Array.from({ length: 97 }, (_, index) => ({
+			...scout, id: `bot_candidate_${index}`, handle: `candidate-${String(index).padStart(2, "0")}`, tick: "enabled",
+		}));
+		let memberIds: string[] = [];
+		let groupExists = true;
+		let title = "Harbor watch";
+		const groupPath = "/api/worlds/primary/groups/grp_one";
+		const groupListPath = "GET /api/worlds/primary/groups?view=list";
+		routes.set("GET /api/worlds/primary/bots", () => okJson({ worldId: primary.id, bots: candidates }));
+		routes.set("GET /api/worlds/primary/groups", () => okJson({
+			worldId: primary.id, members: candidates.filter((row) => memberIds.includes(row.id)),
+			groups: groupExists ? [{ id: "grp_one", worldId: primary.id, ownerUserId: primary.createdByUserId, memberIds,
+				displayTitle: title, language: en, customTitle: null, titleSource: "custom", createdAt: now, updatedAt: now }] : [],
+		}));
+		routes.set(`POST ${groupPath}/bots`, (init) => {
+			memberIds = JSON.parse(String(init?.body)).botIds;
+			return okJson({ groupId: "grp_one" });
+		});
+		routes.set(`DELETE ${groupPath}/bots/bot_candidate_0`, () => {
+			memberIds = memberIds.filter((id) => id !== "bot_candidate_0");
+			return okJson({ groupId: "grp_one" });
+		});
+		routes.set(`PATCH ${groupPath}`, () => {
+			title = "Title from group GET";
+			return okJson({ groupId: "grp_one" });
+		});
+		routes.set(`DELETE ${groupPath}`, () => {
+			groupExists = false;
+			return okJson({ groupId: "grp_one" });
+		});
+		await openApp("/w/primary?tab=groups");
+		await click("Add bots");
+		const dialog = document.querySelector<HTMLElement>("[role='dialog']")!;
+		const checks = [...dialog.querySelectorAll<HTMLInputElement>("input[type='checkbox']")];
+		expect(checks).toHaveLength(97);
+		await act(async () => { for (const check of checks) check.click(); });
+		expect(findButton(dialog, "Add selected bots")?.disabled).toBe(true);
+		expect(dialog.textContent).toContain("Select at most 96 participants.");
+		expect(requests).not.toContain(`POST ${groupPath}/bots?reply=short`);
+		await act(async () => checks.at(-1)!.click());
+		await click("Add selected bots", dialog);
+		expect(memberIds).toHaveLength(96);
+		expect(box.querySelectorAll(".group-member-card")).toHaveLength(96);
+
+		await act(async () => box.querySelector<HTMLButtonElement>("[title='Remove from group']")!.click());
+		await flushUi();
+		expect(box.querySelectorAll(".group-member-card")).toHaveLength(95);
+		await act(async () => box.querySelector<HTMLButtonElement>("[aria-label='Edit group title']")!.click());
+		await setControlValue(box.querySelector<HTMLInputElement>("[aria-label='Group title']")!, "Draft title");
+		await click("Save");
+		expect(box.textContent).toContain("Title from group GET");
+		await act(async () => box.querySelector<HTMLButtonElement>("[aria-label='Delete group']")!.click());
+		await click("Delete group", document.querySelector<HTMLElement>("[role='dialog']")!);
+		expect(box.textContent).toContain("No groups in this world");
+		expect(requests.filter((path) => path.includes("/groups/grp_one") && !path.startsWith("GET"))).toEqual([
+			`POST ${groupPath}/bots?reply=short`, `DELETE ${groupPath}/bots/bot_candidate_0?reply=short`,
+			`PATCH ${groupPath}?reply=short`, `DELETE ${groupPath}?reply=short`,
+		]);
+		expect(requests.filter((path) => path === groupListPath)).toHaveLength(5);
+	});
+
+	it.each([1000, 1001])("enforces the Spread limit with %s intended ids", async (count) => {
+		const { routes, requests, scout } = participantFixture();
+		const rows = Array.from({ length: count }, (_, index) => ({
+			...scout, id: `bot_fixture_${index}`, handle: `fixture-${index}`, tick: "enabled",
+		}));
+		let sent: string[] | null = null;
+		routes.set("GET /api/me/bots", () => okJson({ bots: rows }));
+		routes.set("POST /api/me/bots/spread-ticks", (init) => {
+			sent = JSON.parse(String(init?.body)).botIds;
+			return okJson({ spread: { scheduled: [], skipped: { paused: 0, running: 0, changed: 0 } } });
+		});
+		await openApp("/me/bots");
+		await act(async () => box.querySelector<HTMLInputElement>("input[aria-label='Select all visible bots']")!.click());
+		await click("Spread ticks");
+		await click("Spread ticks", document.querySelector<HTMLElement>("[role='dialog']")!);
+		if (count === 1000) {
+			expect(sent).toEqual(rows.map((row) => row.id));
+			expect(requests.filter((path) => path === "POST /api/me/bots/spread-ticks?reply=short")).toHaveLength(1);
+		} else {
+			expect(sent).toBeNull();
+			expect(box.textContent).toContain("Select at most 1000 participants.");
+		}
+	}, 20_000);
+
+	it("removes each confirmed child-first deletion and refreshes once after a mixed batch", async () => {
+		const { routes, requests, rows, scout, pip, second } = participantFixture();
+		const child = { ...pip, homeWorldId: second.id, homeWorldHandle: second.handle, linkedSourceBotId: scout.id };
+		const grandchild = { ...scout, id: "bot_child", handle: "grandchild", linkedSourceBotId: child.id };
+		const unrelated = { ...scout, id: "bot_unrelated", handle: "unrelated" };
+		const current = new Map([scout, child, grandchild, unrelated].map((row) => [row.id, row]));
+		const held = holdResponse();
+		routes.set("GET /api/me/bots", () => okJson({ bots: [...current.values()].map((row) => ({ ...row, tick: "enabled" })) }));
+		for (const [which, row] of [["parent", scout], ["child", child], ["grandchild", grandchild], ["other", unrelated]] as const) {
+			routes.set(`DELETE /api/me/bots/${row.id}`, async () => {
+				if (which === "other") return outage();
+				if (which === "child") await held.promise;
+				current.delete(row.id);
+				rows.delete(row.id);
+				return okJson({ bot: row });
+			});
+		}
+		await openApp("/me/bots");
+		await act(async () => box.querySelector<HTMLInputElement>("input[aria-label='Select all visible bots']")!.click());
+		await click("Delete");
+		await click("Delete 4 bots", document.querySelector<HTMLElement>("[role='dialog']")!);
+		expect(box.querySelector("input[aria-label='Select u/grandchild']")).toBeNull();
+		expect(box.querySelector("input[aria-label='Select u/pip']")).not.toBeNull();
+		expect(requests.filter((path) => path === "GET /api/me/bots?view=list")).toHaveLength(1);
+		await held.resolve(okJson({}));
+		await flushUi();
+		const mutations = requests.filter((path) => path.startsWith("DELETE /api/me/bots"));
+		expect(mutations.indexOf(`DELETE /api/me/bots/${grandchild.id}`)).toBeLessThan(mutations.indexOf(`DELETE /api/me/bots/${child.id}`));
+		expect(mutations.indexOf(`DELETE /api/me/bots/${child.id}`)).toBeLessThan(mutations.indexOf(`DELETE /api/me/bots/${scout.id}`));
+		expect(box.querySelectorAll(".bot-table-row")).toHaveLength(1);
+		expect(box.querySelector<HTMLInputElement>("input[aria-label='Select u/unrelated']")?.checked).toBe(true);
+		expect(requests.filter((path) => path === "GET /api/me/bots?view=list")).toHaveLength(2);
 	});
 
 	it("keeps Edit controls busy during the legacy Refresh bundle and leaves detail independent", async () => {

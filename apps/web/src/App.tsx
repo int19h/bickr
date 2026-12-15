@@ -77,6 +77,7 @@ import {
 } from "./app-routing";
 import "./App.css";
 import { botAvatarTarget, userAvatarTarget, worldAvatarTarget } from "./avatar/target";
+import { ParticipantListNotice } from "./components/participant-list-notice";
 import { LoadingScreen, LoginScreen } from "./components/auth-screens";
 import {
 	HoverTooltipContext,
@@ -255,6 +256,7 @@ function App() {
 	}
 	const ownerListRequests = useRequestIdentity();
 	const profileRequests = useRequestIdentity();
+	const bootRequests = useRequestIdentity();
 	const [worldBotRequests] = useState(worldListRequests);
 	const [groupRequests] = useState(worldListRequests);
 	const [worldBotsRead, setWorldBotsRead] = useState<Record<string, ParticipantListRead>>({});
@@ -270,7 +272,7 @@ function App() {
 		apply: (saved: ReadonlyMap<string, BotSummary>, renaming: boolean) => void;
 		remove: (deleted: Array<Pick<BotSummary, "id" | "handle" | "homeWorldHandle">>) => boolean;
 		refreshWorld: (world: WorldSummary, previousHandle?: string) => void;
-		refreshParticipants: (ids: readonly string[]) => void;
+		refreshParticipants: (bots: readonly BotListItem[]) => void;
 	} | null>(null);
 	const navigationVersionRef = useRef(0);
 	const participantVisitRef = useRef({ version: 0, target: participantRouteOf(initialRoute) });
@@ -428,7 +430,10 @@ function App() {
 	}
 
 	useEffect(() => {
-		void refreshAll();
+		// React may replay setup and cleanup before the first request.
+		let live = true;
+		queueMicrotask(() => { if (live) void refreshAll(); });
+		return () => { live = false; };
 	}, []);
 
 	useEffect(() => {
@@ -572,13 +577,10 @@ function App() {
 		document.documentElement.dataset.uiLocale = effectiveUiLocale;
 	}, [effectiveUiLocale]);
 
-	useEffect(() => {
-		if (activeWorldHandle) void loadForums(activeWorldHandle);
-	}, [activeWorldHandle, session.authenticated, session.user?.id, session.user?.profileComplete]);
-
 	const activeListWorldId = worlds.find((world) => world.handle === activeWorldHandle)?.id;
 	useEffect(() => {
 		if (!activeWorldHandle || !activeListWorldId) return;
+		void loadForums(activeWorldHandle);
 		void loadWorldBots(activeWorldHandle);
 		if (session.authenticated && session.user?.profileComplete) void loadBotGroups(activeWorldHandle);
 	}, [activeWorldHandle, activeListWorldId, session.authenticated, session.user?.id, session.user?.profileComplete]);
@@ -597,10 +599,8 @@ function App() {
 			setHumanNotifications({ unreadCount: 0, notifications: [] });
 			setSubscriptions([]);
 			setSubscriptionTreeResponse(null);
-			void loadUserProfile();
 			return undefined;
 		}
-		void loadUserProfile();
 		void loadHumanNotifications();
 		void loadSubscriptions();
 		const handle = window.setInterval(() => {
@@ -706,7 +706,7 @@ function App() {
 		scope: null, target: null, seenPublic: false,
 	});
 	const remembered = rememberedTarget.current.scope === publicScope ? rememberedTarget.current : null;
-	const ownedHint = routeTarget && !activePublicBot
+	const ownedHint = routeTarget && !activePublicBot && ownedBotsRead.kind === "current"
 		? ownedBots.find((bot) => sameParticipantRoute(bot, routeTarget)) : undefined;
 	const knownParticipant = !currentViewerId ? null
 		: activePublicBot ? (activePublicBot.ownerUserId === currentViewerId ? activePublicBot : null)
@@ -811,12 +811,13 @@ function App() {
 				ownerRead.replace({ kind: "unavailable" });
 				return true;
 			},
-			refreshParticipants: (ids) => {
-				if (currentVisit() && activeBot && ids.includes(activeBot.id)) {
+			refreshParticipants: (bots) => {
+				const target = activeBot ?? knownParticipant;
+				if (currentVisit() && routeTarget && bots.some((bot) => target ? sameParticipantId(target, bot) : sameParticipantRoute(bot, routeTarget))) {
 					void ownerRead.refreshAutomatically();
 					void publicRead.refreshAutomatically();
 				}
-				if (cloneChoice && ids.includes(cloneChoice.id)) void cloneRead.refreshAutomatically();
+				if (cloneChoice && bots.some((bot) => sameParticipantId(cloneChoice, bot))) void cloneRead.refreshAutomatically();
 			},
 			refreshWorld: (world, previousHandle) => {
 				const handles = [world.handle, previousHandle];
@@ -854,7 +855,8 @@ function App() {
 		createBotWorldHandle ?
 			worldViews.find((world) => world.handle === createBotWorldHandle) ?? null
 		: null;
-	const knownHumans = useMemo<ReferenceHuman[]>(() => {
+	const referenceData = useMemo<ReferenceData>(() => {
+		const preferredBots = new Map<string, BotListItem>();
 		const byId = new Map<string, ReferenceHuman>();
 		const add = (user: ReferenceHuman | null | undefined) => {
 			if (user) {
@@ -864,28 +866,23 @@ function App() {
 		for (const current of [false, true]) {
 			for (const [handle, worldBots] of Object.entries(botsByWorld)) {
 				if ((worldBotsRead[handle]?.kind === "current") === current) {
-					for (const bot of worldBots) add(bot.owner);
+					for (const bot of worldBots) preferredBots.set(bot.id, bot);
 				}
 			}
 			if ((ownedBotsRead.kind === "current") === current) {
-				for (const bot of ownedBots) add(bot.owner);
+				for (const bot of ownedBots) preferredBots.set(bot.id, bot);
 			}
+		}
+		const displayBotsByWorld: Record<string, BotListItem[]> = {};
+		const bots = [...preferredBots.values()];
+		for (const bot of bots) {
+			(displayBotsByWorld[bot.homeWorldHandle] ??= []).push(bot);
+			add(bot.owner);
 		}
 		add(session.user);
 		add(userProfile);
-		return [...byId.values()];
-	}, [botsByWorld, ownedBots, ownedBotsRead, session.user, userProfile, worldBotsRead]);
-	const referenceData = useMemo<ReferenceData>(
-		() => ({
-			activeWorldHandle,
-			bots: ownedBots,
-			botsByWorld,
-			forumsByWorld,
-			humans: knownHumans,
-			worlds: worldViews,
-		}),
-		[activeWorldHandle, botsByWorld, forumsByWorld, knownHumans, ownedBots, worldViews],
-	);
+		return { activeWorldHandle, bots, botsByWorld: displayBotsByWorld, forumsByWorld, humans: [...byId.values()], worlds: worldViews };
+	}, [activeWorldHandle, botsByWorld, forumsByWorld, ownedBots, ownedBotsRead, session.user, userProfile, worldBotsRead, worldViews]);
 	const hoverTooltip = useMemo<HoverTooltipContextValue>(
 		() => ({
 			activeId: activeTooltipId,
@@ -1246,32 +1243,26 @@ function App() {
 	}
 
 	async function refreshAll(): Promise<void> {
-		try {
-			const [sessionResult, worldsResult] = await Promise.all([
-				api<SessionState>("/api/session"),
-				api<{ worlds: PublicWorldListSummary[] }>("/api/worlds"),
-			]);
-			const nextSession: SessionState =
-				sessionResult.ok ? sessionResult.data : { authenticated: false, user: null };
-			const nextViewerId = nextSession.authenticated && nextSession.user ? nextSession.user.id : null;
-			commitViewerChange(nextViewerId);
+		const current = bootRequests.begin();
+		const onError = (error: unknown) => {
+			if (current()) reportError(error instanceof Error ? error.message : "Failed to load app data.");
+		};
+		const worldsLoad = api<{ worlds: PublicWorldListSummary[] }>("/api/worlds").catch(onError);
+		const sessionResult = await api<SessionState>("/api/session").catch(onError);
+		if (!current()) return;
+		if (sessionResult && !sessionResult.ok) reportError(sessionResult.message);
+		const nextSession: SessionState = sessionResult?.ok ? sessionResult.data : { authenticated: false, user: null };
+		const nextViewerId = nextSession.authenticated ? nextSession.user?.id ?? null : null;
+		commitViewerChange(nextViewerId);
+		setSession(nextSession);
 
-			if (sessionResult.ok) {
-				setSession(nextSession);
-				if (nextSession.authenticated && nextSession.user?.profileComplete) {
-					await loadUserProfile();
-				} else {
-					setUserProfile(null);
-				}
-			} else {
-				setSession({ authenticated: false, user: null });
-				setUserProfile(null);
-			}
+		const profileLoad = nextViewerId ? loadUserProfile().catch(onError) : null;
+		const ownerLoad = nextViewerId ? loadBots(nextViewerId).catch(onError) : null;
+		if (!nextViewerId) clearOwnedWorld();
 
-			if (!worldsResult.ok) {
-				throw new Error(worldsResult.message);
-			}
-
+		const worldsResult = await worldsLoad;
+		if (!current()) return;
+		if (worldsResult?.ok) {
 			const nextWorlds = worldsResult.data.worlds;
 			setWorlds(nextWorlds);
 			setActiveWorldHandle((current) => {
@@ -1280,21 +1271,12 @@ function App() {
 				}
 				return nextWorlds[0]?.handle ?? null;
 			});
+		} else if (worldsResult) reportError(worldsResult.message);
 
-			setParticipantEntryReady(true);
-			if (nextViewerId) {
-				await loadBots(nextViewerId, { fallbackError: "Failed to load app data." });
-			} else {
-				setBots([]);
-				setOwnedBotsRead({ kind: "pending" });
-				clearOwnedWorld();
-			}
-		} catch (error) {
-			reportError(error instanceof Error ? error.message : "Failed to load app data.");
-		} finally {
-			setParticipantEntryReady(true);
-			setInitializing(false);
-		}
+		await profileLoad;
+		if (current()) setParticipantEntryReady(true);
+		await ownerLoad;
+		if (current()) setInitializing(false);
 	}
 
 	async function loadForums(worldHandle: string): Promise<ForumSummary[]> {
@@ -1834,7 +1816,7 @@ function App() {
 
 	async function loadBots(
 		expectedUserId: string | null = previousViewerIdRef.current,
-		options: { fallbackError?: string; keepDenial?: boolean } = {},
+		options: { fallbackError?: string } = {},
 	): Promise<OwnedBotListItem[] | null> {
 		const startedViewerGen = viewerGenerationRef.current;
 		const current = ownerListRequests.begin();
@@ -1847,7 +1829,7 @@ function App() {
 		}
 		const controller = new AbortController();
 		ownedBotsAbortRef.current = controller;
-		if (!options.keepDenial) setOwnedBotsRead({ kind: botsRef.current.length ? "stale" : "pending" });
+		if (ownedBotsReadRef.current.kind !== "denied") setOwnedBotsRead({ kind: botsRef.current.length ? "stale" : "pending" });
 		const result = await api<{ bots: OwnedBotListItem[] }>("/api/me/bots?view=list", { signal: controller.signal, includeFailureStatus: true });
 		if (ownedBotsAbortRef.current === controller) ownedBotsAbortRef.current = null;
 		if (!current() || viewerGenerationRef.current !== startedViewerGen
@@ -1855,7 +1837,7 @@ function App() {
 		if (result.ok) {
 			if (!Array.isArray(result.data?.bots)) {
 				const message = uiText.ownerState.participantLoadError;
-				if (!options.keepDenial) setOwnedBotsRead({ kind: "failed", message });
+				if (ownedBotsReadRef.current.kind !== "denied") setOwnedBotsRead({ kind: "failed", message });
 				reportError(message);
 				return null;
 			}
@@ -1871,7 +1853,7 @@ function App() {
 			denyParticipantAccess();
 			return null;
 		}
-		if (!options.keepDenial) setOwnedBotsRead(participantListFailure(result));
+		if (ownedBotsReadRef.current.kind !== "denied") setOwnedBotsRead(participantListFailure(result));
 		reportError(result.message || options.fallbackError || uiText.ownerState.participantLoadError);
 		return null;
 	}
@@ -2218,7 +2200,7 @@ function App() {
 			spread = result.data.spread;
 			if (isCurrent()) {
 				refreshParticipantLists([...new Set(selectedBots.map((bot) => bot.homeWorldHandle))], "tick");
-				savedDetailControls.current?.refreshParticipants(botIds);
+				savedDetailControls.current?.refreshParticipants(selectedBots);
 			}
 			const skipped = spread.skipped.paused + spread.skipped.running + spread.skipped.changed;
 			return `Spread ticks for ${spread.scheduled.length} bot${spread.scheduled.length === 1 ? "" : "s"}${skipped ? `; ${skipped} unchanged` : ""}.`;
@@ -2852,7 +2834,9 @@ function App() {
 
 	function applySavedUserProfile(profile: UserProfile): void {
 		if (viewerGeneration !== viewerGenerationRef.current || profile.id !== previousViewerIdRef.current) return;
-		refreshParticipantLists(null);
+		profileRequests.invalidate();
+		if (profile.handle !== currentUser?.handle || profile.displayName.text !== currentUser.displayName.text
+			|| profile.displayName.lang !== currentUser.displayName.lang) refreshParticipantLists(null);
 		setUserProfile((current) => profileWithPreservedTranslationInference(current, profile));
 		setSession((current) => ({
 			...current,
@@ -2895,6 +2879,8 @@ function App() {
 				body: { confirmCascade: true },
 			}));
 			return applyAccountDeletionResult(result.data, () => {
+				bootRequests.invalidate();
+				setInitializing(false);
 				if (viewerGenerationRef.current === startedViewerGen) {
 					commitViewerChange(null);
 				} else {
@@ -3019,6 +3005,8 @@ function App() {
 	}
 
 	function clearAuthenticatedState(expectedViewerGen?: number): void {
+		bootRequests.invalidate();
+		setInitializing(false);
 		if (expectedViewerGen === undefined || viewerGenerationRef.current === expectedViewerGen) {
 			commitViewerChange(null);
 		} else {
@@ -3186,7 +3174,7 @@ function App() {
 	}
 
 	const content =
-		initializing && !(isParticipantRoute && participantEntryReady) ?
+		initializing && !(isParticipantView(initialRoute.route) && participantEntryReady) ?
 			<LoadingScreen status={bootStatusText} />
 		:	(
 				<NavigationContext.Provider value={{ navigate, openContentRef }}>
@@ -3248,7 +3236,7 @@ function App() {
 							groupsRead={activeGroupsRead}
 							onListRetry={() => void loadWorldBots(activeWorld.handle)}
 							onGroupsRetry={() => {
-								if (accessDenied) void loadBots(previousViewerIdRef.current, { keepDenial: true })
+								if (accessDenied) void loadBots()
 									.then((rows) => { if (rows) void loadBotGroups(activeWorld.handle); });
 								else void loadBotGroups(activeWorld.handle);
 							}}
@@ -3303,7 +3291,8 @@ function App() {
 						: !activeOwnedWorld ?
 							renderWorldOwnerFallback(worldOwnerStatus)
 						:	<WorldAvatarGenerationScreen
-								breadcrumb={
+								breadcrumb={<>
+									<ParticipantListNotice read={activeBotsRead} onRetry={() => void loadWorldBots(activeWorld.handle)} />
 									<div className="thread-crumb">
 										<SpaLink className="linklike" to={{ route: "world-edit", worldHandle: activeWorld.handle }}>
 											<Reference kind="world" link={false} name={activeWorld.handle} />
@@ -3311,11 +3300,11 @@ function App() {
 										<span>/</span>
 										<span>avatar</span>
 									</div>
-								}
+								</>}
 								fallbackAvatar={<Avatar actor="world" colorSeed={activeWorld.handle} name={activeWorld.name} size="hero" />}
 								membersPrompt={{
-									available: Boolean(botsByWorld[activeWorld.handle]),
-									title: worldAvatarMembersPromptSizeTitle(activeOwnedWorld, botsByWorld[activeWorld.handle] ?? null),
+									available: activeBotsRead.kind === "current",
+									title: worldAvatarMembersPromptSizeTitle(activeOwnedWorld, activeBotsRead.kind === "current" ? activeBots : null),
 								}}
 								onBack={() => navigate({ route: "world-edit", worldHandle: activeWorld.handle })}
 								onSavePrompt={async (prompt, language) => {
@@ -3653,7 +3642,7 @@ function App() {
 					}}
 					onCreate={(payload) => createBot(createBotWorld.handle, payload)}
 					onRetryClone={() => {
-						if (accessDenied) void loadBots(previousViewerIdRef.current, { keepDenial: true });
+						if (accessDenied) void loadBots();
 						else void cloneRead.refresh();
 					}}
 					listRead={ownedBotsRead}

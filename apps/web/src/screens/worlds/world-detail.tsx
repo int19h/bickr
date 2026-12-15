@@ -535,7 +535,7 @@ export function WorldDetail({
 				danger
 				onClose={() => setConfirmWorld(false)}
 				onConfirm={() => {
-					void onDeleteWorld(world);
+					if (canDeleteWorld) void onDeleteWorld(world);
 				}}
 				open={confirmWorld && canDeleteWorld}
 				title="Delete this world?"
