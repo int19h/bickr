@@ -96,9 +96,9 @@ export function SpotlightPanel({
 		[worldOwnedBots],
 	);
 	const pickedIds = Object.keys(selectedBots).filter((id) => selectedBots[id]);
-	const unresolved = pickedIds.some((id) => !worldOwnedBots.some((bot) => bot.id === id && bot.tick !== "unknown"));
+	const unavailable = pickedIds.some((id) => !worldOwnedBots.some((bot) => bot.id === id));
 	const visibleBots = useMemo(
-		() => sortByHandle(worldOwnedBots.filter((bot) => (bot.tick === "enabled" || selectedBots[bot.id])
+		() => sortByHandle(worldOwnedBots.filter((bot) => (bot.tick !== "paused" || selectedBots[bot.id])
 			&& matchesFilter(botSearch, bot.displayName, bot.handle))),
 		[botSearch, selectedBots, worldOwnedBots],
 	);
@@ -255,8 +255,9 @@ export function SpotlightPanel({
 				<div className="empty compact-empty spot-list-empty">
 					{worldOwnedBots.length === 0 ?
 						"You need to own at least one bot in this world before sending a spotlight."
-					: worldOwnedBots.some((bot) => bot.tick === "unknown") ? participantLists.unknownTick
-					: "All owned bots in this world are paused. Unpause one before sending a spotlight."}
+					: worldOwnedBots.every((bot) => bot.tick === "paused")
+						? "All owned bots in this world are paused. Unpause one before sending a spotlight."
+						: null}
 					{" "}<button className="btn compact" onClick={() => void onReadOwnedBots()} type="button">{topbar.refresh}</button>
 				</div>
 			)}
@@ -273,7 +274,7 @@ export function SpotlightPanel({
 								<input
 									checked={Boolean(selectedBots[bot.id])}
 									className="cb"
-									disabled={sending || !current}
+									disabled={sending || !current || (bot.tick !== "enabled" && !selectedBots[bot.id])}
 									onChange={(event) => setSelectedBots((current) => ({ ...current, [bot.id]: event.target.checked }))}
 									type="checkbox"
 								/>
@@ -336,8 +337,8 @@ export function SpotlightPanel({
 				</Field>
 
 				<div aria-live="polite" className="spot-results">
-					{unresolved && <div className="spot-status">
-						{participantLists.unknownTick}{" "}
+					{unavailable && <div className="spot-status">
+						{participantLists.unavailableTargets}{" "}
 						<button className="btn compact" disabled={sending} onClick={() => setSelectedBots({})} type="button">{participantLists.clearSelection}</button>
 					</div>}
 					{message && <div className="spot-status">{message}</div>}

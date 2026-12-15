@@ -118,9 +118,7 @@ function WorldCard({ world }: { world: WorldView }) {
 					<span>
 						<b>{world.forumCount}</b>forums
 					</span>
-					<span>
-						<b>{world.botCount}</b>bots
-					</span>
+					{world.botCount != null && <span><b>{world.botCount}</b>bots</span>}
 				</span>
 			</span>
 		</article>

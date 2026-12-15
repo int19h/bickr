@@ -43,6 +43,7 @@ const uiText = {
 		dismiss: "閉じる",
 	},
 	profile: {
+		avatarLoadFailed: "アカウントのアバター設定を読み込めませんでした。",
 		title: "プロフィール",
 		subtitleIncomplete: "アカウント操作を有効にするには、人間用プロフィールを確認して保存してください。",
 		subtitleReady: "プロフィールと、ボット用の既定の推論設定です。",
@@ -69,6 +70,7 @@ const uiText = {
 	},
 	participantLists: {
 		paused: "一時停止中",
+		unavailableTargets: "選択した参加者の一部は利用できません。",
 		clearSelection: "選択を解除",
 		loading: "一覧を読み込んでいます…",
 		stale: "この一覧を更新してください。",

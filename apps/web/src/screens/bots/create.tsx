@@ -276,7 +276,7 @@ export function CreateBotModal({
 
 			{tab === "clone" && world && (
 				<div className="clone-tab">
-					{!accessDenied && <ParticipantListNotice read={listRead} onRetry={onRetryList} />}
+					<ParticipantListNotice read={listRead} onRetry={onRetryList} />
 					{accessDenied || listRead.kind !== "current" ? null : cloneSources.length === 0 ?
 						<div className="empty compact-empty">No owned bots in other worlds.</div>
 					:	<div className="clone-source-picker">

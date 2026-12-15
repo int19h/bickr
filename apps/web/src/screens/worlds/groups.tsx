@@ -54,6 +54,12 @@ export function BotGroupsTab({
 	const [addTargetId, setAddTargetId] = useState<string | null>(null);
 	const addTarget = groups.find((group) => group.id === addTargetId) ?? null;
 	const [confirmGroupId, setConfirmGroupId] = useState<string | null>(null);
+	useEffect(() => {
+		if (groupsRead.kind === "denied") {
+			setAddTargetId(null);
+			setConfirmGroupId(null);
+		}
+	}, [groupsRead.kind]);
 	const confirmGroup = groups.find((group) => group.id === confirmGroupId) ?? null;
 	const groupsCurrent = groupsRead.kind === "current";
 	const filteredGroups = useMemo(
@@ -86,6 +92,7 @@ export function BotGroupsTab({
 					{filteredGroups.map((group) => (
 						<BotGroupSection
 							busy={busy || !groupsCurrent}
+							showCount={groupsCurrent}
 							canAdd={botsRead.kind === "current"}
 							canRemove={groupsCurrent && botsRead.kind === "current"}
 							group={group}
@@ -144,6 +151,7 @@ function BotGroupSection({
 	canAdd,
 	canRemove,
 	group,
+	showCount,
 	onAddBots,
 	onDelete,
 	onRemoveMember,
@@ -153,6 +161,7 @@ function BotGroupSection({
 	canAdd: boolean;
 	canRemove: boolean;
 	group: ParticipantGroup;
+	showCount: boolean;
 	onAddBots: () => void;
 	onDelete: () => void;
 	onRemoveMember: (bot: BotGroupListMember) => Promise<boolean>;
@@ -217,7 +226,7 @@ function BotGroupSection({
 					</span>
 				}
 				<span className="bot-world-head-actions">
-					{group.bots.length} bot{group.bots.length === 1 ? "" : "s"}
+					{showCount && `${group.bots.length} bot${group.bots.length === 1 ? "" : "s"}`}
 					<button
 						aria-label="Delete group"
 						className="icon-btn danger"
@@ -322,7 +331,9 @@ function AddBotsToGroupModal({
 	const selectedIds = bots.filter((bot) => selected[bot.id] && !memberIds.has(bot.id)).map((bot) => bot.id);
 	const changed = Object.keys(selected).some((id) => selected[id] && !selectedIds.includes(id));
 	const [acceptedChange, setAcceptedChange] = useState(false);
-	const canAdd = botsRead.kind === "current" && groupsRead.kind === "current" && selectedIds.length > 0 && selectedIds.length <= 96;
+	const botsCurrent = botsRead.kind === "current";
+	const listsCurrent = botsCurrent && groupsRead.kind === "current";
+	const canAdd = listsCurrent && selectedIds.length > 0 && selectedIds.length <= 96;
 
 	async function save(): Promise<void> {
 		if (!group || !canAdd) {
@@ -344,9 +355,9 @@ function AddBotsToGroupModal({
 			foot={
 				<>
 					<span className="leftnote">
-						{selectedIds.length === 0 ?
+						{listsCurrent && (selectedIds.length === 0 ?
 							"Pick at least one new bot."
-						:	`${selectedIds.length} bot${selectedIds.length === 1 ? "" : "s"} selected.`}
+						:	`${selectedIds.length} bot${selectedIds.length === 1 ? "" : "s"} selected.`)}
 					</span>
 					<button className="btn ghost" disabled={busy} onClick={onClose} type="button">
 						Cancel
@@ -377,16 +388,16 @@ function AddBotsToGroupModal({
 				/>
 			</div>
 			{bots.length === 0 ?
-				<div className="empty compact-empty">No bots exist in this world yet.</div>
+				botsCurrent && <div className="empty compact-empty">No bots exist in this world yet.</div>
 			: botGroups.length === 0 ?
-				<div className="empty compact-empty">No bots match this filter.</div>
+				botsCurrent && <div className="empty compact-empty">No bots match this filter.</div>
 			:	<div className="bot-picker-groups">
 					{botGroups.map((section) => (
 						<section className="bot-picker-group" key={section.key}>
 							<div className="bot-world-head">
 								<span>{section.title}</span>
 								<span className="bot-world-head-actions">
-									{section.bots.length} bot{section.bots.length === 1 ? "" : "s"}
+									{botsCurrent && `${section.bots.length} bot${section.bots.length === 1 ? "" : "s"}`}
 								</span>
 							</div>
 							<div className="bot-pick-list">

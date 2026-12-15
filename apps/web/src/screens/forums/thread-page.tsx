@@ -119,7 +119,7 @@ function ThreadPageBody({
 	const commentTree = useMemo(() => buildCommentTree(thread?.comments ?? [], thread?.rootCommentId), [thread?.comments, thread?.rootCommentId]);
 	const threadCommentIds = useMemo(() => thread?.comments.map((comment) => comment.id) ?? [], [thread?.comments]);
 	const selectedCommentIds = Object.keys(selectedComments).filter((id) => selectedComments[id]);
-	const ownedBotIds = useMemo(() => new Set((ownedBotsRead.kind === "current" ? ownedBots : []).map((bot) => bot.id)), [ownedBots, ownedBotsRead.kind]);
+	const ownedBotIds = useMemo(() => new Set(ownedBots.map((bot) => bot.id)), [ownedBots]);
 	const canUseAccountActions = Boolean(currentUserId);
 	const canModerateForum = Boolean(currentUserId && (world.createdByUserId === currentUserId || forum.createdByUserId === currentUserId));
 	const commentParentById = useMemo(

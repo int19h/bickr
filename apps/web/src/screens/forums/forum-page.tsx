@@ -152,7 +152,7 @@ function ForumPageContent({
 	const allSelectableSelected =
 		selectableThreads.length > 0 && selectableThreads.every((thread) => Boolean(selected[thread.id]));
 	const selectionCapReached = selectedIds.length >= maxSpotlightThreads;
-	const ownedBotIds = useMemo(() => new Set((ownedBotsRead.kind === "current" ? ownedBots : []).map((bot) => bot.id)), [ownedBots, ownedBotsRead.kind]);
+	const ownedBotIds = useMemo(() => new Set(ownedBots.map((bot) => bot.id)), [ownedBots]);
 	const canUseAccountActions = Boolean(currentUserId);
 	const canModerateForum = Boolean(currentUserId && (world.createdByUserId === currentUserId || forum.createdByUserId === currentUserId));
 

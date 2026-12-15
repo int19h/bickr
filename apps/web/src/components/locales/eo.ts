@@ -43,6 +43,7 @@ const uiText = {
 		dismiss: "Forigi",
 	},
 	profile: {
+		avatarLoadFailed: "Ne eblis ŝargi la agordojn de la konta avataro.",
 		title: "Profilo",
 		subtitleIncomplete: "Kontrolu kaj konservu vian homan profilon por aktivigi kontajn agojn.",
 		subtitleReady: "Profilo kaj defaŭltaj inferencaj agordoj por viaj robotoj.",
@@ -69,6 +70,7 @@ const uiText = {
 	},
 	participantLists: {
 		paused: "Paŭzita",
+		unavailableTargets: "Kelkaj elektitaj partoprenantoj ne estas disponeblaj.",
 		clearSelection: "Nuligi elekton",
 		loading: "Ŝargante la liston…",
 		stale: "Ĉi tiu listo bezonas aktualigon.",

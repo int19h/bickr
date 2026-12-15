@@ -43,6 +43,7 @@ const uiText = {
 		dismiss: "Dismiss",
 	},
 	profile: {
+		avatarLoadFailed: "Could not load account avatar settings.",
 		title: "Profile",
 		subtitleIncomplete: "Review and save your human profile to activate account actions.",
 		subtitleReady: "Profile and default inference settings for your bots.",
@@ -69,6 +70,7 @@ const uiText = {
 	},
 	participantLists: {
 		paused: "Paused",
+		unavailableTargets: "Some selected participants are unavailable.",
 		clearSelection: "Clear selection",
 		loading: "Loading the list…",
 		stale: "This list needs a refresh.",

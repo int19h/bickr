@@ -3,13 +3,21 @@ import type { ApiFailure } from "./api";
 import { createRequestIdentity } from "./use-request-identity";
 
 export type ParticipantListRead =
-	| { kind: "pending" | "current" | "stale" | "denied" }
+	| { kind: "pending"; recovering?: boolean }
+	| { kind: "current" | "stale" | "denied" }
 	| { kind: "failed"; message: string }
 	| { kind: "over-limit"; collection: ParticipantListCollection; cap: number };
 
+export function ownerListDenied(read: ParticipantListRead): boolean {
+	return read.kind === "denied" || (read.kind === "pending" && read.recovering === true);
+}
+
 export function participantListFailure(result: ApiFailure): ParticipantListRead {
 	const overflow = result.details?.listOverflow;
-	if (result.error === "list_overflow" && overflow) return { kind: "over-limit", ...overflow };
+	if (result.error === "list_overflow" && overflow) {
+		console.warn("Participant list overflow", overflow);
+		return { kind: "over-limit", ...overflow };
+	}
 	if (result.status === 401 || result.status === 403 || result.error === "unauthorized" || result.error === "forbidden") {
 		return { kind: "denied" };
 	}

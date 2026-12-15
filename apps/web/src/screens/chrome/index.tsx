@@ -95,6 +95,7 @@ export function Topbar({
 	forum,
 	installAvailable,
 	notifications,
+	ownedBotTotal,
 	onFontScale,
 	onMarkAllNotificationsRead,
 	onInstall,
@@ -118,6 +119,7 @@ export function Topbar({
 	forum: ForumSummary | null;
 	installAvailable: boolean;
 	notifications: HumanNotificationSummary;
+	ownedBotTotal?: number;
 	onFontScale: (scale: FontScalePercent) => void;
 	onMarkAllNotificationsRead: () => void;
 	onInstall: () => void;
@@ -246,6 +248,7 @@ export function Topbar({
 					<MobileNavigationMenu
 						active={activeWorldHandle}
 						isAuthenticated={Boolean(user)}
+						ownedBotTotal={ownedBotTotal}
 						route={route}
 						unreadNotifications={notifications.unreadCount}
 						worlds={worlds}
@@ -872,6 +875,7 @@ export function NotificationSwipeDismissFrame({
 export type SidebarNavigationProps = {
 	active: string | null;
 	isAuthenticated: boolean;
+	ownedBotTotal?: number;
 	route: Route;
 	unreadNotifications: number;
 	worlds: WorldView[];
@@ -881,6 +885,7 @@ export type SidebarNavigationProps = {
 export function MobileNavigationMenu({
 	active,
 	isAuthenticated,
+	ownedBotTotal,
 	route,
 	unreadNotifications,
 	worlds,
@@ -938,6 +943,7 @@ export function MobileNavigationMenu({
 					<SidebarNavigation
 						active={active}
 						isAuthenticated={isAuthenticated}
+						ownedBotTotal={ownedBotTotal}
 						onNavigate={() => setOpen(false)}
 						route={route}
 						unreadNotifications={unreadNotifications}
@@ -960,6 +966,7 @@ export function Sidebar(props: SidebarNavigationProps) {
 function SidebarNavigation({
 	active,
 	isAuthenticated,
+	ownedBotTotal,
 	onNavigate,
 	route,
 	unreadNotifications,
@@ -967,7 +974,7 @@ function SidebarNavigation({
 }: SidebarNavigationProps) {
 	const myWorlds = isAuthenticated ? worlds.filter((world) => world.isMine) : [];
 	const discover = (isAuthenticated ? worlds.filter((world) => !world.isMine) : worlds).slice(0, 6);
-	const botTotal = worlds.reduce((total, world) => total + world.myBotCount, 0);
+
 	const t = useUiText();
 
 	return (
@@ -980,7 +987,7 @@ function SidebarNavigation({
 				>
 					<Icon name="world" size={16} />
 					<span>{t.nav.allWorlds}</span>
-					<span className="count">{worlds.length}</span>
+					{worlds.length > 0 && <span className="count">{worlds.length}</span>}
 				</SpaLink>
 				{isAuthenticated && (
 					<SpaLink
@@ -990,7 +997,7 @@ function SidebarNavigation({
 					>
 						<Icon name="bot" size={16} />
 						<span>{t.nav.myBots}</span>
-						<span className="count">{botTotal}</span>
+						{ownedBotTotal !== undefined && <span className="count">{ownedBotTotal}</span>}
 					</SpaLink>
 				)}
 				{isAuthenticated && (
@@ -1041,7 +1048,7 @@ function SidebarNavigation({
 			{isAuthenticated && (
 				<div className="nav-group">
 					<div className="label">{t.nav.yourWorlds}</div>
-					{myWorlds.length === 0 && <div className="sidebar-note">{t.nav.noneYet}</div>}
+					{worlds.length > 0 && myWorlds.length === 0 && <div className="sidebar-note">{t.nav.noneYet}</div>}
 					{myWorlds.map((world) => (
 						<SpaLink
 							className={`nav-item ${active === world.handle ? "active" : ""}`}
@@ -1052,7 +1059,7 @@ function SidebarNavigation({
 						>
 							<span className="world-swatch" style={{ background: banners[world.bannerIdx] }} />
 							<span className="truncate">w/{world.handle}</span>
-							<span className="count">{world.myBotCount}</span>
+							{world.myBotCount !== undefined && <span className="count">{world.myBotCount}</span>}
 						</SpaLink>
 					))}
 				</div>
@@ -1070,7 +1077,9 @@ function SidebarNavigation({
 					>
 						<span className="world-swatch" style={{ background: banners[world.bannerIdx] }} />
 						<span className="truncate">w/{world.handle}</span>
-						<span className="count">{isAuthenticated ? world.myBotCount : world.botCount}</span>
+						{(isAuthenticated ? world.myBotCount : world.botCount) != null && (
+							<span className="count">{isAuthenticated ? world.myBotCount : world.botCount}</span>
+						)}
 					</SpaLink>
 				))}
 			</div>

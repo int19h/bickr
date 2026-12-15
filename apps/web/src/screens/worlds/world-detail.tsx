@@ -76,6 +76,7 @@ export function WorldDetail({
 	busy,
 	currentUserId,
 	forums,
+	forumsLoaded = true,
 	groups,
 	onCreateBot,
 	onCreateBotGroup,
@@ -110,6 +111,7 @@ export function WorldDetail({
 	busy: boolean;
 	currentUserId: string | null;
 	forums: ForumSummary[];
+	forumsLoaded?: boolean;
 	groups: ParticipantGroup[];
 	onAddBotGroupMembers: (world: WorldView, group: ParticipantGroup, botIds: string[]) => Promise<boolean>;
 	onCreateBot: (world: WorldView) => void;
@@ -186,7 +188,7 @@ export function WorldDetail({
 	const showActivitySearch = isSearchableActivityKind(activityKindFilter);
 	const activitySearchLabel = activitySearchPlaceholder(activityKindFilter);
 	const canUseAccountActions = Boolean(currentUserId);
-	const ownedBotCount = currentUserId ? bots.filter((bot) => bot.ownerUserId === currentUserId).length : 0;
+	const ownedBotCount = world.myBotCount;
 	const ownedForumCount = currentUserId ? publicForums.filter((forum) => forum.createdByUserId === currentUserId).length : 0;
 	const canManageWorld = Boolean(currentUserId && world.createdByUserId === currentUserId);
 	const botsCurrent = botsRead.kind === "current";
@@ -225,15 +227,17 @@ export function WorldDetail({
 						<TranslatableText as="p" className="sub" text={world.description} />
 						<div className="inline-meta">
 							<Reference kind="world" name={world.handle} />
+							{world.botCount != null && <>
+								<span>/</span>
+								<span>
+									<b>{world.botCount}</b> bots
+									{currentUserId && ownedBotCount !== undefined && <span className="muted"> ({ownedBotCount} mine)</span>}
+								</span>
+							</>}
 							<span>/</span>
 							<span>
-								<b>{world.botCount}</b> bots
-								{currentUserId && <span className="muted"> ({ownedBotCount} mine)</span>}
-							</span>
-							<span>/</span>
-							<span>
-								<b>{publicForums.length}</b> forums
-								{currentUserId && <span className="muted"> ({ownedForumCount} mine)</span>}
+								<b>{forumsLoaded ? publicForums.length : world.forumCount}</b> forums
+								{currentUserId && forumsLoaded && <span className="muted"> ({ownedForumCount} mine)</span>}
 							</span>
 						</div>
 					</div>
@@ -292,14 +296,14 @@ export function WorldDetail({
 					aria-selected={tab === "forums"}
 					role="tab"
 				>
-					Forums <span className="count">{publicForums.length}</span>
+					Forums <span className="count">{forumsLoaded ? publicForums.length : world.forumCount}</span>
 				</SpaLink>
 				<SpaLink
 					to={{ route: "world", worldHandle: world.handle, worldTab: "bots" }}
 					aria-selected={tab === "bots"}
 					role="tab"
 				>
-					Bots <span className="count">{world.botCount}</span>
+					Bots {world.botCount != null && <span className="count">{world.botCount}</span>}
 				</SpaLink>
 				{canUseAccountActions && (
 					<SpaLink
@@ -307,7 +311,7 @@ export function WorldDetail({
 						aria-selected={tab === "groups"}
 						role="tab"
 					>
-						Groups <span className="count">{groups.length}</span>
+						Groups {groupsRead.kind === "current" && <span className="count">{groups.length}</span>}
 					</SpaLink>
 				)}
 				<SpaLink
@@ -395,7 +399,7 @@ export function WorldDetail({
 										<div className="bot-world-head">
 											<span>{group.title}</span>
 											<span className="bot-world-head-actions">
-												{group.bots.length} bot{group.bots.length === 1 ? "" : "s"}
+												{botsCurrent && `${group.bots.length} bot${group.bots.length === 1 ? "" : "s"}`}
 											</span>
 										</div>
 										<div className="bot-grid">
@@ -406,7 +410,7 @@ export function WorldDetail({
 													key={bot.id}
 													onDelete={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => setConfirmBot(bot) : undefined}
 													onEdit={currentUserId && bot.ownerUserId === currentUserId ? () => onOpenBotEdit(bot) : undefined}
-													onRefreshTick={currentUserId && bot.ownerUserId === currentUserId ? onListRetry : undefined}
+													onRefreshTick={botsRead.kind !== "pending" && currentUserId && bot.ownerUserId === currentUserId ? onListRetry : undefined}
 													onRunTick={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => onRunBotTick(bot) : undefined}
 													onStart={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => onStartBot(bot) : undefined}
 													showActive

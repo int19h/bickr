@@ -34,7 +34,7 @@ import {
 } from "../../components/record-display";
 
 type TickAction = "spread" | "tick";
-type MyBotsConfirmation = { kind: "delete" } | {
+type MyBotsConfirmation = { kind: "delete"; ids: string[] } | {
 	kind: TickAction;
 	ticks: ReturnType<typeof participantTicks>;
 	status: "ready" | "checking" | "changed";
@@ -51,6 +51,7 @@ type MyBotTableRecord = {
 
 export function MyBotsScreen({
 	bots,
+	deleting = false,
 	read = { kind: "current" },
 	onReadBots,
 	onDeleteBots,
@@ -59,6 +60,7 @@ export function MyBotsScreen({
 	worlds,
 }: {
 	bots: OwnedBotListItem[];
+	deleting?: boolean;
 	read?: ParticipantListRead;
 	onReadBots: () => Promise<OwnedBotListItem[] | null>;
 	onDeleteBots: (bots: OwnedBotListItem[]) => Promise<{ deleted: OwnedBotListItem[]; failed: OwnedBotListItem[] }>;
@@ -84,10 +86,10 @@ export function MyBotsScreen({
 	// it is read from the server for the owned set rather than reconstructed
 	// from each participant's stored settings.
 	const botIds = useMemo(() => bots.map((bot) => bot.id), [bots]);
-	const effectiveModels = useBotEffectiveModels(botIds);
+	const effectiveModels = useBotEffectiveModels(botIds, deleting);
 
+	const worldsByHandle = useMemo(() => new Map(worlds.map((world) => [world.handle, world])), [worlds]);
 	const records = useMemo<MyBotTableRecord[]>(() => {
-		const worldsByHandle = new Map(worlds.map((world) => [world.handle, world]));
 		return bots.flatMap((bot) => {
 			const world = worldsByHandle.get(bot.homeWorldHandle) ?? null;
 			if (!matchesFilter(botFilter, bot.handle, bot.displayName, bot.shortBio, bot.homeWorldHandle, world?.name)) {
@@ -102,7 +104,7 @@ export function MyBotsScreen({
 				world,
 			}];
 		});
-	}, [botFilter, bots, effectiveModels.modelByBotId, spendByBotId, worlds]);
+	}, [botFilter, bots, effectiveModels.modelByBotId, spendByBotId, worldsByHandle]);
 
 	const groups = useMemo(() => {
 		const grouped = new Map<string, { rows: MyBotTableRecord[]; world: WorldView | null; worldHandle: string }>();
@@ -126,6 +128,7 @@ export function MyBotsScreen({
 	}, [sort]);
 
 	useEffect(() => {
+		if (deleting) return;
 		const botIds = bots.map((bot) => bot.id);
 		if (botIds.length === 0) {
 			setSpendByBotId({});
@@ -158,20 +161,31 @@ export function MyBotsScreen({
 		return () => {
 			cancelled = true;
 		};
-	}, [spendFetchKey]);
+	}, [deleting, spendFetchKey]);
 
-	const visibleBotIds = useMemo(
-		() => groups.flatMap((group) => group.rows.map((row) => row.bot.id)),
-		[groups],
-	);
-	const selectedBots = useMemo(() => bots.filter((bot) => selectedBotIds.has(bot.id)), [bots, selectedBotIds]);
-	const overallSpendTotal = useMemo(() => myBotsSpendTotal(groups.flatMap((group) => group.rows)), [groups]);
-	const selectedTickRun = useMemo(() => myBotsRunTickSelection(selectedBots), [selectedBots]);
-	const selectedTickSpread = useMemo(() => myBotsSpreadTickSelection(selectedBots), [selectedBots]);
-	const selectedCount = selectedBotIds.size;
-	const hasUnknownSelection = selectedCount !== selectedBots.length || selectedBots.some((bot) => bot.tick === "unknown");
+	const visibleRecords = useMemo(() => groups.flatMap((group) => group.rows), [groups]);
+	const visibleBotIds = useMemo(() => visibleRecords.map(({ bot }) => bot.id), [visibleRecords]);
+	const selectedBots = visibleRecords.filter(({ bot }) => selectedBotIds.has(bot.id)).map(({ bot }) => bot);
+	const confirmedBots = confirm ? visibleRecords.map(({ bot }) => bot).filter((bot) =>
+		confirm.kind === "delete" ? confirm.ids.includes(bot.id) : Object.hasOwn(confirm.ticks, bot.id),
+	) : [];
+	const confirmedTicks = myBotsRunTickSelection(confirmedBots);
+	const confirmedCount = confirmedBots.length;
+	const overallSpendTotal = useMemo(() => myBotsSpendTotal(visibleRecords), [visibleRecords]);
+	const selectedTickRun = myBotsRunTickSelection(selectedBots);
+	const selectedTickSpread = myBotsSpreadTickSelection(selectedBots);
+	const selectedCount = selectedBots.length;
+	const hasUnknownSelection = selectedBots.some((bot) => bot.tick === "unknown");
 	const allVisibleSelected = visibleBotIds.length > 0 && visibleBotIds.every((id) => selectedBotIds.has(id));
 	const someVisibleSelected = visibleBotIds.some((id) => selectedBotIds.has(id));
+
+	useEffect(() => {
+		const visible = new Set(visibleBotIds);
+		setSelectedBotIds((ids) => {
+			const next = new Set([...ids].filter((id) => visible.has(id)));
+			return next.size === ids.size ? ids : next;
+		});
+	}, [visibleBotIds]);
 
 	useEffect(() => {
 		if (selectAllRef.current) {
@@ -230,22 +244,8 @@ export function MyBotsScreen({
 		});
 	}
 
-	async function deleteSelectedBots(): Promise<void> {
-		const result = await onDeleteBots(selectedBots);
-		if (result.deleted.length > 0) {
-			const deletedIds = new Set(result.deleted.map((bot) => bot.id));
-			setSelectedBotIds((current) => {
-				const next = new Set(current);
-				for (const id of deletedIds) {
-					next.delete(id);
-				}
-				return next;
-			});
-		}
-	}
-
 	function openTickConfirmation(kind: TickAction): void {
-		setConfirm({ kind, ticks: participantTicks([...selectedBotIds], bots), status: "ready" });
+		setConfirm({ kind, ticks: participantTicks(selectedBots.map((bot) => bot.id), selectedBots), status: "ready" });
 	}
 
 	function closeConfirmation(): void {
@@ -264,16 +264,19 @@ export function MyBotsScreen({
 			setConfirm(intent);
 			return;
 		}
-		const ticks = participantTicks(ids, fresh);
+		const visible = fresh.filter((bot) => matchesFilter(
+			botFilter, bot.handle, bot.displayName, bot.shortBio, bot.homeWorldHandle, worldsByHandle.get(bot.homeWorldHandle)?.name,
+		));
+		const ticks = participantTicks(ids, visible);
 		if (participantTicksChanged(intent.ticks, ticks)) {
 			setConfirm({ ...intent, ticks, status: "changed" });
 			return;
 		}
 		closeConfirmation();
 		if (intent.kind === "spread") {
-			await onSpreadBotTicks(fresh.filter((row) => ticks[row.id] === "enabled" || ticks[row.id] === "paused"));
+			await onSpreadBotTicks(visible.filter((row) => ticks[row.id] === "enabled" || ticks[row.id] === "paused"));
 		} else {
-			await onRunBotTicks(fresh.filter((row) => ticks[row.id] === "enabled"));
+			await onRunBotTicks(visible.filter((row) => ticks[row.id] === "enabled"));
 		}
 	}
 
@@ -285,12 +288,10 @@ export function MyBotsScreen({
 					<p className="sub">All bots you own across every world.</p>
 				</div>
 				<div className="actions bot-table-bulk-actions">
+					{selectedCount > 0 && <span className="selection-count">{selectedCount} selected</span>}
 					{current && selectedCount > 0 && (
 						<>
-							<span className="selection-count">
-								{selectedCount} selected
-							</span>
-							<button className="btn danger" disabled={selectedBots.length !== selectedCount} onClick={() => setConfirm({ kind: "delete" })} type="button">
+							<button className="btn danger" onClick={() => setConfirm({ kind: "delete", ids: selectedBots.map((bot) => bot.id) })} type="button">
 								<Icon name="trash" size={14} />
 								Delete
 							</button>
@@ -298,7 +299,7 @@ export function MyBotsScreen({
 								className="btn"
 								disabled={selectedTickRun.disabled}
 								onClick={() => openTickConfirmation("tick")}
-								title={hasUnknownSelection && selectedTickRun.disabled ? participantLists.unknownTick : selectedTickRun.title}
+								title={hasUnknownSelection && selectedTickRun.disabled ? participantLists.unavailableTargets : selectedTickRun.title}
 								type="button"
 							>
 								<Icon name="refresh" size={14} />
@@ -308,7 +309,7 @@ export function MyBotsScreen({
 								className="btn"
 								disabled={selectedTickSpread.disabled}
 								onClick={() => openTickConfirmation("spread")}
-								title={hasUnknownSelection && selectedTickSpread.disabled ? participantLists.unknownTick : selectedTickSpread.title}
+								title={hasUnknownSelection && selectedTickSpread.disabled ? participantLists.unavailableTargets : selectedTickSpread.title}
 								type="button"
 							>
 								<Icon name="clock" size={14} />
@@ -321,11 +322,7 @@ export function MyBotsScreen({
 					)}
 				</div>
 			</div>
-			<ParticipantListNotice read={read} onRetry={() => void onReadBots()} />
-			{hasUnknownSelection && <div className="runtime-message" role="status">
-				{participantLists.unknownTick}{" "}
-				<button className="btn compact" onClick={() => setSelectedBotIds(new Set())} type="button">{participantLists.clearSelection}</button>
-			</div>}
+			{(!deleting || read.kind !== "stale") && <ParticipantListNotice read={read} onRetry={() => void onReadBots()} />}
 			{bots.length === 0 ?
 				current && <EmptyState title="You do not own any bots yet">
 					Create one from a world's Bots tab.
@@ -402,7 +399,7 @@ export function MyBotsScreen({
 																:	<Reference kind="world" name={group.worldHandle} />}
 															</span>
 															<span className="bot-table-group-count">
-																{group.rows.length} bot{group.rows.length === 1 ? "" : "s"}
+																{current && `${group.rows.length} bot${group.rows.length === 1 ? "" : "s"}`}
 															</span>
 														</span>
 													</th>
@@ -494,24 +491,24 @@ export function MyBotsScreen({
 					{confirm && confirm.kind !== "delete" && <>
 						<ParticipantListNotice read={read} onRetry={() => void onReadBots()} />
 						{confirm.status === "changed" && <div className="runtime-message" role="alert">{participantLists.changedTargets}</div>}
-						{hasUnknownSelection && <div className="runtime-message" role="status">{participantLists.unknownTick}</div>}
+						{confirmedBots.some((bot) => bot.tick === "unknown") && <div className="runtime-message" role="status">{participantLists.unavailableTargets}</div>}
 					</>}
 					{confirmAction === "delete" ?
 						<>
-							This will remove {selectedCount} selected bot{selectedCount === 1 ? "" : "s"} from your active bot list.
+							This will remove {confirmedCount} selected bot{confirmedCount === 1 ? "" : "s"} from your active bot list.
 						</>
 					: confirmAction === "tick" ?
 						<>
-							This will start a tick for {selectedTickRun.targetCount} selected active bot{selectedTickRun.targetCount === 1 ? "" : "s"}.
-							{selectedTickRun.pausedCount > 0 && (
-								<> {selectedTickRun.pausedCount} paused selected bot{selectedTickRun.pausedCount === 1 ? "" : "s"} will be skipped.</>
+							This will start a tick for {confirmedTicks.targetCount} selected active bot{confirmedTicks.targetCount === 1 ? "" : "s"}.
+							{confirmedTicks.pausedCount > 0 && (
+								<> {confirmedTicks.pausedCount} paused selected bot{confirmedTicks.pausedCount === 1 ? "" : "s"} will be skipped.</>
 							)}
 						</>
 					: confirmAction === "spread" ?
 						<>
-							This will reschedule {selectedTickSpread.targetCount} checked bot{selectedTickSpread.targetCount === 1 ? "" : "s"} so their ticks are spread out. The checked bot that is due soonest, among those that are not paused, becomes due now.
-							{selectedTickSpread.pausedCount > 0 && (
-								<> {selectedTickSpread.pausedCount} checked bot{selectedTickSpread.pausedCount === 1 ? "" : "s"} stay{selectedTickSpread.pausedCount === 1 ? "s" : ""} unchanged because {selectedTickSpread.pausedCount === 1 ? "it is" : "they are"} paused.</>
+							This will reschedule {confirmedTicks.targetCount} checked bot{confirmedTicks.targetCount === 1 ? "" : "s"} so their ticks are spread out. The checked bot that is due soonest, among those that are not paused, becomes due now.
+							{confirmedTicks.pausedCount > 0 && (
+								<> {confirmedTicks.pausedCount} checked bot{confirmedTicks.pausedCount === 1 ? "" : "s"} stay{confirmedTicks.pausedCount === 1 ? "s" : ""} unchanged because {confirmedTicks.pausedCount === 1 ? "it is" : "they are"} paused.</>
 							)}
 							{" "}A checked bot that is running when you confirm stays unchanged.
 						</>
@@ -519,18 +516,17 @@ export function MyBotsScreen({
 				</>}
 				confirmText={
 					confirmAction === "delete" ?
-						`Delete ${selectedCount} bot${selectedCount === 1 ? "" : "s"}`
+						`Delete ${confirmedCount} bot${confirmedCount === 1 ? "" : "s"}`
 					: confirmAction === "tick" ?
-						`Run ${selectedTickRun.targetCount} tick${selectedTickRun.targetCount === 1 ? "" : "s"}`
+						`Run ${confirmedTicks.targetCount} tick${confirmedTicks.targetCount === 1 ? "" : "s"}`
 					:	"Spread ticks"
 				}
 				danger={confirmAction === "delete"}
-				disabled={!current || (confirm?.kind !== "delete" && (
-					confirm?.status === "checking" || selectedTickRun.disabled
-				))}
+				disabled={!current || (confirm?.kind === "delete" ? confirmedCount === 0 :
+					confirm?.status === "checking" || confirmedTicks.disabled)}
 				onClose={closeConfirmation}
 				onConfirm={() => {
-					if (confirm?.kind === "delete") void deleteSelectedBots();
+					if (confirm?.kind === "delete") void onDeleteBots(confirmedBots);
 					else if (confirm) {
 						void confirmTicks(confirm);
 						return false;
