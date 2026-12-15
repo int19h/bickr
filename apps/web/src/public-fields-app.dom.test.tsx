@@ -1615,6 +1615,14 @@ describe("participant detail visits", () => {
 		expect(box.textContent).not.toContain("Owner access required");
 	});
 
+	it("gives a current server error a final state even if its code says aborted", async () => {
+		const { routes, requests } = participantFixture();
+		routes.set(`GET ${scoutDetailPath}`, () => errJson("aborted", "Request failed", 400));
+		await openApp(scoutEditPath);
+		expect(box.textContent).toContain("Could not load participant settings");
+		expect(requests.filter((request) => request === `GET ${scoutDetailPath}`)).toHaveLength(1);
+	});
+
 	it.each([false, true])("supersedes a held retry on explicit Refresh (obsolete reply first %s)", async (oldFirst) => {
 		const { routes, requests, scout } = participantFixture();
 		const old = holdResponse();

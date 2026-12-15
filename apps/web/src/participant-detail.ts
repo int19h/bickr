@@ -129,7 +129,6 @@ export function useDetailRead<T>(
 					return;
 				}
 				const { error, status, message } = result;
-				if (error === "aborted") return;
 				if (error === "unauthorized" || status === 401) {
 					publish(scope, { kind: "unauthorized" });
 					options.onDeny?.();
