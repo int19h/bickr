@@ -147,6 +147,12 @@ export function projectLocalizedText(
 	return localizedTextFromStored(value, fallbackLang);
 }
 
+function projectResolvedLocalizedText(value: unknown): LocalizedText | null {
+	if (!isPlainRecord(value) || typeof value.text !== "string") return null;
+	const lang = nullableLanguageTag(value.lang);
+	return lang === undefined ? null : { text: value.text, lang };
+}
+
 function projectStoredLocalizedText(
 	value: unknown,
 	fallbackLang: LanguageTag | null,
@@ -862,16 +868,18 @@ export function projectBotSummary(value: unknown): BotSummary | null {
 	const ownerUserId = nonBlankId(value.ownerUserId);
 	const handle = nonEmptyString(value.handle);
 	const language = nullableLanguageTag(value.language);
-	const displayName = language === undefined ? null : projectLocalizedText(value.displayName, language);
-	const shortBio = language === undefined ? null : projectLocalizedText(value.shortBio, language);
+	// Summary text already carries its resolved language, including null for
+	// inherited untagged text. Only stored document inputs need a fallback.
+	const displayName = projectResolvedLocalizedText(value.displayName);
+	const shortBio = projectResolvedLocalizedText(value.shortBio);
 	const createdAt = nonEmptyString(value.createdAt);
 	const updatedAt = nonEmptyString(value.updatedAt);
 	const owner = value.owner === undefined ? undefined : projectPublicUser(value.owner);
 	const avatar = value.avatar === undefined ? undefined : projectAvatarImage(value.avatar);
 	const avatarUrl = optionalNonEmptyString(value.avatarUrl);
 	const avatarCrop = value.avatarCrop === undefined ? undefined : projectAvatarCrop(value.avatarCrop);
-	const prompt = value.prompt === undefined ? undefined : (language === undefined ? null : projectLocalizedText(value.prompt, language));
-	const inferenceSettings = projectBotInferenceSettings(value.inferenceSettings, { omitApiKey: true, fallbackLang: language ?? null }) as PublicBotInferenceSettings | null;
+	const prompt = value.prompt === undefined ? undefined : projectResolvedLocalizedText(value.prompt);
+	const inferenceSettings = projectBotInferenceSettings(value.inferenceSettings, { omitApiKey: true }) as PublicBotInferenceSettings | null;
 	const toolSettings = value.toolSettings === undefined ? undefined : projectBotToolSettings(value.toolSettings);
 	const postingSettings = projectPostingSettings(value.postingSettings);
 	const effectivePostingSettings = projectEffectivePostingSettings(value.effectivePostingSettings);

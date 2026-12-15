@@ -1,10 +1,12 @@
-import { onRequestGet as getOwnerDetail } from "../apps/web/functions/api/me/bots/[botId]";
+import { onRequestGet as getOwnerDetail, onRequestPatch as patchOwnerBot } from "../apps/web/functions/api/me/bots/[botId]";
 import { onRequestGet as getPublicDetail } from "../apps/web/functions/api/worlds/[worldHandle]/bots/[botHandle]";
 import { onRequestGet as getOwnerList } from "../apps/web/functions/api/me/bots";
+import { onRequestGet as getWorldList } from "../apps/web/functions/api/worlds/[worldHandle]/bots";
 import { kvKeys } from "@bickr/shared/storage";
 import { rawBotById } from "@bickr/shared/repository";
-import type { BotSummary, PublicParticipantDetail } from "@bickr/shared/model";
-import { authCookie, authCookieFor, contextFor, createBotForTest, createBotInWorld, expect, it, seedWorld, testEnv } from "./helpers/index-harness";
+import type { BotListItem, BotSummary, PublicParticipantDetail } from "@bickr/shared/model";
+import { parseLanguageTag } from "@bickr/shared/validation";
+import { authCookie, authCookieFor, contextFor, createBotForTest, createBotInWorld, expect, it, jsonRequest, seedWorld, testEnv } from "./helpers/index-harness";
 
 const { BICKR_D1: db, BICKR_KV: kv } = testEnv;
 const worldHandle = "patch-notes";
@@ -77,6 +79,53 @@ it("uses the owner list shape for an authorized detail without copying arbitrary
 	expect(publicView.displayName).toEqual(raw.displayName);
 	expect(publicView.avatarCrop).toEqual({ x: 0, y: 0, size: 10, imageWidth: 10, imageHeight: 10 });
 	expect(JSON.stringify(publicView)).not.toMatch(/secret|private|Private|prompt/i);
+});
+
+it.each([
+	{ sourceLanguage: null, local: false, expected: null },
+	{ sourceLanguage: "de", local: false, expected: "de" },
+	{ sourceLanguage: null, local: true, expected: "fr" },
+])("matches all text tags on owner detail for source language $sourceLanguage and overrides $local", async ({ sourceLanguage, local, expected }) => {
+	const { cookie, bot } = await setup();
+	const sourceText = { displayName: "Source name", shortBio: "Source biography", prompt: "Source prompt" };
+	const localText = { displayName: "Local name", shortBio: "Local biography", prompt: "Local prompt" };
+	const sourceUpdate = await patchOwnerBot(contextFor<typeof patchOwnerBot>(
+		jsonRequest(`http://example.com/api/me/bots/${bot.id}`, "PATCH", { language: sourceLanguage, ...sourceText }, cookie),
+		{ botId: bot.id },
+	));
+	expect(sourceUpdate.status, await sourceUpdate.clone().text()).toBe(200);
+	const clone = await createBotInWorld(cookie, worldHandle, {
+		handle: "detail-language-clone",
+		language: parseLanguageTag("fr"),
+		cloneSourceBotId: bot.id,
+		...(local ? localText : { displayName: "", shortBio: "", prompt: "" }),
+	});
+	const ownerRequest = (view = "") => new Request(`http://example.com/api/me/bots${view}`, { headers: { cookie } });
+	const legacyResponse = await getOwnerList(contextFor<typeof getOwnerList>(ownerRequest()));
+	const { data: { bots: legacy } } = await legacyResponse.json<{ data: { bots: BotSummary[] } }>();
+	const detail = await botFrom<BotSummary>(await ownerDetail(clone.id, cookie));
+	expect(detail).toEqual(legacy.find(({ id }) => id === clone.id));
+	const text = local ? localText : sourceText;
+	expect(detail).toMatchObject({
+		language: "fr",
+		displayName: { text: text.displayName, lang: expected },
+		shortBio: { text: text.shortBio, lang: expected },
+		prompt: { text: text.prompt, lang: expected },
+	});
+
+	const ownerList = await getOwnerList(contextFor<typeof getOwnerList>(ownerRequest("?view=list")));
+	const worldList = await getWorldList(contextFor<typeof getWorldList>(
+		new Request(`http://example.com/api/worlds/${worldHandle}/bots?view=list`), { worldHandle },
+	));
+	const publicView = await botFrom<PublicParticipantDetail>(await publicDetail(clone.handle));
+	for (const response of [ownerList, worldList]) {
+		expect(response.status, await response.clone().text()).toBe(200);
+		const { data } = await response.json<{ data: { bots: BotListItem[] } }>();
+		const item = data.bots.find(({ id }) => id === clone.id);
+		expect(item).toMatchObject({ displayName: detail.displayName, shortBio: detail.shortBio });
+		expect(item).toMatchObject({ displayName: publicView.displayName, shortBio: publicView.shortBio });
+	}
+	expect(publicView).not.toHaveProperty("prompt");
 });
 
 it("rejects document mismatches and hidden participant or world projections", async () => {
