@@ -63,7 +63,6 @@ export function BotProfileScreen({
 	activityRefreshKey = 0,
 	bot,
 	blogForum,
-	busy = false,
 	isAuthenticated,
 	isOwner,
 	onLoadNotifications,
@@ -72,7 +71,6 @@ export function BotProfileScreen({
 	onMarkNotificationRead,
 	onOpenNotification,
 	onAvatarUpdated,
-	onWrite,
 	onDeleteAvatar,
 	onReference,
 	onRegisterNotesRefresh,
@@ -88,7 +86,6 @@ export function BotProfileScreen({
 	activityRefreshKey?: number;
 	bot: PublicParticipantDetail;
 	blogForum: ForumSummary | null;
-	busy?: boolean;
 	isAuthenticated: boolean;
 	isOwner: boolean;
 	onLoadNotifications: LoadHumanNotifications;
@@ -97,7 +94,6 @@ export function BotProfileScreen({
 	onMarkNotificationRead: (notification: HumanNotification) => Promise<string | null>;
 	onOpenNotification: (notification: HumanNotification) => void;
 	onAvatarUpdated: (bot: BotSummary, affectedBots?: BotSummary[]) => void;
-	onWrite?: (action: () => Promise<void>) => Promise<void>;
 	onDeleteAvatar: (bot: BotSummary) => Promise<boolean>;
 	onReference: OpenReference;
 	onRegisterNotesRefresh: (botId: string, refresh: (() => Promise<void>) | null) => void;
@@ -402,16 +398,12 @@ export function BotProfileScreen({
 			</div>
 			{avatarTarget && ownerBot && <>
 			<AvatarUploadModal
-				busy={busy}
-				onWrite={onWrite}
 				onClose={() => setUploadOpen(false)}
 				onSaved={onAvatarUpdated}
 				open={uploadOpen}
 				target={avatarTarget}
 			/>
 			<AvatarCropModal
-				busy={busy}
-				onWrite={onWrite}
 				onClose={() => setCropOpen(false)}
 				onSaved={onAvatarUpdated}
 				open={cropOpen}
@@ -428,7 +420,6 @@ export function BotProfileScreen({
 				}
 				confirmText="Delete avatar"
 				danger
-				disabled={busy}
 				onClose={() => setDeleteAvatarConfirm(false)}
 				onConfirm={() => void onDeleteAvatar(ownerBot)}
 				open={deleteAvatarConfirm}

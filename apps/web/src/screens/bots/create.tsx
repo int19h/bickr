@@ -24,6 +24,7 @@ export type BotCreateTab = "manual" | "clone" | "chirper";
 export type ImportState = "idle" | "loading" | "preview" | "error";
 
 export function CreateBotModal({
+	accessDenied,
 	busy,
 	onClose,
 	onCreate,
@@ -35,6 +36,7 @@ export function CreateBotModal({
 	source,
 	world,
 }: {
+	accessDenied: boolean;
 	busy: boolean;
 	onClose: () => void;
 	onCreate: (draft: BotDraft) => Promise<boolean>;
@@ -47,7 +49,7 @@ export function CreateBotModal({
 	world: WorldView | null;
 }) {
 	const { ownerState, topbar } = useUiText();
-	const [tab, setTab] = useState<BotCreateTab>("manual");
+	const [tab, setTab] = useState<BotCreateTab>(accessDenied ? "clone" : "manual");
 		const [manualDraft, setManualDraft] = useState<BotDraft>(() => emptyBotDraftForLanguage(world?.language));
 	const [manualTouchedHandle, setManualTouchedHandle] = useState(false);
 		const [cloneDraft, setCloneDraft] = useState<BotDraft>(() => emptyBotDraftForLanguage(world?.language));
@@ -266,7 +268,7 @@ export function CreateBotModal({
 
 			{tab === "clone" && world && (
 				<div className="clone-tab">
-					{cloneSources.length === 0 ?
+					{accessDenied ? null : cloneSources.length === 0 ?
 						<div className="empty compact-empty">No owned bots in other worlds.</div>
 					:	<div className="clone-source-picker">
 							<div className="mini-label">Clone from</div>

@@ -792,7 +792,6 @@ export function Confirm({
 	body,
 	confirmText = "Confirm",
 	danger,
-	disabled = false,
 	onClose,
 	onConfirm,
 	open,
@@ -801,7 +800,6 @@ export function Confirm({
 	body: ReactNode;
 	confirmText?: string;
 	danger?: boolean;
-	disabled?: boolean;
 	onClose: () => void;
 	onConfirm: () => void;
 	open: boolean;
@@ -818,7 +816,6 @@ export function Confirm({
 						</button>
 						<button
 							className={`btn ${danger ? "danger solid" : "primary"}`}
-							disabled={disabled}
 							onClick={() => {
 								onConfirm();
 								onClose();

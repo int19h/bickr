@@ -56,21 +56,6 @@ export type PromptBudgetState =
 	| { status: "ready"; budget: BotContextBudget; requestKey: string }
 	| { status: "error"; message: string; requestKey: string };
 
-// Keep local edits, including individual fields in the tool settings.
-function mergeCleanFields<T>(current: T, previous: T, incoming: T): T {
-	if (JSON.stringify(current) === JSON.stringify(previous)) return incoming;
-	if (!current || !previous || !incoming ||
-		typeof current !== "object" || typeof previous !== "object" || typeof incoming !== "object" ||
-		Array.isArray(current) || Array.isArray(previous) || Array.isArray(incoming)) return current;
-	// An instruction-language preference is a discriminated union.
-	if ("kind" in current || "kind" in previous || "kind" in incoming) return current;
-	const next = { ...current };
-	for (const key of Object.keys(incoming) as (keyof T)[]) {
-		next[key] = mergeCleanFields(current[key], previous[key], incoming[key]);
-	}
-	return next;
-}
-
 export function BotEdit({
 	bot,
 	busy,
@@ -97,7 +82,10 @@ export function BotEdit({
 	const serverDraft = useMemo(() => botEditDraftFromBot(bot), [bot]);
 	const serverDraftKey = useMemo(() => JSON.stringify(serverDraft), [serverDraft]);
 	const [draft, setDraft] = useState<BotEditDraft>(() => serverDraft);
-	const syncedRef = useRef({ id: bot.id, draft: serverDraft, key: serverDraftKey });
+	const draftKey = useMemo(() => JSON.stringify(draft), [draft]);
+	const syncedRef = useRef({ id: bot.id, key: serverDraftKey });
+	const draftKeyRef = useRef(draftKey);
+	draftKeyRef.current = draftKey;
 	const mountedRef = useRef(true);
 	useEffect(() => {
 		mountedRef.current = true;
@@ -118,10 +106,20 @@ export function BotEdit({
 	const [promptBudget, setPromptBudget] = useState<PromptBudgetState>({ status: "idle" });
 
 	useEffect(() => {
-		const previous = syncedRef.current;
-		if (previous.id === bot.id && previous.key === serverDraftKey) return;
-		syncedRef.current = { id: bot.id, draft: serverDraft, key: serverDraftKey };
-		setDraft((current) => previous.id === bot.id ? mergeCleanFields(current, previous.draft, serverDraft) : serverDraft);
+		if (syncedRef.current.id !== bot.id) {
+			syncedRef.current = { id: bot.id, key: serverDraftKey };
+			setDraft(serverDraft);
+			return;
+		}
+		if (syncedRef.current.key === serverDraftKey) {
+			return;
+		}
+		const hasLocalEdits = draftKeyRef.current !== syncedRef.current.key && draftKeyRef.current !== serverDraftKey;
+		if (hasLocalEdits) {
+			return;
+		}
+		syncedRef.current = { id: bot.id, key: serverDraftKey };
+		setDraft(serverDraft);
 	}, [bot.id, serverDraft, serverDraftKey]);
 
 	const parsedDraft = parseBotEditDraft(draft);
@@ -260,21 +258,21 @@ export function BotEdit({
 		};
 	}, [bot.id, dirty, promptBudgetRequestKey]);
 
-	function applySavedBotResult(saved: boolean | BotSummary | null, submittedDraft: BotEditDraft): void {
+	function applySavedBotResult(saved: boolean | BotSummary | null, submittedDraftKey: string): void {
 		if (!mountedRef.current || !saved || typeof saved !== "object") {
 			return;
 		}
-		if (saved.id === bot.id) {
+		if (saved.id === bot.id && draftKeyRef.current === submittedDraftKey) {
 			const nextDraft = botEditDraftFromBot(saved);
-			syncedRef.current = { id: saved.id, draft: nextDraft, key: JSON.stringify(nextDraft) };
-			setDraft((current) => mergeCleanFields(current, submittedDraft, nextDraft));
+			syncedRef.current = { id: saved.id, key: JSON.stringify(nextDraft) };
+			setDraft(nextDraft);
 		}
 	}
 
 	async function save(): Promise<void> {
-		const submittedDraft = draft;
+		const submittedDraftKey = draftKeyRef.current;
 		const saved = await onSave(bot.id, updateBotInputFromEditDraft(draft, parsedDraft, linkedClone));
-		applySavedBotResult(saved, submittedDraft);
+		applySavedBotResult(saved, submittedDraftKey);
 	}
 
 	async function computePromptBudget(): Promise<void> {
@@ -830,7 +828,6 @@ export function BotEdit({
 				}
 				confirmText="Delete bot"
 				danger
-				disabled={busy}
 				onClose={() => setConfirm(false)}
 				onConfirm={() => void onDelete(bot)}
 				open={confirm}
@@ -850,12 +847,11 @@ export function BotEdit({
 				}
 				confirmText={cloneLinkConfirm === "unlink" ? "Unlink clone" : "Relink clone"}
 				danger={cloneLinkConfirm === "unlink"}
-				disabled={busy}
 				onClose={() => setCloneLinkConfirm(null)}
 				onConfirm={() => {
-					const submittedDraft = draft;
+					const submittedDraftKey = draftKeyRef.current;
 					void (cloneLinkConfirm === "unlink" ? onUnlinkClone(bot) : onRelinkClone(bot)).then((saved) => {
-						applySavedBotResult(saved, submittedDraft);
+						applySavedBotResult(saved, submittedDraftKey);
 					});
 				}}
 				open={cloneLinkConfirm !== null}

@@ -1285,7 +1285,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 				: box.querySelector("textarea");
 			expect(live).toBe(draftControl);
 			expect((live as HTMLInputElement | HTMLTextAreaElement).value).toBe("DRAFT SCOUT");
-			expect(box.querySelector("img[src$='/fresh-scout.svg']")).not.toBeNull();
+			expect(Boolean(box.querySelector("img[src$='/fresh-scout.svg']"))).toBe(screen.kind !== "avatar");
 		}
 	});
 
@@ -1350,6 +1350,35 @@ function participantFixture() {
 		return okJson({});
 	});
 	return result;
+}
+
+function avatarFixture() {
+	const fixture = participantFixture();
+	const { scout, routes, rows } = fixture;
+	function withAvatar(prompt: string, avatarUrl: string): BotSummary {
+		return { ...scout, avatarUrl, inferenceSettings: { imageGeneration: { prompt: localizedText(prompt, en) } } };
+	}
+	rows.set(scout.id, withAvatar("Original avatar prompt", "/original.svg"));
+	const imageModel = "example/image";
+	let revision = 1;
+	let storedRatio = "1:1";
+	const configuration = () => ({ id: "cfg_scout", displayName: "Scout", kind: "bot",
+		identity: { kind: "bot", botId: scout.id }, revision, path: [],
+		credential: { mode: "inherit", resolution: { kind: "unavailable", reason: "no_credential" } },
+		imagePreviews: { participant: { model: imageModel } },
+		fields: Object.fromEntries(inferenceEditorFields.map((field) => {
+			const effective = field === "imageModel" ? imageModel : field === "imageAspectRatio" ? storedRatio : null;
+			const request = { kind: "value", value: effective };
+			const inherited = { request, effective, provenance: { unset: null }, adjustment: null };
+			const override = field === "imageAspectRatio" ? { kind: "value", value: storedRatio } : { kind: "inherit" };
+			return [field, { ...inherited, inherited, override }];
+		})),
+	});
+	routes.set(`GET /api/me/inference-configurations/fixed/bot/${scout.id}`, () => okJson({ configuration: configuration() }));
+	routes.set("GET /api/openrouter/image-models", () => okJson({
+		models: [{ id: imageModel, name: "Image model", inputModalities: ["text", "image"], outputModalities: ["image"] }],
+	}));
+	return { ...fixture, withAvatar, configuration, changeRatio(value: string) { storedRatio = value; revision += 1; } };
 }
 
 function holdResponse() {
@@ -1445,7 +1474,7 @@ describe("participant detail visits", () => {
 		expect(box.querySelector(".bot-table-row")?.textContent).toContain("Saved Scout name");
 	});
 
-	it("holds writes and another bundle until every legacy refresh read settles", async () => {
+	it("keeps Edit controls busy during the legacy Refresh bundle and leaves detail independent", async () => {
 		const { routes, requests, scout } = participantFixture();
 		const world = holdResponse();
 		const detail = holdResponse();
@@ -1469,6 +1498,37 @@ describe("participant detail visits", () => {
 		await flushUi();
 		expect(textareaWith("Draft bio")).toBeDefined();
 		expect(requests).not.toContain(`PATCH ${scoutDetailPath}`);
+	});
+
+	it.each(["write", "refresh"])("dispatches the enabled world card actions during a held %s", async (kind) => {
+		const { routes, requests, scout, pip, primary } = participantFixture();
+		const held = holdResponse();
+		const worldPath = "GET /api/worlds/primary/bots";
+		const world = "/w/primary?tab=bots";
+		const paused = { ...pip, tickSettings: { ...pip.tickSettings, enabled: false } };
+		routes.set(worldPath, () => okJson({ worldId: primary.id, bots: [scout, paused].map((bot) => publicParticipantSummary(bot)) }));
+		routes.set(`PATCH ${pipDetailPath}`, () => okJson({ bot: pip }));
+		routes.set(`DELETE ${pipDetailPath}`, () => okJson({ bot: pip }));
+		if (kind === "write") {
+			routes.set(`PATCH ${scoutDetailPath}`, () => held.promise);
+			await openApp(scoutEditPath);
+			await setControlValue(textareaWith("Owned bio.")!, "Saving");
+			await click("Save changes");
+			await navigateTo(world);
+		} else {
+			await openApp(world);
+			routes.set(worldPath, () => held.promise);
+			await click("Refresh");
+		}
+		const pipCard = () => [...box.querySelectorAll<HTMLElement>(".bot-card")].find((card) => card.textContent?.includes("u/pip"))!;
+		await click("Start", pipCard());
+		await click("Delete", pipCard());
+		await click("Delete bot", document.body);
+		expect(requests.filter((request) => request.endsWith(pipDetailPath) && !request.startsWith("GET"))).toEqual([
+			`PATCH ${pipDetailPath}`, `DELETE ${pipDetailPath}`,
+		]);
+		await held.resolve(outage());
+		await flushUi();
 	});
 
 	it("keeps the named world and shows a final state even with an unrelated world list", async () => {
@@ -1704,11 +1764,10 @@ describe("participant detail visits", () => {
 				});
 				await navigateTo("/me/bots");
 				await act(async () => box.querySelector<HTMLInputElement>("input[aria-label='Select u/scout']")!.click());
-				expect(findButton(box, "Delete")?.disabled).toBe(true);
-				await pendingPatch.resolve(okJson({ bot: saved }));
-				await flushUi();
 				await click("Delete");
 				await click("Delete 1 bot", document.body);
+				await pendingPatch.resolve(okJson({ bot: saved }));
+				await flushUi();
 				await navigateTo(scoutEditPath);
 				expect(box.textContent).toContain("Participant settings unavailable");
 				expect(textareaWith("Normalized saved bio")).toBeUndefined();
@@ -1908,7 +1967,7 @@ describe("participant detail visits", () => {
 		},
 	);
 
-	it("updates clean Edit fields from refreshed detail while preserving an edited field", async () => {
+	it("keeps the whole dirty Edit draft and applies fresh fields to a clean form", async () => {
 		const { scout, rows } = participantFixture();
 		await openApp(scoutEditPath);
 		await setControlValue(textareaWith("Owned bio.")!, "Edited local bio");
@@ -1917,44 +1976,61 @@ describe("participant detail visits", () => {
 			shortBio: localizedText("New remote bio", en),
 		});
 		await click("Refresh");
-		expect(box.querySelector("input[value='New remote name']")).not.toBeNull();
+		expect(box.querySelector("input[value='Owned scout']")).not.toBeNull();
 		expect(box.querySelector("img[src$='/new-edit.svg']")).not.toBeNull();
 		expect(textareaWith("Edited local bio")).toBeDefined();
 		expect(findButton(box, "Save changes")?.disabled).toBe(false);
+		await navigateTo(pipEditPath);
+		await navigateTo(scoutEditPath);
+		expect(box.querySelector("input[value='New remote name']")).not.toBeNull();
+		expect(textareaWith("New remote bio")).toBeDefined();
+	});
+
+	it.each([true, false])("keeps the whole dirty Edit form across a link change (linked: %s)", async (linked) => {
+		const { rows, routes, scout, pip, second } = participantFixture();
+		const reply = holdResponse();
+		const cloneSource = {
+			linked, sourceBotId: pip.id, sourceHandle: pip.handle, sourceWorldId: second.id,
+			sourceWorldHandle: second.handle, sourceBot: { ...pip, homeWorldId: second.id, homeWorldHandle: second.handle }, clonedAt: now,
+		};
+		const overrides = { ...scout, hasAvatar: false, inferenceSettings: {} };
+		const bot = { ...scout, cloneSource, localOverrides: linked ? overrides : undefined };
+		rows.set(scout.id, bot);
+		routes.set(`POST ${scoutDetailPath}/clone/${linked ? "unlink" : "relink"}`, () => reply.promise);
+		await openApp(scoutEditPath);
+		await setControlValue(textareaWith("Owned bio.")!, "Unsaved bio");
+		await act(async () => box.querySelector<HTMLButtonElement>(".source-link-action")!.click());
+		await click(linked ? "Unlink clone" : "Relink clone", document.body);
+		await setControlValue(textareaWith("Owner private prompt.")!, "Typed later");
+		await reply.resolve(okJson({ bot: {
+			...bot, cloneSource: { ...cloneSource, linked: !linked }, localOverrides: linked ? undefined : overrides,
+		} }));
+		await flushUi();
+		expect(textareaWith("Unsaved bio")).toBeDefined();
+		expect(textareaWith("Typed later")).toBeDefined();
 	});
 
 	it("keeps Avatar prompt, candidate, chat, and image settings through a changed detail and a save", async () => {
-		const { scout, routes, rows } = participantFixture();
-		function withAvatar(prompt: string, avatarUrl: string): BotSummary {
-			return { ...scout, avatarUrl, inferenceSettings: { imageGeneration: { prompt: localizedText(prompt, en) } } };
-		}
-		rows.set(scout.id, withAvatar("Original avatar prompt", "/original.svg"));
-		const imageModel = "example/image";
-		const configuration = { id: "cfg_scout", displayName: "Scout", kind: "bot",
-			identity: { kind: "bot", botId: scout.id }, revision: 1, path: [],
-			credential: { mode: "inherit", resolution: { kind: "unavailable", reason: "no_credential" } },
-			imagePreviews: { participant: { model: imageModel } },
-			fields: Object.fromEntries(inferenceEditorFields.map((field) => {
-				const effective = field === "imageModel" ? imageModel : null;
-				const request = { kind: "value", value: effective };
-				const inherited = { request, effective, provenance: { unset: null }, adjustment: null };
-				return [field, { ...inherited, inherited, override: { kind: "inherit" } }];
-			})),
-		};
-		routes.set(`GET /api/me/inference-configurations/fixed/bot/${scout.id}`, () => okJson({ configuration }));
-		routes.set("GET /api/openrouter/image-models", () => okJson({
-			models: [{ id: imageModel, name: "Image model", inputModalities: ["text", "image"], outputModalities: ["image"] }],
-		}));
+		const { scout, routes, rows, withAvatar, configuration } = avatarFixture();
 		routes.set(`POST ${scoutDetailPath}/avatar/generate`, () => new Response([
 			{ type: "assistant_delta", text: "Generation transcript" },
-			{ type: "done", candidate: { url: "/candidate.svg", width: 200, height: 200 } },
+			{ type: "done", candidate: {
+				url: "/candidate.svg", width: 200, height: 200,
+				source: { type: "generated", prompt: "Local avatar draft", model: "example/image", generatedAt: now },
+			} },
 		].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
 			headers: { "content-type": "text/event-stream" },
 		}));
 		const configSave = holdResponse();
 		const avatarSave = holdResponse();
 		routes.set("PATCH /api/me/inference-configurations/cfg_scout", () => configSave.promise);
-		routes.set(`POST ${scoutDetailPath}/avatar/apply`, () => avatarSave.promise);
+		routes.set(`POST ${scoutDetailPath}/avatar/apply`, (init) => {
+			expect(JSON.parse(String(init?.body))).toMatchObject({
+				settings: { prompt: { text: "Prompt visible at save" } },
+				candidate: { source: { prompt: "Local avatar draft" } },
+			});
+			return avatarSave.promise;
+		});
 		await openApp("/w/primary/u/scout/avatar");
 		const ratio = () => box.querySelector<HTMLInputElement>(".inference-row input")!;
 		await waitForUi(() => Boolean(ratio()));
@@ -1962,24 +2038,59 @@ describe("participant detail visits", () => {
 		await setControlValue(textareaWith("Original avatar prompt")!, "Local avatar draft");
 		await click("Generate");
 		expect(box.querySelector("img[src$='/candidate.svg']")).not.toBeNull();
+		await setControlValue(textareaWith("Local avatar draft")!, "Prompt visible at save");
 		rows.set(scout.id, withAvatar("Remote avatar prompt", "/changed-avatar.svg"));
 		await click("Refresh");
-		expect(textareaWith("Local avatar draft")).toBeDefined();
+		expect(textareaWith("Prompt visible at save")).toBeDefined();
 		expect(ratio().value).toBe("4:3");
-		expect(box.querySelector("img[src$='/changed-avatar.svg']")).not.toBeNull();
+		expect(box.querySelector("img[src$='/original.svg']")).not.toBeNull();
+		expect(box.querySelector("img[src$='/changed-avatar.svg']")).toBeNull();
 		expect(box.querySelector("img[src$='/candidate.svg']")).not.toBeNull();
 		expect(box.querySelector(".avatar-chat-log")?.textContent).toContain("Generation transcript");
 		await click("Save");
 		await setControlValue(ratio(), "3:2");
-		await setControlValue(textareaWith("Local avatar draft")!, "Typed after submit");
-		await configSave.resolve(okJson({ configuration }));
+		await setControlValue(textareaWith("Prompt visible at save")!, "Typed after submit");
+		await configSave.resolve(okJson({ configuration: configuration() }));
 		await avatarSave.resolve(okJson({ bot: withAvatar("Normalized avatar prompt", "/saved-avatar.svg") }));
 		await flushUi();
 		expect(textareaWith("Typed after submit")).toBeDefined();
 		expect(ratio().value).toBe("3:2");
 		expect(box.querySelector("img[src$='/candidate.svg']")).toBeNull();
+		expect(box.querySelector(".avatar-chat-log")?.textContent).not.toContain("Generation transcript");
+		await setControlValue(ratio(), "1:1");
+		await setControlValue(textareaWith("Typed after submit")!, "Normalized avatar prompt");
 		expect(box.querySelector("img[src$='/saved-avatar.svg']")).not.toBeNull();
-		expect(box.querySelector(".avatar-chat-log")?.textContent).toContain("Generation transcript");
+	});
+
+	it("drops a reverted Avatar override before a conflict reload and sends only the edited setting", async () => {
+		const { scout, routes, rows, withAvatar, changeRatio } = avatarFixture();
+		const patches: unknown[] = [];
+		routes.set("PATCH /api/me/inference-configurations/cfg_scout", (init) => {
+			patches.push(JSON.parse(String(init?.body)));
+			return errJson("conflict", "Changed", 409);
+		});
+		await openApp("/w/primary/u/scout/avatar");
+		const [ratio, size] = box.querySelectorAll<HTMLInputElement>(".inference-row input");
+		expect(ratio.value).toBe("1:1");
+		await setControlValue(ratio, "4:3");
+		await setControlValue(ratio, "1:1");
+		await setControlValue(size, "2K");
+		changeRatio("16:9");
+		rows.set(scout.id, withAvatar("Remote avatar prompt", "/remote.svg"));
+		await click("Save");
+		expect(ratio.value).toBe("16:9");
+		await click("Refresh");
+		expect(textareaWith("Original avatar prompt")).toBeDefined();
+		expect(size.value).toBe("2K");
+		await setControlValue(size, "4K");
+		await click("Save");
+		expect(patches).toEqual([
+			{ expectedRevision: 1, overrides: { imageSize: { kind: "value", value: "2K" } } },
+			{ expectedRevision: 2, overrides: { imageSize: { kind: "value", value: "4K" } } },
+		]);
+		await setControlValue(size, "");
+		expect(textareaWith("Remote avatar prompt")).toBeDefined();
+		expect(box.querySelector("img[src$='/remote.svg']")).not.toBeNull();
 	});
 
 	it.each([false, true])("shows a public refresh failure only when the cached public copy is displayed (owner: %s)", async (owner) => {
@@ -2057,6 +2168,35 @@ describe("participant detail visits", () => {
 			expect(dialog.querySelector<HTMLTextAreaElement>('textarea[placeholder="New source prompt"]')?.value)
 				.toBe("My new clone prompt");
 		}
+	});
+
+	it("shows account-wide denial in the clone picker and requests access again there", async () => {
+		const { routes, requests, rows, scout, pip } = participantFixture();
+		rows.delete(pip.id);
+		routes.set(`GET ${scoutDetailPath}`, denied);
+		await openApp("/w/second?tab=bots");
+		await click("New bot");
+		await click("Clone existing", document.body);
+		await act(async () => document.querySelector<HTMLButtonElement>(".clone-source-option")!.click());
+		await flushUi();
+		const dialog = document.querySelector<HTMLElement>("[role='dialog']")!;
+		expect(dialog.textContent).toContain("no longer has owner access");
+		expect(dialog.textContent).not.toContain("No owned bots");
+		expect(dialog.querySelector(".clone-source-option")).toBeNull();
+		expect(requests.filter((request) => request === "GET /api/me/bots")).toHaveLength(1);
+		routes.set("GET /api/me/bots", outage);
+		await click("Refresh", dialog);
+		expect(dialog.textContent).toContain("no longer has owner access");
+		routes.delete("GET /api/me/bots");
+		routes.delete(`GET ${scoutDetailPath}`);
+		await click("Refresh", dialog);
+		expect(dialog.querySelector(".clone-source-option")).not.toBeNull();
+		expect(dialog.querySelector("[role='alert']")).toBeNull();
+		expect(requests.filter((request) => request === "GET /api/session")).toHaveLength(1);
+		expect(requests.filter((request) => request === `GET ${scoutDetailPath}`)).toHaveLength(1);
+		await act(async () => dialog.querySelector<HTMLButtonElement>(".clone-source-option")!.click());
+		await flushUi();
+		expect(dialog.querySelector(`textarea[placeholder="${scout.prompt?.text}"]`)).not.toBeNull();
 	});
 
 	it("reads only the selected clone source and ignores a late denial from the earlier selection", async () => {

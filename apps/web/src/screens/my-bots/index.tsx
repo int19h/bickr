@@ -43,14 +43,12 @@ type MyBotTableRecord = {
 
 export function MyBotsScreen({
 	bots,
-	busy = false,
 	onDeleteBots,
 	onRunBotTicks,
 	onSpreadBotTicks,
 	worlds,
 }: {
 	bots: BotSummary[];
-	busy?: boolean;
 	onDeleteBots: (bots: BotSummary[]) => Promise<{ deleted: BotSummary[]; failed: BotSummary[] }>;
 	onRunBotTicks: (bots: BotSummary[]) => Promise<void>;
 	onSpreadBotTicks: (bots: BotSummary[]) => Promise<BotTickSpreadResult | null>;
@@ -277,13 +275,13 @@ export function MyBotsScreen({
 							<span className="selection-count">
 								{selectedCount} selected
 							</span>
-							<button className="btn danger" disabled={busy} onClick={() => setConfirmAction("delete")} type="button">
+							<button className="btn danger" onClick={() => setConfirmAction("delete")} type="button">
 								<Icon name="trash" size={14} />
 								Delete
 							</button>
 							<button
 								className="btn"
-								disabled={busy || selectedTickRun.disabled}
+								disabled={selectedTickRun.disabled}
 								onClick={() => setConfirmAction("tick")}
 								title={selectedTickRun.title}
 								type="button"
@@ -293,7 +291,7 @@ export function MyBotsScreen({
 							</button>
 							<button
 								className="btn"
-								disabled={busy || selectedTickSpread.disabled}
+								disabled={selectedTickSpread.disabled}
 								onClick={() => setConfirmAction("spread")}
 								title={selectedTickSpread.title}
 								type="button"
@@ -496,7 +494,6 @@ export function MyBotsScreen({
 					:	"Spread ticks"
 				}
 				danger={confirmAction === "delete"}
-				disabled={busy}
 				onClose={() => setConfirmAction(null)}
 				onConfirm={() => {
 					if (confirmAction === "delete") {

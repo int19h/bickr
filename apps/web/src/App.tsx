@@ -420,11 +420,8 @@ function App() {
 	const [activeSearch, setActiveSearch] = useState<SearchRouteState>(initialRoute.search ?? defaultSearchRouteState);
 	const [activeWorldTab, setActiveWorldTab] = useState<WorldTab>(initialRoute.worldTab ?? "forums");
 	const [createBotWorldHandle, setCreateBotWorldHandle] = useState<string | null>(null);
-	const [writing, setWriting] = useState(false);
-	const writeLock = useRef(false);
+	const [busy, setBusy] = useState(false);
 	const [refreshing, setRefreshing] = useState(false);
-	const refreshLock = useRef(false);
-	const busy = writing || refreshing;
 
 	const [threadLoading, setThreadLoading] = useState(false);
 	const [themePreference, setThemePreference] = useState<ThemePreference>(() => readThemePreference());
@@ -1201,11 +1198,9 @@ function App() {
 		navigate(parsed);
 	}
 
-	// Detail retries run outside this lock. Only the legacy reads block writes.
 	async function refreshCurrentRoute(): Promise<void> {
-		if (writeLock.current || refreshLock.current) return;
-		refreshLock.current = true;
 		setRefreshing(true);
+		setBusy(true);
 		try {
 			if (isParticipantRoute) {
 				void publicRead.refresh();
@@ -1215,7 +1210,7 @@ function App() {
 				if (session.authenticated) requests.push(loadBots(previousViewerIdRef.current, { fallbackError: "Refresh failed." }));
 				const notes = notesRefreshRef.current;
 				if (route === "bot-profile" && notes && notes.botId === activeBot?.id) requests.push(notes.refresh());
-				await finishRefreshRequests(requests);
+				await Promise.all(requests);
 				return;
 			}
 			if (route === "thread" && activeForum && activeThreadId) {
@@ -1231,7 +1226,7 @@ function App() {
 				if (currentUser && activeWorld.createdByUserId === currentUser.id && needsOwnedWorld) {
 					requests.push(loadOwnedWorld(activeWorld.id));
 				}
-				await finishRefreshRequests(requests);
+				await Promise.all(requests);
 				return;
 			}
 			if (route === "my-bots") {
@@ -1252,15 +1247,9 @@ function App() {
 			// my-bots refresh was an unhandled rejection and the user saw nothing.
 			reportError(error instanceof Error ? error.message : "Refresh failed.");
 		} finally {
-			refreshLock.current = false;
 			setRefreshing(false);
+			setBusy(false);
 		}
-	}
-
-	async function finishRefreshRequests(requests: Promise<unknown>[]): Promise<void> {
-		const results = await Promise.allSettled(requests);
-		const failed = results.find((result) => result.status === "rejected");
-		if (failed) throw failed.reason;
 	}
 
 	async function refreshAll(): Promise<void> {
@@ -1807,14 +1796,13 @@ function App() {
 		ownedBotsAbortRef.current?.abort();
 		ownedBotsAbortRef.current = null;
 		setCloneChoice(null);
-		setCreateBotWorldHandle(null);
 		setBots([]);
 		setOwnedBotsRead({ status: "denied" });
 	}
 
 	async function loadBots(
 		expectedUserId: string | null = previousViewerIdRef.current,
-		options: { fallbackError?: string } = {},
+		options: { fallbackError?: string; keepDenial?: boolean } = {},
 	): Promise<BotSummary[]> {
 		const startedViewerGen = viewerGenerationRef.current;
 		const requestId = ++ownedBotsRequestIdRef.current;
@@ -1828,7 +1816,7 @@ function App() {
 		const startedMutationSeq = ownedBotsMutationSeqRef.current;
 		const controller = new AbortController();
 		ownedBotsAbortRef.current = controller;
-		setOwnedBotsRead({ status: "loading" });
+		if (!options.keepDenial) setOwnedBotsRead({ status: "loading" });
 		const result = await api<{ bots: BotSummary[] }>("/api/me/bots", { signal: controller.signal, includeFailureStatus: true });
 		if (ownedBotsAbortRef.current === controller) ownedBotsAbortRef.current = null;
 		if (requestId !== ownedBotsRequestIdRef.current || viewerGenerationRef.current !== startedViewerGen
@@ -1846,7 +1834,7 @@ function App() {
 			denyParticipantAccess();
 			return [];
 		}
-		setOwnedBotsRead({ status: "failed" });
+		if (!options.keepDenial) setOwnedBotsRead({ status: "failed" });
 		reportError(result.message || options.fallbackError || uiText.ownerState.participantLoadError);
 		return [];
 	}
@@ -2186,19 +2174,8 @@ function App() {
 		});
 	}
 
-	async function withUserWrite<T>(action: () => Promise<T>, blocked: T): Promise<T> {
-		if (writeLock.current || refreshLock.current) return blocked;
-		writeLock.current = true;
-		setWriting(true);
-		try {
-			return await action();
-		} finally {
-			writeLock.current = false;
-			setWriting(false);
-		}
-	}
-
-	async function reportWrite(action: () => Promise<string | void>): Promise<boolean> {
+	async function submit(action: () => Promise<string | void>): Promise<boolean> {
+		setBusy(true);
 		try {
 			const message = await action();
 			if (message) pushToast(message, "success");
@@ -2206,11 +2183,9 @@ function App() {
 		} catch (error) {
 			reportError(error instanceof Error ? error.message : "Request failed.");
 			return false;
+		} finally {
+			setBusy(false);
 		}
-	}
-
-	function submit(action: () => Promise<string | void>): Promise<boolean> {
-		return withUserWrite(() => reportWrite(action), false);
 	}
 
 	async function createWorld(input: CreateWorldInput): Promise<boolean> {
@@ -2234,7 +2209,6 @@ function App() {
 		if (!profileReadyFor("editing worlds")) {
 			return null;
 		}
-		const navigation = navigationVersionRef.current;
 		let savedResult: WorldSummary | null = null;
 		const ok = await submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<{ world: WorldSummary }>(`/api/worlds/${encodeURIComponent(worldHandle)}`, {
@@ -2278,7 +2252,7 @@ function App() {
 					current.map((bot) => bot.homeWorldHandle === worldHandle ? { ...bot, homeWorldHandle: savedWorld.handle } : bot),
 				);
 				setThreadDocuments((current) => renameThreadDocuments(current, { worldHandle, nextWorldHandle: savedWorld.handle }));
-				if (activeWorldHandle === worldHandle && navigation === navigationVersionRef.current) {
+				if (activeWorldHandle === worldHandle) {
 					navigate(routeWithRenamedWorld(
 						{
 							route,
@@ -2680,7 +2654,7 @@ function App() {
 	async function updateBot(
 		botId: string,
 		draft: UpdateBotInput,
-		options: { outcome?: (savedBot: BotSummary) => string; holdsWriteLock?: boolean } = {},
+		options: { outcome?: (savedBot: BotSummary) => string } = {},
 	): Promise<BotSummary | null> {
 		if (!profileReadyFor("editing bots")) {
 			return null;
@@ -2695,7 +2669,7 @@ function App() {
 				) ?? null
 			:	null;
 		let savedResult: BotSummary | null = null;
-		const ok = await (options.holdsWriteLock ? reportWrite : submit)(async () => {
+		const ok = await submit(async () => {
 			const result = await runApiAction(throwApiError, () => api<BotMutationResponse>(`/api/me/bots/${encodeURIComponent(botId)}`, {
 				method: "PATCH",
 				body: draft,
@@ -2705,7 +2679,11 @@ function App() {
 				|| ownedBotWriteSeqByIdRef.current.get(botId)?.kind === "delete") return "";
 			savedResult = savedBot;
 			const renamed = Boolean(previousBot && previousBot.handle !== savedBot.handle);
-			const renameCurrentView = renamed && navigation === navigationVersionRef.current;
+			// The personal forum belongs to this participant and is renamed with it.
+			const liveForum = forumVisitRef.current;
+			const viewingPersonalForum = routeRef.current === "forum" && liveForum !== null
+				&& findForumById(liveForum.forumId)?.personalBotId === botId;
+			const renameCurrentView = renamed && (navigation === navigationVersionRef.current || viewingPersonalForum);
 			applySavedBots([savedBot, ...(result.data.affectedBots ?? [])], renameCurrentView);
 			if (previousBot) {
 				setForumsByWorld((current) => ({
@@ -3033,7 +3011,8 @@ function App() {
 			return { deleted: [], failed: [] };
 		}
 		const viewer = viewerGenerationRef.current;
-		return withUserWrite(async () => {
+		setBusy(true);
+		try {
 			const deleted: BotSummary[] = [];
 			const failed: BotSummary[] = [];
 			for (const bot of sortBotsForCascadeDelete(targetBots)) {
@@ -3061,7 +3040,9 @@ function App() {
 				failed.length > 0 ? "error" : "success",
 			);
 			return { deleted, failed };
-		}, { deleted: [], failed: targetBots });
+		} finally {
+			setBusy(false);
+		}
 	}
 
 	function clearAuthenticatedState(expectedViewerGen?: number): void {
@@ -3355,7 +3336,6 @@ function App() {
 									title: worldAvatarMembersPromptSizeTitle(activeOwnedWorld, botsByWorld[activeWorld.handle] ?? null),
 								}}
 								onBack={() => navigate({ route: "world-edit", worldHandle: activeWorld.handle })}
-								busy={busy}
 								onSavePrompt={async (prompt, language) => {
 									const saved = await updateWorld(activeWorld.handle, { imageGeneration: { prompt: localizedText(prompt, language) } });
 									return saved ? worldAvatarTarget(saved).generation.prompt : null;
@@ -3433,7 +3413,6 @@ function App() {
 									activityRefreshKey={activityNavigationGeneration}
 									bot={activeBot}
 									blogForum={activeBotBlogForum}
-									busy={busy}
 									isAuthenticated={isAuthenticated}
 									isOwner={Boolean(currentUser && activeBot.ownerUserId === currentUser.id)}
 									onLoadNotifications={fetchHumanNotifications}
@@ -3442,7 +3421,6 @@ function App() {
 									onMarkNotificationRead={markHumanNotificationReadState}
 									onOpenNotification={(notification) => void openHumanNotification(notification)}
 									onAvatarUpdated={applySavedBot}
-									onWrite={(action) => withUserWrite(action, undefined)}
 									onDeleteAvatar={deleteBotAvatar}
 									onReference={openReference}
 									onRegisterNotesRefresh={registerNotesRefresh}
@@ -3493,12 +3471,10 @@ function App() {
 												botHandle: activeBot.handle,
 											})
 										}
-										busy={busy}
-										onWrite={(action) => withUserWrite(action, undefined)}
 										onSavePrompt={async (prompt, language) => {
 											const saved = await updateBot(activeBot.id, {
 												inferenceSettings: { imageGeneration: { prompt: localizedText(prompt, language) } },
-											}, { holdsWriteLock: true });
+											});
 											return saved ? botAvatarTarget(saved).generation.prompt : null;
 										}}
 										onSaved={applySavedBot}
@@ -3566,7 +3542,6 @@ function App() {
 								renderParticipantOwnerFallback(ownedBotsRead.status === "denied" ? "unauthorized" : "failed")
 							:	<MyBotsScreen
 									bots={ownedBots}
-									busy={busy}
 									onDeleteBots={deleteBots}
 									onRunBotTicks={(rows) => runBotTicks("selected bots", rows)}
 									onSpreadBotTicks={spreadBotTicks}
@@ -3662,7 +3637,6 @@ function App() {
 								}
 								fallbackAvatar={<Avatar actor="user" colorSeed={userProfile.handle} name={userProfile.displayName} size="hero" />}
 								onBack={() => navigate({ route: "profile" })}
-								busy={busy}
 								onSavePrompt={async (prompt, language) => {
 									const saved = await updateProfile({ inferenceSettings: { imageGeneration: { prompt: localizedText(prompt, language) } } });
 									return saved ? userAvatarTarget(saved).generation.prompt : null;
@@ -3680,15 +3654,19 @@ function App() {
 
 			{currentUser && createBotWorld && (
 				<CreateBotModal
+					accessDenied={accessDenied}
 					busy={busy}
-					key={`${viewerGeneration}:${createBotWorld.id}`}
+					key={`${viewerGeneration}:${createBotWorld.id}:${accessAtRender}`}
 					onClose={() => {
 						cloneRead.invalidate();
 						setCloneChoice(null);
 						setCreateBotWorldHandle(null);
 					}}
 					onCreate={(payload) => createBot(createBotWorld.handle, payload)}
-					onRetryClone={() => void cloneRead.refresh()}
+					onRetryClone={() => {
+						if (accessDenied) void loadBots(previousViewerIdRef.current, { keepDenial: true });
+						else void cloneRead.refresh();
+					}}
 					onSelectClone={(target) => {
 						if (cloneChoice?.id === target.id) return;
 						cloneRead.invalidate();
@@ -3696,7 +3674,7 @@ function App() {
 					}}
 					open
 					ownedBots={ownedBots}
-					source={cloneChoice ? cloneRead.state : null}
+					source={accessDenied ? { kind: "unauthorized" } : cloneChoice ? cloneRead.state : null}
 					selectedCloneId={cloneChoice?.id ?? null}
 					world={createBotWorld}
 				/>
