@@ -1,12 +1,14 @@
 import type { ApiErrorDetails } from "./model";
 
+type RepositoryErrorCode = "bad_request" | "conflict" | "forbidden" | "list_overflow" | "not_found" | "server_error" | "unauthorized";
+
 export class RepositoryError extends Error {
-	readonly code: "bad_request" | "conflict" | "forbidden" | "not_found" | "server_error" | "unauthorized";
+	readonly code: RepositoryErrorCode;
 	readonly status: number;
 	readonly details?: RepositoryErrorDetails;
 
 	constructor(
-		code: "bad_request" | "conflict" | "forbidden" | "not_found" | "server_error" | "unauthorized",
+		code: RepositoryErrorCode,
 		message: string,
 		status: number,
 		details?: RepositoryErrorDetails,

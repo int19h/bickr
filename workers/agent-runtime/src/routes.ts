@@ -393,6 +393,7 @@ const loggableRepositoryErrorCodes = {
 	bad_request: true,
 	conflict: true,
 	forbidden: true,
+	list_overflow: true,
 	not_found: true,
 	server_error: true,
 	unauthorized: true,

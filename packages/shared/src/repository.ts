@@ -2439,7 +2439,7 @@ export async function listWorldBots(
 	};
 }
 
-type BotGroupRow = {
+export type BotGroupRow = {
 	id: string;
 	worldId: string;
 	ownerUserId: string;
@@ -2853,9 +2853,14 @@ async function botGroupSummaries(
 }
 
 function botGroupSummary(group: BotGroupRow, bots: PublicBotSummary[]): BotGroupSummary {
+	const { createdAt, updatedAt, ...metadata } = botGroupMetadata(group, bots);
+	return { ...metadata, bots, createdAt, updatedAt };
+}
+
+export function botGroupMetadata(group: BotGroupRow, members: ReadonlyArray<{ handle: string }>): Omit<BotGroupSummary, "bots"> {
 	const language = languageFromStored(group.language);
 	const customTitle = group.customTitle ? localizedTextFromParts(group.customTitle, group.customTitleLang ?? group.language) : null;
-	const displayTitle = customTitle?.text ?? (bots.length > 0 ? bots.map((bot) => `u/${bot.handle}`).join(", ") : "Empty group");
+	const displayTitle = customTitle?.text ?? (members.length > 0 ? members.map((bot) => `u/${bot.handle}`).join(", ") : "Empty group");
 	return {
 		id: group.id,
 		worldId: group.worldId,
@@ -2864,7 +2869,6 @@ function botGroupSummary(group: BotGroupRow, bots: PublicBotSummary[]): BotGroup
 		customTitle,
 		displayTitle,
 		titleSource: customTitle ? "custom" : "members",
-		bots,
 		createdAt: group.createdAt,
 		updatedAt: group.updatedAt,
 	};
