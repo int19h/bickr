@@ -1,3 +1,4 @@
+import type { ParticipantGroup } from "./participant-list-read";
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { factoryText } from '@bickr/shared/localization';
 import { automaticInstructionLocale } from '@bickr/shared/instruction-language';
@@ -12,11 +13,10 @@ import {
 } from "@bickr/shared/model";
 import type {
 	AvatarCrop,
-	BotGroupSummary,
-	BotSummary,
+	BotGroupListMember,
+	OwnedBotListItem,
 	CommentDocument,
 	ForumSummary,
-	PublicBotSummary,
 	PublicUser,
 	PublicWorldListSummary,
 	PublicWorldSummary,
@@ -96,10 +96,10 @@ export function hasOwn<T>(record: Record<string, T>, key: string): boolean {
 	return Object.prototype.hasOwnProperty.call(record, key);
 }
 
-export function sortBotsForCascadeDelete(bots: BotSummary[]): BotSummary[] {
+export function sortBotsForCascadeDelete(bots: OwnedBotListItem[]): OwnedBotListItem[] {
 	const byId = new Map(bots.map((bot) => [bot.id, bot]));
 	const depthCache = new Map<string, number>();
-	function depth(bot: BotSummary, visiting = new Set<string>()): number {
+	function depth(bot: OwnedBotListItem, visiting = new Set<string>()): number {
 		const cached = depthCache.get(bot.id);
 		if (cached !== undefined) {
 			return cached;
@@ -108,7 +108,7 @@ export function sortBotsForCascadeDelete(bots: BotSummary[]): BotSummary[] {
 			return 0;
 		}
 		visiting.add(bot.id);
-		const source = bot.cloneSource?.linked ? byId.get(bot.cloneSource.sourceBotId) : undefined;
+		const source = bot.linkedSourceBotId ? byId.get(bot.linkedSourceBotId) : undefined;
 		const value = source ? depth(source, visiting) + 1 : 0;
 		visiting.delete(bot.id);
 		depthCache.set(bot.id, value);
@@ -224,7 +224,7 @@ export function adjustWorldCounts(
 	);
 }
 
-export function botGroupWithBots(group: BotGroupSummary, bots: PublicBotSummary[]): BotGroupSummary {
+export function botGroupWithBots(group: ParticipantGroup, bots: BotGroupListMember[]): ParticipantGroup {
 	const displayTitle =
 		textValue(group.customTitle) || (bots.length > 0 ? bots.map((bot) => `u/${bot.handle}`).join(", ") : "Empty group");
 	return {

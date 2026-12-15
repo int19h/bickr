@@ -20,7 +20,21 @@ import { inferenceEditorFields } from "./inference/field-model";
 const en = "en" as LanguageTag;
 const now = "2026-12-14T10:00:00.000Z";
 
+function compactFixtureRow(bot: BotSummary | ReturnType<typeof publicParticipantSummary>) {
+	const { id, handle, homeWorldHandle, homeWorldId, ownerUserId, owner, displayName, shortBio, avatarUrl, avatarCrop,
+		createdAt, updatedAt, tickSettings, lastActiveAt, nextDueAt } = bot;
+	return {
+		id, handle, homeWorldHandle, homeWorldId, ownerUserId, owner, displayName, shortBio, avatarUrl, avatarCrop, createdAt, updatedAt,
+		tick: tickSettings?.enabled === true ? "enabled" : tickSettings?.enabled === false ? "paused" : "unknown",
+		lastActiveAt, nextDueAt, linkedSourceBotId: bot.cloneSource && "linked" in bot.cloneSource && bot.cloneSource.linked
+			? bot.cloneSource.sourceBotId : null,
+	};
+}
+
 function okJson(data: unknown, status = 200): Response {
+	if (data && typeof data === "object" && "bots" in data && Array.isArray(data.bots)) {
+		data = { ...data, bots: data.bots.map((bot) => "tick" in bot ? bot : compactFixtureRow(bot)) };
+	}
 	return new Response(JSON.stringify({ ok: true, data }), {
 		status,
 		headers: { "content-type": "application/json" },
@@ -238,7 +252,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 				return Promise.resolve(okJson({ worldId: second.id, bots: [] }));
 			}
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -303,7 +317,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
 			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -364,7 +378,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [aliceScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") {
 				return Promise.resolve(okJson({
 					unreadCount: 1,
@@ -444,7 +458,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			}
 			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(errJson("unauthorized", "Unauthorized", 401));
@@ -522,7 +536,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [aliceScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -590,7 +604,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			}
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
 			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: primary.id, bots: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -660,7 +674,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			}
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
 			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: worldA.id, bots: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -738,7 +752,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [aliceScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -811,7 +825,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [currentOwnedScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -868,7 +882,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			}
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
 			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: primary.id, bots: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -959,7 +973,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [currentBot], init?.method);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -1079,7 +1093,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [aliceScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -1145,7 +1159,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [currentBot], init?.method);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -1222,7 +1236,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 				const detail = detailResponse(url.pathname, [scout]);
 				if (detail) return Promise.resolve(detail);
 				if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-				if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+				if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 				if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 				if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 				if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -1335,7 +1349,7 @@ function participantFixture() {
 		const detail = detailResponse(path, values, method);
 		if (detail) return detail;
 		if (path.endsWith("/forums")) return okJson({ forums: [] });
-		if (path.endsWith("/groups")) return okJson({ groups: [], worldId });
+		if (path.endsWith("/groups")) return okJson({ members: [], groups: [], worldId });
 		if (path.endsWith("/subscriptions")) return okJson({ subscriptions: [] });
 		if (path.endsWith("/notifications")) return okJson({ unreadCount: 0, notifications: [] });
 		if (path.endsWith("/discord-invite")) return okJson({ dismissed: true });
@@ -1435,7 +1449,7 @@ describe("participant detail visits", () => {
 		expect(box.textContent).toContain(readyText);
 		expect(requests.filter((url) => url === `GET ${scoutPublicPath}`)).toHaveLength(1);
 		expect(requests.filter((url) => url === `GET ${scoutDetailPath}`)).toHaveLength(1);
-		expect(requests.filter((url) => url === "GET /api/me/bots")).toHaveLength(1);
+		expect(requests.filter((url) => url === "GET /api/me/bots?view=list")).toHaveLength(1);
 		await list.resolve(suffix === "" ? outage() : okJson({ bots: [] }));
 		await flushUi();
 		expect(box.textContent).toContain(readyText);
@@ -1455,7 +1469,7 @@ describe("participant detail visits", () => {
 		routes.set("GET /api/worlds/primary/bots", () => world.promise.then((response) => response.clone()));
 		routes.set(`PATCH ${scoutDetailPath}`, () => patch.promise);
 		await openApp(scoutEditPath);
-		expect(requests).toContain("GET /api/worlds/primary/bots");
+		expect(requests).toContain("GET /api/worlds/primary/bots?view=list");
 		await setControlValue(textareaWith("Owned bio.")!, "First draft");
 		await click("Save changes");
 		await setControlValue(textareaWith("First draft")!, "Typed during save");
@@ -1468,11 +1482,11 @@ describe("participant detail visits", () => {
 		expect(textareaWith("Typed during save")).toBeDefined();
 		expect(findButton(box, "Save changes")?.disabled).toBe(false);
 		expect(requests.filter((request) => request === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
-		const worldReads = requests.filter((request) => request === "GET /api/worlds/primary/bots").length;
+		const worldReads = requests.filter((request) => request === "GET /api/worlds/primary/bots?view=list").length;
 		await navigateTo("/w/primary?tab=bots");
 		expect(box.textContent).toContain("Normalized bio.");
 		expect(box.textContent).not.toContain("Owned bio.");
-		expect(requests.filter((request) => request === "GET /api/worlds/primary/bots")).toHaveLength(worldReads);
+		expect(requests.filter((request) => request === "GET /api/worlds/primary/bots?view=list")).toHaveLength(worldReads);
 		await navigateTo("/me/bots");
 		expect(box.querySelector(".bot-table-row")?.textContent).toContain("Saved Scout name");
 	});
@@ -1540,7 +1554,7 @@ describe("participant detail visits", () => {
 		const first = holdResponse();
 		routes.set(worldList, () => first.promise);
 		await openApp("/w/primary?tab=bots");
-		expect(requests).toContain(worldList);
+		expect(requests).toContain(worldList + "?view=list");
 		routes.set(worldList, () => okJson({ worldId: primary.id, bots: [publicParticipantSummary(scout)] }));
 		await click("Refresh");
 		expect(box.querySelector(".bot-card")?.textContent).toContain("Owned scout");
@@ -1607,7 +1621,7 @@ describe("participant detail visits", () => {
 		await openApp(scoutEditPath);
 		await waitForUi(() => Boolean(textareaWith("Owned bio.")));
 		expect(textareaWith("Owned bio.")).toBeDefined();
-		expect(requests.filter((request) => request === "GET /api/me/bots")).toHaveLength(1);
+		expect(requests.filter((request) => request === "GET /api/me/bots?view=list")).toHaveLength(1);
 	});
 
 	it.each([false, true].flatMap((cached) =>
@@ -1635,7 +1649,7 @@ describe("participant detail visits", () => {
 		}
 		await waitForUi(() => scripted.length === 0);
 		expect(requests.filter((url) => url === `GET ${scoutDetailPath}`)).toHaveLength(cached ? 3 : 2);
-		expect(requests.filter((url) => url === "GET /api/me/bots")).toHaveLength(cached ? 2 : 1);
+		expect(requests.filter((url) => url === "GET /api/me/bots?view=list")).toHaveLength(cached ? 2 : 1);
 		expect(box.querySelectorAll(".toast")).toHaveLength([first, last].some((value) => value === "503" || value === "network") ? 1 : 0);
 		if (last === "absent") {
 			expect(box.textContent).toContain("Participant settings unavailable");
@@ -1711,7 +1725,7 @@ describe("participant detail visits", () => {
 		await navigateTo(scoutEditPath);
 		expect(textareaWith("Owned bio.")).toBeDefined();
 		expect(attempts).toBe(4);
-		expect(requests.filter((request) => request === "GET /api/me/bots")).toHaveLength(1);
+		expect(requests.filter((request) => request === "GET /api/me/bots?view=list")).toHaveLength(1);
 	});
 
 	it.each(["401", "foreign", "403"])("handles a current %s owner response without retrying", async (intent) => {
@@ -2018,7 +2032,7 @@ describe("participant detail visits", () => {
 		await publicReply.resolve(okJson({ bot: ownerPublicDetail(scout) }));
 		await fleet.resolve(okJson({ bots: [scout] }));
 		await world.resolve(okJson({ worldId: scout.homeWorldId, bots: [publicParticipantSummary(scout)] }));
-		await groups.resolve(okJson({ groups: [] }));
+		await groups.resolve(okJson({ members: [], groups: [] }));
 		await flushUi();
 		expect(requests).toContain(`DELETE ${scoutDetailPath}`);
 		expect(location.pathname).toBe("/me/bots");
@@ -2278,12 +2292,12 @@ describe("participant detail visits", () => {
 		const notice = box.querySelector<HTMLElement>('[role="alert"]');
 		expect(Boolean(notice)).toBe(!owner);
 		if (notice) {
-			const listsBefore = requests.filter((request) => request === "GET /api/worlds/primary/bots").length;
+			const listsBefore = requests.filter((request) => request === "GET /api/worlds/primary/bots?view=list").length;
 			routes.set(`GET ${scoutPublicPath}`, () => okJson({ bot: ownerPublicDetail(latest) }));
 			await click("Refresh", notice);
 			expect(box.textContent).toContain("Fresh public bio");
 			expect(box.querySelector('[role="alert"]')).toBeNull();
-			expect(requests.filter((request) => request === "GET /api/worlds/primary/bots")).toHaveLength(listsBefore);
+			expect(requests.filter((request) => request === "GET /api/worlds/primary/bots?view=list")).toHaveLength(listsBefore);
 		} else {
 			expect(findButton(box, "Upload avatar")).toBeDefined();
 		}
@@ -2354,7 +2368,7 @@ describe("participant detail visits", () => {
 		expect(dialog.textContent).toContain("no longer has owner access");
 		expect(dialog.textContent).not.toContain("No owned bots");
 		expect(dialog.querySelector(".clone-source-option")).toBeNull();
-		expect(requests.filter((request) => request === "GET /api/me/bots")).toHaveLength(1);
+		expect(requests.filter((request) => request === "GET /api/me/bots?view=list")).toHaveLength(1);
 		routes.set("GET /api/me/bots", outage);
 		await click("Refresh", dialog);
 		expect(dialog.textContent).toContain("no longer has owner access");

@@ -4,7 +4,10 @@ import {
 	publicParticipantSummary,
 	publicWorldListSummary,
 	type AuthProvider,
-	type BotGroupSummary,
+	type BotGroupList,
+	type BotListItem,
+	type OwnedBotListItem,
+	type BotGroupListMember,
 	type BotSummary,
 	type BotTickSpreadResult,
 	type AccountDeletionResult,
@@ -144,7 +147,7 @@ import {
 } from "./ui";
 import { runApiAction } from "./use-api";
 import { useRequestIdentity } from "./use-request-identity";
-import { participantListFailure, worldListRequests, type ParticipantListRead } from "./participant-list-read";
+import { groupListRows, participantListFailure, worldListRequests, type ParticipantGroup, type ParticipantListRead } from "./participant-list-read";
 import { botTickStartConcurrency, mapWithConcurrency } from "./bounded-concurrency";
 
 import {
@@ -166,6 +169,18 @@ function participantScope(generation: number, visit: number, target: Participant
 function ownerDetailScope(scope: string, target: ParticipantIdentity): string {
 	return JSON.stringify([scope, target.homeWorldId, target.id]);
 }
+// Legacy mutation replies are projected during the list endpoint transition.
+function listItemFromSavedBot(bot: BotSummary): OwnedBotListItem {
+	const { id, handle, homeWorldId, homeWorldHandle, ownerUserId, owner, displayName, shortBio, avatarUrl, avatarCrop,
+		createdAt, updatedAt } = publicParticipantSummary(bot);
+	return {
+		id, handle, homeWorldId, homeWorldHandle, ownerUserId, owner, displayName, shortBio, avatarUrl, avatarCrop,
+		createdAt, updatedAt, tick: bot.tickSettings.enabled ? "enabled" : "paused",
+		lastActiveAt: bot.lastActiveAt ?? createdAt, nextDueAt: bot.nextDueAt ?? null,
+		linkedSourceBotId: bot.cloneSource?.linked ? bot.cloneSource.sourceBotId : null,
+	};
+}
+
 type OwnedBotWriteRecord = { seq: number; kind: "upsert" | "delete" };
 
 function reconcileBotList<T extends { id: string }>(
@@ -322,15 +337,15 @@ function App() {
 		forumsByWorldRef.current = resolved;
 		setForumsByWorldState(resolved);
 	}
-	const [bots, setBotsState] = useState<BotSummary[]>([]);
-	const botsRef = useRef<BotSummary[]>([]);
-	function setBots(next: BotSummary[] | ((current: BotSummary[]) => BotSummary[])): void {
+	const [bots, setBotsState] = useState<OwnedBotListItem[]>([]);
+	const botsRef = useRef<OwnedBotListItem[]>([]);
+	function setBots(next: OwnedBotListItem[] | ((current: OwnedBotListItem[]) => OwnedBotListItem[])): void {
 		const resolved = typeof next === "function" ? next(botsRef.current) : next;
 		botsRef.current = resolved;
 		setBotsState(resolved);
 	}
-	const [botsByWorld, setBotsByWorld] = useState<Record<string, PublicBotSummary[]>>({});
-	const [botGroupsByWorld, setBotGroupsByWorld] = useState<Record<string, BotGroupSummary[]>>({});
+	const [botsByWorld, setBotsByWorld] = useState<Record<string, BotListItem[]>>({});
+	const [botGroupsByWorld, setBotGroupsByWorld] = useState<Record<string, ParticipantGroup[]>>({});
 	/*
 	 * Forum visit state invariants:
 	 * - One record owns the active forum visit: { visitId, viewerGeneration, forumId,
@@ -682,7 +697,7 @@ function App() {
 		route,
 	]);
 
-	const ownedBots = useMemo<BotSummary[]>(
+	const ownedBots = useMemo<OwnedBotListItem[]>(
 		() => (currentViewerId ? bots.filter((bot) => bot.ownerUserId === currentViewerId) : []),
 		[bots, currentViewerId],
 	);
@@ -716,9 +731,9 @@ function App() {
 		&& forumVisit.viewerGeneration === viewerGeneration
 			? forumVisit
 			: null;
-	const activeBots = useMemo<PublicBotSummary[]>(
+	const activeBots = useMemo<BotListItem[]>(
 		() => activeWorld
-			? (botsByWorld[activeWorld.handle] ?? ownedBots.filter((bot) => bot.homeWorldHandle === activeWorld.handle).map((bot) => publicParticipantSummary(bot)))
+			? (botsByWorld[activeWorld.handle] ?? ownedBots.filter((bot) => bot.homeWorldHandle === activeWorld.handle))
 			: [],
 		[activeWorld, botsByWorld, ownedBots],
 	);
@@ -1382,7 +1397,7 @@ function App() {
 	}
 
 	async function readWorldList<T extends { worldId: string }, Rows>(
-		worldHandle: string, collection: "bots" | "groups", publish: (result: T) => Rows,
+		worldHandle: string, collection: "bots" | "groups", publish: (result: T) => Rows | null,
 	): Promise<Rows | null> {
 		const worldId = worlds.find((world) => world.handle === worldHandle)?.id;
 		if (!worldId) return null;
@@ -1392,7 +1407,7 @@ function App() {
 		const setRead = collection === "bots" ? setWorldBotsRead : setGroupsRead;
 		const current = requests.begin(worldHandle);
 		setRead((reads) => ({ ...reads, [worldHandle]: { kind: reads[worldHandle]?.kind === "current" ? "stale" : "pending" } }));
-		const result = await api<T>(`/api/worlds/${encodeURIComponent(worldHandle)}/${collection}`, { includeFailureStatus: true });
+		const result = await api<T>(`/api/worlds/${encodeURIComponent(worldHandle)}/${collection}?view=list`, { includeFailureStatus: true });
 		if (!current() || generation !== viewerGenerationRef.current || viewerId !== previousViewerIdRef.current) return null;
 		if (!result.ok || result.data?.worldId !== worldId) {
 			const failed = result.ok ? { kind: "failed" as const, message: uiText.ownerState.participantLoadError } : participantListFailure(result);
@@ -1401,18 +1416,21 @@ function App() {
 			return null;
 		}
 		const rows = publish(result.data);
-		setRead((reads) => ({ ...reads, [worldHandle]: { kind: "current" } }));
+		setRead((reads) => ({ ...reads, [worldHandle]: rows === null
+			? { kind: "failed", message: uiText.ownerState.participantLoadError } : { kind: "current" } }));
+		if (rows === null) reportError(uiText.ownerState.participantLoadError);
 		return rows;
 	}
 
-	async function loadWorldBots(worldHandle: string): Promise<PublicBotSummary[]> {
+	async function loadWorldBots(worldHandle: string): Promise<BotListItem[]> {
 		const startedMutationSeq = ownedBotsMutationSeqRef.current;
-		return await readWorldList<{ worldId: string; bots: PublicBotSummary[] }, PublicBotSummary[]>(worldHandle, "bots", (result) => {
+		return await readWorldList<{ worldId: string; bots: BotListItem[] }, BotListItem[]>(worldHandle, "bots", (result) => {
+			if (!Array.isArray(result.bots)) return null;
 			const newerRows = botsRef.current.filter((bot) => bot.homeWorldHandle === worldHandle
 				&& (ownedBotWriteSeqByIdRef.current.get(bot.id)?.seq ?? 0) > startedMutationSeq);
 			const publicBots = reconcileBotList(
-				newerRows.map((bot) => publicParticipantSummary(bot)),
-				result.bots.map((bot) => publicParticipantSummary(bot)),
+				newerRows,
+				result.bots,
 				ownedBotWriteSeqByIdRef.current,
 				startedMutationSeq,
 			);
@@ -1426,10 +1444,11 @@ function App() {
 		}) ?? [];
 	}
 
-	async function loadBotGroups(worldHandle: string): Promise<BotGroupSummary[]> {
-		return await readWorldList<{ worldId: string; groups: BotGroupSummary[] }, BotGroupSummary[]>(worldHandle, "groups", (result) => {
-			setBotGroupsByWorld((current) => ({ ...current, [worldHandle]: result.groups }));
-			return result.groups;
+	async function loadBotGroups(worldHandle: string): Promise<ParticipantGroup[]> {
+		return await readWorldList<BotGroupList, ParticipantGroup[]>(worldHandle, "groups", (result) => {
+			const groups = groupListRows(result);
+			if (groups) setBotGroupsByWorld((current) => ({ ...current, [worldHandle]: groups }));
+			return groups;
 		}) ?? [];
 	}
 
@@ -1829,7 +1848,7 @@ function App() {
 	async function loadBots(
 		expectedUserId: string | null = previousViewerIdRef.current,
 		options: { fallbackError?: string; keepDenial?: boolean } = {},
-	): Promise<BotSummary[]> {
+	): Promise<OwnedBotListItem[]> {
 		const startedViewerGen = viewerGenerationRef.current;
 		const current = ownerListRequests.begin();
 		ownedBotsAbortRef.current?.abort();
@@ -1843,11 +1862,17 @@ function App() {
 		const controller = new AbortController();
 		ownedBotsAbortRef.current = controller;
 		if (!options.keepDenial) setOwnedBotsRead({ kind: botsRef.current.length ? "stale" : "pending" });
-		const result = await api<{ bots: BotSummary[] }>("/api/me/bots", { signal: controller.signal, includeFailureStatus: true });
+		const result = await api<{ bots: OwnedBotListItem[] }>("/api/me/bots?view=list", { signal: controller.signal, includeFailureStatus: true });
 		if (ownedBotsAbortRef.current === controller) ownedBotsAbortRef.current = null;
 		if (!current() || viewerGenerationRef.current !== startedViewerGen
 			|| previousViewerIdRef.current !== expectedUserId) return [];
 		if (result.ok) {
+			if (!Array.isArray(result.data?.bots)) {
+				const message = uiText.ownerState.participantLoadError;
+				if (!options.keepDenial) setOwnedBotsRead({ kind: "failed", message });
+				reportError(message);
+				return [];
+			}
 			if (result.data.bots.some((bot) => bot.ownerUserId !== expectedUserId)) {
 				denyParticipantAccess();
 				return [];
@@ -2100,10 +2125,10 @@ function App() {
 	}
 
 	async function startBotTick(
-		bot: PublicBotSummary | BotSummary,
+		bot: BotListItem,
 		spreadStart = false,
-	): Promise<{ bot: PublicBotSummary | BotSummary; error?: string; status: string }> {
-		if (!bot.tickSettings.enabled) {
+	): Promise<{ bot: BotListItem; error?: string; status: string }> {
+		if (bot.tick !== "enabled") {
 			return {
 				bot,
 				error: "This participant is paused. Unpause it before starting a loop run.",
@@ -2128,7 +2153,7 @@ function App() {
 		}
 	}
 
-	async function runBotTick(bot: PublicBotSummary | BotSummary): Promise<void> {
+	async function runBotTick(bot: BotListItem): Promise<void> {
 		if (!profileReadyFor("running bot actions")) {
 			return;
 		}
@@ -2152,7 +2177,7 @@ function App() {
 		pushToast(`Tick ${result.status} for u/${bot.handle}.`);
 	}
 
-	async function runBotTicks(label: string, targetBots: BotSummary[]): Promise<void> {
+	async function runBotTicks(label: string, targetBots: OwnedBotListItem[]): Promise<void> {
 		if (!profileReadyFor("running bot actions")) {
 			return;
 		}
@@ -2174,7 +2199,7 @@ function App() {
 		);
 	}
 
-	async function spreadBotTicks(selectedBots: BotSummary[]): Promise<BotTickSpreadResult | null> {
+	async function spreadBotTicks(selectedBots: OwnedBotListItem[]): Promise<BotTickSpreadResult | null> {
 		if (!profileReadyFor("editing bots")) {
 			return null;
 		}
@@ -2192,8 +2217,8 @@ function App() {
 		return ok ? spread : null;
 	}
 
-	async function startBot(bot: PublicBotSummary | BotSummary): Promise<void> {
-		if (bot.tickSettings.enabled) {
+	async function startBot(bot: BotListItem): Promise<void> {
+		if (bot.tick === "enabled") {
 			void runBotTick(bot);
 			return;
 		}
@@ -2428,7 +2453,7 @@ function App() {
 		});
 	}
 
-	function saveBotGroup(worldHandle: string, group: BotGroupSummary): void {
+	function saveBotGroup(worldHandle: string, group: ParticipantGroup): void {
 		setBotGroupsByWorld((current) => ({
 			...current,
 			[worldHandle]: [
@@ -2443,7 +2468,7 @@ function App() {
 			return false;
 		}
 		return submit(async () => {
-			const result = await runApiAction(throwApiError, () => api<{ group: BotGroupSummary }>(
+			const result = await runApiAction(throwApiError, () => api<{ group: ParticipantGroup }>(
 					`/api/worlds/${encodeURIComponent(world.handle)}/groups`,
 					{
 						method: "POST",
@@ -2455,12 +2480,12 @@ function App() {
 		});
 	}
 
-	async function updateBotGroupTitle(world: WorldView, group: BotGroupSummary, customTitle: string | null): Promise<boolean> {
+	async function updateBotGroupTitle(world: WorldView, group: ParticipantGroup, customTitle: string | null): Promise<boolean> {
 		if (!profileReadyFor("editing groups")) {
 			return false;
 		}
 		return submit(async () => {
-			const result = await runApiAction(throwApiError, () => api<{ group: BotGroupSummary }>(
+			const result = await runApiAction(throwApiError, () => api<{ group: ParticipantGroup }>(
 					`/api/worlds/${encodeURIComponent(world.handle)}/groups/${encodeURIComponent(group.id)}`,
 					{
 						method: "PATCH",
@@ -2475,12 +2500,12 @@ function App() {
 		});
 	}
 
-	async function deleteBotGroup(world: WorldView, group: BotGroupSummary): Promise<boolean> {
+	async function deleteBotGroup(world: WorldView, group: ParticipantGroup): Promise<boolean> {
 		if (!profileReadyFor("deleting groups")) {
 			return false;
 		}
 		return submit(async () => {
-			await runApiAction(throwApiError, () => api<{ group: BotGroupSummary }>(
+			await runApiAction(throwApiError, () => api<{ group: ParticipantGroup }>(
 				`/api/worlds/${encodeURIComponent(world.handle)}/groups/${encodeURIComponent(group.id)}`,
 				{ method: "DELETE" },
 			));
@@ -2492,12 +2517,12 @@ function App() {
 		});
 	}
 
-	async function addBotGroupMembers(world: WorldView, group: BotGroupSummary, botIds: string[]): Promise<boolean> {
+	async function addBotGroupMembers(world: WorldView, group: ParticipantGroup, botIds: string[]): Promise<boolean> {
 		if (!profileReadyFor("editing groups")) {
 			return false;
 		}
 		return submit(async () => {
-			const result = await runApiAction(throwApiError, () => api<{ group: BotGroupSummary }>(
+			const result = await runApiAction(throwApiError, () => api<{ group: ParticipantGroup }>(
 				`/api/worlds/${encodeURIComponent(world.handle)}/groups/${encodeURIComponent(group.id)}/bots`,
 				{
 					method: "POST",
@@ -2509,12 +2534,12 @@ function App() {
 		});
 	}
 
-	async function removeBotGroupMember(world: WorldView, group: BotGroupSummary, bot: PublicBotSummary): Promise<boolean> {
+	async function removeBotGroupMember(world: WorldView, group: ParticipantGroup, bot: BotGroupListMember): Promise<boolean> {
 		if (!profileReadyFor("editing groups")) {
 			return false;
 		}
 		return submit(async () => {
-			const result = await runApiAction(throwApiError, () => api<{ group: BotGroupSummary }>(
+			const result = await runApiAction(throwApiError, () => api<{ group: ParticipantGroup }>(
 				`/api/worlds/${encodeURIComponent(world.handle)}/groups/${encodeURIComponent(group.id)}/bots/${encodeURIComponent(bot.id)}`,
 				{ method: "DELETE" },
 			));
@@ -2545,7 +2570,7 @@ function App() {
 				...result.data.bot,
 				lastActiveAt: result.data.bot.lastActiveAt ?? result.data.bot.createdAt,
 			};
-			const publicCreatedBot = publicParticipantSummary(createdBot);
+			const publicCreatedBot = listItemFromSavedBot(createdBot);
 			setWorlds((current) => adjustWorldCounts(current, worldHandle, { botCount: 1 }));
 			if (
 				viewerGenerationRef.current === startedViewerGen
@@ -2557,7 +2582,7 @@ function App() {
 			) {
 				const writeSeq = ++ownedBotsMutationSeqRef.current;
 				ownedBotWriteSeqByIdRef.current.set(createdBot.id, { seq: writeSeq, kind: "upsert" });
-				setBots((current) => [createdBot, ...current.filter((bot) => bot.id !== createdBot.id)]);
+				setBots((current) => [publicCreatedBot, ...current.filter((bot) => bot.id !== createdBot.id)]);
 			}
 			setBotsByWorld((current) => ({
 				...current,
@@ -2869,15 +2894,15 @@ function App() {
 						}
 						seen.add(bot.id);
 						return {
-							...saved,
+							...listItemFromSavedBot(saved),
 							lastActiveAt: saved.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt,
 						};
 					});
-					const inserted: BotSummary[] = [];
+					const inserted: OwnedBotListItem[] = [];
 					for (const [botId, saved] of eligible) {
 						if (!seen.has(botId)) {
 							inserted.push({
-								...saved,
+								...listItemFromSavedBot(saved),
 								lastActiveAt: saved.lastActiveAt ?? saved.createdAt,
 							});
 						}
@@ -2891,18 +2916,18 @@ function App() {
 			for (const worldHandle of Object.keys(next)) {
 				next[worldHandle] = (next[worldHandle] ?? []).map((bot) => {
 					const saved = savedById.get(bot.id);
-					return saved ? publicParticipantSummary(saved, { lastActiveAt: saved.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt }) : bot;
+					return saved ? { ...listItemFromSavedBot(saved), lastActiveAt: saved.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt } : bot;
 				});
 			}
 			return next;
 		});
 		setBotGroupsByWorld((current) => {
-			const next: Record<string, BotGroupSummary[]> = {};
+			const next: Record<string, ParticipantGroup[]> = {};
 			for (const [worldHandle, groups] of Object.entries(current)) {
 				next[worldHandle] = groups.map((group) => {
 					const nextBots = group.bots.map((bot) => {
 						const saved = savedById.get(bot.id);
-						return saved ? publicParticipantSummary(saved, { lastActiveAt: saved.lastActiveAt ?? bot.lastActiveAt ?? bot.createdAt }) : bot;
+						return saved ? listItemFromSavedBot(saved) : bot;
 					});
 					return botGroupWithBots(group, nextBots);
 				});
@@ -3014,7 +3039,7 @@ function App() {
 			return next;
 		});
 		setBotGroupsByWorld((current) => {
-			const next: Record<string, BotGroupSummary[]> = {};
+			const next: Record<string, ParticipantGroup[]> = {};
 			for (const [worldHandle, groups] of Object.entries(current)) {
 				next[worldHandle] = groups.map((group) =>
 					botGroupWithBots(group, group.bots.filter((currentBot) => !deletedIds.has(currentBot.id))),
@@ -3030,7 +3055,7 @@ function App() {
 		void loadUserProfile();
 	}
 
-	async function deleteBot(bot: PublicBotSummary | BotSummary): Promise<boolean> {
+	async function deleteBot(bot: Pick<BotListItem, "id" | "handle" | "homeWorldHandle">): Promise<boolean> {
 		if (!profileReadyFor("deleting bots")) {
 			return false;
 		}
@@ -3044,7 +3069,7 @@ function App() {
 		});
 	}
 
-	async function deleteBots(targetBots: BotSummary[]): Promise<{ deleted: BotSummary[]; failed: BotSummary[] }> {
+	async function deleteBots(targetBots: OwnedBotListItem[]): Promise<{ deleted: OwnedBotListItem[]; failed: OwnedBotListItem[] }> {
 		if (!profileReadyFor("deleting bots")) {
 			return { deleted: [], failed: targetBots };
 		}
@@ -3055,8 +3080,8 @@ function App() {
 		const viewer = viewerGenerationRef.current;
 		setBusy(true);
 		try {
-			const deleted: BotSummary[] = [];
-			const failed: BotSummary[] = [];
+			const deleted: OwnedBotListItem[] = [];
+			const failed: OwnedBotListItem[] = [];
 			for (const bot of sortBotsForCascadeDelete(targetBots)) {
 				if (viewer !== viewerGenerationRef.current) break;
 				try {

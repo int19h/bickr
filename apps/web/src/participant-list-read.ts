@@ -1,4 +1,4 @@
-import type { ParticipantListCollection } from "@bickr/shared/model";
+import type { BotGroupList, BotGroupListMember, ParticipantListCollection } from "@bickr/shared/model";
 import type { ApiFailure } from "./api";
 import { createRequestIdentity } from "./use-request-identity";
 
@@ -32,4 +32,24 @@ export function worldListRequests() {
 			requests.clear();
 		},
 	};
+}
+
+
+export type ParticipantGroup = Omit<BotGroupList["groups"][number], "memberIds"> & { bots: BotGroupListMember[] };
+
+export function groupListRows(list: BotGroupList): ParticipantGroup[] | null {
+	if (!Array.isArray(list.groups) || !Array.isArray(list.members)) return null;
+	const members = new Map(list.members.map((member) => [member.id, member]));
+	const groups: ParticipantGroup[] = [];
+	for (const { memberIds, ...group } of list.groups) {
+		if (group.worldId !== list.worldId || !Array.isArray(memberIds)) return null;
+		const bots: BotGroupListMember[] = [];
+		for (const id of memberIds) {
+			const member = members.get(id);
+			if (!member) return null;
+			bots.push(member);
+		}
+		groups.push({ ...group, bots });
+	}
+	return groups;
 }

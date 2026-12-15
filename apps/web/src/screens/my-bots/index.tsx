@@ -1,4 +1,4 @@
-import type { BotSummary, BotTickSpreadResult, BotTokenSpendSummary } from "@bickr/shared/model";
+import type { OwnedBotListItem, BotTickSpreadResult, BotTokenSpendSummary } from "@bickr/shared/model";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
@@ -33,7 +33,7 @@ import {
 type MyBotsConfirmAction = "delete" | "spread" | "tick";
 
 type MyBotTableRecord = {
-	bot: BotSummary;
+	bot: OwnedBotListItem;
 	effectiveModel: string;
 	lastActiveSort: number | null;
 	nextDueSort: number | null;
@@ -48,10 +48,10 @@ export function MyBotsScreen({
 	onSpreadBotTicks,
 	worlds,
 }: {
-	bots: BotSummary[];
-	onDeleteBots: (bots: BotSummary[]) => Promise<{ deleted: BotSummary[]; failed: BotSummary[] }>;
-	onRunBotTicks: (bots: BotSummary[]) => Promise<void>;
-	onSpreadBotTicks: (bots: BotSummary[]) => Promise<BotTickSpreadResult | null>;
+	bots: OwnedBotListItem[];
+	onDeleteBots: (bots: OwnedBotListItem[]) => Promise<{ deleted: OwnedBotListItem[]; failed: OwnedBotListItem[] }>;
+	onRunBotTicks: (bots: OwnedBotListItem[]) => Promise<void>;
+	onSpreadBotTicks: (bots: OwnedBotListItem[]) => Promise<BotTickSpreadResult | null>;
 	worlds: WorldView[];
 }) {
 	const [botFilter, setBotFilter] = useState("");
@@ -79,7 +79,7 @@ export function MyBotsScreen({
 				bot,
 				effectiveModel: effectiveModels.modelByBotId[bot.id] ?? "",
 				lastActiveSort: timestampSortValue(bot.lastActiveAt ?? bot.createdAt),
-				nextDueSort: bot.tickSettings.enabled ? timestampSortValue(bot.nextDueAt) : null,
+				nextDueSort: bot.tick === "enabled" ? timestampSortValue(bot.nextDueAt) : null,
 				spend: spendByBotId[bot.id],
 				world,
 			}];
@@ -391,7 +391,7 @@ export function MyBotsScreen({
 													const selected = selectedBotIds.has(bot.id);
 													return (
 														<tr
-															className={`bot-table-row ${selected ? "selected" : ""} ${bot.tickSettings.enabled ? "" : "paused"}`.trim()}
+															className={`bot-table-row ${selected ? "selected" : ""} ${bot.tick === "enabled" ? "" : "paused"}`.trim()}
 															key={bot.id}
 														>
 															<td className="bot-table-check-cell">
@@ -427,7 +427,7 @@ export function MyBotsScreen({
 																<TimeAgoLabel suffix value={bot.lastActiveAt ?? bot.createdAt} />
 															</td>
 															<td className="bot-table-time-cell">
-																{bot.tickSettings.enabled ?
+																{bot.tick === "enabled" ?
 																	<TimeUntilLabel value={bot.nextDueAt} />
 																:	<span className="bot-status-label paused">Paused</span>}
 															</td>

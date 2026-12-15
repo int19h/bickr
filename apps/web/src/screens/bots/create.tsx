@@ -1,4 +1,4 @@
-import type { BotSummary, ChirperImportPreview } from "@bickr/shared/model";
+import type { BotSummary, ChirperImportPreview, OwnedBotListItem } from "@bickr/shared/model";
 import { defaultNewBotInstructionLanguage } from "@bickr/shared/instruction-language";
 import { maxBotPromptLength } from "@bickr/shared/validation";
 import { useEffect, useMemo, useState } from "react";
@@ -43,7 +43,7 @@ export function CreateBotModal({
 	onRetryClone: () => void;
 	onSelectClone: (source: ParticipantIdentity) => void;
 	open: boolean;
-	ownedBots: Array<ParticipantIdentity & Pick<BotSummary, "displayName" | "shortBio" | "avatarUrl" | "avatarCrop"> & { tickSettings: { enabled: boolean } }>;
+	ownedBots: OwnedBotListItem[];
 	selectedCloneId: string | null;
 	source: DetailRead<BotSummary> | null;
 	world: WorldView | null;

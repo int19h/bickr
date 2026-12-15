@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import type { BotGroupSummary, PublicBotSummary } from "@bickr/shared/model";
+import type { BotGroupListMember, BotListItem } from "@bickr/shared/model";
+import type { ParticipantGroup } from "../../participant-list-read";
 import { Reference, TranslatableText, type WorldView } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
 import {
@@ -27,21 +28,21 @@ export function BotGroupsTab({
 	onUpdateTitle,
 	world,
 }: {
-	bots: PublicBotSummary[];
+	bots: BotListItem[];
 	busy: boolean;
 	currentUserId: string;
 	filter: string;
-	groups: BotGroupSummary[];
-	onAddMembers: (group: BotGroupSummary, botIds: string[]) => Promise<boolean>;
+	groups: ParticipantGroup[];
+	onAddMembers: (group: ParticipantGroup, botIds: string[]) => Promise<boolean>;
 	onCreateGroup: () => Promise<boolean>;
-	onDeleteGroup: (group: BotGroupSummary) => Promise<boolean>;
+	onDeleteGroup: (group: ParticipantGroup) => Promise<boolean>;
 	onFilterChange: (value: string) => void;
-	onRemoveMember: (group: BotGroupSummary, bot: PublicBotSummary) => Promise<boolean>;
-	onUpdateTitle: (group: BotGroupSummary, customTitle: string | null) => Promise<boolean>;
+	onRemoveMember: (group: ParticipantGroup, bot: BotGroupListMember) => Promise<boolean>;
+	onUpdateTitle: (group: ParticipantGroup, customTitle: string | null) => Promise<boolean>;
 	world: WorldView;
 }) {
-	const [addTarget, setAddTarget] = useState<BotGroupSummary | null>(null);
-	const [confirmGroup, setConfirmGroup] = useState<BotGroupSummary | null>(null);
+	const [addTarget, setAddTarget] = useState<ParticipantGroup | null>(null);
+	const [confirmGroup, setConfirmGroup] = useState<ParticipantGroup | null>(null);
 	const filteredGroups = useMemo(
 		() => groups.filter((group) => matchesBotGroupFilter(filter, group)),
 		[filter, groups],
@@ -127,10 +128,10 @@ function BotGroupSection({
 	onUpdateTitle,
 }: {
 	busy: boolean;
-	group: BotGroupSummary;
+	group: ParticipantGroup;
 	onAddBots: () => void;
 	onDelete: () => void;
-	onRemoveMember: (bot: PublicBotSummary) => Promise<boolean>;
+	onRemoveMember: (bot: BotGroupListMember) => Promise<boolean>;
 	onUpdateTitle: (customTitle: string | null) => Promise<boolean>;
 }) {
 	const [editing, setEditing] = useState(false);
@@ -218,7 +219,7 @@ function BotGroupSection({
 	);
 }
 
-function GroupMemberBotCard({ bot, onRemove }: { bot: PublicBotSummary; onRemove: () => Promise<boolean> }) {
+function GroupMemberBotCard({ bot, onRemove }: { bot: BotGroupListMember; onRemove: () => Promise<boolean> }) {
 	return (
 		<article className="bot-card group-member-card manageable">
 			<div className="actions-overlay">
@@ -259,11 +260,11 @@ function AddBotsToGroupModal({
 	onClose,
 	world,
 }: {
-	bots: PublicBotSummary[];
+	bots: BotListItem[];
 	busy: boolean;
 	currentUserId: string;
-	group: BotGroupSummary | null;
-	onAdd: (group: BotGroupSummary, botIds: string[]) => Promise<boolean>;
+	group: ParticipantGroup | null;
+	onAdd: (group: ParticipantGroup, botIds: string[]) => Promise<boolean>;
 	onClose: () => void;
 	world: WorldView;
 }) {
@@ -376,7 +377,7 @@ function AddBotsToGroupModal({
 		</Modal>
 	);
 }
-function matchesBotGroupFilter(query: string, group: BotGroupSummary): boolean {
+function matchesBotGroupFilter(query: string, group: ParticipantGroup): boolean {
 	return matchesFilter(
 		query,
 		group.displayTitle,

@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { maxSpotlightFocusLength } from "@bickr/shared/validation";
 import { makeId } from "@bickr/shared/ids";
-import type { BotSummary, ForumSummary, SpotlightTargetType } from "@bickr/shared/model";
+import type { OwnedBotListItem, ForumSummary, SpotlightTargetType } from "@bickr/shared/model";
 import {
 	TranslatableText,
 	type WorldView,
@@ -39,7 +39,7 @@ export function SpotlightPanel({
 	forum: ForumSummary;
 	initialFocusText?: string;
 	onClear: () => void;
-	ownedBots: BotSummary[];
+	ownedBots: OwnedBotListItem[];
 	targetType: SpotlightTargetType;
 	threadId?: string;
 	threadIds: string[];
@@ -74,7 +74,7 @@ export function SpotlightPanel({
 	);
 	const eligibleBots = useMemo(
 		() =>
-			sortByHandle(worldOwnedBots.filter((bot) => bot.tickSettings.enabled)),
+			sortByHandle(worldOwnedBots.filter((bot) => bot.tick === "enabled")),
 		[worldOwnedBots],
 	);
 	const visibleBots = useMemo(

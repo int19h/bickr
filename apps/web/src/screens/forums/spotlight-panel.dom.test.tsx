@@ -5,7 +5,7 @@ import {
 	localizedText,
 	maxSpotlightSendBots,
 	publicWorldListSummary,
-	type BotSummary,
+	type OwnedBotListItem,
 	type ForumSummary,
 	type LanguageTag,
 	type SpotlightDeliveryResult,
@@ -59,7 +59,7 @@ const forum: ForumSummary = {
 	updatedAt: now,
 };
 
-function bot(index: number): BotSummary {
+function bot(index: number): OwnedBotListItem {
 	const handle = `bot-${String(index).padStart(2, "0")}`;
 	return {
 		id: `bot_${index}`,
@@ -70,11 +70,12 @@ function bot(index: number): BotSummary {
 		displayName: localizedText(`Bot ${index}`, language),
 		shortBio: localizedText("A participant.", language),
 		ownerUserId: world.createdByUserId,
-		tickSettings: { enabled: true, intervalSeconds: 600, compactionThreshold: 0.75 },
+		tick: "enabled",
+		linkedSourceBotId: null,
 		lastActiveAt: now,
 		createdAt: now,
 		updatedAt: now,
-	} as unknown as BotSummary;
+	} as unknown as OwnedBotListItem;
 }
 
 type SendCall = {
@@ -147,7 +148,7 @@ afterEach(() => {
 	}
 });
 
-function mountPanel(bots: BotSummary[], initialFocusText = ""): void {
+function mountPanel(bots: OwnedBotListItem[], initialFocusText = ""): void {
 	const container = document.createElement("div");
 	document.body.append(container);
 	const root = createRoot(container);

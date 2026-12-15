@@ -4,7 +4,7 @@ import { classifySubstringQuery } from "@bickr/shared/indexed-substring-search";
 import { markdownPreview } from "@bickr/shared/markdown";
 import {
 	maxSpotlightThreads,
-	type BotSummary,
+	type OwnedBotListItem,
 	type ForumSummary,
 	type ThreadSummary,
 	type UpdateForumInput,
@@ -123,7 +123,7 @@ function ForumPageContent({
 	onRefresh: (options?: ForumThreadRefreshOptions) => Promise<ThreadSummary[]>;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
 	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
-	ownedBots: BotSummary[];
+	ownedBots: OwnedBotListItem[];
 	restoredSort?: string;
 	shownView?: ForumShownView;
 	subscribed: boolean;

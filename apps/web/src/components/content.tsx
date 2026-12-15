@@ -10,6 +10,7 @@ import {
 	localizedTextLang,
 	localizedTextString,
 	type BotSummary,
+	type BotListItem,
 	type ForumSummary,
 	type HumanProfile,
 	type LocalizedText,
@@ -47,15 +48,15 @@ export type WorldView = PublicWorldListSummary & {
 
 export type ReferenceKind = "world" | "forum" | "bot" | "human";
 export type { TextLike };
-export type ReferenceBot = PublicBotSummary | BotSummary;
+export type ReferenceBot = Pick<BotListItem, "id" | "ownerUserId" | "homeWorldId" | "homeWorldHandle" | "handle" | "displayName" | "shortBio" | "avatarUrl" | "avatarCrop">;
 export type ReferenceHuman = Pick<PublicUser, "id" | "handle" | "displayName"> | PublicParticipantOwner;
 export type ReferenceMeta = { title: TextLike; description: TextLike | ReactNode; bot?: ReferenceBot };
 export type OpenReference = (kind: ReferenceKind, name: string, context?: { worldHandle?: string }) => void;
 
 export type ReferenceData = {
 	activeWorldHandle: string | null;
-	bots: BotSummary[];
-	botsByWorld: Record<string, PublicBotSummary[]>;
+	bots: ReferenceBot[];
+	botsByWorld: Record<string, ReferenceBot[]>;
 	forumsByWorld: Record<string, ForumSummary[]>;
 	humans: ReferenceHuman[];
 	worlds: WorldView[];
@@ -123,7 +124,7 @@ export function referenceMeta(
 		}
 		const bot = personalForumBot(forum, data);
 		return bot ?
-				{ title: personalForumTitle(bot), description: `u/${bot.handle} · ${bot.shortBio}` }
+				{ title: personalForumTitle({ displayName: bot.displayName, handle: bot.handle, language: forum.language }), description: `u/${bot.handle} · ${bot.shortBio}` }
 			:	{ title: `f/${forum.handle}`, description: forum.description };
 	}
 	if (kind === "bot") {

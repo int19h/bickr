@@ -53,10 +53,10 @@ function record(handle: string, state?: MyBotSpendLoadState): MyBotTableRecordFo
 	};
 }
 
-function tickBot(handle: string, enabled: boolean) {
+function tickBot(handle: string, tick: "enabled" | "paused" | "unknown") {
 	return {
 		handle,
-		tickSettings: { enabled },
+		tick,
 	};
 }
 
@@ -99,9 +99,9 @@ describe("My Bots table helpers", () => {
 	});
 
 	it("targets only active selected bots for bulk tick runs", () => {
-		const active = tickBot("active", true);
-		const pausedOne = tickBot("paused-one", false);
-		const pausedTwo = tickBot("paused-two", false);
+		const active = tickBot("active", "enabled");
+		const pausedOne = tickBot("paused-one", "paused");
+		const pausedTwo = tickBot("paused-two", "paused");
 
 		const selection = myBotsRunTickSelection([pausedOne, active, pausedTwo]);
 
@@ -115,8 +115,8 @@ describe("My Bots table helpers", () => {
 
 	it("disables bulk tick runs when all selected bots are paused", () => {
 		const selection = myBotsRunTickSelection([
-			tickBot("paused-one", false),
-			tickBot("paused-two", false),
+			tickBot("paused-one", "paused"),
+			tickBot("paused-two", "paused"),
 		]);
 
 		expect(selection.disabled).toBe(true);
@@ -126,9 +126,9 @@ describe("My Bots table helpers", () => {
 	});
 
 	it("targets checked bots that are not paused for tick spreading", () => {
-		const active = tickBot("active", true);
-		const pausedOne = tickBot("paused-one", false);
-		const pausedTwo = tickBot("paused-two", false);
+		const active = tickBot("active", "enabled");
+		const pausedOne = tickBot("paused-one", "paused");
+		const pausedTwo = tickBot("paused-two", "paused");
 
 		const selection = myBotsSpreadTickSelection([pausedOne, active, pausedTwo]);
 
@@ -142,8 +142,8 @@ describe("My Bots table helpers", () => {
 
 	it("disables tick spreading when every checked bot is paused", () => {
 		const selection = myBotsSpreadTickSelection([
-			tickBot("paused-one", false),
-			tickBot("paused-two", false),
+			tickBot("paused-one", "paused"),
+			tickBot("paused-two", "paused"),
 		]);
 
 		expect(selection.disabled).toBe(true);

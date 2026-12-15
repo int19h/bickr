@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
-	BotSummary,
+	OwnedBotListItem,
 	CommentDocument,
 	ForumSummary,
 	HumanSubscription,
@@ -57,7 +57,7 @@ type ThreadPageProps = {
 	onReference: OpenReference;
 	onRefresh: () => Promise<ThreadDocument | null>;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
-	ownedBots: BotSummary[];
+	ownedBots: OwnedBotListItem[];
 	subscriptions: HumanSubscription[];
 	targetCommentId: string | null;
 	thread: ThreadDocument | null;

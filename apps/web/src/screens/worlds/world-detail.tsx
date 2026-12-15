@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import type {
-	BotGroupSummary,
+	BotGroupListMember,
 	CreateForumInput,
 	ForumSummary,
 	HumanNotification,
 	HumanNotificationReadAnchor,
 	HumanNotificationReadScope,
-	PublicBotSummary,
+	BotListItem,
 	UpdateForumInput,
 	WorldActivityFeed,
 } from "@bickr/shared/model";
+import type { ParticipantGroup } from "../../participant-list-read";
 import { cloudflareImageUrl } from "../../avatar-image-urls";
 import {
 	Reference,
@@ -96,38 +97,38 @@ export function WorldDetail({
 	tab,
 	world,
 }: {
-	bots: PublicBotSummary[];
+	bots: BotListItem[];
 	busy: boolean;
 	currentUserId: string | null;
 	forums: ForumSummary[];
-	groups: BotGroupSummary[];
-	onAddBotGroupMembers: (world: WorldView, group: BotGroupSummary, botIds: string[]) => Promise<boolean>;
+	groups: ParticipantGroup[];
+	onAddBotGroupMembers: (world: WorldView, group: ParticipantGroup, botIds: string[]) => Promise<boolean>;
 	onCreateBot: (world: WorldView) => void;
 	onCreateBotGroup: (world: WorldView) => Promise<boolean>;
 	onCreateForum: (input: CreateForumInput) => Promise<boolean>;
-	onDeleteBot: (bot: PublicBotSummary) => Promise<boolean>;
-	onDeleteBotGroup: (world: WorldView, group: BotGroupSummary) => Promise<boolean>;
+	onDeleteBot: (bot: BotListItem) => Promise<boolean>;
+	onDeleteBotGroup: (world: WorldView, group: ParticipantGroup) => Promise<boolean>;
 	onDeleteForum: (forum: ForumSummary) => Promise<boolean>;
 	onDeleteWorld: (world: WorldView) => Promise<boolean>;
 	onLoadNotifications: LoadHumanNotifications;
 	onMarkAllNotificationsRead: (scope?: HumanNotificationReadScope, anchor?: HumanNotificationReadAnchor | null) => Promise<number | null>;
 	onDismissNotification: (notification: HumanNotification) => Promise<boolean>;
 	onMarkNotificationRead: (notification: HumanNotification) => Promise<string | null>;
-	onOpenBotEdit: (bot: PublicBotSummary) => void;
+	onOpenBotEdit: (bot: BotListItem) => void;
 	onOpenNotification: (notification: HumanNotification) => void;
 	onReference: OpenReference;
-	onRunBotTick: (bot: PublicBotSummary) => void;
-	onStartBot: (bot: PublicBotSummary) => void;
+	onRunBotTick: (bot: BotListItem) => void;
+	onStartBot: (bot: BotListItem) => void;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
-	onRemoveBotGroupMember: (world: WorldView, group: BotGroupSummary, bot: PublicBotSummary) => Promise<boolean>;
-	onUpdateBotGroupTitle: (world: WorldView, group: BotGroupSummary, customTitle: string | null) => Promise<boolean>;
+	onRemoveBotGroupMember: (world: WorldView, group: ParticipantGroup, bot: BotGroupListMember) => Promise<boolean>;
+	onUpdateBotGroupTitle: (world: WorldView, group: ParticipantGroup, customTitle: string | null) => Promise<boolean>;
 	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
 	subscribed: boolean;
 	tab: WorldTab;
 	world: WorldView;
 }) {
 	const [forumModalOpen, setForumModalOpen] = useState(false);
-	const [confirmBot, setConfirmBot] = useState<PublicBotSummary | null>(null);
+	const [confirmBot, setConfirmBot] = useState<BotListItem | null>(null);
 	const [confirmWorld, setConfirmWorld] = useState(false);
 	const [editingForum, setEditingForum] = useState<ForumSummary | null>(null);
 	const [confirmForum, setConfirmForum] = useState<ForumSummary | null>(null);
@@ -665,7 +666,7 @@ function BotCard({
 	showActive = false,
 	world,
 }: {
-	bot: PublicBotSummary;
+	bot: BotListItem;
 	hideWorld?: boolean;
 	onDelete?: () => void;
 	onEdit?: () => void;
@@ -675,7 +676,7 @@ function BotCard({
 	world?: WorldView | null;
 }) {
 	const canManage = Boolean(onDelete || onEdit);
-	const paused = !bot.tickSettings.enabled;
+	const paused = bot.tick === "paused";
 	const cardClassName = ["bot-card", paused ? "paused" : "", canManage ? "manageable" : ""].filter(Boolean).join(" ");
 	return (
 		<article className={cardClassName}>
