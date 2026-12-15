@@ -6,6 +6,8 @@ import {
 	publicParticipantSummary,
 	publicWorldListSummary,
 	type BotSummary,
+	type ForumSummary,
+	type ThreadDocument,
 	type LanguageTag,
 	type PublicUser,
 	type UiLocalePreference,
@@ -1285,7 +1287,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 				: box.querySelector("textarea");
 			expect(live).toBe(draftControl);
 			expect((live as HTMLInputElement | HTMLTextAreaElement).value).toBe("DRAFT SCOUT");
-			expect(Boolean(box.querySelector("img[src$='/fresh-scout.svg']"))).toBe(screen.kind !== "avatar");
+			expect(box.querySelector("img[src$='/fresh-scout.svg']")).not.toBeNull();
 		}
 	});
 
@@ -1365,7 +1367,7 @@ function avatarFixture() {
 	const configuration = () => ({ id: "cfg_scout", displayName: "Scout", kind: "bot",
 		identity: { kind: "bot", botId: scout.id }, revision, path: [],
 		credential: { mode: "inherit", resolution: { kind: "unavailable", reason: "no_credential" } },
-		imagePreviews: { participant: { model: imageModel } },
+		imagePreviews: { participant: { model: imageModel }, world: { model: imageModel } },
 		fields: Object.fromEntries(inferenceEditorFields.map((field) => {
 			const effective = field === "imageModel" ? imageModel : field === "imageAspectRatio" ? storedRatio : null;
 			const request = { kind: "value", value: effective };
@@ -1799,6 +1801,113 @@ describe("participant detail visits", () => {
 		},
 	);
 
+	it.each([
+		{ view: "stay in Edit", path: scoutEditPath, text: "Owned scout", renamed: true },
+		{ view: "Back to Profile", path: "/w/primary/u/scout?tab=notes", text: "Owned scout", renamed: true, back: true },
+		{ view: "Loop", path: "/w/primary/u/scout/loop", text: "Autonomous loop", renamed: true },
+		{ view: "Avatar", path: "/w/primary/u/scout/avatar", text: "Generate Avatar", renamed: true },
+		{ view: "new Edit entry", path: scoutEditPath, text: "Owned scout", renamed: true, reenter: true },
+		{ view: "personal forum", path: "/w/primary/f/scout", text: "Visit at sunset", renamed: true },
+		{ view: "Back to a personal thread", path: "/w/primary/f/scout/t/thr_scout", text: "Visit at sunset", renamed: true, back: true },
+		{ view: "personal thread comment", path: "/w/primary/f/scout/t/thr_scout/c/c_scout", text: "Visit at sunset", renamed: true },
+		{ view: "personal thread drawing", path: "/w/primary/f/scout/t/thr_scout?drawing=c_scout.0", text: "Visit at sunset", renamed: true, drawing: true },
+		{ view: "Pip Edit", path: pipEditPath, text: "Owned pip", renamed: false },
+		{ view: "Pip personal forum", path: "/w/primary/f/pip", text: "Pip thread", renamed: false },
+		{ view: "Pip personal thread", path: "/w/primary/f/pip/t/thr_pip", text: "Pip thread", renamed: false },
+		{ view: "another world", path: "/w/second", text: "Second World", renamed: false },
+		{ view: "the old handle with a different participant ID", path: "/w/primary/u/scout", text: "Replacement participant", renamed: false, reuseBot: true },
+		{ view: "the old handle with a different forum ID", path: "/w/primary/f/scout", text: "Visit at sunset", renamed: false, reuseForum: true },
+		{ view: "participant before its identity is known", path: "/w/primary/u/scout", text: "", renamed: true, unknownBot: true },
+		{ view: "personal forum before its identity is known", path: "/w/primary/f/scout", text: "", renamed: true, unknownForum: true },
+	])("settles a held handle change with $view open", async ({ path, text, renamed, back, reenter, drawing, reuseBot, reuseForum, unknownBot, unknownForum }) => {
+		const { scout, pip, primary, rows, routes, requests } = participantFixture();
+		const forums: ForumSummary[] = [scout, pip].map((bot) => ({
+			id: `frm_${bot.handle}`, worldId: primary.id, worldHandle: primary.handle, handle: bot.handle,
+			language: en, description: localizedText("Personal forum", en), createdByUserId: bot.ownerUserId,
+			personalBotId: bot.id, readOnly: false, createdAt: now, updatedAt: now,
+		}));
+		routes.set("GET /api/worlds/primary/forums", () => okJson({ forums: unknownForum ? [] : forums }));
+		for (const [bot, title] of [[scout, "Visit at sunset"], [pip, "Pip thread"]] as const) {
+			const author = { authorBotId: bot.id, authorHandle: bot.handle, authorDisplayName: bot.displayName };
+			const threadId = `thr_${bot.handle}`;
+			const commentId = `c_${bot.handle}`;
+			const thread: ThreadDocument = {
+				id: threadId, type: "thread", schemaVersion: 1, revision: 1,
+				rootCommentId: commentId, worldId: primary.id, worldHandle: primary.handle,
+				forumId: `frm_${bot.handle}`, forumHandle: bot.handle, title: localizedText(title, en),
+				voteScore: 1, commentCount: 1, recentCommentCount: 1, createdAt: now, updatedAt: now, lastActivityAt: now,
+				comments: [{
+					...author, id: commentId, threadId, worldId: primary.id, forumId: `frm_${bot.handle}`,
+					createdAt: now, updatedAt: now, voteScore: 1,
+					body: localizedText('Body\n\n```svg\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>\n```', en),
+				}],
+			};
+			const base = `GET /api/worlds/primary/forums/${bot.handle}/threads`;
+			routes.set(base, () => okJson({ threads: [{ ...thread, ...author, bodyPreview: localizedText("Body", en) }], loadedAt: now }));
+			routes.set(`${base}/${threadId}`, () => okJson({ thread, loadedAt: now }));
+		}
+		const reply = holdResponse();
+		const unconfirmedDetail = holdResponse();
+		if (unknownBot) routes.set("GET /api/me/bots", () => okJson({ bots: [] }));
+		const submitted: unknown[] = [];
+		routes.set(`PATCH ${scoutDetailPath}`, (init) => {
+			submitted.push(JSON.parse(String(init?.body)));
+			return reply.promise;
+		});
+		await openApp(back ? path : scoutEditPath);
+		if (back) {
+			await waitForUi(() => Boolean(box.textContent?.includes(text)));
+			await navigateTo(scoutEditPath);
+		}
+		await waitForUi(() => findButton(box, "Change handle")?.disabled === false);
+		await click("Change handle");
+		const dialog = document.querySelector<HTMLElement>("[role='dialog']")!;
+		await setControlValue(dialog.querySelector("input")!, "scout-v2");
+		await click("Save", dialog);
+		expect(submitted).toEqual([expect.objectContaining({ handle: "scout-v2" })]);
+		if (reuseBot) {
+			rows.delete(scout.id);
+			rows.set("bot_replacement", { ...scout, id: "bot_replacement", ownerUserId: "usr_bob",
+				displayName: localizedText("Replacement participant", en) });
+			await navigateTo(pipEditPath);
+		}
+		if (unknownBot) {
+			routes.set(`GET ${scoutPublicPath}`, () => unconfirmedDetail.promise);
+			await navigateTo(pipEditPath);
+		}
+		if (reuseForum) {
+			forums[0] = { ...forums[0]!, id: "frm_replacement", personalBotId: undefined };
+			await navigateTo("/w/second");
+		}
+		if (back) {
+			await act(async () => window.history.back());
+		} else if (path !== scoutEditPath || reenter) {
+			await navigateTo(path);
+		}
+		const beforePath = path.split("?")[0];
+		await waitForUi(() => location.pathname === beforePath && Boolean(box.querySelector("main")?.textContent?.includes(text)));
+		expect(location.pathname).toBe(beforePath);
+		expect(box.querySelector("main")?.textContent).toContain(text);
+		if (drawing) expect(document.querySelector("[role='dialog']")).not.toBeNull();
+		const beforeCompletion = location.pathname + location.search;
+		const saved = { ...scout, handle: "scout-v2" };
+		rows.set(scout.id, saved);
+		const requestCount = requests.length;
+		await reply.resolve(okJson({ bot: saved }));
+		if (unknownBot) await unconfirmedDetail.resolve(absent());
+		await flushUi();
+		if (renamed) {
+			expect(location.pathname).toBe("/w/primary/u/scout-v2/edit");
+			expect(location.search).toBe("");
+			expect(textareaWith("Owned bio.")).toBeDefined();
+			expect(document.querySelector("[role='dialog']")).toBeNull();
+			expect(requests.slice(requestCount)).not.toContain(`GET ${scoutPublicPath}`);
+		} else {
+			expect(location.pathname + location.search).toBe(beforeCompletion);
+			expect(box.querySelector("main")?.textContent).toContain(text);
+		}
+	});
+
 	it("renames the active participant without a fleet or world list row", async () => {
 		const { routes, scout } = participantFixture();
 		routes.set("GET /api/me/bots", () => okJson({ bots: [] }));
@@ -2012,15 +2121,19 @@ describe("participant detail visits", () => {
 
 	it("keeps Avatar prompt, candidate, chat, and image settings through a changed detail and a save", async () => {
 		const { scout, routes, rows, withAvatar, configuration } = avatarFixture();
-		routes.set(`POST ${scoutDetailPath}/avatar/generate`, () => new Response([
-			{ type: "assistant_delta", text: "Generation transcript" },
-			{ type: "done", candidate: {
-				url: "/candidate.svg", width: 200, height: 200,
-				source: { type: "generated", prompt: "Local avatar draft", model: "example/image", generatedAt: now },
-			} },
-		].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
-			headers: { "content-type": "text/event-stream" },
-		}));
+		const generated: unknown[] = [];
+		routes.set(`POST ${scoutDetailPath}/avatar/generate`, (init) => {
+			generated.push(JSON.parse(String(init?.body)));
+			return new Response([
+				{ type: "assistant_delta", text: "Generation transcript" },
+				{ type: "done", candidate: {
+					url: "/candidate.svg", width: 200, height: 200,
+					source: { type: "generated", prompt: "Local avatar draft", model: "example/image", generatedAt: now },
+				} },
+			].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""), {
+				headers: { "content-type": "text/event-stream" },
+			});
+		});
 		const configSave = holdResponse();
 		const avatarSave = holdResponse();
 		routes.set("PATCH /api/me/inference-configurations/cfg_scout", () => configSave.promise);
@@ -2043,8 +2156,7 @@ describe("participant detail visits", () => {
 		await click("Refresh");
 		expect(textareaWith("Prompt visible at save")).toBeDefined();
 		expect(ratio().value).toBe("4:3");
-		expect(box.querySelector("img[src$='/original.svg']")).not.toBeNull();
-		expect(box.querySelector("img[src$='/changed-avatar.svg']")).toBeNull();
+		expect(box.querySelector(".avatar-pane:not(.generated) img")?.getAttribute("src")).toBe("/changed-avatar.svg");
 		expect(box.querySelector("img[src$='/candidate.svg']")).not.toBeNull();
 		expect(box.querySelector(".avatar-chat-log")?.textContent).toContain("Generation transcript");
 		await click("Save");
@@ -2057,9 +2169,51 @@ describe("participant detail visits", () => {
 		expect(ratio().value).toBe("3:2");
 		expect(box.querySelector("img[src$='/candidate.svg']")).toBeNull();
 		expect(box.querySelector(".avatar-chat-log")?.textContent).not.toContain("Generation transcript");
-		await setControlValue(ratio(), "1:1");
-		await setControlValue(textareaWith("Typed after submit")!, "Normalized avatar prompt");
-		expect(box.querySelector("img[src$='/saved-avatar.svg']")).not.toBeNull();
+		expect(box.querySelector(".avatar-pane:not(.generated) img")?.getAttribute("src")).toBe("/saved-avatar.svg");
+		await click("Generate");
+		expect(generated).toHaveLength(2);
+		expect(generated[1]).toMatchObject({
+			prompt: "Typed after submit", includeCurrentAvatar: true, settings: { aspectRatio: "3:2" },
+		});
+	});
+
+	it.each(["participant", "world", "person"] as const)("uses the refreshed current avatar without losing the %s draft", async (kind) => {
+		const { scout, alice, primary, routes, rows, withAvatar, configuration } = avatarFixture();
+		let remotePrompt = "Original avatar prompt";
+		let avatarUrl = "/original.svg";
+		routes.set(`GET /api/me/worlds/${primary.id}`, () => okJson({
+			world: { ...primary, avatarUrl, imageGeneration: { prompt: localizedText(remotePrompt, en) } },
+		}));
+		routes.set("GET /api/me/profile", () => okJson({
+			profile: { ...alice, avatarUrl, inferenceSettings: { imageGeneration: { prompt: localizedText(remotePrompt, en) } } },
+		}));
+		for (const fixed of [`world/${primary.id}`, "account_default"]) {
+			routes.set(`GET /api/me/inference-configurations/fixed/${fixed}`, () => okJson({ configuration: configuration() }));
+		}
+		const cases = {
+			participant: ["/w/primary/u/scout/avatar", `${scoutDetailPath}/avatar/generate`],
+			world: ["/w/primary/avatar", "/api/worlds/primary/avatar/generate"],
+			person: ["/me/profile/avatar", "/api/me/avatar/generate"],
+		} as const;
+		const [path, endpoint] = cases[kind];
+		const generated: unknown[] = [];
+		routes.set(`POST ${endpoint}`, (init) => {
+			generated.push(JSON.parse(String(init?.body)));
+			return new Response("", { headers: { "content-type": "text/event-stream" } });
+		});
+		await openApp(path);
+		const current = () => box.querySelector(".avatar-pane:not(.generated) img")?.getAttribute("src");
+		await waitForUi(() => current() === "/original.svg" && findButton(box, "Generate")?.disabled === false);
+		expect(current()).toBe("/original.svg");
+		await setControlValue(textareaWith("Original avatar prompt")!, "My unsaved draft");
+		remotePrompt = "New stored prompt";
+		avatarUrl = "/replacement.svg";
+		rows.set(scout.id, withAvatar(remotePrompt, avatarUrl));
+		await click("Refresh");
+		expect(current()).toBe("/replacement.svg");
+		expect(textareaWith("My unsaved draft")).toBeDefined();
+		await click("Generate");
+		expect(generated).toEqual([expect.objectContaining({ prompt: "My unsaved draft", includeCurrentAvatar: true })]);
 	});
 
 	it("drops a reverted Avatar override before a conflict reload and sends only the edited setting", async () => {

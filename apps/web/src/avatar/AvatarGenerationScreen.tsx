@@ -144,9 +144,7 @@ function AvatarGenerationContent<TMutationResponse, TSaved>({
 	const modelsQuery = useApiQuery<{ models: OpenRouterImageModel[] }>("/api/openrouter/image-models", []);
 	const models = modelsQuery.data?.models ?? [];
 	const [prompt, setPrompt] = useState(target.generation.prompt);
-	const [loaded, setLoaded] = useState({
-		prompt: target.generation.prompt, avatar: target.owner.avatar, avatarUrl: target.owner.avatarUrl,
-	});
+	const [loadedPrompt, setLoadedPrompt] = useState(target.generation.prompt);
 	const [settingsDrafts, setSettingsDrafts] = useState<AvatarSettingsDrafts>({});
 	const [includeCurrentAvatarChoice, setIncludeCurrentAvatar] = useState<boolean | null>(null);
 	const [candidate, setCandidate] = useState<AvatarImage | null>(null);
@@ -168,16 +166,20 @@ function AvatarGenerationContent<TMutationResponse, TSaved>({
 		: avatarImageSettingsFields;
 
 	const settingsChanged = Object.keys(settingsDrafts).length > 0;
-	const dirty = prompt !== loaded.prompt || settingsChanged || candidate !== null || chatEntries.length > 0
+	const dirty = prompt !== loadedPrompt || settingsChanged || candidate !== null || chatEntries.length > 0
 		|| saving || generating || activePromptFill !== null;
 	const { avatar, avatarUrl } = target.owner;
+	const avatarSrc = avatarUrl ? avatarPreviewUrl(avatar ?? avatarUrl) : "";
 	const savedPrompt = target.generation.prompt;
 	useEffect(() => {
-		if (dirty || (loaded.prompt === savedPrompt && loaded.avatar === avatar && loaded.avatarUrl === avatarUrl)) return;
-		setLoaded({ prompt: savedPrompt, avatar, avatarUrl });
+		if (dirty || loadedPrompt === savedPrompt) return;
+		setLoadedPrompt(savedPrompt);
 		setPrompt(savedPrompt);
+	}, [dirty, savedPrompt, loadedPrompt]);
+
+	useEffect(() => {
 		setCurrentAvatarFailed(false);
-	}, [dirty, savedPrompt, avatar, avatarUrl, loaded]);
+	}, [avatarUrl, avatarSrc]);
 
 	useEffect(() => {
 		if (!configurationFields) return;
@@ -212,7 +214,7 @@ function AvatarGenerationContent<TMutationResponse, TSaved>({
 	const selectedModel = models.find((model) => model.id === effectiveModel);
 	const selectedSupportsImageInput = Boolean(selectedModel?.inputModalities.includes("image"));
 	const selectedSupportsTextOutput = Boolean(selectedModel?.outputModalities.includes("text"));
-	const currentAvatarAvailable = Boolean(loaded.avatarUrl && !currentAvatarFailed);
+	const currentAvatarAvailable = Boolean(avatarUrl && !currentAvatarFailed);
 	const includeCurrentAvatar = currentAvatarAvailable && selectedSupportsImageInput && (includeCurrentAvatarChoice ?? true);
 
 	const model = effectiveModel;
@@ -437,7 +439,7 @@ function AvatarGenerationContent<TMutationResponse, TSaved>({
 				const savedPrompt = await onSavePrompt(prompt, null);
 				if (savedPrompt !== null) {
 					acceptSavedPrompt(savedPrompt);
-					if (savedPrompt !== loaded.prompt) setChatEntries([]);
+					if (savedPrompt !== loadedPrompt) setChatEntries([]);
 					setMessage("Image generation settings saved.");
 				}
 			}
@@ -449,8 +451,8 @@ function AvatarGenerationContent<TMutationResponse, TSaved>({
 	}
 
 	function acceptSavedPrompt(saved: string): void {
-		setLoaded((current) => ({ ...current, prompt: saved }));
-		setPrompt((current) => current === prompt || current === loaded.prompt ? saved : current);
+		setLoadedPrompt(saved);
+		setPrompt((current) => current === prompt || current === loadedPrompt ? saved : current);
 	}
 
 	/**
@@ -647,13 +649,13 @@ function AvatarGenerationContent<TMutationResponse, TSaved>({
 							<span>Use as input</span>
 						</label>
 					</div>
-					<button className="avatar-large-preview" disabled={!loaded.avatarUrl || currentAvatarFailed} onClick={() => setLightboxUrl(loaded.avatarUrl ?? null)} type="button">
-						{loaded.avatarUrl && !currentAvatarFailed ?
+					<button className="avatar-large-preview" disabled={!avatarUrl || currentAvatarFailed} onClick={() => setLightboxUrl(avatarUrl ?? null)} type="button">
+						{avatarUrl && !currentAvatarFailed ?
 							<FallbackImage
 								alt=""
-								fallbackSrc={loaded.avatarUrl}
+								fallbackSrc={avatarUrl}
 								onFinalError={() => setCurrentAvatarFailed(true)}
-								src={avatarPreviewUrl(loaded.avatar ?? loaded.avatarUrl)}
+								src={avatarSrc}
 							/>
 						:	fallbackAvatar}
 					</button>

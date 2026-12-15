@@ -2651,6 +2651,25 @@ function App() {
 			&& ownedBotsReadRef.current.status !== "denied";
 	}
 
+	function liveViewDependsOnParticipant(bot: ParticipantIdentity): boolean {
+		const live = parseBrowserRoute();
+		const target = participantRouteOf(live);
+		if (target) {
+			const scope = participantScope(viewerGenerationRef.current, participantVisitRef.current.version, target);
+			const publicView = publicRead.snapshot.current;
+			const remembered = rememberedTarget.current;
+			const known = (publicView.scope === scope ? publicView.state.value : undefined)
+				?? (remembered.scope === scope ? remembered.target : null);
+			return known ? sameParticipantId(known, bot) : sameParticipantRoute(target, bot);
+		}
+		if ((live.route === "forum" || live.route === "thread") && live.worldHandle && live.forumHandle) {
+			const forum = forumsByWorldRef.current[live.worldHandle]?.find((item) => item.handle === live.forumHandle);
+			return forum ? forum.personalBotId === bot.id
+				: live.worldHandle === bot.homeWorldHandle && live.forumHandle === bot.handle;
+		}
+		return false;
+	}
+
 	async function updateBot(
 		botId: string,
 		draft: UpdateBotInput,
@@ -2660,7 +2679,6 @@ function App() {
 			return null;
 		}
 		const previousBot = activeOwnedBot?.id === botId ? activeOwnedBot : null;
-		const navigation = navigationVersionRef.current;
 		const isCurrent = participantWriteIsCurrent();
 		const previousPersonalForum =
 			previousBot ?
@@ -2679,11 +2697,7 @@ function App() {
 				|| ownedBotWriteSeqByIdRef.current.get(botId)?.kind === "delete") return "";
 			savedResult = savedBot;
 			const renamed = Boolean(previousBot && previousBot.handle !== savedBot.handle);
-			// The personal forum belongs to this participant and is renamed with it.
-			const liveForum = forumVisitRef.current;
-			const viewingPersonalForum = routeRef.current === "forum" && liveForum !== null
-				&& findForumById(liveForum.forumId)?.personalBotId === botId;
-			const renameCurrentView = renamed && (navigation === navigationVersionRef.current || viewingPersonalForum);
+			const renameCurrentView = previousBot && renamed ? liveViewDependsOnParticipant(previousBot) : false;
 			applySavedBots([savedBot, ...(result.data.affectedBots ?? [])], renameCurrentView);
 			if (previousBot) {
 				setForumsByWorld((current) => ({
@@ -2709,7 +2723,7 @@ function App() {
 					);
 				}
 				if (renameCurrentView) {
-					navigate({ ...currentParsedRoute(), worldHandle: savedBot.homeWorldHandle, botHandle: savedBot.handle }, true);
+					navigate({ route: "bot-edit", worldHandle: savedBot.homeWorldHandle, botHandle: savedBot.handle }, true);
 				}
 			}
 			return (options.outcome ?? ((saved: BotSummary) => `Saved bot ${saved.handle}.`))(savedBot);
