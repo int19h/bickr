@@ -3115,11 +3115,12 @@ function App() {
 		);
 	}
 
-	function renderParticipantOwnerFallback(status: OwnerReadDisplayStatus) {
+	function renderParticipantOwnerFallback(status: OwnerReadDisplayStatus, onRetry?: () => void) {
 		if (status === "unauthorized") {
 			return (
 				<PermissionState title={uiText.ownerState.participantUnauthorizedTitle}>
 					{uiText.ownerState.participantUnauthorizedBody}
+					{onRetry && <>{" "}<button className="btn compact" onClick={onRetry} type="button">{uiText.topbar.refresh}</button></>}
 				</PermissionState>
 			);
 		}
@@ -3514,7 +3515,7 @@ function App() {
 					)}
 					{route === "my-bots" && (
 						currentUser ?
-							accessDenied ? renderParticipantOwnerFallback("unauthorized")
+							accessDenied ? renderParticipantOwnerFallback("unauthorized", () => void loadBots())
 							: <MyBotsScreen
 									key={`${viewerGeneration}:${accessAtRender}`}
 									bots={ownedBots}

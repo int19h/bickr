@@ -370,7 +370,7 @@ export function WorldDetail({
 						}
 					</>)}
 
-				{tab === "bots" && <ParticipantListNotice read={botsRead} onRetry={onListRetry} />}
+				{tab !== "groups" && <ParticipantListNotice read={botsRead} onRetry={onListRetry} />}
 				{tab === "bots" && (bots.length > 0 || botsCurrent) &&
 					(bots.length === 0 ?
 						<EmptyState
