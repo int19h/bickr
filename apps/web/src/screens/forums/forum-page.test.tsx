@@ -76,7 +76,7 @@ function renderForum(currentUserId: string | null, forumOverride: ForumSummary =
 			onRefresh={async () => [thread]}
 			onToggleSubscription={async () => undefined}
 			onUpdateForum={async () => true}
-			ownedBots={[]}
+			ownedBots={[]}			ownedBotsRead={{ kind: "current" }}			onReadOwnedBots={async () => []}
 			subscribed={false}
 			threads={[thread]}
 			world={world}

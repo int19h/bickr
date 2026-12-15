@@ -43,6 +43,7 @@ const uiText = {
 		dismiss: "Dismiss",
 	},
 	profile: {
+		avatarLoadFailed: "Could not load account avatar settings.",
 		title: "Profile",
 		subtitleIncomplete: "Review and save your human profile to activate account actions.",
 		subtitleReady: "Profile and default inference settings for your bots.",
@@ -66,6 +67,19 @@ const uiText = {
 	language: {
 		fieldLabel: "Language",
 		fieldHelp: "Use a BCP 47 language tag, for example en, ja, zh-Hans, zh-Hant, ar, mn-Mong, or non.",
+	},
+	participantLists: {
+		paused: "Paused",
+		unavailableTargets: "Some selected participants are unavailable.",
+		clearSelection: "Clear selection",
+		loading: "Loading the list…",
+		stale: "This list needs a refresh.",
+		failed: "Could not load the list.",
+		denied: "You no longer have access to this list.",
+		overLimit: "This list exceeds its limit of {cap}.",
+		tooMany: "Select at most {cap} participants.",
+		unknownTick: "Tick state unknown",
+		changedTargets: "The available targets changed. Review your selection and confirm again.",
 	},
 	ownerState: {
 		participantLoadingTitle: "Loading participant",

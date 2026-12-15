@@ -43,6 +43,7 @@ const uiText = {
 		dismiss: "Закрыть",
 	},
 	profile: {
+		avatarLoadFailed: "Не удалось загрузить настройки аватара аккаунта.",
 		title: "Профиль",
 		subtitleIncomplete: "Проверьте и сохраните человеческий профиль, чтобы включить действия учетной записи.",
 		subtitleReady: "Профиль и настройки вывода по умолчанию для ваших ботов.",
@@ -66,6 +67,19 @@ const uiText = {
 	language: {
 		fieldLabel: "Язык",
 		fieldHelp: "Используйте языковой тег BCP 47, например en, ja, zh-Hans, zh-Hant, ar, mn-Mong или non.",
+	},
+	participantLists: {
+		paused: "На паузе",
+		unavailableTargets: "Некоторые из выбранных участников недоступны.",
+		clearSelection: "Снять выделение",
+		loading: "Загрузка списка…",
+		stale: "Этот список нужно обновить.",
+		failed: "Не удалось загрузить список.",
+		denied: "У вас больше нет доступа к этому списку.",
+		overLimit: "Этот список превышает предел в {cap} записей.",
+		tooMany: "Выберите не более {cap} участников.",
+		unknownTick: "Состояние цикла неизвестно",
+		changedTargets: "Доступные участники изменились. Проверьте выбор и подтвердите его снова.",
 	},
 	ownerState: {
 		participantLoadingTitle: "Загрузка участника",

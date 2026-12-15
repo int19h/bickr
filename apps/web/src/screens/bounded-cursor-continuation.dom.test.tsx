@@ -488,6 +488,10 @@ describe("Section 12.9: Activity continuation, generation guards, and deep-link 
 			root.render(
 				<WorldDetail
 					bots={[]}
+					botsRead={{ kind: "current" }}
+					groupsRead={{ kind: "current" }}
+					onListRetry={() => {}}
+					onGroupsRetry={() => {}}
 					busy={false}
 					currentUserId={null}
 					forums={[]}
@@ -1268,7 +1272,7 @@ describe("Section 6.4.2: Thread page capped comment activity banner", () => {
 					onReference={() => {}}
 					onRefresh={async () => doc}
 					onToggleSubscription={async () => {}}
-					ownedBots={[]}
+					ownedBots={[]}					ownedBotsRead={{ kind: "current" }}					onReadOwnedBots={async () => []}
 					subscriptions={[]}
 					targetCommentId={null}
 					thread={doc}

@@ -1,10 +1,11 @@
+import type { ParticipantListRead } from "../../participant-list-read";
 import { hotWindowCap } from "@bickr/shared/bounded-search";
 import { hotThreadWindowDays } from "@bickr/shared/content-limits";
 import { classifySubstringQuery } from "@bickr/shared/indexed-substring-search";
 import { markdownPreview } from "@bickr/shared/markdown";
 import {
 	maxSpotlightThreads,
-	type BotSummary,
+	type OwnedBotListItem,
 	type ForumSummary,
 	type ThreadSummary,
 	type UpdateForumInput,
@@ -101,6 +102,8 @@ function ForumPageContent({
 	onToggleSubscription,
 	onUpdateForum,
 	ownedBots,
+	ownedBotsRead,
+	onReadOwnedBots,
 	restoredSort,
 	shownView,
 	subscribed,
@@ -123,7 +126,9 @@ function ForumPageContent({
 	onRefresh: (options?: ForumThreadRefreshOptions) => Promise<ThreadSummary[]>;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
 	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
-	ownedBots: BotSummary[];
+	ownedBots: OwnedBotListItem[];
+	ownedBotsRead: ParticipantListRead;
+	onReadOwnedBots: () => Promise<OwnedBotListItem[] | null>;
 	restoredSort?: string;
 	shownView?: ForumShownView;
 	subscribed: boolean;
@@ -475,6 +480,8 @@ function ForumPageContent({
 					forum={forum}
 					onClear={() => setSelected({})}
 					ownedBots={ownedBots}
+					ownedBotsRead={ownedBotsRead}
+					onReadOwnedBots={onReadOwnedBots}
 					targetType="threads"
 					threadIds={selectedIds}
 					world={world}

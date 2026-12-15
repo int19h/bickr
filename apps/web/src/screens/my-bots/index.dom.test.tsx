@@ -1,14 +1,14 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BotSummary, BotTickSpreadResult } from "@bickr/shared/model";
+import type { OwnedBotListItem, BotTickSpreadOutcome } from "@bickr/shared/model";
 import { MyBotsScreen } from "./index";
 
 let container: HTMLDivElement;
 let root: Root;
-let onSpreadBotTicks: ReturnType<typeof vi.fn<(bots: BotSummary[]) => Promise<BotTickSpreadResult | null>>>;
+let onSpreadBotTicks: ReturnType<typeof vi.fn<(bots: OwnedBotListItem[]) => Promise<BotTickSpreadOutcome | null>>>;
 
-function bot(handle: string, options: { enabled?: boolean } = {}): BotSummary {
+function bot(handle: string, options: { enabled?: boolean } = {}): OwnedBotListItem {
 	return {
 		id: `bot_${handle}`,
 		handle,
@@ -17,11 +17,12 @@ function bot(handle: string, options: { enabled?: boolean } = {}): BotSummary {
 		ownerUserId: "usr_test",
 		displayName: { lang: "en", text: handle },
 		shortBio: { lang: "en", text: `${handle} bio` },
-		tickSettings: { enabled: options.enabled ?? true, intervalSeconds: 60 },
+		tick: options.enabled === false ? "paused" : "enabled",
+		linkedSourceBotId: null,
 		nextDueAt: "2026-05-21T12:00:00.000Z",
 		createdAt: "2026-05-21T11:00:00.000Z",
 		updatedAt: "2026-05-21T11:00:00.000Z",
-	} as BotSummary;
+	} as OwnedBotListItem;
 }
 
 async function flush(): Promise<void> {
@@ -68,10 +69,11 @@ afterEach(async () => {
 	(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
 
-async function render(bots: BotSummary[]): Promise<void> {
+async function render(bots: OwnedBotListItem[]): Promise<void> {
 	await act(async () => root.render(
 		<MyBotsScreen
 			bots={bots}
+			onReadBots={async () => bots}
 			onDeleteBots={async () => ({ deleted: [], failed: [] })}
 			onRunBotTicks={async () => undefined}
 			onSpreadBotTicks={onSpreadBotTicks}

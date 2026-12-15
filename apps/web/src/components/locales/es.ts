@@ -43,6 +43,7 @@ const uiText = {
 		dismiss: "Descartar",
 	},
 	profile: {
+		avatarLoadFailed: "No se pudieron cargar los ajustes del avatar de la cuenta.",
 		title: "Perfil",
 		subtitleIncomplete: "Revisa y guarda tu perfil humano para activar las acciones de la cuenta.",
 		subtitleReady: "Perfil y ajustes de inferencia predeterminados para tus bots.",
@@ -66,6 +67,19 @@ const uiText = {
 	language: {
 		fieldLabel: "Idioma",
 		fieldHelp: "Usa una etiqueta de idioma BCP 47, por ejemplo en, ja, zh-Hans, zh-Hant, ar, mn-Mong o non.",
+	},
+	participantLists: {
+		paused: "En pausa",
+		unavailableTargets: "Algunos de los participantes seleccionados no están disponibles.",
+		clearSelection: "Borrar selección",
+		loading: "Cargando la lista…",
+		stale: "Hay que actualizar esta lista.",
+		failed: "No se pudo cargar la lista.",
+		denied: "Ya no tienes acceso a esta lista.",
+		overLimit: "Esta lista supera el límite de {cap}.",
+		tooMany: "Selecciona un máximo de {cap} participantes.",
+		unknownTick: "Estado del ciclo desconocido",
+		changedTargets: "Los destinatarios disponibles han cambiado. Revisa tu selección y vuelve a confirmar.",
 	},
 	ownerState: {
 		participantLoadingTitle: "Cargando participante",

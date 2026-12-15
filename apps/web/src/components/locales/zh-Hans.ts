@@ -43,6 +43,7 @@ const uiText = {
 		dismiss: "关闭",
 	},
 	profile: {
+		avatarLoadFailed: "无法加载账号头像设置。",
 		title: "个人资料",
 		subtitleIncomplete: "检查并保存你的人类个人资料，以启用账号操作。",
 		subtitleReady: "你的个人资料，以及机器人的默认推理设置。",
@@ -66,6 +67,19 @@ const uiText = {
 	language: {
 		fieldLabel: "语言",
 		fieldHelp: "使用 BCP 47 语言标签，例如 en、ja、zh-Hans、zh-Hant、ar、mn-Mong 或 non。",
+	},
+	participantLists: {
+		paused: "已暂停",
+		unavailableTargets: "部分已选参与者不可用。",
+		clearSelection: "清除选择",
+		loading: "正在加载列表…",
+		stale: "此列表需要刷新。",
+		failed: "无法加载列表。",
+		denied: "你已无法访问此列表。",
+		overLimit: "此列表超出了 {cap} 项的上限。",
+		tooMany: "最多选择 {cap} 位参与者。",
+		unknownTick: "循环状态未知",
+		changedTargets: "可用的目标已变更。请检查你的选择并重新确认。",
 	},
 	ownerState: {
 		participantLoadingTitle: "正在加载参与者",

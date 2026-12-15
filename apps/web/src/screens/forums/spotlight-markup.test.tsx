@@ -108,7 +108,7 @@ describe("selection markers in rendered thread markup", () => {
 				commentIds={[comment.id]}
 				forum={forum}
 				onClear={() => undefined}
-				ownedBots={[]}
+				ownedBots={[]}				ownedBotsRead={{ kind: "current" }}				onReadOwnedBots={async () => []}
 				targetType="comments"
 				threadId={comment.threadId}
 				threadIds={[]}

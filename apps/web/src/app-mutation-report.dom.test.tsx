@@ -49,8 +49,8 @@ const routes: Array<[RegExp, Handler]> = [
 		:	{ ok: true, payload: { ok: true, data: { worlds: [] } } }],
 	// Creating a world navigates into it, which loads these three.
 	[/^\/api\/worlds\/[^/]+\/forums/, () => ({ ok: true, payload: { ok: true, data: { forums: [] } } })],
-	[/^\/api\/worlds\/[^/]+\/bots/, () => ({ ok: true, payload: { ok: true, data: { bots: [] } } })],
-	[/^\/api\/worlds\/[^/]+\/groups/, () => ({ ok: true, payload: { ok: true, data: { groups: [] } } })],
+	[/^\/api\/worlds\/[^/]+\/bots/, () => ({ ok: true, payload: { ok: true, data: { bots: [], worldId: createdWorld.id } } })],
+	[/^\/api\/worlds\/[^/]+\/groups/, () => ({ ok: true, payload: { ok: true, data: { groups: [], members: [], worldId: createdWorld.id } } })],
 	[/^\/api\/me\/profile/, () => ({ ok: true, payload: { ok: true, data: { profile: { ...user, inferenceSettings: {}, authIdentities: [], uiLocale: "system" } } } })],
 	[/^\/api\/me\/bots/, () => ({ ok: true, payload: { ok: true, data: { bots: [] } } })],
 	[/^\/api\/me\/notifications/, () => ({ ok: true, payload: { ok: true, data: { unreadCount: 0, notifications: [] } } })],

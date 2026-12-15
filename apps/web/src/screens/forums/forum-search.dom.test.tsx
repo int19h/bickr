@@ -234,7 +234,7 @@ function ForumAppHarness({
 			onRefresh={(options) => loadThreads(activeForum, options)}
 			onToggleSubscription={async () => {}}
 			onUpdateForum={async () => true}
-			ownedBots={[]}
+			ownedBots={[]}			ownedBotsRead={{ kind: "current" }}			onReadOwnedBots={async () => []}
 			shownView={viewsByForum[activeForum.id]}
 			subscribed={false}
 			threads={threadsByForum[activeForum.id] ?? []}
@@ -257,7 +257,7 @@ async function renderPage(extra: Partial<ComponentProps<typeof ForumPage>> = {})
 				onRefresh={async () => []}
 				onToggleSubscription={async () => {}}
 				onUpdateForum={async () => true}
-				ownedBots={[]}
+				ownedBots={[]}				ownedBotsRead={{ kind: "current" }}				onReadOwnedBots={async () => []}
 				subscribed={false}
 				threads={[]}
 				world={world}

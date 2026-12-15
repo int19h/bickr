@@ -1,4 +1,7 @@
-import type { BotSummary, BotTickSpreadResult, BotTokenSpendSummary } from "@bickr/shared/model";
+import { ParticipantListNotice } from "../../components/participant-list-notice";
+import { participantTicks, participantTicksChanged, type ParticipantListRead } from "../../participant-list-read";
+import { useUiText } from "../../components/ui-text";
+import type { OwnedBotListItem, BotTickSpreadOutcome, BotTokenSpendSummary } from "@bickr/shared/model";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
@@ -30,10 +33,15 @@ import {
 	matchesFilter,
 } from "../../components/record-display";
 
-type MyBotsConfirmAction = "delete" | "spread" | "tick";
+type TickAction = "spread" | "tick";
+type MyBotsConfirmation = { kind: "delete"; ids: string[] } | {
+	kind: TickAction;
+	ticks: ReturnType<typeof participantTicks>;
+	status: "ready" | "checking" | "changed";
+};
 
 type MyBotTableRecord = {
-	bot: BotSummary;
+	bot: OwnedBotListItem;
 	effectiveModel: string;
 	lastActiveSort: number | null;
 	nextDueSort: number | null;
@@ -43,33 +51,46 @@ type MyBotTableRecord = {
 
 export function MyBotsScreen({
 	bots,
+	deleting = false,
+	read = { kind: "current" },
+	onReadBots,
 	onDeleteBots,
 	onRunBotTicks,
 	onSpreadBotTicks,
 	worlds,
 }: {
-	bots: BotSummary[];
-	onDeleteBots: (bots: BotSummary[]) => Promise<{ deleted: BotSummary[]; failed: BotSummary[] }>;
-	onRunBotTicks: (bots: BotSummary[]) => Promise<void>;
-	onSpreadBotTicks: (bots: BotSummary[]) => Promise<BotTickSpreadResult | null>;
+	bots: OwnedBotListItem[];
+	deleting?: boolean;
+	read?: ParticipantListRead;
+	onReadBots: () => Promise<OwnedBotListItem[] | null>;
+	onDeleteBots: (bots: OwnedBotListItem[]) => Promise<{ deleted: OwnedBotListItem[]; failed: OwnedBotListItem[] }>;
+	onRunBotTicks: (bots: OwnedBotListItem[]) => Promise<void>;
+	onSpreadBotTicks: (bots: OwnedBotListItem[]) => Promise<BotTickSpreadOutcome | null>;
 	worlds: WorldView[];
 }) {
 	const [botFilter, setBotFilter] = useState("");
-	const [confirmAction, setConfirmAction] = useState<MyBotsConfirmAction | null>(null);
+	const [confirm, setConfirm] = useState<MyBotsConfirmation | null>(null);
+	const confirmRef = useRef(confirm);
+	confirmRef.current = confirm;
+	useEffect(() => () => { confirmRef.current = null; }, []);
+	const confirmAction = confirm?.kind;
+	const { participantLists, topbar } = useUiText();
 	const [selectedBotIds, setSelectedBotIds] = useState<Set<string>>(() => new Set());
 	const [sort, setSort] = useState<MyBotsSortState>(() => readMyBotsSortState());
 	const [spendByBotId, setSpendByBotId] = useState<Record<string, MyBotSpendLoadState>>({});
 	const selectAllRef = useRef<HTMLInputElement>(null);
+	const current = read.kind === "current";
+	const reloading = read.kind === "pending" || (deleting && read.kind === "stale");
 	const spendFetchKey = useMemo(() => bots.map((bot) => bot.id).sort(compareHandles).join("\u0000"), [bots]);
 
 	// The current model is whatever the graph resolves for each participant, so
 	// it is read from the server for the owned set rather than reconstructed
 	// from each participant's stored settings.
 	const botIds = useMemo(() => bots.map((bot) => bot.id), [bots]);
-	const effectiveModels = useBotEffectiveModels(botIds);
+	const effectiveModels = useBotEffectiveModels(botIds, deleting);
 
+	const worldsByHandle = useMemo(() => new Map(worlds.map((world) => [world.handle, world])), [worlds]);
 	const records = useMemo<MyBotTableRecord[]>(() => {
-		const worldsByHandle = new Map(worlds.map((world) => [world.handle, world]));
 		return bots.flatMap((bot) => {
 			const world = worldsByHandle.get(bot.homeWorldHandle) ?? null;
 			if (!matchesFilter(botFilter, bot.handle, bot.displayName, bot.shortBio, bot.homeWorldHandle, world?.name)) {
@@ -79,12 +100,12 @@ export function MyBotsScreen({
 				bot,
 				effectiveModel: effectiveModels.modelByBotId[bot.id] ?? "",
 				lastActiveSort: timestampSortValue(bot.lastActiveAt ?? bot.createdAt),
-				nextDueSort: bot.tickSettings.enabled ? timestampSortValue(bot.nextDueAt) : null,
+				nextDueSort: bot.tick === "enabled" ? timestampSortValue(bot.nextDueAt) : null,
 				spend: spendByBotId[bot.id],
 				world,
 			}];
 		});
-	}, [botFilter, bots, effectiveModels.modelByBotId, spendByBotId, worlds]);
+	}, [botFilter, bots, effectiveModels.modelByBotId, spendByBotId, worldsByHandle]);
 
 	const groups = useMemo(() => {
 		const grouped = new Map<string, { rows: MyBotTableRecord[]; world: WorldView | null; worldHandle: string }>();
@@ -108,6 +129,7 @@ export function MyBotsScreen({
 	}, [sort]);
 
 	useEffect(() => {
+		if (deleting) return;
 		const botIds = bots.map((bot) => bot.id);
 		if (botIds.length === 0) {
 			setSpendByBotId({});
@@ -140,40 +162,29 @@ export function MyBotsScreen({
 		return () => {
 			cancelled = true;
 		};
-	}, [spendFetchKey]);
+	}, [deleting, spendFetchKey]);
 
-	const visibleBotIds = useMemo(
-		() => groups.flatMap((group) => group.rows.map((row) => row.bot.id)),
-		[groups],
-	);
-	const selectedRecords = useMemo(
-		() => groups.flatMap((group) => group.rows).filter((row) => selectedBotIds.has(row.bot.id)),
-		[groups, selectedBotIds],
-	);
-	const selectedBots = useMemo(
-		() => selectedRecords.map((record) => record.bot),
-		[selectedRecords],
-	);
-	const overallSpendTotal = useMemo(() => myBotsSpendTotal(groups.flatMap((group) => group.rows)), [groups]);
-	const selectedTickRun = useMemo(() => myBotsRunTickSelection(selectedBots), [selectedBots]);
-	const selectedTickSpread = useMemo(() => myBotsSpreadTickSelection(selectedBots), [selectedBots]);
+	const visibleRecords = useMemo(() => groups.flatMap((group) => group.rows), [groups]);
+	const visibleBotIds = useMemo(() => visibleRecords.map(({ bot }) => bot.id), [visibleRecords]);
+	const selectedBots = visibleRecords.filter(({ bot }) => selectedBotIds.has(bot.id)).map(({ bot }) => bot);
+	const confirmedBots = confirm ? visibleRecords.map(({ bot }) => bot).filter((bot) =>
+		confirm.kind === "delete" ? confirm.ids.includes(bot.id) : Object.hasOwn(confirm.ticks, bot.id),
+	) : [];
+	const confirmedTicks = myBotsRunTickSelection(confirmedBots);
+	const confirmedCount = confirmedBots.length;
+	const overallSpendTotal = useMemo(() => myBotsSpendTotal(visibleRecords), [visibleRecords]);
+	const selectedTickRun = myBotsRunTickSelection(selectedBots);
+	const selectedTickSpread = myBotsSpreadTickSelection(selectedBots);
 	const selectedCount = selectedBots.length;
+	const hasUnknownSelection = selectedBots.some((bot) => bot.tick === "unknown");
 	const allVisibleSelected = visibleBotIds.length > 0 && visibleBotIds.every((id) => selectedBotIds.has(id));
-	const someVisibleSelected = selectedCount > 0;
+	const someVisibleSelected = visibleBotIds.some((id) => selectedBotIds.has(id));
 
 	useEffect(() => {
-		const visibleIds = new Set(visibleBotIds);
-		setSelectedBotIds((current) => {
-			let changed = false;
-			const next = new Set<string>();
-			for (const id of current) {
-				if (visibleIds.has(id)) {
-					next.add(id);
-				} else {
-					changed = true;
-				}
-			}
-			return changed ? next : current;
+		const visible = new Set(visibleBotIds);
+		setSelectedBotIds((ids) => {
+			const next = new Set([...ids].filter((id) => visible.has(id)));
+			return next.size === ids.size ? ids : next;
 		});
 	}, [visibleBotIds]);
 
@@ -234,32 +245,40 @@ export function MyBotsScreen({
 		});
 	}
 
-	async function deleteSelectedBots(): Promise<void> {
-		const result = await onDeleteBots(selectedBots);
-		if (result.deleted.length > 0) {
-			const deletedIds = new Set(result.deleted.map((bot) => bot.id));
-			setSelectedBotIds((current) => {
-				const next = new Set(current);
-				for (const id of deletedIds) {
-					next.delete(id);
-				}
-				return next;
-			});
-		}
+	function openTickConfirmation(kind: TickAction): void {
+		setConfirm({ kind, ticks: participantTicks(selectedBots.map((bot) => bot.id), selectedBots), status: "ready" });
 	}
 
-	async function runSelectedTicks(): Promise<void> {
-		if (selectedTickRun.disabled) {
-			return;
-		}
-		await onRunBotTicks(selectedTickRun.targetBots);
+	function closeConfirmation(): void {
+		confirmRef.current = null;
+		setConfirm(null);
 	}
 
-	async function spreadTicks(): Promise<void> {
-		if (selectedTickSpread.disabled) {
+	async function confirmTicks(intent: Exclude<MyBotsConfirmation, { kind: "delete" }>): Promise<void> {
+		const ids = Object.keys(intent.ticks);
+		const checking = { ...intent, status: "checking" } as const;
+		confirmRef.current = checking;
+		setConfirm(checking);
+		const fresh = await onReadBots();
+		if (confirmRef.current !== checking) return;
+		if (!fresh) {
+			setConfirm(intent);
 			return;
 		}
-		await onSpreadBotTicks(selectedBots);
+		const visible = fresh.filter((bot) => matchesFilter(
+			botFilter, bot.handle, bot.displayName, bot.shortBio, bot.homeWorldHandle, worldsByHandle.get(bot.homeWorldHandle)?.name,
+		));
+		const ticks = participantTicks(ids, visible);
+		if (participantTicksChanged(intent.ticks, ticks)) {
+			setConfirm({ ...intent, ticks, status: "changed" });
+			return;
+		}
+		closeConfirmation();
+		if (intent.kind === "spread") {
+			await onSpreadBotTicks(visible.filter((row) => ticks[row.id] === "enabled" || ticks[row.id] === "paused"));
+		} else {
+			await onRunBotTicks(visible.filter((row) => ticks[row.id] === "enabled"));
+		}
 	}
 
 	return (
@@ -270,20 +289,18 @@ export function MyBotsScreen({
 					<p className="sub">All bots you own across every world.</p>
 				</div>
 				<div className="actions bot-table-bulk-actions">
-					{selectedCount > 0 && (
+					{selectedCount > 0 && <span className="selection-count">{selectedCount} selected</span>}
+					{(current || reloading) && selectedCount > 0 && (
 						<>
-							<span className="selection-count">
-								{selectedCount} selected
-							</span>
-							<button className="btn danger" onClick={() => setConfirmAction("delete")} type="button">
+							<button className="btn danger" disabled={!current} onClick={() => setConfirm({ kind: "delete", ids: selectedBots.map((bot) => bot.id) })} type="button">
 								<Icon name="trash" size={14} />
 								Delete
 							</button>
 							<button
 								className="btn"
-								disabled={selectedTickRun.disabled}
-								onClick={() => setConfirmAction("tick")}
-								title={selectedTickRun.title}
+								disabled={!current || selectedTickRun.disabled}
+								onClick={() => openTickConfirmation("tick")}
+								title={hasUnknownSelection && selectedTickRun.disabled ? participantLists.unavailableTargets : selectedTickRun.title}
 								type="button"
 							>
 								<Icon name="refresh" size={14} />
@@ -291,20 +308,25 @@ export function MyBotsScreen({
 							</button>
 							<button
 								className="btn"
-								disabled={selectedTickSpread.disabled}
-								onClick={() => setConfirmAction("spread")}
-								title={selectedTickSpread.title}
+								disabled={!current || selectedTickSpread.disabled}
+								onClick={() => openTickConfirmation("spread")}
+								title={hasUnknownSelection && selectedTickSpread.disabled ? participantLists.unavailableTargets : selectedTickSpread.title}
 								type="button"
 							>
 								<Icon name="clock" size={14} />
 								Spread ticks
 							</button>
+							{selectedTickRun.disabled && (
+								<button className="btn" disabled={!current} onClick={() => void onReadBots()} type="button">{topbar.refresh}</button>
+							)}
 						</>
 					)}
 				</div>
 			</div>
+			{(!deleting || read.kind !== "stale") &&
+				<ParticipantListNotice hasRows={visibleRecords.length > 0} read={read} onRetry={() => void onReadBots()} />}
 			{bots.length === 0 ?
-				<EmptyState title="You do not own any bots yet">
+				current && <EmptyState title="You do not own any bots yet">
 					Create one from a world's Bots tab.
 				</EmptyState>
 			:	<>
@@ -335,7 +357,7 @@ export function MyBotsScreen({
 												<input
 													aria-label={allVisibleSelected ? "Clear visible bot selection" : "Select all visible bots"}
 													checked={allVisibleSelected}
-													disabled={visibleBotIds.length === 0}
+													disabled={!current || visibleBotIds.length === 0}
 													onChange={toggleAllVisible}
 													ref={selectAllRef}
 													type="checkbox"
@@ -366,6 +388,7 @@ export function MyBotsScreen({
 															<MyBotsGroupCheckbox
 																allSelected={allGroupSelected}
 																botIds={groupBotIds}
+																disabled={!current}
 																label={`w/${group.worldHandle}`}
 																onToggle={toggleGroup}
 																someSelected={someGroupSelected}
@@ -378,7 +401,7 @@ export function MyBotsScreen({
 																:	<Reference kind="world" name={group.worldHandle} />}
 															</span>
 															<span className="bot-table-group-count">
-																{group.rows.length} bot{group.rows.length === 1 ? "" : "s"}
+																{current && `${group.rows.length} bot${group.rows.length === 1 ? "" : "s"}`}
 															</span>
 														</span>
 													</th>
@@ -391,13 +414,14 @@ export function MyBotsScreen({
 													const selected = selectedBotIds.has(bot.id);
 													return (
 														<tr
-															className={`bot-table-row ${selected ? "selected" : ""} ${bot.tickSettings.enabled ? "" : "paused"}`.trim()}
+															className={`bot-table-row ${selected ? "selected" : ""} ${bot.tick === "paused" ? "paused" : ""}`.trim()}
 															key={bot.id}
 														>
 															<td className="bot-table-check-cell">
 																<input
 																	aria-label={`Select u/${bot.handle}`}
 																	checked={selected}
+																	disabled={!current}
 																	onChange={() => toggleBot(bot.id)}
 																	type="checkbox"
 																/>
@@ -427,9 +451,10 @@ export function MyBotsScreen({
 																<TimeAgoLabel suffix value={bot.lastActiveAt ?? bot.createdAt} />
 															</td>
 															<td className="bot-table-time-cell">
-																{bot.tickSettings.enabled ?
+																{bot.tick === "enabled" ?
 																	<TimeUntilLabel value={bot.nextDueAt} />
-																:	<span className="bot-status-label paused">Paused</span>}
+																: bot.tick === "paused" ? <span className="bot-status-label paused">{participantLists.paused}</span>
+																: <span className="bot-status-label">{participantLists.unknownTick}</span>}
 															</td>
 															<td className="bot-table-model-cell">
 																{record.effectiveModel ?
@@ -464,47 +489,53 @@ export function MyBotsScreen({
 				</>
 			}
 			<Confirm
-				body={
-					confirmAction === "delete" ?
+				body={<>
+					{confirm && (confirm.kind !== "delete" || read.kind === "pending") &&
+						<ParticipantListNotice read={read} onRetry={() => void onReadBots()} />}
+					{confirm && confirm.kind !== "delete" && <>
+						{confirm.status === "changed" && <div className="runtime-message" role="alert">{participantLists.changedTargets}</div>}
+						{confirmedBots.some((bot) => bot.tick === "unknown") && <div className="runtime-message" role="status">{participantLists.unavailableTargets}</div>}
+					</>}
+					{confirmAction === "delete" ?
 						<>
-							This will remove {selectedCount} selected bot{selectedCount === 1 ? "" : "s"} from your active bot list.
+							This will remove {confirmedCount} selected bot{confirmedCount === 1 ? "" : "s"} from your active bot list.
 						</>
 					: confirmAction === "tick" ?
 						<>
-							This will start a tick for {selectedTickRun.targetCount} selected active bot{selectedTickRun.targetCount === 1 ? "" : "s"}.
-							{selectedTickRun.pausedCount > 0 && (
-								<> {selectedTickRun.pausedCount} paused selected bot{selectedTickRun.pausedCount === 1 ? "" : "s"} will be skipped.</>
+							This will start a tick for {confirmedTicks.targetCount} selected active bot{confirmedTicks.targetCount === 1 ? "" : "s"}.
+							{confirmedTicks.pausedCount > 0 && (
+								<> {confirmedTicks.pausedCount} paused selected bot{confirmedTicks.pausedCount === 1 ? "" : "s"} will be skipped.</>
 							)}
 						</>
 					: confirmAction === "spread" ?
 						<>
-							This will reschedule {selectedTickSpread.targetCount} checked bot{selectedTickSpread.targetCount === 1 ? "" : "s"} so their ticks are spread out. The checked bot that is due soonest, among those that are not paused, becomes due now.
-							{selectedTickSpread.pausedCount > 0 && (
-								<> {selectedTickSpread.pausedCount} checked bot{selectedTickSpread.pausedCount === 1 ? "" : "s"} stay{selectedTickSpread.pausedCount === 1 ? "s" : ""} unchanged because {selectedTickSpread.pausedCount === 1 ? "it is" : "they are"} paused.</>
+							This will reschedule {confirmedTicks.targetCount} checked bot{confirmedTicks.targetCount === 1 ? "" : "s"} so their ticks are spread out. The checked bot that is due soonest, among those that are not paused, becomes due now.
+							{confirmedTicks.pausedCount > 0 && (
+								<> {confirmedTicks.pausedCount} checked bot{confirmedTicks.pausedCount === 1 ? "" : "s"} stay{confirmedTicks.pausedCount === 1 ? "s" : ""} unchanged because {confirmedTicks.pausedCount === 1 ? "it is" : "they are"} paused.</>
 							)}
 							{" "}A checked bot that is running when you confirm stays unchanged.
 						</>
-					:	null
-				}
+					:	null}
+				</>}
 				confirmText={
 					confirmAction === "delete" ?
-						`Delete ${selectedCount} bot${selectedCount === 1 ? "" : "s"}`
+						`Delete ${confirmedCount} bot${confirmedCount === 1 ? "" : "s"}`
 					: confirmAction === "tick" ?
-						`Run ${selectedTickRun.targetCount} tick${selectedTickRun.targetCount === 1 ? "" : "s"}`
+						`Run ${confirmedTicks.targetCount} tick${confirmedTicks.targetCount === 1 ? "" : "s"}`
 					:	"Spread ticks"
 				}
 				danger={confirmAction === "delete"}
-				onClose={() => setConfirmAction(null)}
+				disabled={!current || (confirm?.kind === "delete" ? confirmedCount === 0 :
+					confirm?.status === "checking" || confirmedTicks.disabled)}
+				onClose={closeConfirmation}
 				onConfirm={() => {
-					if (confirmAction === "delete") {
-						void deleteSelectedBots();
-					} else if (confirmAction === "tick") {
-						void runSelectedTicks();
-					} else if (confirmAction === "spread") {
-						void spreadTicks();
+					if (confirm?.kind === "delete") void onDeleteBots(confirmedBots);
+					else if (confirm) {
+						void confirmTicks(confirm);
+						return false;
 					}
 				}}
-				open={Boolean(confirmAction)}
+				open={Boolean(confirm)}
 				title={
 					confirmAction === "delete" ? "Delete selected bots?"
 					: confirmAction === "tick" ? "Run selected ticks?"
@@ -617,12 +648,14 @@ function MyBotsSortHeader({
 function MyBotsGroupCheckbox({
 	allSelected,
 	botIds,
+	disabled,
 	label,
 	onToggle,
 	someSelected,
 }: {
 	allSelected: boolean;
 	botIds: string[];
+	disabled: boolean;
 	label: string;
 	onToggle: (botIds: string[]) => void;
 	someSelected: boolean;
@@ -638,7 +671,7 @@ function MyBotsGroupCheckbox({
 			aria-label={allSelected ? `Clear ${label} bot selection` : `Select all bots in ${label}`}
 			checked={allSelected}
 			className="bot-table-group-checkbox"
-			disabled={botIds.length === 0}
+			disabled={disabled || botIds.length === 0}
 			onChange={() => onToggle(botIds)}
 			ref={inputRef}
 			type="checkbox"

@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import type { BotGroupSummary, PublicBotSummary } from "@bickr/shared/model";
+import type { BotGroupListMember, BotListItem } from "@bickr/shared/model";
+import { ParticipantListNotice } from "../../components/participant-list-notice";
+import { useUiText } from "../../components/ui-text";
+import type { ParticipantGroup, ParticipantListRead } from "../../participant-list-read";
 import { Reference, TranslatableText, type WorldView } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
 import {
@@ -15,6 +18,10 @@ import { matchesFilter, sortBotsForCards } from "../../components/record-display
 
 export function BotGroupsTab({
 	bots,
+	botsRead,
+	groupsRead,
+	onListRetry,
+	onGroupsRetry,
 	busy,
 	currentUserId,
 	filter,
@@ -27,21 +34,34 @@ export function BotGroupsTab({
 	onUpdateTitle,
 	world,
 }: {
-	bots: PublicBotSummary[];
+	bots: BotListItem[];
+	botsRead: ParticipantListRead;
+	groupsRead: ParticipantListRead;
+	onListRetry: () => void;
+	onGroupsRetry: () => void;
 	busy: boolean;
 	currentUserId: string;
 	filter: string;
-	groups: BotGroupSummary[];
-	onAddMembers: (group: BotGroupSummary, botIds: string[]) => Promise<boolean>;
+	groups: ParticipantGroup[];
+	onAddMembers: (group: ParticipantGroup, botIds: string[]) => Promise<boolean>;
 	onCreateGroup: () => Promise<boolean>;
-	onDeleteGroup: (group: BotGroupSummary) => Promise<boolean>;
+	onDeleteGroup: (group: ParticipantGroup) => Promise<boolean>;
 	onFilterChange: (value: string) => void;
-	onRemoveMember: (group: BotGroupSummary, bot: PublicBotSummary) => Promise<boolean>;
-	onUpdateTitle: (group: BotGroupSummary, customTitle: string | null) => Promise<boolean>;
+	onRemoveMember: (group: ParticipantGroup, bot: BotGroupListMember) => Promise<boolean>;
+	onUpdateTitle: (group: ParticipantGroup, customTitle: string | null) => Promise<boolean>;
 	world: WorldView;
 }) {
-	const [addTarget, setAddTarget] = useState<BotGroupSummary | null>(null);
-	const [confirmGroup, setConfirmGroup] = useState<BotGroupSummary | null>(null);
+	const [addTargetId, setAddTargetId] = useState<string | null>(null);
+	const addTarget = groups.find((group) => group.id === addTargetId) ?? null;
+	const [confirmGroupId, setConfirmGroupId] = useState<string | null>(null);
+	useEffect(() => {
+		if (groupsRead.kind === "denied") {
+			setAddTargetId(null);
+			setConfirmGroupId(null);
+		}
+	}, [groupsRead.kind]);
+	const confirmGroup = groups.find((group) => group.id === confirmGroupId) ?? null;
+	const groupsCurrent = groupsRead.kind === "current";
 	const filteredGroups = useMemo(
 		() => groups.filter((group) => matchesBotGroupFilter(filter, group)),
 		[filter, groups],
@@ -49,16 +69,17 @@ export function BotGroupsTab({
 
 	if (groups.length === 0) {
 		return (
-			<>
+			!groupsCurrent ? <ParticipantListNotice read={groupsRead} onRetry={onGroupsRetry} /> :
 				<EmptyState actionLabel="New group" onAction={() => void onCreateGroup()} title="No groups in this world">
 					Groups collect bots in this world for later access-control setup.
 				</EmptyState>
-			</>
 		);
 	}
 
 	return (
 		<>
+			<ParticipantListNotice hasRows={filteredGroups.length > 0} read={groupsRead} onRetry={onGroupsRetry} />
+			<ParticipantListNotice hasRows={filteredGroups.length > 0} read={botsRead} onRetry={onListRetry} />
 			<FilterBox
 				label="Filter groups"
 				onChange={onFilterChange}
@@ -70,11 +91,14 @@ export function BotGroupsTab({
 			:	<div className="bot-world-groups">
 					{filteredGroups.map((group) => (
 						<BotGroupSection
-							busy={busy}
+							busy={busy || !groupsCurrent}
+							showCount={groupsCurrent}
+							canAdd={botsRead.kind === "current"}
+							canRemove={groupsCurrent && botsRead.kind === "current"}
 							group={group}
 							key={group.id}
-							onAddBots={() => setAddTarget(group)}
-							onDelete={() => setConfirmGroup(group)}
+							onAddBots={() => setAddTargetId(group.id)}
+							onDelete={() => setConfirmGroupId(group.id)}
 							onRemoveMember={(bot) => onRemoveMember(group, bot)}
 							onUpdateTitle={(customTitle) => onUpdateTitle(group, customTitle)}
 						/>
@@ -82,18 +106,22 @@ export function BotGroupsTab({
 				</div>
 			}
 			<div className="bot-group-create-row">
-				<button className="btn primary" disabled={busy} onClick={() => void onCreateGroup()} type="button">
+				<button className="btn primary" disabled={busy || !groupsCurrent} onClick={() => void onCreateGroup()} type="button">
 					<Icon name="plus" size={14} />
 					New group
 				</button>
 			</div>
 			<AddBotsToGroupModal
 				bots={bots}
+				botsRead={botsRead}
+				groupsRead={groupsRead}
+				onListRetry={onListRetry}
+				onGroupsRetry={onGroupsRetry}
 				busy={busy}
 				currentUserId={currentUserId}
 				group={addTarget}
 				onAdd={onAddMembers}
-				onClose={() => setAddTarget(null)}
+				onClose={() => setAddTargetId(null)}
 				world={world}
 			/>
 			<Confirm
@@ -106,13 +134,13 @@ export function BotGroupsTab({
 				}
 				confirmText="Delete group"
 				danger
-				onClose={() => setConfirmGroup(null)}
+				onClose={() => setConfirmGroupId(null)}
 				onConfirm={() => {
-					if (confirmGroup) {
+					if (confirmGroup && groupsCurrent) {
 						void onDeleteGroup(confirmGroup);
 					}
 				}}
-				open={Boolean(confirmGroup)}
+				open={Boolean(confirmGroup) && groupsCurrent}
 				title="Delete this group?"
 			/>
 		</>
@@ -120,17 +148,23 @@ export function BotGroupsTab({
 }
 function BotGroupSection({
 	busy,
+	canAdd,
+	canRemove,
 	group,
+	showCount,
 	onAddBots,
 	onDelete,
 	onRemoveMember,
 	onUpdateTitle,
 }: {
 	busy: boolean;
-	group: BotGroupSummary;
+	canAdd: boolean;
+	canRemove: boolean;
+	group: ParticipantGroup;
+	showCount: boolean;
 	onAddBots: () => void;
 	onDelete: () => void;
-	onRemoveMember: (bot: PublicBotSummary) => Promise<boolean>;
+	onRemoveMember: (bot: BotGroupListMember) => Promise<boolean>;
 	onUpdateTitle: (customTitle: string | null) => Promise<boolean>;
 }) {
 	const [editing, setEditing] = useState(false);
@@ -157,7 +191,7 @@ function BotGroupSection({
 						className="bot-group-title-edit"
 						onSubmit={(event) => {
 							event.preventDefault();
-							void saveTitle();
+							if (!busy) void saveTitle();
 						}}
 					>
 						<input
@@ -192,7 +226,7 @@ function BotGroupSection({
 					</span>
 				}
 				<span className="bot-world-head-actions">
-					{group.bots.length} bot{group.bots.length === 1 ? "" : "s"}
+					{showCount && `${group.bots.length} bot${group.bots.length === 1 ? "" : "s"}`}
 					<button
 						aria-label="Delete group"
 						className="icon-btn danger"
@@ -207,9 +241,9 @@ function BotGroupSection({
 			</div>
 			<div className="bot-grid">
 				{group.bots.map((bot) => (
-					<GroupMemberBotCard bot={bot} key={bot.id} onRemove={() => onRemoveMember(bot)} />
+					<GroupMemberBotCard bot={bot} disabled={!canRemove} key={bot.id} onRemove={() => onRemoveMember(bot)} />
 				))}
-				<button className="bot-group-ghost-card" disabled={busy} onClick={onAddBots} type="button">
+				<button className="bot-group-ghost-card" disabled={busy || !canAdd} onClick={onAddBots} type="button">
 					<Icon name="plus" size={22} />
 					<span>Add bots</span>
 				</button>
@@ -218,11 +252,11 @@ function BotGroupSection({
 	);
 }
 
-function GroupMemberBotCard({ bot, onRemove }: { bot: PublicBotSummary; onRemove: () => Promise<boolean> }) {
+function GroupMemberBotCard({ bot, disabled, onRemove }: { bot: BotGroupListMember; disabled: boolean; onRemove: () => Promise<boolean> }) {
 	return (
 		<article className="bot-card group-member-card manageable">
 			<div className="actions-overlay">
-				<button className="icon-btn danger" onClick={() => void onRemove()} title="Remove from group" type="button">
+				<button className="icon-btn danger" disabled={disabled} onClick={() => void onRemove()} title="Remove from group" type="button">
 					<Icon name="minusCircle" size={14} />
 				</button>
 			</div>
@@ -252,6 +286,10 @@ function GroupMemberBotCard({ bot, onRemove }: { bot: PublicBotSummary; onRemove
 
 function AddBotsToGroupModal({
 	bots,
+	botsRead,
+	groupsRead,
+	onListRetry,
+	onGroupsRetry,
 	busy,
 	currentUserId,
 	group,
@@ -259,20 +297,26 @@ function AddBotsToGroupModal({
 	onClose,
 	world,
 }: {
-	bots: PublicBotSummary[];
+	bots: BotListItem[];
+	botsRead: ParticipantListRead;
+	groupsRead: ParticipantListRead;
+	onListRetry: () => void;
+	onGroupsRetry: () => void;
 	busy: boolean;
 	currentUserId: string;
-	group: BotGroupSummary | null;
-	onAdd: (group: BotGroupSummary, botIds: string[]) => Promise<boolean>;
+	group: ParticipantGroup | null;
+	onAdd: (group: ParticipantGroup, botIds: string[]) => Promise<boolean>;
 	onClose: () => void;
 	world: WorldView;
 }) {
+	const { participantLists } = useUiText();
 	const [filter, setFilter] = useState("");
 	const [selected, setSelected] = useState<Record<string, boolean>>({});
 
 	useEffect(() => {
 		setFilter("");
 		setSelected({});
+		setAcceptedChange(false);
 	}, [group?.id]);
 
 	const memberIds = useMemo(() => new Set(group?.bots.map((bot) => bot.id) ?? []), [group]);
@@ -284,10 +328,20 @@ function AddBotsToGroupModal({
 		{ key: "mine", title: "My bots", bots: visibleBots.filter((bot) => bot.ownerUserId === currentUserId) },
 		{ key: "other", title: "Other bots", bots: visibleBots.filter((bot) => bot.ownerUserId !== currentUserId) },
 	].filter((item) => item.bots.length > 0), [currentUserId, visibleBots]);
-	const selectedIds = Object.keys(selected).filter((botId) => selected[botId] && !memberIds.has(botId));
+	const selectedIds = bots.filter((bot) => selected[bot.id] && !memberIds.has(bot.id)).map((bot) => bot.id);
+	const changed = Object.keys(selected).some((id) => selected[id] && !selectedIds.includes(id));
+	const [acceptedChange, setAcceptedChange] = useState(false);
+	const botsCurrent = botsRead.kind === "current";
+	const listsCurrent = botsCurrent && groupsRead.kind === "current";
+	const canAdd = listsCurrent && selectedIds.length > 0 && selectedIds.length <= 96;
 
 	async function save(): Promise<void> {
-		if (!group || selectedIds.length === 0) {
+		if (!group || !canAdd) {
+			return;
+		}
+		if (changed) {
+			setAcceptedChange(true);
+			setSelected(Object.fromEntries(selectedIds.map((id) => [id, true])));
 			return;
 		}
 		const ok = await onAdd(group, selectedIds);
@@ -301,14 +355,14 @@ function AddBotsToGroupModal({
 			foot={
 				<>
 					<span className="leftnote">
-						{selectedIds.length === 0 ?
+						{listsCurrent && (selectedIds.length === 0 ?
 							"Pick at least one new bot."
-						:	`${selectedIds.length} bot${selectedIds.length === 1 ? "" : "s"} selected.`}
+						:	`${selectedIds.length} bot${selectedIds.length === 1 ? "" : "s"} selected.`)}
 					</span>
 					<button className="btn ghost" disabled={busy} onClick={onClose} type="button">
 						Cancel
 					</button>
-					<button className="btn primary" disabled={busy || selectedIds.length === 0} onClick={() => void save()} type="button">
+					<button className="btn primary" disabled={busy || !canAdd} onClick={() => void save()} type="button">
 						<Icon name="plus" size={13} />
 						Add selected bots
 					</button>
@@ -319,6 +373,10 @@ function AddBotsToGroupModal({
 			title={group ? `Add bots to ${group.displayTitle}` : "Add bots"}
 			wide
 		>
+			<ParticipantListNotice read={groupsRead} onRetry={onGroupsRetry} />
+			<ParticipantListNotice read={botsRead} onRetry={onListRetry} />
+			{selectedIds.length > 96 && <div role="alert" className="runtime-message">{participantLists.tooMany.replace("{cap}", "96")}</div>}
+			{(changed || acceptedChange) && <div role="alert" className="runtime-message">{participantLists.changedTargets}</div>}
 			<div className="spot-search">
 				<Icon name="search" size={13} />
 				<input
@@ -330,16 +388,16 @@ function AddBotsToGroupModal({
 				/>
 			</div>
 			{bots.length === 0 ?
-				<div className="empty compact-empty">No bots exist in this world yet.</div>
+				botsCurrent && <div className="empty compact-empty">No bots exist in this world yet.</div>
 			: botGroups.length === 0 ?
-				<div className="empty compact-empty">No bots match this filter.</div>
+				botsCurrent && <div className="empty compact-empty">No bots match this filter.</div>
 			:	<div className="bot-picker-groups">
 					{botGroups.map((section) => (
 						<section className="bot-picker-group" key={section.key}>
 							<div className="bot-world-head">
 								<span>{section.title}</span>
 								<span className="bot-world-head-actions">
-									{section.bots.length} bot{section.bots.length === 1 ? "" : "s"}
+									{botsCurrent && `${section.bots.length} bot${section.bots.length === 1 ? "" : "s"}`}
 								</span>
 							</div>
 							<div className="bot-pick-list">
@@ -351,7 +409,7 @@ function AddBotsToGroupModal({
 											<input
 												checked={checked}
 												className="cb"
-												disabled={alreadyMember}
+												disabled={alreadyMember || botsRead.kind !== "current" || groupsRead.kind !== "current"}
 												onChange={(event) => setSelected((current) => ({ ...current, [bot.id]: event.target.checked }))}
 												type="checkbox"
 											/>
@@ -376,7 +434,7 @@ function AddBotsToGroupModal({
 		</Modal>
 	);
 }
-function matchesBotGroupFilter(query: string, group: BotGroupSummary): boolean {
+function matchesBotGroupFilter(query: string, group: ParticipantGroup): boolean {
 	return matchesFilter(
 		query,
 		group.displayTitle,

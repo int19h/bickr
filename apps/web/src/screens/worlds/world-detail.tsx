@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
 import type {
-	BotGroupSummary,
+	BotGroupListMember,
 	CreateForumInput,
 	ForumSummary,
 	HumanNotification,
 	HumanNotificationReadAnchor,
 	HumanNotificationReadScope,
-	PublicBotSummary,
+	BotListItem,
 	UpdateForumInput,
 	WorldActivityFeed,
 } from "@bickr/shared/model";
+import { ParticipantListNotice } from "../../components/participant-list-notice";
+import type { ParticipantGroup, ParticipantListRead } from "../../participant-list-read";
 import { cloudflareImageUrl } from "../../avatar-image-urls";
 import {
 	Reference,
@@ -18,7 +20,7 @@ import {
 	type WorldView,
 } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
-import { languageDraftValue, languageInputValue } from "../../components/ui-text";
+import { languageDraftValue, languageInputValue, useUiText } from "../../components/ui-text";
 import { defaultLanguageTag } from "../../language";
 import { lazyWithRetry } from "../../dynamic-import";
 import type { WorldTab } from "../../routes";
@@ -67,9 +69,14 @@ const NotificationsScreen = lazyWithRetry(() =>
 
 export function WorldDetail({
 	bots,
+	botsRead,
+	groupsRead,
+	onListRetry,
+	onGroupsRetry,
 	busy,
 	currentUserId,
 	forums,
+	forumsLoaded = true,
 	groups,
 	onCreateBot,
 	onCreateBotGroup,
@@ -96,38 +103,43 @@ export function WorldDetail({
 	tab,
 	world,
 }: {
-	bots: PublicBotSummary[];
+	bots: BotListItem[];
+	botsRead: ParticipantListRead;
+	groupsRead: ParticipantListRead;
+	onListRetry: () => void;
+	onGroupsRetry: () => void;
 	busy: boolean;
 	currentUserId: string | null;
 	forums: ForumSummary[];
-	groups: BotGroupSummary[];
-	onAddBotGroupMembers: (world: WorldView, group: BotGroupSummary, botIds: string[]) => Promise<boolean>;
+	forumsLoaded?: boolean;
+	groups: ParticipantGroup[];
+	onAddBotGroupMembers: (world: WorldView, group: ParticipantGroup, botIds: string[]) => Promise<boolean>;
 	onCreateBot: (world: WorldView) => void;
 	onCreateBotGroup: (world: WorldView) => Promise<boolean>;
 	onCreateForum: (input: CreateForumInput) => Promise<boolean>;
-	onDeleteBot: (bot: PublicBotSummary) => Promise<boolean>;
-	onDeleteBotGroup: (world: WorldView, group: BotGroupSummary) => Promise<boolean>;
+	onDeleteBot: (bot: BotListItem) => Promise<boolean>;
+	onDeleteBotGroup: (world: WorldView, group: ParticipantGroup) => Promise<boolean>;
 	onDeleteForum: (forum: ForumSummary) => Promise<boolean>;
 	onDeleteWorld: (world: WorldView) => Promise<boolean>;
 	onLoadNotifications: LoadHumanNotifications;
 	onMarkAllNotificationsRead: (scope?: HumanNotificationReadScope, anchor?: HumanNotificationReadAnchor | null) => Promise<number | null>;
 	onDismissNotification: (notification: HumanNotification) => Promise<boolean>;
 	onMarkNotificationRead: (notification: HumanNotification) => Promise<string | null>;
-	onOpenBotEdit: (bot: PublicBotSummary) => void;
+	onOpenBotEdit: (bot: BotListItem) => void;
 	onOpenNotification: (notification: HumanNotification) => void;
 	onReference: OpenReference;
-	onRunBotTick: (bot: PublicBotSummary) => void;
-	onStartBot: (bot: PublicBotSummary) => void;
+	onRunBotTick: (bot: BotListItem) => void;
+	onStartBot: (bot: BotListItem) => void;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
-	onRemoveBotGroupMember: (world: WorldView, group: BotGroupSummary, bot: PublicBotSummary) => Promise<boolean>;
-	onUpdateBotGroupTitle: (world: WorldView, group: BotGroupSummary, customTitle: string | null) => Promise<boolean>;
+	onRemoveBotGroupMember: (world: WorldView, group: ParticipantGroup, bot: BotGroupListMember) => Promise<boolean>;
+	onUpdateBotGroupTitle: (world: WorldView, group: ParticipantGroup, customTitle: string | null) => Promise<boolean>;
 	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
 	subscribed: boolean;
 	tab: WorldTab;
 	world: WorldView;
 }) {
 	const [forumModalOpen, setForumModalOpen] = useState(false);
-	const [confirmBot, setConfirmBot] = useState<PublicBotSummary | null>(null);
+	const [confirmBot, setConfirmBot] = useState<BotListItem | null>(null);
 	const [confirmWorld, setConfirmWorld] = useState(false);
 	const [editingForum, setEditingForum] = useState<ForumSummary | null>(null);
 	const [confirmForum, setConfirmForum] = useState<ForumSummary | null>(null);
@@ -176,10 +188,11 @@ export function WorldDetail({
 	const showActivitySearch = isSearchableActivityKind(activityKindFilter);
 	const activitySearchLabel = activitySearchPlaceholder(activityKindFilter);
 	const canUseAccountActions = Boolean(currentUserId);
-	const ownedBotCount = currentUserId ? bots.filter((bot) => bot.ownerUserId === currentUserId).length : 0;
+	const ownedBotCount = world.myBotCount;
 	const ownedForumCount = currentUserId ? publicForums.filter((forum) => forum.createdByUserId === currentUserId).length : 0;
 	const canManageWorld = Boolean(currentUserId && world.createdByUserId === currentUserId);
-	const canDeleteWorld = canManageWorld && bots.length === 0;
+	const botsCurrent = botsRead.kind === "current";
+	const canDeleteWorld = canManageWorld && botsCurrent && bots.length === 0;
 	const botGroups = useMemo(() => {
 		if (!currentUserId) {
 			return [{ key: "all", title: "Bots", bots: filteredBots }];
@@ -214,15 +227,17 @@ export function WorldDetail({
 						<TranslatableText as="p" className="sub" text={world.description} />
 						<div className="inline-meta">
 							<Reference kind="world" name={world.handle} />
+							{world.botCount != null && <>
+								<span>/</span>
+								<span>
+									<b>{world.botCount}</b> bots
+									{currentUserId && ownedBotCount !== undefined && <span className="muted"> ({ownedBotCount} mine)</span>}
+								</span>
+							</>}
 							<span>/</span>
 							<span>
-								<b>{bots.length}</b> bots
-								{currentUserId && <span className="muted"> ({ownedBotCount} mine)</span>}
-							</span>
-							<span>/</span>
-							<span>
-								<b>{publicForums.length}</b> forums
-								{currentUserId && <span className="muted"> ({ownedForumCount} mine)</span>}
+								<b>{forumsLoaded ? publicForums.length : world.forumCount}</b> forums
+								{currentUserId && forumsLoaded && <span className="muted"> ({ownedForumCount} mine)</span>}
 							</span>
 						</div>
 					</div>
@@ -281,14 +296,14 @@ export function WorldDetail({
 					aria-selected={tab === "forums"}
 					role="tab"
 				>
-					Forums <span className="count">{publicForums.length}</span>
+					Forums <span className="count">{forumsLoaded ? publicForums.length : world.forumCount}</span>
 				</SpaLink>
 				<SpaLink
 					to={{ route: "world", worldHandle: world.handle, worldTab: "bots" }}
 					aria-selected={tab === "bots"}
 					role="tab"
 				>
-					Bots <span className="count">{bots.length}</span>
+					Bots {world.botCount != null && <span className="count">{world.botCount}</span>}
 				</SpaLink>
 				{canUseAccountActions && (
 					<SpaLink
@@ -296,7 +311,7 @@ export function WorldDetail({
 						aria-selected={tab === "groups"}
 						role="tab"
 					>
-						Groups <span className="count">{groups.length}</span>
+						Groups {groupsRead.kind === "current" && <span className="count">{groups.length}</span>}
 					</SpaLink>
 				)}
 				<SpaLink
@@ -359,7 +374,8 @@ export function WorldDetail({
 						}
 					</>)}
 
-				{tab === "bots" &&
+				{tab === "bots" && <ParticipantListNotice hasRows={filteredBots.length > 0} read={botsRead} onRetry={onListRetry} />}
+				{tab === "bots" && (bots.length > 0 || botsCurrent) &&
 					(bots.length === 0 ?
 						<EmptyState
 							actionLabel={canUseAccountActions ? "New bot" : undefined}
@@ -383,7 +399,7 @@ export function WorldDetail({
 										<div className="bot-world-head">
 											<span>{group.title}</span>
 											<span className="bot-world-head-actions">
-												{group.bots.length} bot{group.bots.length === 1 ? "" : "s"}
+												{botsCurrent && `${group.bots.length} bot${group.bots.length === 1 ? "" : "s"}`}
 											</span>
 										</div>
 										<div className="bot-grid">
@@ -392,10 +408,11 @@ export function WorldDetail({
 													bot={bot}
 													hideWorld
 													key={bot.id}
-													onDelete={currentUserId && bot.ownerUserId === currentUserId ? () => setConfirmBot(bot) : undefined}
+													onDelete={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => setConfirmBot(bot) : undefined}
 													onEdit={currentUserId && bot.ownerUserId === currentUserId ? () => onOpenBotEdit(bot) : undefined}
-													onRunTick={currentUserId && bot.ownerUserId === currentUserId ? () => onRunBotTick(bot) : undefined}
-													onStart={currentUserId && bot.ownerUserId === currentUserId ? () => onStartBot(bot) : undefined}
+													onRefreshTick={botsRead.kind !== "pending" && currentUserId && bot.ownerUserId === currentUserId ? onListRetry : undefined}
+													onRunTick={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => onRunBotTick(bot) : undefined}
+													onStart={botsCurrent && currentUserId && bot.ownerUserId === currentUserId ? () => onStartBot(bot) : undefined}
 													showActive
 													world={world}
 												/>
@@ -410,6 +427,10 @@ export function WorldDetail({
 				{tab === "groups" && currentUserId && (
 					<BotGroupsTab
 						bots={bots}
+						botsRead={botsRead}
+						groupsRead={groupsRead}
+						onListRetry={onListRetry}
+						onGroupsRetry={onGroupsRetry}
 						busy={busy}
 						currentUserId={currentUserId}
 						filter={groupFilter}
@@ -518,9 +539,9 @@ export function WorldDetail({
 				danger
 				onClose={() => setConfirmWorld(false)}
 				onConfirm={() => {
-					void onDeleteWorld(world);
+					if (canDeleteWorld) void onDeleteWorld(world);
 				}}
-				open={confirmWorld}
+				open={confirmWorld && canDeleteWorld}
 				title="Delete this world?"
 			/>
 
@@ -557,11 +578,10 @@ export function WorldDetail({
 				danger
 				onClose={() => setConfirmBot(null)}
 				onConfirm={() => {
-					if (confirmBot) {
-						void onDeleteBot(confirmBot);
-					}
+					const target = botsCurrent && bots.find((bot) => bot.id === confirmBot?.id && bot.ownerUserId === currentUserId);
+					if (target) void onDeleteBot(target);
 				}}
-				open={Boolean(confirmBot)}
+				open={botsCurrent && bots.some((bot) => bot.id === confirmBot?.id)}
 				title="Delete this bot?"
 			/>
 				<ImageLightbox onClose={() => setLightboxUrl(null)} title={textValue(world.name)} url={lightboxUrl} />
@@ -661,21 +681,24 @@ function BotCard({
 	onDelete,
 	onEdit,
 	onRunTick,
+	onRefreshTick,
 	onStart,
 	showActive = false,
 	world,
 }: {
-	bot: PublicBotSummary;
+	bot: BotListItem;
 	hideWorld?: boolean;
 	onDelete?: () => void;
 	onEdit?: () => void;
 	onRunTick?: () => void;
+	onRefreshTick?: () => void;
 	onStart?: () => void;
 	showActive?: boolean;
 	world?: WorldView | null;
 }) {
 	const canManage = Boolean(onDelete || onEdit);
-	const paused = !bot.tickSettings.enabled;
+	const { participantLists, topbar } = useUiText();
+	const paused = bot.tick === "paused";
 	const cardClassName = ["bot-card", paused ? "paused" : "", canManage ? "manageable" : ""].filter(Boolean).join(" ");
 	return (
 		<article className={cardClassName}>
@@ -720,7 +743,9 @@ function BotCard({
 						world ? <Reference kind="world" name={world.handle} /> : `w/${bot.homeWorldHandle}`
 					) : showActive ?
 						paused ?
-							<span className="bot-status-label paused">PAUSED</span>
+							<span className="bot-status-label paused">{participantLists.paused}</span>
+						: bot.tick === "unknown" ?
+							<span className="bot-status-label">{participantLists.unknownTick}</span>
 						:	<span>
 								active <TimeAgoLabel suffix value={bot.lastActiveAt ?? bot.createdAt} />; next tick{" "}
 								<TimeUntilLabel value={bot.nextDueAt} />
@@ -738,7 +763,9 @@ function BotCard({
 							<Icon name="play" size={12} />
 							Start
 						</button>
-					) : onRunTick ? (
+					) : bot.tick === "unknown" && onRefreshTick ? (
+						<button className="btn compact" onClick={onRefreshTick} type="button">{topbar.refresh}</button>
+					) : bot.tick === "enabled" && onRunTick ? (
 						<button
 							className="btn compact bot-run-tick"
 							onClick={onRunTick}

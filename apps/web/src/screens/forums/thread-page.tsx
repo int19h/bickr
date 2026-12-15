@@ -1,6 +1,7 @@
+import type { ParticipantListRead } from "../../participant-list-read";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
-	BotSummary,
+	OwnedBotListItem,
 	CommentDocument,
 	ForumSummary,
 	HumanSubscription,
@@ -57,7 +58,9 @@ type ThreadPageProps = {
 	onReference: OpenReference;
 	onRefresh: () => Promise<ThreadDocument | null>;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
-	ownedBots: BotSummary[];
+	ownedBots: OwnedBotListItem[];
+	ownedBotsRead: ParticipantListRead;
+	onReadOwnedBots: () => Promise<OwnedBotListItem[] | null>;
 	subscriptions: HumanSubscription[];
 	targetCommentId: string | null;
 	thread: ThreadDocument | null;
@@ -98,6 +101,8 @@ function ThreadPageBody({
 	onRefresh,
 	onToggleSubscription,
 	ownedBots,
+	ownedBotsRead,
+	onReadOwnedBots,
 	subscriptions,
 	targetCommentId,
 	thread,
@@ -322,6 +327,8 @@ function ThreadPageBody({
 						selectionCapture.reset();
 					}}
 					ownedBots={ownedBots}
+					ownedBotsRead={ownedBotsRead}
+					onReadOwnedBots={onReadOwnedBots}
 					targetType="threads"
 					threadIds={[thread.id]}
 					world={world}
@@ -338,6 +345,8 @@ function ThreadPageBody({
 						selectionCapture.reset();
 					}}
 					ownedBots={ownedBots}
+					ownedBotsRead={ownedBotsRead}
+					onReadOwnedBots={onReadOwnedBots}
 					targetType="comments"
 					threadId={thread.id}
 					threadIds={[]}

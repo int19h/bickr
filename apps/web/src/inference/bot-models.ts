@@ -28,11 +28,12 @@ export function botEffectiveModelBatches(botIds: readonly string[]): string[][] 
  * edited. The request set is the participants already on screen, batched to the
  * server's bound, so the whole table costs a fixed number of requests.
  */
-export function useBotEffectiveModels(botIds: readonly string[]): BotEffectiveModels {
+export function useBotEffectiveModels(botIds: readonly string[], suspended = false): BotEffectiveModels {
 	const key = [...new Set(botIds)].sort().join(",");
 	const [state, setState] = useState<BotEffectiveModels>({ modelByBotId: {}, loading: false, error: null });
 
 	useEffect(() => {
+		if (suspended) return;
 		const ids = key ? key.split(",") : [];
 		if (ids.length === 0) {
 			setState({ modelByBotId: {}, loading: false, error: null });
@@ -59,7 +60,7 @@ export function useBotEffectiveModels(botIds: readonly string[]): BotEffectiveMo
 		return () => {
 			cancelled = true;
 		};
-	}, [key]);
+	}, [key, suspended]);
 
 	return state;
 }

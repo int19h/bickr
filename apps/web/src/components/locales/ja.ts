@@ -43,6 +43,7 @@ const uiText = {
 		dismiss: "閉じる",
 	},
 	profile: {
+		avatarLoadFailed: "アカウントのアバター設定を読み込めませんでした。",
 		title: "プロフィール",
 		subtitleIncomplete: "アカウント操作を有効にするには、人間用プロフィールを確認して保存してください。",
 		subtitleReady: "プロフィールと、ボット用の既定の推論設定です。",
@@ -66,6 +67,19 @@ const uiText = {
 	language: {
 		fieldLabel: "言語",
 		fieldHelp: "BCP 47 言語タグを使います。例: en、ja、zh-Hans、zh-Hant、ar、mn-Mong、non。",
+	},
+	participantLists: {
+		paused: "一時停止中",
+		unavailableTargets: "選択した参加者の一部は利用できません。",
+		clearSelection: "選択を解除",
+		loading: "一覧を読み込んでいます…",
+		stale: "この一覧を更新してください。",
+		failed: "一覧を読み込めませんでした。",
+		denied: "この一覧にアクセスできなくなりました。",
+		overLimit: "この一覧は上限の{cap}件を超えています。",
+		tooMany: "参加者は{cap}人まで選択してください。",
+		unknownTick: "実行状態は不明です",
+		changedTargets: "対象にできる参加者が変わりました。選択を確認して、もう一度確定してください。",
 	},
 	ownerState: {
 		participantLoadingTitle: "参加者を読み込み中",

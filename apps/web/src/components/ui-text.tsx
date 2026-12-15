@@ -44,6 +44,7 @@ export type UiText = {
 		dismiss: string;
 	};
 	profile: {
+		avatarLoadFailed: string;
 		title: string;
 		subtitleIncomplete: string;
 		subtitleReady: string;
@@ -67,6 +68,19 @@ export type UiText = {
 	language: {
 		fieldLabel: string;
 		fieldHelp: string;
+	};
+	participantLists: {
+		unavailableTargets: string;
+		paused: string;
+		clearSelection: string;
+		loading: string;
+		stale: string;
+		failed: string;
+		denied: string;
+		overLimit: string;
+		tooMany: string;
+		unknownTick: string;
+		changedTargets: string;
 	};
 	ownerState: {
 		participantLoadingTitle: string;

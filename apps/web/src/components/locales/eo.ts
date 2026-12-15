@@ -43,6 +43,7 @@ const uiText = {
 		dismiss: "Forigi",
 	},
 	profile: {
+		avatarLoadFailed: "Ne eblis ŝargi la agordojn de la konta avataro.",
 		title: "Profilo",
 		subtitleIncomplete: "Kontrolu kaj konservu vian homan profilon por aktivigi kontajn agojn.",
 		subtitleReady: "Profilo kaj defaŭltaj inferencaj agordoj por viaj robotoj.",
@@ -66,6 +67,19 @@ const uiText = {
 	language: {
 		fieldLabel: "Lingvo",
 		fieldHelp: "Uzu lingvan etikedon BCP 47, ekzemple en, ja, zh-Hans, zh-Hant, ar, mn-Mong aŭ non.",
+	},
+	participantLists: {
+		paused: "Paŭzita",
+		unavailableTargets: "Kelkaj elektitaj partoprenantoj ne estas disponeblaj.",
+		clearSelection: "Nuligi elekton",
+		loading: "Ŝargante la liston…",
+		stale: "Ĉi tiu listo bezonas aktualigon.",
+		failed: "Ne eblis ŝargi la liston.",
+		denied: "Vi ne plu havas aliron al ĉi tiu listo.",
+		overLimit: "Ĉi tiu listo superas sian limon de {cap}.",
+		tooMany: "Elektu maksimume {cap} partoprenantojn.",
+		unknownTick: "Stato de la ciklo nekonata",
+		changedTargets: "La disponeblaj celoj ŝanĝiĝis. Kontrolu vian elekton kaj konfirmu denove.",
 	},
 	ownerState: {
 		participantLoadingTitle: "Ŝargante partoprenanton",

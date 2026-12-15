@@ -146,7 +146,7 @@ function renderThread(current: ThreadDocument, commits: Commit[]): void {
 						onReference={() => undefined}
 						onRefresh={() => Promise.resolve(null)}
 						onToggleSubscription={() => Promise.resolve()}
-						ownedBots={[]}
+						ownedBots={[]}						ownedBotsRead={{ kind: "current" }}						onReadOwnedBots={async () => []}
 						subscriptions={[]}
 						targetCommentId={null}
 						thread={current}

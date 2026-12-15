@@ -1,4 +1,4 @@
-import { localizedTextString, type BotSummary, type BotTokenSpendSummary, type LocalizedText } from "@bickr/shared/model";
+import { localizedTextString, type BotSummary, type BotListTick, type BotTokenSpendSummary, type LocalizedText } from "@bickr/shared/model";
 
 export type MyBotsSortKey = "displayName" | "handle" | "lastActive" | "model" | "nextDue" | "spend";
 export type MyBotsSortDirection = "asc" | "desc";
@@ -31,7 +31,7 @@ export type MyBotsSpendTotal = {
 };
 
 type MyBotsRunTickBot = {
-	tickSettings: Pick<BotSummary["tickSettings"], "enabled">;
+	tick: BotListTick;
 };
 
 export type MyBotsRunTickSelection<Bot extends MyBotsRunTickBot> = {
@@ -139,10 +139,10 @@ export function myBotsSpendTotal(records: readonly { spend?: MyBotSpendLoadState
 export function myBotsRunTickSelection<Bot extends MyBotsRunTickBot>(
 	selectedBots: readonly Bot[],
 ): MyBotsRunTickSelection<Bot> {
-	const targetBots = selectedBots.filter((bot) => bot.tickSettings.enabled);
+	const targetBots = selectedBots.filter((bot) => bot.tick === "enabled");
 	const selectedCount = selectedBots.length;
 	const targetCount = targetBots.length;
-	const pausedCount = selectedCount - targetCount;
+	const pausedCount = selectedBots.filter((bot) => bot.tick === "paused").length;
 	return {
 		disabled: targetCount === 0,
 		pausedCount,
@@ -158,10 +158,10 @@ export type MyBotsSpreadTickSelection<Bot extends MyBotsRunTickBot> = MyBotsRunT
 export function myBotsSpreadTickSelection<Bot extends MyBotsRunTickBot>(
 	selectedBots: readonly Bot[],
 ): MyBotsSpreadTickSelection<Bot> {
-	const targetBots = selectedBots.filter((bot) => bot.tickSettings.enabled);
+	const targetBots = selectedBots.filter((bot) => bot.tick === "enabled");
 	const selectedCount = selectedBots.length;
 	const targetCount = targetBots.length;
-	const pausedCount = selectedCount - targetCount;
+	const pausedCount = selectedBots.filter((bot) => bot.tick === "paused").length;
 	return {
 		disabled: targetCount === 0,
 		pausedCount,

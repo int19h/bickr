@@ -1,5 +1,6 @@
 import {
 	localizedTextString,
+	type BotListTick,
 } from "@bickr/shared/model";
 import {
 	formatShortDate,
@@ -74,12 +75,12 @@ export function sortByHandle<T extends { handle: string }>(items: T[]): T[] {
 
 type CardSortableBot = {
 	handle: string;
-	tickSettings: { enabled: boolean };
+	tick: BotListTick;
 };
 
 function compareBotCardOrder(left: CardSortableBot, right: CardSortableBot): number {
-	const leftPaused = !left.tickSettings.enabled;
-	const rightPaused = !right.tickSettings.enabled;
+	const leftPaused = left.tick === "paused";
+	const rightPaused = right.tick === "paused";
 	if (leftPaused !== rightPaused) {
 		return leftPaused ? -1 : 1;
 	}

@@ -20,7 +20,21 @@ import { inferenceEditorFields } from "./inference/field-model";
 const en = "en" as LanguageTag;
 const now = "2026-12-14T10:00:00.000Z";
 
+function compactFixtureRow(bot: BotSummary | ReturnType<typeof publicParticipantSummary>) {
+	const { id, handle, homeWorldHandle, homeWorldId, ownerUserId, owner, displayName, shortBio, avatarUrl, avatarCrop,
+		createdAt, updatedAt, tickSettings, lastActiveAt, nextDueAt } = bot;
+	return {
+		id, handle, homeWorldHandle, homeWorldId, ownerUserId, owner, displayName, shortBio, avatarUrl, avatarCrop, createdAt, updatedAt,
+		tick: tickSettings?.enabled === true ? "enabled" : tickSettings?.enabled === false ? "paused" : "unknown",
+		lastActiveAt, nextDueAt, linkedSourceBotId: bot.cloneSource && "linked" in bot.cloneSource && bot.cloneSource.linked
+			? bot.cloneSource.sourceBotId : null,
+	};
+}
+
 function okJson(data: unknown, status = 200): Response {
+	if (data && typeof data === "object" && "bots" in data && Array.isArray(data.bots)) {
+		data = { ...data, bots: data.bots.map((bot) => "tick" in bot ? bot : compactFixtureRow(bot)) };
+	}
 	return new Response(JSON.stringify({ ok: true, data }), {
 		status,
 		headers: { "content-type": "application/json" },
@@ -238,7 +252,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 				return Promise.resolve(okJson({ worldId: second.id, bots: [] }));
 			}
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -303,7 +317,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
 			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -364,7 +378,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [aliceScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") {
 				return Promise.resolve(okJson({
 					unreadCount: 1,
@@ -444,7 +458,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			}
 			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [publicParticipantSummary(aliceScout)] }));
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(errJson("unauthorized", "Unauthorized", 401));
@@ -522,7 +536,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [aliceScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -590,7 +604,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			}
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
 			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: primary.id, bots: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -660,7 +674,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			}
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
 			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: worldA.id, bots: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -738,7 +752,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [aliceScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -811,7 +825,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [currentOwnedScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -851,11 +865,15 @@ describe("App minimal public-fields regressions (round 2)", () => {
 		let sessionUser: PublicUser = alice;
 		let holdWorlds = false;
 		let denyOwnedWorld = false;
+		let releaseSession: ((response: Response) => void) | null = null;
 		const pendingWorlds: Array<(response: Response) => void> = [];
 
 		vi.stubGlobal("fetch", (input: string | URL) => {
 			const url = new URL(typeof input === "string" ? input : input.toString(), "http://localhost");
-			if (url.pathname === "/api/session") return Promise.resolve(okJson({ authenticated: true, user: sessionUser }));
+			if (url.pathname === "/api/session") {
+				if (holdWorlds) return new Promise<Response>((resolve) => { releaseSession = resolve; });
+				return Promise.resolve(okJson({ authenticated: true, user: sessionUser }));
+			}
 			if (url.pathname === "/api/me/profile") return Promise.resolve(okJson({ profile: { ...sessionUser, inferenceSettings: {} } }));
 			if (url.pathname === "/api/me/bots") return Promise.resolve(okJson({ bots: [] }));
 			if (url.pathname === "/api/worlds") {
@@ -868,7 +886,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			}
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
 			if (url.pathname.endsWith("/bots")) return Promise.resolve(okJson({ worldId: primary.id, bots: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -880,7 +898,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 		await act(async () => { root.render(<App />); });
 		await waitForUi(() => (box.textContent ?? "").includes("hu/alice") && Boolean(findButton(box, "Refresh")));
 
-		// Refresh Worlds after session switches to Bob, holding /api/worlds.
+		// Hold both boot reads so the editor opens before the viewer changes.
 		sessionUser = bob;
 		holdWorlds = true;
 		denyOwnedWorld = true;
@@ -897,11 +915,8 @@ describe("App minimal public-fields regressions (round 2)", () => {
 		await setControlValue(descArea, "UNSAVED DESCRIPTION DRAFT");
 		expect(promptArea.value).toBe("UNSAVED OWNER DRAFT");
 
-		// Release /api/worlds so Bob becomes the displayed viewer and World Edit flips to read-only View world.
-		holdWorlds = false;
-		await act(async () => {
-			pendingWorlds.pop()!(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 0 })] }));
-		});
+		// The new viewer is published as soon as the session resolves.
+		await act(async () => releaseSession!(okJson({ authenticated: true, user: sessionUser })));
 		await waitForUi(() => (box.textContent ?? "").includes("hu/bob") && (box.textContent ?? "").includes("View world"));
 
 		const readonlyTextareas = [...box.querySelectorAll<HTMLTextAreaElement>("textarea")].map((el) => el.value);
@@ -909,6 +924,10 @@ describe("App minimal public-fields regressions (round 2)", () => {
 		expect(readonlyTextareas).toContain("Public description.");
 		expect(readonlyTextareas.join("\n")).not.toContain("UNSAVED OWNER DRAFT");
 		expect(readonlyTextareas.join("\n")).not.toContain("UNSAVED DESCRIPTION DRAFT");
+		holdWorlds = false;
+		await act(async () => pendingWorlds.pop()!(okJson({
+			worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 0 })],
+		})));
 	});
 
 	it("Round 3 Finding 3: untouched forms accept fresh values, dirty forms keep edits, and late prior-visit saves apply cleanly", async () => {
@@ -959,7 +978,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [currentBot], init?.method);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -1079,7 +1098,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [aliceScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -1145,7 +1164,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			const detail = detailResponse(url.pathname, [currentBot], init?.method);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+			if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 			if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 			if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 			if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -1222,7 +1241,7 @@ describe("App minimal public-fields regressions (round 2)", () => {
 				const detail = detailResponse(url.pathname, [scout]);
 				if (detail) return Promise.resolve(detail);
 				if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
-				if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ groups: [] }));
+				if (url.pathname.endsWith("/groups")) return Promise.resolve(okJson({ members: [], groups: [] }));
 				if (url.pathname === "/api/me/notifications") return Promise.resolve(okJson({ unreadCount: 0, notifications: [] }));
 				if (url.pathname === "/api/me/subscriptions") return Promise.resolve(okJson({ subscriptions: [] }));
 				if (url.pathname === "/api/me/auth/credentials") return Promise.resolve(okJson({ credentials: [], nextCursor: null }));
@@ -1324,17 +1343,19 @@ function participantFixture() {
 		const custom = routes.get(`${method} ${path}`);
 		if (custom) return custom(init);
 		if (path === "/api/session") return okJson({ authenticated: true, user: result.viewer });
+		if (path === "/api/me/auth/credentials") return okJson({ credentials: [], nextCursor: null });
 		if (path === "/api/me/profile") return okJson({ profile: { ...result.viewer, inferenceSettings: {} } });
 		if (path === "/api/worlds") return okJson({
 			worlds: [primary, second].map((world) => publicWorldListSummary(world, { forumCount: 0, botCount: 2 })),
 		});
 		const values = [...rows.values()];
 		if (path === "/api/me/bots") return okJson({ bots: values.filter((bot) => bot.ownerUserId === result.viewer.id) });
-		if (path.endsWith("/bots")) return okJson({ bots: [], worldId: primary.id });
+		const worldId = path.includes("/second/") ? second.id : primary.id;
+		if (path.endsWith("/bots")) return okJson({ bots: [], worldId });
 		const detail = detailResponse(path, values, method);
 		if (detail) return detail;
 		if (path.endsWith("/forums")) return okJson({ forums: [] });
-		if (path.endsWith("/groups")) return okJson({ groups: [] });
+		if (path.endsWith("/groups")) return okJson({ members: [], groups: [], worldId });
 		if (path.endsWith("/subscriptions")) return okJson({ subscriptions: [] });
 		if (path.endsWith("/notifications")) return okJson({ unreadCount: 0, notifications: [] });
 		if (path.endsWith("/discord-invite")) return okJson({ dismissed: true });
@@ -1420,6 +1441,99 @@ async function click(label: string, container: HTMLElement = box) {
 }
 
 describe("participant detail visits", () => {
+	it.each(["owner", "profile"] as const)("starts both private reads before worlds and waits when %s fails", async (fails) => {
+		const { routes, requests, alice, primary } = participantFixture();
+		const worlds = holdResponse();
+		const profile = holdResponse();
+		const fleet = holdResponse();
+		routes.set("GET /api/worlds", () => worlds.promise);
+		routes.set("GET /api/me/profile", () => profile.promise);
+		routes.set("GET /api/me/bots", () => fleet.promise);
+		await openApp("/me/bots");
+		expect(requests.filter((path) => path === "GET /api/session")).toHaveLength(1);
+		expect(requests.filter((path) => path === "GET /api/me/profile")).toHaveLength(1);
+		expect(requests.filter((path) => path === "GET /api/me/bots?view=list")).toHaveLength(1);
+		expect(box.textContent).toContain("Loading local data...");
+		await worlds.resolve(okJson({ worlds: [publicWorldListSummary(primary, { botCount: 2, forumCount: 0 })] }));
+		await (fails === "owner" ? fleet : profile).resolve(outage());
+		expect(box.textContent).toContain("Loading local data...");
+		if (fails === "owner") await profile.resolve(okJson({ profile: { ...alice, inferenceSettings: {} } }));
+		else await fleet.resolve(okJson({ bots: [] }));
+		await flushUi();
+		expect(box.textContent).not.toContain("Loading local data...");
+		expect(box.querySelector(".toast-error")).not.toBeNull();
+		expect(box.textContent).toContain(fails === "owner" ? "Could not load the list." : "You do not own any bots yet");
+	});
+
+	it("keeps My Bots loading after opening a direct participant before the fleet is ready", async () => {
+		const { routes, scout } = participantFixture();
+		const fleet = holdResponse();
+		routes.set("GET /api/me/bots", () => fleet.promise);
+		await openApp("/w/primary/u/scout");
+		expect(box.textContent).toContain("Owned scout");
+		await navigateTo("/me/bots");
+		expect(box.textContent).toContain("Loading the list…");
+		expect(box.textContent).not.toContain("Loading local data...");
+		expect(box.textContent).not.toContain("You do not own any bots yet");
+		await fleet.resolve(okJson({ bots: [scout] }));
+		expect(box.textContent).toContain("Owned scout");
+	});
+
+	it("holds world deletion and uses the summary count until its full world list arrives", async () => {
+		const { routes, primary } = participantFixture();
+		const worldList = holdResponse();
+		const groups = holdResponse();
+		routes.set("GET /api/worlds/primary/bots", () => worldList.promise);
+		routes.set("GET /api/worlds/primary/groups", () => groups.promise);
+		await openApp("/w/primary?tab=bots");
+		const deleteButton = () => [...box.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+			button.title === "Delete all bots in this world first" || button.title === "Delete world");
+		expect(box.textContent).toContain("Loading the list…");
+		expect(box.textContent).not.toContain("No bots in this world");
+		expect(box.textContent).toContain("2 bots");
+		expect(deleteButton()?.disabled).toBe(true);
+		await worldList.resolve(okJson({ worldId: primary.id, bots: [] }));
+		expect(deleteButton()?.disabled).toBe(false);
+		await click("Delete");
+		expect(document.querySelector("[role='dialog']")?.textContent).toContain("Delete this world?");
+		await groups.resolve(okJson({ worldId: primary.id, groups: [], members: [] }));
+	});
+
+	it.each(["different", "same"] as const)("rejects the old boot fleet after sign-out and login as the %s viewer", async (next) => {
+		const fixture = participantFixture();
+		const { routes, requests, scout, alice } = fixture;
+		const oldFleet = holdResponse();
+		routes.set("GET /api/me/bots", () => oldFleet.promise);
+		await openApp("/w/primary/u/scout");
+		expect(box.textContent).toContain("Owned scout");
+		await navigateTo("/");
+		routes.set("GET /api/session", () => okJson({ authenticated: false, user: null }));
+		await click("Refresh");
+		routes.delete("GET /api/session");
+		fixture.viewer = next === "same" ? alice : makeUser("usr_else", "else-user", "Else User");
+		const current = { ...scout, id: "bot_new", ownerUserId: fixture.viewer.id, displayName: localizedText("Current owner row", en) };
+		routes.set("GET /api/me/bots", () => okJson({ bots: [current] }));
+		await click("Refresh");
+		await oldFleet.resolve(okJson({ bots: [scout] }));
+		await navigateTo("/me/bots");
+		expect(box.textContent).toContain("Current owner row");
+		expect(box.textContent).not.toContain("Owned scout");
+		expect(requests.filter((path) => path === "GET /api/me/profile")).toHaveLength(2);
+		expect(requests.filter((path) => path === "GET /api/me/bots?view=list")).toHaveLength(2);
+	});
+
+	it("loads one profile and fleet before delayed worlds for an incomplete account", async () => {
+		const fixture = participantFixture();
+		fixture.viewer = { ...fixture.alice, profileComplete: false };
+		const worlds = holdResponse();
+		fixture.routes.set("GET /api/worlds", () => worlds.promise);
+		await openApp("/");
+		expect(fixture.requests.filter((path) => path === "GET /api/me/profile")).toHaveLength(1);
+		expect(fixture.requests.filter((path) => path === "GET /api/me/bots?view=list")).toHaveLength(1);
+		await worlds.resolve(okJson({ worlds: [] }));
+		expect(location.pathname).toBe("/me/profile");
+	});
+
 	it.each([
 		["", "Owned scout"],
 		["/edit", "Save changes"],
@@ -1434,7 +1548,7 @@ describe("participant detail visits", () => {
 		expect(box.textContent).toContain(readyText);
 		expect(requests.filter((url) => url === `GET ${scoutPublicPath}`)).toHaveLength(1);
 		expect(requests.filter((url) => url === `GET ${scoutDetailPath}`)).toHaveLength(1);
-		expect(requests.filter((url) => url === "GET /api/me/bots")).toHaveLength(1);
+		expect(requests.filter((url) => url === "GET /api/me/bots?view=list")).toHaveLength(1);
 		await list.resolve(suffix === "" ? outage() : okJson({ bots: [] }));
 		await flushUi();
 		expect(box.textContent).toContain(readyText);
@@ -1454,7 +1568,7 @@ describe("participant detail visits", () => {
 		routes.set("GET /api/worlds/primary/bots", () => world.promise.then((response) => response.clone()));
 		routes.set(`PATCH ${scoutDetailPath}`, () => patch.promise);
 		await openApp(scoutEditPath);
-		expect(requests).toContain("GET /api/worlds/primary/bots");
+		expect(requests).toContain("GET /api/worlds/primary/bots?view=list");
 		await setControlValue(textareaWith("Owned bio.")!, "First draft");
 		await click("Save changes");
 		await setControlValue(textareaWith("First draft")!, "Typed during save");
@@ -1462,18 +1576,215 @@ describe("participant detail visits", () => {
 		expect(findButton(box, "Save changes")?.disabled).toBe(true);
 		expect(findButton(box, "Refresh")?.disabled).toBe(true);
 		const saved = { ...scout, displayName: localizedText("Saved Scout name", en), shortBio: localizedText("Normalized bio.", en) };
-		await patch.resolve(okJson({ bot: saved }));
+		// The server projection, as returned by the replacement GETs, supplies
+		// the rows. The write result can normalize detail independently.
+		routes.set("GET /api/me/bots", () => okJson({ bots: [saved] }));
+		routes.set("GET /api/worlds/primary/bots", () => okJson({ bots: [publicParticipantSummary(saved)], worldId: primary.id }));
+		await patch.resolve(okJson({ bot: saved, affectedBots: [] }));
 		if (!listFirst) await lists();
 		expect(textareaWith("Typed during save")).toBeDefined();
 		expect(findButton(box, "Save changes")?.disabled).toBe(false);
 		expect(requests.filter((request) => request === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
-		const worldReads = requests.filter((request) => request === "GET /api/worlds/primary/bots").length;
+		const worldReads = requests.filter((request) => request === "GET /api/worlds/primary/bots?view=list").length;
 		await navigateTo("/w/primary?tab=bots");
 		expect(box.textContent).toContain("Normalized bio.");
 		expect(box.textContent).not.toContain("Owned bio.");
-		expect(requests.filter((request) => request === "GET /api/worlds/primary/bots")).toHaveLength(worldReads);
+		expect(requests.filter((request) => request === "GET /api/worlds/primary/bots?view=list")).toHaveLength(worldReads);
 		await navigateTo("/me/bots");
 		expect(box.querySelector(".bot-table-row")?.textContent).toContain("Saved Scout name");
+	});
+
+	it("keeps a successful edit when lists fail and retries only the read", async () => {
+		const { routes, requests, scout } = participantFixture();
+		const saved = { ...scout, shortBio: localizedText("Saved description.", en) };
+		routes.set(`PATCH ${scoutDetailPath}`, () => {
+			routes.set("GET /api/me/bots", outage);
+			routes.set("GET /api/worlds/primary/bots", outage);
+			return okJson({ bot: saved, affectedBots: [] });
+		});
+		await openApp(scoutEditPath);
+		await setControlValue(textareaWith("Owned bio.")!, "Description to save.");
+		await click("Save changes");
+		expect(textareaWith("Saved description.")).toBeDefined();
+		await navigateTo("/me/bots");
+		expect(box.textContent).toContain("Could not load the list.");
+		const dbRow = { ...saved, displayName: localizedText("Name from the D1 projection", en) };
+		routes.set("GET /api/me/bots", () => okJson({ bots: [dbRow] }));
+		await click("Refresh", box.querySelector(".main")!);
+		expect(box.textContent).toContain("Name from the D1 projection");
+		expect(box.textContent).not.toContain("Could not load the list.");
+		expect(requests.filter((path) => path === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
+	});
+
+	it.each([
+		["owner_participants", 1000, "/api/me/bots", "/me/bots"],
+		["world_participants", 1000, "/api/worlds/primary/bots", "/w/primary?tab=bots"],
+		["group_members", 1000, "/api/worlds/primary/groups", "/w/primary?tab=groups"],
+		["groups", 500, "/api/worlds/primary/groups", "/w/primary?tab=groups"],
+		["group_memberships", 99000, "/api/worlds/primary/groups", "/w/primary?tab=groups"],
+	] as const)("surfaces %s overflow without falling back to a full list", async (collection, cap, endpoint, path) => {
+		const { routes, requests } = participantFixture();
+		routes.set(`GET ${endpoint}`, () => new Response(JSON.stringify({
+			ok: false, error: "list_overflow", message: "The list exceeds its limit.",
+			details: { listOverflow: { collection, cap } },
+		}), { status: 409 }));
+		await openApp(path);
+		expect(box.textContent).toContain(`This list exceeds its limit of ${cap}.`);
+		expect(box.textContent).not.toMatch(/No (bots|groups) in this world|do not own any bots/);
+		if (collection === "world_participants") expect((box.querySelector("button[title='Delete all bots in this world first']") as HTMLButtonElement)?.disabled).toBe(true);
+		expect(requests).not.toContain(`GET ${endpoint}`);
+		expect(requests.filter((entry) => entry === `GET ${endpoint}?view=list`)).toHaveLength(1);
+		await navigateTo("/w/primary/u/scout");
+		expect(box.textContent).toContain("Owned scout");
+	});
+
+	it("waits for complete streamed groups and sources a short write from the next group list", async () => {
+		const { routes, requests, primary } = participantFixture();
+		const group = { id: "grp_one", worldId: primary.id, ownerUserId: primary.createdByUserId, memberIds: [],
+			displayTitle: "Complete group", language: en, customTitle: null, titleSource: "members", createdAt: now, updatedAt: now };
+		let stream!: ReadableStreamDefaultController<Uint8Array>;
+		const body = new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } });
+		routes.set("GET /api/worlds/primary/groups", () => new Response(body));
+		const encode = new TextEncoder();
+		await openApp("/w/primary?tab=groups");
+		const prefix = JSON.stringify({ ok: true, data: { worldId: primary.id, groups: [group], members: [] } });
+		await act(async () => stream.enqueue(encode.encode(prefix.slice(0, -2))));
+		expect(box.textContent).toContain("Loading the list…");
+		expect(box.textContent).not.toContain("Complete group");
+		expect(findButton(box, "New group")).toBeUndefined();
+		await act(async () => { stream.enqueue(encode.encode(prefix.slice(-2))); stream.close(); });
+		await flushUi();
+		expect(box.textContent).toContain("Complete group");
+		routes.set("POST /api/worlds/primary/groups", () => {
+			routes.set("GET /api/worlds/primary/groups", () => okJson({ worldId: primary.id, members: [],
+				groups: [group, { ...group, id: "grp_two", displayTitle: "Title from next GET" }] }));
+			return okJson({ groupId: "grp_two" }, 201);
+		});
+		await click("New group");
+		expect(requests).toContain("POST /api/worlds/primary/groups?reply=short");
+		expect(requests.filter((entry) => entry === "GET /api/worlds/primary/groups?view=list")).toHaveLength(2);
+		expect(box.textContent).toContain("Title from next GET");
+	});
+
+	it("requires at most 96 group additions and refetches after each short group reply", async () => {
+		const { routes, requests, scout, primary } = participantFixture();
+		const candidates = Array.from({ length: 97 }, (_, index) => ({
+			...scout, id: `bot_candidate_${index}`, handle: `candidate-${String(index).padStart(2, "0")}`, tick: "enabled",
+		}));
+		let memberIds: string[] = [];
+		let groupExists = true;
+		let title = "Harbor watch";
+		const groupPath = "/api/worlds/primary/groups/grp_one";
+		const groupListPath = "GET /api/worlds/primary/groups?view=list";
+		routes.set("GET /api/worlds/primary/bots", () => okJson({ worldId: primary.id, bots: candidates }));
+		routes.set("GET /api/worlds/primary/groups", () => okJson({
+			worldId: primary.id, members: candidates.filter((row) => memberIds.includes(row.id)),
+			groups: groupExists ? [{ id: "grp_one", worldId: primary.id, ownerUserId: primary.createdByUserId, memberIds,
+				displayTitle: title, language: en, customTitle: null, titleSource: "custom", createdAt: now, updatedAt: now }] : [],
+		}));
+		routes.set(`POST ${groupPath}/bots`, (init) => {
+			memberIds = JSON.parse(String(init?.body)).botIds;
+			return okJson({ groupId: "grp_one" });
+		});
+		routes.set(`DELETE ${groupPath}/bots/bot_candidate_0`, () => {
+			memberIds = memberIds.filter((id) => id !== "bot_candidate_0");
+			return okJson({ groupId: "grp_one" });
+		});
+		routes.set(`PATCH ${groupPath}`, () => {
+			title = "Title from group GET";
+			return okJson({ groupId: "grp_one" });
+		});
+		routes.set(`DELETE ${groupPath}`, () => {
+			groupExists = false;
+			return okJson({ groupId: "grp_one" });
+		});
+		await openApp("/w/primary?tab=groups");
+		await click("Add bots");
+		const dialog = document.querySelector<HTMLElement>("[role='dialog']")!;
+		const checks = [...dialog.querySelectorAll<HTMLInputElement>("input[type='checkbox']")];
+		expect(checks).toHaveLength(97);
+		await act(async () => { for (const check of checks) check.click(); });
+		expect(findButton(dialog, "Add selected bots")?.disabled).toBe(true);
+		expect(dialog.textContent).toContain("Select at most 96 participants.");
+		expect(requests).not.toContain(`POST ${groupPath}/bots?reply=short`);
+		await act(async () => checks.at(-1)!.click());
+		await click("Add selected bots", dialog);
+		expect(memberIds).toHaveLength(96);
+		expect(box.querySelectorAll(".group-member-card")).toHaveLength(96);
+
+		await act(async () => box.querySelector<HTMLButtonElement>("[title='Remove from group']")!.click());
+		await flushUi();
+		expect(box.querySelectorAll(".group-member-card")).toHaveLength(95);
+		await act(async () => box.querySelector<HTMLButtonElement>("[aria-label='Edit group title']")!.click());
+		await setControlValue(box.querySelector<HTMLInputElement>("[aria-label='Group title']")!, "Draft title");
+		await click("Save");
+		expect(box.textContent).toContain("Title from group GET");
+		await act(async () => box.querySelector<HTMLButtonElement>("[aria-label='Delete group']")!.click());
+		await click("Delete group", document.querySelector<HTMLElement>("[role='dialog']")!);
+		expect(box.textContent).toContain("No groups in this world");
+		expect(requests.filter((path) => path.includes("/groups/grp_one") && !path.startsWith("GET"))).toEqual([
+			`POST ${groupPath}/bots?reply=short`, `DELETE ${groupPath}/bots/bot_candidate_0?reply=short`,
+			`PATCH ${groupPath}?reply=short`, `DELETE ${groupPath}?reply=short`,
+		]);
+		expect(requests.filter((path) => path === groupListPath)).toHaveLength(5);
+	});
+
+	it.each([1000, 1001])("enforces the Spread limit with %s intended ids", async (count) => {
+		const { routes, requests, scout } = participantFixture();
+		const rows = Array.from({ length: count }, (_, index) => ({
+			...scout, id: `bot_fixture_${index}`, handle: `fixture-${index}`, tick: "enabled",
+		}));
+		let sent: string[] | null = null;
+		routes.set("GET /api/me/bots", () => okJson({ bots: rows }));
+		routes.set("POST /api/me/bots/spread-ticks", (init) => {
+			sent = JSON.parse(String(init?.body)).botIds;
+			return okJson({ spread: { scheduled: [], skipped: { paused: 0, running: 0, changed: 0 } } });
+		});
+		await openApp("/me/bots");
+		await act(async () => box.querySelector<HTMLInputElement>("input[aria-label='Select all visible bots']")!.click());
+		await click("Spread ticks");
+		await click("Spread ticks", document.querySelector<HTMLElement>("[role='dialog']")!);
+		if (count === 1000) {
+			expect(sent).toEqual(rows.map((row) => row.id));
+			expect(requests.filter((path) => path === "POST /api/me/bots/spread-ticks?reply=short")).toHaveLength(1);
+		} else {
+			expect(sent).toBeNull();
+			expect(box.textContent).toContain("Select at most 1000 participants.");
+		}
+	}, 20_000);
+
+	it("removes each confirmed child-first deletion and refreshes once after a mixed batch", async () => {
+		const { routes, requests, rows, scout, pip, second } = participantFixture();
+		const child = { ...pip, homeWorldId: second.id, homeWorldHandle: second.handle, linkedSourceBotId: scout.id };
+		const grandchild = { ...scout, id: "bot_child", handle: "grandchild", linkedSourceBotId: child.id };
+		const unrelated = { ...scout, id: "bot_unrelated", handle: "unrelated" };
+		const current = new Map([scout, child, grandchild, unrelated].map((row) => [row.id, row]));
+		const held = holdResponse();
+		routes.set("GET /api/me/bots", () => okJson({ bots: [...current.values()].map((row) => ({ ...row, tick: "enabled" })) }));
+		for (const [which, row] of [["parent", scout], ["child", child], ["grandchild", grandchild], ["other", unrelated]] as const) {
+			routes.set(`DELETE /api/me/bots/${row.id}`, async () => {
+				if (which === "other") return outage();
+				if (which === "child") await held.promise;
+				current.delete(row.id);
+				rows.delete(row.id);
+				return okJson({ bot: row });
+			});
+		}
+		await openApp("/me/bots");
+		await act(async () => box.querySelector<HTMLInputElement>("input[aria-label='Select all visible bots']")!.click());
+		await click("Delete");
+		await click("Delete 4 bots", document.querySelector<HTMLElement>("[role='dialog']")!);
+		expect(box.querySelector("input[aria-label='Select u/grandchild']")).toBeNull();
+		expect(box.querySelector("input[aria-label='Select u/pip']")).not.toBeNull();
+		expect(requests.filter((path) => path === "GET /api/me/bots?view=list")).toHaveLength(1);
+		await held.resolve(okJson({}));
+		await flushUi();
+		const mutations = requests.filter((path) => path.startsWith("DELETE /api/me/bots"));
+		expect(mutations.indexOf(`DELETE /api/me/bots/${grandchild.id}`)).toBeLessThan(mutations.indexOf(`DELETE /api/me/bots/${child.id}`));
+		expect(mutations.indexOf(`DELETE /api/me/bots/${child.id}`)).toBeLessThan(mutations.indexOf(`DELETE /api/me/bots/${scout.id}`));
+		expect(box.querySelectorAll(".bot-table-row")).toHaveLength(1);
+		expect(box.querySelector<HTMLInputElement>("input[aria-label='Select u/unrelated']")?.checked).toBe(true);
+		expect(requests.filter((path) => path === "GET /api/me/bots?view=list")).toHaveLength(2);
 	});
 
 	it("keeps Edit controls busy during the legacy Refresh bundle and leaves detail independent", async () => {
@@ -1523,6 +1834,16 @@ describe("participant detail visits", () => {
 			await click("Refresh");
 		}
 		const pipCard = () => [...box.querySelectorAll<HTMLElement>(".bot-card")].find((card) => card.textContent?.includes("u/pip"))!;
+		if (kind === "refresh") {
+			expect(pipCard()).toBeDefined();
+			expect(findButton(pipCard(), "Start")).toBeUndefined();
+			expect(findButton(pipCard(), "Delete")).toBeUndefined();
+			await held.resolve(outage());
+			await flushUi();
+			expect(box.textContent).toContain("Could not load the list.");
+			expect(requests.filter((request) => request.endsWith(pipDetailPath) && !request.startsWith("GET"))).toEqual([]);
+			return;
+		}
 		await click("Start", pipCard());
 		await click("Delete", pipCard());
 		await click("Delete bot", document.body);
@@ -1531,6 +1852,101 @@ describe("participant detail visits", () => {
 		]);
 		await held.resolve(outage());
 		await flushUi();
+	});
+
+	it.each([["paused", "enabled", "Start"], ["enabled", "paused", "Run now"]] as const)(
+		"asks for a new world action when %s becomes %s before %s",
+		async (before, after, action) => {
+			const { routes, requests, scout, primary } = participantFixture();
+			let tick: "paused" | "enabled" = before;
+			const list = "GET /api/worlds/primary/bots";
+			routes.set(list, () => okJson({ worldId: primary.id, bots: [{ ...scout, tick }] }));
+			routes.set(`PATCH ${scoutDetailPath}`, () => {
+				tick = "enabled";
+				return okJson({ bot: scout, affectedBots: [] });
+			});
+			routes.set(`POST ${scoutDetailPath}/runtime/tick`, () => okJson({ run: { runId: "run_scout", status: "started" } }));
+			await openApp("/w/primary?tab=bots");
+			tick = after;
+			await click(action);
+			expect(box.textContent).toContain("The available targets changed.");
+			expect(requests).not.toContain(`PATCH ${scoutDetailPath}`);
+			expect(requests).not.toContain(`POST ${scoutDetailPath}/runtime/tick`);
+			await click(after === "enabled" ? "Run now" : "Start");
+			expect(requests).toContain(after === "enabled" ? `POST ${scoutDetailPath}/runtime/tick` : `PATCH ${scoutDetailPath}`);
+		},
+	);
+
+	it.each([
+		["Run tick", "Run 1 tick", "enabled", "paused"],
+		["Run tick", "Run 1 tick", "paused", "enabled"],
+		["Spread ticks", "Spread ticks", "enabled", "paused"],
+		["Spread ticks", "Spread ticks", "paused", "enabled"],
+	] as const)("rechecks each recipient of %s after an external %s change (%s → %s)",
+		async (open, submit, before, after) => {
+			const { routes, requests, scout, pip, primary } = participantFixture();
+			const mystery = { ...pip, id: "bot_mystery", handle: "mystery", tick: "unknown" };
+			let tick: "paused" | "enabled" = before;
+			let spreadBody: unknown;
+			const projected = () => [{ ...scout, tick }, { ...pip, tick: "enabled" }, mystery];
+			routes.set("GET /api/me/bots", () => okJson({ bots: projected() }));
+			routes.set("GET /api/worlds/primary/bots", () => okJson({ worldId: primary.id, bots: projected() }));
+			for (const path of [scoutDetailPath, pipDetailPath]) {
+				routes.set(`POST ${path}/runtime/tick`, () => okJson({ run: { runId: "run", status: "started" } }));
+			}
+			routes.set("POST /api/me/bots/spread-ticks", (init) => {
+				spreadBody = JSON.parse(String(init?.body));
+				return okJson({ spread: { scheduled: [], skipped: { paused: 0, running: 0, changed: 0 } } });
+			});
+			const writes = () => requests.filter((entry) => entry.startsWith("POST") && /runtime\/tick|spread-ticks/.test(entry));
+			await openApp("/me/bots");
+			for (const handle of ["scout", "pip", "mystery"]) {
+				await act(async () => box.querySelector<HTMLInputElement>(`input[aria-label='Select u/${handle}']`)!.click());
+			}
+			await click(open);
+			tick = after;
+			const dialog = () => document.querySelector<HTMLElement>("[role='dialog']")!;
+			await click(submit === "Run 1 tick" && before === "enabled" ? "Run 2 ticks" : submit, dialog());
+			expect(dialog().textContent).toContain("The available targets changed.");
+			expect(dialog().textContent).toContain("Some selected participants are unavailable.");
+			expect(writes()).toEqual([]);
+			await click(submit === "Run 1 tick" && after === "enabled" ? "Run 2 ticks" : submit, dialog());
+			if (open === "Spread ticks") {
+				expect(writes()).toEqual(["POST /api/me/bots/spread-ticks?reply=short"]);
+				expect(spreadBody).toEqual({ botIds: [scout.id, pip.id] });
+				expect(requests.filter((entry) => entry === "GET /api/me/bots?view=list")).toHaveLength(4);
+			} else {
+				expect(writes()).toHaveLength(after === "enabled" ? 2 : 1);
+			}
+			expect(box.querySelector<HTMLInputElement>("input[aria-label='Select u/mystery']")?.checked).toBe(true);
+		},
+	);
+
+	it("shows an unknown world tick without offering Run or Start", async () => {
+		const { routes, scout, primary } = participantFixture();
+		routes.set("GET /api/worlds/primary/bots", () => okJson({ worldId: primary.id, bots: [{ ...scout, tick: "unknown" }] }));
+		await openApp("/w/primary?tab=bots");
+		const card = box.querySelector<HTMLElement>(".bot-card")!;
+		expect(card.textContent).toContain("Tick state unknown");
+		expect(findButton(card, "Start")).toBeUndefined();
+		expect(findButton(card, "Run now")).toBeUndefined();
+		expect(findButton(card, "Refresh")).toBeDefined();
+	});
+
+	it("publishes the latest complete world list and drops an obsolete failure", async () => {
+		const { routes, scout, primary, requests } = participantFixture();
+		const worldList = "GET /api/worlds/primary/bots";
+		const first = holdResponse();
+		routes.set(worldList, () => first.promise);
+		await openApp("/w/primary?tab=bots");
+		expect(requests).toContain(worldList + "?view=list");
+		routes.set(worldList, () => okJson({ worldId: primary.id, bots: [publicParticipantSummary(scout)] }));
+		await click("Refresh");
+		expect(box.querySelector(".bot-card")?.textContent).toContain("Owned scout");
+		await first.resolve(outage());
+		await flushUi();
+		expect(box.querySelector(".bot-card")?.textContent).toContain("Owned scout");
+		expect(box.querySelector(".toast-error")).toBeNull();
 	});
 
 	it("keeps the named world and shows a final state even with an unrelated world list", async () => {
@@ -1590,7 +2006,7 @@ describe("participant detail visits", () => {
 		await openApp(scoutEditPath);
 		await waitForUi(() => Boolean(textareaWith("Owned bio.")));
 		expect(textareaWith("Owned bio.")).toBeDefined();
-		expect(requests.filter((request) => request === "GET /api/me/bots")).toHaveLength(1);
+		expect(requests.filter((request) => request === "GET /api/me/bots?view=list")).toHaveLength(1);
 	});
 
 	it.each([false, true].flatMap((cached) =>
@@ -1618,7 +2034,7 @@ describe("participant detail visits", () => {
 		}
 		await waitForUi(() => scripted.length === 0);
 		expect(requests.filter((url) => url === `GET ${scoutDetailPath}`)).toHaveLength(cached ? 3 : 2);
-		expect(requests.filter((url) => url === "GET /api/me/bots")).toHaveLength(cached ? 2 : 1);
+		expect(requests.filter((url) => url === "GET /api/me/bots?view=list")).toHaveLength(cached ? 2 : 1);
 		expect(box.querySelectorAll(".toast")).toHaveLength([first, last].some((value) => value === "503" || value === "network") ? 1 : 0);
 		if (last === "absent") {
 			expect(box.textContent).toContain("Participant settings unavailable");
@@ -1694,7 +2110,7 @@ describe("participant detail visits", () => {
 		await navigateTo(scoutEditPath);
 		expect(textareaWith("Owned bio.")).toBeDefined();
 		expect(attempts).toBe(4);
-		expect(requests.filter((request) => request === "GET /api/me/bots")).toHaveLength(1);
+		expect(requests.filter((request) => request === "GET /api/me/bots?view=list")).toHaveLength(1);
 	});
 
 	it.each(["401", "foreign", "403"])("handles a current %s owner response without retrying", async (intent) => {
@@ -1984,6 +2400,9 @@ describe("participant detail visits", () => {
 		routes.set("GET /api/worlds/primary/groups", () => groups.promise);
 		routes.set(`DELETE ${scoutDetailPath}`, () => {
 			rows.delete(scout.id);
+			routes.delete("GET /api/me/bots");
+			routes.delete("GET /api/worlds/primary/bots");
+			routes.delete("GET /api/worlds/primary/groups");
 			return okJson({ bot: scout });
 		});
 		await openApp(scoutEditPath);
@@ -2001,7 +2420,7 @@ describe("participant detail visits", () => {
 		await publicReply.resolve(okJson({ bot: ownerPublicDetail(scout) }));
 		await fleet.resolve(okJson({ bots: [scout] }));
 		await world.resolve(okJson({ worldId: scout.homeWorldId, bots: [publicParticipantSummary(scout)] }));
-		await groups.resolve(okJson({ groups: [] }));
+		await groups.resolve(okJson({ members: [], groups: [] }));
 		await flushUi();
 		expect(requests).toContain(`DELETE ${scoutDetailPath}`);
 		expect(location.pathname).toBe("/me/bots");
@@ -2319,7 +2738,7 @@ describe("participant detail visits", () => {
 		const { routes, scout, requests } = fixture;
 		await openApp("/w/primary/u/scout");
 		const latest = { ...scout, shortBio: localizedText("Fresh public bio", en) };
-		routes.set("GET /api/worlds/primary/bots", () => okJson({ bots: [publicParticipantSummary(latest)] }));
+		routes.set("GET /api/worlds/primary/bots", () => okJson({ worldId: latest.homeWorldId, bots: [publicParticipantSummary(latest)] }));
 		routes.set(`GET ${scoutPublicPath}`, outage);
 		await click("Refresh");
 		expect(box.textContent).toContain("Owned bio.");
@@ -2327,12 +2746,12 @@ describe("participant detail visits", () => {
 		const notice = box.querySelector<HTMLElement>('[role="alert"]');
 		expect(Boolean(notice)).toBe(!owner);
 		if (notice) {
-			const listsBefore = requests.filter((request) => request === "GET /api/worlds/primary/bots").length;
+			const listsBefore = requests.filter((request) => request === "GET /api/worlds/primary/bots?view=list").length;
 			routes.set(`GET ${scoutPublicPath}`, () => okJson({ bot: ownerPublicDetail(latest) }));
 			await click("Refresh", notice);
 			expect(box.textContent).toContain("Fresh public bio");
 			expect(box.querySelector('[role="alert"]')).toBeNull();
-			expect(requests.filter((request) => request === "GET /api/worlds/primary/bots")).toHaveLength(listsBefore);
+			expect(requests.filter((request) => request === "GET /api/worlds/primary/bots?view=list")).toHaveLength(listsBefore);
 		} else {
 			expect(findButton(box, "Upload avatar")).toBeDefined();
 		}
@@ -2400,13 +2819,13 @@ describe("participant detail visits", () => {
 		await act(async () => document.querySelector<HTMLButtonElement>(".clone-source-option")!.click());
 		await flushUi();
 		const dialog = document.querySelector<HTMLElement>("[role='dialog']")!;
-		expect(dialog.textContent).toContain("no longer has owner access");
+		expect(dialog.textContent).toContain("You no longer have access to this list.");
 		expect(dialog.textContent).not.toContain("No owned bots");
 		expect(dialog.querySelector(".clone-source-option")).toBeNull();
-		expect(requests.filter((request) => request === "GET /api/me/bots")).toHaveLength(1);
+		expect(requests.filter((request) => request === "GET /api/me/bots?view=list")).toHaveLength(1);
 		routes.set("GET /api/me/bots", outage);
 		await click("Refresh", dialog);
-		expect(dialog.textContent).toContain("no longer has owner access");
+		expect(dialog.textContent).toContain("You no longer have access to this list.");
 		routes.delete("GET /api/me/bots");
 		routes.delete(`GET ${scoutDetailPath}`);
 		await click("Refresh", dialog);
@@ -2447,5 +2866,468 @@ describe("participant detail visits", () => {
 		expect([...document.querySelectorAll("textarea")].some((field) => field.placeholder === scout.prompt?.text)).toBe(false);
 		expect(requests.filter((request) => request === `GET ${scoutDetailPath}`)).toHaveLength(1);
 		expect(requests.filter((request) => request === `GET ${pipDetailPath}`)).toHaveLength(1);
+	});
+});
+describe("compact-list review regressions", () => {
+	const ownerList = "GET /api/me/bots";
+	const worldList = "GET /api/worlds/primary/bots";
+	const groupList = "GET /api/worlds/primary/groups";
+	const detailDelete = (id: string) => `DELETE /api/me/bots/${id}`;
+	const dialog = () => document.querySelector<HTMLElement>("[role='dialog']")!;
+	const main = () => box.querySelector<HTMLElement>("main")!;
+	async function select(handle: string) {
+		const input = () => box.querySelector<HTMLInputElement>(`input[aria-label='Select u/${handle}']`);
+		await waitForUi(() => Boolean(input()));
+		await act(async () => input()!.click());
+	}
+	const groupRows = (world: WorldSummary) => okJson({ worldId: world.id, members: [], groups: [{
+		id: "grp_review", displayTitle: "My collection", ownerUserId: world.createdByUserId, worldId: world.id,
+		language: en, memberIds: [], customTitle: null, titleSource: "members", createdAt: now, updatedAt: now,
+	}] });
+
+	it("R2.1 drops filtered selections from all actions and uses the visible Delete confirmation", async () => {
+		const { requests, routes, rows, pip } = participantFixture();
+		routes.set(detailDelete(pip.id), () => { rows.delete(pip.id); return okJson({ bot: pip }); });
+		await openApp("/me/bots");
+		await select("scout");
+		await setControlValue(box.querySelector<HTMLInputElement>("input[aria-label='Filter bots']")!, "pip");
+		await select("pip");
+		expect(main().querySelector(".selection-count")?.textContent).toBe("1 selected");
+		await click("Run tick");
+		expect(dialog().textContent).toContain("This will start a tick for 1 selected active bot.");
+		await click("Cancel", dialog());
+		await click("Spread ticks");
+		expect(dialog().textContent).toContain("This will reschedule 1 checked bot");
+		await click("Cancel", dialog());
+		await click("Delete");
+		await click("Delete 1 bot", dialog());
+		expect(requests.filter((request) => request.startsWith("DELETE /api/me/bots/"))).toEqual([detailDelete(pip.id)]);
+	});
+
+	it("R2.2 coalesces enrichment reads while removing each confirmed row and keeping the failed selection", async () => {
+		const { requests, routes, rows, scout, pip } = participantFixture();
+		const later = { ...scout, id: "bot_zulu", handle: "zulu" };
+		const survivor = { ...scout, id: "bot_other", handle: "other" };
+		for (const bot of [later, survivor]) rows.set(bot.id, bot);
+		const held = holdResponse();
+		for (const bot of [scout, pip]) routes.set(detailDelete(bot.id), () => {
+			rows.delete(bot.id);
+			return okJson({ bot });
+		});
+		routes.set(detailDelete(later.id), () => held.promise);
+		routes.set("GET /api/me/bots/token-spend", () => okJson({ spendByBotId: {} }));
+		await openApp("/me/bots");
+		for (const handle of ["scout", "pip", "zulu"]) await select(handle);
+		requests.length = 0;
+		await click("Delete");
+		await click("Delete 3 bots", dialog());
+		const reads = () => requests.filter((path) => /token-spend|effective-models/.test(path));
+		expect(main().querySelectorAll(".bot-table-row")).toHaveLength(2);
+		expect(requests.filter((path) => path.startsWith("DELETE "))).toEqual([detailDelete(pip.id), detailDelete(scout.id), detailDelete(later.id)]);
+		expect(main().textContent).not.toContain("Tick state unknown");
+		expect(reads()).toEqual([]);
+		const replacement = holdResponse();
+		routes.set(ownerList, () => replacement.promise);
+		await held.resolve(outage());
+		expect(reads()).toEqual([]);
+		await replacement.resolve(okJson({ bots: [...rows.values()] }));
+		await flushUi();
+		expect(reads().filter((path) => path.includes("token-spend"))).toHaveLength(1);
+		expect(reads().filter((path) => path.includes("effective-models"))).toHaveLength(1);
+		expect(box.querySelector<HTMLInputElement>("input[aria-label='Select u/zulu']")?.checked).toBe(true);
+	});
+
+	it("R2.3 leaves an owned thread draft editable after Spotlight's owner refresh fails", async () => {
+		const { scout, primary, routes } = participantFixture();
+		const forum = { id: "frm_review", worldId: primary.id, worldHandle: primary.handle, handle: "review",
+			language: en, description: localizedText("Review", en), createdByUserId: "usr_other", readOnly: false, createdAt: now, updatedAt: now };
+		const author = { authorBotId: scout.id, authorHandle: scout.handle, authorDisplayName: scout.displayName };
+		const thread = {
+			...author, id: "thr_review", rootCommentId: "c_review", worldId: primary.id, worldHandle: primary.handle,
+			forumId: forum.id, forumHandle: forum.handle, title: localizedText("Owned thread", en),
+			voteScore: 1, commentCount: 1, createdAt: now, lastActivityAt: now,
+			comments: [{ ...author, id: "c_review", threadId: "thr_review", body: localizedText("A draft to open.", en),
+				createdAt: now, voteScore: 1, parentCommentId: null, isRoot: true }],
+		};
+		routes.set("GET /api/worlds/primary/forums", () => okJson({ forums: [forum] }));
+		routes.set("GET /api/worlds/primary/forums/review/threads/thr_review", () => okJson({ thread, loadedAt: now }));
+		await openApp("/w/primary/f/review/t/thr_review");
+		await waitForUi(() => !!findButton(box, "Show source"));
+		await click("Show source");
+		const source = () => box.querySelector<HTMLTextAreaElement>(".markdown-source-text")!;
+		await setControlValue(source(), "My new draft");
+		await act(async () => box.querySelector<HTMLInputElement>(".thread-spot-check input")!.click());
+		await act(async () => box.querySelector<HTMLInputElement>(".bot-pick-row input")!.click());
+		routes.set(ownerList, outage);
+		await click("Send");
+		await act(async () => box.querySelector<HTMLButtonElement>("[aria-label='Close spotlight panel']")!.click());
+		await click("Refresh");
+		expect(source().value).toBe("My new draft");
+		expect(source().readOnly).toBe(false);
+		expect(findButton(box, "Save")).toBeDefined();
+	});
+
+	it("R2.4 clears a denied group and its open picker, then reads groups once after owner recovery elsewhere", async () => {
+		const { primary, scout, routes, requests } = participantFixture();
+		routes.set(worldList, () => okJson({ worldId: primary.id, bots: [scout] }));
+		routes.set(groupList, () => groupRows(primary));
+		await openApp("/w/primary?tab=groups");
+		await click("Add bots");
+		expect(dialog().textContent).toContain("My collection");
+		const heldWorld = holdResponse();
+		routes.set(worldList, () => heldWorld.promise);
+		await click("Refresh");
+		const pageNotices = [...main().querySelectorAll(".runtime-message[role='status']")].filter((notice) => !dialog().contains(notice));
+		expect(pageNotices).toHaveLength(0);
+		expect(dialog().textContent).toContain("Loading the list");
+		expect(dialog().textContent).not.toContain("1 bot");
+		await heldWorld.resolve(outage());
+		expect(dialog().textContent).toContain("Could not load the list");
+		expect(dialog().textContent).not.toContain("1 bot");
+		routes.set(worldList, () => okJson({ worldId: primary.id, bots: [scout] }));
+		await click("Refresh", dialog());
+		expect(dialog().textContent).toContain("1 bot");
+		routes.set(groupList, denied);
+		await click("Refresh");
+		expect(main().textContent).toContain("You no longer have access to this list.");
+		expect(main().textContent).not.toContain("My collection");
+		expect(box.querySelector("[role='dialog']")).toBeNull();
+		routes.set(ownerList, denied);
+		await navigateTo("/w/primary/u/scout");
+		await click("Refresh");
+		const before = requests.filter((request) => request === `${groupList}?view=list`).length;
+		routes.delete(ownerList);
+		routes.set(groupList, () => groupRows(primary));
+		await click("Refresh");
+		await navigateTo("/w/primary?tab=groups");
+		expect(requests.filter((request) => request === `${groupList}?view=list`)).toHaveLength(before + 1);
+		expect(main().textContent).toContain("My collection");
+		expect(box.querySelector("[role='dialog']")).toBeNull();
+	});
+
+	it.each(["503", "wrong ID"])("R2.5 reports profile Avatar failure from one startup read (%s) and retries there", async (kind) => {
+		const { alice, routes, requests } = participantFixture();
+		routes.set("GET /api/me/profile", () => kind === "503" ? outage()
+			: okJson({ profile: { ...alice, id: "usr_other", inferenceSettings: {} } }));
+		await openApp("/me/profile/avatar");
+		expect(requests.filter((path) => path === "GET /api/me/profile")).toHaveLength(1);
+		expect(main().querySelector(".main-inner [role='alert']")?.textContent ?? "").toContain("Could not load account avatar settings.");
+		expect(main().textContent).not.toContain("Loading profile avatar settings.");
+		routes.delete("GET /api/me/profile");
+		await click("Refresh", main());
+		expect(requests.filter((path) => path === "GET /api/me/profile")).toHaveLength(2);
+		await waitForUi(() => main().textContent?.includes("Current avatar") ?? false);
+		expect(main().textContent).toContain("Current avatar");
+	});
+
+	it("R2.6 uses a known world count and omits unavailable owner and group counts during boot", async () => {
+		const { routes, primary, scout, pip } = participantFixture();
+		const world = holdResponse();
+		const owner = holdResponse();
+		const groups = holdResponse();
+		routes.set(worldList, () => world.promise);
+		routes.set(ownerList, () => owner.promise);
+		routes.set(groupList, () => groups.promise);
+		await openApp("/w/primary/u/scout");
+		await navigateTo("/w/primary?tab=bots");
+		expect(main().textContent).toContain("2 bots");
+		expect(main().textContent).not.toMatch(/0 mine.*forums|Groups\s*0/);
+		expect(box.querySelector(".sidebar a[href='/me/bots'] .count")).toBeNull();
+		await owner.resolve(okJson({ bots: [scout, pip] }));
+		await world.resolve(outage());
+		await groups.resolve(outage());
+		expect(main().textContent).toContain("2 bots (2 mine)");
+		expect(main().textContent).not.toMatch(/Groups\s*0/);
+		expect(box.querySelector(".sidebar a[href='/me/bots'] .count")?.textContent).toBe("2");
+		routes.set(groupList, () => okJson({ worldId: primary.id, groups: [], members: [] }));
+		await navigateTo("/w/primary?tab=groups");
+		await click("Refresh", main());
+		expect(main().textContent).toMatch(/Groups\s*0/);
+		routes.set(worldList, () => okJson({ worldId: primary.id, bots: [scout] }));
+		await navigateTo("/w/primary?tab=bots");
+		await click("Refresh", main());
+		expect(main().textContent).toContain("1 bots (1 mine)");
+	});
+
+	it("R2.6 adjusts an unvisited world's summary on confirmed deletion", async () => {
+		const { rows, routes, pip, second } = participantFixture();
+		rows.set(pip.id, { ...pip, homeWorldId: second.id, homeWorldHandle: second.handle });
+		routes.set(detailDelete(pip.id), () => { rows.delete(pip.id); return okJson({ bot: pip }); });
+		await openApp("/me/bots");
+		await select("pip");
+		await click("Delete");
+		await click("Delete 1 bot", dialog());
+		await navigateTo("/");
+		const card = [...main().querySelectorAll(".world-card")].find((item) => item.textContent?.includes("Second World"));
+		expect(card?.textContent).toMatch(/1\s*bots/);
+	});
+
+	it("R2.6 updates the world summary after create when its compact reload fails", async () => {
+		const { scout, rows, routes } = participantFixture();
+		const created = { ...scout, id: "bot_new", handle: "new-participant" };
+		routes.set("POST /api/worlds/primary/bots", () => {
+			rows.set(created.id, created);
+			routes.set(worldList, outage);
+			return okJson({ bot: created });
+		});
+		await openApp("/w/primary?tab=bots");
+		await click("New bot");
+		await waitForUi(() => Boolean(dialog()));
+		await setControlValue(dialog().querySelector<HTMLInputElement>("input[placeholder='M. Ginsberg']")!, "New participant");
+		await setControlValue(dialog().querySelector<HTMLInputElement>("input[placeholder='ginsberg']")!, created.handle);
+		const [bio, prompt] = dialog().querySelectorAll("textarea");
+		await setControlValue(bio!, "New bio.");
+		await setControlValue(prompt!, "New prompt.");
+		await click("Create bot", dialog());
+		await navigateTo("/w/primary?tab=bots");
+		expect(main().textContent).toContain("1 bots");
+		expect(main().textContent).toContain("Could not load the list.");
+	});
+
+	it("R2.7 prefers a newer compact reference in either direction, then a current copy on equal timestamps", async () => {
+		const { scout, primary, routes, rows } = participantFixture();
+		let publicRow = scout;
+		routes.set(worldList, () => okJson({ worldId: primary.id, bots: [publicRow] }));
+		await openApp("/w/primary?tab=bots");
+		const hover = async () => {
+			await act(async () => box.querySelector(".bot-card .ref-button")!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+			await flushUi();
+			return box.querySelector(".bot-card [role='tooltip']")?.textContent;
+		};
+		publicRow = { ...scout, shortBio: localizedText("New world bio", en), updatedAt: "2026-12-15T11:58:00Z" };
+		await click("Refresh");
+		expect(await hover()).toContain("New world bio");
+		rows.set(scout.id, { ...scout, shortBio: localizedText("New owner bio", en), updatedAt: "2026-12-15T11:59:00Z" });
+		await navigateTo("/me/bots");
+		await click("Refresh");
+		await navigateTo("/w/primary?tab=bots");
+		expect(await hover()).toContain("New owner bio");
+		routes.set(ownerList, outage);
+		await navigateTo("/me/bots");
+		await click("Refresh");
+		publicRow = { ...publicRow, shortBio: localizedText("Current world bio", en), updatedAt: rows.get(scout.id)!.updatedAt };
+		await navigateTo("/w/primary?tab=bots");
+		expect(await hover()).toContain("Current world bio");
+	});
+
+	it.each(["Run tick", "Spread ticks"])("R2.8 follows the replacement preflight for %s without offering a retry while loading", async (action) => {
+		const { routes, rows, requests } = participantFixture();
+		const held = holdResponse();
+		const replace = holdResponse();
+		await openApp("/me/bots");
+		await select("scout");
+		await click(action);
+		routes.set(ownerList, () => held.promise);
+		await click(action === "Run tick" ? "Run 1 tick" : action, dialog());
+		expect(dialog().textContent).toContain("Loading the list…");
+		expect(findButton(dialog(), "Refresh")).toBeUndefined();
+		routes.set(action === "Run tick" ? `POST ${scoutDetailPath}/runtime/tick` : "POST /api/me/bots/spread-ticks",
+			() => okJson(action === "Run tick" ? { run: { runId: "run", status: "started" } }
+				: { spread: { scheduled: [], skipped: { paused: 0, running: 0, changed: 0 } } }));
+		routes.set(ownerList, () => replace.promise);
+		await act(async () => box.querySelector<HTMLButtonElement>(".topbar-refresh")!.click());
+		await replace.resolve(okJson({ bots: [...rows.values()] }));
+		await flushUi();
+		const writes = () => requests.filter((path) => /POST .*\/(runtime\/tick|spread-ticks)/.test(path));
+		expect(writes()).toHaveLength(1);
+		await held.resolve(outage());
+		expect(writes()).toHaveLength(1);
+		expect(box.textContent).not.toContain("Detail service unavailable");
+	});
+
+	it("R2.8 follows the replacement world preflight before an explicit Start", async () => {
+		const { routes, scout, primary, requests } = participantFixture();
+		const paused = { ...scout, tick: "paused" };
+		const list = () => okJson({ worldId: primary.id, bots: [paused] });
+		const held = holdResponse();
+		routes.set(worldList, list);
+		await openApp("/w/primary?tab=bots");
+		routes.set(worldList, () => held.promise);
+		await click("Start");
+		expect(main().textContent).not.toContain("Loading the list…");
+		expect(findButton(main(), "Refresh")).toBeUndefined();
+		routes.set(worldList, list);
+		routes.set(`PATCH ${scoutDetailPath}`, () => okJson({ bot: scout, affectedBots: [] }));
+		await click("Refresh");
+		expect(requests.filter((path) => path === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
+		await held.resolve(outage());
+		expect(requests.filter((path) => path === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
+	});
+
+	it("shows world participant loading and retry only on the Bots tab", async () => {
+		const { primary, scout, routes, requests } = participantFixture();
+		const held = holdResponse();
+		const worldReads = () => requests.filter((request) => request === `${worldList}?view=list`).length;
+		routes.set(worldList, () => held.promise);
+		const checkOtherTabs = async () => {
+			const activeTab = () => main().querySelector('[role="tab"][aria-selected="true"]')?.textContent?.toLowerCase();
+			for (const tab of ["forums", "activity", "notifications"]) {
+				await navigateTo(`/w/primary?tab=${tab}`);
+				await waitForUi(() => activeTab()?.includes(tab) ?? false);
+				expect(activeTab()).toContain(tab);
+				expect(main().textContent).not.toContain("Loading the list…");
+				expect(main().textContent).not.toContain("Could not load the list.");
+			}
+		};
+
+		await openApp("/w/primary?tab=forums");
+		await checkOtherTabs();
+		await navigateTo("/w/primary?tab=bots");
+		expect(main().textContent).toContain("Loading the list…");
+		expect(findButton(main(), "Refresh")).toBeUndefined();
+		await navigateTo("/w/primary?tab=activity");
+		await held.resolve(outage());
+		await checkOtherTabs();
+		expect(worldReads()).toBe(1);
+
+		await navigateTo("/w/primary?tab=bots");
+		expect(main().textContent).toContain("Could not load the list.");
+		routes.set(worldList, () => okJson({ worldId: primary.id, bots: [scout] }));
+		await click("Refresh", main());
+		expect(main().textContent).toContain("Owned scout");
+		expect(main().textContent).not.toContain("Could not load the list.");
+		expect(worldReads()).toBe(2);
+	});
+
+	it("R2.9 logs each accepted overflow once with its collection and cap", async () => {
+		const { routes } = participantFixture();
+		const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const overflow = (collection: string, cap: number) => () => new Response(JSON.stringify({
+			ok: false, error: "list_overflow", message: "The list exceeds its limit.", details: { listOverflow: { collection, cap } },
+		}), { status: 409 });
+		routes.set(ownerList, overflow("owner_participants", 1000));
+		routes.set(groupList, overflow("groups", 500));
+		await openApp("/w/primary?tab=groups");
+		expect(log.mock.calls.filter(([message]) => message === "Participant list overflow")).toEqual([
+			["Participant list overflow", { collection: "owner_participants", cap: 1000 }],
+			["Participant list overflow", { collection: "groups", cap: 500 }],
+		]);
+		await click("Refresh", main());
+		expect(log.mock.calls.filter(([, details]) => details?.collection === "groups")).toHaveLength(2);
+		const obsolete = holdResponse();
+		routes.set(worldList, () => obsolete.promise);
+		routes.set(groupList, () => okJson({ worldId: "wld_primary", groups: [], members: [] }));
+		await act(async () => box.querySelector<HTMLButtonElement>(".topbar-refresh")!.click());
+		await navigateTo("/w/second?tab=bots");
+		routes.delete(worldList);
+		await navigateTo("/w/primary?tab=bots");
+		await obsolete.resolve(overflow("world_participants", 1000)());
+		expect(log.mock.calls.filter(([message]) => message === "Participant list overflow")).toHaveLength(3);
+		log.mockRestore();
+	});
+
+	it("R2.10 names the denied list and keeps its inline retry while no participant is open", async () => {
+		const { routes } = participantFixture();
+		const held = holdResponse();
+		routes.set(ownerList, denied);
+		await openApp("/me/bots");
+		expect(main().textContent).toContain("You no longer have access to this list.");
+		expect(main().textContent).not.toContain("this participant");
+		routes.set(ownerList, () => held.promise);
+		await click("Refresh", main());
+		expect(main().textContent).toContain("Loading the list…");
+		expect(findButton(main(), "Refresh")).toBeUndefined();
+		await held.resolve(denied());
+		expect(findButton(main(), "Refresh")).toBeDefined();
+	});
+
+	it.each(["retry starts first", "delete starts first", "retry completes first"])(
+		"R3.1 handles owner recovery overlapping a world deletion when %s", async (order) => {
+			const { primary, scout, rows, routes, requests } = participantFixture();
+			const worldBots = () => okJson({ worldId: primary.id, bots: [...rows.values()] });
+			const ownerReads = () => requests.filter((request) => request === `${ownerList}?view=list`).length;
+			const groupReads = () => requests.filter((request) => /\/groups\?view=list$/.test(request)).length;
+			routes.set(worldList, worldBots);
+			routes.set(groupList, () => groupRows(primary));
+			await openApp("/me/bots");
+			await waitForUi(() => Boolean(main()?.querySelector(".bot-table-row")));
+			routes.set(ownerList, denied);
+			await click("Refresh");
+			expect(main().textContent).toContain("You no longer have access to this list.");
+
+			const recovery = holdResponse();
+			const deletion = holdResponse();
+			const beforeDeletion = [...rows.values()];
+			routes.set(ownerList, () => recovery.promise);
+			routes.set(detailDelete(scout.id), () => deletion.promise);
+			const startRetry = async () => {
+				await navigateTo("/w/primary?tab=groups");
+				await click("Refresh", main());
+				expect(main().textContent).toContain("Loading the list…");
+			};
+			if (order === "retry starts first") await startRetry();
+			await navigateTo("/w/primary?tab=bots");
+			const card = [...main().querySelectorAll<HTMLElement>(".bot-card")].find((item) => item.textContent?.includes("Owned scout"))!;
+			await click("Delete", card);
+			await click("Delete bot", dialog());
+			if (order !== "retry starts first") await startRetry();
+			else await navigateTo("/w/primary?tab=groups");
+
+			routes.delete(ownerList);
+			const readsBeforeWrite = ownerReads();
+			const groupsBeforeWrite = groupReads();
+			if (order === "retry completes first") {
+				await recovery.resolve(okJson({ bots: beforeDeletion }));
+				expect(groupReads()).toBe(groupsBeforeWrite + 1);
+			}
+			rows.delete(scout.id);
+			await deletion.resolve(okJson({ bot: scout }));
+			if (order === "retry completes first") {
+				await navigateTo("/me/bots");
+				expect(ownerReads()).toBe(readsBeforeWrite + 1);
+				expect(main().textContent).toContain("Owned pip");
+				expect(main().textContent).not.toContain("Owned scout");
+				return;
+			}
+
+			expect(main().textContent).toContain("You no longer have access to this list.");
+			await recovery.resolve(okJson({ bots: beforeDeletion }));
+			for (const path of ["/w/second?tab=groups", "/w/primary?tab=groups", "/me/bots"]) {
+				await navigateTo(path);
+				expect(main().textContent).toContain("You no longer have access to this list.");
+				expect(main().textContent).not.toContain("My collection");
+				expect(main().textContent).not.toContain("Owned scout");
+				expect(findButton(main(), "Refresh")?.disabled).toBe(false);
+			}
+			expect(ownerReads()).toBe(readsBeforeWrite);
+			expect(groupReads()).toBe(groupsBeforeWrite);
+			await click("Refresh", main());
+			expect(main().textContent).toContain("Owned pip");
+			expect(main().textContent).not.toContain("Owned scout");
+			await navigateTo("/w/primary?tab=groups");
+			expect(main().textContent).toContain("My collection");
+			expect(ownerReads()).toBe(readsBeforeWrite + 1);
+			expect(groupReads()).toBe(groupsBeforeWrite + 1);
+		},
+	);
+
+	it.each(["Refresh", "Run tick", "Delete"])("R3.2 keeps the My Bots table and disabled actions in place during %s", async (action) => {
+		const { routes, rows } = participantFixture();
+		const held = holdResponse();
+		await openApp("/me/bots");
+		await select("scout");
+		const table = main().querySelector("table");
+		const actions = ["Delete", "Run tick", "Spread ticks"].map((label) => [label, findButton(main(), label)] as const);
+		routes.set(ownerList, () => held.promise);
+		await click(action);
+		if (action === "Run tick") {
+			await click("Run 1 tick", dialog());
+		} else if (action === "Delete") {
+			await click("Refresh");
+		}
+		if (action !== "Refresh") {
+			expect(dialog().textContent).toContain("Loading the list…");
+			expect(findButton(dialog(), action === "Delete" ? "Delete 1 bot" : "Run 1 tick")?.disabled).toBe(true);
+		}
+		expect(main().querySelector("table")).toBe(table);
+		expect(main().querySelector(".main-inner > .runtime-message[role='status']")).toBeNull();
+		for (const [label, button] of actions) {
+			expect(findButton(main(), label)).toBe(button);
+			expect(button?.disabled).toBe(true);
+		}
+		if (action !== "Refresh") await click("Cancel", dialog());
+		await held.resolve(okJson({ bots: [...rows.values()] }));
+		expect(main().querySelector("table")).toBe(table);
+		for (const [, button] of actions) expect(button?.disabled).toBe(false);
 	});
 });
