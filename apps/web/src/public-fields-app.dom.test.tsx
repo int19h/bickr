@@ -1677,6 +1677,21 @@ describe("participant detail visits", () => {
 		expect(box.textContent).toContain("Bot edit is owner-only");
 	});
 
+	it("closes a private avatar dialog on denial and does not reopen it on explicit recovery", async () => {
+		const { routes, scout } = participantFixture();
+		await openApp("/w/primary/u/scout");
+		await click("Upload avatar");
+		expect(document.querySelector("[role='dialog']")).not.toBeNull();
+		routes.set(`GET ${scoutDetailPath}`, denied);
+		await click("Refresh");
+		expect(document.querySelector("[role='dialog']")).toBeNull();
+		expect(findButton(box, "Upload avatar")).toBeUndefined();
+		routes.set(`GET ${scoutDetailPath}`, () => okJson({ bot: scout }));
+		await click("Refresh");
+		expect(findButton(box, "Upload avatar")).toBeDefined();
+		expect(document.querySelector("[role='dialog']")).toBeNull();
+	});
+
 	it.each(["save-first", "absence-first", "denial-first", "delete-first", "navigate-first"])(
 		"orders writes and late detail replies for %s", async (order) => {
 			const { routes, scout, requests, rows } = participantFixture();

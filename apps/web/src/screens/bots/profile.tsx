@@ -141,6 +141,13 @@ export function BotProfileScreen({
 	}, [bot.avatarUrl]);
 
 	useEffect(() => {
+		if (ownerBot) return;
+		setUploadOpen(false);
+		setCropOpen(false);
+		setDeleteAvatarConfirm(false);
+	}, [ownerBot?.id]);
+
+	useEffect(() => {
 		let cancelled = false;
 		setFollowLoading(true);
 		setFollowError("");
