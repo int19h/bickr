@@ -1,5 +1,5 @@
 import { ok } from "@bickr/shared/api";
-import { ownedParticipantDetail } from "@bickr/shared/repository";
+import { ownedParticipantDetail } from "@bickr/shared/participant-details";
 import { type AppEnv, requireCompleteUser, requireUser } from "../../_auth";
 import { pageErrorResponse } from "../../_errors";
 import { serviceRequest } from "../../_proxy";

@@ -1,8 +1,42 @@
-import { copyPublicAvatarCrop, copyPublicLocalizedText, type PublicParticipantDetail } from "./model";
+import { projectBotSummary } from "./internal-documents";
+import { copyPublicAvatarCrop, copyPublicLocalizedText, type BotSummary, type PublicParticipantDetail } from "./model";
 import { indexedParticipantOwner, matchingParticipantRuntime, participantTickState } from "./participant-lists";
-import { activeParticipantDetailDocument } from "./repository";
+import {
+	activeParticipantDetailDocument,
+	botSummaryWithLastActive,
+	publicUsersByIds,
+	worldPostingSettingsByIds,
+} from "./repository";
 import { RepositoryError } from "./repository-error";
 import type { D1DatabaseLike, KVNamespaceLike } from "./storage";
+
+export async function ownedParticipantDetail(
+	kv: KVNamespaceLike,
+	db: D1DatabaseLike,
+	ownerUserId: string,
+	botId: string,
+): Promise<BotSummary> {
+	const row = await db.prepare(
+		`SELECT b.bot_id AS id, b.home_world_id AS homeWorldId, b.last_active_at AS lastActiveAt, runtime.next_due_at AS nextDueAt
+		 FROM bots_index AS b
+		 LEFT JOIN bot_runtime_index AS runtime ON runtime.bot_id = b.bot_id
+		 WHERE b.bot_id = ? AND b.owner_user_id = ? AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'`,
+	).bind(botId, ownerUserId).first<{ id: string; homeWorldId: string; lastActiveAt: string | null; nextDueAt: string | null }>();
+	if (!row) throw new RepositoryError("not_found", "Bot not found.", 404);
+	const bot = await activeParticipantDetailDocument(kv, db, { id: row.id, homeWorldId: row.homeWorldId, ownerUserId });
+	const [owners, worldSettings] = await Promise.all([
+		publicUsersByIds(db, [ownerUserId]),
+		worldPostingSettingsByIds(db, [row.homeWorldId]),
+	]);
+	const summary = projectBotSummary(botSummaryWithLastActive(bot, row.lastActiveAt, {
+		includeToolSettings: true,
+		nextDueAt: row.nextDueAt,
+		owner: owners.get(ownerUserId),
+		worldPostingSettings: worldSettings.get(row.homeWorldId),
+	}));
+	if (!summary) throw new RepositoryError("server_error", "The stored participant profile is invalid.", 500);
+	return summary;
+}
 
 type PublicParticipantRouteRow = {
 	id: string;

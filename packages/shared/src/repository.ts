@@ -6,7 +6,6 @@ import { factoryText } from './localization';
 import { automaticInstructionLocale, instructionContentLanguage } from './instruction-language';
 import { resolveInstructionLocale } from "./instruction-language";
 import type { EffectiveBotDocument } from "./model";
-import { projectBotSummary } from "./document-projections";
 import type { BotGroupWriteReply } from "./owner-world-mutation";
 import { commitForumCreation, retryForumCreation } from "./forum-creation";
 import { makeId, randomToken, sha256Hex } from "./ids";
@@ -813,7 +812,7 @@ async function publicUserByHandle(db: D1DatabaseLike, handle: string): Promise<P
 	return publicUserFromIndexRow(row);
 }
 
-async function publicUsersByIds(db: D1DatabaseLike, userIds: string[]): Promise<Map<string, PublicUser>> {
+export async function publicUsersByIds(db: D1DatabaseLike, userIds: string[]): Promise<Map<string, PublicUser>> {
 	const ids = [...new Set(userIds.filter(Boolean))];
 	const users = new Map<string, PublicUser>();
 	for (const batch of chunks(ids, d1SafeBoundParameters)) {
@@ -2303,34 +2302,6 @@ export async function activeParticipantDetailDocument(
 		throw new RepositoryError("not_found", "Bot not found.", 404);
 	}
 	return effectiveBotDocument(kv, db, bot, { ...emptyEffectiveBotContext(), chain });
-}
-
-export async function ownedParticipantDetail(
-	kv: KVNamespaceLike,
-	db: D1DatabaseLike,
-	ownerUserId: string,
-	botId: string,
-): Promise<BotSummary> {
-	const row = await db.prepare(
-		`SELECT b.bot_id AS id, b.home_world_id AS homeWorldId, b.last_active_at AS lastActiveAt, runtime.next_due_at AS nextDueAt
-		 FROM bots_index AS b
-		 LEFT JOIN bot_runtime_index AS runtime ON runtime.bot_id = b.bot_id
-		 WHERE b.bot_id = ? AND b.owner_user_id = ? AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'`,
-	).bind(botId, ownerUserId).first<{ id: string; homeWorldId: string; lastActiveAt: string | null; nextDueAt: string | null }>();
-	if (!row) throw new RepositoryError("not_found", "Bot not found.", 404);
-	const bot = await activeParticipantDetailDocument(kv, db, { id: row.id, homeWorldId: row.homeWorldId, ownerUserId });
-	const [owners, worldPostingSettings] = await Promise.all([
-		publicUsersByIds(db, [ownerUserId]),
-		worldPostingSettingsById(db, row.homeWorldId),
-	]);
-	const summary = projectBotSummary(botSummaryWithLastActive(bot, row.lastActiveAt, {
-		includeToolSettings: true,
-		nextDueAt: row.nextDueAt,
-		owner: owners.get(ownerUserId),
-		worldPostingSettings,
-	}));
-	if (!summary) throw new RepositoryError("server_error", "The stored participant profile is invalid.", 500);
-	return summary;
 }
 
 export async function botByHandle(
@@ -4774,7 +4745,7 @@ function publicBotLocalOverrides(
 	};
 }
 
-function botSummaryWithLastActive(
+export function botSummaryWithLastActive(
 	bot: EffectiveBotDocument,
 	lastActiveAt?: string | null,
 	options: {
