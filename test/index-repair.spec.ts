@@ -13,11 +13,13 @@ import {
 	it,
 	kvKeys,
 	seedWorld,
+	testCoordinatorEnv,
 	testEnv,
 } from "./helpers/index-harness";
 import {
 	objectIndexRepairMaxRepairsPerRun,
 	repairObjectIndexes as runRepairObjectIndexes,
+	requestObjectIndexRepair,
 	type ObjectIndexRepairOwnerEnv,
 } from "@bickr/shared/index-repair";
 import { entityIndexVersions } from "@bickr/shared/index-versions";
@@ -26,6 +28,115 @@ import { rawBotById } from "@bickr/shared/repository";
 import { parseLanguageTag } from "@bickr/shared/validation";
 
 describe("KV-to-index repair sweep", () => {
+	it.each([
+		["null display name", { displayName: null }],
+		["unsupported fixed locale", { instructionLanguage: { kind: "fixed", locale: "es" } }],
+		["invalid route convergence time zone", { timeSettings: { mode: "absolute", timezone: "Not/AZone" } }],
+		["stored JSON null", "null"],
+		["malformed JSON", "{invalid JSON"],
+	])("defers a middle clone with %s in both positions and continues through both coordinators", async (_label, fault) => {
+		const { source, child: middle, grandchild } = await cloneRepairFixture({ childDisplayName: "Local name" });
+		const { BICKR_KV: kv, BICKR_D1: db, FORUM_COORDINATOR_SERVICE: forum, INTERNAL_SERVICE_SECRET: secret } =
+			testCoordinatorEnv();
+		const [other] = await seedDriftedUserObjects(1);
+		const raw = await rawBotById(kv, db, middle.id);
+		const sourceRaw = await rawBotById(kv, db, source.id);
+		const advanced = { ...sourceRaw, revision: sourceRaw.revision + 1, displayName: localizedText("New root", null), shortBio: localizedText("New bio", null) };
+		await db.batch([
+			db.prepare("UPDATE objects_index SET revision = ? WHERE object_id = ?").bind(advanced.revision, source.id),
+			db.prepare("UPDATE bots_index SET display_name = ?, short_bio = ? WHERE bot_id = ?").bind("New root", "New bio", source.id),
+			db.prepare("UPDATE bots_index SET display_name = ? WHERE bot_id = ?").bind("Stale child", grandchild.id),
+		]);
+		await kv.put(kvKeys.bot(source.id), JSON.stringify(advanced));
+		// There is also a valid canonical route to converge. A deferral must
+		// precede the KV write as well as the index and search writes.
+		const staleRoute = { ...raw, homeWorldHandle: "previous-world" };
+		const corrupt = typeof fault === "string" ? fault : JSON.stringify({ ...staleRoute, ...fault });
+		await kv.put(kvKeys.bot(middle.id), corrupt);
+		const index = (id: string) => db.prepare(
+			"SELECT display_name, short_bio, home_world_handle FROM bots_index WHERE bot_id = ?",
+		).bind(id).first();
+		const before = [await index(middle.id), await index(grandchild.id)];
+		const calls: Array<{ id: string; result: unknown }> = [];
+		const run = () => runRepairObjectIndexes({
+			BICKR_KV: kv,
+			BICKR_D1: db,
+			repairOwnedObject: async (request) => {
+				const result = await requestObjectIndexRepair(forum, secret, request);
+				calls.push({ id: request.id, result });
+				return result;
+			},
+		});
+		expect(await run()).toMatchObject({
+			attempted: 3, repaired: 1, deferred: { invalid_candidate: 1, invalid_ancestor: 1 },
+		});
+		expect(calls).toContainEqual({ id: middle.id, result: { kind: "deferred", reason: "invalid_candidate" } });
+		expect(calls).toContainEqual({ id: grandchild.id, result: { kind: "deferred", reason: "invalid_ancestor" } });
+		expect(calls.at(-1)).toMatchObject({ id: other, result: { kind: "repaired" } });
+		expect([await index(middle.id), await index(grandchild.id)]).toEqual(before);
+		expect(await kv.get(kvKeys.bot(middle.id))).toBe(corrupt);
+		expect((await objectIndexRows()).find((row) => row.id === other)?.revision).toBe(1);
+
+		await kv.put(kvKeys.bot(middle.id), JSON.stringify(staleRoute));
+		expect(await run()).toMatchObject({ attempted: 2, repaired: 2, deferred: {} });
+		expect(await index(middle.id)).toEqual({ display_name: "Local name", short_bio: "New bio", home_world_handle: raw.homeWorldHandle });
+		expect(await index(grandchild.id)).toMatchObject({ display_name: "Local name" });
+		expect((await kv.get(kvKeys.bot(middle.id), { type: "json" }) as { homeWorldHandle: string }).homeWorldHandle).toBe(raw.homeWorldHandle);
+	});
+
+	it("defers invalid link metadata, a malformed projection and a malformed claim before route convergence", async () => {
+		const { child } = await cloneRepairFixture();
+		const env = { BICKR_D1: testEnv.BICKR_D1, BICKR_KV: testEnv.BICKR_KV };
+		const db = env.BICKR_D1;
+		const raw = await rawBotById(env.BICKR_KV, db, child.id);
+		const pendingRoute = JSON.stringify({ ...raw, homeWorldHandle: "previous-world", revision: raw.revision + 1 });
+		await env.BICKR_KV.put(kvKeys.bot(child.id), pendingRoute);
+		const run = () => repairOwnedObjectIndex(env, { entityType: "bot", id: child.id, compareLinkedClone: true });
+		const expectDeferral = async () => {
+			expect(await run()).toEqual({ kind: "deferred", reason: "invalid_candidate" });
+			expect(await env.BICKR_KV.get(kvKeys.bot(child.id))).toBe(pendingRoute);
+			expect((await objectIndexRows()).find((row) => row.id === child.id)?.revision).toBe(raw.revision);
+		};
+		await db.prepare("UPDATE bot_clone_sources SET linked = 2 WHERE bot_id = ?").bind(child.id).run();
+		await expectDeferral();
+		await db.prepare("UPDATE bot_clone_sources SET linked = 1 WHERE bot_id = ?").bind(child.id).run();
+		await db.prepare("UPDATE bots_index SET avatar_crop = 'invalid' WHERE bot_id = ?").bind(child.id).run();
+		await expectDeferral();
+		await db.prepare("UPDATE bots_index SET avatar_crop = NULL WHERE bot_id = ?").bind(child.id).run();
+		const replaceClaim = (previous: string, next: string) => db.batch([
+			db.prepare(`INSERT INTO entity_lifecycle_identity_claims
+				(key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+				SELECT key_kind, key_scope, ?1, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at
+				FROM entity_lifecycle_identity_claims WHERE key_kind = 'bot_handle' AND entity_id = ?2 AND key_value = ?3`)
+				.bind(next, child.id, previous),
+			db.prepare("UPDATE bots_index SET handle = ? WHERE bot_id = ?").bind(next, child.id),
+			db.prepare("DELETE FROM entity_lifecycle_identity_claims WHERE key_kind = 'bot_handle' AND entity_id = ? AND key_value = ?")
+				.bind(child.id, previous),
+		]);
+		await replaceClaim(raw.handle, "");
+		await expectDeferral();
+		await replaceClaim("", raw.handle);
+		expect(await run()).toMatchObject({ kind: "repaired", document: { homeWorldHandle: raw.homeWorldHandle } });
+	});
+
+	it("propagates a KV failure when reading a clone", async () => {
+		const { child } = await cloneRepairFixture();
+		const unavailable = new Error("KV unavailable");
+		const kv = { get: async () => { throw unavailable; }, put: async () => {}, delete: async () => {} };
+		await expect(repairOwnedObjectIndex({ BICKR_D1: testEnv.BICKR_D1, BICKR_KV: kv }, {
+			entityType: "bot", id: child.id, compareLinkedClone: true,
+		})).rejects.toBe(unavailable);
+	});
+
+	it.each(["", "usr_line\nbreak", "usr_猫"])("defers a clone with invalid indexed owner %j before routing to the account", async (ownerId) => {
+		const { child } = await cloneRepairFixture();
+		const env = testCoordinatorEnv();
+		await env.BICKR_D1.prepare("UPDATE bots_index SET owner_user_id = ? WHERE bot_id = ?").bind(ownerId, child.id).run();
+		expect(await requestObjectIndexRepair(env.FORUM_COORDINATOR_SERVICE, env.INTERNAL_SERVICE_SECRET, {
+			entityType: "bot", id: child.id, compareLinkedClone: true,
+		})).toEqual({ kind: "deferred", reason: "invalid_candidate" });
+	});
+
 	it("restores inherited profile changes through generations without replacing overrides", async () => {
 		const { source, child, grandchild } = await cloneRepairFixture();
 		const raw = await rawBotById(testEnv.BICKR_KV, testEnv.BICKR_D1, source.id);
@@ -388,12 +499,12 @@ describe("KV-to-index repair sweep", () => {
 	});
 });
 
-async function cloneRepairFixture() {
+async function cloneRepairFixture(options: { childDisplayName?: string } = {}) {
 	const cookie = await authCookie();
 	await seedWorld(cookie);
 	const source = await createBotForTest(cookie, "repair-source");
 	const child = await createBotInWorld(cookie, "patch-notes", {
-		handle: "repair-child", displayName: "", shortBio: "", prompt: "", cloneSourceBotId: source.id,
+		handle: "repair-child", displayName: options.childDisplayName ?? "", shortBio: "", prompt: "", cloneSourceBotId: source.id,
 	});
 	const grandchild = await createBotInWorld(cookie, "patch-notes", {
 		handle: "repair-grandchild", displayName: "", shortBio: "Override", prompt: "", cloneSourceBotId: child.id,

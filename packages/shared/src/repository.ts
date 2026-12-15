@@ -1,5 +1,5 @@
 import { migrateParticipantTime, participantTimeSettingsOf } from "./participant-time-migration";
-import { participantTimeSettings } from "./participant-time";
+import { isParticipantTimezone, participantTimeSettings } from "./participant-time";
 import { defaultNewBotInstructionLanguage, parseInstructionLanguagePreference, InvalidInstructionLanguagePreferenceError } from './instruction-language';
 import { botServiceIssue } from './bot-service-issues';
 import { factoryText } from './localization';
@@ -127,7 +127,7 @@ import {
 } from "./storage";
 import { planBotTickSpread, type TickSpreadInput } from "./tick-spread";
 import { botTickSpreadWriteOutcome } from "./tick-spread-writes";
-import { slugifyHandle } from "./validation";
+import { slugifyHandle, tryNormalizeHandleText } from "./validation";
 import { decodeOpaqueJsonCursor, encodeOpaqueJsonCursor } from "./opaque-json-cursor";
 
 import { LifecycleKvReadError, RepositoryError } from "./repository-error";
@@ -2190,6 +2190,7 @@ type BotIndexChainEntry = {
 	ownerUserId: string;
 	present: boolean;
 	cloneSource: BotCloneSource | null;
+	invalidCloneSource: boolean;
 	indexedRevision: number | null;
 	homeWorldId: string | null;
 };
@@ -2254,17 +2255,37 @@ async function loadBotIndexChain(db: D1DatabaseLike, botId: string, forRepair = 
 	const chain = new Map<string, BotIndexChainEntry>();
 	for (const row of result.results ?? []) {
 		if (chain.has(row.chainBotId)) continue;
+		const invalidCloneSource = forRepair && row.botId != null && !validCloneRepairLink(row);
 		chain.set(row.chainBotId, {
 			present: row.ownerUserId !== null,
 			deletedAt: row.deletedAt,
 			lifecycleState: row.lifecycleState ?? "",
 			ownerUserId: row.ownerUserId ?? "",
-			cloneSource: row.botId ? cloneSourceFromRow(row as BotCloneSourceRow) : null,
+			cloneSource: row.botId && !invalidCloneSource ? cloneSourceFromRow(row as BotCloneSourceRow) : null,
+			invalidCloneSource,
 			indexedRevision: row.indexedRevision ?? null,
 			homeWorldId: row.homeWorldId ?? null,
 		});
 	}
 	return chain;
+}
+
+function validCloneRepairLink(row: BotIndexChainRow): boolean {
+	return row.botId === row.chainBotId && (row.linked === 0 || row.linked === 1) &&
+		typeof row.sourceBotId === "string" && Boolean(row.sourceBotId.trim()) &&
+		typeof row.sourceWorldId === "string" && Boolean(row.sourceWorldId.trim()) &&
+		isStoredRepairHandle(row.sourceWorldHandle) && isStoredRepairHandle(row.sourceHandle) &&
+		isStoredRepairTimestamp(row.clonedAt) &&
+		(row.unlinkedAt === null || isStoredRepairTimestamp(row.unlinkedAt)) &&
+		(row.relinkedAt === null || isStoredRepairTimestamp(row.relinkedAt));
+}
+
+function isStoredRepairHandle(value: unknown): value is string {
+	return typeof value === "string" && tryNormalizeHandleText(value) !== null;
+}
+
+function isStoredRepairTimestamp(value: unknown): value is string {
+	return typeof value === "string" && Number.isFinite(Date.parse(value));
 }
 
 export async function botById(kv: KVNamespaceLike, db: D1DatabaseLike, botId: string): Promise<EffectiveBotDocument> {
@@ -3825,8 +3846,42 @@ function effectiveLinkedBot(
 	};
 }
 
-export const linkedCloneRepairDeferralReasons = ["missing_ancestor", "invalid_ancestor", "older_ancestor"] as const;
+export const linkedCloneRepairDeferralReasons = ["invalid_candidate", "missing_ancestor", "invalid_ancestor", "older_ancestor"] as const;
 export type LinkedCloneRepairDeferralReason = typeof linkedCloneRepairDeferralReasons[number];
+
+export function validatedCloneRepairDocument(value: unknown): BotDocument | null {
+	const document = projectBotDocument(value);
+	if (!document || document.revision < 0 || !isStoredRepairHandle(document.handle) ||
+		!isStoredRepairHandle(document.homeWorldHandle) || !isStoredRepairTimestamp(document.createdAt) ||
+		!isStoredRepairTimestamp(document.updatedAt) || !document.timeSettings ||
+		!isParticipantTimezone(document.timeSettings.timezone)) return null;
+	return document;
+}
+
+export async function readCloneRepairDocument(
+	kv: KVNamespaceLike,
+	id: string,
+): Promise<
+	| { kind: "missing" | "invalid" }
+	| { kind: "document"; stored: BotDocument; document: BotDocument }
+> {
+	// A missing key and a stored JSON null are different repair outcomes.
+	const serialized = await kv.get(kvKeys.bot(id));
+	if (serialized === null) return { kind: "missing" };
+	if (typeof serialized !== "string") return { kind: "invalid" };
+	let value: unknown;
+	try {
+		value = JSON.parse(serialized);
+	} catch (error) {
+		if (error instanceof SyntaxError) return { kind: "invalid" };
+		throw error;
+	}
+	const document = validatedCloneRepairDocument(value);
+	if (!document || document.id !== id) return { kind: "invalid" };
+	// Route convergence preserves fields on the stored document. Inheritance
+	// and projection use the validated, normalized copy.
+	return { kind: "document", stored: value as BotDocument, document };
+}
 
 /** Use only under the clone owner's mutation queue. */
 export async function resolveLinkedCloneForIndexRepair(
@@ -3834,16 +3889,18 @@ export async function resolveLinkedCloneForIndexRepair(
 	db: D1DatabaseLike,
 	bot: BotDocument,
 ): Promise<
-	| { kind: "unlinked" }
 	| { kind: "deferred"; reason: LinkedCloneRepairDeferralReason }
-	| { kind: "resolved"; bot: EffectiveBotDocument }
+	| { kind: "resolved"; bot: EffectiveBotDocument; linked: boolean }
 > {
 	const chain = await loadBotIndexChain(db, bot.id, true);
 	const links: Array<{ bot: BotDocument; source: BotCloneSource }> = [];
 	const seen = new Set<string>([bot.id]);
-	let current = normalizeBotDefaults(bot);
+	let current = bot;
 	while (true) {
-		const source = chain.get(current.id)?.cloneSource;
+		const entry = chain.get(current.id);
+		const invalidReason = current.id === bot.id ? "invalid_candidate" : "invalid_ancestor";
+		if (entry?.invalidCloneSource) return { kind: "deferred", reason: invalidReason };
+		const source = entry?.cloneSource;
 		if (!source?.linked) break;
 		if (seen.has(source.sourceBotId) || links.length >= maxCloneChainDepth) {
 			return { kind: "deferred", reason: "invalid_ancestor" };
@@ -3852,31 +3909,29 @@ export async function resolveLinkedCloneForIndexRepair(
 		if (!row?.present || row.deletedAt !== null || row.lifecycleState !== "active" || row.indexedRevision === null) {
 			return { kind: "deferred", reason: "missing_ancestor" };
 		}
-		let raw: unknown;
-		try {
-			raw = await readJson<unknown>(kv, kvKeys.bot(source.sourceBotId));
-		} catch (error) {
-			if (error instanceof SyntaxError) return { kind: "deferred", reason: "invalid_ancestor" };
-			throw error;
+		if (!Number.isSafeInteger(row.indexedRevision) || row.indexedRevision < 0 || source.sourceWorldId !== row.homeWorldId) {
+			return { kind: "deferred", reason: "invalid_ancestor" };
 		}
-		if (raw === null) return { kind: "deferred", reason: "missing_ancestor" };
-		const ancestor = projectBotDocument(raw);
-		if (!ancestor || ancestor.id !== source.sourceBotId || ancestor.ownerUserId !== bot.ownerUserId ||
+		const read = await readCloneRepairDocument(kv, source.sourceBotId);
+		if (read.kind === "missing") return { kind: "deferred", reason: "missing_ancestor" };
+		if (read.kind !== "document") return { kind: "deferred", reason: "invalid_ancestor" };
+		const ancestor = read.document;
+		if (ancestor.ownerUserId !== bot.ownerUserId ||
 			row.ownerUserId !== bot.ownerUserId || ancestor.homeWorldId !== row.homeWorldId || ancestor.deletedAt) {
 			return { kind: "deferred", reason: "invalid_ancestor" };
 		}
 		if (ancestor.revision < row.indexedRevision) return { kind: "deferred", reason: "older_ancestor" };
 		links.push({ bot: current, source });
 		seen.add(ancestor.id);
-		// Keep the original, validated document, as the normal writer does.
-		current = normalizeBotDefaults(raw as BotDocument);
+		current = ancestor;
 	}
-	if (!links.length) return { kind: "unlinked" };
-	if (current.instructionLanguage?.kind === "source") return { kind: "deferred", reason: "invalid_ancestor" };
+	if (current.instructionLanguage?.kind === "source") {
+		return { kind: "deferred", reason: links.length === 0 ? "invalid_candidate" : "invalid_ancestor" };
+	}
 	// An unlinked source's label is optional metadata and supplies no inherited fields.
 	let effective = effectiveStandaloneBot(current);
 	for (const link of links.reverse()) effective = effectiveLinkedBot(link.bot, link.source, effective);
-	return { kind: "resolved", bot: effective };
+	return { kind: "resolved", bot: effective, linked: links.length > 0 };
 }
 
 async function sourceRawBotForLinkedClone(
@@ -4384,7 +4439,7 @@ export async function upsertBotIndexProjection(
 	return writeEffectiveBotIndexProjection(db, await effectiveBotDocument(kv, db, bot), options);
 }
 
-export async function writeEffectiveBotIndexProjection(
+async function writeEffectiveBotIndexProjection(
 	db: D1DatabaseLike,
 	effective: EffectiveBotDocument,
 	options: { lifecycleState?: "active" | "pending" } = {},
@@ -4392,23 +4447,44 @@ export async function writeEffectiveBotIndexProjection(
 	if (options.lifecycleState === "pending") {
 		await upsertBotIndex(db, effective, options);
 	} else {
-		const applied = await writeLegacyIndexProjection(db, {
-			claim: {
-				kind: "bot_handle",
-				scope: effective.homeWorldId,
-				value: effective.handle,
-				entityKind: "bot",
-				entityId: effective.id,
-			},
-			ownerUserId: effective.ownerUserId,
-			deleted: Boolean(effective.deletedAt),
-			now: effective.updatedAt,
-			projection: botIndexProjectionStatement(db, effective, options),
-		});
+		const applied = await writeLegacyIndexProjection(db, botLegacyProjectionInput(db, effective, options));
 		if (!applied) return effective;
 	}
 	await upsertBotSearchIndex(db, effective);
 	return effective;
+}
+
+function botLegacyProjectionInput(
+	db: D1DatabaseLike,
+	bot: EffectiveBotDocument,
+	options?: { lifecycleState?: "active" | "pending" },
+): LegacyIndexProjectionInput {
+	return {
+		claim: { kind: "bot_handle", scope: bot.homeWorldId, value: bot.handle, entityKind: "bot", entityId: bot.id },
+		ownerUserId: bot.ownerUserId,
+		deleted: Boolean(bot.deletedAt),
+		now: bot.updatedAt,
+		projection: botIndexProjectionStatement(db, bot, options),
+	};
+}
+
+/** Call with a validated projection while holding the owner queue. */
+export async function writeComparedCloneIndexProjection(
+	db: D1DatabaseLike,
+	bot: EffectiveBotDocument,
+	convergeRoute: () => Promise<void>,
+): Promise<"written" | "hidden" | "invalid_claim"> {
+	const input = botLegacyProjectionInput(db, bot);
+	if (await legacyProjectionIsTombstoned(db, input.claim)) return "hidden";
+	const previous = await readLegacyProjectionClaim(db, input.claim);
+	if (previous && (previous.scope !== bot.homeWorldId || !isStoredRepairHandle(previous.value))) {
+		return "invalid_claim";
+	}
+	// Keep the existing KV-first route convergence after all preflight reads.
+	await convergeRoute();
+	if (!await applyLegacyIndexProjection(db, input, previous)) return "hidden";
+	await upsertBotSearchIndex(db, bot);
+	return "written";
 }
 
 async function upsertBotIndex(
@@ -5868,26 +5944,38 @@ type IdentityClaimInput = {
 	entityId: string;
 };
 
-async function writeLegacyIndexProjection(
-	db: D1DatabaseLike,
-	input: {
-		claim: IdentityClaimInput;
-		ownerUserId: string;
-		deleted: boolean;
-		now: string;
-		projection: D1PreparedStatementLike;
-	},
-): Promise<boolean> {
+type LegacyIndexProjectionInput = {
+	claim: IdentityClaimInput;
+	ownerUserId: string;
+	deleted: boolean;
+	now: string;
+	projection: D1PreparedStatementLike;
+};
+
+async function writeLegacyIndexProjection(db: D1DatabaseLike, input: LegacyIndexProjectionInput): Promise<boolean> {
 	if (!input.deleted && await legacyProjectionIsTombstoned(db, input.claim)) {
 		return false;
 	}
-	const previous = await db.prepare(
+	return applyLegacyIndexProjection(db, input, await readLegacyProjectionClaim(db, input.claim));
+}
+
+type LegacyProjectionClaim = { scope: string; value: string };
+
+function readLegacyProjectionClaim(db: D1DatabaseLike, claim: IdentityClaimInput): Promise<LegacyProjectionClaim | null> {
+	return db.prepare(
 		`SELECT key_scope AS scope, key_value AS value
 		 FROM entity_lifecycle_identity_claims
 		 WHERE key_kind = ? AND entity_kind = ? AND entity_id = ? AND claim_state = 'active'
 		 LIMIT 1`,
-	).bind(input.claim.kind, input.claim.entityKind, input.claim.entityId)
-		.first<{ scope: string; value: string }>();
+	).bind(claim.kind, claim.entityKind, claim.entityId)
+		.first<LegacyProjectionClaim>();
+}
+
+async function applyLegacyIndexProjection(
+	db: D1DatabaseLike,
+	input: LegacyIndexProjectionInput,
+	previous: LegacyProjectionClaim | null,
+): Promise<boolean> {
 	const statements: D1PreparedStatementLike[] = [];
 	if (!input.deleted) {
 		statements.push(activeIdentityClaimUnlessTombstonedStatement(db, {

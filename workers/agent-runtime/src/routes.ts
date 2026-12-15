@@ -40,7 +40,7 @@ import {
 } from '@bickr/shared/entity-lifecycle';
 import { makeId } from '@bickr/shared/ids';
 import { json } from '@bickr/shared/http';
-import { type ObjectIndexConvergenceTask, repairOwnedObjectIndex, runObjectIndexConvergenceBatch } from '@bickr/shared/index-repair';
+import { isCloneRepairOwnerId, type ObjectIndexConvergenceTask, repairOwnedObjectIndex, runObjectIndexConvergenceBatch } from '@bickr/shared/index-repair';
 import { accountIndexRepairEnvironment, indexedObjectOwner } from './index-repair-owner';
 import {
 	providerEnvironmentSettingsFromBindings,
@@ -544,6 +544,9 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 				...(compareLinkedClone ? { compareLinkedClone: true as const } : {}),
 			};
 			const actualOwner = await indexedObjectOwner(context.env, request);
+			if (request.compareLinkedClone && actualOwner !== null && !isCloneRepairOwnerId(actualOwner)) {
+				return ok({ repair: { kind: 'deferred', reason: 'invalid_candidate' } });
+			}
 			if (!actualOwner) return ok({ repair: { kind: 'missing' } });
 			if (actualOwner !== ownerId) throw new RepositoryError('forbidden', 'This account does not own the index entry.', 403);
 			return ok({ repair: await repairOwnedObjectIndex(context.env, request) });

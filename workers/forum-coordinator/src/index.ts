@@ -92,6 +92,7 @@ import {
 } from "@bickr/shared/validation";
 import { json } from "@bickr/shared/http";
 import {
+	isCloneRepairOwnerId,
 	parseOwnedObjectIndexRepairResult,
 	type ObjectIndexConvergenceTask,
 	repairObjectIndexes,
@@ -2236,6 +2237,9 @@ async function routeObjectIndexRepair(env: ForumCoordinatorEnv, input: OwnedObje
 		}
 		const owner = input.entityType === "bot" ? await env.BICKR_D1.prepare(`SELECT owner_user_id AS ownerUserId FROM bots_index WHERE bot_id = ?`).bind(input.id).first<{ ownerUserId: string }>() : null;
 		if (input.entityType === "bot" && !owner) return { kind: "missing" };
+		if (input.compareLinkedClone && owner && !isCloneRepairOwnerId(owner.ownerUserId)) {
+			return { kind: "deferred", reason: "invalid_candidate" };
+		}
 		const path = input.entityType === "bot" ? `/users/${encodeURIComponent(owner!.ownerUserId)}/bots/${encodeURIComponent(input.id)}/repair-index` : `/users/${encodeURIComponent(input.id)}/repair-index`;
 		const request = internalJsonRequest(env, path, { documentUpdatedAt: input.documentUpdatedAt, deletedReferenceHandle: input.deletedReferenceHandle, compareLinkedClone: input.compareLinkedClone });
 		request.headers.set("x-bickr-scheduler", "1");

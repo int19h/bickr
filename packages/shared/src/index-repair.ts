@@ -19,12 +19,14 @@ import {
 import {
 	linkedCloneRepairDeferralReasons,
 	type LinkedCloneRepairDeferralReason,
+	readCloneRepairDocument,
 	resolveLinkedCloneForIndexRepair,
 	upsertBotIndexProjection,
 	upsertForumIndexProjection,
 	upsertUserIndexProjection,
 	upsertWorldIndexProjection,
-	writeEffectiveBotIndexProjection,
+	validatedCloneRepairDocument,
+	writeComparedCloneIndexProjection,
 } from "./repository";
 import {
 	deleteSearchVector,
@@ -44,7 +46,7 @@ import {
 	writeJson,
 } from "./storage";
 import { runBoundedSweep } from "./sweep";
-import { parseLanguageTag } from "./validation";
+import { parseLanguageTag, tryNormalizeHandleText } from "./validation";
 
 export type { ObjectIndexRepairScope } from "./object-index-scope";
 
@@ -54,6 +56,12 @@ export type { ObjectIndexRepairScope } from "./object-index-scope";
 export const objectIndexRepairChunkSize = 25;
 export const objectIndexRepairMaxRowsPerRun = 500;
 export const objectIndexRepairMaxRepairsPerRun = 150;
+
+export function isCloneRepairOwnerId(value: unknown): value is string {
+	// The coordinator forwards this stored ID in an HTTP header as well as
+	// the URL. Reject characters that throw or change meaning in the header.
+	return typeof value === "string" && /^[\x21-\x7e]+$/.test(value);
+}
 
 export type ObjectIndexRepairResult = {
 	scanned: number;
@@ -222,29 +230,73 @@ export async function repairOwnedObjectIndex(
 	// Lifecycle transitions publish their visibility fence before KV. Only the
 	// lifecycle operation may finish that transition; repair must not activate it.
 	if (row.projectionHidden) return { kind: "unchanged" };
+	if (request.compareLinkedClone && row.objectType === "bot") {
+		return repairComparedClone(env, row, request.documentUpdatedAt);
+	}
 	const stored = options.document ?? await readIndexedDocument(env.BICKR_KV, row);
 	if (!stored || stored.id !== request.id || stored.type !== request.entityType) return { kind: "missing" };
 	// KV can lag the committed index even inside the owning writer. A stale
 	// snapshot must never overwrite a newer projection or gain a new revision.
 	if (stored.revision < row.revision) return { kind: "unchanged" };
 	const ordinaryRepair = stored.revision > row.revision || row.indexVersion < entityIndexVersions[stored.type];
-	let effectiveBot: EffectiveBotDocument | undefined;
-	if (request.compareLinkedClone && stored.type === "bot") {
-		if (stored.deletedAt || stored.ownerUserId !== row.botOwnerId || stored.homeWorldId !== row.botHomeWorldId) {
-			return { kind: "unchanged" };
-		}
-		if (row.linkedClone) {
-			const resolution = await resolveLinkedCloneForIndexRepair(env.BICKR_KV, env.BICKR_D1, stored);
-			if (resolution.kind === "deferred") return resolution;
-			if (resolution.kind === "resolved") effectiveBot = resolution.bot;
-		}
-	}
-	if (!ordinaryRepair && (!effectiveBot || linkedProfileMatches(row, effectiveBot))) {
+	if (!ordinaryRepair) return { kind: "unchanged" };
+	const document = await convergeDerivedRouteFields(env.BICKR_KV, stored, row, request.documentUpdatedAt);
+	await repairIndexProjection(env, document, entityIndexVersions[document.type]);
+	return { kind: "repaired", document };
+}
+
+async function repairComparedClone(
+	env: ObjectIndexRepairOwnerEnv,
+	row: ObjectIndexRow,
+	updatedAt?: string,
+): Promise<OwnedObjectIndexRepairResult> {
+	const invalid = { kind: "deferred", reason: "invalid_candidate" } as const;
+	const read = await readCloneRepairDocument(env.BICKR_KV, row.objectId);
+	if (read.kind === "missing") return { kind: "missing" };
+	if (read.kind !== "document" || !validCloneComparisonRow(row)) return invalid;
+	const { document: bot, stored } = read;
+	if (bot.deletedAt || bot.revision < row.revision) return { kind: "unchanged" };
+	if (bot.ownerUserId !== row.botOwnerId || bot.homeWorldId !== row.botHomeWorldId) return invalid;
+
+	const resolution = await resolveLinkedCloneForIndexRepair(env.BICKR_KV, env.BICKR_D1, bot);
+	if (resolution.kind === "deferred") return resolution;
+	const indexVersion = entityIndexVersions.bot;
+	const ordinaryRepair = bot.revision > row.revision || row.indexVersion < indexVersion;
+	if (!ordinaryRepair && (!resolution.linked || linkedProfileMatches(row, resolution.bot))) {
 		return { kind: "unchanged" };
 	}
-	const document = await convergeDerivedRouteFields(env.BICKR_KV, stored, row, request.documentUpdatedAt);
-	await repairIndexProjection(env, document, entityIndexVersions[document.type], effectiveBot);
+
+	const converged = derivedRouteFields(stored, row, updatedAt);
+	const effective = {
+		...resolution.bot,
+		homeWorldHandle: converged.homeWorldHandle,
+		revision: converged.revision,
+		updatedAt: converged.updatedAt,
+	};
+	// Validate the coordinator reply and the exact effective projection before
+	// either route convergence or index writes can change stored data.
+	const document = validatedCloneRepairDocument(converged);
+	if (!document || !validatedCloneRepairDocument(effective)) return invalid;
+	const outcome = await writeComparedCloneIndexProjection(env.BICKR_D1, effective, async () => {
+		if (converged !== stored) await writeJson(env.BICKR_KV, kvKeys.bot(bot.id), converged);
+	});
+	if (outcome === "invalid_claim") return invalid;
+	if (outcome === "hidden") return { kind: "unchanged" };
+	await upsertBotSearchVector(env, effective);
+	await putObjectIndex(env.BICKR_D1, effective, "bot", indexVersion, effective.homeWorldId);
 	return { kind: "repaired", document };
+}
+
+function validCloneComparisonRow(row: ObjectIndexRow): boolean {
+	const nonblank = (value: unknown) => typeof value === "string" && Boolean(value.trim());
+	const nullableText = (value: unknown) => value === null || nonblank(value);
+	return Number.isSafeInteger(row.revision) && row.revision >= 0 &&
+		Number.isSafeInteger(row.indexVersion) && row.indexVersion >= 0 &&
+		nonblank(row.botOwnerId) && nonblank(row.botHomeWorldId) &&
+		typeof row.botDisplayName === "string" && typeof row.botShortBio === "string" &&
+		nullableText(row.botDisplayNameLang) && nullableText(row.botShortBioLang) && nullableText(row.botAvatarUrl) &&
+		(row.botAvatarCrop === null || (typeof row.botAvatarCrop === "string" && Boolean(avatarCropFromJson(row.botAvatarCrop)))) &&
+		typeof row.canonicalWorldHandle === "string" && tryNormalizeHandleText(row.canonicalWorldHandle) !== null;
 }
 
 function linkedProfileMatches(row: ObjectIndexRow, bot: EffectiveBotDocument): boolean {
@@ -406,8 +458,22 @@ async function convergeDerivedRouteFields(
 	kv: KVNamespaceLike,
 	document: IndexedDocument,
 	row: ObjectIndexRow,
-	updatedAt = new Date().toISOString(),
+	updatedAt?: string,
 ): Promise<IndexedDocument> {
+	const converged = derivedRouteFields(document, row, updatedAt);
+	if (converged !== document) {
+		await writeJson(kv, indexedDocumentKey(converged.type, converged.id), converged);
+	}
+	return converged;
+}
+
+function derivedRouteFields(document: BotDocument, row: ObjectIndexRow, updatedAt?: string): BotDocument;
+function derivedRouteFields(document: IndexedDocument, row: ObjectIndexRow, updatedAt?: string): IndexedDocument;
+function derivedRouteFields(
+	document: IndexedDocument,
+	row: ObjectIndexRow,
+	updatedAt = new Date().toISOString(),
+): IndexedDocument {
 	// KV remains authoritative for entity-owned content. These route fields are
 	// different: they are denormalized from a parent whose rename batch already
 	// committed in D1. Personal-forum profile fields are likewise derived from
@@ -469,9 +535,6 @@ async function convergeDerivedRouteFields(
 			return exhaustive;
 		}
 	}
-	if (converged !== document) {
-		await writeJson(kv, indexedDocumentKey(converged.type, converged.id), converged);
-	}
 	return converged;
 }
 
@@ -506,7 +569,6 @@ async function repairIndexProjection(
 	env: ObjectIndexRepairOwnerEnv,
 	document: IndexedDocument,
 	indexVersion: number,
-	effectiveBot?: EffectiveBotDocument,
 ): Promise<void> {
 	switch (document.type) {
 		case "user": {
@@ -535,14 +597,7 @@ async function repairIndexProjection(
 			return;
 		}
 		case "bot": {
-			const projected = effectiveBot
-				? await writeEffectiveBotIndexProjection(env.BICKR_D1, {
-					...effectiveBot,
-					homeWorldHandle: document.homeWorldHandle,
-					revision: document.revision,
-					updatedAt: document.updatedAt,
-				})
-				: await upsertBotIndexProjection(env.BICKR_KV, env.BICKR_D1, document);
+			const projected = await upsertBotIndexProjection(env.BICKR_KV, env.BICKR_D1, document);
 			if (projected.deletedAt) {
 				await deleteSearchVector(env, "bot", projected.id);
 			} else {
