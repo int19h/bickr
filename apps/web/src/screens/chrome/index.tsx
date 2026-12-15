@@ -9,10 +9,10 @@ import type {
 import {
 	authProviders,
 	type AuthProvider,
-	type BotSummary,
 	type ForumSummary,
 	type HumanNotification,
 	type HumanNotificationSummary,
+	type PublicBotSummary,
 	type PublicUser,
 	type SearchResult,
 	type SearchSuggestResponse,
@@ -112,7 +112,7 @@ export function Topbar({
 	worlds,
 }: {
 	activeWorldHandle: string | null;
-	bot: BotSummary | null;
+	bot: Pick<PublicBotSummary, "handle" | "homeWorldHandle"> | null;
 	busy: boolean;
 	fontScalePercent: FontScalePercent;
 	forum: ForumSummary | null;

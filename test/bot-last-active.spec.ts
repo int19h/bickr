@@ -357,6 +357,7 @@ describe("bots_index.last_active_at", () => {
 		const forum = await createForumForTest(cookie, "list-forum");
 		const quiet = await createBotForTest(cookie, "list-quiet");
 		const active = await createBotForTest(cookie, "list-active");
+		await updateBot(testEnv.BICKR_KV, testEnv.BICKR_D1, active.id, userId, { tickSettings: { enabled: true } });
 		await createThread(testEnv.BICKR_KV, testEnv.BICKR_D1, {
 			forumId: forum.id,
 			authorBotId: active.id,
@@ -377,6 +378,7 @@ describe("bots_index.last_active_at", () => {
 		expect(byIds.find((bot) => bot.id === quiet.id)?.lastActiveAt).toBe(quiet.createdAt);
 		expect(byIds.find((bot) => bot.id === active.id)?.lastActiveAt).toBe(t4);
 		expect(world.find((bot) => bot.id === active.id)?.lastActiveAt).toBe(t4);
+		expect("lastActiveAt" in world.find((bot) => bot.id === quiet.id)!).toBe(false);
 		expect(paged.hasMore).toBe(true);
 		expect(paged.nextCursor).toBeTruthy();
 		const second = await listUserBots(kv, testEnv.BICKR_D1, userId, { limit: 1, cursor: paged.nextCursor });
@@ -405,7 +407,8 @@ describe("bots_index.last_active_at", () => {
 
 		await createWorldForTest(cookie, "active-clock", "Active Clock");
 		const alpha = await createBotInWorld(cookie, "active-clock", { handle: "clock-alpha" });
-		await createBotInWorld(cookie, "active-clock", { handle: "clock-beta" });
+		const beta = await createBotInWorld(cookie, "active-clock", { handle: "clock-beta" });
+		await updateBot(testEnv.BICKR_KV, testEnv.BICKR_D1, alpha.id, userId, { tickSettings: { enabled: true } });
 		const clockWorld = await worldId("active-clock");
 		const comment = testEnv.BICKR_D1.prepare(`INSERT INTO comments_index
 			(comment_id, thread_id, world_id, forum_id, author_bot_id, author_handle, body_preview, search_text, search_short_tokens, created_at)
@@ -419,6 +422,7 @@ describe("bots_index.last_active_at", () => {
 		});
 		const clock = await listWorldBots(kv, measured, "active-clock");
 		expect(clock.find((bot) => bot.id === alpha.id)?.lastActiveAt).toBe(t8);
+		expect("lastActiveAt" in clock.find((bot) => bot.id === beta.id)!).toBe(false);
 		expect(typeof rowsRead).toBe("number");
 		// Workerd reported 4 and 5 for two bots plus the runtime join. The 200 comments stay unread.
 		expect(rowsRead).toBeLessThanOrEqual(8);

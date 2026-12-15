@@ -1,4 +1,9 @@
-import type { InferenceAttribution, JsonObject, JsonValue } from "./model";
+import type {
+	InferenceAttribution,
+	JsonObject,
+	JsonValue,
+	PublicInferenceAttribution,
+} from "./model";
 import { InputError } from "./validation";
 
 // This is an explicit public allowlist. Request messages, schemas, tools,
@@ -76,6 +81,44 @@ function isValidAttributionRequestSeq(value: unknown): value is number {
 	return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 }
 
+/**
+ * Project stored or wire inference attribution into the public shape, stripping
+ * historical routing handles (`worldHandle`, `botHandle`) so renames are never
+ * exposed through older artifacts.
+ */
+export function tryProjectPublicInferenceAttribution(
+	value: unknown,
+	expectedBotId?: string,
+): PublicInferenceAttribution | null {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+	const input = value as Record<string, unknown>;
+	if (!isValidAttributionModel(input.model)) return null;
+	if (!input.parameters || typeof input.parameters !== "object" || Array.isArray(input.parameters)) {
+		return null;
+	}
+	if (!input.source || typeof input.source !== "object" || Array.isArray(input.source)) {
+		return null;
+	}
+	const source = input.source as Record<string, unknown>;
+	if (
+		!isValidAttributionSourceField(source.botId)
+		|| (expectedBotId !== undefined && source.botId !== expectedBotId)
+		|| !isValidAttributionSourceField(source.runId)
+		|| !isValidAttributionRequestSeq(source.requestSeq)
+	) {
+		return null;
+	}
+	return {
+		model: input.model,
+		parameters: projectPublicInferenceParameters(input.parameters),
+		source: {
+			botId: source.botId,
+			runId: source.runId,
+			requestSeq: source.requestSeq,
+		},
+	};
+}
+
 export function tryProjectInferenceAttribution(
 	value: unknown,
 	expectedBotId?: string,
@@ -137,6 +180,19 @@ export function parseInferenceAttribution(value: unknown, botId: string): Infere
 	return inferenceAttributionForRequest({ ...record(input.parameters), model: input.model }, {
 		botId, worldHandle: source.worldHandle, botHandle: source.botHandle, runId: source.runId, requestSeq: source.requestSeq,
 	});
+}
+
+export function storedPublicInferenceAttribution(
+	json: string | null | undefined,
+	expectedBotId: string,
+): { inferenceAttribution?: PublicInferenceAttribution } {
+	if (!json) return {};
+	try {
+		const projected = tryProjectPublicInferenceAttribution(JSON.parse(json), expectedBotId);
+		return projected ? { inferenceAttribution: projected } : {};
+	} catch {
+		return {};
+	}
 }
 
 export function storedInferenceAttribution(

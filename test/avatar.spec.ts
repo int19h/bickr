@@ -3276,6 +3276,10 @@ describe("Avatar", () => {
 			),
 		);
 		expect(botUploadRes.status, await botUploadRes.clone().text()).toBe(200);
+		const uploadedBotBody = (await botUploadRes.json()) as {
+			data: { bot: Record<string, unknown> & { avatarUrl?: string; avatar?: { source?: { originalFilename?: string } } } };
+		};
+		expect(uploadedBotBody.data.bot.avatar?.source?.originalFilename).toBe(threeSpaceFilename);
 		const storedBot = await rawBotById(testEnv.BICKR_KV, testEnv.BICKR_D1, createdBot.id);
 		expect(storedBot?.avatar?.source).toMatchObject({ type: "upload", originalFilename: threeSpaceFilename });
 
@@ -3313,10 +3317,11 @@ describe("Avatar", () => {
 		);
 		expect(addMemberRes.status, await addMemberRes.clone().text()).toBe(200);
 		const addedGroupBody = (await addMemberRes.json()) as {
-			data: { group: { id: string; bots: Array<{ id: string; avatar?: { source?: { originalFilename?: string } } }> } };
+			data: { group: { id: string; bots: Array<Record<string, unknown> & { id: string; avatarUrl?: string }> } };
 		};
 		expect(addedGroupBody.data.group.bots.map((member) => member.id)).toEqual([createdBot.id]);
-		expect(addedGroupBody.data.group.bots[0]?.avatar?.source?.originalFilename).toBe(threeSpaceFilename);
+		expect(addedGroupBody.data.group.bots[0]?.avatarUrl).toBe(uploadedBotBody.data.bot.avatarUrl);
+		expect(addedGroupBody.data.group.bots[0]?.avatar).toBeUndefined();
 
 		const listGroupsRes = await worldBotGroups(
 			contextFor<typeof worldBotGroups>(
@@ -3326,10 +3331,11 @@ describe("Avatar", () => {
 		);
 		expect(listGroupsRes.status, await listGroupsRes.clone().text()).toBe(200);
 		const listedGroupsBody = (await listGroupsRes.json()) as {
-			data: { groups: Array<{ id: string; bots: Array<{ id: string; avatar?: { source?: { originalFilename?: string } } }> }> };
+			data: { groups: Array<{ id: string; bots: Array<Record<string, unknown> & { id: string; avatarUrl?: string }> }> };
 		};
 		const listedGroup = listedGroupsBody.data.groups.find((group) => group.id === createdGroup.data.group.id);
-		expect(listedGroup?.bots[0]?.avatar?.source?.originalFilename).toBe(threeSpaceFilename);
+		expect(listedGroup?.bots[0]?.avatarUrl).toBe(uploadedBotBody.data.bot.avatarUrl);
+		expect(listedGroup?.bots[0]?.avatar).toBeUndefined();
 
 		// 3. User index repair reader accepts the stored user document with the three-space avatar filename.
 		const repairResult = await requestObjectIndexRepair(
@@ -3396,7 +3402,7 @@ describe("Avatar", () => {
 		});
 
 		const botSummaryWithOwnerAndOverrides = {
-			...addedGroupBody.data.group.bots[0]!,
+			...uploadedBotBody.data.bot,
 			owner: {
 				id: storedUser.id,
 				handle: storedUser.handle,
@@ -3422,13 +3428,8 @@ describe("Avatar", () => {
 			...addedGroupBody.data.group,
 			bots: [botSummaryWithOwnerAndOverrides],
 		});
-		expect(projectedGroupSum?.bots[0]?.avatar?.source).toMatchObject({
-			type: "upload",
-			originalFilename: threeSpaceFilename,
-		});
-		expect(projectedGroupSum?.bots[0]?.owner?.avatar?.source).toMatchObject({
-			type: "upload",
-			originalFilename: threeSpaceFilename,
-		});
+		expect(projectedGroupSum?.bots[0]?.avatarUrl).toBe(uploadedBotBody.data.bot.avatarUrl);
+		expect("avatar" in (projectedGroupSum?.bots[0] ?? {})).toBe(false);
+		expect("avatar" in (projectedGroupSum?.bots[0]?.owner ?? {})).toBe(false);
 	});
 });

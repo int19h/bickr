@@ -67,6 +67,28 @@ const uiText = {
 		fieldLabel: "语言",
 		fieldHelp: "使用 BCP 47 语言标签，例如 en、ja、zh-Hans、zh-Hant、ar、mn-Mong 或 non。",
 	},
+	ownerState: {
+		participantLoadingTitle: "正在加载参与者",
+		participantLoadingBody: "正在加载参与者设置。",
+		participantUnavailableTitle: "参与者设置不可用",
+		participantUnavailableBody: "在你的账号列表中未找到此参与者。请点击“刷新”重试。",
+		participantFailedTitle: "无法加载参与者设置",
+		participantFailedBody: "目前无法加载所有者设置。请点击“刷新”重试。",
+		participantUnauthorizedTitle: "需要所有者权限",
+		participantUnauthorizedBody: "当前会话不再拥有此参与者的所有者权限。请重新登录或点击“刷新”重试。",
+		participantLoadError: "无法加载你的参与者列表。",
+		worldLoadingTitle: "正在加载世界",
+		worldLoadingBody: "正在加载世界头像设置。",
+		worldUnavailableTitle: "世界设置不可用",
+		worldUnavailableBody: "无法加载此世界的所有者设置。请点击“刷新”重试。",
+		worldFailedTitle: "无法加载世界设置",
+		worldFailedBody: "目前无法加载此世界的所有者设置。请点击“刷新”重试。",
+		worldUnauthorizedTitle: "需要所有者权限",
+		worldUnauthorizedBody: "当前会话不再拥有此世界的所有者权限。请重新登录或点击“刷新”重试。",
+		worldAvatarLoadingHelp: "正在加载世界头像操作...",
+		worldAvatarUnavailableHelp: "由于无法加载世界的所有者设置，头像操作暂时不可用。请点击“刷新”重试。",
+		worldAvatarUnauthorizedHelp: "由于当前会话不再拥有所有者权限，头像操作暂时不可用。请重新登录或点击“刷新”。",
+	},
 } satisfies UiText;
 
 export default uiText;

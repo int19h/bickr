@@ -1,7 +1,7 @@
 import { act, useEffect, useRef, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { localizedText, type ForumSummary, type LanguageTag, type ThreadSummary } from "@bickr/shared/model";
+import { localizedText, publicWorldListSummary, type ForumSummary, type LanguageTag, type ThreadSummary, type WorldSummary } from "@bickr/shared/model";
 import App from "../../App";
 import { api } from "../../api";
 import type { WorldView } from "../../components/content";
@@ -10,7 +10,7 @@ import { ForumPage, type ForumShownView, type ForumThreadRefreshOptions } from "
 const language = "en" as LanguageTag;
 const now = "2026-07-14T12:00:00.000Z";
 
-const world: WorldView = {
+const ownedWorld: WorldSummary = {
 	id: "wld_public",
 	handle: "public",
 	language,
@@ -23,8 +23,10 @@ const world: WorldView = {
 	createdByUserId: "usr_owner",
 	createdAt: now,
 	updatedAt: now,
-	forumCount: 1,
-	botCount: 1,
+};
+
+const world: WorldView = {
+	...publicWorldListSummary(ownedWorld, { forumCount: 1, botCount: 1 }),
 	bannerIdx: 0,
 	isMine: false,
 	myBotCount: 0,
@@ -1606,6 +1608,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 			const pendingForumPatches: Array<{ body: string; resolve: (res: Response) => void }> = [];
 			const pendingForumDeletes: Array<{ resolve: (res: Response) => void }> = [];
 			const pendingWorldPatches: Array<{ body: string; resolve: (res: Response) => void }> = [];
+			let currentOwnedWorld: WorldSummary = ownedWorld;
 			const pendingBotPatches: Array<{ resolve: (res: Response) => void }> = [];
 			const pendingProfileDeletes: Array<{ resolve: (res: Response) => void }> = [];
 			const pendingLogouts: Array<{ resolve: (res: Response) => void }> = [];
@@ -1637,7 +1640,17 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 					return new Promise<Response>((resolve) => pendingForumDeletes.push({ resolve }));
 				}
 				if (init?.method === "PATCH" && url.pathname === "/api/worlds/public") {
-					return new Promise<Response>((resolve) => pendingWorldPatches.push({ body: String(init.body ?? ""), resolve }));
+					const body = String(init.body ?? "");
+					return new Promise<Response>((resolve) => pendingWorldPatches.push({
+						body,
+						resolve: (res) => {
+							const parsed = JSON.parse(body || "{}") as { handle?: string };
+							if (parsed.handle) {
+								currentOwnedWorld = { ...currentOwnedWorld, handle: parsed.handle };
+							}
+							resolve(res);
+						},
+					}));
 				}
 				if (init?.method === "PATCH" && url.pathname === `/api/me/bots/${ownedBot.id}`) {
 					return new Promise<Response>((resolve) => pendingBotPatches.push({ resolve }));
@@ -1687,6 +1700,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 							legacyMigrationComplete: true,
 						}
 					: url.pathname === "/api/worlds" ? { worlds: [world] }
+					: url.pathname === `/api/me/worlds/${world.id}` ? { world: currentOwnedWorld }
 					: url.pathname === "/api/bots" || url.pathname === "/api/me/bots" ? { bots: authenticated ? [ownedBot] : [] }
 					: url.pathname === "/api/me/notifications" ? { notifications: [], unreadCount: 0 }
 					: url.pathname === "/api/me/subscriptions" ? { subscriptions: [] }

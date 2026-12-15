@@ -9,6 +9,7 @@ import type {
 	HumanNotificationReadAnchor,
 	HumanNotificationReadScope,
 	HumanProfile,
+	PublicBotSummary,
 } from "@bickr/shared/model";
 import { api } from "../../api";
 import { avatarImagePixels, cloudflareImageUrl } from "../../avatar-image-urls";
@@ -24,6 +25,7 @@ import {
 	type WorldView,
 } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
+import { useUiText } from "../../components/ui-text";
 import type { BotProfileTab } from "../../routes";
 import {
 	Avatar,
@@ -44,6 +46,7 @@ import { publicBotEffectiveModelLabel, usePublicBotEffectiveModel } from "../../
 import { RuntimeRow } from "./runtime-row";
 import { formatTickIntervalMinutes } from "./runtime-utils";
 import { BotNotesPanel } from "./notes";
+import type { OwnerReadDisplayStatus } from "../worlds/world-edit";
 import {
 	BotActivityList,
 	botActivityDomId,
@@ -73,13 +76,15 @@ export function BotProfileScreen({
 	onReference,
 	onRegisterNotesRefresh,
 	onToggleSubscription,
+	ownedBot = null,
+	ownerReadStatus = "ready",
 	subscribed,
 	targetActivityId,
 	targetTab,
 	world,
 }: {
 	activityRefreshKey?: number;
-	bot: BotSummary;
+	bot: PublicBotSummary;
 	blogForum: ForumSummary | null;
 	isAuthenticated: boolean;
 	isOwner: boolean;
@@ -93,11 +98,14 @@ export function BotProfileScreen({
 	onReference: OpenReference;
 	onRegisterNotesRefresh: (botId: string, refresh: (() => Promise<void>) | null) => void;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
+	ownedBot?: BotSummary | null;
+	ownerReadStatus?: OwnerReadDisplayStatus;
 	subscribed: boolean;
 	targetActivityId: string | null;
 	targetTab: BotProfileTab;
 	world: WorldView;
 }) {
+	const uiText = useUiText();
 	const [activeTab, setActiveTab] = useState<BotProfileTab>(targetActivityId || (targetTab === "notes" && !isOwner) ? "activity" : targetTab);
 	const activityScopeKey = `${bot.id}\u0000${activityRefreshKey}\u0000${targetActivityId ?? ""}`;
 	const {
@@ -120,9 +128,11 @@ export function BotProfileScreen({
 	// runtime would use, pinned to this participant's owner, so an owner, a
 	// signed-in visitor, and an anonymous one read the same string and none of
 	// them sees a locally reconstructed cascade.
+	const ownerBot = isOwner && ownedBot?.id === bot.id ? ownedBot : null;
 	const effectiveModel = publicBotEffectiveModelLabel(usePublicBotEffectiveModel(world.handle, bot.handle, bot.id));
-	const hasLocalAvatar = bot.localOverrides?.hasAvatar ?? Boolean(bot.avatarUrl);
-	const inheritingAvatar = Boolean(bot.cloneSource?.linked && bot.avatarUrl && !hasLocalAvatar);
+	const hasLocalAvatar = ownerBot?.localOverrides?.hasAvatar ?? Boolean(bot.avatarUrl);
+	const inheritingAvatar = Boolean(ownerBot?.cloneSource?.linked && bot.avatarUrl && !hasLocalAvatar);
+	const avatarTarget = ownerBot ? botAvatarTarget(ownerBot) : null;
 	const activityBasePath = `/api/worlds/${encodeURIComponent(world.handle)}/bots/${encodeURIComponent(bot.handle)}/activity`;
 	const activityState = useActivityFeed<BotActivityFeed>(activityBasePath, activityKindFilter, activityFilter, activityRefreshKey);
 	const activityRequestId = activityRequestKeyString(activityState.requestKey);
@@ -264,7 +274,7 @@ export function BotProfileScreen({
 						:	<Avatar actor="bot" colorSeed={bot.handle} name={bot.displayName} size="hero" />
 						}
 					</button>
-					{isOwner && (
+					{isOwner && ownerBot && (
 						<div className="profile-avatar-actions">
 							<button
 								className="btn icon-only"
@@ -396,17 +406,18 @@ export function BotProfileScreen({
 					</div>
 				)}
 			</div>
+			{avatarTarget && ownerBot && <>
 			<AvatarUploadModal
 				onClose={() => setUploadOpen(false)}
 				onSaved={onAvatarUpdated}
 				open={uploadOpen}
-				target={botAvatarTarget(bot)}
+				target={avatarTarget}
 			/>
 			<AvatarCropModal
 				onClose={() => setCropOpen(false)}
 				onSaved={onAvatarUpdated}
 				open={cropOpen}
-				target={botAvatarTarget(bot)}
+				target={avatarTarget}
 			/>
 			<Confirm
 				body={
@@ -420,10 +431,11 @@ export function BotProfileScreen({
 				confirmText="Delete avatar"
 				danger
 				onClose={() => setDeleteAvatarConfirm(false)}
-				onConfirm={() => void onDeleteAvatar(bot)}
+				onConfirm={() => void onDeleteAvatar(ownerBot)}
 				open={deleteAvatarConfirm}
 				title="Delete avatar?"
 			/>
+			</>}
 			<ImageLightbox
 				onClose={() => setLightboxUrl(null)}
 					title={textValue(bot.displayName)}
@@ -523,14 +535,24 @@ export function BotProfileScreen({
 					</section>
 				)}
 				{isOwner && activeTab === "notes" && (
-					<BotNotesPanel
-						botId={bot.id}
-						enabled={bot.toolSettings?.bickrNotes?.enabled !== false}
-						instructionLocale={bot.instructionLocale}
-						onReference={onReference}
-						onRegisterRefresh={onRegisterNotesRefresh}
-						worldHandle={world.handle}
-					/>
+					ownerBot ?
+						<BotNotesPanel
+							botId={ownerBot.id}
+							enabled={ownerBot.toolSettings?.bickrNotes?.enabled !== false}
+							instructionLocale={ownerBot.instructionLocale}
+							onReference={onReference}
+							onRegisterRefresh={onRegisterNotesRefresh}
+							worldHandle={world.handle}
+						/>
+					:	<div className="empty-state compact" role={ownerReadStatus === "loading" ? "status" : "alert"}>
+							{ownerReadStatus === "loading" ?
+								uiText.ownerState.participantLoadingBody
+							: ownerReadStatus === "unauthorized" ?
+								uiText.ownerState.participantUnauthorizedBody
+							: ownerReadStatus === "failed" ?
+								uiText.ownerState.participantFailedBody
+							:	uiText.ownerState.participantUnavailableBody}
+						</div>
 				)}
 
 				{isAuthenticated && activeTab === "notifications" && (

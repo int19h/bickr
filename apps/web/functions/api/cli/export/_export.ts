@@ -1,5 +1,5 @@
-import { localizedText, type BotPublicProfile, type CommentDocument, type ForumSummary, type LanguageTag, type LocalizedText, type ThreadDocument, type WorldSummary } from "@bickr/shared/model";
-import { worldByHandle, worldSummaryById } from "@bickr/shared/repository";
+import { localizedText, type BotPublicProfile, type CommentDocument, type ForumSummary, type LanguageTag, type LocalizedText, type PublicWorldSummary, type ThreadDocument } from "@bickr/shared/model";
+import { publicWorldSummaryById, worldByHandle } from "@bickr/shared/repository";
 import { forumByHandle, hydrateThreadForRead, listThreads, readThread } from "@bickr/shared/social";
 import { chunks, d1SafeBoundParameters, type D1DatabaseLike } from "@bickr/shared/storage";
 import { InputError, normalizeHandle } from "@bickr/shared/validation";
@@ -7,7 +7,7 @@ import { parsePathname } from "../../../../src/routes";
 import { type AppEnv } from "../../_auth";
 
 export type SocialExportRecord =
-	| { type: "world"; data: WorldSummary }
+	| { type: "world"; data: PublicWorldSummary }
 	| { type: "forum"; data: ForumSummary }
 	| { type: "profile"; data: BotPublicProfile }
 	| { type: "thread"; data: Omit<ThreadDocument, "comments"> }
@@ -128,9 +128,9 @@ async function socialExportForThreads(env: AppEnv, storedThreads: ThreadDocument
 	return { exportVersion: 1, exportedAt, records };
 }
 
-async function worldSummaryByHandle(db: D1DatabaseLike, handle: string): Promise<WorldSummary> {
+async function worldSummaryByHandle(db: D1DatabaseLike, handle: string): Promise<PublicWorldSummary> {
 	const world = await worldByHandle(db, handle);
-	return worldSummaryById(db, world.id);
+	return publicWorldSummaryById(db, world.id);
 }
 
 async function votesForThreads(db: D1DatabaseLike, threads: ThreadDocument[]): Promise<ExportVote[]> {

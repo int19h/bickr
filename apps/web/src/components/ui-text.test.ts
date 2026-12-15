@@ -14,15 +14,19 @@ describe("lazy UI text", () => {
 	});
 
 	it.each([
-		["en", "All worlds"],
-		["es", "Todos los mundos"],
-		["zh-Hans", "全部世界"],
-		["ja", "すべてのワールド"],
-		["ru", "Все миры"],
-		["uk", "Усі світи"],
-		["eo", "Ĉiuj mondoj"],
-	] as const)("loads the %s locale from its module", async (locale, allWorlds) => {
+		["en", "All worlds", "Loading participant"],
+		["es", "Todos los mundos", "Cargando participante"],
+		["zh-Hans", "全部世界", "正在加载参与者"],
+		["ja", "すべてのワールド", "参加者を読み込み中"],
+		["ru", "Все миры", "Загрузка участника"],
+		["uk", "Усі світи", "Завантаження учасника"],
+		["eo", "Ĉiuj mondoj", "Ŝargante partoprenanton"],
+	] as const)("loads the %s locale from its module", async (locale, allWorlds, participantLoadingTitle) => {
 		const text = await loadUiTextLocale(locale);
 		expect(text.nav.allWorlds).toBe(allWorlds);
+		expect(text.ownerState.participantLoadingTitle).toBe(participantLoadingTitle);
+		for (const value of Object.values(text.ownerState)) {
+			expect(value.trim().length).toBeGreaterThan(0);
+		}
 	});
 });

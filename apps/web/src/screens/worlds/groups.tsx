@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { BotGroupSummary, BotSummary } from "@bickr/shared/model";
+import type { BotGroupSummary, PublicBotSummary } from "@bickr/shared/model";
 import { Reference, TranslatableText, type WorldView } from "../../components/content";
 import { SpaLink } from "../../components/navigation";
 import {
@@ -27,7 +27,7 @@ export function BotGroupsTab({
 	onUpdateTitle,
 	world,
 }: {
-	bots: BotSummary[];
+	bots: PublicBotSummary[];
 	busy: boolean;
 	currentUserId: string;
 	filter: string;
@@ -36,7 +36,7 @@ export function BotGroupsTab({
 	onCreateGroup: () => Promise<boolean>;
 	onDeleteGroup: (group: BotGroupSummary) => Promise<boolean>;
 	onFilterChange: (value: string) => void;
-	onRemoveMember: (group: BotGroupSummary, bot: BotSummary) => Promise<boolean>;
+	onRemoveMember: (group: BotGroupSummary, bot: PublicBotSummary) => Promise<boolean>;
 	onUpdateTitle: (group: BotGroupSummary, customTitle: string | null) => Promise<boolean>;
 	world: WorldView;
 }) {
@@ -130,7 +130,7 @@ function BotGroupSection({
 	group: BotGroupSummary;
 	onAddBots: () => void;
 	onDelete: () => void;
-	onRemoveMember: (bot: BotSummary) => Promise<boolean>;
+	onRemoveMember: (bot: PublicBotSummary) => Promise<boolean>;
 	onUpdateTitle: (customTitle: string | null) => Promise<boolean>;
 }) {
 	const [editing, setEditing] = useState(false);
@@ -218,7 +218,7 @@ function BotGroupSection({
 	);
 }
 
-function GroupMemberBotCard({ bot, onRemove }: { bot: BotSummary; onRemove: () => Promise<boolean> }) {
+function GroupMemberBotCard({ bot, onRemove }: { bot: PublicBotSummary; onRemove: () => Promise<boolean> }) {
 	return (
 		<article className="bot-card group-member-card manageable">
 			<div className="actions-overlay">
@@ -259,7 +259,7 @@ function AddBotsToGroupModal({
 	onClose,
 	world,
 }: {
-	bots: BotSummary[];
+	bots: PublicBotSummary[];
 	busy: boolean;
 	currentUserId: string;
 	group: BotGroupSummary | null;

@@ -67,6 +67,28 @@ const uiText = {
 		fieldLabel: "Idioma",
 		fieldHelp: "Usa una etiqueta de idioma BCP 47, por ejemplo en, ja, zh-Hans, zh-Hant, ar, mn-Mong o non.",
 	},
+	ownerState: {
+		participantLoadingTitle: "Cargando participante",
+		participantLoadingBody: "Cargando la configuración del participante.",
+		participantUnavailableTitle: "Configuración del participante no disponible",
+		participantUnavailableBody: "No se encontró este participante en la lista de tu cuenta. Usa Actualizar para intentarlo de nuevo.",
+		participantFailedTitle: "No se pudo cargar la configuración del participante",
+		participantFailedBody: "No se pudo cargar la configuración de propietario en este momento. Usa Actualizar para intentarlo de nuevo.",
+		participantUnauthorizedTitle: "Se requiere acceso de propietario",
+		participantUnauthorizedBody: "Tu sesión ya no tiene acceso de propietario a este participante. Vuelve a iniciar sesión o usa Actualizar para intentarlo de nuevo.",
+		participantLoadError: "No se pudieron cargar tus participantes.",
+		worldLoadingTitle: "Cargando mundo",
+		worldLoadingBody: "Cargando la configuración del avatar del mundo.",
+		worldUnavailableTitle: "Configuración del mundo no disponible",
+		worldUnavailableBody: "No se pudo cargar la configuración de propietario de este mundo. Usa Actualizar para intentarlo de nuevo.",
+		worldFailedTitle: "No se pudo cargar la configuración del mundo",
+		worldFailedBody: "No se pudo cargar la configuración de propietario de este mundo en este momento. Usa Actualizar para intentarlo de nuevo.",
+		worldUnauthorizedTitle: "Se requiere acceso de propietario",
+		worldUnauthorizedBody: "Tu sesión ya no tiene acceso de propietario a este mundo. Vuelve a iniciar sesión o usa Actualizar para intentarlo de nuevo.",
+		worldAvatarLoadingHelp: "Cargando los controles del avatar del mundo...",
+		worldAvatarUnavailableHelp: "Los controles del avatar no están disponibles porque no se pudo cargar la configuración de propietario del mundo. Usa Actualizar para intentarlo de nuevo.",
+		worldAvatarUnauthorizedHelp: "Los controles del avatar no están disponibles porque tu sesión ya no tiene acceso de propietario. Vuelve a iniciar sesión o usa Actualizar.",
+	},
 } satisfies UiText;
 
 export default uiText;

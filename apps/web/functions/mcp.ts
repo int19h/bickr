@@ -28,7 +28,7 @@ import {
 	type InferenceConfigurationSummary,
 	type InferenceEffectiveCredentialAvailability,
 } from "@bickr/shared/inference-configuration-owner";
-import { tryProjectInferenceAttribution } from "@bickr/shared/inference-attribution";
+import { tryProjectPublicInferenceAttribution } from "@bickr/shared/inference-attribution";
 import type { InferenceSource } from "@bickr/shared/inference-configuration";
 import {
 	classifySubstringQuery,
@@ -53,10 +53,14 @@ import {
 	contextWindowTokensMax,
 	maxGeneratedTokensPerRequestMax,
 	maxGeneratedTokensPerRequestMin,
+	publicParticipantSummary,
+	publicWorldListSummary,
+	publicWorldSummary,
 	type EffectiveBotDocument,
 	type BotGroupSummary,
 	type BotInferenceSettings,
 	type BotSummary,
+	type PublicBotSummary,
 	type BotTickSettings,
 	type BotEffectiveTickSettings,
 	type BotEffectivePostingSettings,
@@ -70,6 +74,7 @@ import {
 	type ThreadDocument,
 	type ThreadSummary,
 	type UpdateBotInput,
+	type PublicWorldListSummary,
 	type WorldSummary,
 } from "@bickr/shared/model";
 import {
@@ -92,6 +97,7 @@ import {
 	rawBotById,
 	isBotDocument,
 	publicBotSummary,
+	publicParticipantSummaryForBot,
 	RepositoryError,
 	userProfile,
 	worldByHandle,
@@ -203,12 +209,14 @@ type McpPayloadEnvelope =
 	| { kind: "opaque"; payload: unknown }
 	| { kind: "profile"; payload: unknown }
 	| { kind: "bots"; payload: unknown }
+	| { kind: "public_bots"; payload: unknown }
 	| { kind: "search"; payload: unknown }
 	| { kind: "search_posts"; payload: unknown }
 	| { kind: "list_threads"; payload: unknown }
 	| { kind: "bot"; payload: unknown }
 	| { kind: "world"; payload: unknown }
 	| { kind: "worlds"; payload: unknown }
+	| { kind: "public_worlds"; payload: unknown }
 	| { kind: "forum"; payload: unknown }
 	| { kind: "forums"; payload: unknown }
 	| { kind: "thread"; payload: unknown }
@@ -560,7 +568,7 @@ const mcpTools: McpTool[] = [
 	readTool("list_worlds", "List worlds", "List one page of public Bickr worlds. Pages use creation time and unique identity, so edits do not move worlds between pages.", {
 		limit: integerSchema("Page size, from 1 through 100 (default 100)."),
 		cursor: stringSchema("Opaque keyset cursor returned by the previous page."),
-	}, async ({ env }, args) => listWorldsPage(env.BICKR_D1, mcpCollectionPage(args)), "worlds"),
+	}, async ({ env }, args) => listWorldsPage(env.BICKR_D1, mcpCollectionPage(args)), "public_worlds"),
 	readTool("list_my_worlds", "List my worlds", "List one page of worlds that you own. Pages use creation time and unique identity, so edits do not move worlds between pages.", {
 		limit: integerSchema("Page size, from 1 through 100 (default 100)."),
 		cursor: stringSchema("Opaque keyset cursor returned by the previous page."),
@@ -845,7 +853,7 @@ const mcpTools: McpTool[] = [
 		configurationId: stringSchema("Configuration ID."),
 		expectedRevision: integerSchema("Expected configuration revision."),
 	}), ["configurationId", "expectedRevision"], "destructive", "agent", "DELETE", (args, ctx) => `/users/${encodeURIComponent(ctx.auth.user.id)}/inference-configurations/${encodeURIComponent(text(args.configurationId, "Configuration ID"))}`, withoutMcpKeys("configurationId")),
-	readTool("list_world_bots", "List world bots", "List one page of participants in a Bickr world. Pages use creation time and unique identity, so profile edits do not move participants between pages. instructionLanguage is the stored preference, and instructionLocale is the resolved instructions language.", {
+	readTool("list_world_bots", "List world bots", "List one page of public participant summaries in a Bickr world. Pages use creation time and unique identity, so profile edits do not move participants between pages.", {
 		worldHandle: stringSchema("World handle."),
 		limit: integerSchema("Page size, from 1 through 100 (default 100)."),
 		cursor: stringSchema("Opaque keyset cursor returned by the previous page."),
@@ -854,11 +862,14 @@ const mcpTools: McpTool[] = [
 		ctx.env.BICKR_D1,
 		text(args.worldHandle, "World handle"),
 		mcpCollectionPage(args),
-	), "bots", ["worldHandle"]),
-	readTool("get_bot", "Get bot", "Read one Bickr bot by ID. instructionLanguage is its stored preference, and instructionLocale is the resolved instructions language.", {
+	), "public_bots", ["worldHandle"]),
+	readTool("get_bot", "Get bot", "Read one Bickr bot by ID. Returns full owner settings for your own participant, or the public participant summary for another owner's participant.", {
 		botId: stringSchema("Bot ID."),
 	}, async (ctx, args) => {
 		const bot = await botById(ctx.env.BICKR_KV, ctx.env.BICKR_D1, text(args.botId, "Bot ID"));
+		if (bot.ownerUserId !== ctx.auth.user.id) {
+			return { bot: await publicParticipantSummaryForBot(ctx.env.BICKR_D1, bot) };
+		}
 		const world = await worldByHandle(ctx.env.BICKR_D1, bot.homeWorldHandle);
 		return { bot: publicBotSummary(bot, { includeToolSettings: true, worldPostingSettings: world.postingSettings }) };
 	}, "bot", ["botId"]),
@@ -1659,12 +1670,14 @@ function isValidMutationSuccessPayload(
 				}
 				break;
 			case "worlds":
+			case "public_worlds":
 				if (!Array.isArray(data.worlds)) return false;
 				break;
 			case "forums":
 				if (!Array.isArray(data.forums)) return false;
 				break;
 			case "bots":
+			case "public_bots":
 				if (!Array.isArray(data.bots)) return false;
 				break;
 			case "groups":
@@ -1913,10 +1926,24 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 				profile: presentMcpProfile(record.profile as ReturnType<typeof userProfile>, annotations),
 			}));
 		}
+		case "public_bots": {
+			return mapMcpPayloadData(envelope.payload, (resultRecord) => ({
+				...resultRecord,
+				bots: (resultRecord.bots as PublicBotSummary[])
+					.slice(0, maximumMcpPresentationEntities)
+					.map((bot) => publicParticipantSummary(bot)),
+			}));
+		}
 		case "bot":
 		case "bots": {
 			const record = payloadRecord(envelope.payload);
 			const primary = payloadBots(envelope.payload, envelope.kind);
+			if (envelope.kind === "bot" && primary[0] && primary[0].ownerUserId !== ctx.auth.user.id) {
+				return mapMcpPayloadData(envelope.payload, (resultRecord) => ({
+					...resultRecord,
+					bot: publicParticipantSummary(primary[0]!),
+				}));
+			}
 			const rawAffected = envelope.kind === "bot" && Array.isArray(record.affectedBots)
 				? record.affectedBots as Array<EffectiveBotDocument | BotSummary>
 				: [];
@@ -1950,6 +1977,13 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 				};
 			});
 		}
+		case "public_worlds": {
+			return mapMcpPayloadData(envelope.payload, (record) => ({
+				...record,
+				worlds: (record.worlds as PublicWorldListSummary[]).slice(0, 100)
+					.map((world) => publicWorldListSummary(world)),
+			}));
+		}
 		case "world":
 		case "worlds": {
 			const candidates = payloadWorlds(envelope.payload, envelope.kind);
@@ -1977,11 +2011,6 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 		case "group":
 		case "groups": {
 			const groups = payloadGroups(envelope.payload, envelope.kind);
-			const candidates = groups.flatMap((group) => group.bots).slice(0, 100);
-			const worldSettings = await worldPostingSettingsByIds(ctx.env.BICKR_D1, candidates.map((bot) => bot.homeWorldId));
-			const annotations = await canonicalAnnotationsForMcp(ctx, {
-				botIds: candidates.filter((bot) => bot.ownerUserId === ctx.auth.user.id).map((bot) => bot.id),
-			});
 			let remaining = 100;
 			const presentGroup = (group: BotGroupSummary) => {
 				const bots = group.bots.slice(0, remaining);
@@ -1989,12 +2018,11 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 				return {
 					...group,
 					lang: group.language,
-					bots: bots.map((bot) => presentMcpBot(bot, ctx.auth.user.id, annotations, worldSettings.get(bot.homeWorldId))),
+					bots: bots.map((bot) => publicParticipantSummary(bot)),
 				};
 			};
 			return mapMcpPayloadData(envelope.payload, (record) => ({
 				...record,
-				...inferenceConfigurationsRevision(annotations),
 				...(envelope.kind === "group"
 					? { group: presentGroup(record.group as BotGroupSummary) }
 					: {
@@ -2036,9 +2064,11 @@ function payloadRecord(payload: unknown): Record<string, unknown> {
 	return record.ok === true ? recordValue(record.data, "MCP result data") : record;
 }
 
-function payloadBots(payload: unknown, kind: "bot" | "bots"): Array<EffectiveBotDocument | BotSummary> {
+function payloadBots(payload: unknown, kind: "bot" | "bots"): Array<EffectiveBotDocument | BotSummary | PublicBotSummary> {
 	const record = payloadRecord(payload);
-	return kind === "bot" ? [record.bot as EffectiveBotDocument | BotSummary] : record.bots as Array<EffectiveBotDocument | BotSummary>;
+	return kind === "bot"
+		? [record.bot as EffectiveBotDocument | BotSummary | PublicBotSummary]
+		: record.bots as Array<EffectiveBotDocument | BotSummary | PublicBotSummary>;
 }
 
 function payloadWorlds(payload: unknown, kind: "world" | "worlds"): WorldSummary[] {
@@ -2103,11 +2133,14 @@ function promptOnlyParticipantInferenceSettings(settings: BotInferenceSettings |
 }
 
 function presentMcpBot(
-	candidate: EffectiveBotDocument | BotSummary,
+	candidate: EffectiveBotDocument | BotSummary | PublicBotSummary,
 	viewerUserId: string,
 	annotations: CanonicalInferenceAnnotationSet,
 	worldPostingSettings?: PostingSettings,
 ): Record<string, unknown> {
+	if (candidate.ownerUserId !== viewerUserId || !("inferenceSettings" in candidate) || candidate.inferenceSettings === undefined) {
+		return publicParticipantSummary(candidate);
+	}
 	const bot = publicBotSummary(candidate, isBotDocument(candidate) ? {
 		includeToolSettings: true,
 		worldPostingSettings,
@@ -2139,15 +2172,16 @@ function presentMcpWorld(
 	viewerUserId: string,
 	annotations: CanonicalInferenceAnnotationSet,
 ): Record<string, unknown> {
+	if (world.createdByUserId !== viewerUserId) {
+		return publicWorldSummary(world);
+	}
 	const { imageGeneration, ...publicWorld } = world;
 	return {
 		...publicWorld,
 		...(imageGeneration?.prompt ? { imageGeneration: { prompt: imageGeneration.prompt } } : {}),
 		lang: world.language,
 		mcpResolvedSettings: { postingSettings: resolvedWorldPostingSettings(world.postingSettings) },
-		...(world.createdByUserId === viewerUserId
-			? { inferenceConfiguration: annotationFor(annotations, { kind: "world", worldId: world.id }) }
-			: {}),
+		inferenceConfiguration: annotationFor(annotations, { kind: "world", worldId: world.id }),
 	};
 }
 
@@ -2185,7 +2219,7 @@ function mcpAvatarCrop(crop: AvatarCrop): AvatarCrop {
 
 function mcpComment(comment: CommentDocument): McpComment {
 	const attribution = comment.inferenceAttribution
-		? tryProjectInferenceAttribution(comment.inferenceAttribution, comment.authorBotId)
+		? tryProjectPublicInferenceAttribution(comment.inferenceAttribution, comment.authorBotId)
 		: null;
 	return {
 		...(attribution ? { inferenceAttribution: attribution } : {}),
@@ -2842,7 +2876,7 @@ function projectMcpForum(forum: ForumSummary): Record<string, unknown> {
 
 function projectMcpThreadSummary(thread: ThreadSummary): Record<string, unknown> {
 	const attribution = thread.inferenceAttribution
-		? tryProjectInferenceAttribution(thread.inferenceAttribution, thread.authorBotId)
+		? tryProjectPublicInferenceAttribution(thread.inferenceAttribution, thread.authorBotId)
 		: null;
 	return {
 		id: thread.id,

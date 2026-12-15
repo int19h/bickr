@@ -17,12 +17,13 @@ import {
 	type PostSearchAuthor,
 	type PostSearchResult,
 	type ProjectedDirectorySearchResult,
+	type PublicBotSummary,
+	type PublicWorldListSummary,
 	type UnsupportedSearchResult,
 	type SpotlightDeliveryResult,
 	type ThreadDocument,
 	type ThreadSummary,
 	type UserProfile,
-	type WorldListSummary,
 } from "@bickr/shared/model";
 import { timeSettingsFromFlags } from "./participant-time.ts";
 import { tickSettingsFromFlags, tickSettingsDetails, tickSettingsHelp } from "./tick-settings.ts";
@@ -204,7 +205,7 @@ async function authCommand(ctx: CommandContext, args: string[]): Promise<void> {
 async function worldsCommand(ctx: CommandContext, args: string[]): Promise<void> {
 	const [subcommand, ...rest] = args;
 	if (subcommand === "list") {
-		const envelope = await ctx.client.request<{ worlds: WorldListSummary[] }>("/worlds");
+		const envelope = await ctx.client.request<{ worlds: PublicWorldListSummary[] }>("/worlds");
 		printEnvelope(ctx.output, envelope, (data) => table(data.worlds, [
 			{ key: "handle", header: "Handle", value: (world) => `w/${world.handle}` },
 			{ key: "language", header: "Lang", value: (world) => languageLabel(world.language) },
@@ -361,16 +362,21 @@ async function botsCommand(ctx: CommandContext, args: string[]): Promise<void> {
 	if (subcommand === "list") {
 		const options = parseCommandOptions(rest);
 		const worldRef = options.positionals[0];
-		const envelope = worldRef ?
-			await ctx.client.request<{ bots: BotSummary[] }>(`/worlds/${encodeURIComponent(await worldHandleForRef(ctx.client, worldRef))}/bots`)
-		:	await ctx.client.request<{ bots: BotSummary[] }>("/me/bots");
+		if (worldRef) {
+			const envelope = await ctx.client.request<{ bots: PublicBotSummary[] }>(
+				`/worlds/${encodeURIComponent(await worldHandleForRef(ctx.client, worldRef))}/bots`,
+			);
+			printEnvelope(ctx.output, envelope, (data) => renderPublicBots(data.bots));
+			return;
+		}
+		const envelope = await ctx.client.request<{ bots: BotSummary[] }>("/me/bots");
 		printEnvelope(ctx.output, envelope, (data) => renderBots(data.bots));
 		return;
 	}
 	if (subcommand === "get") {
 		const options = parseCommandOptions(rest);
-		const bot = await readBot(ctx, requiredPosition(options.positionals, 0, "bot reference"));
-		printValue(ctx.output, { bot }, () => renderBot(bot));
+		const result = await readBot(ctx, requiredPosition(options.positionals, 0, "bot reference"));
+		printValue(ctx.output, { bot: result.bot }, () => renderBot(result));
 		return;
 	}
 	if (subcommand === "create") {
@@ -408,7 +414,7 @@ async function botsCommand(ctx: CommandContext, args: string[]): Promise<void> {
 		const body = await bodyFromFlags(options.flags, async () => {
 			const explicitLanguage = languageFlag(options.flags);
 			const hasTextUpdate = anyFlagPresent(options.flags, ["display-name", "short-bio", "prompt"]);
-			const currentLanguage = hasTextUpdate ? (await readBot(ctx, botRef)).language : null;
+			const currentLanguage = hasTextUpdate ? (await readBot(ctx, botId)).bot.language : null;
 			const textLanguage = languageForTextUpdate(explicitLanguage, currentLanguage, hasTextUpdate);
 			return compactRecord({
 				instructionLanguage,
@@ -569,15 +575,15 @@ async function botsAvatarCommand(ctx: CommandContext, args: string[]): Promise<v
 	const options = parseCommandOptions(rest, new Set([...commandBooleanFlags, "clear"]));
 	const botRef = requiredPosition(options.positionals, 0, "bot reference");
 	if (subcommand === "url") {
-		const bot = await readBot(ctx, botRef);
-		const url = bot.avatarUrl ?? bot.avatar?.url ?? "";
+		const result = await readBot(ctx, botRef);
+		const url = botAvatarUrlOf(result) ?? "";
 		printValue(ctx.output, { avatarUrl: url || null }, () => url || "No avatar URL.");
 		return;
 	}
 	if (subcommand === "download") {
 		const output = requiredFlag(options.flags, "output");
-		const bot = await readBot(ctx, botRef);
-		const url = bot.avatarUrl ?? bot.avatar?.url;
+		const result = await readBot(ctx, botRef);
+		const url = botAvatarUrlOf(result);
 		if (!url) {
 			throw new Error("This bot does not have an avatar URL.");
 		}
@@ -1385,32 +1391,46 @@ async function listThreads(
 	}
 }
 
-async function readBot(ctx: CommandContext, ref: string): Promise<BotSummary> {
+type ReadBotResult =
+	| { kind: "owner"; bot: BotSummary }
+	| { kind: "public"; bot: PublicBotSummary };
+
+async function readBot(ctx: CommandContext, ref: string): Promise<ReadBotResult> {
 	const resolved = ref.startsWith("bot_") ? null : await resolveRef(ctx.client, ref);
 	const id = ref.startsWith("bot_") ? ref : resolved?.id;
 	if (ctx.client.token && id) {
 		const mine = unwrap(await ctx.client.request<{ bots: BotSummary[] }>("/me/bots")).bots.find((bot) => bot.id === id);
 		if (mine) {
-			return mine;
+			return { kind: "owner", bot: mine };
 		}
 	}
 	if (!resolved) {
-		throw new Error("Bot ID lookup requires authentication unless a typed bot reference is provided.");
+		if (!ctx.client.token) {
+			throw new Error("Bot ID lookup requires authentication unless a typed bot reference is provided.");
+		}
+		throw new Error(`Bot reference is stale: ${id} is no longer available in your account.`);
 	}
 	const parts = parseBickrPath(resolved.path);
 	if (!parts.worldHandle || !parts.botHandle) {
 		throw new Error("Resolved bot reference was invalid.");
 	}
-	const publicBot = unwrap(await ctx.client.request<{ bots: BotSummary[] }>(`/worlds/${encodeURIComponent(parts.worldHandle)}/bots`))
-		.bots.find((bot) => bot.handle === parts.botHandle);
+	const publicBots = unwrap(await ctx.client.request<{ bots: PublicBotSummary[] }>(`/worlds/${encodeURIComponent(parts.worldHandle)}/bots`)).bots;
+	if (id) {
+		const byId = publicBots.find((bot) => bot.id === id);
+		if (!byId) {
+			throw new Error(`Bot reference ${ref} is stale: resolved ${id}, which is no longer present in w/${parts.worldHandle}.`);
+		}
+		return { kind: "public", bot: byId };
+	}
+	const publicBot = publicBots.find((bot) => bot.handle === parts.botHandle);
 	if (!publicBot) {
 		throw new Error("Bot was not found.");
 	}
-	return publicBot;
+	return { kind: "public", bot: publicBot };
 }
 
-async function worldForHandle(ctx: CommandContext, worldHandle: string): Promise<WorldListSummary> {
-	const worlds = unwrap(await ctx.client.request<{ worlds: WorldListSummary[] }>("/worlds")).worlds;
+async function worldForHandle(ctx: CommandContext, worldHandle: string): Promise<PublicWorldListSummary> {
+	const worlds = unwrap(await ctx.client.request<{ worlds: PublicWorldListSummary[] }>("/worlds")).worlds;
 	const world = worlds.find((candidate) => candidate.handle === worldHandle);
 	if (!world) {
 		throw new Error(`World was not found: w/${worldHandle}`);
@@ -1479,8 +1499,12 @@ async function pipeResponse(response: Response): Promise<void> {
 	}
 }
 
-function botRefText(bot: Pick<BotSummary, "homeWorldHandle" | "handle">): string {
+function botRefText(bot: Pick<PublicBotSummary, "homeWorldHandle" | "handle">): string {
 	return `w/${bot.homeWorldHandle}/u/${bot.handle}`;
+}
+
+function botAvatarUrlOf(result: ReadBotResult): string | undefined {
+	return result.kind === "owner" ? (result.bot.avatarUrl ?? result.bot.avatar?.url) : result.bot.avatarUrl;
 }
 
 function renderBots(bots: BotSummary[]): string {
@@ -1489,7 +1513,7 @@ function renderBots(bots: BotSummary[]): string {
 		{ key: "language", header: "Lang", value: (bot) => languageLabel(bot.language) },
 		{ key: "instructions", header: "Instructions", value: instructionsLanguageLabel },
 		{ key: "name", header: "Name", value: (bot) => bot.displayName },
-		{ key: "model", header: "Model", value: (bot) => bot.inferenceSettings.model },
+		{ key: "model", header: "Model", value: (bot) => bot.inferenceSettings?.model },
 		{ key: "ticks", header: "Ticks", value: (bot) => bot.tickSettings?.enabled },
 		{ key: "interval", header: "Interval (s)", value: (bot) => bot.tickSettings?.intervalSeconds },
 		{ key: "nextDue", header: "Next Due", value: (bot) => bot.nextDueAt },
@@ -1497,7 +1521,37 @@ function renderBots(bots: BotSummary[]): string {
 	]);
 }
 
-function renderBot(bot: BotSummary): string {
+function renderPublicBots(bots: PublicBotSummary[]): string {
+	return table(bots, [
+		{ key: "ref", header: "Ref", value: (bot) => botRefText(bot) },
+		{ key: "language", header: "Lang", value: (bot) => languageLabel(bot.language) },
+		{ key: "name", header: "Name", value: (bot) => bot.displayName },
+		{ key: "owner", header: "Owner", value: (bot) => bot.owner ? `hu/${bot.owner.handle}` : "" },
+		{ key: "ticks", header: "Ticks", value: (bot) => bot.tickSettings?.enabled },
+		{ key: "interval", header: "Interval (s)", value: (bot) => bot.tickSettings?.intervalSeconds },
+		{ key: "nextDue", header: "Next Due", value: (bot) => bot.nextDueAt },
+		{ key: "updated", header: "Updated", value: (bot) => bot.updatedAt },
+	]);
+}
+
+function renderBot(result: ReadBotResult): string {
+	if (result.kind === "public") {
+		const { bot } = result;
+		return detail([
+			["Ref", `w/${bot.homeWorldHandle}/u/${bot.handle}`],
+			["ID", bot.id],
+			["Owner", bot.owner ? `hu/${bot.owner.handle}` : undefined],
+			["Language", bot.language],
+			["Name", bot.displayName],
+			["Short bio", bot.shortBio],
+			["Avatar URL", bot.avatarUrl],
+			["Scheduled visits", bot.tickSettings?.enabled],
+			["Tick interval (seconds)", bot.tickSettings?.intervalSeconds],
+			["Next due", bot.nextDueAt],
+			["Updated", bot.updatedAt],
+		]);
+	}
+	const { bot } = result;
 	return detail([
 		["Ref", `w/${bot.homeWorldHandle}/u/${bot.handle}`],
 		["ID", bot.id],

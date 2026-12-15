@@ -20,7 +20,7 @@ import {
 import { effectivePostingSettings } from "@bickr/shared/posting";
 import { defaultTickSettings } from "@bickr/shared/repository";
 import { maxBotPromptLength, maxBotReasoningPrefillLength } from "@bickr/shared/validation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isOpenRouterProviderBaseUrl } from "@bickr/shared/inference-settings";
 import { api } from "../../api";
 import { OpenRouterServerToolFields } from "../../components/openrouter-tool-fields";
@@ -72,14 +72,27 @@ export function BotEdit({
 	busy: boolean;
 	onBack: () => void;
 	onDelete: (bot: BotSummary) => Promise<boolean>;
-	onRelinkClone: (bot: BotSummary) => Promise<boolean>;
-	onSave: (botId: string, draft: UpdateBotInput) => Promise<boolean>;
-	onUnlinkClone: (bot: BotSummary) => Promise<boolean>;
+	onRelinkClone: (bot: BotSummary) => Promise<boolean | BotSummary | null>;
+	onSave: (botId: string, draft: UpdateBotInput) => Promise<boolean | BotSummary | null>;
+	onUnlinkClone: (bot: BotSummary) => Promise<boolean | BotSummary | null>;
 	personalForum: ForumSummary | null;
 	personalForumsLoaded: boolean;
 	world: WorldView | null;
 }) {
-	const [draft, setDraft] = useState<BotEditDraft>(() => botEditDraftFromBot(bot));
+	const serverDraft = useMemo(() => botEditDraftFromBot(bot), [bot]);
+	const serverDraftKey = useMemo(() => JSON.stringify(serverDraft), [serverDraft]);
+	const [draft, setDraft] = useState<BotEditDraft>(() => serverDraft);
+	const draftKey = useMemo(() => JSON.stringify(draft), [draft]);
+	const syncedRef = useRef({ id: bot.id, key: serverDraftKey });
+	const draftKeyRef = useRef(draftKey);
+	draftKeyRef.current = draftKey;
+	const mountedRef = useRef(true);
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
 	const configurationTarget = {
 		kind: "bot",
 		botId: bot.id,
@@ -93,36 +106,21 @@ export function BotEdit({
 	const [promptBudget, setPromptBudget] = useState<PromptBudgetState>({ status: "idle" });
 
 	useEffect(() => {
-		setDraft(botEditDraftFromBot(bot));
-	}, [
-		bot.displayName,
-		bot.id,
-		bot.includeLanguageInSystemPrompt,
-		bot.instructionLanguage,
-		bot.instructionLocale,
-		bot.cloneSource?.linked,
-		bot.cloneSource?.sourceBot?.instructionLocale,
-		bot.inferenceSettings,
-		bot.language,
-		bot.localOverrides,
-		bot.prompt,
-		bot.shortBio,
-		bot.postingSettings.commentBodyCharacters,
-		bot.postingSettings.threadBodyCharacters,
-		bot.toolSettings,
-		bot.timeSettings,
-		bot.effectiveTickSettings.allowEarlyLogOff,
-		bot.tickSettings.contextWindowTokens,
-		bot.tickSettings.compactionSummaryPercent,
-		bot.tickSettings.compactionMaxCharacters,
-		bot.tickSettings.intervalSeconds,
-		bot.tickSettings.maxToolCallsPerTick,
-		bot.tickSettings.maxSuccessfulToolCallsPerIteration,
-		bot.tickSettings.maxGeneratedTokensPerTick,
-		bot.tickSettings.maxGeneratedTokensPerIteration,
-		bot.tickSettings.maxGeneratedTokensPerRequest,
-		bot.updatedAt,
-	]);
+		if (syncedRef.current.id !== bot.id) {
+			syncedRef.current = { id: bot.id, key: serverDraftKey };
+			setDraft(serverDraft);
+			return;
+		}
+		if (syncedRef.current.key === serverDraftKey) {
+			return;
+		}
+		const hasLocalEdits = draftKeyRef.current !== syncedRef.current.key && draftKeyRef.current !== serverDraftKey;
+		if (hasLocalEdits) {
+			return;
+		}
+		syncedRef.current = { id: bot.id, key: serverDraftKey };
+		setDraft(serverDraft);
+	}, [bot.id, serverDraft, serverDraftKey]);
 
 	const parsedDraft = parseBotEditDraft(draft);
 	const {
@@ -260,8 +258,21 @@ export function BotEdit({
 		};
 	}, [bot.id, dirty, promptBudgetRequestKey]);
 
+	function applySavedBotResult(saved: boolean | BotSummary | null, submittedDraftKey: string): void {
+		if (!mountedRef.current || !saved || typeof saved !== "object") {
+			return;
+		}
+		if (saved.id === bot.id && draftKeyRef.current === submittedDraftKey) {
+			const nextDraft = botEditDraftFromBot(saved);
+			syncedRef.current = { id: saved.id, key: JSON.stringify(nextDraft) };
+			setDraft(nextDraft);
+		}
+	}
+
 	async function save(): Promise<void> {
-		await onSave(bot.id, updateBotInputFromEditDraft(draft, parsedDraft, linkedClone));
+		const submittedDraftKey = draftKeyRef.current;
+		const saved = await onSave(bot.id, updateBotInputFromEditDraft(draft, parsedDraft, linkedClone));
+		applySavedBotResult(saved, submittedDraftKey);
 	}
 
 	async function computePromptBudget(): Promise<void> {
@@ -787,7 +798,7 @@ export function BotEdit({
 				routeHelp={(handle) => world ? `bickr.local/w/${world.handle}/u/${handle}` : `u/${handle}`}
 				onClose={() => setRenameOpen(false)}
 				onSave={async (handle) => {
-					const ok = await onSave(bot.id, { handle });
+					const ok = Boolean(await onSave(bot.id, { handle }));
 					if (ok) {
 						setRenameOpen(false);
 					}
@@ -837,7 +848,12 @@ export function BotEdit({
 				confirmText={cloneLinkConfirm === "unlink" ? "Unlink clone" : "Relink clone"}
 				danger={cloneLinkConfirm === "unlink"}
 				onClose={() => setCloneLinkConfirm(null)}
-				onConfirm={() => void (cloneLinkConfirm === "unlink" ? onUnlinkClone(bot) : onRelinkClone(bot))}
+				onConfirm={() => {
+					const submittedDraftKey = draftKeyRef.current;
+					void (cloneLinkConfirm === "unlink" ? onUnlinkClone(bot) : onRelinkClone(bot)).then((saved) => {
+						applySavedBotResult(saved, submittedDraftKey);
+					});
+				}}
 				open={cloneLinkConfirm !== null}
 				title={cloneLinkConfirm === "unlink" ? "Unlink this clone?" : "Relink this clone?"}
 			/>

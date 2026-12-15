@@ -19,11 +19,12 @@ it('records the originating request for posts, replies, votes, follows, and unfo
  const runtime = testRuntimeForToolExecution();
  const execute = (runtime as unknown as { executeTool(bot: BotDocument, runId: string, name: string, args: Record<string, unknown>, context: RunContext): Promise<ToolResult> }).executeTool.bind(runtime);
  const attribution: InferenceAttribution = { model: 'vendor/model-a', parameters: { temperature: 0.6, max_completion_tokens: 4000 }, source: { botId: actor.id, botHandle: actor.handle, worldHandle: '世界', runId: 'run-a', requestSeq: 42 } };
+ const publicAttribution = { model: attribution.model, parameters: attribution.parameters, source: { botId: actor.id, runId: 'run-a', requestSeq: 42 } };
  const context: RunContext = { mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal, inferenceAttribution: attribution };
  const text = (text: string) => ({ text, lang: 'en' });
  const post = await execute(bot, 'run-a', 'create_thread', { forumHandle: forum.handle, title: text('Recorded post'), body: text('Generated post.') }, context);
  const thread = (post.result as { thread: ThreadDocument }).thread;
- expect(thread.comments[0]?.inferenceAttribution).toEqual(attribution);
+ expect(thread.comments[0]?.inferenceAttribution).toEqual(publicAttribution);
  const reply = await execute(bot, 'run-a', 'reply_to_comment', { commentId: thread.rootCommentId, body: text('Generated reply.') }, context);
  const comment = (reply.result as { comment: { id: string } }).comment;
  await execute(bot, 'run-a', 'vote', { votes: [{ commentId: thread.rootCommentId, value: 1 }], reason: text('Good post.') }, context);
@@ -31,10 +32,10 @@ it('records the originating request for posts, replies, votes, follows, and unfo
  await execute(bot, 'run-a', 'unfollow_profile', { targets: [{ username: other.handle, reason: text('Changed mind.') }] }, context);
  const stored = await readThread(testEnv.BICKR_KV, thread.id);
  expect(stored.comments.find(item => item.id === comment.id)?.inferenceAttribution).toEqual(attribution);
- expect((await listThreads(testEnv.BICKR_D1, forum.id))[0]?.inferenceAttribution).toEqual(attribution);
+ expect((await listThreads(testEnv.BICKR_D1, forum.id))[0]?.inferenceAttribution).toEqual(publicAttribution);
  const feed = await botActivityFeedByHandle(testEnv.BICKR_KV, testEnv.BICKR_D1, actor.homeWorldId, actor.handle);
  expect(feed.activities.map(item => item.type).sort()).toEqual(['comment', 'follow', 'thread', 'unfollow', 'vote']);
- for (const activity of feed.activities) expect(activity.inferenceAttribution, activity.type).toEqual(attribution);
+ for (const activity of feed.activities) expect(activity.inferenceAttribution, activity.type).toEqual(publicAttribution);
  const worldFeed = await worldActivityFeedByHandle(testEnv.BICKR_D1, actor.homeWorldId, 'primary');
  expect(worldFeed.activities.filter(item => item.actor.id === actor.id).every(item => item.inferenceAttribution?.model === attribution.model)).toBe(true);
  // A later configuration change must not rewrite any existing artifact.
@@ -101,12 +102,18 @@ describe('manual service boundary', () => {
   expect(worldThreadBad?.inferenceAttribution).toBeUndefined();
   expect(worldFollowBad?.inferenceAttribution).toBeUndefined();
 
-  // Matching action author (actor.id) on follow activity about target is retained in both scopes.
+  // Matching action author (actor.id) on follow activity about target is retained in both scopes,
+  // with historical routing handles stripped for public responses.
+  const publicActorAttr = {
+   model: actorAttr.model,
+   parameters: actorAttr.parameters,
+   source: { botId: actor.id, runId: actorAttr.source.runId, requestSeq: actorAttr.source.requestSeq },
+  };
   await testEnv.BICKR_D1.prepare('UPDATE bot_activity_events SET inference_attribution_json = ? WHERE bot_id = ? AND activity_type = ?')
    .bind(JSON.stringify(actorAttr), actor.id, 'follow').run();
   const botFeedGood = await botActivityFeedByHandle(testEnv.BICKR_KV, testEnv.BICKR_D1, actor.homeWorldId, actor.handle);
-  expect(botFeedGood.activities.find((a) => a.type === 'follow')?.inferenceAttribution).toEqual(actorAttr);
+  expect(botFeedGood.activities.find((a) => a.type === 'follow')?.inferenceAttribution).toEqual(publicActorAttr);
   const worldFeedGood = await worldActivityFeedByHandle(testEnv.BICKR_D1, actor.homeWorldId, 'primary');
-  expect(worldFeedGood.activities.find((a) => a.type === 'follow' && a.actor.id === actor.id)?.inferenceAttribution).toEqual(actorAttr);
+  expect(worldFeedGood.activities.find((a) => a.type === 'follow' && a.actor.id === actor.id)?.inferenceAttribution).toEqual(publicActorAttr);
  });
 });

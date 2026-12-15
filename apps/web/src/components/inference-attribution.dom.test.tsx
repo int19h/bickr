@@ -7,7 +7,7 @@ import { parseLanguageTag } from "@bickr/shared/validation";
 import { ReferencePopover } from "./content";
 import type { BotActivityItem, BotSummary } from "@bickr/shared/model";
 
-const attribution = { model: "vendor/model-full", parameters: { temperature: 0.7, reasoning: { effort: "high" } }, source: { botId: "bot-a", worldHandle: "primary", botHandle: "alice", runId: "run-a", requestSeq: 7 } };
+const attribution = { model: "vendor/model-full", parameters: { temperature: 0.7, reasoning: { effort: "high" } }, source: { botId: "bot-a", runId: "run-a", requestSeq: 7 } };
 let cleanup = async () => {};
 afterEach(async () => { await cleanup(); vi.unstubAllGlobals(); });
 
