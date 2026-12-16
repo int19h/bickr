@@ -38,7 +38,7 @@ it('compacts long history at the minimum with the real system prompt and tools, 
 		expect(tools.length).toBeGreaterThan(10);
 		expect(tools.some(tool => tool.type === 'function' && tool.function.name === 'write_note')).toBe(true);
 		const cutoff = contextWindowTokensMin - providerContextCompletionReserveTokens;
-		const requestMessages = () => runtime.activeProviderRequestMessages(testResultContext, bot, tools, 'at_will');
+		const requestMessages = () => runtime.activeProviderRequestMessages(testResultContext, bot, settings, tools, 'at_will');
 		const estimate = () => runtime.estimateProviderPromptTokens(settings, requestMessages(), tools).promptTokens as number;
 		expect(requestMessages()[0].content.length).toBeGreaterThan(5000);
 		// The fixed prompt and tools must leave room for a summary. This is the

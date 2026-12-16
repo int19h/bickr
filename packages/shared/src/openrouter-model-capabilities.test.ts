@@ -8,9 +8,12 @@ import {
 	isCompactionReasoningResolution,
 	openRouterFreeModel,
 	openRouterModelCapabilities,
+	openRouterModelIdentity,
 	openRouterModelPolicy,
 	reasoningHistoryReplayPolicyForModel,
 	requiredToolCallResolution,
+	structuredCompactionToolsPolicyForModel,
+	tokenProbeCompletionTokensForModel,
 	resolveCompactionReasoningSelection,
 	resolvePrefillPolicy,
 	resolvePrefillPolicyForModel,
@@ -977,22 +980,43 @@ describe("structured-output provider evidence", () => {
 	});
 });
 
-describe("reasoning history replay", () => {
-	it.each([
+describe("Meta-served Muse request rules", () => {
+	const museModels = [
 		"meta/muse-spark-1.3-contributor",
-		"~META/muse-spark-1.3",
-		"meta/muse-spark-1.2:nitro",
 		"meta/muse-spark-1.3-contributor-20260902",
-		"meta/muse-spark-1.1-20260709",
-	])("keeps only encrypted details for Muse through OpenRouter: %s", (model) => {
+		"~META/muse-spark-1.3:nitro",
+		"meta/muse-ember",
+		"meta/muse-ember-1.1",
+		"meta/muse-ember-1.1-20261216",
+		"~meta/muse-ember:nitro",
+		"meta/muse-wonder",
+		"meta/muse-wonder-20270101",
+		"~meta/muse-wonder:nitro",
+		"meta/muse-future-9.0",
+	];
+
+	it.each(museModels)("applies all three rules and automatic tool choice to %s", (model) => {
 		expect(reasoningHistoryReplayPolicyForModel(model, true)).toEqual({ kind: "encrypted_details_only" });
+		expect(structuredCompactionToolsPolicyForModel(model, true, false)).toEqual({ kind: "omit_tools_and_choice" });
+		expect(tokenProbeCompletionTokensForModel(model, true, false)).toBe(16);
+		for (const strategy of ["at_will", "railroad", "require"] as const) {
+			expect(resolveToolCallPolicyForModel(model, true, { kind: "strategy", strategy }, { only: ["google-vertex"] }).appliedStrategy)
+				.not.toBe("require");
+		}
 	});
 
-	it("replays all reasoning for Muse outside OpenRouter, which has no server tools", () => {
-		expect(reasoningHistoryReplayPolicyForModel("meta/muse-spark-1.3-contributor", false)).toEqual({ kind: "replay_all" });
-	});
-
-	it.each(["deepseek/deepseek-chat-v3.1", "meta-llama/llama-4-maverick", "openai/gpt-5-mini", "meta/muse-spark-open", "meta/muse-wonder"])("replays all reasoning for other models: %s", (model) => {
+	it.each(["meta/muse-spark-open", "meta/muse-glimmer-30b", "~meta/muse-spark-open:nitro", "meta/muse-glimmer-30b:batch"])("keeps open-weight Muse defaults for %s", (model) => {
 		expect(reasoningHistoryReplayPolicyForModel(model, true)).toEqual({ kind: "replay_all" });
+		expect(structuredCompactionToolsPolicyForModel(model, true, false)).toEqual({ kind: "retain_tools_and_disable" });
+		expect(tokenProbeCompletionTokensForModel(model, true, false)).toBe(1);
+	});
+
+	it("keeps custom-provider reasoning replay unchanged", () => {
+		expect(reasoningHistoryReplayPolicyForModel("meta/muse-ember-1.1", false)).toEqual({ kind: "replay_all" });
+	});
+
+	it("compares dated, aliased and variant model IDs by canonical identity", () => {
+		expect(openRouterModelIdentity(" ~META/muse-spark-1.3-20260902:nitro ")).toBe("meta/muse-spark-1.3");
+		expect(openRouterModelIdentity("meta/muse-ember-1.1")).toBe("meta/muse-ember-1.1");
 	});
 });

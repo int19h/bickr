@@ -6,7 +6,7 @@ import { providerChatCompletionRequest, providerCompactionRequest, providerToken
 describe('provider request affinity across text operations', () => {
 	it('respects the Muse probe minimum without changing other request budgets', () => {
 		const messages = [{ role: 'system' as const, content: 'Stable instructions.' }, { role: 'user' as const, content: 'Count prompt tokens.' }];
-		for (const model of ['meta/muse-spark-1.3', 'meta/muse-spark-1.3-contributor', '~meta/muse-spark-1.3', 'meta/muse-spark-1.3:free']) {
+		for (const model of ['meta/muse-spark-1.3', 'meta/muse-spark-1.3-contributor', '~meta/muse-spark-1.3', 'meta/muse-spark-1.3:free', 'meta/muse-ember', 'meta/muse-ember-1.1', 'meta/muse-wonder', 'meta/muse-future-9.0']) {
 			const settings = { text: botText('en'), baseUrl: 'https://openrouter.ai/api/v1', model, temperature: 0.2 };
 			const probe = providerTokenProbeRequest(settings, messages, [], 'bot:affinity');
 			expect(probe.max_tokens).toBe(16);
@@ -19,6 +19,8 @@ describe('provider request affinity across text operations', () => {
 		for (const provider of [
 			{ baseUrl: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.3-70b-instruct', expected: 1 },
 			{ baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4.1-mini', expected: 1 },
+			{ baseUrl: 'https://openrouter.ai/api/v1', model: 'meta/muse-spark-open', expected: 1 },
+			{ baseUrl: 'https://openrouter.ai/api/v1', model: 'meta/muse-glimmer-30b', expected: 1 },
 			{ baseUrl: 'https://api.meta.ai/v1', model: 'muse-spark-1.3', expected: 16 },
 			{ baseUrl: 'https://custom.example/v1', model: 'meta/muse-spark-1.3', expected: 1 },
 		]) {
@@ -30,6 +32,9 @@ describe('provider request affinity across text operations', () => {
 		const messages = [{ role: 'user' as const, content: 'Summarize the history.' }];
 		for (const provider of [
 			{ baseUrl: 'https://openrouter.ai/api/v1', model: 'meta/muse-spark-1.3' },
+			{ baseUrl: 'https://openrouter.ai/api/v1', model: 'meta/muse-ember' },
+			{ baseUrl: 'https://openrouter.ai/api/v1', model: 'meta/muse-ember-1.1' },
+			{ baseUrl: 'https://openrouter.ai/api/v1', model: 'meta/muse-wonder' },
 			{ baseUrl: 'https://api.meta.ai/v1', model: 'muse-spark-1.3-contributor' },
 			{ baseUrl: 'https://api.meta.ai/v1', model: 'muse-spark-1.3' },
 		]) {

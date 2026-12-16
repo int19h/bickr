@@ -245,6 +245,16 @@ export type LoopMessageLogChunkRow = {
 
 export type ChatMessage = BotInferenceSubmissionMessage;
 
+export type ProviderReasoningWriter =
+	| { kind: 'known'; model: string }
+	| { kind: 'unknown' };
+
+export type ProviderHistoryMessage = {
+	kind: 'provider_history';
+	message: ChatMessage;
+	writer: ProviderReasoningWriter;
+};
+
 export type ReasoningDetail = Record<string, unknown>;
 
 export type ToolCall = BotInferenceSubmissionToolCall;

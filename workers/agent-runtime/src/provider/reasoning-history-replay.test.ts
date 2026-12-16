@@ -3,7 +3,7 @@ import { readableReasoningFormat } from '@bickr/shared/model';
 import { botText } from '../localization';
 import { providerChatCompletionRequest, providerCompactionRequest, providerTokenProbeRequest } from '../runtime/bot-runtime';
 import { syntheticToolCallMessage } from '../runtime/synthetic-tool-calls';
-import type { ChatMessage } from '../types';
+import type { ChatMessage, ProviderHistoryMessage } from '../types';
 import { sanitizeProviderMessagesForRequest } from './sanitize';
 
 const text = botText('en');
@@ -74,5 +74,58 @@ describe('reasoning history replay', () => {
 	it('keeps readable reasoning for the same model on another provider', () => {
 		const messages = providerChatCompletionRequest({ ...muse, baseUrl: 'https://provider.test/v1' }, history(), []).messages;
 		expect(readableReasoningIn(messages)).not.toEqual([]);
+	});
+});
+
+describe('encrypted reasoning writer attribution', () => {
+	const googleEncrypted = { ...encrypted, format: 'google-vertex-meta-responses-v1' };
+	const target = (model: string) => ({ model, openRouter: true });
+	const written = (message: ChatMessage, writer: ProviderHistoryMessage['writer']): ProviderHistoryMessage => ({
+		kind: 'provider_history', message, writer,
+	});
+	const replay = (messages: ProviderHistoryMessage[], model: string) =>
+		sanitizeProviderMessagesForRequest(messages, { kind: 'replay_all' }, target(model));
+
+	it.each([
+		['meta/muse-spark-1.3-contributor', 'meta/muse-ember-1.1'],
+		['meta/muse-ember-1.1', 'meta/muse-wonder'],
+	])('drops encrypted reasoning written by %s when replaying to %s', (writer, model) => {
+		const messages = replay([written({ role: 'assistant', content: 'Earlier.', reasoning_details: [googleEncrypted] }, { kind: 'known', model: writer })], model);
+		expect(messages).toEqual([{ role: 'assistant', content: 'Earlier.' }]);
+		expect(JSON.stringify(messages)).not.toContain('writer');
+	});
+
+	it('replays encrypted reasoning when changing back to its writer', () => {
+		const message = written({ role: 'assistant', content: 'Spark thought.', reasoning_details: [encrypted] }, { kind: 'known', model: 'meta/muse-spark-1.3-contributor' });
+		expect(replay([message], 'meta/muse-ember-1.1')[0]?.reasoning_details).toBeUndefined();
+		expect(replay([message], 'meta/muse-spark-1.3-contributor')[0]?.reasoning_details).toEqual([encrypted]);
+	});
+
+	it('treats dated and undated writer slugs as the same model', () => {
+		const message = written({ role: 'assistant', content: 'Dated.', reasoning_details: [encrypted] }, { kind: 'known', model: 'meta/muse-spark-1.3-20260902' });
+		expect(replay([message], '~meta/muse-spark-1.3:nitro')[0]?.reasoning_details).toEqual([encrypted]);
+	});
+
+	it.each(['google-vertex-meta-responses-v1', 'meta-responses-v1', 'unknown-future-format'])('drops every encrypted format when the writer is unknown: %s', (format) => {
+		const detail = { ...encrypted, format };
+		expect(replay([written({ role: 'assistant', content: 'Legacy.', reasoning_details: [detail] }, { kind: 'unknown' })], 'openai/gpt-6.1-terra'))
+			.toEqual([{ role: 'assistant', content: 'Legacy.' }]);
+	});
+
+	it('drops an assistant message left empty by foreign encrypted reasoning', () => {
+		const message = written({ role: 'assistant', content: null, reasoning_details: [googleEncrypted] }, { kind: 'known', model: 'meta/muse-ember-1.1' });
+		expect(replay([message], 'meta/muse-wonder')).toEqual([]);
+	});
+
+	it('keeps a tool call and its result when dropping foreign reasoning', () => {
+		const assistant = written({
+			role: 'assistant', content: null, reasoning_details: [googleEncrypted],
+			tool_calls: [{ id: 'original', type: 'function', function: { name: 'log_off', arguments: '{}' } }],
+		}, { kind: 'known', model: 'meta/muse-ember-1.1' });
+		const result = written({ role: 'tool', tool_call_id: 'original', content: 'Logged off.' }, { kind: 'unknown' });
+		expect(replay([assistant, result], 'meta/muse-wonder')).toEqual([
+			{ role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'log_off', arguments: '{}' } }] },
+			{ role: 'tool', tool_call_id: 'call_1', content: 'Logged off.' },
+		]);
 	});
 });

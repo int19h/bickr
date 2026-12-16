@@ -78,6 +78,43 @@ describe('agent log storage', () => {
 		expect(store.entries([row], null)).toMatchObject([{ kind: 'message', requestId: id, attempts: { count: 3, failures: [{ outcome: { kind: 'provider_error' } }, { outcome: { kind: 'provider_error' } }] } }]);
 	});
 
+	it('reads the response writer from the latest attempt with one query for a long history', () => {
+		const id = request();
+		const failed = store.startAttempt(id, '{"messages":[]}');
+		store.recordAttribution(failed, {
+			model: 'meta/muse-spark-1.3-contributor', parameters: {},
+			source: { botId: 'bot', worldHandle: 'world', botHandle: 'alice', runId: 'run', requestSeq: 1 },
+		});
+		store.settle(failed, { kind: 'provider_error', status: 503, errorType: 'unavailable', message: 'Unavailable.' });
+		const succeeded = store.startAttempt(id, '{"messages":[]}');
+		store.recordAttribution(succeeded, {
+			model: 'meta/muse-ember-1.1', parameters: {},
+			source: { botId: 'bot', worldHandle: 'world', botHandle: 'alice', runId: 'run', requestSeq: 1 },
+		});
+		storage.sql.exec(
+			`INSERT INTO provider_usage (run_id, request_seq, requested_model, response_model, model, context_window_tokens, provider_base_url, prompt_tokens, completion_tokens, total_tokens, usage_json, created_at)
+			 VALUES ('run', 1, 'meta/muse-ember-1.1', 'meta/muse-ember-1.1-20261216', 'meta/muse-ember-1.1-20261216', 10000, 'https://openrouter.ai/api/v1', 10, 2, 12, '{}', '2026-12-16')`,
+		);
+		storage.sql.exec('UPDATE inference_attempts SET usage_id = (SELECT id FROM provider_usage WHERE request_seq = 1) WHERE id = ?', succeeded);
+		store.settle(succeeded, { kind: 'success', response: 'Reply' });
+		store.finish(id, 'succeeded');
+		const row = append();
+		const legacy = Array.from({ length: 120 }, (_, index) => messages.appendLoopMessage(testResultContext, 'run', { role: 'user', content: `Legacy ${index}` }, 'input').seq);
+		const queries: string[] = [];
+		const exec = storage.sql.exec.bind(storage.sql);
+		vi.spyOn(storage.sql, 'exec').mockImplementation(((query: string, ...bindings: unknown[]) => {
+			queries.push(query);
+			return exec(query, ...bindings);
+		}) as typeof storage.sql.exec);
+
+		const writers = store.reasoningWritersForMessages([...legacy, row.seq]);
+
+		expect(writers.get(row.seq)).toEqual({ kind: 'known', model: 'meta/muse-ember-1.1-20261216' });
+		expect(legacy.every(seq => writers.get(seq)?.kind === 'unknown')).toBe(true);
+		expect(queries.filter(query => query.includes('COALESCE(u.response_model'))).toHaveLength(1);
+		expect(queries.filter(query => query.includes('inference_body_chunks'))).toHaveLength(0);
+	});
+
 	it('returns a failed notice and hides invalid output covered by its retry', () => {
 		const id = request();
 		const attempt = store.startAttempt(id, '{"messages":[]}');

@@ -18,6 +18,7 @@ import {
 	RuntimeOperationTimeoutError, TickStoppedError,
 } from '../errors';
 import type { RuntimeStorage, RuntimeMessageStore } from './message-store';
+import type { ProviderReasoningWriter } from '../types';
 
 // Requests, attempts, and body chunks stay for the newest three pages.
 // Beyond those pages, a bounded alarm sweep removes them after seven days.
@@ -278,6 +279,28 @@ export class AgentLogStore {
 
 	latestAttempt(requestId: string): number | null {
 		return this.storage.sql.exec<{ id: number }>('SELECT id FROM inference_attempts WHERE request_id = ? ORDER BY id DESC LIMIT 1', requestId).toArray()[0]?.id ?? null;
+	}
+
+	reasoningWritersForMessages(messageSeqs: readonly number[]): Map<number, ProviderReasoningWriter> {
+		const writers = new Map<number, ProviderReasoningWriter>(messageSeqs.map(seq => [seq, { kind: 'unknown' }]));
+		if (messageSeqs.length === 0) return writers;
+		// Retries share a request. An active response belongs to its latest attempt;
+		// response_model is authoritative, with request attribution as the no-usage fallback.
+		const rows = this.storage.sql.exec<{ seq: number; model: string | null }>(
+			`SELECT m.seq, COALESCE(u.response_model, json_extract(a.attribution_json, '$.model'), u.requested_model) AS model
+			 FROM loop_messages m
+			 LEFT JOIN inference_requests r ON r.id = m.request_id
+			 LEFT JOIN inference_attempts a ON a.request_id = r.id AND a.id = (
+				SELECT latest.id FROM inference_attempts latest WHERE latest.request_id = r.id ORDER BY latest.id DESC LIMIT 1
+			 )
+			 LEFT JOIN provider_usage u ON u.id = a.usage_id
+			 WHERE m.seq IN (SELECT value FROM json_each(?))`,
+			JSON.stringify(messageSeqs),
+		).toArray();
+		for (const row of rows) {
+			if (row.model?.trim()) writers.set(row.seq, { kind: 'known', model: row.model });
+		}
+		return writers;
 	}
 
 	partial(runId: string, eventSeq: number, delta: AgentLogStreamDelta): string | null {

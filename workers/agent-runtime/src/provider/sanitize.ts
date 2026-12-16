@@ -1,6 +1,6 @@
 import { reasoningTextForReplay } from './reasoning-stream';
 import { readableReasoningFormat } from '@bickr/shared/model';
-import type { ReasoningHistoryReplayPolicy } from '@bickr/shared/openrouter-model-capabilities';
+import { openRouterModelIdentity, type ReasoningHistoryReplayPolicy } from '@bickr/shared/openrouter-model-capabilities';
 import type {
 	BotInferenceSubmissionMessage as ChatMessage,
 	BotInferenceSubmissionToolCall,
@@ -15,6 +15,7 @@ import type {
 	LegacyProviderToolCallHistoryNormalizationOperation,
 	LegacyProviderToolCallHistoryNormalizationOrderItem,
 	LoopMessageRow,
+	ProviderHistoryMessage,
 	ProviderResponse,
 	ProviderToolCallDropReason,
 	ProviderToolCallSanitization,
@@ -132,13 +133,33 @@ export function unicodeSafeSlice(text: string, end: number): string {
 	return repaired.slice(0, adjustedEnd);
 }
 
-export function sanitizeProviderMessagesForRequest(messages: readonly ChatMessage[], reasoningReplay: ReasoningHistoryReplayPolicy): ChatMessage[] {
-	// Removing readable reasoning can leave an assistant turn that said nothing
-	// and called nothing. Such a turn carried only reasoning, so drop it rather
-	// than replay an empty assistant message. A turn that was empty before is
-	// replayed as before.
-	const replayed = messages.flatMap(message => {
-		const sanitized = sanitizeProviderMessageForRequest(message, reasoningReplay);
+export type ProviderReasoningReplayTarget = {
+	model: string;
+	openRouter: boolean;
+};
+
+export function sanitizeProviderMessagesForRequest(
+	messages: readonly (ChatMessage | ProviderHistoryMessage)[],
+	reasoningReplay: ReasoningHistoryReplayPolicy,
+	reasoningTarget?: ProviderReasoningReplayTarget,
+): ChatMessage[] {
+	// Removing reasoning can leave an assistant turn that said nothing and called
+	// nothing. Drop only a turn that filtering made empty, and keep tool calls and
+	// their results intact.
+	const replayed = messages.flatMap(input => {
+		const history = 'kind' in input && input.kind === 'provider_history' ? input : null;
+		const message = history?.message ?? input as ChatMessage;
+		let sanitized = sanitizeProviderMessageForRequest(message, reasoningReplay);
+		if (history && reasoningTarget?.openRouter) {
+			const reasoningDetails = sanitized.reasoning_details?.filter(detail =>
+				!isEncryptedReasoningDetail(detail) || history.writer.kind === 'known' &&
+				openRouterModelIdentity(history.writer.model) === openRouterModelIdentity(reasoningTarget.model),
+			);
+			sanitized = {
+				...sanitized,
+				...(reasoningDetails?.length ? { reasoning_details: reasoningDetails } : { reasoning_details: undefined }),
+			};
+		}
 		return isEmptyProviderAssistantMessage(sanitized) && !isEmptyProviderAssistantMessage(message) ? [] : [sanitized];
 	});
 	const sanitized = sanitizeProviderMessageSequenceForRequest(replayed);
