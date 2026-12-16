@@ -58,12 +58,18 @@ async function runDeletionCase(betweenBatchAndFirstPlan: boolean): Promise<void>
 			},
 		});
 		if (betweenBatchAndFirstPlan) {
+			const firstPlan = runtime.compactLoopMessageRows.bind(runtime);
+			runtime.compactLoopMessageRows = async (...args: unknown[]) => {
+				const visible = store.activeLoopMessageRows().find(row => JSON.parse(row.message_json).content?.startsWith('Visible'));
+				if (visible) store.softDeleteLoopMessage(visible.seq);
+				return firstPlan(...args);
+			};
 			const retired = await runtime.compactLoopMessageRowsInBatches(testResultContext, bot(), settings, 'run', new AbortController().signal, store.activeLoopMessageRows(), 'manual', {});
 			expect(retired).toEqual([]);
 		} else {
 			await runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'run', new AbortController().signal, store.activeLoopMessageRows(), 'auto', {});
 		}
-		expect(requests).toHaveLength(1);
+		expect(requests).toHaveLength(betweenBatchAndFirstPlan ? 0 : 1);
 		const active = store.activeLoopMessageRows();
 		expect(active).toHaveLength(1);
 		expect(active[0]!.origin).toBe('provider_response');
@@ -73,7 +79,7 @@ async function runDeletionCase(betweenBatchAndFirstPlan: boolean): Promise<void>
 	} finally { storage.database.close(); }
 }
 
-it('discards a successful response when deletion leaves only a removed turn on the replan', async () => {
+it('discards a successful response when deletion during the provider call leaves only a removed turn on the replan', async () => {
 	await runDeletionCase(false);
 });
 
