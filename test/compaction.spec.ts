@@ -1656,7 +1656,7 @@ describe("Compaction", () => {
 			let promptTokens = expectedLimits.nextCompactionTokens;
 			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => [], env: testEnv,
 				activeProviderRequestMessages: () => [{ role: "system", content: "System." }, { role: "assistant", content: "Old context." }],
-				currentCompactionContextEstimate: () => ({ totalTokens: 4, rowTokens: 4, rows: [{ row, tokens: 4 }], calibration }),
+				currentCompactionContextEstimate: () => ({ totalTokens: 4, rowTokens: 4, rows: [{ row, tokens: 4 }], messagesBySeq: new Map([[row.seq, JSON.parse(row.message_json)]]), calibration }),
 				compactionRowsForEstimatedBudget: () => [row],
 				compactLoopMessageRows,
 				estimateProviderPromptTokens: () => providerPromptEstimateForTokens(promptTokens),
@@ -2267,7 +2267,10 @@ describe("Compaction", () => {
 			compactLoopMessageRows: compact, compactionPromptTokenLimit: () => 2_000, compactionRowsLeaveOutputBudget: () => true,
 			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(reduced ? 100 : 20_000),
 			textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
-			compactionCandidateEstimates: () => rows.map(row => ({ row, tokens: 2_000 })),
+			filteredProviderHistoryRowsForSelection: () => ({
+				estimates: rows.map(row => ({ row, tokens: 2_000 })),
+				messagesBySeq: new Map(rows.map(row => [row.seq, JSON.parse(row.message_json)])),
+			}),
 		});
 		const admitted = await runtime.ensureProviderPromptWithinBudget(bot,
 			{ text: englishInstructions, baseUrl: "https://openrouter.ai/api/v1", model: "test-model", temperature: 0.2 },

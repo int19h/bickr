@@ -370,7 +370,12 @@ describe('agent log storage', () => {
 				textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 				estimateProviderPromptTokens: () => ({ promptTokens: 20_000, source: 'fixture', calibrationSampleCount: 0 }),
 				compactionPromptTokenLimit: () => outputLimited ? 3_000 : 2_000, compactionRowsLeaveOutputBudget: () => true,
-				compactionCandidateEstimates: () => messages.activeLoopMessageRows().map(row => ({ row, tokens: 1_001 })),
+				...(outputLimited ? {
+					filteredProviderHistoryRowsForSelection: () => ({
+						estimates: messages.activeLoopMessageRows().map(row => ({ row, tokens: 1_001 })),
+						messagesBySeq: new Map(messages.activeLoopMessageRows().map(row => [row.seq, JSON.parse(row.message_json)])),
+					}),
+				} : {}),
 			});
 			const signal = new AbortController().signal;
 			const cost = trigger === 'legacy_forced' ? { providerCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, usageMissingCalls: 0 } : undefined;

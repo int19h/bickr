@@ -138,11 +138,24 @@ export type ProviderReasoningReplayTarget = {
 	openRouter: boolean;
 };
 
+export type SanitizedProviderMessageSource = {
+	message: ChatMessage;
+	history: ProviderHistoryMessage | null;
+};
+
 export function sanitizeProviderMessagesForRequest(
 	messages: readonly (ChatMessage | ProviderHistoryMessage)[],
 	reasoningReplay: ReasoningHistoryReplayPolicy,
 	reasoningTarget?: ProviderReasoningReplayTarget,
 ): ChatMessage[] {
+	return sanitizeProviderMessageSourcesForRequest(messages, reasoningReplay, reasoningTarget).map(({ message }) => message);
+}
+
+export function sanitizeProviderMessageSourcesForRequest(
+	messages: readonly (ChatMessage | ProviderHistoryMessage)[],
+	reasoningReplay: ReasoningHistoryReplayPolicy,
+	reasoningTarget?: ProviderReasoningReplayTarget,
+): SanitizedProviderMessageSource[] {
 	// Removing reasoning can leave an assistant turn that said nothing and called
 	// nothing. Drop only a turn that filtering made empty, and keep tool calls and
 	// their results intact.
@@ -163,11 +176,11 @@ export function sanitizeProviderMessagesForRequest(
 				...(reasoningDetails?.length ? { reasoning_details: reasoningDetails } : { reasoning_details: undefined }),
 			};
 		}
-		return isEmptyProviderAssistantMessage(sanitized) && !isEmptyProviderAssistantMessage(message) ? [] : [sanitized];
+		return isEmptyProviderAssistantMessage(sanitized) && !isEmptyProviderAssistantMessage(message) ? [] : [{ message: sanitized, history }];
 	});
-	const sanitized = sanitizeProviderMessageSequenceForRequest(replayed);
+	const sanitized = sanitizeProviderMessageSequenceForRequest(replayed.map(({ message }) => message));
 	assertNoInvalidUnicodeValue(sanitized, 'provider request messages');
-	return sanitized;
+	return sanitized.map((message, index) => ({ message, history: replayed[index]!.history }));
 }
 
 export function sanitizeProviderMessageForRequest(message: ChatMessage, reasoningReplay: ReasoningHistoryReplayPolicy): ChatMessage {
