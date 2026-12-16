@@ -3743,6 +3743,73 @@ describe("saved detail with delayed KV after a return", () => {
 		expect(fixture.requests.filter((path) => path === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
 	});
 
+	it.each(["participant", "world"])("keeps the old Edit form closed after another tab renames the %s", async (rename) => {
+		const detailVersions = versions();
+		const fixture = participantFixture({ detailVersions });
+		const saved = await saveScoutBio(fixture, detailVersions);
+		const { routes, rows, requests } = fixture;
+		await navigateTo("/me/bots");
+		detailVersions.owner.clear();
+		const current = {
+			...saved, updatedAt: remoteAt, prompt: localizedText("Latest prompt from other tab", en),
+			...(rename === "participant" ? { handle: "scout-renamed" } : { homeWorldHandle: "renamed-world" }),
+		};
+		rows.set(saved.id, current);
+		const publicRead = vi.fn(absent);
+		const ownerRead = vi.fn(() => okJson({ bot: current }));
+		routes.set(`GET ${scoutPublicPath}`, publicRead);
+		routes.set(`GET ${scoutDetailPath}`, ownerRead);
+		const first = requests.length;
+		await navigateTo(scoutEditPath);
+		await waitForUi(() => Boolean(box.textContent?.includes("Could not load participant settings") || textareaWith(saved.shortBio.text)));
+		const opened = Boolean(findButton(box, "Save changes"));
+		if (opened) {
+			await setControlValue(textareaWith(saved.shortBio.text)!, "Bio after return");
+			await click("Save changes");
+		}
+		expect(publicRead).toHaveBeenCalledBefore(ownerRead);
+		expect({ opened, patches: requests.slice(first).filter((path) => path === `PATCH ${scoutDetailPath}`) })
+			.toEqual({ opened: false, patches: [] });
+		expect(box.textContent).toContain("Could not load participant settings");
+		expect(findButton(box, "Refresh")?.disabled).toBe(false);
+	});
+
+	it.each(["participant", "world"])("keeps Avatar closed on Back after another tab renames the %s", async (rename) => {
+		const { scout, rows, routes, requests, withAvatar } = avatarFixture();
+		const saved = { ...withAvatar("Image prompt A", "/original.svg"), updatedAt: savedAt };
+		routes.set(`PATCH ${scoutDetailPath}`, () => {
+			rows.set(scout.id, saved);
+			return okJson({ bot: saved });
+		});
+		const path = `${scoutProfile}/avatar`;
+		await openApp(path);
+		await waitForUi(() => Boolean(textareaWith("Original avatar prompt")));
+		await setControlValue(textareaWith("Original avatar prompt")!, "Image prompt A");
+		await click("Save");
+		await navigateTo("/me/bots");
+		rows.set(scout.id, {
+			...withAvatar("Image prompt B", "/original.svg"), updatedAt: remoteAt,
+			...(rename === "participant" ? { handle: "scout-renamed" } : { homeWorldHandle: "renamed-world" }),
+		});
+		const publicRead = holdResponse();
+		routes.set(`GET ${scoutPublicPath}`, () => publicRead.promise);
+		const first = requests.length;
+		await act(async () => window.history.back());
+		await waitForUi(() => location.pathname === path && Boolean(
+			box.textContent?.includes("Could not load participant settings") || textareaWith("Image prompt A"),
+		));
+		const openedBefore404 = Boolean(box.querySelector(".avatar-prompt"));
+		await publicRead.resolve(absent());
+		await flushUi();
+		const openedAfter404 = Boolean(box.querySelector(".avatar-prompt"));
+		if (findButton(box, "Save")?.disabled === false) await click("Save");
+		expect(requests.slice(first)).toContain(`GET ${scoutDetailPath}`);
+		expect({ openedBefore404, openedAfter404, patches: requests.slice(first).filter((request) => request === `PATCH ${scoutDetailPath}`) })
+			.toEqual({ openedBefore404: false, openedAfter404: false, patches: [] });
+		expect(box.textContent).toContain("Could not load participant settings");
+		expect(findButton(box, "Refresh")?.disabled).toBe(false);
+	});
+
 	it("keeps a same-tab rename on the new route while KV is behind and the copy is still fresh", async () => {
 		const detailVersions = versions();
 		const fixture = participantFixture({ detailVersions });

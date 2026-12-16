@@ -75,10 +75,7 @@ export function savedDetailForRead(
 		writes.delete(read.id);
 		return undefined;
 	}
-	if (requestedRoute) {
-		if (!sameParticipantRoute(saved.bot, requestedRoute)) return undefined;
-		if (!sameParticipantRoute(read, requestedRoute)) return saved.bot;
-	}
+	if (requestedRoute && !sameParticipantRoute(saved.bot, requestedRoute)) return undefined;
 	return detailIsLater(read, saved.bot) ? undefined : saved.bot;
 }
 
@@ -90,7 +87,7 @@ export function reconcileOwnerDetail(
 ): ApiResult<OwnedParticipantDetail> {
 	const saved = savedDetailForRead(writes, read, requestedRoute);
 	const readMatchesRoute = !requestedRoute || sameParticipantRoute(read, requestedRoute);
-	// A stale document route can signal stale editable fields. Only a write reply for this route can replace it.
+	// A mismatched document can be newer than the URL. Only an eligible saved reply can open the requested route.
 	if (!saved) return readMatchesRoute ? { ok: true, data: read } : mismatch;
 	const { handle, homeWorldHandle } = readMatchesRoute ? read : saved;
 	return { ok: true, data: {
