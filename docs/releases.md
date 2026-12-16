@@ -70,6 +70,9 @@ It makes sure that the public runtime health endpoint succeeds.
 It also compares the source marker in the custom domain HTML and the entry asset hashes with the build record. The check build injects the source marker
 before Vite generates the service worker. The test release sends the test
 environment opt-in cookie so the migration gateway serves the app.
+The public check repeats as a whole for up to two minutes, with five seconds between attempts.
+Each failed attempt prints its reason. Request timeouts shrink to the time remaining before the limit.
+A local build with no entry assets fails immediately. The release record stores the attempt count and duration in `publicVerification` after either verification or failure.
 A successful upload alone does not set the release status to `verified`.
 
 If the user authorizes production, first make sure that the test release reports `verified`.

@@ -1,14 +1,33 @@
+import { performance } from "node:perf_hooks";
 import { sha256 } from "./release-support.mjs";
+
+const verificationTimeoutMs = 120_000;
+const retryDelayMs = 5_000;
+const defaultWait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 function entryAssets(html) {
 	return [...new Set(Array.from(html.matchAll(/(?:src|href)\s*=\s*["'](\/assets\/[^"'?#]+)["']/g), (match) => match[1]))];
 }
 
-export async function verifyPublicRelease(plan, checks, localHtml, request = fetch) {
+function errorMessage(error) {
+	return error instanceof Error ? error.message : String(error);
+}
+
+export class PublicReleaseVerificationError extends Error {
+	constructor(failure, attempts, durationMs) {
+		super(`${errorMessage(failure)} Public release verification failed after ${attempts} ${attempts === 1 ? "attempt" : "attempts"} over ${(durationMs / 1000).toFixed(1)} seconds.`, { cause: failure });
+		this.name = "PublicReleaseVerificationError";
+		this.verification = { attempts, durationMs };
+	}
+}
+
+async function checkPublicRelease(plan, checks, paths, remainingTime, request) {
 	// Test's migration gateway requires the same explicit opt-in as a browser.
 	// Send it on the entry and asset requests. It grants no account identity.
 	const headers = plan.environment === "test" ? { cookie: "bickr_test_environment=1" } : {};
-	const get = (path, timeout) => request(`${plan.origin}${path}`, { headers, cache: "no-store", signal: AbortSignal.timeout(timeout) });
+	const get = (path, timeout) => request(`${plan.origin}${path}`, {
+		headers, cache: "no-store", signal: AbortSignal.timeout(Math.min(timeout, Math.max(0, remainingTime()))),
+	});
 	const health = await get("/api/runtime/health", 40_000);
 	if (!health.ok || (await health.json()).ok !== true) throw new Error("The custom domain runtime health check failed.");
 	const index = await get(`/?release=${plan.commit}`, 30_000);
@@ -21,13 +40,44 @@ export async function verifyPublicRelease(plan, checks, localHtml, request = fet
 	if (!markers.some((tag) => /\bname=["']bickr-release["']/.test(tag) && content.test(tag))) {
 		throw new Error("The custom domain does not serve the checked release marker.");
 	}
-	const paths = entryAssets(localHtml);
 	const published = new Set(entryAssets(html));
-	if (!paths.length || paths.some((path) => !published.has(path))) throw new Error("The custom domain entry assets differ from the checked build.");
+	if (paths.some((path) => !published.has(path))) throw new Error("The custom domain entry assets differ from the checked build.");
 	for (const path of paths) {
 		const asset = await get(path, 30_000);
 		if (!asset.ok || sha256(Buffer.from(await asset.arrayBuffer())) !== checks.build[path.slice(1)]) {
 			throw new Error(`The custom domain asset does not match: ${path}`);
+		}
+	}
+}
+
+export async function verifyPublicRelease(plan, checks, localHtml, request = fetch, now = () => performance.now(), wait = defaultWait) {
+	// A local build without entry assets cannot become valid while public content propagates.
+	const paths = entryAssets(localHtml);
+	if (!paths.length) throw new PublicReleaseVerificationError(new Error("The local build has no entry assets."), 0, 0);
+	const startedAt = now();
+	const deadline = startedAt + verificationTimeoutMs;
+	let attempts = 0;
+	let lastFailure;
+	for (;;) {
+		const elapsed = now() - startedAt;
+		if (elapsed >= verificationTimeoutMs) {
+			throw new PublicReleaseVerificationError(lastFailure ?? new Error("The public release verification time limit expired."), attempts, elapsed);
+		}
+		attempts++;
+		try {
+			await checkPublicRelease(plan, checks, paths, () => deadline - now(), request);
+			return { attempts, durationMs: now() - startedAt };
+		} catch (error) {
+			lastFailure = error;
+			const durationMs = now() - startedAt;
+			const remainingMs = verificationTimeoutMs - durationMs;
+			if (remainingMs <= 0) {
+				console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error)}; time limit reached.`);
+				throw new PublicReleaseVerificationError(error, attempts, durationMs);
+			}
+			const waitMs = Math.min(retryDelayMs, remainingMs);
+			console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error)}; waiting ${waitMs} ms before the next attempt.`);
+			await wait(waitMs);
 		}
 	}
 }
