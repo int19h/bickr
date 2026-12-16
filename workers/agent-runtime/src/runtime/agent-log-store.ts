@@ -19,6 +19,7 @@ import {
 } from '../errors';
 import { ownerFacingRuntimeErrorMessage } from '@bickr/shared/runtime-errors';
 import type { RuntimeStorage, RuntimeMessageStore } from './message-store';
+import type { ProviderReasoningWriter } from '../types';
 
 // Requests, attempts, and body chunks stay for the newest three pages.
 // Beyond those pages, a bounded alarm sweep removes them after seven days.
@@ -284,6 +285,29 @@ export class AgentLogStore {
 
 	latestAttempt(requestId: string): number | null {
 		return this.storage.sql.exec<{ id: number }>('SELECT id FROM inference_attempts WHERE request_id = ? ORDER BY id DESC LIMIT 1', requestId).toArray()[0]?.id ?? null;
+	}
+
+	reasoningWritersForMessages(messageSeqs: readonly number[]): Map<number, ProviderReasoningWriter> {
+		const writers = new Map<number, ProviderReasoningWriter>(messageSeqs.map(seq => [seq, { kind: 'unknown' }]));
+		if (messageSeqs.length === 0) return writers;
+		// Retries share a request. An active response belongs to its latest attempt.
+		// Keep both names: OpenRouter can answer an alias or router with a concrete model.
+		const rows = this.storage.sql.exec<{ seq: number; requested_model: string | null; response_model: string | null }>(
+			`SELECT m.seq,
+				COALESCE(json_extract(a.attribution_json, '$.model'), u.requested_model) AS requested_model,
+				u.response_model
+			 FROM loop_messages m
+			 LEFT JOIN inference_attempts a ON a.id = (
+				SELECT latest.id FROM inference_attempts latest WHERE latest.request_id = m.request_id ORDER BY latest.id DESC LIMIT 1
+			 )
+			 LEFT JOIN provider_usage u ON u.id = a.usage_id
+			 WHERE m.seq IN (SELECT value FROM json_each(?))`,
+			JSON.stringify(messageSeqs),
+		).toArray();
+		for (const row of rows) {
+			if (row.requested_model?.trim()) writers.set(row.seq, { kind: 'known', requestedModel: row.requested_model, responseModel: row.response_model });
+		}
+		return writers;
 	}
 
 	partial(runId: string, eventSeq: number, delta: AgentLogStreamDelta): string | null {

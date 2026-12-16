@@ -13,7 +13,6 @@ describe('tick timestamp report', () => {
 			appendNotificationSyntheticContext: async () => [],
 			appendSpotlightSyntheticContext: vi.fn(),
 			appendLoopMessageGroup: (_context: typeof testResultContext, entries: LoopMessageGroupEntry[]) => { messages.push(...entries.map(entry => entry.message)); },
-			activeLoopMessagesForProvider: () => messages,
 		});
 		await runtime.buildMessages({ instructionLocale: 'en', text: botText('en'), createdAt: '2026-01-01T00:00:00Z', inferenceSettings: {}, worldRecurringPrompt: '' },
 			{ spotlightContexts: setupMode === 'spotlight' ? [{}] : [], notifications: [], injections: [], toolUseReminder: '' }, 'run',
@@ -26,7 +25,6 @@ describe('tick timestamp report', () => {
 			env: { BICKR_D1: {} },
 			activeLoopMessageRows: () => [],
 			appendLoopMessageGroup: (_context: typeof testResultContext, entries: LoopMessageGroupEntry[]) => { messages.push(...entries.map(entry => entry.message)); },
-			activeLoopMessagesForProvider: () => messages,
 		});
 		await runtime.buildMessages({ instructionLocale: 'en', text: botText('en'), createdAt: '2026-01-01T00:00:00Z', ...(legacy ? { toolSettings: { openRouter: { datetime: { enabled: true, timezone: 'Asia/Kolkata' } } } } : { timeSettings: { mode: 'absolute', timezone: 'Asia/Kolkata' } }), inferenceSettings: {} },
 			{ spotlightContexts: [], notifications: [], injections: [] }, 'run', { seq: 1, createdAt: '2026-10-23T08:07:59Z' }, { setupMode: 'continuation' });

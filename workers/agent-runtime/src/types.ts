@@ -245,6 +245,16 @@ export type LoopMessageLogChunkRow = {
 
 export type ChatMessage = BotInferenceSubmissionMessage;
 
+export type ProviderReasoningWriter =
+	| { kind: 'known'; requestedModel: string; responseModel: string | null }
+	| { kind: 'unknown' };
+
+export type ProviderHistoryMessage = {
+	kind: 'provider_history';
+	message: ChatMessage;
+	writer: ProviderReasoningWriter;
+};
+
 export type ReasoningDetail = Record<string, unknown>;
 
 export type ToolCall = BotInferenceSubmissionToolCall;
@@ -582,10 +592,6 @@ export type LoopInput = {
 export type RuntimeLoopInputBuild = {
 	input: LoopInput;
 	notificationSeenItemsById: Record<string, SeenContentItem[]>;
-};
-
-export type RuntimeLoopMessages = ChatMessage[] & {
-	deliveredNotificationIds: Set<string>;
 };
 
 export type InjectionMetadata = {

@@ -2081,7 +2081,7 @@ export function testLoopMessageMemory(initial: Array<Record<string, unknown>> = 
 	return {
 		appendProviderToolResult: testAppendProviderToolResult,
 		appendLoopMessageGroup: testAppendLoopMessageGroup,
-		activeLoopMessagesForProvider: () => [...messages],
+		providerHistoryMessagesForRows: () => [...messages],
 		appendLoopMessage: (_context: typeof testResultContext, runId: string, message: Record<string, unknown>, origin: string, status = "complete") => {
 			seq += 1;
 			messages.push(message);

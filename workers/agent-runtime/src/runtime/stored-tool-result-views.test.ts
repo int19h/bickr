@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { botText } from '../localization';
 import { BotRuntime } from './bot-runtime';
+import { agentLogStoreStub } from './agent-log-store.test-support';
 import { RuntimeMessageStore } from './message-store';
 import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
 import { attachToolResultView, renderStoredLoopMessage, toolResultViewFromRow } from './result-messages';
@@ -16,7 +17,7 @@ import { buildToolResultView, renderToolResultView, retainKnownProfiles, resultV
 import { ResultContextScope, hydrateResultFacets, facetFingerprint } from './result-context-scope';
 import { resultHandleKey } from './result-handles';
 import { resultViewFacetSlots } from './tool-result-views';
-import { legacyResultFacets } from './legacy-result-facets';
+import { legacyResultFacets, legacyResultTools } from './legacy-result-facets';
 import { providerSerializationContext, providerToolResultPayload } from './tool-results';
 
 vi.mock('@bickr/shared/repository', async (original) => ({ ...await original<object>(), botById: vi.fn() }));
@@ -26,6 +27,12 @@ const databases: RuntimeTestStorage[] = [];
 afterEach(() => databases.splice(0).forEach(storage => storage.database.close()));
 const context = (scope = new ResultContextScope()) => ({ time: testResultTime, text, selfId: 'reader', scope, writtenAt: '2026-10-23T10:00:00Z', references: new Map<string, string>() });
 function fixture() { const storage = createRuntimeTestStorage(); databases.push(storage); return { storage, store: new RuntimeMessageStore(storage) }; }
+
+function rawProviderMessages(runtime: any, context: ResultRenderContext): import('../types').ChatMessage[] {
+	const rows = runtime.activeProviderHistoryLoopMessageRows();
+	const origins = legacyResultTools(rows);
+	return rows.map((row: import('../types').LoopMessageRow) => runtime.renderLoopMessageRow(context, row, origins.get(row.seq)));
+}
 
 function nestedReadRecords(count: number, typed: boolean): string {
 	const prefixes: string[] = [];
@@ -99,10 +106,10 @@ describe('stored tool result views', () => {
 		};
 		insert(1, null, history.typed);
 		insert(2, history.legacy, null);
-		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage } });
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage }, agentLogStore: agentLogStoreStub });
 		const check = async () => {
 			const rows = store.activeLoopMessageRows();
-			const reopened = runtime.activeLoopMessagesForProvider(testResultContext);
+			const reopened = rawProviderMessages(runtime, testResultContext);
 			expect(reopened[0].content).toContain('Note 5999.');
 			expect(reopened[1].content).toContain('Note 5999.');
 			expect(reopened[0].content).not.toContain('Note 5798.');
@@ -180,8 +187,8 @@ describe('stored tool result views', () => {
 		for (const [index, view] of [thread.view, failure].entries()) {
 			store.appendLoopMessage(thread.context, 'run', attachToolResultView({ role: 'tool', tool_call_id: String(index), content: 'STALE WRITE TIME' }, view), index === 0 ? 'tool_result' : 'tool_failure');
 		}
-		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage } });
-		const provider = runtime.activeLoopMessagesForProvider(thread.context);
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage }, agentLogStore: agentLogStoreStub });
+		const provider = rawProviderMessages(runtime, thread.context);
 		const api = runtime.loopMessagesPage(thread.context, { page: 1 }).messages;
 		expect(api.map((row: import('@bickr/shared/model').BotLoopMessage) => row.message.content)).toEqual(provider.map((row: import('../types').ChatMessage) => row.content));
 		expect(api[0].message.content).toContain(thread.shortenedBody);
@@ -226,14 +233,14 @@ describe('stored tool result views', () => {
 			const state = { storage, getWebSockets: () => [], blockConcurrencyWhile(initialize: () => Promise<void>) { initialized = initialize(); return initialized; } };
 			const fresh = new BotRuntime(state as unknown as DurableObjectState, { BICKR_D1: db, BICKR_KV: {} } as never);
 			await initialized;
+			Object.assign(fresh, { agentLogStore: agentLogStoreStub });
 			return fresh as unknown as {
 				resultRenderContextForRows(id: string, rows: ReturnType<RuntimeMessageStore['activeLoopMessageRows']>): Promise<ResultRenderContext>;
-				activeLoopMessagesForProvider(context: ResultRenderContext): import('../types').ChatMessage[];
 			};
 		}
 		const fresh = await restart();
 		const current = await fresh.resultRenderContextForRows('reader', rows);
-		const messages = fresh.activeLoopMessagesForProvider(current);
+		const messages = rawProviderMessages(fresh, current);
 		expect(Object.isFrozen(current)).toBe(true);
 		expect(Object.isFrozen(current.time)).toBe(true);
 		expect(Object.isFrozen(current.time.settings)).toBe(true);
@@ -243,15 +250,15 @@ describe('stored tool result views', () => {
 		expect(messages[2]!.content!).toBe(botText('fr').format('recovery.notDispatched'));
 		expect(queries).toHaveLength(1);
 		expect(queries.map(item => item.bindings)).toEqual([[JSON.stringify(['alice']), JSON.stringify(['general'])]]);
-		expect(fresh.activeLoopMessagesForProvider(current)).toEqual(messages);
+		expect(rawProviderMessages(fresh, current)).toEqual(messages);
 		expect(queries).toHaveLength(1);
 		participantHandle = 'after-again';
 		vi.mocked(botById).mockResolvedValue({ instructionLocale: 'de', createdAt: testResultTime.createdAt, timeSettings: testResultTime.settings } as EffectiveBotDocument);
 		const second = await restart();
 		const next = await second.resultRenderContextForRows('reader', rows);
-		expect(second.activeLoopMessagesForProvider(next)[1]?.content).toContain('u/after-again');
-		expect(second.activeLoopMessagesForProvider(next)[2]!.content!).toBe(botText('de').format('recovery.notDispatched'));
-		expect(fresh.activeLoopMessagesForProvider(current)).toEqual(messages);
+		expect(rawProviderMessages(second, next)[1]?.content).toContain('u/after-again');
+		expect(rawProviderMessages(second, next)[2]!.content!).toBe(botText('de').format('recovery.notDispatched'));
+		expect(rawProviderMessages(fresh, current)).toEqual(messages);
 		expect(rows.every(row => row.role !== 'tool' || !JSON.parse(row.message_json).content)).toBe(true);
 	});
 
@@ -313,7 +320,7 @@ describe('stored tool result views', () => {
 		const third = await buildToolResultView(input, makeContext());
 		const messages = [first!, second!, third!].map((view, index) => store.appendLoopMessage(testViewRenderContext(view!, text), 'run', attachToolResultView({ role: 'tool', tool_call_id: String(index), content: renderToolResultView(view, testViewRenderContext(view, text)) }, view), 'tool_result'));
 		storage.sql.exec('UPDATE loop_messages SET compacted_by = 99 WHERE seq = ?', messages[0]!.seq);
-		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage }, activeLoopMessageRows: () => store.activeLoopMessageRows() });
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage }, agentLogStore: agentLogStoreStub, activeLoopMessageRows: () => store.activeLoopMessageRows() });
 		await repairStoredResultsForTest(runtime, testViewRenderContext(first!, text), first!.facets);
 		const rows = store.activeLoopMessageRows();
 		expect(renderStoredLoopMessage(rows[0]!, testViewRenderContext(first!, text)).content).not.toContain('A body');
@@ -323,7 +330,7 @@ describe('stored tool result views', () => {
 		expect(restored.facets.some(facet => facet.state === 'shown' && facet.value === 'A body')).toBe(true);
 		const current = testViewRenderContext(first!, text);
 		const api = store.loopMessagesPage(current, { page: 1 }).messages;
-		const provider = runtime.activeLoopMessagesForProvider(current);
+		const provider = rawProviderMessages(runtime, current);
 		expect(api.map(row => row.message.content)).toEqual(provider.map((row: import('../types').ChatMessage) => row.content));
 		expect(api.at(-1)?.message.content).toContain('A body');
 	});
