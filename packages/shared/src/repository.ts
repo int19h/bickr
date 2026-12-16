@@ -1663,6 +1663,7 @@ async function materializeBotCreation(
 
 	return { kind: 'materialized', document: bot, summary: publicBotSummary(effectiveBot, {
 		includeToolSettings: true,
+		includeSourceUpdatedAt: true,
 		nextDueAt: await botRuntimeNextDueAt(db, bot.id),
 		owner: publicUser(owner),
 		worldPostingSettings: world.postingSettings,
@@ -1788,6 +1789,7 @@ async function updateBot(
 
 	return publicBotSummary(effectiveUpdated, {
 		includeToolSettings: true,
+		includeSourceUpdatedAt: true,
 		nextDueAt: await botRuntimeNextDueAt(db, updated.id),
 		owner: publicUser(owner),
 		worldPostingSettings,
@@ -1870,6 +1872,7 @@ async function updateBotAvatarDocument(
 
 	return publicBotSummary(effectiveUpdated, {
 		includeToolSettings: true,
+		includeSourceUpdatedAt: true,
 		nextDueAt: await botRuntimeNextDueAt(db, updated.id),
 		owner: publicUser(owner),
 		worldPostingSettings,
@@ -1901,6 +1904,7 @@ async function deleteBotAvatar(
 
 	return publicBotSummary(effectiveUpdated, {
 		includeToolSettings: true,
+		includeSourceUpdatedAt: true,
 		nextDueAt: await botRuntimeNextDueAt(db, updated.id),
 		owner: publicUser(owner),
 		worldPostingSettings,
@@ -2043,6 +2047,7 @@ async function unlinkBotClone(
 		const effective = await effectiveBotDocument(kv, db, bot);
 		return publicBotSummary(effective, {
 			includeToolSettings: true,
+			includeSourceUpdatedAt: true,
 			nextDueAt: await botRuntimeNextDueAt(db, bot.id),
 			owner: publicUser(owner),
 			worldPostingSettings,
@@ -2083,6 +2088,7 @@ async function unlinkBotClone(
 
 	return publicBotSummary(effectiveUpdated, {
 		includeToolSettings: true,
+		includeSourceUpdatedAt: true,
 		nextDueAt: await botRuntimeNextDueAt(db, updated.id),
 		owner: publicUser(owner),
 		worldPostingSettings,
@@ -2146,6 +2152,7 @@ async function relinkBotClone(
 
 	return publicBotSummary(effectiveUpdated, {
 		includeToolSettings: true,
+		includeSourceUpdatedAt: true,
 		nextDueAt: await botRuntimeNextDueAt(db, next.id),
 		owner: publicUser(owner),
 		worldPostingSettings,
@@ -2280,6 +2287,7 @@ export async function botSummaryById(
 	]);
 	return publicBotSummary(bot, {
 		includeToolSettings: true,
+		includeSourceUpdatedAt: true,
 		nextDueAt,
 		owner: publicUser(owner),
 		worldPostingSettings,
@@ -3711,6 +3719,7 @@ export async function effectiveBotDocuments(
 function effectiveStandaloneBot(bot: BotDocument): EffectiveBotDocument {
 	return {
 		...bot,
+		sourceUpdatedAt: undefined,
 		includeLanguageInSystemPrompt: bot.includeLanguageInSystemPrompt ?? false,
 		instructionLocale: resolveInstructionLocale(bot.instructionLanguage, bot.language, null),
 	};
@@ -3767,6 +3776,10 @@ async function effectiveBotDocument(
 		:	cloneInferenceSettings(sourceEffective.inferenceSettings);
 		const resolved: EffectiveBotDocument = {
 			...normalized,
+			// A clone read can mix versions of independently cached KV documents.
+			sourceUpdatedAt: typeof sourceEffective.updatedAt === "string" && Number.isFinite(Date.parse(sourceEffective.updatedAt))
+				? [sourceEffective.updatedAt, ...(sourceEffective.sourceUpdatedAt ?? [])]
+				: undefined,
 			language: effectiveLanguage,
 			includeLanguageInSystemPrompt: effectiveIncludeLanguageInSystemPrompt,
 			instructionLocale: resolveInstructionLocale(normalized.instructionLanguage, effectiveLanguage, sourceEffective.instructionLocale),
@@ -4024,6 +4037,7 @@ async function refreshLinkedCloneIndexes(
 			const worldPostingSettings = await worldPostingSettingsById(db, raw.homeWorldId);
 			summaries.push(publicBotSummary(effective, {
 				includeToolSettings: true,
+				includeSourceUpdatedAt: true,
 				nextDueAt: await botRuntimeNextDueAt(db, raw.id),
 				worldPostingSettings,
 			}));
@@ -4666,6 +4680,7 @@ export function publicBotSummary(
 	options: {
 		includePrompt?: boolean;
 		includeToolSettings?: boolean;
+		includeSourceUpdatedAt?: boolean;
 		nextDueAt?: string | null;
 		owner?: PublicUser;
 		worldPostingSettings?: PostingSettings;
@@ -4717,6 +4732,7 @@ export function publicBotSummary(
 		...(bot.localOverrides ? {
 			localOverrides: publicBotLocalOverrides(bot.localOverrides, source.kind === "summary"),
 		} : {}),
+		...(options.includeSourceUpdatedAt && bot.sourceUpdatedAt ? { sourceUpdatedAt: bot.sourceUpdatedAt } : {}),
 		...(summary?.lastActiveAt !== undefined ? { lastActiveAt: summary.lastActiveAt } : {}),
 		...(nextDueAt !== undefined ? { nextDueAt } : {}),
 		createdAt: bot.createdAt,

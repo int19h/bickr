@@ -1,5 +1,6 @@
 import { onRequestGet as getOwnerDetail, onRequestPatch as patchOwnerBot } from "../apps/web/functions/api/me/bots/[botId]";
 import { onRequestGet as getPublicDetail } from "../apps/web/functions/api/worlds/[worldHandle]/bots/[botHandle]";
+import { onRequestPatch as patchWorld } from "../apps/web/functions/api/worlds/[worldHandle]";
 import { onRequestGet as getOwnerList } from "../apps/web/functions/api/me/bots";
 import { onRequestGet as getWorldList } from "../apps/web/functions/api/worlds/[worldHandle]/bots";
 import { kvKeys } from "@bickr/shared/storage";
@@ -104,7 +105,9 @@ it.each([
 	const legacyResponse = await getOwnerList(contextFor<typeof getOwnerList>(ownerRequest()));
 	const { data: { bots: legacy } } = await legacyResponse.json<{ data: { bots: BotSummary[] } }>();
 	const detail = await botFrom<BotSummary>(await ownerDetail(clone.id, cookie));
-	expect(detail).toEqual(legacy.find(({ id }) => id === clone.id));
+	const { sourceUpdatedAt, ...detailFields } = detail;
+	expect(sourceUpdatedAt).toEqual([(await rawBotById(kv, db, bot.id)).updatedAt]);
+	expect(detailFields).toEqual(legacy.find(({ id }) => id === clone.id));
 	const text = local ? localText : sourceText;
 	expect(detail).toMatchObject({
 		language: "fr",
@@ -126,6 +129,52 @@ it.each([
 		expect(item).toMatchObject({ displayName: publicView.displayName, shortBio: publicView.shortBio });
 	}
 	expect(publicView).not.toHaveProperty("prompt");
+});
+
+it("reports the versions read from KV on both detail routes and in affected clone replies", async () => {
+	const { cookie, bot, raw } = await setup();
+	const old = { ...raw, updatedAt: date };
+	await kv.put(kvKeys.bot(bot.id), JSON.stringify(old));
+	const clone = await createBotInWorld(cookie, worldHandle, {
+		handle: "detail-version-clone", cloneSourceBotId: bot.id, shortBio: "",
+	});
+	const response = await patchOwnerBot(contextFor<typeof patchOwnerBot>(
+		jsonRequest(`http://example.com/api/me/bots/${bot.id}`, "PATCH", { shortBio: "New inherited bio" }, cookie),
+		{ botId: bot.id },
+	));
+	expect(response.status, await response.clone().text()).toBe(200);
+	const { data: { bot: saved, affectedBots } } = await response.json<{ data: { bot: BotSummary; affectedBots: BotSummary[] } }>();
+	const affected = affectedBots.find(({ id }) => id === clone.id);
+	expect(affected).toMatchObject({ shortBio: { text: "New inherited bio" }, sourceUpdatedAt: [saved.updatedAt] });
+	const fresh = await rawBotById(kv, db, bot.id);
+
+	// D1 still publishes the save. Model a KV location serving the old source.
+	await kv.put(kvKeys.bot(bot.id), JSON.stringify(old));
+	for (const result of [await ownerDetail(clone.id, cookie), await publicDetail(clone.handle)]) {
+		const detail = await botFrom<PublicParticipantDetail>(result);
+		expect(detail).toMatchObject({ updatedAt: affected?.updatedAt, sourceUpdatedAt: [date], shortBio: old.shortBio });
+	}
+	await kv.put(kvKeys.bot(bot.id), JSON.stringify(fresh));
+	expect(await botFrom<PublicParticipantDetail>(await publicDetail(clone.handle)))
+		.toMatchObject({ sourceUpdatedAt: [saved.updatedAt], shortBio: { text: "New inherited bio" } });
+});
+
+it("uses canonical D1 handles while the owner detail document still has the old route", async () => {
+	const { cookie, raw } = await setup();
+	const renamedBot = await patchOwnerBot(contextFor<typeof patchOwnerBot>(
+		jsonRequest(`http://example.com/api/me/bots/${raw.id}`, "PATCH", { handle: "renamed-participant" }, cookie),
+		{ botId: raw.id },
+	));
+	expect(renamedBot.status, await renamedBot.clone().text()).toBe(200);
+	const renamedWorld = await patchWorld(contextFor<typeof patchWorld>(
+		jsonRequest(`http://example.com/api/worlds/${worldHandle}`, "PATCH", { handle: "renamed-world" }, cookie),
+		{ worldHandle },
+	));
+	expect(renamedWorld.status, await renamedWorld.clone().text()).toBe(200);
+	await kv.put(kvKeys.bot(raw.id), JSON.stringify(raw));
+	const identity = { homeWorldHandle: "renamed-world", handle: "renamed-participant", updatedAt: raw.updatedAt };
+	expect(await botFrom<BotSummary>(await ownerDetail(raw.id, cookie))).toMatchObject(identity);
+	expect(await botFrom<PublicParticipantDetail>(await publicDetail(identity.handle, "", identity.homeWorldHandle))).toMatchObject(identity);
 });
 
 it("rejects document mismatches and hidden participant or world projections", async () => {

@@ -42,7 +42,29 @@ export function ownerPublicDetail(bot: BotSummary, owner?: PublicParticipantDeta
 		...publicParticipantSummary(bot, { owner: bot.owner ?? owner }),
 		tick: bot.tickSettings.enabled ? "enabled" : "paused",
 		tickIntervalSeconds: bot.tickSettings.intervalSeconds,
+		...(bot.sourceUpdatedAt ? { sourceUpdatedAt: bot.sourceUpdatedAt } : {}),
 	};
+}
+
+type VersionedParticipant = ParticipantIdentity & Pick<BotSummary, "updatedAt" | "sourceUpdatedAt">;
+
+export function detailIsOlder(read: VersionedParticipant, saved: VersionedParticipant): boolean {
+	if (!sameParticipantId(read, saved)) return false;
+	if (Date.parse(read.updatedAt) < Date.parse(saved.updatedAt)) return true;
+	// A fresh clone document can arrive together with older source documents.
+	return read.sourceUpdatedAt?.some((time, i) => {
+		const savedTime = saved.sourceUpdatedAt?.[i];
+		return savedTime !== undefined && Date.parse(time) < Date.parse(savedTime);
+	}) ?? false;
+}
+
+export function newerDetailForRead<T extends VersionedParticipant>(writes: Map<string, T>, read: T, shown: T | undefined): T | undefined {
+	const saved = writes.get(read.id);
+	const newerShown = shown && detailIsOlder(read, shown) ? shown : undefined;
+	if (!saved || !sameParticipantId(read, saved)) return newerShown;
+	if (detailIsOlder(read, saved)) return newerShown && !detailIsOlder(newerShown, saved) ? newerShown : saved;
+	writes.delete(read.id);
+	return newerShown;
 }
 
 const detailTimeoutMs = 10_000;
@@ -88,8 +110,9 @@ export function useDetailRead<T>(
 	options: {
 		retry?: boolean;
 		isCurrent?: () => boolean;
-		onDeny?: () => void;
+		onDeny?: (kind: "unauthorized" | "forbidden") => void;
 		onError?: (message: string) => void;
+		reconcile?: (read: T, shown: T | undefined) => T;
 	} = {},
 ) {
 	const requests = useRequestIdentity();
@@ -125,17 +148,18 @@ export function useDetailRead<T>(
 				const result = await load(controller.signal);
 				if (!isCurrent()) return;
 				if (result.ok) {
-					publish(scope, { kind: "ready", value: result.data });
+					publish(scope, { kind: "ready", value: options.reconcile ? options.reconcile(result.data, value) : result.data });
 					return;
 				}
 				const { error, status, message } = result;
 				if (error === "unauthorized" || status === 401) {
 					publish(scope, { kind: "unauthorized" });
-					options.onDeny?.();
+					options.onDeny?.("unauthorized");
 					return;
 				}
 				if (error === "forbidden" || status === 403) {
 					publish(scope, { kind: "unauthorized" });
+					options.onDeny?.("forbidden");
 					return;
 				}
 				const absent = error === "not_found" || status === 404;

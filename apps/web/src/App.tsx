@@ -152,7 +152,7 @@ import { groupListRows, ownerListDenied, participantListFailure, worldListReques
 import { botTickStartConcurrency, mapWithConcurrency } from "./bounded-concurrency";
 
 import {
-	isParticipantView, ownerPublicDetail, participantIdentity, participantRouteOf, readOwnerDetail, readPublicDetail,
+	detailIsOlder, isParticipantView, newerDetailForRead, ownerPublicDetail, participantIdentity, participantRouteOf, readOwnerDetail, readPublicDetail,
 	sameParticipant, sameParticipantId, sameParticipantRoute,
 	useDetailRead, type ParticipantIdentity, type ParticipantRoute,
 } from "./participant-detail";
@@ -268,6 +268,9 @@ function App() {
 	const ownerListLoad = useRef<{ controller: AbortController; rows: Promise<OwnedBotListItem[] | null> } | null>(null);
 	const worldBotLoads = useRef(new Map<string, { controller: AbortController; rows: Promise<BotListItem[] | null> }>());
 	const participantAccessRef = useRef(0);
+	// Each endpoint must confirm the write independently before we discard its copy.
+	const savedOwnerDetails = useRef(new Map<string, BotSummary>());
+	const savedPublicDetails = useRef(new Map<string, PublicParticipantDetail>());
 	const privateDetailControls = useRef<{ clear: () => void; invalidate: () => void } | null>(null);
 	const savedDetailControls = useRef<{
 		apply: (saved: ReadonlyMap<string, BotSummary>, renaming: boolean) => void;
@@ -527,12 +530,31 @@ function App() {
 		setOwnedWorldState({ status: "idle" });
 	}
 
+	function clearSavedParticipantDetails(): void {
+		savedOwnerDetails.current.clear();
+		savedPublicDetails.current.clear();
+	}
+
+	function forgetSavedParticipant(botId: string): void {
+		savedOwnerDetails.current.delete(botId);
+		savedPublicDetails.current.delete(botId);
+	}
+
+	function rememberSavedParticipant(bot: BotSummary): boolean {
+		const saved = savedOwnerDetails.current.get(bot.id) ?? savedPublicDetails.current.get(bot.id);
+		if (saved && detailIsOlder(bot, saved)) return false;
+		savedOwnerDetails.current.set(bot.id, bot);
+		savedPublicDetails.current.set(bot.id, ownerPublicDetail(bot));
+		return true;
+	}
+
 	function commitViewerChange(nextViewerId: string | null): void {
 		if (previousViewerIdRef.current === nextViewerId) {
 			return;
 		}
 		previousViewerIdRef.current = nextViewerId;
 		participantAccessRef.current += 1;
+		clearSavedParticipantDetails();
 		privateDetailControls.current?.invalidate();
 		setCloneChoice(null);
 		setCreateBotWorldHandle(null);
@@ -707,7 +729,30 @@ function App() {
 	const publicScope = routeTarget && participantEntryReady ? participantScope(viewerGeneration, visitVersion, routeTarget) : null;
 	const publicRead = useDetailRead(
 		publicScope, (signal) => readPublicDetail(routeTarget!, signal),
-		{ isCurrent: currentVisit },
+		{
+			isCurrent: currentVisit,
+			onDeny: () => {
+				for (const copies of [savedOwnerDetails.current, savedPublicDetails.current]) {
+					for (const bot of copies.values()) {
+						if (sameParticipantRoute(bot, routeTarget!)) forgetSavedParticipant(bot.id);
+					}
+				}
+			},
+			reconcile: (read, shown) => {
+				if (ownerListDenied(ownedBotsReadRef.current)) return read;
+				const newer = newerDetailForRead(savedPublicDetails.current, read, shown);
+				return newer ? {
+					...read,
+					displayName: newer.displayName,
+					shortBio: newer.shortBio,
+					avatarUrl: newer.avatarUrl,
+					avatarCrop: newer.avatarCrop,
+					importSource: newer.importSource,
+					updatedAt: newer.updatedAt,
+					sourceUpdatedAt: newer.sourceUpdatedAt,
+				} : read;
+			},
+		},
 	);
 	const activePublicBot = publicRead.state.value;
 	const rememberedTarget = useRef<{ scope: string | null; target: ParticipantIdentity | null; seenPublic: boolean }>({
@@ -732,21 +777,46 @@ function App() {
 	const cloneScope = cloneChoice && createBotWorldHandle && !accessDenied
 		? ownerDetailScope(String(viewerGeneration), cloneChoice) : null;
 	const accessAtRender = participantAccessRef.current;
+	function onPrivateDetailDenial(kind: "unauthorized" | "forbidden", target: ParticipantIdentity): void {
+		if (kind === "unauthorized") denyParticipantAccess();
+		else forgetSavedParticipant(target.id);
+	}
 	const privateReadOptions = {
 		retry: true,
 		isCurrent: () => viewerGeneration === viewerGenerationRef.current && accessAtRender === participantAccessRef.current,
-		onDeny: denyParticipantAccess,
 		onError: (message: string) => reportError(message || uiText.ownerState.participantLoadError),
+		reconcile: (read: BotSummary, shown: BotSummary | undefined): BotSummary => {
+			const newer = newerDetailForRead(savedOwnerDetails.current, read, shown);
+			return newer ? {
+				...newer,
+				handle: read.handle,
+				homeWorldHandle: read.homeWorldHandle,
+				owner: read.owner,
+				lastActiveAt: read.lastActiveAt,
+				nextDueAt: read.nextDueAt,
+				// The read used current world limits. Reuse those results when the override matches.
+				effectivePostingSettings: {
+					commentBodyCharacters: read.postingSettings.commentBodyCharacters === newer.postingSettings.commentBodyCharacters
+						? read.effectivePostingSettings.commentBodyCharacters : newer.effectivePostingSettings.commentBodyCharacters,
+					threadBodyCharacters: read.postingSettings.threadBodyCharacters === newer.postingSettings.threadBodyCharacters
+						? read.effectivePostingSettings.threadBodyCharacters : newer.effectivePostingSettings.threadBodyCharacters,
+				},
+			} : read;
+		},
 	};
 	const ownerRead = useDetailRead(ownerScope, (signal) => readOwnerDetail(knownParticipant!, signal), {
 		...privateReadOptions,
+		onDeny: (kind) => onPrivateDetailDenial(kind, knownParticipant!),
 		isCurrent: () => {
 			const publicResult = publicRead.snapshot.current.state.value;
 			return currentVisit() && privateReadOptions.isCurrent() && (!publicResult || sameParticipant(knownParticipant!, publicResult));
 		},
 	});
 	const cloneRead = useDetailRead(cloneScope, (signal) =>
-		readOwnerDetail(cloneChoice!, signal, { allowHandleChange: true }), privateReadOptions);
+		readOwnerDetail(cloneChoice!, signal, { allowHandleChange: true }), {
+		...privateReadOptions,
+		onDeny: (kind) => onPrivateDetailDenial(kind, cloneChoice!),
+	});
 	const activeOwnedBot = ownerRead.state.value ?? null;
 	const activeBot: PublicParticipantDetail | null = activeOwnedBot
 		? ownerPublicDetail(activeOwnedBot, activePublicBot?.owner ?? currentUser ?? undefined)
@@ -1828,6 +1898,7 @@ function App() {
 
 	function denyParticipantAccess(): void {
 		participantAccessRef.current += 1;
+		clearSavedParticipantDetails();
 		privateDetailControls.current?.clear();
 		ownerListRequests.invalidate();
 		ownerListLoad.current?.controller.abort();
@@ -2574,6 +2645,7 @@ function App() {
 			));
 			if (!isCurrent() || result.data.bot.ownerUserId !== expectedOwnerId) return "";
 			const createdBot = result.data.bot;
+			rememberSavedParticipant(createdBot);
 			setWorlds((current) => adjustWorldCounts(current, worldHandle, { botCount: 1 }));
 			refreshParticipantLists([worldHandle]);
 			if (navigation === navigationVersionRef.current) {
@@ -2853,7 +2925,8 @@ function App() {
 	function applySavedBots(bot: BotSummary, affectedBots?: BotSummary[], renaming = false): void {
 		const savedBots = [bot, ...(affectedBots ?? [])];
 		const mine = savedBots.filter((saved) =>
-			saved.ownerUserId === previousViewerIdRef.current && !deletedBotIds.current.has(saved.id),
+			saved.ownerUserId === previousViewerIdRef.current && !deletedBotIds.current.has(saved.id)
+			&& rememberSavedParticipant(saved),
 		);
 		savedDetailControls.current?.apply(new Map(mine.map((saved) => [saved.id, saved])), renaming);
 		refreshParticipantLists(affectedBots ? [...new Set(savedBots.map((saved) => saved.homeWorldHandle))] : null);
@@ -2916,6 +2989,7 @@ function App() {
 				if (viewerGenerationRef.current === startedViewerGen) {
 					commitViewerChange(null);
 				} else {
+					clearSavedParticipantDetails();
 					deletedBotIds.current.clear();
 					ownerListLoad.current?.controller.abort();
 					ownerListLoad.current = null;
@@ -2944,7 +3018,10 @@ function App() {
 		}
 		const deletedIds = new Set(deletedBots.map((bot) => bot.id));
 		invalidateParticipantLists(null);
-		for (const botId of deletedIds) deletedBotIds.current.add(botId);
+		for (const botId of deletedIds) {
+			deletedBotIds.current.add(botId);
+			forgetSavedParticipant(botId);
+		}
 		setWorlds((current) => deletedBots.reduce((worlds, bot) =>
 			adjustWorldCounts(worlds, bot.homeWorldHandle, { botCount: -1 }), current));
 		setBots((current) => current.filter((currentBot) => !deletedIds.has(currentBot.id)));
@@ -3050,6 +3127,7 @@ function App() {
 		if (expectedViewerGen === undefined || viewerGenerationRef.current === expectedViewerGen) {
 			commitViewerChange(null);
 		} else {
+			clearSavedParticipantDetails();
 			deletedBotIds.current.clear();
 			ownerListLoad.current?.controller.abort();
 			ownerListLoad.current = null;
