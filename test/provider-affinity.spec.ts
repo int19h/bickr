@@ -90,11 +90,36 @@ describe('Muse Require adjustment explanation', () => {
 	it.each(['meta/muse-spark-1.3', 'meta/muse-ember', 'meta/muse-ember-1.1', 'meta/muse-wonder'])('explains Railroad and omits forbidden tool choice for %s', model => {
 		const policy = resolveToolCallPolicyForModel(model, true, { kind: 'strategy', strategy: 'require' });
 		expect(policy.appliedStrategy).toBe('railroad');
-		expect(policy.capability?.adjustment).toBe('provider_compatibility_incomplete');
-		expect(adjustmentText('toolCalls', { kind: 'tool_call_policy', policy })).toBe('Required tool calls are not known compatible across every eligible provider, so Railroad is applied.');
+		expect(policy.capability?.adjustment).toBe('required_tool_calls_unsupported');
+		expect(adjustmentText('toolCalls', { kind: 'tool_call_policy', policy })).toBe(
+			model === 'meta/muse-ember' || model === 'meta/muse-wonder'
+				? 'Provider-specific evidence is incomplete, so the compatibility fallback applies Railroad.'
+				: 'This provider request shape does not support required tool calls, so Railroad is applied.',
+		);
 		const settings = { text: botText('en'), baseUrl: 'https://openrouter.ai/api/v1', model, temperature: 0.2 };
 		const request = providerChatCompletionRequest(settings, [{ role: 'user', content: 'Use a tool.' }], [], undefined, 'require');
 		expect(request).not.toHaveProperty('tool_choice');
+	});
+
+	it.each([
+		{
+			name: 'no pin', providerRouting: undefined, reason: 'required_tool_calls_unsupported', baseReason: 'required_tool_calls_unsupported',
+			text: 'This provider request shape does not support required tool calls, so Railroad is applied.',
+		},
+		{
+			name: 'Meta pin', providerRouting: { only: ['meta'] }, reason: 'required_tool_calls_unsupported', baseReason: 'required_tool_calls_unsupported',
+			text: 'This provider request shape does not support required tool calls, so Railroad is applied.',
+		},
+		{
+			name: 'Google pin', providerRouting: { only: ['google-vertex'] }, reason: 'provider_compatibility_incomplete', baseReason: null,
+			text: 'Required tool calls are not known compatible across every eligible provider, so Railroad is applied.',
+		},
+	])('preserves the exact reason or explains the override for Spark 1.3: $name', ({ providerRouting, reason, baseReason, text }) => {
+		const policy = resolveToolCallPolicyForModel('meta/muse-spark-1.3', true, { kind: 'strategy', strategy: 'require' }, providerRouting);
+		expect(policy.appliedStrategy).toBe('railroad');
+		expect(policy.capability?.adjustment).toBe(reason);
+		expect(baseReason === null || reason === baseReason).toBe(true);
+		expect(adjustmentText('toolCalls', { kind: 'tool_call_policy', policy })).toBe(text);
 	});
 
 	it('keeps Require without an explanation for a GPT model', () => {
