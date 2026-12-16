@@ -408,12 +408,14 @@ export type BotSummary = {
 	importSource?: ChirperImportSource;
 	cloneSource?: BotCloneSourceSummary;
 	localOverrides?: PublicBotLocalOverrides;
-	/** Versions of the linked source documents used for this detail, nearest source first. */
-	sourceUpdatedAt?: readonly string[];
 	lastActiveAt?: string;
 	nextDueAt?: string | null;
 	createdAt: string;
 	updatedAt: string;
+};
+
+export type OwnedParticipantDetail = BotSummary & {
+	inheritedPostingSettings?: BotEffectivePostingSettings;
 };
 
 export type PublicParticipantOwner = {
@@ -515,7 +517,6 @@ export type PublicParticipantDetail = Pick<BotListItem,
 	tickIntervalSeconds: number | null;
 	cloneSource?: PublicParticipantCloneSource;
 	importSource?: PublicParticipantImportSource;
-	sourceUpdatedAt?: readonly string[];
 };
 
 /**

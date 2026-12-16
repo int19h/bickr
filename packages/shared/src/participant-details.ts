@@ -1,6 +1,7 @@
 import { projectBotSummary } from "./internal-documents";
-import { copyPublicAvatarCrop, copyPublicLocalizedText, type BotSummary, type PublicParticipantDetail } from "./model";
+import { copyPublicAvatarCrop, copyPublicLocalizedText, type OwnedParticipantDetail, type PublicParticipantDetail } from "./model";
 import { indexedParticipantOwner, matchingParticipantRuntime, participantTickState } from "./participant-lists";
+import { effectivePostingSettings } from "./posting";
 import {
 	activeParticipantDetailDocument,
 	botSummaryWithLastActive,
@@ -15,7 +16,7 @@ export async function ownedParticipantDetail(
 	db: D1DatabaseLike,
 	ownerUserId: string,
 	botId: string,
-): Promise<BotSummary> {
+): Promise<OwnedParticipantDetail> {
 	const row = await db.prepare(
 		`SELECT b.bot_id AS id, b.home_world_id AS homeWorldId, b.home_world_handle AS homeWorldHandle, b.handle,
 		        b.last_active_at AS lastActiveAt, runtime.next_due_at AS nextDueAt
@@ -40,7 +41,7 @@ export async function ownedParticipantDetail(
 	if (!summary) throw new RepositoryError("server_error", "The stored participant profile is invalid.", 500);
 	// Routes commit in D1 before participant documents converge in KV.
 	return { ...summary, handle: row.handle, homeWorldHandle: row.homeWorldHandle,
-		...(bot.sourceUpdatedAt ? { sourceUpdatedAt: bot.sourceUpdatedAt } : {}) };
+		inheritedPostingSettings: effectivePostingSettings(worldSettings.get(row.homeWorldId), undefined) };
 }
 
 type PublicParticipantRouteRow = {
@@ -104,7 +105,6 @@ export async function publicParticipantDetail(
 		...(bot.avatar?.url ? { avatarUrl: bot.avatar.url } : {}),
 		...(bot.avatar?.crop ? { avatarCrop: copyPublicAvatarCrop(bot.avatar.crop) } : {}),
 		...(cloneSource ? { cloneSource } : {}),
-		...(cloneSource?.available && bot.sourceUpdatedAt ? { sourceUpdatedAt: bot.sourceUpdatedAt } : {}),
 		...(bot.importSource?.originalHandle ? { importSource: { originalHandle: bot.importSource.originalHandle } } : {}),
 		tick,
 		tickIntervalSeconds: row.intervalSeconds,

@@ -276,10 +276,7 @@ export function avatarCropJson(crop: AvatarCrop | undefined): string | null {
 	return crop ? JSON.stringify(crop) : null;
 }
 
-export type EffectiveBotDocument = BotDocument & {
-	instructionLocale: InstructionLocale;
-	sourceUpdatedAt?: readonly string[];
-};
+export type EffectiveBotDocument = BotDocument & { instructionLocale: InstructionLocale };
 
 export type BotDocument = EntityDocument & {
 	instructionLanguage?: InstructionLanguagePreference;

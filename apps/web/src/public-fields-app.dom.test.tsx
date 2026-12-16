@@ -11,6 +11,7 @@ import {
 	type LanguageTag,
 	type PublicUser,
 	type UiLocalePreference,
+	type UpdateBotInput,
 	type WorldSummary,
 } from "@bickr/shared/model";
 import App from "./App";
@@ -832,7 +833,9 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			if (url.pathname === "/api/me/bots") return Promise.resolve(okJson({ bots: [currentOwnedScout] }));
 			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
 			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [activePublicScout] }));
-			if (url.pathname === "/api/worlds/primary/bots/scout") return Promise.resolve(okJson({ bot: { ...activePublicScout, tick: "enabled", tickIntervalSeconds: 3600 } }));
+			if (url.pathname === "/api/worlds/primary/bots/scout") return Promise.resolve(okJson({
+				bot: { ...activePublicScout, tick: currentOwnedScout.tickSettings.enabled ? "enabled" : "paused", tickIntervalSeconds: 3600 },
+			}));
 			const detail = detailResponse(url.pathname, [currentOwnedScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
@@ -1998,15 +2001,20 @@ describe("participant detail visits", () => {
 	it("uses the owner ID without an owner label and keeps a newer paused owner view", async () => {
 		const fixture = participantFixture();
 		const publicReply = holdResponse();
-		const paused = { ...fixture.scout, owner: undefined, tickSettings: { ...fixture.scout.tickSettings, enabled: false } };
+		const paused = {
+			...fixture.scout, owner: undefined, displayName: localizedText("New paused Scout", en),
+			tickSettings: { ...fixture.scout.tickSettings, enabled: false },
+			updatedAt: "2026-12-15T12:10:00.000Z",
+		};
 		fixture.routes.set(`GET ${scoutPublicPath}`, () => publicReply.promise);
 		fixture.routes.set(`GET ${scoutDetailPath}`, () => okJson({ bot: paused }));
 		await openApp("/w/primary/u/scout", true);
 		await waitForUi(() => box.textContent?.includes("Paused. Review settings") ?? false);
 		expect(box.textContent).toContain("Paused. Review settings");
-		await publicReply.resolve(okJson({ bot: ownerPublicDetail(fixture.scout) }));
+		await publicReply.resolve(okJson({ bot: { ...ownerPublicDetail(fixture.scout), tick: "paused" } }));
 		await flushUi();
 		expect(box.textContent).toContain("Paused. Review settings");
+		expect(box.textContent).toContain("New paused Scout");
 		expect(fixture.requests.filter((request) => request === `GET ${scoutDetailPath}`)).toHaveLength(1);
 		expect(fixture.requests.filter((request) => request === `GET ${scoutPublicPath}`)).toHaveLength(1);
 	});
@@ -3389,7 +3397,9 @@ describe("saved detail with delayed KV after a return", () => {
 			`GET ${scoutPublicPath}`, `GET ${scoutDetailPath}`,
 		]);
 		const laggedRead = {
-			...scout, effectivePostingSettings: { commentBodyCharacters: 1_500, threadBodyCharacters: 4_000 },
+			...scout, postingSettings: { commentBodyCharacters: 800 },
+			effectivePostingSettings: { commentBodyCharacters: 800, threadBodyCharacters: 4_000 },
+			inheritedPostingSettings: { commentBodyCharacters: 1_500, threadBodyCharacters: 4_000 },
 		};
 		routes.set(`GET ${scoutDetailPath}`, () => okJson({ bot: laggedRead }));
 		await navigateTo(scoutEditPath);
@@ -3397,17 +3407,23 @@ describe("saved detail with delayed KV after a return", () => {
 		await waitForUi(() => Boolean(textareaWith(saved.shortBio.text) || textareaWith(scout.shortBio.text)));
 		expect(textareaWith(saved.shortBio.text)).toBeDefined();
 		expect(textareaWith(scout.shortBio.text)).toBeUndefined();
-		expect(box.querySelector('input[placeholder="1500"]')).not.toBeNull();
+		expect(box.querySelector('input[placeholder="1500"]')?.getAttribute("max")).toBe("1500");
 
 		routes.delete(`GET ${scoutDetailPath}`);
 		detailVersions.owner.clear();
 		detailVersions.public.clear();
 		const remote = { ...saved, shortBio: localizedText("Bio saved in another tab.", en), updatedAt: remoteAt };
 		rows.set(remote.id, remote);
+		const oldOwner = holdResponse();
+		routes.set(`GET ${scoutDetailPath}`, () => oldOwner.promise);
 		await navigateTo("/me/bots");
 		await navigateTo(scoutProfile);
 		await waitForUi(() => Boolean(box.textContent?.includes(remote.shortBio.text)));
 		expect(box.textContent).toContain(remote.shortBio.text);
+		await oldOwner.resolve(okJson({ bot: scout }));
+		expect(box.textContent).toContain(remote.shortBio.text);
+		routes.delete(`GET ${scoutDetailPath}`);
+		await navigateTo("/me/bots");
 		await navigateTo(scoutEditPath);
 		await waitForUi(() => Boolean(textareaWith(remote.shortBio.text)));
 		expect(textareaWith(remote.shortBio.text)).toBeDefined();
@@ -3505,11 +3521,10 @@ describe("saved detail with delayed KV after a return", () => {
 		const clone = { ...pip, shortBio: scout.shortBio, prompt: scout.prompt,
 			cloneSource: { linked: true, sourceBotId: scout.id, sourceHandle: scout.handle,
 				sourceWorldId: primary.id, sourceWorldHandle: primary.handle, clonedAt: now },
-			sourceUpdatedAt: [scout.updatedAt],
 		};
 		rows.set(pip.id, clone);
 		const saved = { ...scout, shortBio: localizedText("Inherited saved bio.", en), updatedAt: savedAt };
-		const affected = { ...clone, shortBio: saved.shortBio, sourceUpdatedAt: [saved.updatedAt] };
+		const affected = { ...clone, shortBio: saved.shortBio };
 		routes.set(`PATCH ${scoutDetailPath}`, () => {
 			rows.set(scout.id, saved);
 			rows.set(pip.id, affected);
@@ -3525,12 +3540,146 @@ describe("saved detail with delayed KV after a return", () => {
 		await waitForUi(() => [saved.shortBio.text, scout.shortBio.text].some((text) => box.textContent?.includes(text)));
 		expect(box.textContent).toContain(saved.shortBio.text);
 
-		// A later local document does not prove its inherited content has caught up.
+		// A newer clone document wins even when the read used the old source.
 		delay(detailVersions, { ...clone, updatedAt: remoteAt });
 		await navigateTo("/me/bots");
 		await navigateTo("/w/primary/u/pip");
 		await waitForUi(() => [saved.shortBio.text, scout.shortBio.text].some((text) => box.textContent?.includes(text)));
-		expect(box.textContent).toContain(saved.shortBio.text);
+		expect(box.textContent).toContain(scout.shortBio.text);
+	});
+
+	it.each(["source then clone", "clone then source", "other tab", "three levels"])(
+		"submits the latest local clone prompt in an unrelated PATCH after %s",
+		async (order) => {
+			const detailVersions = versions();
+			const { scout, pip, rows, routes } = participantFixture({ detailVersions });
+			function linked(bot: BotSummary, source: BotSummary): BotSummary {
+				return {
+					...bot,
+					shortBio: source.shortBio,
+					cloneSource: {
+						linked: true, sourceBotId: source.id, sourceHandle: source.handle,
+						sourceWorldId: source.homeWorldId, sourceWorldHandle: source.homeWorldHandle,
+						clonedAt: now, sourceBot: source,
+					},
+					localOverrides: {
+						language: en, displayName: bot.displayName, shortBio: localizedText("", en), prompt: bot.prompt,
+						includeLanguageInSystemPrompt: false, inferenceSettings: bot.inferenceSettings, hasAvatar: false,
+					},
+				};
+			}
+			const middle = linked(pip, scout);
+			const clone = order === "three levels" ? linked({ ...pip, id: "bot_leaf", handle: "leaf" }, middle) : middle;
+			rows.set(middle.id, middle);
+			rows.set(clone.id, clone);
+			const path = `/w/primary/u/${clone.handle}/edit`;
+			const patch = `PATCH /api/me/bots/${clone.id}`;
+			const prompt = localizedText("New local prompt", en);
+			const local = { ...clone, updatedAt: remoteAt, prompt, localOverrides: { ...clone.localOverrides!, prompt } };
+			const source = { ...scout, updatedAt: savedAt, shortBio: localizedText("New inherited bio", en) };
+			const affected = { ...clone, shortBio: source.shortBio };
+			routes.set(`PATCH ${scoutDetailPath}`, () => {
+				rows.set(source.id, source);
+				rows.set(clone.id, affected);
+				return okJson({ bot: source, affectedBots: order === "three levels" ? [linked(middle, source), affected] : [affected] });
+			});
+			routes.set(patch, () => {
+				rows.set(local.id, local);
+				return okJson({ bot: local, affectedBots: [] });
+			});
+			async function saveClonePrompt() {
+				await waitForUi(() => Boolean(textareaWith(clone.prompt!.text)));
+				await setControlValue(textareaWith(clone.prompt!.text)!, prompt.text);
+				await click("Save changes");
+				expect(textareaWith(prompt.text)).toBeDefined();
+			}
+			if (order === "clone then source") {
+				await openApp(path);
+				await saveClonePrompt();
+				await navigateTo(scoutEditPath);
+			} else await openApp(scoutEditPath);
+			await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+			await setControlValue(textareaWith(scout.shortBio.text)!, source.shortBio.text);
+			await click("Save changes");
+			if (order === "other tab") rows.set(local.id, local);
+			else if (order !== "clone then source") {
+				delay(detailVersions, clone);
+				await navigateTo(path);
+				await saveClonePrompt();
+			}
+
+			delay(detailVersions, order === "clone then source" ? affected : local);
+			await navigateTo("/me/bots");
+			await navigateTo(path);
+			await waitForUi(() => Boolean(textareaWith(prompt.text) || textareaWith(clone.prompt!.text)));
+			expect(textareaWith(prompt.text)).toBeDefined();
+
+			const submissions: UpdateBotInput[] = [];
+			routes.set(patch, (init) => {
+				submissions.push(JSON.parse(String(init?.body)));
+				return okJson({ bot: local, affectedBots: [] });
+			});
+			await setControlValue(textareaWith("")!, "Local bio tweak");
+			await click("Save changes");
+			expect(submissions).toEqual([expect.objectContaining({
+				shortBio: expect.objectContaining({ text: "Local bio tweak" }),
+				prompt: expect.objectContaining({ text: prompt.text }),
+			})]);
+		},
+	);
+
+	it("serves an equal read from the saved copy, keeps it through a later old read, and expires it on read", async () => {
+		const detailVersions = versions();
+		const fixture = participantFixture({ detailVersions });
+		const actualNow = Date.now;
+		let elapsed = 0;
+		const clock = vi.spyOn(Date, "now").mockImplementation(() => actualNow() + elapsed);
+		try {
+			const saved = await saveScoutBio(fixture, detailVersions);
+			detailVersions.owner.clear();
+			detailVersions.public.clear();
+			await navigateTo("/me/bots");
+			await navigateTo(scoutEditPath);
+			expect(textareaWith(saved.shortBio.text)).toBeDefined();
+			delay(detailVersions, { ...fixture.scout, updatedAt: saved.updatedAt });
+			await navigateTo("/me/bots");
+			await navigateTo(scoutEditPath);
+			expect(textareaWith(saved.shortBio.text)).toBeDefined();
+
+			elapsed = 119_000;
+			delay(detailVersions, fixture.scout);
+			await navigateTo("/me/bots");
+			await navigateTo(scoutEditPath);
+			expect(textareaWith(saved.shortBio.text)).toBeDefined();
+
+			elapsed = 120_000;
+			await click("Refresh");
+			expect(textareaWith(fixture.scout.shortBio.text)).toBeDefined();
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("shows D1 tick state on Profile when an older owner read keeps a saved pause", async () => {
+		const detailVersions = versions();
+		const { scout, rows, routes } = participantFixture({ detailVersions });
+		const paused = { ...scout, updatedAt: savedAt, tickSettings: { ...scout.tickSettings, enabled: false } };
+		routes.set(`PATCH ${scoutDetailPath}`, () => {
+			rows.set(scout.id, paused);
+			return okJson({ bot: paused });
+		});
+		await openApp(scoutLoop);
+		const loop = () => box.querySelector<HTMLInputElement>(".runtime-switch input");
+		await waitForUi(() => Boolean(loop()));
+		await act(async () => loop()!.click());
+		await flushUi();
+		expect(loop()?.checked).toBe(false);
+		detailVersions.owner.set(scout.id, scout);
+		rows.set(scout.id, { ...scout, updatedAt: remoteAt });
+		await navigateTo("/me/bots");
+		await navigateTo(scoutProfile);
+		await waitForUi(() => Boolean(box.querySelector(".profile-info-grid") || box.textContent?.includes("Tick interval")));
+		expect(box.textContent).toMatch(/Loop\s*active/i);
 	});
 
 	it("keeps a rename and saved content on the canonical route while KV is behind", async () => {

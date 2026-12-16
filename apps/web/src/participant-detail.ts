@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import {
 	publicParticipantSummary,
 	type BotSummary,
+	type OwnedParticipantDetail,
 	type PublicParticipantDetail,
 	type PublicUser,
 } from "@bickr/shared/model";
@@ -37,34 +38,44 @@ export function sameParticipantId(left: ParticipantIdentity, right: ParticipantI
 	return left.id === right.id && left.ownerUserId === right.ownerUserId && left.homeWorldId === right.homeWorldId;
 }
 
-export function ownerPublicDetail(bot: BotSummary, owner?: PublicParticipantDetail["owner"] | PublicUser): PublicParticipantDetail {
+export function ownerPublicDetail(
+	bot: BotSummary, owner?: PublicParticipantDetail["owner"] | PublicUser, read?: PublicParticipantDetail,
+): PublicParticipantDetail {
+	const summary = publicParticipantSummary(bot, { owner: bot.owner ?? owner });
 	return {
-		...publicParticipantSummary(bot, { owner: bot.owner ?? owner }),
+		...summary,
 		tick: bot.tickSettings.enabled ? "enabled" : "paused",
 		tickIntervalSeconds: bot.tickSettings.intervalSeconds,
-		...(bot.sourceUpdatedAt ? { sourceUpdatedAt: bot.sourceUpdatedAt } : {}),
+		...(read ? {
+			handle: read.handle,
+			homeWorldHandle: read.homeWorldHandle,
+			owner: read.owner ?? (owner ? summary.owner : undefined),
+			cloneSource: read.cloneSource,
+			tick: read.tick,
+			tickIntervalSeconds: read.tickIntervalSeconds,
+		} : {}),
 	};
 }
 
-type VersionedParticipant = ParticipantIdentity & Pick<BotSummary, "updatedAt" | "sourceUpdatedAt">;
+// Cloudflare documents KV reads can lag for 60 seconds or more. We measured 54 seconds.
+const savedParticipantDetailWindowMs = 2 * 60 * 1000;
 
-export function detailIsOlder(read: VersionedParticipant, saved: VersionedParticipant): boolean {
-	if (!sameParticipantId(read, saved)) return false;
-	if (Date.parse(read.updatedAt) < Date.parse(saved.updatedAt)) return true;
-	// A fresh clone document can arrive together with older source documents.
-	return read.sourceUpdatedAt?.some((time, i) => {
-		const savedTime = saved.sourceUpdatedAt?.[i];
-		return savedTime !== undefined && Date.parse(time) < Date.parse(savedTime);
-	}) ?? false;
+export type SavedParticipantDetail = { bot: BotSummary; receivedAt: number };
+
+export function detailIsLater(left: Pick<BotSummary, "updatedAt">, right: Pick<BotSummary, "updatedAt">): boolean {
+	return Date.parse(left.updatedAt) > Date.parse(right.updatedAt);
 }
 
-export function newerDetailForRead<T extends VersionedParticipant>(writes: Map<string, T>, read: T, shown: T | undefined): T | undefined {
+export function savedDetailForRead(
+	writes: Map<string, SavedParticipantDetail>, read: ParticipantIdentity & Pick<BotSummary, "updatedAt">,
+): BotSummary | undefined {
 	const saved = writes.get(read.id);
-	const newerShown = shown && detailIsOlder(read, shown) ? shown : undefined;
-	if (!saved || !sameParticipantId(read, saved)) return newerShown;
-	if (detailIsOlder(read, saved)) return newerShown && !detailIsOlder(newerShown, saved) ? newerShown : saved;
-	writes.delete(read.id);
-	return newerShown;
+	if (!saved || !sameParticipantId(read, saved.bot)) return undefined;
+	if (Date.now() - saved.receivedAt >= savedParticipantDetailWindowMs) {
+		writes.delete(read.id);
+		return undefined;
+	}
+	return detailIsLater(read, saved.bot) ? undefined : saved.bot;
 }
 
 const detailTimeoutMs = 10_000;
@@ -86,8 +97,8 @@ export async function readOwnerDetail(
 	target: ParticipantIdentity,
 	signal: AbortSignal,
 	options: { allowHandleChange?: boolean } = {},
-): Promise<ApiResult<BotSummary>> {
-	const result = await api<{ bot: BotSummary }>(`/api/me/bots/${encodeURIComponent(target.id)}`,
+): Promise<ApiResult<OwnedParticipantDetail>> {
+	const result = await api<{ bot: OwnedParticipantDetail }>(`/api/me/bots/${encodeURIComponent(target.id)}`,
 		{ signal, timeoutMs: detailTimeoutMs, includeFailureStatus: true });
 	if (!result.ok) return result;
 	const bot = result.data?.bot;
@@ -112,7 +123,7 @@ export function useDetailRead<T>(
 		isCurrent?: () => boolean;
 		onDeny?: (kind: "unauthorized" | "forbidden") => void;
 		onError?: (message: string) => void;
-		reconcile?: (read: T, shown: T | undefined) => T;
+		reconcile?: (read: T) => T;
 	} = {},
 ) {
 	const requests = useRequestIdentity();
@@ -148,7 +159,7 @@ export function useDetailRead<T>(
 				const result = await load(controller.signal);
 				if (!isCurrent()) return;
 				if (result.ok) {
-					publish(scope, { kind: "ready", value: options.reconcile ? options.reconcile(result.data, value) : result.data });
+					publish(scope, { kind: "ready", value: options.reconcile ? options.reconcile(result.data) : result.data });
 					return;
 				}
 				const { error, status, message } = result;

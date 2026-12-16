@@ -15,6 +15,7 @@ import {
 	type BotSummary,
 	type ForumSummary,
 	type LanguageTag,
+	type OwnedParticipantDetail,
 	type UpdateBotInput,
 } from "@bickr/shared/model";
 import { effectivePostingSettings } from "@bickr/shared/posting";
@@ -68,7 +69,7 @@ export function BotEdit({
 	personalForumsLoaded,
 	world,
 }: {
-	bot: BotSummary;
+	bot: OwnedParticipantDetail;
 	busy: boolean;
 	onBack: () => void;
 	onDelete: (bot: BotSummary) => Promise<boolean>;
@@ -136,7 +137,7 @@ export function BotEdit({
 		threadBodyCharacters,
 		commentBodyCharacters,
 	} = parsedDraft;
-	const inheritedPostingSettings = effectivePostingSettings(world?.postingSettings, undefined);
+	const inheritedPostingSettings = bot.inheritedPostingSettings ?? effectivePostingSettings(world?.postingSettings, undefined);
 	const resolvedContextWindowTokens = savedTickTokenBudget(parsedDraft).contextWindowTokens;
 	const maxGeneratedTokensPerRequestValid = maxGeneratedTokensPerRequestDraftValid(parsedDraft);
 	const linkedClone = Boolean(bot.cloneSource?.linked);
