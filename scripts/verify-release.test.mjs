@@ -12,6 +12,22 @@ function healthyResponse() {
 	return Response.json({ ok: true });
 }
 
+function expectRequestSignals(request, timeout) {
+	expect(request.mock.calls).toHaveLength(timeout.mock.calls.length);
+	for (const [index, [, options]] of request.mock.calls.entries()) {
+		expect(options.signal).toBeInstanceOf(AbortSignal);
+		expect(options.signal).toBe(timeout.mock.results[index].value);
+	}
+}
+
+function rejectOnAbort(signal, onAbort) {
+	return new Promise((_, reject) => {
+		const abort = () => { onAbort(); reject(signal.reason); };
+		if (signal.aborted) abort();
+		else signal.addEventListener("abort", abort, { once: true });
+	});
+}
+
 afterEach(() => {
 	vi.restoreAllMocks();
 });
@@ -88,8 +104,76 @@ describe("custom domain release verification", () => {
 		expect(request).toHaveBeenCalledTimes(5);
 		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
 		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 30_000, 20_000, 20_000, 20_000]);
+		expectRequestSignals(request, timeout);
 		expect(log).toHaveBeenCalledTimes(1);
 		expect(log.mock.calls[0][0]).toContain("waiting 5000 ms");
+	});
+
+	it("keeps the earlier failure when the remaining-time signal cuts off the last attempt", async () => {
+		const firstFailure = new Error("specific public failure");
+		let time = 0.5;
+		const controller = new AbortController();
+		const request = vi.fn()
+			.mockImplementationOnce(async () => { time = 114_000.25; throw firstFailure; })
+			.mockImplementationOnce(async (_url, options) => {
+				queueMicrotask(() => controller.abort(new DOMException("Deadline expired", "TimeoutError")));
+				return rejectOnAbort(options.signal, () => { time = 120_000.5; });
+			});
+		const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait).catch((failure) => failure);
+		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
+		expect(error.cause).toBe(firstFailure);
+		expect(error.message).toContain("specific public failure");
+		expect(error.message).toContain("2 attempts over 120.0 seconds");
+		expect(error.verification).toEqual({ attempts: 2, durationMs: 120_000 });
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 1_000]);
+		expectRequestSignals(request, timeout);
+	});
+
+	it("reports the cut-off itself when no earlier failure exists", async () => {
+		let time = 0.5;
+		let clockReads = 0;
+		const controller = new AbortController();
+		const now = vi.fn(() => {
+			clockReads++;
+			if (clockReads === 2) time = 119_000.25;
+			return time;
+		});
+		const request = vi.fn(async (_url, options) => {
+			queueMicrotask(() => controller.abort(new DOMException("Deadline expired", "TimeoutError")));
+			return rejectOnAbort(options.signal, () => { time = 120_000.5; });
+		});
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = await verifyPublicRelease(plan(), checks, localHtml, request, now, vi.fn()).catch((failure) => failure);
+		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
+		expect(error.cause?.name).toBe("TimeoutError");
+		expect(error.verification).toEqual({ attempts: 1, durationMs: 120_000 });
+		expectRequestSignals(request, timeout);
+	});
+
+	it("keeps a timeout that used the request's full normal limit", async () => {
+		const firstFailure = new Error("earlier public failure");
+		let time = 0;
+		const controller = new AbortController();
+		const request = vi.fn()
+			.mockImplementationOnce(async () => { time = 1_000; throw firstFailure; })
+			.mockImplementationOnce(async (_url, options) => {
+				queueMicrotask(() => controller.abort(new DOMException("Request timed out", "TimeoutError")));
+				return rejectOnAbort(options.signal, () => { time = 120_000.5; });
+			});
+		const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait).catch((failure) => failure);
+		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
+		expect(error.cause?.name).toBe("TimeoutError");
+		expect(error.cause).not.toBe(firstFailure);
+		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 40_000]);
+		expectRequestSignals(request, timeout);
 	});
 
 	it("keeps the last failure at the time limit and bounds requests by the remaining time", async () => {
@@ -111,7 +195,49 @@ describe("custom domain release verification", () => {
 		expect(request).toHaveBeenCalledTimes(2);
 		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
 		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 1_000]);
+		expectRequestSignals(request, timeout);
 		expect(log).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not repeat a local build with no release marker for the commit", async () => {
+		let time = 0;
+		const request = vi.fn(async (url) => {
+			if (url.endsWith("/api/runtime/health")) return healthyResponse();
+			time = 120_000;
+			return new Response(oldHtml);
+		});
+		const now = vi.fn(() => time);
+		const wait = vi.fn();
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = await verifyPublicRelease(plan(), checks, oldHtml, request, now, wait).catch((failure) => failure);
+		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
+		expect(error.message).toContain("The local build has no release marker for the checked commit.");
+		expect(error.verification).toEqual({ attempts: 0, durationMs: 0 });
+		expect(request).not.toHaveBeenCalled();
+		expect(now).not.toHaveBeenCalled();
+		expect(wait).not.toHaveBeenCalled();
+		expect(log).not.toHaveBeenCalled();
+	});
+
+	it("does not repeat an entry asset with no hash in the check record", async () => {
+		let time = 0;
+		const request = vi.fn(async (url) => {
+			if (url.endsWith("/api/runtime/health")) return healthyResponse();
+			if (url.includes("/?release=")) return new Response(localHtml);
+			time = 120_000;
+			return new Response("bundle");
+		});
+		const now = vi.fn(() => time);
+		const wait = vi.fn();
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = await verifyPublicRelease(plan(), { build: {} }, localHtml, request, now, wait).catch((failure) => failure);
+		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
+		expect(error.message).toContain("The check record has no hash for local entry asset /assets/index-hash.js.");
+		expect(error.verification).toEqual({ attempts: 0, durationMs: 0 });
+		expect(request).not.toHaveBeenCalled();
+		expect(now).not.toHaveBeenCalled();
+		expect(wait).not.toHaveBeenCalled();
+		expect(log).not.toHaveBeenCalled();
 	});
 
 	it("does not repeat a local build with no entry assets", async () => {

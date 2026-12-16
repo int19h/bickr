@@ -9,6 +9,12 @@ function entryAssets(html) {
 	return [...new Set(Array.from(html.matchAll(/(?:src|href)\s*=\s*["'](\/assets\/[^"'?#]+)["']/g), (match) => match[1]))];
 }
 
+function hasReleaseMarker(html, commit) {
+	const markers = html.match(/<meta\b[^>]*>/gi) ?? [];
+	const content = new RegExp(`\\bcontent=["']${commit}["']`);
+	return markers.some((tag) => /\bname=["']bickr-release["']/.test(tag) && content.test(tag));
+}
+
 function errorMessage(error) {
 	return error instanceof Error ? error.message : String(error);
 }
@@ -21,13 +27,17 @@ export class PublicReleaseVerificationError extends Error {
 	}
 }
 
-async function checkPublicRelease(plan, checks, paths, remainingTime, request) {
+async function checkPublicRelease(plan, checks, paths, remainingTime, request, requestState) {
 	// Test's migration gateway requires the same explicit opt-in as a browser.
 	// Send it on the entry and asset requests. It grants no account identity.
 	const headers = plan.environment === "test" ? { cookie: "bickr_test_environment=1" } : {};
-	const get = (path, timeout) => request(`${plan.origin}${path}`, {
-		headers, cache: "no-store", signal: AbortSignal.timeout(Math.min(timeout, Math.max(0, remainingTime()))),
-	});
+	const get = (path, timeout) => {
+		const requestTimeout = Math.min(timeout, Math.max(0, remainingTime()));
+		requestState.deadlineLimited = requestTimeout < timeout;
+		return request(`${plan.origin}${path}`, {
+			headers, cache: "no-store", signal: AbortSignal.timeout(requestTimeout),
+		});
+	};
 	const health = await get("/api/runtime/health", 40_000);
 	if (!health.ok || (await health.json()).ok !== true) throw new Error("The custom domain runtime health check failed.");
 	const index = await get(`/?release=${plan.commit}`, 30_000);
@@ -35,11 +45,7 @@ async function checkPublicRelease(plan, checks, paths, remainingTime, request) {
 	const html = await index.text();
 	// Pages rewrites titles, metadata, and the test notice. A source marker and
 	// immutable entry asset hashes survive those expected HTML transformations.
-	const markers = html.match(/<meta\b[^>]*>/gi) ?? [];
-	const content = new RegExp(`\\bcontent=["']${plan.commit}["']`);
-	if (!markers.some((tag) => /\bname=["']bickr-release["']/.test(tag) && content.test(tag))) {
-		throw new Error("The custom domain does not serve the checked release marker.");
-	}
+	if (!hasReleaseMarker(html, plan.commit)) throw new Error("The custom domain does not serve the checked release marker.");
 	const published = new Set(entryAssets(html));
 	if (paths.some((path) => !published.has(path))) throw new Error("The custom domain entry assets differ from the checked build.");
 	for (const path of paths) {
@@ -51,9 +57,17 @@ async function checkPublicRelease(plan, checks, paths, remainingTime, request) {
 }
 
 export async function verifyPublicRelease(plan, checks, localHtml, request = fetch, now = () => performance.now(), wait = defaultWait) {
-	// A local build without entry assets cannot become valid while public content propagates.
+	// Local build and check-record faults cannot become valid while public content propagates.
 	const paths = entryAssets(localHtml);
 	if (!paths.length) throw new PublicReleaseVerificationError(new Error("The local build has no entry assets."), 0, 0);
+	if (!hasReleaseMarker(localHtml, plan.commit)) {
+		throw new PublicReleaseVerificationError(new Error("The local build has no release marker for the checked commit."), 0, 0);
+	}
+	for (const path of paths) {
+		if (typeof checks.build[path.slice(1)] !== "string") {
+			throw new PublicReleaseVerificationError(new Error(`The check record has no hash for local entry asset ${path}.`), 0, 0);
+		}
+	}
 	const startedAt = now();
 	// Rounding elapsed time up rounds request time left down, so a timer cannot outlive the deadline.
 	const elapsedTime = () => Math.max(0, Math.ceil(now() - startedAt));
@@ -65,16 +79,19 @@ export async function verifyPublicRelease(plan, checks, localHtml, request = fet
 			throw new PublicReleaseVerificationError(lastFailure ?? new Error("The public release verification time limit expired."), attempts, elapsed);
 		}
 		attempts++;
+		const requestState = { deadlineLimited: false };
 		try {
-			await checkPublicRelease(plan, checks, paths, () => Math.max(0, verificationTimeoutMs - elapsedTime()), request);
+			await checkPublicRelease(plan, checks, paths, () => Math.max(0, verificationTimeoutMs - elapsedTime()), request, requestState);
 			return { attempts, durationMs: elapsedTime() };
 		} catch (error) {
+			const earlierFailure = lastFailure;
 			lastFailure = error;
 			const durationMs = elapsedTime();
 			const remainingMs = verificationTimeoutMs - durationMs;
 			if (remainingMs <= 0) {
 				console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error)}; time limit reached.`);
-				throw new PublicReleaseVerificationError(error, attempts, durationMs);
+				const cutOff = requestState.deadlineLimited && error?.name === "TimeoutError";
+				throw new PublicReleaseVerificationError(cutOff && earlierFailure ? earlierFailure : error, attempts, durationMs);
 			}
 			const waitMs = Math.min(retryDelayMs, remainingMs);
 			console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error)}; waiting ${waitMs} ms before the next attempt.`);
