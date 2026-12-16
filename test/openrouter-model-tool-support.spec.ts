@@ -61,6 +61,18 @@ describe("OpenRouter tool-support route", () => {
 		expect(await support(await call("ricursiveai/ripple-65b-preview"))).toEqual({ kind: "supported" });
 	});
 
+	it.each([
+		`example/${"x".repeat(512)}`,
+		"../..",
+		"./model",
+		"example/..",
+	])("answers unknown without fetching for an invalid model parameter %s", async (model) => {
+		const fetcher = vi.fn();
+		vi.stubGlobal("fetch", fetcher);
+		expect(await support(await call(model))).toEqual({ kind: "unknown" });
+		expect(fetcher).not.toHaveBeenCalled();
+	});
+
 	it("answers unknown without caching a failed lookup", async () => {
 		vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: 503 })));
 		const response = await call("example/unavailable");

@@ -186,8 +186,9 @@ it("ignores a late tool-support answer for an older model and does not block sav
 	expect(box.querySelector(".inference-field-warning")).toBeNull();
 	await act(async () => newer({ support: { kind: "unsupported" } }));
 	expect(box.querySelector(".inference-field-warning")?.textContent).toBe(
-		"Participants need tools for visits. No available provider of this model supports tools, so visits with this model will fail. Choose another model or change the provider routing.",
+		"Participants need tools for visits. No available provider of this model supports tools, so visits with this model will fail. Choose another model.",
 	);
+	expect(box.querySelector(".inference-field-warning")?.getAttribute("role")).toBe("status");
 	expect([...box.querySelectorAll("button")].find((button) => button.textContent === "Save changes")?.disabled).toBe(false);
 });
 
@@ -195,6 +196,42 @@ it("does not look up or warn about a model on a custom provider base URL", async
 	vi.useFakeTimers();
 	await render("cfg_A");
 	await respondConfiguration(visitDto("bot", "google/lyria-4", "https://inference.example.com/v1"));
+	await advanceToolSupportLookup();
+	expect([...pending.keys()].some((path) => path.startsWith("/api/openrouter/tool-support"))).toBe(false);
+	expect(box.querySelector(".inference-field-warning")).toBeNull();
+});
+
+it("uses the saved effective OpenRouter URL for a saved account-default draft", async () => {
+	vi.useFakeTimers();
+	const configuration = visitDto("bot");
+	Object.assign(configuration.fields.baseUrl, { override: { kind: "account_default" } });
+	await render("cfg_A");
+	await respondConfiguration(configuration);
+	await advanceToolSupportLookup();
+	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
+	expect(box.querySelector(".inference-field-warning")).not.toBeNull();
+});
+
+it("does not look up an unsaved change to account default", async () => {
+	vi.useFakeTimers();
+	await render("cfg_A");
+	await respondConfiguration(visitDto("bot"));
+	await act(async () => {
+		const select = box.querySelector<HTMLSelectElement>('[aria-label="Base URL explicit state"]')!;
+		select.value = "account_default";
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+	await advanceToolSupportLookup();
+	expect([...pending.keys()].some((path) => path.startsWith("/api/openrouter/tool-support"))).toBe(false);
+	expect(box.querySelector(".inference-field-warning")).toBeNull();
+});
+
+it("does not look up a saved account-default draft with a custom account URL", async () => {
+	vi.useFakeTimers();
+	const configuration = visitDto("bot", "google/lyria-4", "https://inference.example.com/v1");
+	Object.assign(configuration.fields.baseUrl, { override: { kind: "account_default" } });
+	await render("cfg_A");
+	await respondConfiguration(configuration);
 	await advanceToolSupportLookup();
 	expect([...pending.keys()].some((path) => path.startsWith("/api/openrouter/tool-support"))).toBe(false);
 	expect(box.querySelector(".inference-field-warning")).toBeNull();

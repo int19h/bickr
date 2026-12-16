@@ -95,10 +95,7 @@ function InferenceConfigurationEditorScreenContent({
 	// completions: a custom value is still stored exactly as typed.
 	const imageModelsQuery = useApiQuery<{ models: { id: string; name?: string }[] }>("/api/openrouter/image-models", []);
 	const toolSupportRequests = useRequestIdentity();
-	const [toolSupportAnswer, setToolSupportAnswer] = useState<{
-		model: string;
-		support: OpenRouterModelToolSupport;
-	} | null>(null);
+	const [toolSupportAnswer, setToolSupportAnswer] = useState<OpenRouterModelToolSupport | null>(null);
 
 	const [modelSuggestions, setModelSuggestions] = useState<string[]>([]);
 	useEffect(() => {
@@ -127,7 +124,7 @@ function InferenceConfigurationEditorScreenContent({
 				{ signal: controller.signal },
 			).then((result) => {
 				if (current() && !controller.signal.aborted && result.ok) {
-					setToolSupportAnswer({ model, support: result.data.support });
+					setToolSupportAnswer(result.data.support);
 				}
 			});
 		}, 400);
@@ -258,9 +255,8 @@ function InferenceConfigurationEditorScreenContent({
 	const parentEntry = dto.path[1] ?? null;
 	const dirty = draftsChanged(drafts, dto.fields);
 	const nameDirty = isCustom && nameDraft.trim() !== dto.identity.name;
-	const toolSupportWarning = toolSupportAnswer && toolSupportAnswer.model === visitModelForToolSupport &&
-		toolSupportAnswer.support.kind === "unsupported"
-		? "Participants need tools for visits. No available provider of this model supports tools, so visits with this model will fail. Choose another model or change the provider routing."
+	const toolSupportWarning = toolSupportAnswer?.kind === "unsupported"
+		? "Participants need tools for visits. No available provider of this model supports tools, so visits with this model will fail. Choose another model."
 		: undefined;
 
 	/**
@@ -646,9 +642,16 @@ function participantVisitModelForToolSupport(
 	const model = drafts.model.mode === "inherit"
 		? dto.fields.model.effective
 		: drafts.model.state === "value" ? drafts.model.text : "";
-	const baseUrl = drafts.baseUrl.mode === "inherit"
-		? dto.fields.baseUrl.effective
-		: drafts.baseUrl.state === "value" ? drafts.baseUrl.text : undefined;
+	let baseUrl: string | undefined;
+	if (drafts.baseUrl.mode === "inherit") {
+		if (dto.fields.baseUrl.override.kind !== "inherit") return undefined;
+		baseUrl = dto.fields.baseUrl.effective;
+	} else if (drafts.baseUrl.state === "value") {
+		baseUrl = drafts.baseUrl.text;
+	} else if (drafts.baseUrl.state === "account_default") {
+		if (dto.fields.baseUrl.override.kind !== "account_default") return undefined;
+		baseUrl = dto.fields.baseUrl.effective;
+	}
 	if (!baseUrl || !isOpenRouterProviderBaseUrl(baseUrl)) return undefined;
 	return completeOpenRouterModelId(model);
 }

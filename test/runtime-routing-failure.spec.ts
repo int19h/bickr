@@ -223,17 +223,30 @@ describe('terminal routing failures and owner pauses', () => {
 			},
 		});
 		expect(event.message).toBe(
-			`No available provider of ${model} supports tools. A participant needs tools for its visits. Choose another model or change the provider routing. The configured provider restriction can be the cause.`,
+			`No available provider of ${model} supports tools. A participant needs tools for its visits. The configured provider restriction can be the cause; choose another model or change the provider routing.`,
 		);
 		expect(event.message).not.toContain('No endpoints found');
 		expect(await h.pauseNotices()).toEqual([{
 			event_key: `bot_routing_paused:${h.participant.id}:${result.runId}`,
 			title: 'Routing Tools paused after a provider routing failure',
-			body: `Bickr paused u/routing-tools because no available provider of ${model} supports tools, and the failure persisted for a day. A participant needs tools for its visits. Choose another model or change the provider routing, and then resume it. The configured provider restriction can be the cause.`,
+			body: `Bickr paused u/routing-tools because no available provider of ${model} supports tools, and the failure persisted for a day. A participant needs tools for its visits. The configured provider restriction can be the cause; choose another model or change the provider routing, and then resume it.`,
 		}]);
 		const ordinary = (await h.notices()).find(row => row.event_key === `bot_runtime_failed:${h.participant.id}:${result.runId}`);
 		expect(ordinary?.body).toContain(event.message);
 		expect(ordinary?.body).not.toContain('No endpoints found');
+	});
+
+	it('uses model-only advice for an unrestricted tool-compatibility pause', async () => {
+		const h = await fixture('routing-tools-open', {});
+		await h.runAt(0, toolCompatibilityError);
+		const result = await h.runAt(day, toolCompatibilityError);
+		const message = `No available provider of ${model} supports tools. A participant needs tools for its visits. Choose another model.`;
+		expect((await h.event(result.runId)).message).toBe(message);
+		expect(await h.pauseNotices()).toEqual([{
+			event_key: `bot_routing_paused:${h.participant.id}:${result.runId}`,
+			title: 'Routing Tools Open paused after a provider routing failure',
+			body: `Bickr paused u/routing-tools-open because no available provider of ${model} supports tools, and the failure persisted for a day. A participant needs tools for its visits. Choose another model, and then resume it.`,
+		}]);
 	});
 
 	it.each(['model', 'step', 'pin', 'ignored-step pin', 'owner ignore'] as const)('starts a new routing period when the %s changes', async change => {

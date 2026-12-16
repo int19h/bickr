@@ -93,7 +93,7 @@ function FieldShell({
 			{children}
 			<p className="help inference-field-status" id={statusId}>{status}</p>
 			{adjustment && <p className="runtime-message inference-field-adjustment">{adjustment}</p>}
-			{warning && <p className="runtime-message inference-field-warning" role="alert">{warning}</p>}
+			{warning && <p className="runtime-message inference-field-warning" role="status">{warning}</p>}
 			{help && <div className="help">{help}</div>}
 		</div>
 	);

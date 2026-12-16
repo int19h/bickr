@@ -25,7 +25,7 @@ describe('manual compaction tool compatibility errors', () => {
 		const wrapped = new ProviderCompactionRequestError(error, '{}', diagnostic);
 		expect(manualCompactionError(wrapped)).toMatchObject({
 			status: 502,
-			message: 'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. Choose another model or change the provider routing.',
+			message: 'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. Choose another model.',
 		});
 	});
 });

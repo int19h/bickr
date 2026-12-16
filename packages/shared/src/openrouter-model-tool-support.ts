@@ -19,10 +19,13 @@ export class OpenRouterModelEndpointError extends Error {
 const cacheTtlMs = 5 * 60_000;
 const maxCatalogBytes = 2_000_000;
 const maxCachedModels = 128;
+const maxModelIdLength = 512;
 
 export function completeOpenRouterModelId(model: string): string | undefined {
 	const normalized = model.trim().toLowerCase();
-	return /^[^/\s]+\/[^/\s]+$/.test(normalized) ? normalized : undefined;
+	if (normalized.length > maxModelIdLength || !/^[^/\s]+\/[^/\s]+$/.test(normalized)) return undefined;
+	const [author, slug] = normalized.split("/");
+	return author === "." || author === ".." || slug === "." || slug === ".." ? undefined : normalized;
 }
 
 export function createOpenRouterModelToolSupportLookup(

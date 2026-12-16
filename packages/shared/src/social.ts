@@ -3080,8 +3080,9 @@ export async function recordBotRoutingPauseHumanNotification(
 		? [
 			`Bickr paused u/${bot.handle} because no available provider of ${failure.key.requestedModel} supports tools, and the failure persisted for a day.`,
 			"A participant needs tools for its visits.",
-			"Choose another model or change the provider routing, and then resume it.",
-			...(failure.key.only.length > 0 || failure.key.ignore.length > 0 ? ["The configured provider restriction can be the cause."] : []),
+			failure.key.only.length > 0 || failure.key.ignore.length > 0
+				? "The configured provider restriction can be the cause; choose another model or change the provider routing, and then resume it."
+				: "Choose another model, and then resume it.",
 		].join(" ")
 		: [
 			`Bickr paused u/${bot.handle} because its routing excluded every provider of ${failure.key.requestedModel} for a day.`,

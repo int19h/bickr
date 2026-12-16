@@ -87,7 +87,7 @@ describe('agent log failure causes', () => {
 		};
 		expect(agentLogFailure(error)).toEqual({
 			kind: 'provider_error', status: 404, errorType: null,
-			message: 'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. Choose another model or change the provider routing.',
+			message: 'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. Choose another model.',
 		});
 	});
 

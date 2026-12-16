@@ -179,7 +179,9 @@ function ownerFacingToolCompatibilityMessage(
 	const attempt = error.routingAttempt;
 	if (error.providerError?.routingStep?.kind !== "tool_compatibility" || !attempt) return undefined;
 	const restricted = attempt.ownerOnly.length > 0 || attempt.ownerIgnore.length > 0;
-	return `No available provider of ${attempt.requestedModel} supports tools. A participant needs tools for its visits. Choose another model or change the provider routing.${restricted ? " The configured provider restriction can be the cause." : ""}`;
+	return `No available provider of ${attempt.requestedModel} supports tools. A participant needs tools for its visits. ${restricted
+		? "The configured provider restriction can be the cause; choose another model or change the provider routing."
+		: "Choose another model."}`;
 }
 
 export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string | undefined): string | undefined {
@@ -263,7 +265,7 @@ export function botFacingRuntimeErrorMessage(error: RuntimeErrorCause | string |
 			return `Context compaction could not select a supported reasoning level: ${compactionReasoningRefusalMessage(error.refusal)}`;
 		case "provider_request":
 			return error.providerError?.routingStep?.kind === "tool_compatibility" && error.routingAttempt
-				? `The Bickr app reported that no available provider of ${error.routingAttempt.requestedModel} supports the tools this participant needs. The owner needs to choose another model or change the provider routing before visits can succeed.`
+				? `The Bickr app reported that no available provider of ${error.routingAttempt.requestedModel} supports the tools this participant needs. Visits cannot succeed until the model changes.`
 				: `Inference request failed with status ${error.status} at the configured provider${error.body ? `. Response: ${error.body}` : "."}`;
 		case "provider_loop_request": {
 			const cause = botFacingRuntimeErrorMessage(error.cause);

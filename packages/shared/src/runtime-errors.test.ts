@@ -18,7 +18,7 @@ function toolCompatibilityCause(ownerOnly: string[] = [], ownerIgnore: string[] 
 describe('tool compatibility runtime errors', () => {
 	it('tells the owner how to fix an unrestricted model', () => {
 		const cause = toolCompatibilityCause();
-		const message = 'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. Choose another model or change the provider routing.';
+		const message = 'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. Choose another model.';
 		expect(ownerFacingRuntimeErrorMessage(cause)).toBe(message);
 		expect(ownerFacingRuntimeErrorMessage({ kind: 'provider_compaction_request', cause })).toBe(message);
 		expect(ownerFacingRuntimeErrorMessage({ kind: 'provider_loop_request', attempts: 1, cause })).toBe(message);
@@ -27,12 +27,13 @@ describe('tool compatibility runtime errors', () => {
 	it('names the owner provider restriction without exposing it to the participant', () => {
 		const cause = toolCompatibilityCause(['google-ai-studio'], ['other-provider']);
 		expect(ownerFacingRuntimeErrorMessage(cause)).toBe(
-			'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. Choose another model or change the provider routing. The configured provider restriction can be the cause.',
+			'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. The configured provider restriction can be the cause; choose another model or change the provider routing.',
 		);
 		expect(botFacingRuntimeErrorMessage(cause)).toBe(
-			'The Bickr app reported that no available provider of google/lyria-4 supports the tools this participant needs. The owner needs to choose another model or change the provider routing before visits can succeed.',
+			'The Bickr app reported that no available provider of google/lyria-4 supports the tools this participant needs. Visits cannot succeed until the model changes.',
 		);
 		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('other-provider');
+		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('owner');
 	});
 });
 
