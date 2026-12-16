@@ -94,7 +94,6 @@ function InferenceConfigurationEditorScreenContent({
 	// The same catalogue the previous editor offered, kept as non-binding
 	// completions: a custom value is still stored exactly as typed.
 	const imageModelsQuery = useApiQuery<{ models: { id: string; name?: string }[] }>("/api/openrouter/image-models", []);
-	const toolSupportRequests = useRequestIdentity();
 	const [toolSupportAnswer, setToolSupportAnswer] = useState<OpenRouterModelToolSupport | null>(null);
 
 	const [modelSuggestions, setModelSuggestions] = useState<string[]>([]);
@@ -113,7 +112,6 @@ function InferenceConfigurationEditorScreenContent({
 
 	const visitModelForToolSupport = dto && drafts ? participantVisitModelForToolSupport(dto, drafts) : undefined;
 	useEffect(() => {
-		const current = toolSupportRequests.begin();
 		setToolSupportAnswer(null);
 		if (!visitModelForToolSupport) return undefined;
 		const model = visitModelForToolSupport;
@@ -123,7 +121,7 @@ function InferenceConfigurationEditorScreenContent({
 				`/api/openrouter/tool-support?model=${encodeURIComponent(model)}`,
 				{ signal: controller.signal },
 			).then((result) => {
-				if (current() && !controller.signal.aborted && result.ok) {
+				if (!controller.signal.aborted && result.ok) {
 					setToolSupportAnswer(result.data.support);
 				}
 			});
@@ -132,7 +130,7 @@ function InferenceConfigurationEditorScreenContent({
 			window.clearTimeout(timer);
 			controller.abort();
 		};
-	}, [toolSupportRequests, visitModelForToolSupport]);
+	}, [visitModelForToolSupport]);
 
 	// Read by the focus listener, which must see the drafts as they are when the
 	// window comes back rather than the ones its subscription closed over.
@@ -640,12 +638,11 @@ function participantVisitModelForToolSupport(
 ): string | undefined {
 	if (dto.kind === "translation" || dto.kind === "world") return undefined;
 	const model = drafts.model.mode === "inherit"
-		? dto.fields.model.effective
+		? dto.fields.model.inherited.effective
 		: drafts.model.state === "value" ? drafts.model.text : "";
 	let baseUrl: string | undefined;
 	if (drafts.baseUrl.mode === "inherit") {
-		if (dto.fields.baseUrl.override.kind !== "inherit") return undefined;
-		baseUrl = dto.fields.baseUrl.effective;
+		baseUrl = dto.fields.baseUrl.inherited.effective;
 	} else if (drafts.baseUrl.state === "value") {
 		baseUrl = drafts.baseUrl.text;
 	} else if (drafts.baseUrl.state === "account_default") {

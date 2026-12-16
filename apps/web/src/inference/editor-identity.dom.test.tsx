@@ -5,6 +5,19 @@ import type { RedactedInferenceConfigurationDto } from "@bickr/shared/inference-
 import { InferenceConfigurationEditorScreen } from "./editor";
 import { inferenceEditorFields } from "./field-model";
 
+vi.mock("../api", async (importOriginal) => {
+	const original = await importOriginal<typeof import("../api")>();
+	return {
+		...original,
+		api: <T,>(path: string, options?: Parameters<typeof original.api>[1]) => {
+			if (path.startsWith("/api/openrouter/tool-support")) {
+				return new Promise((resolve) => pending.set(path, (data) => resolve({ ok: true, data: data as T } as const)));
+			}
+			return original.api<T>(path, options);
+		},
+	};
+});
+
 let root: Root;
 let box: HTMLDivElement;
 let pending: Map<string, (data: unknown) => void>;
@@ -48,6 +61,14 @@ function visitDto(
 	});
 	Object.assign(configuration.fields.baseUrl.inherited, { request: { value: baseUrl }, effective: baseUrl });
 	return configuration;
+}
+function inheritModel(configuration: RedactedInferenceConfigurationDto, model: string): void {
+	Object.assign(configuration.fields.model, { override: { kind: "inherit" } });
+	Object.assign(configuration.fields.model.inherited, { effective: model });
+}
+function inheritBaseUrl(configuration: RedactedInferenceConfigurationDto, baseUrl: string): void {
+	Object.assign(configuration.fields.baseUrl, { override: { kind: "inherit" } });
+	Object.assign(configuration.fields.baseUrl.inherited, { effective: baseUrl });
 }
 function typeModel(value: string) {
 	const input = [...box.querySelectorAll("label")].find((label) => label.textContent === "Model")!;
@@ -230,6 +251,52 @@ it("does not look up a saved account-default draft with a custom account URL", a
 	vi.useFakeTimers();
 	const configuration = visitDto("bot", "google/lyria-4", "https://inference.example.com/v1");
 	Object.assign(configuration.fields.baseUrl, { override: { kind: "account_default" } });
+	await render("cfg_A");
+	await respondConfiguration(configuration);
+	await advanceToolSupportLookup();
+	expect([...pending.keys()].some((path) => path.startsWith("/api/openrouter/tool-support"))).toBe(false);
+	expect(box.querySelector(".inference-field-warning")).toBeNull();
+});
+
+it("uses an inherited model with tools instead of the saved direct model without tools", async () => {
+	vi.useFakeTimers();
+	const configuration = visitDto("bot", "google/lyria-4");
+	inheritModel(configuration, "example/tools");
+	await render("cfg_A");
+	await respondConfiguration(configuration);
+	await advanceToolSupportLookup();
+	expect(pending.has(toolSupportPath("google/lyria-4"))).toBe(false);
+	await act(async () => pending.get(toolSupportPath("example/tools"))!({ support: { kind: "supported" } }));
+	expect(box.querySelector(".inference-field-warning")).toBeNull();
+});
+
+it("warns about an inherited model without tools instead of the saved direct model with tools", async () => {
+	vi.useFakeTimers();
+	const configuration = visitDto("bot", "example/tools");
+	inheritModel(configuration, "google/lyria-4");
+	await render("cfg_A");
+	await respondConfiguration(configuration);
+	await advanceToolSupportLookup();
+	expect(pending.has(toolSupportPath("example/tools"))).toBe(false);
+	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
+	expect(box.querySelector(".inference-field-warning")).not.toBeNull();
+});
+
+it("warns about an inherited OpenRouter URL instead of the saved custom direct URL", async () => {
+	vi.useFakeTimers();
+	const configuration = visitDto("bot", "google/lyria-4", "https://inference.example.com/v1");
+	inheritBaseUrl(configuration, "https://openrouter.ai/api/v1");
+	await render("cfg_A");
+	await respondConfiguration(configuration);
+	await advanceToolSupportLookup();
+	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
+	expect(box.querySelector(".inference-field-warning")).not.toBeNull();
+});
+
+it("does not look up an inherited custom URL from a saved OpenRouter direct URL", async () => {
+	vi.useFakeTimers();
+	const configuration = visitDto("bot");
+	inheritBaseUrl(configuration, "https://inference.example.com/v1");
 	await render("cfg_A");
 	await respondConfiguration(configuration);
 	await advanceToolSupportLookup();
