@@ -55,8 +55,8 @@ describe("OpenRouter image aspect ratios", () => {
 		expect(openRouterSuggestedImageSizes("sourceful/riverflow-v2-pro")).toEqual(["1K","2K","4K"]);
 		expect(openRouterSuggestedImageAspectRatios("openai/gpt-image-2")).toEqual(["1:1","3:2","2:3","4:3","3:4","16:9","9:16","21:9","auto","4:5","5:4","2:1","1:2","3:1","1:3"]);
 		expect(openRouterSuggestedImageSizes("openai/gpt-image-2")).toEqual(["1024x1024","1024x1536","1536x1024","2560x1440","3840x2160"]);
-		expect(openRouterSuggestedImageAspectRatios("openai/gpt-image-1")).not.toContain("21:9");
-		expect(openRouterSuggestedImageSizes("openai/gpt-image-1")).toEqual(["1024x1024","1024x1536","1536x1024"]);
+		expect(openRouterSuggestedImageAspectRatios("recraft/recraft-v2")).not.toContain("21:9");
+		expect(openRouterSuggestedImageSizes("recraft/recraft-v2")).toEqual([]);
 		expect(openRouterSuggestedImageAspectRatios("microsoft/mai-image-2.5")).toEqual(openRouterImageAspectRatios);
 		expect(openRouterSuggestedImageSizes("microsoft/mai-image-2.5")).toEqual(openRouterImageSizes);
 	});
