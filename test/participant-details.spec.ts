@@ -163,7 +163,7 @@ it("keeps the public fields limited to the named relationship, even in a retaine
 	await checkClone(leaf.handle, middle.handle, true);
 });
 
-it("uses canonical D1 handles while the owner detail document still has the old route", async () => {
+it("returns the document handles in owner detail and the canonical D1 route in public detail", async () => {
 	const { cookie, raw } = await setup();
 	const renamedBot = await patchOwnerBot(contextFor<typeof patchOwnerBot>(
 		jsonRequest(`http://example.com/api/me/bots/${raw.id}`, "PATCH", { handle: "renamed-participant" }, cookie),
@@ -175,10 +175,16 @@ it("uses canonical D1 handles while the owner detail document still has the old 
 		{ worldHandle },
 	));
 	expect(renamedWorld.status, await renamedWorld.clone().text()).toBe(200);
+	const current = await rawBotById(kv, db, raw.id);
 	await kv.put(kvKeys.bot(raw.id), JSON.stringify(raw));
-	const identity = { homeWorldHandle: "renamed-world", handle: "renamed-participant", updatedAt: raw.updatedAt };
-	expect(await botFrom<BotSummary>(await ownerDetail(raw.id, cookie))).toMatchObject(identity);
-	expect(await botFrom<PublicParticipantDetail>(await publicDetail(identity.handle, "", identity.homeWorldHandle))).toMatchObject(identity);
+	const route = { homeWorldHandle: "renamed-world", handle: "renamed-participant" };
+	expect(await botFrom<OwnedParticipantDetail>(await ownerDetail(raw.id, cookie))).toMatchObject({
+		homeWorldHandle: raw.homeWorldHandle, handle: raw.handle, updatedAt: raw.updatedAt, inheritedPostingSettings: defaultPostingSettings,
+	});
+	expect(await botFrom<PublicParticipantDetail>(await publicDetail(route.handle, "", route.homeWorldHandle)))
+		.toMatchObject({ ...route, updatedAt: raw.updatedAt });
+	await kv.put(kvKeys.bot(raw.id), JSON.stringify(current));
+	expect(await botFrom<OwnedParticipantDetail>(await ownerDetail(raw.id, cookie))).toMatchObject(route);
 });
 
 it("rejects document mismatches and hidden participant or world projections", async () => {

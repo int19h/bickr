@@ -18,14 +18,11 @@ export async function ownedParticipantDetail(
 	botId: string,
 ): Promise<OwnedParticipantDetail> {
 	const row = await db.prepare(
-		`SELECT b.bot_id AS id, b.home_world_id AS homeWorldId, b.home_world_handle AS homeWorldHandle, b.handle,
-		        b.last_active_at AS lastActiveAt, runtime.next_due_at AS nextDueAt
+		`SELECT b.bot_id AS id, b.home_world_id AS homeWorldId, b.last_active_at AS lastActiveAt, runtime.next_due_at AS nextDueAt
 		 FROM bots_index AS b
 		 LEFT JOIN bot_runtime_index AS runtime ON runtime.bot_id = b.bot_id
 		 WHERE b.bot_id = ? AND b.owner_user_id = ? AND b.deleted_at IS NULL AND b.lifecycle_state = 'active'`,
-	).bind(botId, ownerUserId).first<{
-		id: string; homeWorldId: string; homeWorldHandle: string; handle: string; lastActiveAt: string | null; nextDueAt: string | null;
-	}>();
+	).bind(botId, ownerUserId).first<{ id: string; homeWorldId: string; lastActiveAt: string | null; nextDueAt: string | null }>();
 	if (!row) throw new RepositoryError("not_found", "Bot not found.", 404);
 	const bot = await activeParticipantDetailDocument(kv, db, { id: row.id, homeWorldId: row.homeWorldId, ownerUserId });
 	const [owners, worldSettings] = await Promise.all([
@@ -39,9 +36,7 @@ export async function ownedParticipantDetail(
 		worldPostingSettings: worldSettings.get(row.homeWorldId),
 	}));
 	if (!summary) throw new RepositoryError("server_error", "The stored participant profile is invalid.", 500);
-	// Routes commit in D1 before participant documents converge in KV.
-	return { ...summary, handle: row.handle, homeWorldHandle: row.homeWorldHandle,
-		inheritedPostingSettings: effectivePostingSettings(worldSettings.get(row.homeWorldId), undefined) };
+	return { ...summary, inheritedPostingSettings: effectivePostingSettings(worldSettings.get(row.homeWorldId), undefined) };
 }
 
 type PublicParticipantRouteRow = {

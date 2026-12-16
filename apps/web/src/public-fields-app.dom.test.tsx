@@ -53,10 +53,12 @@ function detailResponse(path: string, bots: readonly BotSummary[], method = "GET
 		: item.homeWorldHandle === route?.[1] && item.handle === route[2]);
 	if (!bot) return errJson("not_found", "Participant unavailable", 404);
 	const cached = versions?.[ownerId ? "owner" : "public"].get(bot.id);
-	const document = cached ? { ...cached, handle: bot.handle, homeWorldHandle: bot.homeWorldHandle, owner: bot.owner } : bot;
+	const document = cached ? { ...cached, owner: bot.owner } : bot;
 	return okJson({
 		bot: ownerId ? document : {
 			...ownerPublicDetail(document),
+			handle: bot.handle,
+			homeWorldHandle: bot.homeWorldHandle,
 			tick: bot.tickSettings.enabled ? "enabled" : "paused",
 			tickIntervalSeconds: bot.tickSettings.intervalSeconds,
 		},
@@ -3682,7 +3684,66 @@ describe("saved detail with delayed KV after a return", () => {
 		expect(box.textContent).toMatch(/Loop\s*active/i);
 	});
 
-	it("keeps a rename and saved content on the canonical route while KV is behind", async () => {
+	it.each([
+		["participant", "edit"], ["participant", "avatar"], ["world", "edit"], ["world", "avatar"],
+	] as const)("waits for the document after a %s rename in another tab before opening %s", async (rename, screen) => {
+		const detailVersions = versions();
+		const { scout, withAvatar, primary, rows, requests, routes } = avatarFixture({ detailVersions });
+		const initial = rows.get(scout.id)!;
+		const current = {
+			...withAvatar("Latest image prompt", "/original.svg"),
+			handle: rename === "participant" ? "scout-renamed" : scout.handle,
+			homeWorldHandle: rename === "world" ? "renamed-world" : scout.homeWorldHandle,
+			prompt: localizedText("Latest saved prompt", en), updatedAt: remoteAt,
+		};
+		primary.handle = current.homeWorldHandle;
+		rows.set(scout.id, current);
+		delay(detailVersions, initial);
+		const submissions: UpdateBotInput[] = [];
+		routes.set(`PATCH ${scoutDetailPath}`, (init) => {
+			submissions.push(JSON.parse(String(init?.body)));
+			return okJson({ bot: current });
+		});
+		const save = screen === "edit" ? "Save changes" : "Save";
+		await openApp(`/w/${current.homeWorldHandle}/u/${current.handle}/${screen}`);
+		await waitForUi(() => Boolean(box.textContent?.includes("Could not load participant settings") || findButton(box, save)));
+		expect(box.textContent).toContain("Could not load participant settings");
+		expect(findButton(box, save)).toBeUndefined();
+		expect(box.querySelector("main textarea")).toBeNull();
+		expect(requests.filter((path) => path === `GET ${scoutDetailPath}`)).toHaveLength(1);
+		expect(submissions).toEqual([]);
+
+		// Only the owner document catches up. The public endpoint still serves the pre-save body at the D1 route.
+		detailVersions.owner.delete(scout.id);
+		await click("Refresh");
+		const prompt = screen === "edit" ? current.prompt.text : "Latest image prompt";
+		await waitForUi(() => Boolean(textareaWith(prompt)));
+		if (screen === "edit") {
+			await setControlValue(textareaWith(current.shortBio.text)!, "Unrelated bio");
+			await click(save);
+			expect(submissions).toEqual([expect.objectContaining({ shortBio: localizedText("Unrelated bio", en), prompt: current.prompt })]);
+		} else {
+			await setControlValue(textareaWith(prompt)!, "Updated image prompt");
+			await click(save);
+			expect(submissions).toEqual([{ inferenceSettings: { imageGeneration: { prompt: localizedText("Updated image prompt", null) } } }]);
+		}
+	});
+
+	it.each(["participant", "world"])("rejects a kept copy for the old route after an external %s rename", async (rename) => {
+		const detailVersions = versions();
+		const fixture = participantFixture({ detailVersions });
+		const saved = await saveScoutBio(fixture, detailVersions);
+		const current = rename === "participant" ? { ...saved, handle: "scout-renamed" } : { ...saved, homeWorldHandle: "renamed-world" };
+		fixture.primary.handle = current.homeWorldHandle;
+		fixture.rows.set(saved.id, { ...current, updatedAt: remoteAt });
+		await navigateTo("/me/bots");
+		await navigateTo(`/w/${current.homeWorldHandle}/u/${current.handle}/edit`);
+		expect(box.textContent).toContain("Could not load participant settings");
+		expect(findButton(box, "Save changes")).toBeUndefined();
+		expect(fixture.requests.filter((path) => path === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
+	});
+
+	it("keeps a same-tab rename on the new route while KV is behind and the copy is still fresh", async () => {
 		const detailVersions = versions();
 		const fixture = participantFixture({ detailVersions });
 		const { scout, routes, rows } = fixture;
@@ -3702,6 +3763,37 @@ describe("saved detail with delayed KV after a return", () => {
 		await navigateTo(edit);
 		await waitForUi(() => Boolean(textareaWith(renamed.shortBio.text) || textareaWith(scout.shortBio.text)));
 		expect(textareaWith(renamed.shortBio.text)).toBeDefined();
+
+		const actualNow = Date.now;
+		const clock = vi.spyOn(Date, "now").mockImplementation(() => actualNow() + 120_000);
+		try {
+			await navigateTo("/me/bots");
+			await navigateTo(edit);
+			expect(box.textContent).toContain("Could not load participant settings");
+			expect(findButton(box, "Save changes")).toBeUndefined();
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("uses the displayed public avatar and preserves a null public tick interval", async () => {
+		const detailVersions = versions();
+		const { scout, rows, withAvatar, routes } = avatarFixture({ detailVersions });
+		detailVersions.owner.set(scout.id, rows.get(scout.id)!);
+		const current = { ...withAvatar("Current image prompt", "/updated.svg"), updatedAt: remoteAt };
+		routes.set(`GET ${scoutPublicPath}`, () => okJson({ bot: { ...ownerPublicDetail(current), tickIntervalSeconds: null } }));
+		await openApp(scoutProfile);
+		await waitForUi(() => Boolean(findButton(box, "Crop avatar")));
+		expect(box.querySelector(".bot-profile-avatar-frame img")?.getAttribute("src")).toContain("/updated.svg");
+		await click("Crop avatar");
+		expect(document.querySelector(".avatar-crop-image")?.getAttribute("src")).toBe("/updated.svg");
+
+		// The public interval stays null when that result and the owner document are equally recent.
+		rows.set(scout.id, current);
+		detailVersions.owner.clear();
+		await click("Cancel", document.querySelector<HTMLElement>("[role='dialog']")!);
+		await click("Refresh");
+		expect(box.textContent).toMatch(/Tick interval\s*—/);
 	});
 
 	it.each(["denial", "viewer change", "deletion"])("clears kept detail on %s", async (reason) => {

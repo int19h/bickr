@@ -407,7 +407,7 @@ export function BotProfileScreen({
 				onClose={() => setCropOpen(false)}
 				onSaved={onAvatarUpdated}
 				open={cropOpen}
-				target={avatarTarget}
+				target={{ ...avatarTarget, owner: { ...avatarTarget.owner, avatarUrl: bot.avatarUrl, avatarCrop: bot.avatarCrop } }}
 			/>
 			<Confirm
 				body={

@@ -6,7 +6,6 @@ import {
 	type BotGroupList,
 	type BotListItem,
 	type OwnedBotListItem,
-	type OwnedParticipantDetail,
 	type BotGroupListMember,
 	type BotSummary,
 	type BotTickSpreadOutcome,
@@ -38,7 +37,6 @@ import {
 	type WorldSummary,
 } from "@bickr/shared/model";
 import { personalForumDescription } from "@bickr/shared/personal-forums";
-import { effectivePostingSettings } from "@bickr/shared/posting";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import {
 	Suspense,
@@ -154,7 +152,7 @@ import { groupListRows, ownerListDenied, participantListFailure, worldListReques
 import { botTickStartConcurrency, mapWithConcurrency } from "./bounded-concurrency";
 
 import {
-	detailIsLater, isParticipantView, ownerPublicDetail, participantIdentity, participantRouteOf, readOwnerDetail, readPublicDetail, savedDetailForRead,
+	detailIsLater, isParticipantView, ownerPublicDetail, participantIdentity, participantRouteOf, readOwnerDetail, readPublicDetail, reconcileOwnerDetail, savedDetailForRead,
 	sameParticipant, sameParticipantId, sameParticipantRoute,
 	useDetailRead, type ParticipantIdentity, type ParticipantRoute, type SavedParticipantDetail,
 } from "./participant-detail";
@@ -727,7 +725,7 @@ function App() {
 			},
 			reconcile: (read) => {
 				const saved = savedDetailForRead(savedParticipantDetails.current, read);
-				return saved ? ownerPublicDetail(saved, undefined, read) : read;
+				return { ok: true, data: saved ? ownerPublicDetail(saved, undefined, read) : read };
 			},
 		},
 	);
@@ -762,34 +760,20 @@ function App() {
 		retry: true,
 		isCurrent: () => viewerGeneration === viewerGenerationRef.current && accessAtRender === participantAccessRef.current,
 		onError: (message: string) => reportError(message || uiText.ownerState.participantLoadError),
-		reconcile: (read: OwnedParticipantDetail): OwnedParticipantDetail => {
-			const saved = savedDetailForRead(savedParticipantDetails.current, read);
-			return saved ? {
-				...saved,
-				handle: read.handle,
-				homeWorldHandle: read.homeWorldHandle,
-				owner: read.owner,
-				cloneSource: saved.cloneSource ?? read.cloneSource,
-				lastActiveAt: read.lastActiveAt,
-				nextDueAt: read.nextDueAt,
-				inheritedPostingSettings: read.inheritedPostingSettings,
-				effectivePostingSettings: read.inheritedPostingSettings
-					? effectivePostingSettings(read.inheritedPostingSettings, saved.postingSettings) : read.effectivePostingSettings,
-			} : read;
-		},
 	};
 	const ownerRead = useDetailRead(ownerScope, (signal) => readOwnerDetail(knownParticipant!, signal), {
 		...privateReadOptions,
 		onDeny: (kind) => onPrivateDetailDenial(kind, knownParticipant!),
+		reconcile: (read) => reconcileOwnerDetail(savedParticipantDetails.current, read, knownParticipant!),
 		isCurrent: () => {
 			const publicResult = publicRead.snapshot.current.state.value;
 			return currentVisit() && privateReadOptions.isCurrent() && (!publicResult || sameParticipant(knownParticipant!, publicResult));
 		},
 	});
-	const cloneRead = useDetailRead(cloneScope, (signal) =>
-		readOwnerDetail(cloneChoice!, signal, { allowHandleChange: true }), {
+	const cloneRead = useDetailRead(cloneScope, (signal) => readOwnerDetail(cloneChoice!, signal), {
 		...privateReadOptions,
 		onDeny: (kind) => onPrivateDetailDenial(kind, cloneChoice!),
+		reconcile: (read) => reconcileOwnerDetail(savedParticipantDetails.current, read),
 	});
 	const activeOwnedBot = ownerRead.state.value ?? null;
 	const matchingPublicBot = activeOwnedBot && activePublicBot && sameParticipant(activeOwnedBot, activePublicBot) ? activePublicBot : undefined;
