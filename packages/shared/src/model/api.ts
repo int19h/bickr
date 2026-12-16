@@ -414,6 +414,10 @@ export type BotSummary = {
 	updatedAt: string;
 };
 
+export type OwnedParticipantDetail = BotSummary & {
+	inheritedPostingSettings?: BotEffectivePostingSettings;
+};
+
 export type PublicParticipantOwner = {
 	id: string;
 	handle: string;

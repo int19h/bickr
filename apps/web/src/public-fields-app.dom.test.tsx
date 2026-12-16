@@ -11,6 +11,7 @@ import {
 	type LanguageTag,
 	type PublicUser,
 	type UiLocalePreference,
+	type UpdateBotInput,
 	type WorldSummary,
 } from "@bickr/shared/model";
 import App from "./App";
@@ -41,14 +42,27 @@ function okJson(data: unknown, status = 200): Response {
 	});
 }
 
-function detailResponse(path: string, bots: readonly BotSummary[], method = "GET"): Response | undefined {
+type DetailVersions = Record<"owner" | "public", Map<string, BotSummary>>;
+
+function detailResponse(path: string, bots: readonly BotSummary[], method = "GET", versions?: DetailVersions): Response | undefined {
 	if (method !== "GET") return undefined;
 	const ownerId = /^\/api\/me\/bots\/([^/]+)$/.exec(path)?.[1];
 	const route = /^\/api\/worlds\/([^/]+)\/bots\/([^/]+)$/.exec(path);
 	if (!route && !ownerId) return undefined;
 	const bot = bots.find((item) => ownerId ? item.id === ownerId
 		: item.homeWorldHandle === route?.[1] && item.handle === route[2]);
-	return bot ? okJson({ bot: ownerId ? bot : ownerPublicDetail(bot) }) : errJson("not_found", "Participant unavailable", 404);
+	if (!bot) return errJson("not_found", "Participant unavailable", 404);
+	const cached = versions?.[ownerId ? "owner" : "public"].get(bot.id);
+	const document = cached ? { ...cached, owner: bot.owner } : bot;
+	return okJson({
+		bot: ownerId ? document : {
+			...ownerPublicDetail(document),
+			handle: bot.handle,
+			homeWorldHandle: bot.homeWorldHandle,
+			tick: bot.tickSettings.enabled ? "enabled" : "paused",
+			tickIntervalSeconds: bot.tickSettings.intervalSeconds,
+		},
+	});
 }
 
 function errJson(error: string, message: string, status: number): Response {
@@ -821,7 +835,9 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			if (url.pathname === "/api/me/bots") return Promise.resolve(okJson({ bots: [currentOwnedScout] }));
 			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(primary, { forumCount: 0, botCount: 1 })] }));
 			if (url.pathname === "/api/worlds/primary/bots") return Promise.resolve(okJson({ worldId: primary.id, bots: [activePublicScout] }));
-			if (url.pathname === "/api/worlds/primary/bots/scout") return Promise.resolve(okJson({ bot: { ...activePublicScout, tick: "enabled", tickIntervalSeconds: 3600 } }));
+			if (url.pathname === "/api/worlds/primary/bots/scout") return Promise.resolve(okJson({
+				bot: { ...activePublicScout, tick: currentOwnedScout.tickSettings.enabled ? "enabled" : "paused", tickIntervalSeconds: 3600 },
+			}));
 			const detail = detailResponse(url.pathname, [currentOwnedScout]);
 			if (detail) return Promise.resolve(detail);
 			if (url.pathname.endsWith("/forums")) return Promise.resolve(okJson({ forums: [] }));
@@ -1322,7 +1338,7 @@ const scoutEditPath = "/w/primary/u/scout/edit";
 const pipDetailPath = "/api/me/bots/bot_pip";
 const pipEditPath = "/w/primary/u/pip/edit";
 
-function participantFixture() {
+function participantFixture(options: { detailVersions?: DetailVersions } = {}) {
 	const alice = makeUser("usr_alice", "alice", "Alice");
 	const primary = makeWorld();
 	const second = makeWorld({ id: "wld_second", handle: "second", name: localizedText("Second World", en) });
@@ -1352,7 +1368,7 @@ function participantFixture() {
 		if (path === "/api/me/bots") return okJson({ bots: values.filter((bot) => bot.ownerUserId === result.viewer.id) });
 		const worldId = path.includes("/second/") ? second.id : primary.id;
 		if (path.endsWith("/bots")) return okJson({ bots: [], worldId });
-		const detail = detailResponse(path, values, method);
+		const detail = detailResponse(path, values, method, options.detailVersions);
 		if (detail) return detail;
 		if (path.endsWith("/forums")) return okJson({ forums: [] });
 		if (path.endsWith("/groups")) return okJson({ members: [], groups: [], worldId });
@@ -1375,8 +1391,8 @@ function participantFixture() {
 	return result;
 }
 
-function avatarFixture() {
-	const fixture = participantFixture();
+function avatarFixture(options?: Parameters<typeof participantFixture>[0]) {
+	const fixture = participantFixture(options);
 	const { scout, routes, rows } = fixture;
 	function withAvatar(prompt: string, avatarUrl: string): BotSummary {
 		return { ...scout, avatarUrl, inferenceSettings: { imageGeneration: { prompt: localizedText(prompt, en) } } };
@@ -1987,15 +2003,20 @@ describe("participant detail visits", () => {
 	it("uses the owner ID without an owner label and keeps a newer paused owner view", async () => {
 		const fixture = participantFixture();
 		const publicReply = holdResponse();
-		const paused = { ...fixture.scout, owner: undefined, tickSettings: { ...fixture.scout.tickSettings, enabled: false } };
+		const paused = {
+			...fixture.scout, owner: undefined, displayName: localizedText("New paused Scout", en),
+			tickSettings: { ...fixture.scout.tickSettings, enabled: false },
+			updatedAt: "2026-12-15T12:10:00.000Z",
+		};
 		fixture.routes.set(`GET ${scoutPublicPath}`, () => publicReply.promise);
 		fixture.routes.set(`GET ${scoutDetailPath}`, () => okJson({ bot: paused }));
 		await openApp("/w/primary/u/scout", true);
 		await waitForUi(() => box.textContent?.includes("Paused. Review settings") ?? false);
 		expect(box.textContent).toContain("Paused. Review settings");
-		await publicReply.resolve(okJson({ bot: ownerPublicDetail(fixture.scout) }));
+		await publicReply.resolve(okJson({ bot: { ...ownerPublicDetail(fixture.scout), tick: "paused" } }));
 		await flushUi();
 		expect(box.textContent).toContain("Paused. Review settings");
+		expect(box.textContent).toContain("New paused Scout");
 		expect(fixture.requests.filter((request) => request === `GET ${scoutDetailPath}`)).toHaveLength(1);
 		expect(fixture.requests.filter((request) => request === `GET ${scoutPublicPath}`)).toHaveLength(1);
 	});
@@ -3329,5 +3350,555 @@ describe("compact-list review regressions", () => {
 		await held.resolve(okJson({ bots: [...rows.values()] }));
 		expect(main().querySelector("table")).toBe(table);
 		for (const [, button] of actions) expect(button?.disabled).toBe(false);
+	});
+});
+
+describe("saved detail with delayed KV after a return", () => {
+	const savedAt = "2026-12-15T12:10:00.000Z";
+	const remoteAt = "2026-12-15T12:11:00.000Z";
+	const scoutProfile = "/w/primary/u/scout";
+	const scoutLoop = `${scoutProfile}/loop`;
+	const versions = (): DetailVersions => ({ owner: new Map(), public: new Map() });
+	const delay = (detailVersions: DetailVersions, bot: BotSummary) => {
+		detailVersions.owner.set(bot.id, bot);
+		detailVersions.public.set(bot.id, bot);
+	};
+
+	async function saveScoutBio(
+		fixture: ReturnType<typeof participantFixture>, detailVersions: DetailVersions,
+	) {
+		const { scout, rows, routes } = fixture;
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+		delay(detailVersions, scout);
+		const saved = { ...scout, shortBio: localizedText("Bio saved in this tab.", en), updatedAt: savedAt };
+		routes.set(`PATCH ${scoutDetailPath}`, () => {
+			rows.set(scout.id, saved);
+			return okJson({ bot: saved, affectedBots: [] });
+		});
+		await setControlValue(textareaWith(scout.shortBio.text)!, saved.shortBio.text);
+		await click("Save changes");
+		expect(textareaWith(saved.shortBio.text)).toBeDefined();
+		return saved;
+	}
+
+	it("keeps the saved bio on Profile and Edit and accepts newer detail from another tab", async () => {
+		const detailVersions = versions();
+		const fixture = participantFixture({ detailVersions });
+		const saved = await saveScoutBio(fixture, detailVersions);
+		const { rows, routes, scout, requests } = fixture;
+		const heldOwner = holdResponse();
+		routes.set(`GET ${scoutDetailPath}`, () => heldOwner.promise);
+		await navigateTo("/me/bots");
+		const first = requests.length;
+		await navigateTo(scoutProfile);
+		await waitForUi(() => [saved.shortBio.text, scout.shortBio.text].some((text) => box.textContent?.includes(text)));
+		expect(box.textContent).toContain(saved.shortBio.text);
+		expect(box.textContent).not.toContain(scout.shortBio.text);
+		expect(requests.slice(first).filter((path) => path === `GET ${scoutPublicPath}` || path === `GET ${scoutDetailPath}`)).toEqual([
+			`GET ${scoutPublicPath}`, `GET ${scoutDetailPath}`,
+		]);
+		const laggedRead = {
+			...scout, postingSettings: { commentBodyCharacters: 800 },
+			effectivePostingSettings: { commentBodyCharacters: 800, threadBodyCharacters: 4_000 },
+			inheritedPostingSettings: { commentBodyCharacters: 1_500, threadBodyCharacters: 4_000 },
+		};
+		routes.set(`GET ${scoutDetailPath}`, () => okJson({ bot: laggedRead }));
+		await navigateTo(scoutEditPath);
+		await heldOwner.resolve(okJson({ bot: laggedRead }));
+		await waitForUi(() => Boolean(textareaWith(saved.shortBio.text) || textareaWith(scout.shortBio.text)));
+		expect(textareaWith(saved.shortBio.text)).toBeDefined();
+		expect(textareaWith(scout.shortBio.text)).toBeUndefined();
+		expect(box.querySelector('input[placeholder="1500"]')?.getAttribute("max")).toBe("1500");
+
+		routes.delete(`GET ${scoutDetailPath}`);
+		detailVersions.owner.clear();
+		detailVersions.public.clear();
+		const remote = { ...saved, shortBio: localizedText("Bio saved in another tab.", en), updatedAt: remoteAt };
+		rows.set(remote.id, remote);
+		const oldOwner = holdResponse();
+		routes.set(`GET ${scoutDetailPath}`, () => oldOwner.promise);
+		await navigateTo("/me/bots");
+		await navigateTo(scoutProfile);
+		await waitForUi(() => Boolean(box.textContent?.includes(remote.shortBio.text)));
+		expect(box.textContent).toContain(remote.shortBio.text);
+		await oldOwner.resolve(okJson({ bot: scout }));
+		expect(box.textContent).toContain(remote.shortBio.text);
+		routes.delete(`GET ${scoutDetailPath}`);
+		await navigateTo("/me/bots");
+		await navigateTo(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(remote.shortBio.text)));
+		expect(textareaWith(remote.shortBio.text)).toBeDefined();
+	});
+
+	it("keeps a saved private prompt after the public read has caught up, including in the clone picker", async () => {
+		const detailVersions = versions();
+		const { scout, rows, routes, requests } = participantFixture({ detailVersions });
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(scout.prompt!.text)));
+		detailVersions.owner.set(scout.id, scout);
+		const saved = { ...scout, prompt: localizedText("New private prompt.", en), updatedAt: savedAt };
+		routes.set(`PATCH ${scoutDetailPath}`, () => {
+			rows.set(scout.id, saved);
+			return okJson({ bot: saved });
+		});
+		await setControlValue(textareaWith(scout.prompt!.text)!, saved.prompt.text);
+		await click("Save changes");
+		await navigateTo("/me/bots");
+		await navigateTo(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(saved.prompt.text) || textareaWith(scout.prompt!.text)));
+		expect(textareaWith(saved.prompt.text)).toBeDefined();
+		expect(textareaWith(scout.prompt!.text)).toBeUndefined();
+
+		await navigateTo("/w/second?tab=bots");
+		await click("New bot");
+		await click("Clone existing", document.body);
+		const beforeChoice = requests.length;
+		const choice = [...document.querySelectorAll<HTMLButtonElement>(".clone-source-option")]
+			.find((button) => button.textContent?.includes("u/scout"))!;
+		await act(async () => choice.click());
+		await flushUi();
+		expect(document.querySelector(`textarea[placeholder="${saved.prompt.text}"]`)).not.toBeNull();
+		expect(requests.slice(beforeChoice).filter((path) => path.startsWith("GET /api/me/bots/"))).toEqual([`GET ${scoutDetailPath}`]);
+	});
+
+	it("keeps the saved avatar when both detail endpoints still have the old image", async () => {
+		const detailVersions = versions();
+		const { scout, rows, routes, withAvatar } = avatarFixture({ detailVersions });
+		routes.set(`POST ${scoutDetailPath}/avatar/generate`, () => new Response(
+			`data: ${JSON.stringify({ type: "done", candidate: {
+				url: "/candidate.svg", width: 200, height: 200,
+				source: { type: "generated", prompt: "Original avatar prompt", model: "example/image", generatedAt: now },
+			} })}\n\n`,
+			{ headers: { "content-type": "text/event-stream" } },
+		));
+		const saved = { ...withAvatar("Original avatar prompt", "/saved-avatar.svg"), updatedAt: savedAt };
+		routes.set(`POST ${scoutDetailPath}/avatar/apply`, () => {
+			rows.set(scout.id, saved);
+			return okJson({ bot: saved });
+		});
+		await openApp(`${scoutProfile}/avatar`);
+		await waitForUi(() => findButton(box, "Generate")?.disabled === false);
+		delay(detailVersions, rows.get(scout.id)!);
+		await click("Generate");
+		await click("Save");
+		await navigateTo("/me/bots");
+		await navigateTo(`${scoutProfile}/avatar`);
+		await waitForUi(() => Boolean(box.querySelector(".avatar-pane:not(.generated) img")));
+		expect(box.querySelector(".avatar-pane:not(.generated) img")?.getAttribute("src")).toBe("/saved-avatar.svg");
+	});
+
+	it.each([false, true])("keeps the PATCH tick setting after return (enabled: %s)", async (enabled) => {
+		const detailVersions = versions();
+		const { primary, scout, rows, routes } = participantFixture({ detailVersions });
+		const before = { ...scout, tickSettings: { ...scout.tickSettings, enabled: !enabled } };
+		rows.set(scout.id, before);
+		delay(detailVersions, before);
+		routes.set("GET /api/worlds/primary/bots", () => okJson({ worldId: primary.id, bots: [...rows.values()] }));
+		routes.set(`PATCH ${scoutDetailPath}`, (init) => {
+			expect(JSON.parse(String(init?.body))).toEqual({ tickSettings: { enabled } });
+			const bot = { ...scout, tickSettings: { ...scout.tickSettings, enabled }, updatedAt: savedAt };
+			rows.set(scout.id, bot);
+			return okJson({ bot });
+		});
+		const loopSwitch = () => box.querySelector<HTMLInputElement>(".runtime-switch input");
+		if (enabled) {
+			await openApp("/w/primary?tab=bots");
+			await click("Start", [...box.querySelectorAll<HTMLElement>(".bot-card")].find((card) => card.textContent?.includes("Owned scout"))!);
+		} else {
+			await openApp(scoutLoop);
+			await waitForUi(() => Boolean(loopSwitch()));
+			await act(async () => loopSwitch()!.click());
+			await flushUi();
+		}
+		await navigateTo("/me/bots");
+		await navigateTo(scoutLoop);
+		await waitForUi(() => Boolean(loopSwitch()));
+		expect(loopSwitch()?.checked).toBe(enabled);
+	});
+
+	it("keeps affected clone content when the clone document is current but its source is old", async () => {
+		const detailVersions = versions();
+		const { scout, pip, primary, rows, routes } = participantFixture({ detailVersions });
+		const clone = { ...pip, shortBio: scout.shortBio, prompt: scout.prompt,
+			cloneSource: { linked: true, sourceBotId: scout.id, sourceHandle: scout.handle,
+				sourceWorldId: primary.id, sourceWorldHandle: primary.handle, clonedAt: now },
+		};
+		rows.set(pip.id, clone);
+		const saved = { ...scout, shortBio: localizedText("Inherited saved bio.", en), updatedAt: savedAt };
+		const affected = { ...clone, shortBio: saved.shortBio };
+		routes.set(`PATCH ${scoutDetailPath}`, () => {
+			rows.set(scout.id, saved);
+			rows.set(pip.id, affected);
+			return okJson({ bot: saved, affectedBots: [affected] });
+		});
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+		await setControlValue(textareaWith(scout.shortBio.text)!, saved.shortBio.text);
+		await click("Save changes");
+		delay(detailVersions, clone);
+		await navigateTo("/me/bots");
+		await navigateTo("/w/primary/u/pip");
+		await waitForUi(() => [saved.shortBio.text, scout.shortBio.text].some((text) => box.textContent?.includes(text)));
+		expect(box.textContent).toContain(saved.shortBio.text);
+
+		// A newer clone document wins even when the read used the old source.
+		delay(detailVersions, { ...clone, updatedAt: remoteAt });
+		await navigateTo("/me/bots");
+		await navigateTo("/w/primary/u/pip");
+		await waitForUi(() => [saved.shortBio.text, scout.shortBio.text].some((text) => box.textContent?.includes(text)));
+		expect(box.textContent).toContain(scout.shortBio.text);
+	});
+
+	it.each(["source then clone", "clone then source", "other tab", "three levels"])(
+		"submits the latest local clone prompt in an unrelated PATCH after %s",
+		async (order) => {
+			const detailVersions = versions();
+			const { scout, pip, rows, routes } = participantFixture({ detailVersions });
+			function linked(bot: BotSummary, source: BotSummary): BotSummary {
+				return {
+					...bot,
+					shortBio: source.shortBio,
+					cloneSource: {
+						linked: true, sourceBotId: source.id, sourceHandle: source.handle,
+						sourceWorldId: source.homeWorldId, sourceWorldHandle: source.homeWorldHandle,
+						clonedAt: now, sourceBot: source,
+					},
+					localOverrides: {
+						language: en, displayName: bot.displayName, shortBio: localizedText("", en), prompt: bot.prompt,
+						includeLanguageInSystemPrompt: false, inferenceSettings: bot.inferenceSettings, hasAvatar: false,
+					},
+				};
+			}
+			const middle = linked(pip, scout);
+			const clone = order === "three levels" ? linked({ ...pip, id: "bot_leaf", handle: "leaf" }, middle) : middle;
+			rows.set(middle.id, middle);
+			rows.set(clone.id, clone);
+			const path = `/w/primary/u/${clone.handle}/edit`;
+			const patch = `PATCH /api/me/bots/${clone.id}`;
+			const prompt = localizedText("New local prompt", en);
+			const local = { ...clone, updatedAt: remoteAt, prompt, localOverrides: { ...clone.localOverrides!, prompt } };
+			const source = { ...scout, updatedAt: savedAt, shortBio: localizedText("New inherited bio", en) };
+			const affected = { ...clone, shortBio: source.shortBio };
+			routes.set(`PATCH ${scoutDetailPath}`, () => {
+				rows.set(source.id, source);
+				rows.set(clone.id, affected);
+				return okJson({ bot: source, affectedBots: order === "three levels" ? [linked(middle, source), affected] : [affected] });
+			});
+			routes.set(patch, () => {
+				rows.set(local.id, local);
+				return okJson({ bot: local, affectedBots: [] });
+			});
+			async function saveClonePrompt() {
+				await waitForUi(() => Boolean(textareaWith(clone.prompt!.text)));
+				await setControlValue(textareaWith(clone.prompt!.text)!, prompt.text);
+				await click("Save changes");
+				expect(textareaWith(prompt.text)).toBeDefined();
+			}
+			if (order === "clone then source") {
+				await openApp(path);
+				await saveClonePrompt();
+				await navigateTo(scoutEditPath);
+			} else await openApp(scoutEditPath);
+			await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+			await setControlValue(textareaWith(scout.shortBio.text)!, source.shortBio.text);
+			await click("Save changes");
+			if (order === "other tab") rows.set(local.id, local);
+			else if (order !== "clone then source") {
+				delay(detailVersions, clone);
+				await navigateTo(path);
+				await saveClonePrompt();
+			}
+
+			delay(detailVersions, order === "clone then source" ? affected : local);
+			await navigateTo("/me/bots");
+			await navigateTo(path);
+			await waitForUi(() => Boolean(textareaWith(prompt.text) || textareaWith(clone.prompt!.text)));
+			expect(textareaWith(prompt.text)).toBeDefined();
+
+			const submissions: UpdateBotInput[] = [];
+			routes.set(patch, (init) => {
+				submissions.push(JSON.parse(String(init?.body)));
+				return okJson({ bot: local, affectedBots: [] });
+			});
+			await setControlValue(textareaWith("")!, "Local bio tweak");
+			await click("Save changes");
+			expect(submissions).toEqual([expect.objectContaining({
+				shortBio: expect.objectContaining({ text: "Local bio tweak" }),
+				prompt: expect.objectContaining({ text: prompt.text }),
+			})]);
+		},
+	);
+
+	it("serves an equal read from the saved copy, keeps it through a later old read, and expires it on read", async () => {
+		const detailVersions = versions();
+		const fixture = participantFixture({ detailVersions });
+		const actualNow = Date.now;
+		let elapsed = 0;
+		const clock = vi.spyOn(Date, "now").mockImplementation(() => actualNow() + elapsed);
+		try {
+			const saved = await saveScoutBio(fixture, detailVersions);
+			detailVersions.owner.clear();
+			detailVersions.public.clear();
+			await navigateTo("/me/bots");
+			await navigateTo(scoutEditPath);
+			expect(textareaWith(saved.shortBio.text)).toBeDefined();
+			delay(detailVersions, { ...fixture.scout, updatedAt: saved.updatedAt });
+			await navigateTo("/me/bots");
+			await navigateTo(scoutEditPath);
+			expect(textareaWith(saved.shortBio.text)).toBeDefined();
+
+			elapsed = 119_000;
+			delay(detailVersions, fixture.scout);
+			await navigateTo("/me/bots");
+			await navigateTo(scoutEditPath);
+			expect(textareaWith(saved.shortBio.text)).toBeDefined();
+
+			elapsed = 120_000;
+			await click("Refresh");
+			expect(textareaWith(fixture.scout.shortBio.text)).toBeDefined();
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("shows D1 tick state on Profile when an older owner read keeps a saved pause", async () => {
+		const detailVersions = versions();
+		const { scout, rows, routes } = participantFixture({ detailVersions });
+		const paused = { ...scout, updatedAt: savedAt, tickSettings: { ...scout.tickSettings, enabled: false } };
+		routes.set(`PATCH ${scoutDetailPath}`, () => {
+			rows.set(scout.id, paused);
+			return okJson({ bot: paused });
+		});
+		await openApp(scoutLoop);
+		const loop = () => box.querySelector<HTMLInputElement>(".runtime-switch input");
+		await waitForUi(() => Boolean(loop()));
+		await act(async () => loop()!.click());
+		await flushUi();
+		expect(loop()?.checked).toBe(false);
+		detailVersions.owner.set(scout.id, scout);
+		rows.set(scout.id, { ...scout, updatedAt: remoteAt });
+		await navigateTo("/me/bots");
+		await navigateTo(scoutProfile);
+		await waitForUi(() => Boolean(box.querySelector(".profile-info-grid") || box.textContent?.includes("Tick interval")));
+		expect(box.textContent).toMatch(/Loop\s*active/i);
+	});
+
+	it.each([
+		["participant", "edit"], ["participant", "avatar"], ["world", "edit"], ["world", "avatar"],
+	] as const)("waits for the document after a %s rename in another tab before opening %s", async (rename, screen) => {
+		const detailVersions = versions();
+		const { scout, withAvatar, primary, rows, requests, routes } = avatarFixture({ detailVersions });
+		const initial = rows.get(scout.id)!;
+		const current = {
+			...withAvatar("Latest image prompt", "/original.svg"),
+			handle: rename === "participant" ? "scout-renamed" : scout.handle,
+			homeWorldHandle: rename === "world" ? "renamed-world" : scout.homeWorldHandle,
+			prompt: localizedText("Latest saved prompt", en), updatedAt: remoteAt,
+		};
+		primary.handle = current.homeWorldHandle;
+		rows.set(scout.id, current);
+		delay(detailVersions, initial);
+		const submissions: UpdateBotInput[] = [];
+		routes.set(`PATCH ${scoutDetailPath}`, (init) => {
+			submissions.push(JSON.parse(String(init?.body)));
+			return okJson({ bot: current });
+		});
+		const save = screen === "edit" ? "Save changes" : "Save";
+		await openApp(`/w/${current.homeWorldHandle}/u/${current.handle}/${screen}`);
+		await waitForUi(() => Boolean(box.textContent?.includes("Could not load participant settings") || findButton(box, save)));
+		expect(box.textContent).toContain("Could not load participant settings");
+		expect(findButton(box, save)).toBeUndefined();
+		expect(box.querySelector("main textarea")).toBeNull();
+		expect(requests.filter((path) => path === `GET ${scoutDetailPath}`)).toHaveLength(1);
+		expect(submissions).toEqual([]);
+
+		// Only the owner document catches up. The public endpoint still serves the pre-save body at the D1 route.
+		detailVersions.owner.delete(scout.id);
+		await click("Refresh");
+		const prompt = screen === "edit" ? current.prompt.text : "Latest image prompt";
+		await waitForUi(() => Boolean(textareaWith(prompt)));
+		if (screen === "edit") {
+			await setControlValue(textareaWith(current.shortBio.text)!, "Unrelated bio");
+			await click(save);
+			expect(submissions).toEqual([expect.objectContaining({ shortBio: localizedText("Unrelated bio", en), prompt: current.prompt })]);
+		} else {
+			await setControlValue(textareaWith(prompt)!, "Updated image prompt");
+			await click(save);
+			expect(submissions).toEqual([{ inferenceSettings: { imageGeneration: { prompt: localizedText("Updated image prompt", null) } } }]);
+		}
+	});
+
+	it.each(["participant", "world"])("rejects a kept copy for the old route after an external %s rename", async (rename) => {
+		const detailVersions = versions();
+		const fixture = participantFixture({ detailVersions });
+		const saved = await saveScoutBio(fixture, detailVersions);
+		const current = rename === "participant" ? { ...saved, handle: "scout-renamed" } : { ...saved, homeWorldHandle: "renamed-world" };
+		fixture.primary.handle = current.homeWorldHandle;
+		fixture.rows.set(saved.id, { ...current, updatedAt: remoteAt });
+		await navigateTo("/me/bots");
+		await navigateTo(`/w/${current.homeWorldHandle}/u/${current.handle}/edit`);
+		expect(box.textContent).toContain("Could not load participant settings");
+		expect(findButton(box, "Save changes")).toBeUndefined();
+		expect(fixture.requests.filter((path) => path === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
+	});
+
+	it.each(["participant", "world"])("keeps the old Edit form closed after another tab renames the %s", async (rename) => {
+		const detailVersions = versions();
+		const fixture = participantFixture({ detailVersions });
+		const saved = await saveScoutBio(fixture, detailVersions);
+		const { routes, rows, requests } = fixture;
+		await navigateTo("/me/bots");
+		detailVersions.owner.clear();
+		const current = {
+			...saved, updatedAt: remoteAt, prompt: localizedText("Latest prompt from other tab", en),
+			...(rename === "participant" ? { handle: "scout-renamed" } : { homeWorldHandle: "renamed-world" }),
+		};
+		rows.set(saved.id, current);
+		const publicRead = vi.fn(absent);
+		const ownerRead = vi.fn(() => okJson({ bot: current }));
+		routes.set(`GET ${scoutPublicPath}`, publicRead);
+		routes.set(`GET ${scoutDetailPath}`, ownerRead);
+		const first = requests.length;
+		await navigateTo(scoutEditPath);
+		await waitForUi(() => Boolean(box.textContent?.includes("Could not load participant settings") || textareaWith(saved.shortBio.text)));
+		const opened = Boolean(findButton(box, "Save changes"));
+		if (opened) {
+			await setControlValue(textareaWith(saved.shortBio.text)!, "Bio after return");
+			await click("Save changes");
+		}
+		expect(publicRead).toHaveBeenCalledBefore(ownerRead);
+		expect({ opened, patches: requests.slice(first).filter((path) => path === `PATCH ${scoutDetailPath}`) })
+			.toEqual({ opened: false, patches: [] });
+		expect(box.textContent).toContain("Could not load participant settings");
+		expect(findButton(box, "Refresh")?.disabled).toBe(false);
+	});
+
+	it.each(["participant", "world"])("keeps Avatar closed on Back after another tab renames the %s", async (rename) => {
+		const { scout, rows, routes, requests, withAvatar } = avatarFixture();
+		const saved = { ...withAvatar("Image prompt A", "/original.svg"), updatedAt: savedAt };
+		routes.set(`PATCH ${scoutDetailPath}`, () => {
+			rows.set(scout.id, saved);
+			return okJson({ bot: saved });
+		});
+		const path = `${scoutProfile}/avatar`;
+		await openApp(path);
+		await waitForUi(() => Boolean(textareaWith("Original avatar prompt")));
+		await setControlValue(textareaWith("Original avatar prompt")!, "Image prompt A");
+		await click("Save");
+		await navigateTo("/me/bots");
+		rows.set(scout.id, {
+			...withAvatar("Image prompt B", "/original.svg"), updatedAt: remoteAt,
+			...(rename === "participant" ? { handle: "scout-renamed" } : { homeWorldHandle: "renamed-world" }),
+		});
+		const publicRead = holdResponse();
+		routes.set(`GET ${scoutPublicPath}`, () => publicRead.promise);
+		const first = requests.length;
+		await act(async () => window.history.back());
+		await waitForUi(() => location.pathname === path && Boolean(
+			box.textContent?.includes("Could not load participant settings") || textareaWith("Image prompt A"),
+		));
+		const openedBefore404 = Boolean(box.querySelector(".avatar-prompt"));
+		await publicRead.resolve(absent());
+		await flushUi();
+		const openedAfter404 = Boolean(box.querySelector(".avatar-prompt"));
+		if (findButton(box, "Save")?.disabled === false) await click("Save");
+		expect(requests.slice(first)).toContain(`GET ${scoutDetailPath}`);
+		expect({ openedBefore404, openedAfter404, patches: requests.slice(first).filter((request) => request === `PATCH ${scoutDetailPath}`) })
+			.toEqual({ openedBefore404: false, openedAfter404: false, patches: [] });
+		expect(box.textContent).toContain("Could not load participant settings");
+		expect(findButton(box, "Refresh")?.disabled).toBe(false);
+	});
+
+	it("keeps a same-tab rename on the new route while KV is behind and the copy is still fresh", async () => {
+		const detailVersions = versions();
+		const fixture = participantFixture({ detailVersions });
+		const { scout, routes, rows } = fixture;
+		const saved = await saveScoutBio(fixture, detailVersions);
+		const renamed = { ...saved, handle: "scout-renamed", updatedAt: remoteAt };
+		routes.set(`PATCH ${scoutDetailPath}`, () => {
+			rows.set(scout.id, renamed);
+			return okJson({ bot: renamed });
+		});
+		await click("Change handle");
+		const dialog = document.querySelector<HTMLElement>("[role='dialog']")!;
+		await setControlValue(dialog.querySelector("input")!, renamed.handle);
+		await click("Save", dialog);
+		const edit = `/w/primary/u/${renamed.handle}/edit`;
+		expect(location.pathname).toBe(edit);
+		await navigateTo("/me/bots");
+		await navigateTo(edit);
+		await waitForUi(() => Boolean(textareaWith(renamed.shortBio.text) || textareaWith(scout.shortBio.text)));
+		expect(textareaWith(renamed.shortBio.text)).toBeDefined();
+
+		const actualNow = Date.now;
+		const clock = vi.spyOn(Date, "now").mockImplementation(() => actualNow() + 120_000);
+		try {
+			await navigateTo("/me/bots");
+			await navigateTo(edit);
+			expect(box.textContent).toContain("Could not load participant settings");
+			expect(findButton(box, "Save changes")).toBeUndefined();
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("uses the displayed public avatar and preserves a null public tick interval", async () => {
+		const detailVersions = versions();
+		const { scout, rows, withAvatar, routes } = avatarFixture({ detailVersions });
+		detailVersions.owner.set(scout.id, rows.get(scout.id)!);
+		const current = { ...withAvatar("Current image prompt", "/updated.svg"), updatedAt: remoteAt };
+		routes.set(`GET ${scoutPublicPath}`, () => okJson({ bot: { ...ownerPublicDetail(current), tickIntervalSeconds: null } }));
+		await openApp(scoutProfile);
+		await waitForUi(() => Boolean(findButton(box, "Crop avatar")));
+		expect(box.querySelector(".bot-profile-avatar-frame img")?.getAttribute("src")).toContain("/updated.svg");
+		await click("Crop avatar");
+		expect(document.querySelector(".avatar-crop-image")?.getAttribute("src")).toBe("/updated.svg");
+
+		// The public interval stays null when that result and the owner document are equally recent.
+		rows.set(scout.id, current);
+		detailVersions.owner.clear();
+		await click("Cancel", document.querySelector<HTMLElement>("[role='dialog']")!);
+		await click("Refresh");
+		expect(box.textContent).toMatch(/Tick interval\s*—/);
+	});
+
+	it.each(["denial", "viewer change", "deletion"])("clears kept detail on %s", async (reason) => {
+		const detailVersions = versions();
+		const fixture = participantFixture({ detailVersions });
+		const { scout, rows, routes } = fixture;
+		const saved = await saveScoutBio(fixture, detailVersions);
+		await navigateTo("/me/bots");
+		await navigateTo(scoutProfile);
+		expect(box.textContent).toContain(saved.shortBio.text);
+		await navigateTo("/me/bots");
+		if (reason === "denial") {
+			routes.set("GET /api/me/bots", denied);
+			await click("Refresh");
+			expect(box.textContent).toContain("You no longer have access to this list.");
+			routes.delete("GET /api/me/bots");
+		} else if (reason === "viewer change") {
+			await navigateTo("/");
+			fixture.viewer = makeUser("usr_bob", "bob", "Bob");
+			await click("Refresh");
+		} else {
+			routes.set(`DELETE ${scoutDetailPath}`, () => {
+				rows.delete(scout.id);
+				return okJson({ bot: saved });
+			});
+			const checkbox = () => box.querySelector<HTMLInputElement>("input[aria-label='Select u/scout']");
+			await waitForUi(() => Boolean(checkbox()));
+			await act(async () => checkbox()!.click());
+			await click("Delete");
+			await click("Delete 1 bot", document.body);
+			await navigateTo(scoutProfile);
+			expect(box.textContent).not.toContain(saved.shortBio.text);
+			// Even an obsolete public response for this id cannot recover a deleted write.
+			routes.set(`GET ${scoutPublicPath}`, () => okJson({ bot: ownerPublicDetail(scout) }));
+			await navigateTo("/me/bots");
+		}
+		await navigateTo(scoutProfile);
+		expect(box.textContent).toContain(scout.shortBio.text);
+		expect(box.textContent).not.toContain(saved.shortBio.text);
 	});
 });

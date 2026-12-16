@@ -2,9 +2,11 @@ import { useLayoutEffect, useRef, useState } from "react";
 import {
 	publicParticipantSummary,
 	type BotSummary,
+	type OwnedParticipantDetail,
 	type PublicParticipantDetail,
 	type PublicUser,
 } from "@bickr/shared/model";
+import { effectivePostingSettings } from "@bickr/shared/posting";
 import { api, type ApiFailure, type ApiResult } from "./api";
 import { useRequestIdentity } from "./use-request-identity";
 
@@ -37,16 +39,70 @@ export function sameParticipantId(left: ParticipantIdentity, right: ParticipantI
 	return left.id === right.id && left.ownerUserId === right.ownerUserId && left.homeWorldId === right.homeWorldId;
 }
 
-export function ownerPublicDetail(bot: BotSummary, owner?: PublicParticipantDetail["owner"] | PublicUser): PublicParticipantDetail {
+export function ownerPublicDetail(
+	bot: BotSummary, owner?: PublicParticipantDetail["owner"] | PublicUser, read?: PublicParticipantDetail,
+): PublicParticipantDetail {
+	const summary = publicParticipantSummary(bot, { owner: bot.owner ?? owner });
 	return {
-		...publicParticipantSummary(bot, { owner: bot.owner ?? owner }),
-		tick: bot.tickSettings.enabled ? "enabled" : "paused",
-		tickIntervalSeconds: bot.tickSettings.intervalSeconds,
+		...summary,
+		tick: read ? read.tick : bot.tickSettings.enabled ? "enabled" : "paused",
+		tickIntervalSeconds: read ? read.tickIntervalSeconds : bot.tickSettings.intervalSeconds,
+		...(read ? {
+			handle: read.handle,
+			homeWorldHandle: read.homeWorldHandle,
+			owner: read.owner ?? (owner ? summary.owner : undefined),
+			cloneSource: read.cloneSource,
+		} : {}),
 	};
+}
+
+// Cloudflare documents KV reads can lag for 60 seconds or more. We measured 54 seconds.
+const savedParticipantDetailWindowMs = 2 * 60 * 1000;
+
+export type SavedParticipantDetail = { bot: BotSummary; receivedAt: number };
+
+export function detailIsLater(left: Pick<BotSummary, "updatedAt">, right: Pick<BotSummary, "updatedAt">): boolean {
+	return Date.parse(left.updatedAt) > Date.parse(right.updatedAt);
+}
+
+export function savedDetailForRead(
+	writes: Map<string, SavedParticipantDetail>, read: ParticipantIdentity & Pick<BotSummary, "updatedAt">,
+	requestedRoute?: ParticipantRoute,
+): BotSummary | undefined {
+	const saved = writes.get(read.id);
+	if (!saved || !sameParticipantId(read, saved.bot)) return undefined;
+	if (Date.now() - saved.receivedAt >= savedParticipantDetailWindowMs) {
+		writes.delete(read.id);
+		return undefined;
+	}
+	if (requestedRoute && !sameParticipantRoute(saved.bot, requestedRoute)) return undefined;
+	return detailIsLater(read, saved.bot) ? undefined : saved.bot;
 }
 
 const detailTimeoutMs = 10_000;
 const mismatch: ApiFailure = { ok: false, error: "invalid_detail", message: "" };
+
+export function reconcileOwnerDetail(
+	writes: Map<string, SavedParticipantDetail>, read: OwnedParticipantDetail, requestedRoute?: ParticipantRoute,
+): ApiResult<OwnedParticipantDetail> {
+	const saved = savedDetailForRead(writes, read, requestedRoute);
+	const readMatchesRoute = !requestedRoute || sameParticipantRoute(read, requestedRoute);
+	// A mismatched document can be newer than the URL. Only an eligible saved reply can open the requested route.
+	if (!saved) return readMatchesRoute ? { ok: true, data: read } : mismatch;
+	const { handle, homeWorldHandle } = readMatchesRoute ? read : saved;
+	return { ok: true, data: {
+		...saved,
+		handle,
+		homeWorldHandle,
+		owner: read.owner,
+		cloneSource: saved.cloneSource ?? read.cloneSource,
+		lastActiveAt: read.lastActiveAt,
+		nextDueAt: read.nextDueAt,
+		inheritedPostingSettings: read.inheritedPostingSettings,
+		effectivePostingSettings: read.inheritedPostingSettings
+			? effectivePostingSettings(read.inheritedPostingSettings, saved.postingSettings) : read.effectivePostingSettings,
+	} };
+}
 
 export async function readPublicDetail(target: ParticipantRoute, signal: AbortSignal): Promise<ApiResult<PublicParticipantDetail>> {
 	const result = await api<{ bot: PublicParticipantDetail }>(
@@ -63,15 +119,13 @@ export async function readPublicDetail(target: ParticipantRoute, signal: AbortSi
 export async function readOwnerDetail(
 	target: ParticipantIdentity,
 	signal: AbortSignal,
-	options: { allowHandleChange?: boolean } = {},
-): Promise<ApiResult<BotSummary>> {
-	const result = await api<{ bot: BotSummary }>(`/api/me/bots/${encodeURIComponent(target.id)}`,
+): Promise<ApiResult<OwnedParticipantDetail>> {
+	const result = await api<{ bot: OwnedParticipantDetail }>(`/api/me/bots/${encodeURIComponent(target.id)}`,
 		{ signal, timeoutMs: detailTimeoutMs, includeFailureStatus: true });
 	if (!result.ok) return result;
 	const bot = result.data?.bot;
 	if (bot && bot.ownerUserId !== target.ownerUserId) return { ok: false, error: "unauthorized", message: "" };
-	return bot && sameParticipantId(bot, target) && (options.allowHandleChange || sameParticipantRoute(bot, target))
-		? { ok: true, data: bot } : mismatch;
+	return bot && sameParticipantId(bot, target) ? { ok: true, data: bot } : mismatch;
 }
 
 export type DetailRead<T> =
@@ -88,8 +142,9 @@ export function useDetailRead<T>(
 	options: {
 		retry?: boolean;
 		isCurrent?: () => boolean;
-		onDeny?: () => void;
+		onDeny?: (kind: "unauthorized" | "forbidden") => void;
 		onError?: (message: string) => void;
+		reconcile?: (read: T) => ApiResult<T>;
 	} = {},
 ) {
 	const requests = useRequestIdentity();
@@ -122,8 +177,9 @@ export function useDetailRead<T>(
 		let reported = false;
 		try {
 			for (let attempt = 0; attempt < 2; attempt += 1) {
-				const result = await load(controller.signal);
+				const response = await load(controller.signal);
 				if (!isCurrent()) return;
+				const result = response.ok && options.reconcile ? options.reconcile(response.data) : response;
 				if (result.ok) {
 					publish(scope, { kind: "ready", value: result.data });
 					return;
@@ -131,11 +187,12 @@ export function useDetailRead<T>(
 				const { error, status, message } = result;
 				if (error === "unauthorized" || status === 401) {
 					publish(scope, { kind: "unauthorized" });
-					options.onDeny?.();
+					options.onDeny?.("unauthorized");
 					return;
 				}
 				if (error === "forbidden" || status === 403) {
 					publish(scope, { kind: "unauthorized" });
+					options.onDeny?.("forbidden");
 					return;
 				}
 				const absent = error === "not_found" || status === 404;

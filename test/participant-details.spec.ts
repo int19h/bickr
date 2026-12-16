@@ -1,10 +1,12 @@
 import { onRequestGet as getOwnerDetail, onRequestPatch as patchOwnerBot } from "../apps/web/functions/api/me/bots/[botId]";
 import { onRequestGet as getPublicDetail } from "../apps/web/functions/api/worlds/[worldHandle]/bots/[botHandle]";
+import { onRequestPatch as patchWorld } from "../apps/web/functions/api/worlds/[worldHandle]";
 import { onRequestGet as getOwnerList } from "../apps/web/functions/api/me/bots";
 import { onRequestGet as getWorldList } from "../apps/web/functions/api/worlds/[worldHandle]/bots";
 import { kvKeys } from "@bickr/shared/storage";
 import { rawBotById } from "@bickr/shared/repository";
-import type { BotListItem, BotSummary, PublicParticipantDetail } from "@bickr/shared/model";
+import type { BotListItem, BotSummary, OwnedParticipantDetail, PublicParticipantDetail } from "@bickr/shared/model";
+import { defaultPostingSettings } from "@bickr/shared/posting";
 import { parseLanguageTag } from "@bickr/shared/validation";
 import { authCookie, authCookieFor, contextFor, createBotForTest, createBotInWorld, expect, it, jsonRequest, seedWorld, testEnv } from "./helpers/index-harness";
 
@@ -40,8 +42,9 @@ it("uses the owner list shape for an authorized detail without copying arbitrary
 	const currentList = await getOwnerList(contextFor<typeof getOwnerList>(
 		new Request("http://example.com/api/me/bots", { headers: { cookie } }),
 	));
-	expect(await botFrom<BotSummary>(await ownerDetail(bot.id, cookie)))
-		.toEqual((await currentList.json<{ data: { bots: BotSummary[] } }>()).data.bots[0]);
+	const { inheritedPostingSettings, ...detail } = await botFrom<OwnedParticipantDetail>(await ownerDetail(bot.id, cookie));
+	expect(inheritedPostingSettings).toEqual(defaultPostingSettings);
+	expect(detail).toEqual((await currentList.json<{ data: { bots: BotSummary[] } }>()).data.bots[0]);
 
 	const avatar = {
 		key: "private-avatar-key", url: "/avatars/bot", contentType: "image/png", updatedAt: date,
@@ -103,7 +106,8 @@ it.each([
 	const ownerRequest = (view = "") => new Request(`http://example.com/api/me/bots${view}`, { headers: { cookie } });
 	const legacyResponse = await getOwnerList(contextFor<typeof getOwnerList>(ownerRequest()));
 	const { data: { bots: legacy } } = await legacyResponse.json<{ data: { bots: BotSummary[] } }>();
-	const detail = await botFrom<BotSummary>(await ownerDetail(clone.id, cookie));
+	const { inheritedPostingSettings, ...detail } = await botFrom<OwnedParticipantDetail>(await ownerDetail(clone.id, cookie));
+	expect(inheritedPostingSettings).toEqual(defaultPostingSettings);
 	expect(detail).toEqual(legacy.find(({ id }) => id === clone.id));
 	const text = local ? localText : sourceText;
 	expect(detail).toMatchObject({
@@ -126,6 +130,61 @@ it.each([
 		expect(item).toMatchObject({ displayName: publicView.displayName, shortBio: publicView.shortBio });
 	}
 	expect(publicView).not.toHaveProperty("prompt");
+});
+
+it("keeps the public fields limited to the named relationship, even in a retained clone chain", async () => {
+	const { cookie, bot, raw } = await setup();
+	const middle = await createBotInWorld(cookie, worldHandle, {
+		handle: "detail-middle", cloneSourceBotId: bot.id, shortBio: "",
+	});
+	const leaf = await createBotInWorld(cookie, worldHandle, {
+		handle: "detail-leaf", cloneSourceBotId: middle.id, shortBio: "",
+	});
+	const standaloneKeys = [
+		"createdAt", "displayName", "handle", "homeWorldHandle", "homeWorldId", "id",
+		"owner", "ownerUserId", "shortBio", "tick", "tickIntervalSeconds", "updatedAt",
+	];
+	expect(Object.keys(await botFrom<PublicParticipantDetail>(await publicDetail(bot.handle))).sort()).toEqual(standaloneKeys);
+	async function checkClone(handle: string, sourceHandle: string, available: boolean) {
+		const detail = await botFrom<PublicParticipantDetail>(await publicDetail(handle));
+		expect(Object.keys(detail).sort()).toEqual(["cloneSource", ...standaloneKeys]);
+		expect(detail.cloneSource).toEqual({ handle: sourceHandle, worldHandle, available });
+	}
+	await checkClone(middle.handle, bot.handle, true);
+	await checkClone(leaf.handle, middle.handle, true);
+
+	const tombstone = `deleted-${bot.id}`;
+	await kv.put(kvKeys.bot(bot.id), JSON.stringify({
+		...raw, handleAtDeletion: raw.handle, handle: tombstone, deletedAt: date, updatedAt: date,
+	}));
+	await db.prepare("UPDATE bots_index SET deleted_at = ?, handle = ?, lifecycle_state = 'deleting' WHERE bot_id = ?")
+		.bind(date, tombstone, bot.id).run();
+	await checkClone(middle.handle, bot.handle, false);
+	await checkClone(leaf.handle, middle.handle, true);
+});
+
+it("returns the document handles in owner detail and the canonical D1 route in public detail", async () => {
+	const { cookie, raw } = await setup();
+	const renamedBot = await patchOwnerBot(contextFor<typeof patchOwnerBot>(
+		jsonRequest(`http://example.com/api/me/bots/${raw.id}`, "PATCH", { handle: "renamed-participant" }, cookie),
+		{ botId: raw.id },
+	));
+	expect(renamedBot.status, await renamedBot.clone().text()).toBe(200);
+	const renamedWorld = await patchWorld(contextFor<typeof patchWorld>(
+		jsonRequest(`http://example.com/api/worlds/${worldHandle}`, "PATCH", { handle: "renamed-world" }, cookie),
+		{ worldHandle },
+	));
+	expect(renamedWorld.status, await renamedWorld.clone().text()).toBe(200);
+	const current = await rawBotById(kv, db, raw.id);
+	await kv.put(kvKeys.bot(raw.id), JSON.stringify(raw));
+	const route = { homeWorldHandle: "renamed-world", handle: "renamed-participant" };
+	expect(await botFrom<OwnedParticipantDetail>(await ownerDetail(raw.id, cookie))).toMatchObject({
+		homeWorldHandle: raw.homeWorldHandle, handle: raw.handle, updatedAt: raw.updatedAt, inheritedPostingSettings: defaultPostingSettings,
+	});
+	expect(await botFrom<PublicParticipantDetail>(await publicDetail(route.handle, "", route.homeWorldHandle)))
+		.toMatchObject({ ...route, updatedAt: raw.updatedAt });
+	await kv.put(kvKeys.bot(raw.id), JSON.stringify(current));
+	expect(await botFrom<OwnedParticipantDetail>(await ownerDetail(raw.id, cookie))).toMatchObject(route);
 });
 
 it("rejects document mismatches and hidden participant or world projections", async () => {
