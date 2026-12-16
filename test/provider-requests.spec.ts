@@ -1764,20 +1764,22 @@ describe("Provider requests", () => {
 				{ type: "openrouter:web_search" } as ProviderToolDefinition,
 			];
 			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
-				activeLoopMessagesForProvider: () => [],
+				activeProviderHistoryLoopMessageRows: () => [], providerHistoryMessagesForRows: () => [],
 			});
 			const activeProviderRequestMessages = (BotRuntime.prototype as unknown as {
 				activeProviderRequestMessages: (
 					_context: typeof testResultContext, bot: BotDocument,
+					settings: { model: string; baseUrl: string },
 					tools?: ProviderToolDefinition[],
 					toolCalls?: "require" | "railroad" | "at_will",
 				) => Array<{ role: string; content?: string }>;
 			}).activeProviderRequestMessages.bind(runtime, testResultContext);
 
-			const defaultSystem = activeProviderRequestMessages(fakeBotDocument())[0]?.content ?? "";
-			const requireSystem = activeProviderRequestMessages(fakeBotDocument(), tools, "require")[0]?.content ?? "";
-			const railroadSystem = activeProviderRequestMessages(fakeBotDocument(), tools, "railroad")[0]?.content ?? "";
-			const atWillSystem = activeProviderRequestMessages(fakeBotDocument(), tools, "at_will")[0]?.content ?? "";
+			const settings = { model: "test-model", baseUrl: "https://openrouter.ai/api/v1" };
+			const defaultSystem = activeProviderRequestMessages(fakeBotDocument(), settings)[0]?.content ?? "";
+			const requireSystem = activeProviderRequestMessages(fakeBotDocument(), settings, tools, "require")[0]?.content ?? "";
+			const railroadSystem = activeProviderRequestMessages(fakeBotDocument(), settings, tools, "railroad")[0]?.content ?? "";
+			const atWillSystem = activeProviderRequestMessages(fakeBotDocument(), settings, tools, "at_will")[0]?.content ?? "";
 
 			expect(defaultSystem).not.toContain(metaCompactionToolName);
 			expect(requireSystem).toContain("You MUST use one of the following tools: read_thread, vote, openrouter:web_search.");

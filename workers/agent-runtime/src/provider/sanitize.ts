@@ -151,9 +151,12 @@ export function sanitizeProviderMessagesForRequest(
 		const message = history?.message ?? input as ChatMessage;
 		let sanitized = sanitizeProviderMessageForRequest(message, reasoningReplay);
 		if (history && reasoningTarget?.openRouter) {
+			const targetIdentity = openRouterModelIdentity(reasoningTarget.model);
 			const reasoningDetails = sanitized.reasoning_details?.filter(detail =>
 				!isEncryptedReasoningDetail(detail) || history.writer.kind === 'known' &&
-				openRouterModelIdentity(history.writer.model) === openRouterModelIdentity(reasoningTarget.model),
+				[history.writer.requestedModel, history.writer.responseModel].some(model =>
+					model !== null && openRouterModelIdentity(model) === targetIdentity,
+				),
 			);
 			sanitized = {
 				...sanitized,

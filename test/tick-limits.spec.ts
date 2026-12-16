@@ -1,6 +1,7 @@
 import { agentLogStoreStub, protocolProviderUsage, protocolStorageTransaction } from "../workers/agent-runtime/src/runtime/agent-log-store.test-support";
 import { formatCommentRef } from '@bickr/shared/ids';
 import { testResultContext } from '../workers/agent-runtime/src/runtime/result-render-context.test-support';
+import { legacyResultTools } from '../workers/agent-runtime/src/runtime/legacy-result-facets';
 import { ResultContextScope } from '../workers/agent-runtime/src/runtime/result-context-scope';
 import type { RuntimeBotDocument } from "../workers/agent-runtime/src/types";
 import type { LocalizedProviderSettings } from "../workers/agent-runtime/src/provider-requests";
@@ -1067,10 +1068,11 @@ describe("Tick limits and recovery", () => {
 				requestMessages: (BotRuntime.prototype as unknown as {
 					activeProviderRequestMessages: (
 						_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
+						settings: { toolCalls?: "require" | "railroad" | "at_will" },
 						tools: ProviderToolDefinition[],
 						toolCalls: "require" | "railroad" | "at_will",
 					) => Array<Record<string, unknown>>;
-				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, tools, settings.toolCalls ?? "require"),
+				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, settings, tools, settings.toolCalls ?? "require"),
 			}),
 			executeTool: testToolExecutor(async (_bot: unknown, _runId: string, name: string) => ({
 				name,
@@ -1148,10 +1150,11 @@ describe("Tick limits and recovery", () => {
 				requestMessages: (BotRuntime.prototype as unknown as {
 					activeProviderRequestMessages: (
 						_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
+						settings: { toolCalls?: "require" | "railroad" | "at_will" },
 						tools: ProviderToolDefinition[],
 						toolCalls: "require" | "railroad" | "at_will",
 					) => Array<Record<string, unknown>>;
-				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, tools, settings.toolCalls ?? "require"),
+				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, settings, tools, settings.toolCalls ?? "require"),
 			}),
 			executeTool: testToolExecutor(async (_bot: unknown, _runId: string, name: string) => ({
 				name,
@@ -1249,10 +1252,11 @@ describe("Tick limits and recovery", () => {
 				requestMessages: (BotRuntime.prototype as unknown as {
 					activeProviderRequestMessages: (
 						_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
+						settings: { toolCalls?: "require" | "railroad" | "at_will" },
 						tools: ProviderToolDefinition[],
 						toolCalls: "require" | "railroad" | "at_will",
 					) => Array<Record<string, unknown>>;
-				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, tools, settings.toolCalls ?? "require"),
+				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, settings, tools, settings.toolCalls ?? "require"),
 			}),
 			executeTool,
 			recordInferenceSubmission: () => {},
@@ -1291,7 +1295,7 @@ describe("Tick limits and recovery", () => {
 		expect(callProvider).toHaveBeenCalledTimes(1);
 		expect(callProvider.mock.calls[0]?.[9]).toBe(7_000);
 		expect(events.filter((event) => event.type === "assistant_message")).toEqual([]);
-		expect(loopMemory.activeLoopMessagesForProvider()).toEqual([{ role: "user", content: "Act." }]);
+		expect(loopMemory.providerHistoryMessagesForRows()).toEqual([{ role: "user", content: "Act." }]);
 		expect(executeTool).not.toHaveBeenCalled();
 		expect(usageRecorded).toHaveLength("usage" in reply ? 1 : 0);
 		expect(settled).toEqual([expect.objectContaining({ kind: "validation", issue: "provider_output_limit" })]);
@@ -1358,7 +1362,7 @@ describe("Tick limits and recovery", () => {
 		const systemPromptsByCall: string[] = [];
 		const appendedLoopMessages: Array<{ origin: string; message: Record<string, unknown> }> = [];
 		const runtime = withTestRunLiveness(Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
-			activeLoopMessagesForProvider: () => [],
+			providerHistoryMessagesForRows: () => [],
 			appendEvent: (runId: string, type: string, payload: Record<string, unknown>) =>
 				runtimeEvent(providerToolsByCall.length + appendedLoopMessages.length + 1, runId, type as BotRuntimeEvent["type"], payload),
 			appendLoopMessage: (_context: typeof testResultContext, _runId: string, message: Record<string, unknown>, origin: string) => {
@@ -1392,10 +1396,11 @@ describe("Tick limits and recovery", () => {
 				requestMessages: (BotRuntime.prototype as unknown as {
 					activeProviderRequestMessages: (
 						_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
+						settings: { toolCalls?: "require" | "railroad" | "at_will" },
 						tools: ProviderToolDefinition[],
 						toolCalls: "require" | "railroad" | "at_will",
 					) => Array<Record<string, unknown>>;
-				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, tools, settings.toolCalls ?? "require"),
+				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, settings, tools, settings.toolCalls ?? "require"),
 			}),
 			recordInferenceSubmission: () => {},
 			recordLoopMessageLog: () => {},
@@ -1440,7 +1445,7 @@ describe("Tick limits and recovery", () => {
 			.mockResolvedValueOnce(providerResponseWithToolCall("call-log-off", "log_off", { reason: "done" }))
 			.mockResolvedValueOnce(providerResponseWithContent("I will keep going."));
 		const runtime = withTestRunLiveness(Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
-			activeLoopMessagesForProvider: () => [],
+			providerHistoryMessagesForRows: () => [],
 			appendEvent: (runId: string, type: string, payload: Record<string, unknown>) => {
 				events.push({ type, payload });
 				return runtimeEvent(events.length, runId, type as BotRuntimeEvent["type"], payload);
@@ -1480,10 +1485,11 @@ describe("Tick limits and recovery", () => {
 				requestMessages: (BotRuntime.prototype as unknown as {
 					activeProviderRequestMessages: (
 						_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
+						settings: { toolCalls?: "require" | "railroad" | "at_will" },
 						tools: ProviderToolDefinition[],
 						toolCalls: "require" | "railroad" | "at_will",
 					) => Array<Record<string, unknown>>;
-				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, tools, settings.toolCalls ?? "require"),
+				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, settings, tools, settings.toolCalls ?? "require"),
 			}),
 			executeTool: testToolExecutor(async (_bot: unknown, _runId: string, name: string) => {
 				executedTools.push(name);
@@ -1541,7 +1547,7 @@ describe("Tick limits and recovery", () => {
 		const systemPromptsByCall: string[] = [];
 		let providerCall = 0;
 		const runtime = withTestRunLiveness(Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
-			activeLoopMessagesForProvider: () => [],
+			providerHistoryMessagesForRows: () => [],
 			appendEvent: (runId: string, type: string, payload: Record<string, unknown>) =>
 				runtimeEvent(providerCall + 1, runId, type as BotRuntimeEvent["type"], payload),
 			appendLoopMessage: (_context: typeof testResultContext, _runId: string, message: Record<string, unknown>, origin: string) => ({
@@ -1575,10 +1581,11 @@ describe("Tick limits and recovery", () => {
 				requestMessages: (BotRuntime.prototype as unknown as {
 					activeProviderRequestMessages: (
 						_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
+						settings: { toolCalls?: "require" | "railroad" | "at_will" },
 						tools: ProviderToolDefinition[],
 						toolCalls: "require" | "railroad" | "at_will",
 					) => Array<Record<string, unknown>>;
-				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, tools, settings.toolCalls ?? "require"),
+				}).activeProviderRequestMessages.bind(runtime, testResultContext)(bot, settings, tools, settings.toolCalls ?? "require"),
 			}),
 			executeTool: testToolExecutor(async (_bot: unknown, _runId: string, name: string) => ({
 				name,
@@ -1656,7 +1663,7 @@ describe("Tick limits and recovery", () => {
 			},
 		};
 		const runtime = withTestRunLiveness(Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
-			activeLoopMessagesForProvider: () => [],
+			providerHistoryMessagesForRows: () => [],
 			appendEvent: (runId: string, type: string, payload: Record<string, unknown>) =>
 				runtimeEvent(providerToolsByCall.length + 1, runId, type as BotRuntimeEvent["type"], payload),
 			appendLoopMessage: (_context: typeof testResultContext, _runId: string, message: Record<string, unknown>, origin: string) => ({
@@ -1763,7 +1770,7 @@ describe("Tick limits and recovery", () => {
 			},
 		};
 		const runtime = withTestRunLiveness(Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
-			activeLoopMessagesForProvider: () => [],
+			providerHistoryMessagesForRows: () => [],
 			appendEvent: (runId: string, type: string, payload: Record<string, unknown>) =>
 				runtimeEvent(providerToolsByCall.length + 1, runId, type as BotRuntimeEvent["type"], payload),
 			appendLoopMessage: (_context: typeof testResultContext, _runId: string, message: Record<string, unknown>, origin: string) => ({
@@ -2154,8 +2161,11 @@ describe("Tick limits and recovery", () => {
 				allowedPromptTokens: 13_500,
 				providerTools: toolDefinitionsForProviderRound(englishInstructions),
 				promptTokens: 100,
-				requestMessages: (BotRuntime.prototype as unknown as { activeLoopMessagesForProvider: (_context: typeof testResultContext) => BotInferenceSubmissionMessage[] })
-					.activeLoopMessagesForProvider.bind(harness.runtime, testResultContext)(),
+				requestMessages: (() => {
+					const active = harness.runtime.activeProviderHistoryLoopMessageRows();
+					const origins = legacyResultTools(active);
+					return active.map((row: typeof rows[number]) => harness.runtime.renderLoopMessageRow(testResultContext, row, origins.get(row.seq)));
+				})(),
 			}),
 			loopGeneratedTokenCountSinceLastLogOff: () => 0,
 			prematureLogOffCorrectedSinceLastLogOff: () => false,

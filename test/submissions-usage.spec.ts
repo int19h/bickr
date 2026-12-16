@@ -912,7 +912,7 @@ describe("Submissions and usage", () => {
 						sql,
 					},
 				},
-				activeLoopMessagesForProvider: () => activeLoopMessages,
+				providerHistoryMessagesForRows: () => activeLoopMessages,
 				appendEvent: (runId: string, type: BotRuntimeEvent["type"], payload: unknown) => {
 					const event = runtimeEvent(events.length + 1, runId, type, payload);
 					events.push(event);

@@ -74,3 +74,38 @@ it('replays a Spark visit to Ember without foreign reasoning and restores it whe
 		expect(requests.every(request => !JSON.stringify(request).includes('reasoningWriter'))).toBe(true);
 	} finally { storage.database.close(); }
 });
+
+it('keeps reasoning on the second visit when an OpenRouter alias answers with a concrete model', async () => {
+	const storage = createRuntimeTestStorage();
+	storage.database.exec(runtimeSchema);
+	try {
+		const text = botText('en');
+		const en = parseLanguageTag('en');
+		const bot: RuntimeBotDocument = {
+			id: 'participant', type: 'bot', schemaVersion: 2, revision: 1, ownerUserId: 'owner',
+			homeWorldId: 'world', homeWorldHandle: 'home', handle: 'participant', language: en, instructionLocale: 'en', text,
+			displayName: localizedText('Participant', en), shortBio: localizedText('A participant.', en), prompt: localizedText('Keep useful memories.', en),
+			includeLanguageInSystemPrompt: true, inferenceSettings: {}, toolSettings: {},
+			tickSettings: { ...defaultTickSettings, contextWindowTokens: contextWindowTokensMin },
+			createdAt: '2026-10-24T00:00:00Z', updatedAt: '2026-10-24T00:00:00Z',
+		};
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+			state: { storage }, env: { BICKR_SIMULATION_MODE: 'provider' }, liveness: { progress: vi.fn(), stream: vi.fn() }, ephemeralStreamSeq: 0,
+			renewProgressLease: vi.fn(), throwIfStopped: vi.fn(), broadcast: vi.fn(), broadcastControl: vi.fn(),
+			successfulMutatingToolCallSinceLastLogOff: () => true,
+		});
+		const requests: Array<{ model: string; messages: Array<Record<string, unknown>> }> = [];
+		vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+			const request = JSON.parse(String(init?.body));
+			requests.push(request);
+			return streamResponse('openai/gpt-6.2-sol', `Alias visit ${requests.length}.`, sparkEncrypted);
+		}));
+		const settings = { text, model: '~openai/gpt-latest', baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'test', toolCalls: 'at_will' as const, compactionMode: 'structured_output' as const };
+
+		await runtime.runProviderLoop(bot, settings, 'alias-first', [], { mode: 'normal', signal: new AbortController().signal });
+		await runtime.runProviderLoop(bot, settings, 'alias-second', [], { mode: 'normal', signal: new AbortController().signal });
+
+		expect(requests.map(request => request.model)).toEqual(['~openai/gpt-latest', '~openai/gpt-latest']);
+		expect(requests[1]!.messages[2]).toMatchObject({ role: 'assistant', content: 'Alias visit 1.', reasoning_details: [sparkEncrypted] });
+	} finally { storage.database.close(); }
+});

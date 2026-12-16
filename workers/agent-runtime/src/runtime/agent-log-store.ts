@@ -284,21 +284,22 @@ export class AgentLogStore {
 	reasoningWritersForMessages(messageSeqs: readonly number[]): Map<number, ProviderReasoningWriter> {
 		const writers = new Map<number, ProviderReasoningWriter>(messageSeqs.map(seq => [seq, { kind: 'unknown' }]));
 		if (messageSeqs.length === 0) return writers;
-		// Retries share a request. An active response belongs to its latest attempt;
-		// response_model is authoritative, with request attribution as the no-usage fallback.
-		const rows = this.storage.sql.exec<{ seq: number; model: string | null }>(
-			`SELECT m.seq, COALESCE(u.response_model, json_extract(a.attribution_json, '$.model'), u.requested_model) AS model
+		// Retries share a request. An active response belongs to its latest attempt.
+		// Keep both names: OpenRouter can answer an alias or router with a concrete model.
+		const rows = this.storage.sql.exec<{ seq: number; requested_model: string | null; response_model: string | null }>(
+			`SELECT m.seq,
+				COALESCE(json_extract(a.attribution_json, '$.model'), u.requested_model) AS requested_model,
+				u.response_model
 			 FROM loop_messages m
-			 LEFT JOIN inference_requests r ON r.id = m.request_id
-			 LEFT JOIN inference_attempts a ON a.request_id = r.id AND a.id = (
-				SELECT latest.id FROM inference_attempts latest WHERE latest.request_id = r.id ORDER BY latest.id DESC LIMIT 1
+			 LEFT JOIN inference_attempts a ON a.id = (
+				SELECT latest.id FROM inference_attempts latest WHERE latest.request_id = m.request_id ORDER BY latest.id DESC LIMIT 1
 			 )
 			 LEFT JOIN provider_usage u ON u.id = a.usage_id
 			 WHERE m.seq IN (SELECT value FROM json_each(?))`,
 			JSON.stringify(messageSeqs),
 		).toArray();
 		for (const row of rows) {
-			if (row.model?.trim()) writers.set(row.seq, { kind: 'known', model: row.model });
+			if (row.requested_model?.trim()) writers.set(row.seq, { kind: 'known', requestedModel: row.requested_model, responseModel: row.response_model });
 		}
 		return writers;
 	}

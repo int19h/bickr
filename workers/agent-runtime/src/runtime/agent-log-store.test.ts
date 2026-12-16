@@ -78,7 +78,7 @@ describe('agent log storage', () => {
 		expect(store.entries([row], null)).toMatchObject([{ kind: 'message', requestId: id, attempts: { count: 3, failures: [{ outcome: { kind: 'provider_error' } }, { outcome: { kind: 'provider_error' } }] } }]);
 	});
 
-	it('reads the response writer from the latest attempt with one query for a long history', () => {
+	it('reads both writer identities from the latest attempt with one indexed query for a long history', () => {
 		const id = request();
 		const failed = store.startAttempt(id, '{"messages":[]}');
 		store.recordAttribution(failed, {
@@ -99,7 +99,7 @@ describe('agent log storage', () => {
 		store.settle(succeeded, { kind: 'success', response: 'Reply' });
 		store.finish(id, 'succeeded');
 		const row = append();
-		const legacy = Array.from({ length: 120 }, (_, index) => messages.appendLoopMessage(testResultContext, 'run', { role: 'user', content: `Legacy ${index}` }, 'input').seq);
+		const legacy = Array.from({ length: 300 }, (_, index) => messages.appendLoopMessage(testResultContext, 'run', { role: 'user', content: `Legacy ${index}` }, 'input').seq);
 		const queries: string[] = [];
 		const exec = storage.sql.exec.bind(storage.sql);
 		vi.spyOn(storage.sql, 'exec').mockImplementation(((query: string, ...bindings: unknown[]) => {
@@ -109,10 +109,16 @@ describe('agent log storage', () => {
 
 		const writers = store.reasoningWritersForMessages([...legacy, row.seq]);
 
-		expect(writers.get(row.seq)).toEqual({ kind: 'known', model: 'meta/muse-ember-1.1-20261216' });
+		expect(writers.get(row.seq)).toEqual({ kind: 'known', requestedModel: 'meta/muse-ember-1.1', responseModel: 'meta/muse-ember-1.1-20261216' });
 		expect(legacy.every(seq => writers.get(seq)?.kind === 'unknown')).toBe(true);
-		expect(queries.filter(query => query.includes('COALESCE(u.response_model'))).toHaveLength(1);
+		const writerQueries = queries.filter(query => query.includes('json_extract(a.attribution_json'));
+		expect(writerQueries).toHaveLength(1);
 		expect(queries.filter(query => query.includes('inference_body_chunks'))).toHaveLength(0);
+		const plan = storage.sql.exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${writerQueries[0]}`, JSON.stringify([...legacy, row.seq])).toArray().map(row => row.detail);
+		expect(plan.join('\n')).toContain('SEARCH m USING INTEGER PRIMARY KEY');
+		expect(plan.join('\n')).toContain('SEARCH a USING INTEGER PRIMARY KEY');
+		expect(plan.join('\n')).toContain('SEARCH u USING INTEGER PRIMARY KEY');
+		expect(plan.join('\n')).toContain('inference_attempts_request');
 	});
 
 	it('returns a failed notice and hides invalid output covered by its retry', () => {

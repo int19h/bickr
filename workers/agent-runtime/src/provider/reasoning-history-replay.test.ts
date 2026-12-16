@@ -90,19 +90,19 @@ describe('encrypted reasoning writer attribution', () => {
 		['meta/muse-spark-1.3-contributor', 'meta/muse-ember-1.1'],
 		['meta/muse-ember-1.1', 'meta/muse-wonder'],
 	])('drops encrypted reasoning written by %s when replaying to %s', (writer, model) => {
-		const messages = replay([written({ role: 'assistant', content: 'Earlier.', reasoning_details: [googleEncrypted] }, { kind: 'known', model: writer })], model);
+		const messages = replay([written({ role: 'assistant', content: 'Earlier.', reasoning_details: [googleEncrypted] }, { kind: 'known', requestedModel: writer, responseModel: null })], model);
 		expect(messages).toEqual([{ role: 'assistant', content: 'Earlier.' }]);
 		expect(JSON.stringify(messages)).not.toContain('writer');
 	});
 
 	it('replays encrypted reasoning when changing back to its writer', () => {
-		const message = written({ role: 'assistant', content: 'Spark thought.', reasoning_details: [encrypted] }, { kind: 'known', model: 'meta/muse-spark-1.3-contributor' });
+		const message = written({ role: 'assistant', content: 'Spark thought.', reasoning_details: [encrypted] }, { kind: 'known', requestedModel: 'meta/muse-spark-1.3-contributor', responseModel: null });
 		expect(replay([message], 'meta/muse-ember-1.1')[0]?.reasoning_details).toBeUndefined();
 		expect(replay([message], 'meta/muse-spark-1.3-contributor')[0]?.reasoning_details).toEqual([encrypted]);
 	});
 
 	it('treats dated and undated writer slugs as the same model', () => {
-		const message = written({ role: 'assistant', content: 'Dated.', reasoning_details: [encrypted] }, { kind: 'known', model: 'meta/muse-spark-1.3-20260902' });
+		const message = written({ role: 'assistant', content: 'Dated.', reasoning_details: [encrypted] }, { kind: 'known', requestedModel: 'meta/muse-spark-1.3-20260902', responseModel: null });
 		expect(replay([message], '~meta/muse-spark-1.3:nitro')[0]?.reasoning_details).toEqual([encrypted]);
 	});
 
@@ -113,7 +113,7 @@ describe('encrypted reasoning writer attribution', () => {
 	});
 
 	it('drops an assistant message left empty by foreign encrypted reasoning', () => {
-		const message = written({ role: 'assistant', content: null, reasoning_details: [googleEncrypted] }, { kind: 'known', model: 'meta/muse-ember-1.1' });
+		const message = written({ role: 'assistant', content: null, reasoning_details: [googleEncrypted] }, { kind: 'known', requestedModel: 'meta/muse-ember-1.1', responseModel: null });
 		expect(replay([message], 'meta/muse-wonder')).toEqual([]);
 	});
 
@@ -121,11 +121,43 @@ describe('encrypted reasoning writer attribution', () => {
 		const assistant = written({
 			role: 'assistant', content: null, reasoning_details: [googleEncrypted],
 			tool_calls: [{ id: 'original', type: 'function', function: { name: 'log_off', arguments: '{}' } }],
-		}, { kind: 'known', model: 'meta/muse-ember-1.1' });
+		}, { kind: 'known', requestedModel: 'meta/muse-ember-1.1', responseModel: null });
 		const result = written({ role: 'tool', tool_call_id: 'original', content: 'Logged off.' }, { kind: 'unknown' });
 		expect(replay([assistant, result], 'meta/muse-wonder')).toEqual([
 			{ role: 'assistant', content: '', tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'log_off', arguments: '{}' } }] },
 			{ role: 'tool', tool_call_id: 'call_1', content: 'Logged off.' },
 		]);
+	});
+});
+
+describe('requested and response model identities', () => {
+	const replay = (requestedModel: string, responseModel: string, targetModel: string) => {
+		const history: ProviderHistoryMessage = {
+			kind: 'provider_history',
+			message: { role: 'assistant', content: 'Alias thought.', reasoning_details: [encrypted] },
+			writer: { kind: 'known', requestedModel, responseModel },
+		};
+		return sanitizeProviderMessagesForRequest([history], { kind: 'replay_all' }, { model: targetModel, openRouter: true })[0];
+	};
+
+	it('keeps reasoning when an alias stays on the same participant setting', () => {
+		expect(replay('~openai/gpt-latest', 'openai/gpt-6.2-sol', '~openai/gpt-latest')?.reasoning_details).toEqual([encrypted]);
+	});
+
+	it('keeps reasoning when changing an alias to the concrete model that answered', () => {
+		expect(replay('~openai/gpt-latest', 'openai/gpt-6.2-sol', 'openai/gpt-6.2-sol')?.reasoning_details).toEqual([encrypted]);
+	});
+
+	it('drops reasoning when changing an alias to another model', () => {
+		expect(replay('~openai/gpt-latest', 'openai/gpt-6.2-sol', 'openai/gpt-6.1-terra')?.reasoning_details).toBeUndefined();
+	});
+
+	it('accepts both the dated OpenAI request and its undated response identity', () => {
+		expect(replay('openai/gpt-5-mini-2025-08-07', 'openai/gpt-5-mini', 'openai/gpt-5-mini')?.reasoning_details).toEqual([encrypted]);
+		expect(replay('openai/gpt-5-mini-2025-08-07', 'openai/gpt-5-mini', 'openai/gpt-5-mini-2025-08-07')?.reasoning_details).toEqual([encrypted]);
+	});
+
+	it('keeps reasoning when openrouter/auto stays selected', () => {
+		expect(replay('openrouter/auto', 'openai/gpt-6-luna', 'openrouter/auto')?.reasoning_details).toEqual([encrypted]);
 	});
 });

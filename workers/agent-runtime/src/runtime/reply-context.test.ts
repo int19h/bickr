@@ -8,7 +8,7 @@ import { botText } from '../localization';
 import type { LoopMessageGroupEntry, RuntimeBotDocument } from '../types';
 import { BotRuntime, formatRuntimeEventForContext, loopInputAudit, parseSpotlightSyntheticContext, spotlightReadInput, spotlightSyntheticToolChains, toolFailurePayload } from './bot-runtime';
 import { readComments, RuntimeTools, type RuntimeToolsRuntime } from './tools';
-import { buildToolResultView, failureResultView, notificationReplyParent, renderToolResultView, resultViewFacetSlots, shownReadPosts, storedReadViewByteLimit } from './tool-result-views';
+import { buildToolResultView, failureResultView, notificationReplyParent, renderToolResultView, resultViewFacetSlots, shownReadPosts, storedReadViewByteLimit, type ResultRenderContext } from './tool-result-views';
 import { decodeCommentReadProviderArgs, malformedToolCallFailureArgs, normalizeToolArgs, parseToolArgs, providerToolArgs, toolCallForHistory } from './tool-args';
 import { repairStoredResultsForTest, testResultContext, testResultTime, testViewRenderContext } from './result-render-context.test-support';
 import { emptyProviderContextContentScope, providerLegacyInputPayload, providerLegacyToolResultPayload, providerSerializationContext, providerToolResultPayload } from './tool-results';
@@ -21,6 +21,7 @@ import { legacyResultFacets, legacyResultTools } from './legacy-result-facets';
 import { renderUpthreadNote, resultMessage } from './result-text';
 import { providerMessagesWithPrefillCompatibility } from '../compaction/engine';
 import { AgentLogStore } from './agent-log-store';
+import { agentLogStoreStub } from './agent-log-store.test-support';
 
 const authored = (text: string) => ({ text, lang: 'en' as ThreadDocument['title']['lang'] });
 const instant = '2026-10-02T00:00:00Z';
@@ -31,6 +32,12 @@ const ids = (index: number) => `cmt_${index}`;
 const bot = { id: self, handle: 'reader', homeWorldId: worldId, createdAt: testResultTime.createdAt, text: botText('en'), toolSettings: { bickrNotes: { enabled: false } } } as RuntimeBotDocument;
 const viewContext = (scope = new ResultContextScope(), text = bot.text) => ({ text, selfId: self, scope, writtenAt: instant, time: testResultTime, references: new Map<string, string>() });
 const render = (view: NonNullable<Awaited<ReturnType<typeof buildToolResultView>>>) => renderToolResultView(view, testViewRenderContext(view, bot.text));
+
+function rawProviderMessages(runtime: any, context: ResultRenderContext): import('../types').ChatMessage[] {
+	const rows = runtime.activeProviderHistoryLoopMessageRows();
+	const origins = legacyResultTools(rows);
+	return rows.map((row: import('../types').LoopMessageRow) => runtime.renderLoopMessageRow(context, row, origins.get(row.seq)));
+}
 
 function chain(size: number): ThreadDocument {
 	return {
@@ -762,7 +769,7 @@ describe('reply notifications', () => {
 				compactionReasoning: { selection: { kind: 'none' } },
 			}));
 			const runtime = Object.assign(Object.create(BotRuntime.prototype), {
-				env, state: { storage }, renewProgressLease: async () => {}, broadcastControl: vi.fn(),
+				env, state: { storage }, agentLogStore: agentLogStoreStub, renewProgressLease: async () => {}, broadcastControl: vi.fn(),
 				textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 				appendEvent: events.appendEvent.bind(events), callProviderForCompaction,
 			});
@@ -812,12 +819,12 @@ describe('reply notifications', () => {
 			expect(store.loopMessageRow(target[1]!.seq)).toMatchObject({
 				message_json: targetRow.message_json, tool_result_view_json: targetRow.tool_result_view_json,
 			});
-			const provider = runtime.activeLoopMessagesForProvider(context).filter((message: { role: string }) => message.role === 'tool');
-			expect(provider.map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual(['first', 'list']);
+			const provider = rawProviderMessages(runtime, context).filter((message: { role: string }) => message.role === 'tool');
+			expect(provider.map(message => message.tool_call_id ?? '')).toEqual(['first', 'list']);
 			if (sourceFormat === 'typed') expect(provider[0].content).toContain(primary.body.text);
-			else expect(JSON.parse(provider[0].content).content[0].body).toBe(primary.body.text);
+			else expect(JSON.parse(provider[0].content as string).content[0].body).toBe(primary.body.text);
 			if (targetFormat === 'typed') expect(provider[1].content).toContain('I read this text earlier.');
-			else expect(JSON.parse(provider[1].content).sections[0].read.content[0]).not.toHaveProperty('body');
+			else expect(JSON.parse(provider[1].content as string).sections[0].read.content[0]).not.toHaveProperty('body');
 			const retained = reopened.filter(row => source.some(message => message.seq === row.seq));
 			const settings = { text: bot.text, apiKey: 'local-fixture', model: 'fixture' };
 			const signal = new AbortController().signal;
@@ -835,8 +842,8 @@ describe('reply notifications', () => {
 			expect(store.loopMessageRow(source[1]!.seq)?.compacted_by).not.toBeNull();
 			const repaired = toolResultViewFromRow(store.loopMessageRow(fallback[1]!.seq)!)!;
 			expect(render(repaired)).toContain(primary.body.text);
-			const reopenedProvider = runtime.activeLoopMessagesForProvider(context).filter((message: { role: string }) => message.role === 'tool');
-			expect(reopenedProvider.map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual(['list', 'fallback']);
+			const reopenedProvider = rawProviderMessages(runtime, context).filter((message: { role: string }) => message.role === 'tool');
+			expect(reopenedProvider.map(message => message.tool_call_id ?? '')).toEqual(['list', 'fallback']);
 			expect(reopenedProvider[1].content).toContain(primary.body.text);
 		} finally { storage.database.close(); }
 	});

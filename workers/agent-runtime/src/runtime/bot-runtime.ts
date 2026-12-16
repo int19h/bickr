@@ -503,7 +503,6 @@ import type {
 	LoopNotification,
 	LoopInput,
 	RuntimeLoopInputBuild,
-	RuntimeLoopMessages,
 	InjectionMetadata,
 	LoopMessageRetentionCursor,
 	RuntimeStorageClearResult,
@@ -3239,9 +3238,8 @@ export class BotRuntime {
 					runContext.spotlightActionScope = spotlightActionScopeFromContexts(input.spotlightContexts);
 				}
 				const inputEvent = this.appendEvent(runId, 'input', loopInputAudit(input));
-				const builtMessages = await this.buildMessages(bot, input, runId, inputEvent, { setupMode, pendingInjections, preparedDelivery });
+				const { deliveredNotificationIds } = await this.buildMessages(bot, input, runId, inputEvent, { setupMode, pendingInjections, preparedDelivery });
 				if (setupMode === 'new_iteration') {
-					const deliveredNotificationIds = builtMessages.deliveredNotificationIds;
 					const deliveredSeenItems = uniqueSeenContentItems(
 						[...deliveredNotificationIds].flatMap((id) => builtInput.notificationSeenItemsById[id] ?? []),
 					);
@@ -3260,11 +3258,10 @@ export class BotRuntime {
 					catch (error) { console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) })); }
 				}
 
-				const messages = builtMessages;
 				this.throwIfStopped(runId, abortController.signal);
 				let outcome: ProviderLoopOutcome;
 				if (providerSettings.apiKey || providerSettings.usesCustomBaseUrl || this.env.BICKR_SIMULATION_MODE === 'provider') {
-					outcome = await this.runProviderLoop(bot, providerSettings, runId, messages, runContext);
+					outcome = await this.runProviderLoop(bot, providerSettings, runId, [], runContext);
 					this.throwIfStopped(runId, abortController.signal);
 					if (providerToolCallsForSettings(providerSettings) !== 'at_will') {
 						this.recordToolUseRecoveryOutcome(runId, outcome.toolCallCount);
@@ -5719,12 +5716,6 @@ export class BotRuntime {
 		return buildResultRenderContext(db, bot, resultViewsFromRows(rows));
 	}
 
-	private activeLoopMessagesForProvider(context: ResultRenderContext): ChatMessage[] {
-		const rows = this.activeProviderHistoryLoopMessageRows();
-		const origins = legacyResultTools(rows);
-		return rows.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq)));
-	}
-
 	private providerHistoryMessagesForRows(
 		context: ResultRenderContext,
 		rows: readonly LoopMessageRow[],
@@ -7169,7 +7160,7 @@ export class BotRuntime {
 		runId: string,
 		inputEvent: Pick<BotRuntimeEvent, 'seq' | 'createdAt'>,
 		options: { setupMode?: LoopSetupMode; pendingInjections?: readonly PendingInjection[]; preparedDelivery?: { candidates: NotificationDeliveryCandidate[]; followers: FollowerActivitySelection } } = {},
-	): Promise<RuntimeLoopMessages> {
+	): Promise<{ deliveredNotificationIds: Set<string> }> {
 		const setupMode = options.setupMode ?? 'new_iteration';
 		const prepared: LoopMessageGroupEntry[] = [];
 		const collect = (entries: LoopMessageGroupEntry[]): void => { prepared.push(...entries); };
@@ -7221,13 +7212,7 @@ export class BotRuntime {
 				options.preparedDelivery.followers, options.preparedDelivery.candidates, deliveredNotificationIds,
 			);
 		});
-		const messages = this.activeLoopMessagesForProvider(context) as RuntimeLoopMessages;
-		Object.defineProperty(messages, 'deliveredNotificationIds', {
-			value: deliveredNotificationIds,
-			enumerable: false,
-			configurable: true,
-		});
-		return messages;
+		return { deliveredNotificationIds };
 	}
 
 	private async appendNotificationSyntheticContext(
@@ -8107,10 +8092,10 @@ export class BotRuntime {
 							rows: this.compactionRowsForEstimatedBudget(
 								context,
 								budgetBot,
+								settings,
 								providerTools,
 								compactionMode,
 								requestContextWindowTokens,
-								settings,
 								{ excludedSeqs: deferredSeqs },
 							),
 							overBudgetFallback: false,
@@ -8118,10 +8103,10 @@ export class BotRuntime {
 					: this.compactionRowSelectionForEstimatedBudget(
 							context,
 							budgetBot,
+							settings,
 							providerTools,
 							compactionMode,
 							requestContextWindowTokens,
-							settings,
 							{ requireMinimumSelectedTokens: false, excludedSeqs: deferredSeqs },
 						);
 			const rowsToCompact = compactionSelection.rows;
@@ -8248,19 +8233,19 @@ export class BotRuntime {
 	private compactionRowsForEstimatedBudget(
 		context: ResultRenderContext,
 		bot: RuntimeBotDocument,
+		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
-		settings: Pick<ProviderSettings, 'model' | 'baseUrl'> = { model: '', baseUrl: '' },
 		options: RuntimeCompactionSelectionOptions = {},
 	): LoopMessageRow[] {
 		const input = this.compactionSelectionInputForEstimatedBudget(
 			context,
 			bot,
+			settings,
 			providerTools,
 			mode,
 			contextWindowTokens,
-			settings,
 			options,
 		);
 		return compactionRowsForEstimatedBudget(input.rows, input.limitTokens, input.options);
@@ -8269,19 +8254,19 @@ export class BotRuntime {
 	private compactionRowSelectionForEstimatedBudget(
 		context: ResultRenderContext,
 		bot: RuntimeBotDocument,
+		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
-		settings: Pick<ProviderSettings, 'model' | 'baseUrl'> = { model: '', baseUrl: '' },
 		options: RuntimeCompactionSelectionOptions = {},
 	): CompactionRowSelection<LoopMessageRow> {
 		const input = this.compactionSelectionInputForEstimatedBudget(
 			context,
 			bot,
+			settings,
 			providerTools,
 			mode,
 			contextWindowTokens,
-			settings,
 			options,
 		);
 		return compactionRowSelectionForEstimatedBudget(input.rows, input.limitTokens, input.options);
@@ -8290,10 +8275,10 @@ export class BotRuntime {
 	private compactionSelectionInputForEstimatedBudget(
 		context: ResultRenderContext,
 		bot: RuntimeBotDocument,
+		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
-		settings: Pick<ProviderSettings, 'model' | 'baseUrl'> = { model: '', baseUrl: '' },
 		options: RuntimeCompactionSelectionOptions = {},
 	) {
 		const calibration = this.textTokenCalibration(settings.model);

@@ -676,7 +676,7 @@ describe("Tick flow", () => {
 					createdAt: "2026-05-01T00:15:00.000Z",
 				};
 			},
-			activeLoopMessagesForProvider: () => ledgerMessages,
+			providerHistoryMessagesForRows: () => ledgerMessages,
 			activeLoopMessageRows: () => [],
 			legacyProfileUsernamesInActiveContext: () => new Set<string>(),
 		}));
@@ -738,7 +738,7 @@ describe("Tick flow", () => {
 					createdAt: "2026-05-01T00:15:00.000Z",
 				};
 			},
-			activeLoopMessagesForProvider: () => ledgerMessages,
+			providerHistoryMessagesForRows: () => ledgerMessages,
 			activeLoopMessageRows: () => [],
 			legacyProfileUsernamesInActiveContext: () => new Set<string>(),
 		}));
@@ -814,7 +814,7 @@ describe("Tick flow", () => {
 					createdAt: "2026-05-01T00:15:00.000Z",
 				};
 			},
-			activeLoopMessagesForProvider: () => ledgerMessages,
+			providerHistoryMessagesForRows: () => ledgerMessages,
 			activeLoopMessageRows: () => [],
 			legacyProfileUsernamesInActiveContext: () => new Set<string>(),
 		}));
@@ -905,7 +905,7 @@ describe("Tick flow", () => {
 					createdAt: "2026-05-01T00:15:00.000Z",
 				};
 			},
-			activeLoopMessagesForProvider: () => ledgerMessages,
+			providerHistoryMessagesForRows: () => ledgerMessages,
 			activeLoopMessageRows: () => [],
 			legacyProfileUsernamesInActiveContext: () => new Set<string>(),
 		}));
@@ -1017,7 +1017,7 @@ describe("Tick flow", () => {
 					...referencedProfile,
 					shortBio: lt('Large profile '.repeat(500)),
 				}] } : {}),
-				activeLoopMessagesForProvider: () => messages,
+				providerHistoryMessagesForRows: () => messages,
 				activeLoopMessageRows: () => activeRows,
 			}));
 			attachInputHistoryStorage(runtime);
@@ -1192,7 +1192,7 @@ describe("Tick flow", () => {
 				return { seq, runId: "run-notification-dedupe", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => 10_000,
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => activeRows,
 		}));
 		attachInputHistoryStorage(runtime);
@@ -1241,7 +1241,7 @@ describe("Tick flow", () => {
 				return { seq: messages.length, runId: "run-notification-budget", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => tokenBudget,
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => [],
 		}));
 			attachInputHistoryStorage(runtime);
@@ -1301,7 +1301,7 @@ describe("Tick flow", () => {
 				return { seq: messages.length, runId: "run-notification-drop", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => tokenBudget,
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => [],
 		}));
 		attachInputHistoryStorage(runtime);
@@ -1814,7 +1814,7 @@ describe("Tick flow", () => {
 				return { seq: messages.length, runId: "run-spotlight-context", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => 1,
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => activeRows,
 		}));
 		attachInputHistoryStorage(runtime);
@@ -1940,7 +1940,7 @@ describe("Tick flow", () => {
 				return { seq: messages.length, runId: "run-spotlight-self", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => 4_000,
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => [],
 		}));
 		attachInputHistoryStorage(runtime);
@@ -2023,7 +2023,7 @@ describe("Tick flow", () => {
 			},
 			readCommentTreeTokenBudget: async () => 1,
 			viewProfilesForUsernames: async () => [],
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => [],
 		}));
 		attachInputHistoryStorage(runtime);

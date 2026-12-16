@@ -648,19 +648,15 @@ export function resolveToolCallPolicyForModel(
 	}
 	// Encrypted history can make Meta the only route even when Google is allowed.
 	// Never emit required tool choice for a model Meta can serve, regardless of pins.
-	const capability = openRouter && openRouterModelUsesMetaMuseRoute(model ?? "")
-		? requiredToolCallResolution(
-			policy.requiredToolCalls,
-			requestedStrategy === "require" ? "railroad" : requestedStrategy,
-			effectiveReasoningShape,
-			providerRouting,
-		)
-		: requiredToolCallResolution(
-			policy.requiredToolCalls,
-			requestedStrategy,
-			effectiveReasoningShape,
-			providerRouting,
-		);
+	const strategyForRoute = openRouter && openRouterModelUsesMetaMuseRoute(model ?? "") && requestedStrategy === "require"
+		? "railroad"
+		: requestedStrategy;
+	const capability = requiredToolCallResolution(
+		policy.requiredToolCalls,
+		strategyForRoute,
+		effectiveReasoningShape,
+		providerRouting,
+	);
 	return {
 		intent,
 		reasoningShape: effectiveReasoningShape,
