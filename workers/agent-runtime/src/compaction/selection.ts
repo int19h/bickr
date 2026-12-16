@@ -131,33 +131,41 @@ export function loopMessageCompactionGroups<Row extends CompactionMessageRow>(
 	rows: readonly CompactionCandidateEstimate<Row>[],
 ): Array<{ rows: Row[]; tokens: number }> {
 	const groups: Array<{ rows: Row[]; tokens: number }> = [];
+	const pending: Row[] = [];
 	for (let index = 0; index < rows.length; index += 1) {
 		const current = rows[index]!;
 		const message = loopMessageStructureFromRow(current.row);
-		if (message.role !== 'assistant' || !message.tool_calls?.length) {
-			groups.push({ rows: [current.row], tokens: current.tokens });
+		let groupRows = [current.row];
+		let tokens = current.tokens;
+		if (message.role === 'assistant' && message.tool_calls?.length) {
+			const expectedToolCallIds = new Set(message.tool_calls.map((toolCall) => toolCall.id));
+			let scan = index + 1;
+			while (scan < rows.length) {
+				const next = rows[scan]!;
+				const nextMessage = loopMessageStructureFromRow(next.row);
+				if (nextMessage.role !== 'tool' || !nextMessage.tool_call_id || !expectedToolCallIds.has(nextMessage.tool_call_id)) {
+					break;
+				}
+				groupRows.push(next.row);
+				tokens += next.tokens;
+				expectedToolCallIds.delete(nextMessage.tool_call_id);
+				scan += 1;
+				if (expectedToolCallIds.size === 0) {
+					break;
+				}
+			}
+			index = scan - 1;
+		}
+		if (tokens <= 0) {
+			if (groups.length > 0) groups.at(-1)!.rows.push(...groupRows);
+			else pending.push(...groupRows);
 			continue;
 		}
-		const expectedToolCallIds = new Set(message.tool_calls.map((toolCall) => toolCall.id));
-		const groupRows = [current.row];
-		let tokens = current.tokens;
-		let scan = index + 1;
-		while (scan < rows.length) {
-			const next = rows[scan]!;
-			const nextMessage = loopMessageStructureFromRow(next.row);
-			if (nextMessage.role !== 'tool' || !nextMessage.tool_call_id || !expectedToolCallIds.has(nextMessage.tool_call_id)) {
-				break;
-			}
-			groupRows.push(next.row);
-			tokens += next.tokens;
-			expectedToolCallIds.delete(nextMessage.tool_call_id);
-			scan += 1;
-			if (expectedToolCallIds.size === 0) {
-				break;
-			}
+		if (pending.length > 0) {
+			groupRows = [...pending, ...groupRows];
+			pending.length = 0;
 		}
 		groups.push({ rows: groupRows, tokens });
-		index = scan - 1;
 	}
 	return groups;
 }

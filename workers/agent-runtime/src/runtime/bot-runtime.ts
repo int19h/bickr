@@ -8348,7 +8348,7 @@ export class BotRuntime {
 				return { kind: 'failed', errorKind: 'no_key', before, remaining: this.legacyToolRowCount(), ...cost };
 			}
 			const candidates = this.compactionCandidateRows();
-			const groups = loopMessageCompactionGroups(candidates.map(row => ({ row, tokens: 0 })));
+			const groups = loopMessageCompactionGroups(candidates.map(row => ({ row, tokens: 1 })));
 			const lastLegacyGroup = groups.findLastIndex(group => group.rows.some(row => row.role === 'tool' && row.tool_result_view_json == null));
 			// Keep the final call and all its results together, including stored views.
 			// Only groups after the last legacy result remain outside compaction.
@@ -8447,6 +8447,7 @@ export class BotRuntime {
 			const available = remaining.filter(row => !deferred.has(row.seq));
 			if (!available.length) break;
 			const history = this.filteredProviderHistoryRowsForSelection(context, available, settings, calibration);
+			if (history.estimates.every(item => item.tokens <= 0)) break;
 			const selection = compactionRowSelectionForEstimatedBudget<LoopMessageRow>(
 				history.estimates,
 				this.compactionPromptTokenLimit(
@@ -8603,7 +8604,7 @@ export class BotRuntime {
 			const active = this.activeLoopMessageRows();
 			const candidateSeqs = new Set(candidates.map(row => row.seq));
 			const providerCandidates = active.filter(loopMessageContributesToCompactionProviderInput);
-			const groups = loopMessageCompactionGroups(providerCandidates.map(row => ({ row, tokens: 0 })))
+			const groups = loopMessageCompactionGroups(providerCandidates.map(row => ({ row, tokens: 1 })))
 				.map(group => group.rows).filter(rows => rows.every(row => candidateSeqs.has(row.seq)));
 			const decoded = groups.length ? await prepareCompactionResults(active, context.text.format('result.comment.upthread.incomplete')) : [];
 			if (signal.aborted) throw new TickStoppedError();
