@@ -73,13 +73,32 @@ describe("custom domain release verification", () => {
 		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
 	});
 
+	it("uses whole request timeouts with a fractional clock in the last 30 seconds", async () => {
+		let time = 0.5;
+		const request = vi.fn()
+			.mockResolvedValueOnce(healthyResponse())
+			.mockImplementationOnce(async () => { time = 95_000.25; return new Response(oldHtml); })
+			.mockResolvedValueOnce(healthyResponse()).mockResolvedValueOnce(new Response(localHtml)).mockResolvedValueOnce(new Response("bundle"));
+		const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
+		const timeout = vi.spyOn(AbortSignal, "timeout");
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const result = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait);
+		expect(result).toEqual({ attempts: 2, durationMs: 100_000 });
+		expect(Number.isInteger(result.durationMs)).toBe(true);
+		expect(request).toHaveBeenCalledTimes(5);
+		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
+		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 30_000, 20_000, 20_000, 20_000]);
+		expect(log).toHaveBeenCalledTimes(1);
+		expect(log.mock.calls[0][0]).toContain("waiting 5000 ms");
+	});
+
 	it("keeps the last failure at the time limit and bounds requests by the remaining time", async () => {
 		const firstFailure = new Error("first public failure");
 		const lastFailure = new Error("last public failure");
-		let time = 0;
+		let time = 0.5;
 		const request = vi.fn()
-			.mockImplementationOnce(async () => { time = 114_000; throw firstFailure; })
-			.mockImplementationOnce(async () => { time = 120_000; throw lastFailure; });
+			.mockImplementationOnce(async () => { time = 114_000.25; throw firstFailure; })
+			.mockImplementationOnce(async () => { time = 120_000.5; throw lastFailure; });
 		const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
 		const timeout = vi.spyOn(AbortSignal, "timeout");
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});

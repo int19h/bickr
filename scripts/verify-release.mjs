@@ -55,21 +55,22 @@ export async function verifyPublicRelease(plan, checks, localHtml, request = fet
 	const paths = entryAssets(localHtml);
 	if (!paths.length) throw new PublicReleaseVerificationError(new Error("The local build has no entry assets."), 0, 0);
 	const startedAt = now();
-	const deadline = startedAt + verificationTimeoutMs;
+	// Rounding elapsed time up rounds request time left down, so a timer cannot outlive the deadline.
+	const elapsedTime = () => Math.max(0, Math.ceil(now() - startedAt));
 	let attempts = 0;
 	let lastFailure;
 	for (;;) {
-		const elapsed = now() - startedAt;
+		const elapsed = elapsedTime();
 		if (elapsed >= verificationTimeoutMs) {
 			throw new PublicReleaseVerificationError(lastFailure ?? new Error("The public release verification time limit expired."), attempts, elapsed);
 		}
 		attempts++;
 		try {
-			await checkPublicRelease(plan, checks, paths, () => deadline - now(), request);
-			return { attempts, durationMs: now() - startedAt };
+			await checkPublicRelease(plan, checks, paths, () => Math.max(0, verificationTimeoutMs - elapsedTime()), request);
+			return { attempts, durationMs: elapsedTime() };
 		} catch (error) {
 			lastFailure = error;
-			const durationMs = now() - startedAt;
+			const durationMs = elapsedTime();
 			const remainingMs = verificationTimeoutMs - durationMs;
 			if (remainingMs <= 0) {
 				console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error)}; time limit reached.`);
