@@ -265,7 +265,7 @@ export function botFacingRuntimeErrorMessage(error: RuntimeErrorCause | string |
 			return `Context compaction could not select a supported reasoning level: ${compactionReasoningRefusalMessage(error.refusal)}`;
 		case "provider_request":
 			return error.providerError?.routingStep?.kind === "tool_compatibility" && error.routingAttempt
-				? `The Bickr app reported that no available provider of ${error.routingAttempt.requestedModel} supports the tools this participant needs. Visits cannot succeed until the model changes.`
+				? `The Bickr app reported that no available provider of ${error.routingAttempt.requestedModel} supports the tools this participant needs. Visits cannot succeed until this participant's model configuration changes.`
 				: `Inference request failed with status ${error.status} at the configured provider${error.body ? `. Response: ${error.body}` : "."}`;
 		case "provider_loop_request": {
 			const cause = botFacingRuntimeErrorMessage(error.cause);

@@ -62,14 +62,6 @@ function visitDto(
 	Object.assign(configuration.fields.baseUrl.inherited, { request: { value: baseUrl }, effective: baseUrl });
 	return configuration;
 }
-function inheritModel(configuration: RedactedInferenceConfigurationDto, model: string): void {
-	Object.assign(configuration.fields.model, { override: { kind: "inherit" } });
-	Object.assign(configuration.fields.model.inherited, { effective: model });
-}
-function inheritBaseUrl(configuration: RedactedInferenceConfigurationDto, baseUrl: string): void {
-	Object.assign(configuration.fields.baseUrl, { override: { kind: "inherit" } });
-	Object.assign(configuration.fields.baseUrl.inherited, { effective: baseUrl });
-}
 function typeModel(value: string) {
 	const input = [...box.querySelectorAll("label")].find((label) => label.textContent === "Model")!;
 	const field = box.querySelector<HTMLInputElement>(`#${CSS.escape(input.htmlFor)}`)!;
@@ -258,50 +250,77 @@ it("does not look up a saved account-default draft with a custom account URL", a
 	expect(box.querySelector(".inference-field-warning")).toBeNull();
 });
 
-it("uses an inherited model with tools instead of the saved direct model without tools", async () => {
+it("stops warning after the owner changes a direct model without tools to an inherited model with tools", async () => {
 	vi.useFakeTimers();
 	const configuration = visitDto("bot", "google/lyria-4");
-	inheritModel(configuration, "example/tools");
+	Object.assign(configuration.fields.model.inherited, { effective: "example/tools" });
 	await render("cfg_A");
 	await respondConfiguration(configuration);
 	await advanceToolSupportLookup();
-	expect(pending.has(toolSupportPath("google/lyria-4"))).toBe(false);
+	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
+	expect(box.querySelector(".inference-field-warning")).not.toBeNull();
+	await act(async () => box.querySelector<HTMLInputElement>('[aria-label="Override Model"]')!.click());
+	await advanceToolSupportLookup();
 	await act(async () => pending.get(toolSupportPath("example/tools"))!({ support: { kind: "supported" } }));
 	expect(box.querySelector(".inference-field-warning")).toBeNull();
 });
 
-it("warns about an inherited model without tools instead of the saved direct model with tools", async () => {
+it("starts warning after the owner changes a direct model with tools to an inherited model without tools", async () => {
 	vi.useFakeTimers();
 	const configuration = visitDto("bot", "example/tools");
-	inheritModel(configuration, "google/lyria-4");
+	Object.assign(configuration.fields.model.inherited, { effective: "google/lyria-4" });
 	await render("cfg_A");
 	await respondConfiguration(configuration);
 	await advanceToolSupportLookup();
-	expect(pending.has(toolSupportPath("example/tools"))).toBe(false);
+	await act(async () => pending.get(toolSupportPath("example/tools"))!({ support: { kind: "supported" } }));
+	expect(box.querySelector(".inference-field-warning")).toBeNull();
+	await act(async () => box.querySelector<HTMLInputElement>('[aria-label="Override Model"]')!.click());
+	await advanceToolSupportLookup();
 	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
 	expect(box.querySelector(".inference-field-warning")).not.toBeNull();
 });
 
-it("warns about an inherited OpenRouter URL instead of the saved custom direct URL", async () => {
+it("starts warning after the owner changes a direct custom URL to an inherited OpenRouter URL", async () => {
 	vi.useFakeTimers();
 	const configuration = visitDto("bot", "google/lyria-4", "https://inference.example.com/v1");
-	inheritBaseUrl(configuration, "https://openrouter.ai/api/v1");
-	await render("cfg_A");
-	await respondConfiguration(configuration);
-	await advanceToolSupportLookup();
-	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
-	expect(box.querySelector(".inference-field-warning")).not.toBeNull();
-});
-
-it("does not look up an inherited custom URL from a saved OpenRouter direct URL", async () => {
-	vi.useFakeTimers();
-	const configuration = visitDto("bot");
-	inheritBaseUrl(configuration, "https://inference.example.com/v1");
+	Object.assign(configuration.fields.baseUrl.inherited, { effective: "https://openrouter.ai/api/v1" });
 	await render("cfg_A");
 	await respondConfiguration(configuration);
 	await advanceToolSupportLookup();
 	expect([...pending.keys()].some((path) => path.startsWith("/api/openrouter/tool-support"))).toBe(false);
 	expect(box.querySelector(".inference-field-warning")).toBeNull();
+	await act(async () => box.querySelector<HTMLInputElement>('[aria-label="Override Base URL"]')!.click());
+	await advanceToolSupportLookup();
+	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
+	expect(box.querySelector(".inference-field-warning")).not.toBeNull();
+});
+
+it("stops warning after the owner changes a direct OpenRouter URL to an inherited custom URL", async () => {
+	vi.useFakeTimers();
+	const configuration = visitDto("bot");
+	Object.assign(configuration.fields.baseUrl.inherited, { effective: "https://inference.example.com/v1" });
+	await render("cfg_A");
+	await respondConfiguration(configuration);
+	await advanceToolSupportLookup();
+	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
+	expect(box.querySelector(".inference-field-warning")).not.toBeNull();
+	const requestCount = [...pending.keys()].filter((path) => path.startsWith("/api/openrouter/tool-support")).length;
+	await act(async () => box.querySelector<HTMLInputElement>('[aria-label="Override Base URL"]')!.click());
+	await advanceToolSupportLookup();
+	expect([...pending.keys()].filter((path) => path.startsWith("/api/openrouter/tool-support"))).toHaveLength(requestCount);
+	expect(box.querySelector(".inference-field-warning")).toBeNull();
+});
+
+it("uses consistent data for a model already saved as inherit", async () => {
+	vi.useFakeTimers();
+	const configuration = visitDto("bot", "google/lyria-4");
+	Object.assign(configuration.fields.model, { override: { kind: "inherit" }, effective: "google/lyria-4" });
+	Object.assign(configuration.fields.model.inherited, { effective: "google/lyria-4" });
+	await render("cfg_A");
+	await respondConfiguration(configuration);
+	await advanceToolSupportLookup();
+	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
+	expect(box.querySelector(".inference-field-warning")).not.toBeNull();
 });
 
 it.each(["translation", "world"] as const)("does not look up or warn about the %s model role", async (kind) => {

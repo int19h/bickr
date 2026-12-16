@@ -22,6 +22,9 @@ describe('tool compatibility runtime errors', () => {
 		expect(ownerFacingRuntimeErrorMessage(cause)).toBe(message);
 		expect(ownerFacingRuntimeErrorMessage({ kind: 'provider_compaction_request', cause })).toBe(message);
 		expect(ownerFacingRuntimeErrorMessage({ kind: 'provider_loop_request', attempts: 1, cause })).toBe(message);
+		expect(botFacingRuntimeErrorMessage(cause)).toBe(
+			"The Bickr app reported that no available provider of google/lyria-4 supports the tools this participant needs. Visits cannot succeed until this participant's model configuration changes.",
+		);
 	});
 
 	it('names the owner provider restriction without exposing it to the participant', () => {
@@ -30,7 +33,7 @@ describe('tool compatibility runtime errors', () => {
 			'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. The configured provider restriction can be the cause; choose another model or change the provider routing.',
 		);
 		expect(botFacingRuntimeErrorMessage(cause)).toBe(
-			'The Bickr app reported that no available provider of google/lyria-4 supports the tools this participant needs. Visits cannot succeed until the model changes.',
+			"The Bickr app reported that no available provider of google/lyria-4 supports the tools this participant needs. Visits cannot succeed until this participant's model configuration changes.",
 		);
 		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('other-provider');
 		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('owner');
