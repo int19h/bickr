@@ -197,7 +197,7 @@ describe("custom domain release verification", () => {
 		let time = 0.5;
 		const controller = new AbortController();
 		const request = vi.fn()
-			.mockImplementationOnce(async () => { time = 114_000.25; throw firstFailure; })
+			.mockImplementationOnce(async () => { time = 113_000.25; throw firstFailure; })
 			.mockImplementationOnce(async (_url, options) => {
 				queueMicrotask(() => controller.abort(new DOMException("Deadline expired", "TimeoutError")));
 				return rejectOnAbort(options.signal, () => { time = 120_000.5; });
@@ -212,7 +212,7 @@ describe("custom domain release verification", () => {
 		expect(error.message).toContain("2 attempts in 120.0 seconds");
 		expect(error.verification).toEqual({ attempts: 2, durationMs: 120_000 });
 		expect(request).toHaveBeenCalledTimes(2);
-		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 1_000]);
+		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 2_000]);
 		expectRequestSignals(request, timeout);
 	});
 
@@ -221,7 +221,7 @@ describe("custom domain release verification", () => {
 		let time = 0.5;
 		const controller = new AbortController();
 		const request = vi.fn()
-			.mockImplementationOnce(async () => { time = 114_000.25; throw firstFailure; })
+			.mockImplementationOnce(async () => { time = 113_000.25; throw firstFailure; })
 			.mockImplementationOnce(async (_url, options) => {
 				queueMicrotask(() => controller.abort(new DOMException("Deadline expired", "TimeoutError")));
 				return rejectOnAbort(options.signal, () => { time = 119_990.5; });
@@ -309,7 +309,7 @@ describe("custom domain release verification", () => {
 		const lastFailure = new Error("last public failure");
 		let time = 0.5;
 		const request = vi.fn()
-			.mockImplementationOnce(async () => { time = 114_000.25; throw firstFailure; })
+			.mockImplementationOnce(async () => { time = 113_000.25; throw firstFailure; })
 			.mockImplementationOnce(async () => { time = 120_000.5; throw lastFailure; });
 		const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
 		const timeout = vi.spyOn(AbortSignal, "timeout");
@@ -322,9 +322,31 @@ describe("custom domain release verification", () => {
 		expect(error.verification).toEqual({ attempts: 2, durationMs: 120_000 });
 		expect(request).toHaveBeenCalledTimes(2);
 		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
-		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 1_000]);
+		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 2_000]);
 		expectRequestSignals(request, timeout);
 		expect(log).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not start another attempt when five seconds plus one second remains", async () => {
+		const failure = new Error("public failure");
+		let time = 0;
+		let calls = 0;
+		const request = vi.fn(async () => {
+			calls++;
+			if (calls === 1) { time = 114_998.5; throw failure; }
+			time = 120_003.5;
+			throw new Error("unexpected later failure");
+		});
+		const wait = vi.fn(async () => { time = 120_003.5; });
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait).catch((caught) => caught);
+		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
+		expect(error.cause).toBe(failure);
+		expect(error.verification).toEqual({ attempts: 1, durationMs: 114_999 });
+		expect(request).toHaveBeenCalledTimes(1);
+		expect(wait).not.toHaveBeenCalled();
+		expect(log).toHaveBeenCalledTimes(1);
+		expect(log.mock.calls[0][0]).toContain("No time is left for another attempt");
 	});
 
 	it("fails at once when another attempt does not fit in the time limit", async () => {

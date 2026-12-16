@@ -3,6 +3,7 @@ import { sha256 } from "./release-support.mjs";
 
 const verificationTimeoutMs = 120_000;
 const retryDelayMs = 5_000;
+const minimumAttemptMs = 1_000;
 const defaultWait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 function entryAssets(html) {
@@ -94,7 +95,8 @@ export async function verifyPublicRelease(plan, checks, localHtml, request = fet
 			lastFailure = cutOff && lastFailure ? lastFailure : { error, path: requestState.path };
 			const durationMs = elapsedTime();
 			const remainingMs = verificationTimeoutMs - durationMs;
-			if (cutOff || remainingMs <= retryDelayMs) {
+			// An attempt with less time cannot finish, and the retry timer can wake a little late.
+			if (cutOff || remainingMs <= retryDelayMs + minimumAttemptMs) {
 				console.error(`Attempt ${attempts} failed: ${errorMessage(error, requestState.path)} No time is left for another attempt.`);
 				throw new PublicReleaseVerificationError(lastFailure, attempts, durationMs);
 			}
