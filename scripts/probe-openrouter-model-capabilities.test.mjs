@@ -517,7 +517,7 @@ describe('incremental probe evidence', () => {
 			if (url.endsWith('/models')) return Response.json({
 				data: models.map((model) => ({
 					id: model.id,
-					architecture: { output_modalities: ['text'] },
+					architecture: { output_modalities: model.outputModalities ?? ['text'] },
 					context_length: model.contextLength ?? 128_000,
 					reasoning: model.reasoning ?? { mandatory: model.mandatory, supported_efforts: [model.effort ?? 'low'] },
 					supported_parameters: model.supportedParameters ?? ['reasoning'],
@@ -563,6 +563,21 @@ describe('incremental probe evidence', () => {
 		await fixture([], successful, async ({ run, fetch }) => {
 			await expect(run('invalid', ['--keep-unverified-rows', ...args])).rejects.toThrow(message);
 			expect(fetch).not.toHaveBeenCalled();
+		});
+	});
+
+	it('keeps audio models with tools and skips audio or video models without them', async () => {
+		const audio = { id: 'openai/audio-with-tools', outputModalities: ['text', 'audio'], supportedParameters: ['reasoning', 'tools'] };
+		const withoutTools = [
+			{ id: 'google/audio-without-tools', outputModalities: ['text', 'audio'] },
+			{ id: 'google/video-without-tools', outputModalities: ['text', 'video'] },
+		];
+		await fixture([audio, ...withoutTools, free], successful, async ({ run, requests, endpointRequests }) => {
+			const { rows } = await run('full', ['--mode', 'full']);
+			expect([...rows.keys()]).toEqual([audio.id, free.id].sort());
+			expect(endpointRequests).toEqual([audio.id]);
+			expect(requests.length).toBeGreaterThan(0);
+			expect(requests.every(({ model }) => model === audio.id)).toBe(true);
 		});
 	});
 

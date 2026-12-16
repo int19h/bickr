@@ -803,7 +803,7 @@ export function assertCatalogRemovalIsSafe(existing, models, allowRemovals) {
 	const current = new Set(models.map(({ id }) => id));
 	const removed = [...existing.keys()].filter((id) => !current.has(id) && !pinnedCapabilityEntries.has(id)).sort(codeUnitCompare);
 	if (removed.length === 0) return;
-	console.log(`OpenRouter catalog no longer lists ${removed.length} generated model(s): ${removed.join(", ")}`);
+	console.log(`Capability refresh removes ${removed.length} generated model(s) no longer selected from the catalog: ${removed.join(", ")}`);
 	const suspiciousLimit = Math.max(5, Math.floor(existing.size * 0.1));
 	if (!allowRemovals && removed.length > suspiciousLimit) {
 		throw new Error(`Refusing suspicious catalog shrinkage (${removed.length}/${existing.size}); inspect it and rerun with --allow-removals.`);
@@ -926,7 +926,10 @@ async function fetchOpenRouterTextModels(apiKey) {
 			const id = stringValue(record.id);
 			const architecture = recordValue(record.architecture);
 			const outputModalities = stringArray(architecture.output_modalities);
-			return id && outputModalities.includes("text")
+			const supportedParameters = stringArray(record.supported_parameters);
+			const mediaGeneratorWithoutTools = (outputModalities.includes("audio") || outputModalities.includes("video")) &&
+				!supportedParameters.includes("tools");
+			return id && outputModalities.includes("text") && !mediaGeneratorWithoutTools
 				? {
 						id,
 						contextLength: modelContextLengthForModel(record),
