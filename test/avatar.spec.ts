@@ -1563,7 +1563,7 @@ describe("Avatar", () => {
 		const userId = await userIdForHandle("octocat");
 		const r2 = fakeR2Bucket();
 		const rawDataUrl = avatarDataUrl();
-		const model = "openai/gpt-image-1";
+		const model = "openai/gpt-image-2";
 		const originalFetch = globalThis.fetch;
 		const fetchMock = vi.fn<(_input: RequestInfo | URL, _init?: RequestInit) => Promise<Response>>(
 			async (input, init) => {

@@ -126,7 +126,7 @@ describe("decodeInternalServiceResponse and internal document projectors (code-r
 			recurringPrompt: { lang: "en", text: "" },
 			initialBotNotification: { lang: "en", text: "" },
 			imageGeneration: {
-				model: "openai/gpt-image-1",
+				model: "openai/gpt-image-2",
 				providerRouting: deepRouting,
 				undeclaredImageKey: "DROP_ME",
 			},

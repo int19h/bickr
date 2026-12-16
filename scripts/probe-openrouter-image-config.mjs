@@ -32,10 +32,8 @@ const defaultTargetModels = new Set([
 	"black-forest-labs/flux.2-flex",
 	"recraft/recraft-v4.1",
 	"recraft/recraft-v4.1-pro",
-	"openai/gpt-5-image",
 	"openai/gpt-5.4-image-2",
 	"openai/gpt-image-2",
-	"openai/gpt-image-1",
 ]);
 
 async function main() {
