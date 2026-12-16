@@ -60,6 +60,53 @@ describe("custom domain release verification", () => {
 		expect(result).toEqual({ attempts: 1, durationMs: 120_002 });
 	});
 
+	it("formats every failure message", async () => {
+		const entryPath = `/?release=${commit}`;
+		const assetPath = "/assets/index-hash.js";
+		const networkError = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+		const forms = [
+			{ response: new Response(null, { status: 503 }), expected: "Attempt 1 failed: runtime health check returned HTTP 503 (/api/runtime/health). Next attempt in 5 seconds." },
+			{ response: Response.json({ ok: false }), expected: "Attempt 1 failed: runtime health check did not report ok (/api/runtime/health). Next attempt in 5 seconds." },
+			{ response: healthyResponse(), expected: `Attempt 1 failed: entry page returned HTTP 503 (${entryPath}). Next attempt in 5 seconds.`, second: new Response(null, { status: 503 }) },
+			{ response: healthyResponse(), expected: `Attempt 1 failed: entry page does not have the checked release marker (${entryPath}). Next attempt in 5 seconds.`, second: new Response(oldHtml) },
+			{ response: healthyResponse(), expected: `Attempt 1 failed: entry page does not list the same entry assets as the checked build (${entryPath}). Next attempt in 5 seconds.`, second: new Response(`<head><meta name="bickr-release" content="${commit}"></head>`) },
+			{ response: healthyResponse(), expected: `Attempt 1 failed: entry asset returned HTTP 404 (${assetPath}). Next attempt in 5 seconds.`, second: new Response(localHtml), third: new Response(null, { status: 404 }) },
+			{ response: healthyResponse(), expected: `Attempt 1 failed: entry asset has different bytes than the checked build (${assetPath}). Next attempt in 5 seconds.`, second: new Response(localHtml), third: new Response("stale bundle") },
+			{ error: networkError, expected: "Attempt 1 failed: fetch failed, ECONNREFUSED (/api/runtime/health). Next attempt in 5 seconds." },
+			{ terminal: true, expectedLast: "Attempt 23 failed: runtime health check returned HTTP 503 (/api/runtime/health). No time is left for another attempt.", expectedFinal: "Public release check failed after 23 attempts in 119.9 seconds: runtime health check returned HTTP 503 (/api/runtime/health)." },
+			{ localHtml: "<html></html>", expectedFinal: "Public release check did not start: the local build has no entry assets." },
+			{ localHtml: oldHtml, expectedFinal: "Public release check did not start: the local build has no release marker for the checked commit." },
+			{ checks: { build: {} }, expectedFinal: `Public release check did not start: the check record has no hash for local entry asset ${assetPath}.` },
+		];
+		for (const form of forms) {
+			let time = 0;
+			let calls = 0;
+			const request = vi.fn(async (url) => {
+				calls++;
+				if (form.terminal) {
+					if (calls === 23) time = 119_900;
+					return new Response(null, { status: 503 });
+				}
+				if (calls === 1 && form.error) throw form.error;
+				const first = [form.response, form.second, form.third][calls - 1];
+				if (first) return first;
+				if (url.endsWith("/api/runtime/health")) return healthyResponse();
+				if (url.includes("/?release=")) return new Response(localHtml);
+				return new Response("bundle");
+			});
+			const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
+			const log = vi.spyOn(console, "error").mockImplementation(() => {});
+			const result = await verifyPublicRelease(plan(), form.checks ?? checks, form.localHtml ?? localHtml, request, () => time, wait).catch((error) => error);
+			if (form.expected) {
+				expect(result).toEqual({ attempts: 2, durationMs: 5_000 });
+				expect(log.mock.calls[0][0]).toBe(form.expected);
+			}
+			if (form.expectedLast) expect(log.mock.calls[22][0]).toBe(form.expectedLast);
+			if (form.expectedFinal) expect(result.message).toBe(form.expectedFinal);
+			log.mockRestore();
+		}
+	});
+
 	it("repeats the whole check when an old marker becomes the new marker", async () => {
 		const request = vi.fn()
 			.mockResolvedValueOnce(healthyResponse()).mockResolvedValueOnce(new Response(oldHtml))
@@ -72,8 +119,8 @@ describe("custom domain release verification", () => {
 		expect(request).toHaveBeenCalledTimes(5);
 		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
 		expect(log).toHaveBeenCalledTimes(1);
-		expect(log.mock.calls[0][0]).toContain("does not serve the checked release marker");
-		expect(log.mock.calls[0][0]).toContain("waiting 5000 ms");
+		expect(log.mock.calls[0][0]).toContain("entry page does not have the checked release marker");
+		expect(log.mock.calls[0][0]).toContain("Next attempt in 5 seconds.");
 	});
 
 	it("repeats the whole check when wrong asset bytes become right", async () => {
@@ -142,7 +189,7 @@ describe("custom domain release verification", () => {
 		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 30_000, 20_000, 20_000, 20_000]);
 		expectRequestSignals(request, timeout);
 		expect(log).toHaveBeenCalledTimes(1);
-		expect(log.mock.calls[0][0]).toContain("waiting 5000 ms");
+		expect(log.mock.calls[0][0]).toContain("Next attempt in 5 seconds.");
 	});
 
 	it("keeps the earlier failure when the remaining-time signal cuts off the last attempt", async () => {
@@ -162,7 +209,7 @@ describe("custom domain release verification", () => {
 		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
 		expect(error.cause).toBe(firstFailure);
 		expect(error.message).toContain("specific public failure");
-		expect(error.message).toContain("2 attempts over 120.0 seconds");
+		expect(error.message).toContain("2 attempts in 120.0 seconds");
 		expect(error.verification).toEqual({ attempts: 2, durationMs: 120_000 });
 		expect(request).toHaveBeenCalledTimes(2);
 		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 1_000]);
@@ -189,7 +236,7 @@ describe("custom domain release verification", () => {
 		expect(error.verification).toEqual({ attempts: 2, durationMs: 119_990 });
 		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
 		expect(log).toHaveBeenCalledTimes(2);
-		expect(log.mock.calls[1][0]).toContain("no time is left for another attempt");
+		expect(log.mock.calls[1][0]).toContain("No time is left for another attempt");
 		expect(log.mock.calls[1][0]).not.toContain("before the next attempt");
 		expectRequestSignals(request, timeout);
 	});
@@ -271,7 +318,7 @@ describe("custom domain release verification", () => {
 		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
 		expect(error.cause).toBe(lastFailure);
 		expect(error.message).toContain("last public failure");
-		expect(error.message).toContain("2 attempts over 120.0 seconds");
+		expect(error.message).toContain("2 attempts in 120.0 seconds");
 		expect(error.verification).toEqual({ attempts: 2, durationMs: 120_000 });
 		expect(request).toHaveBeenCalledTimes(2);
 		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
@@ -293,7 +340,7 @@ describe("custom domain release verification", () => {
 		expect(request).toHaveBeenCalledTimes(1);
 		expect(wait).not.toHaveBeenCalled();
 		expect(log).toHaveBeenCalledTimes(1);
-		expect(log.mock.calls[0][0]).toContain("no time is left for another attempt");
+		expect(log.mock.calls[0][0]).toContain("No time is left for another attempt");
 		expect(log.mock.calls[0][0]).not.toContain("before the next attempt");
 	});
 
@@ -309,7 +356,7 @@ describe("custom domain release verification", () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		const error = await verifyPublicRelease(plan(), checks, oldHtml, request, now, wait).catch((failure) => failure);
 		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
-		expect(error.message).toContain("The local build has no release marker for the checked commit.");
+		expect(error.message).toBe("Public release check did not start: the local build has no release marker for the checked commit.");
 		expect(error.verification).toEqual({ attempts: 0, durationMs: 0 });
 		expect(request).not.toHaveBeenCalled();
 		expect(now).not.toHaveBeenCalled();
@@ -330,7 +377,7 @@ describe("custom domain release verification", () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		const error = await verifyPublicRelease(plan(), { build: {} }, localHtml, request, now, wait).catch((failure) => failure);
 		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
-		expect(error.message).toContain("The check record has no hash for local entry asset /assets/index-hash.js.");
+		expect(error.message).toBe("Public release check did not start: the check record has no hash for local entry asset /assets/index-hash.js.");
 		expect(error.verification).toEqual({ attempts: 0, durationMs: 0 });
 		expect(request).not.toHaveBeenCalled();
 		expect(now).not.toHaveBeenCalled();
@@ -345,7 +392,7 @@ describe("custom domain release verification", () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		const error = await verifyPublicRelease(plan(), checks, "<html></html>", request, now, wait).catch((failure) => failure);
 		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
-		expect(error.message).toContain("The local build has no entry assets.");
+		expect(error.message).toBe("Public release check did not start: the local build has no entry assets.");
 		expect(error.verification).toEqual({ attempts: 0, durationMs: 0 });
 		expect(request).not.toHaveBeenCalled();
 		expect(now).not.toHaveBeenCalled();

@@ -17,12 +17,15 @@ function hasReleaseMarker(html, commit) {
 
 function errorMessage(error, path) {
 	const code = error?.cause?.code;
-	return `${error instanceof Error ? error.message : String(error)}${path ? ` at ${path}` : ""}${code ? ` (${code})` : ""}`;
+	return `${error instanceof Error ? error.message : String(error)}${code ? `, ${code}` : ""}${path ? ` (${path})` : ""}.`;
 }
 
 export class PublicReleaseVerificationError extends Error {
 	constructor(failure, attempts, durationMs) {
-		super(`${errorMessage(failure.error, failure.path)} Public release verification failed after ${attempts} ${attempts === 1 ? "attempt" : "attempts"} over ${(durationMs / 1000).toFixed(1)} seconds.`, { cause: failure.error });
+		const message = attempts === 0
+			? `Public release check did not start: ${failure.error.message}.`
+			: `Public release check failed after ${attempts} ${attempts === 1 ? "attempt" : "attempts"} in ${(durationMs / 1000).toFixed(1)} seconds: ${errorMessage(failure.error, failure.path)}`;
+		super(message, { cause: failure.error });
 		this.name = "PublicReleaseVerificationError";
 		this.verification = { attempts, durationMs };
 	}
@@ -43,19 +46,21 @@ async function checkPublicRelease(plan, checks, paths, remainingTime, request, r
 		});
 	};
 	const health = await get("/api/runtime/health", 40_000);
-	if (!health.ok || (await health.json()).ok !== true) throw new Error("The custom domain runtime health check failed.");
+	if (!health.ok) throw new Error(`runtime health check returned HTTP ${health.status}`);
+	if ((await health.json()).ok !== true) throw new Error("runtime health check did not report ok");
 	const index = await get(`/?release=${plan.commit}`, 30_000);
-	if (!index.ok) throw new Error("The custom domain entry page failed.");
+	if (!index.ok) throw new Error(`entry page returned HTTP ${index.status}`);
 	const html = await index.text();
 	// Pages rewrites titles, metadata, and the test notice. A source marker and
 	// immutable entry asset hashes survive those expected HTML transformations.
-	if (!hasReleaseMarker(html, plan.commit)) throw new Error("The custom domain does not serve the checked release marker.");
+	if (!hasReleaseMarker(html, plan.commit)) throw new Error("entry page does not have the checked release marker");
 	const published = new Set(entryAssets(html));
-	if (paths.some((path) => !published.has(path))) throw new Error("The custom domain entry assets differ from the checked build.");
+	if (paths.some((path) => !published.has(path))) throw new Error("entry page does not list the same entry assets as the checked build");
 	for (const path of paths) {
 		const asset = await get(path, 30_000);
-		if (!asset.ok || sha256(Buffer.from(await asset.arrayBuffer())) !== checks.build[path.slice(1)]) {
-			throw new Error(`The custom domain asset does not match: ${path}`);
+		if (!asset.ok) throw new Error(`entry asset returned HTTP ${asset.status}`);
+		if (sha256(Buffer.from(await asset.arrayBuffer())) !== checks.build[path.slice(1)]) {
+			throw new Error("entry asset has different bytes than the checked build");
 		}
 	}
 }
@@ -63,13 +68,13 @@ async function checkPublicRelease(plan, checks, paths, remainingTime, request, r
 export async function verifyPublicRelease(plan, checks, localHtml, request = fetch, now = () => performance.now(), wait = defaultWait) {
 	// Local build and check-record faults cannot become valid while public content propagates.
 	const paths = entryAssets(localHtml);
-	if (!paths.length) throw new PublicReleaseVerificationError({ error: new Error("The local build has no entry assets.") }, 0, 0);
+	if (!paths.length) throw new PublicReleaseVerificationError({ error: new Error("the local build has no entry assets") }, 0, 0);
 	if (!hasReleaseMarker(localHtml, plan.commit)) {
-		throw new PublicReleaseVerificationError({ error: new Error("The local build has no release marker for the checked commit.") }, 0, 0);
+		throw new PublicReleaseVerificationError({ error: new Error("the local build has no release marker for the checked commit") }, 0, 0);
 	}
 	for (const path of paths) {
 		if (typeof checks.build[path.slice(1)] !== "string") {
-			throw new PublicReleaseVerificationError({ error: new Error(`The check record has no hash for local entry asset ${path}.`) }, 0, 0);
+			throw new PublicReleaseVerificationError({ error: new Error(`the check record has no hash for local entry asset ${path}`) }, 0, 0);
 		}
 	}
 	const startedAt = now();
@@ -90,10 +95,10 @@ export async function verifyPublicRelease(plan, checks, localHtml, request = fet
 			const durationMs = elapsedTime();
 			const remainingMs = verificationTimeoutMs - durationMs;
 			if (cutOff || remainingMs <= retryDelayMs) {
-				console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error, requestState.path)}; no time is left for another attempt.`);
+				console.error(`Attempt ${attempts} failed: ${errorMessage(error, requestState.path)} No time is left for another attempt.`);
 				throw new PublicReleaseVerificationError(lastFailure, attempts, durationMs);
 			}
-			console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error, requestState.path)}; waiting ${retryDelayMs} ms before the next attempt.`);
+			console.error(`Attempt ${attempts} failed: ${errorMessage(error, requestState.path)} Next attempt in 5 seconds.`);
 			await wait(retryDelayMs);
 		}
 	}
