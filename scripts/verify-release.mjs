@@ -15,13 +15,14 @@ function hasReleaseMarker(html, commit) {
 	return markers.some((tag) => /\bname=["']bickr-release["']/.test(tag) && content.test(tag));
 }
 
-function errorMessage(error) {
-	return error instanceof Error ? error.message : String(error);
+function errorMessage(error, path) {
+	const code = error?.cause?.code;
+	return `${error instanceof Error ? error.message : String(error)}${path ? ` at ${path}` : ""}${code ? ` (${code})` : ""}`;
 }
 
 export class PublicReleaseVerificationError extends Error {
 	constructor(failure, attempts, durationMs) {
-		super(`${errorMessage(failure)} Public release verification failed after ${attempts} ${attempts === 1 ? "attempt" : "attempts"} over ${(durationMs / 1000).toFixed(1)} seconds.`, { cause: failure });
+		super(`${errorMessage(failure.error, failure.path)} Public release verification failed after ${attempts} ${attempts === 1 ? "attempt" : "attempts"} over ${(durationMs / 1000).toFixed(1)} seconds.`, { cause: failure.error });
 		this.name = "PublicReleaseVerificationError";
 		this.verification = { attempts, durationMs };
 	}
@@ -34,6 +35,7 @@ async function checkPublicRelease(plan, checks, paths, remainingTime, request, r
 	const get = (path, timeout) => {
 		const remaining = Math.max(0, remainingTime());
 		const requestTimeout = Math.min(timeout, remaining);
+		requestState.path = path;
 		requestState.deadlineLimited = remaining <= timeout;
 		requestState.signal = AbortSignal.timeout(requestTimeout);
 		return request(`${plan.origin}${path}`, {
@@ -61,13 +63,13 @@ async function checkPublicRelease(plan, checks, paths, remainingTime, request, r
 export async function verifyPublicRelease(plan, checks, localHtml, request = fetch, now = () => performance.now(), wait = defaultWait) {
 	// Local build and check-record faults cannot become valid while public content propagates.
 	const paths = entryAssets(localHtml);
-	if (!paths.length) throw new PublicReleaseVerificationError(new Error("The local build has no entry assets."), 0, 0);
+	if (!paths.length) throw new PublicReleaseVerificationError({ error: new Error("The local build has no entry assets.") }, 0, 0);
 	if (!hasReleaseMarker(localHtml, plan.commit)) {
-		throw new PublicReleaseVerificationError(new Error("The local build has no release marker for the checked commit."), 0, 0);
+		throw new PublicReleaseVerificationError({ error: new Error("The local build has no release marker for the checked commit.") }, 0, 0);
 	}
 	for (const path of paths) {
 		if (typeof checks.build[path.slice(1)] !== "string") {
-			throw new PublicReleaseVerificationError(new Error(`The check record has no hash for local entry asset ${path}.`), 0, 0);
+			throw new PublicReleaseVerificationError({ error: new Error(`The check record has no hash for local entry asset ${path}.`) }, 0, 0);
 		}
 	}
 	const startedAt = now();
@@ -76,29 +78,23 @@ export async function verifyPublicRelease(plan, checks, localHtml, request = fet
 	let attempts = 0;
 	let lastFailure;
 	for (;;) {
-		const elapsed = elapsedTime();
-		if (elapsed >= verificationTimeoutMs) {
-			throw new PublicReleaseVerificationError(lastFailure ?? new Error("The public release verification time limit expired."), attempts, elapsed);
-		}
 		attempts++;
 		const requestState = { deadlineLimited: false };
 		try {
 			await checkPublicRelease(plan, checks, paths, () => Math.max(0, verificationTimeoutMs - elapsedTime()), request, requestState);
+			// A complete pass proves that the release is live, even if it finishes just after the limit.
 			return { attempts, durationMs: elapsedTime() };
 		} catch (error) {
-			const earlierFailure = lastFailure;
 			const cutOff = requestState.deadlineLimited && error === requestState.signal?.reason && error?.name === "TimeoutError";
-			lastFailure = cutOff && earlierFailure ? earlierFailure : error;
+			lastFailure = cutOff && lastFailure ? lastFailure : { error, path: requestState.path };
 			const durationMs = elapsedTime();
 			const remainingMs = verificationTimeoutMs - durationMs;
-			if (remainingMs <= 0) {
-				console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error)}; time limit reached.`);
+			if (cutOff || remainingMs <= retryDelayMs) {
+				console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error, requestState.path)}; no time is left for another attempt.`);
 				throw new PublicReleaseVerificationError(lastFailure, attempts, durationMs);
 			}
-			const nextAttempt = !cutOff && remainingMs > retryDelayMs;
-			const waitMs = nextAttempt ? retryDelayMs : remainingMs;
-			console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error)}; waiting ${waitMs} ms ${nextAttempt ? "before the next attempt" : "for the time limit"}.`);
-			await wait(waitMs);
+			console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error, requestState.path)}; waiting ${retryDelayMs} ms before the next attempt.`);
+			await wait(retryDelayMs);
 		}
 	}
 }

@@ -48,6 +48,18 @@ describe("custom domain release verification", () => {
 		if (environment === "production") expect(request.mock.calls.every(([, options]) => !options.headers.cookie)).toBe(true);
 	});
 
+	it("accepts a complete pass that ends shortly after the time limit", async () => {
+		let time = 0;
+		const request = vi.fn(async (url) => {
+			if (url.endsWith("/api/runtime/health")) return healthyResponse();
+			if (url.includes("/?release=")) return new Response(localHtml);
+			time = 120_002;
+			return new Response("bundle");
+		});
+		const result = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, vi.fn());
+		expect(result).toEqual({ attempts: 1, durationMs: 120_002 });
+	});
+
 	it("repeats the whole check when an old marker becomes the new marker", async () => {
 		const request = vi.fn()
 			.mockResolvedValueOnce(healthyResponse()).mockResolvedValueOnce(new Response(oldHtml))
@@ -77,16 +89,40 @@ describe("custom domain release verification", () => {
 		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
 	});
 
-	it("retries a network error and stops after one complete pass", async () => {
-		const request = vi.fn().mockRejectedValueOnce(new TypeError("fetch failed"))
+	it("logs a wrapped network error and stops after one complete pass", async () => {
+		const networkError = new TypeError("fetch failed", { cause: Object.assign(new Error("connect"), { code: "ECONNREFUSED" }) });
+		const request = vi.fn().mockRejectedValueOnce(networkError)
 			.mockResolvedValueOnce(healthyResponse()).mockResolvedValueOnce(new Response(localHtml)).mockResolvedValueOnce(new Response("bundle"));
 		let time = 0;
 		const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
-		vi.spyOn(console, "error").mockImplementation(() => {});
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		const result = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait);
 		expect(result).toEqual({ attempts: 2, durationMs: 5_000 });
 		expect(request).toHaveBeenCalledTimes(4);
 		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
+		expect(log.mock.calls[0][0]).toContain("/api/runtime/health");
+		expect(log.mock.calls[0][0]).toContain("ECONNREFUSED");
+		expect(log.mock.calls[0][0]).not.toContain("\n");
+	});
+
+	it("keeps request diagnostics when a network error is followed by a different failure", async () => {
+		const networkError = new TypeError("fetch failed", { cause: Object.assign(new Error("connect"), { code: "ECONNREFUSED" }) });
+		const lastFailure = new Error("entry request failed", { cause: { code: "ECONNRESET" } });
+		let time = 0;
+		const request = vi.fn().mockRejectedValueOnce(networkError).mockResolvedValueOnce(healthyResponse())
+			.mockImplementationOnce(async () => { time = 120_000; throw lastFailure; });
+		const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait).catch((failure) => failure);
+		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
+		expect(error.cause).toBe(lastFailure);
+		expect(error.message).toContain(`/?release=${commit}`);
+		expect(error.message).toContain("ECONNRESET");
+		expect(error.message).not.toContain("\n");
+		expect(log.mock.calls[0][0]).toContain("/api/runtime/health");
+		expect(log.mock.calls[0][0]).toContain("ECONNREFUSED");
+		expect(log.mock.calls[1][0]).toContain(`/?release=${commit}`);
+		expect(log.mock.calls[1][0]).toContain("ECONNRESET");
 	});
 
 	it("uses whole request timeouts with a fractional clock in the last 30 seconds", async () => {
@@ -149,10 +185,11 @@ describe("custom domain release verification", () => {
 		const error = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait).catch((failure) => failure);
 		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
 		expect(error.cause).toBe(firstFailure);
-		expect(error.verification).toEqual({ attempts: 2, durationMs: 120_000 });
-		expect(wait.mock.calls).toEqual([[5_000], [10]]);
+		expect(error.message).toContain("/api/runtime/health");
+		expect(error.verification).toEqual({ attempts: 2, durationMs: 119_990 });
+		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
 		expect(log).toHaveBeenCalledTimes(2);
-		expect(log.mock.calls[1][0]).toContain("waiting 10 ms for the time limit");
+		expect(log.mock.calls[1][0]).toContain("no time is left for another attempt");
 		expect(log.mock.calls[1][0]).not.toContain("before the next attempt");
 		expectRequestSignals(request, timeout);
 	});
@@ -243,7 +280,7 @@ describe("custom domain release verification", () => {
 		expect(log).toHaveBeenCalledTimes(2);
 	});
 
-	it("does not promise another attempt when the wait ends at the time limit", async () => {
+	it("fails at once when another attempt does not fit in the time limit", async () => {
 		const failure = new Error("public failure");
 		let time = 0;
 		const request = vi.fn(async () => { time = 115_000; throw failure; });
@@ -252,11 +289,11 @@ describe("custom domain release verification", () => {
 		const error = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait).catch((caught) => caught);
 		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
 		expect(error.cause).toBe(failure);
-		expect(error.verification).toEqual({ attempts: 1, durationMs: 120_000 });
+		expect(error.verification).toEqual({ attempts: 1, durationMs: 115_000 });
 		expect(request).toHaveBeenCalledTimes(1);
-		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
+		expect(wait).not.toHaveBeenCalled();
 		expect(log).toHaveBeenCalledTimes(1);
-		expect(log.mock.calls[0][0]).toContain("waiting 5000 ms for the time limit");
+		expect(log.mock.calls[0][0]).toContain("no time is left for another attempt");
 		expect(log.mock.calls[0][0]).not.toContain("before the next attempt");
 	});
 
