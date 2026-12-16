@@ -78,6 +78,49 @@ describe('agent log storage', () => {
 		expect(store.entries([row], null)).toMatchObject([{ kind: 'message', requestId: id, attempts: { count: 3, failures: [{ outcome: { kind: 'provider_error' } }, { outcome: { kind: 'provider_error' } }] } }]);
 	});
 
+	it('reads both writer identities from the latest attempt with one indexed query for a long history', () => {
+		const id = request();
+		const failed = store.startAttempt(id, '{"messages":[]}');
+		store.recordAttribution(failed, {
+			model: 'meta/muse-spark-1.3-contributor', parameters: {},
+			source: { botId: 'bot', worldHandle: 'world', botHandle: 'alice', runId: 'run', requestSeq: 1 },
+		});
+		store.settle(failed, { kind: 'provider_error', status: 503, errorType: 'unavailable', message: 'Unavailable.' });
+		const succeeded = store.startAttempt(id, '{"messages":[]}');
+		store.recordAttribution(succeeded, {
+			model: 'meta/muse-ember-1.1', parameters: {},
+			source: { botId: 'bot', worldHandle: 'world', botHandle: 'alice', runId: 'run', requestSeq: 1 },
+		});
+		storage.sql.exec(
+			`INSERT INTO provider_usage (run_id, request_seq, requested_model, response_model, model, context_window_tokens, provider_base_url, prompt_tokens, completion_tokens, total_tokens, usage_json, created_at)
+			 VALUES ('run', 1, 'meta/muse-ember-1.1', 'meta/muse-ember-1.1-20261216', 'meta/muse-ember-1.1-20261216', 10000, 'https://openrouter.ai/api/v1', 10, 2, 12, '{}', '2026-12-16')`,
+		);
+		storage.sql.exec('UPDATE inference_attempts SET usage_id = (SELECT id FROM provider_usage WHERE request_seq = 1) WHERE id = ?', succeeded);
+		store.settle(succeeded, { kind: 'success', response: 'Reply' });
+		store.finish(id, 'succeeded');
+		const row = append();
+		const legacy = Array.from({ length: 300 }, (_, index) => messages.appendLoopMessage(testResultContext, 'run', { role: 'user', content: `Legacy ${index}` }, 'input').seq);
+		const queries: string[] = [];
+		const exec = storage.sql.exec.bind(storage.sql);
+		vi.spyOn(storage.sql, 'exec').mockImplementation(((query: string, ...bindings: unknown[]) => {
+			queries.push(query);
+			return exec(query, ...bindings);
+		}) as typeof storage.sql.exec);
+
+		const writers = store.reasoningWritersForMessages([...legacy, row.seq]);
+
+		expect(writers.get(row.seq)).toEqual({ kind: 'known', requestedModel: 'meta/muse-ember-1.1', responseModel: 'meta/muse-ember-1.1-20261216' });
+		expect(legacy.every(seq => writers.get(seq)?.kind === 'unknown')).toBe(true);
+		const writerQueries = queries.filter(query => query.includes('json_extract(a.attribution_json'));
+		expect(writerQueries).toHaveLength(1);
+		expect(queries.filter(query => query.includes('inference_body_chunks'))).toHaveLength(0);
+		const plan = storage.sql.exec<{ detail: string }>(`EXPLAIN QUERY PLAN ${writerQueries[0]}`, JSON.stringify([...legacy, row.seq])).toArray().map(row => row.detail);
+		expect(plan.join('\n')).toContain('SEARCH m USING INTEGER PRIMARY KEY');
+		expect(plan.join('\n')).toContain('SEARCH a USING INTEGER PRIMARY KEY');
+		expect(plan.join('\n')).toContain('SEARCH u USING INTEGER PRIMARY KEY');
+		expect(plan.join('\n')).toContain('inference_attempts_request');
+	});
+
 	it('returns a failed notice and hides invalid output covered by its retry', () => {
 		const id = request();
 		const attempt = store.startAttempt(id, '{"messages":[]}');
@@ -326,8 +369,13 @@ describe('agent log storage', () => {
 				activeProviderRequestMessages: () => [{ role: 'assistant', content: 'Current transcript' }],
 				textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 				estimateProviderPromptTokens: () => ({ promptTokens: 20_000, source: 'fixture', calibrationSampleCount: 0 }),
-				compactionPromptTokenLimit: () => outputLimited ? 3_000 : 2_000, compactionRowsLeaveOutputBudget: () => true,
-				compactionCandidateEstimates: () => messages.activeLoopMessageRows().map(row => ({ row, tokens: 1_001 })),
+				compactionPromptTokenLimit: () => outputLimited ? 6_000 : 2_000, compactionRowsLeaveOutputBudget: () => true,
+				...(outputLimited ? {
+					filteredProviderHistoryRowsForSelection: (_context: unknown, rows: Array<{ seq: number; message_json: string }>) => ({
+						estimates: rows.map(row => ({ row, tokens: 2_000 })),
+						messagesBySeq: new Map(rows.map(row => [row.seq, JSON.parse(row.message_json)])),
+					}),
+				} : {}),
 			});
 			const signal = new AbortController().signal;
 			const cost = trigger === 'legacy_forced' ? { providerCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, usageMissingCalls: 0 } : undefined;

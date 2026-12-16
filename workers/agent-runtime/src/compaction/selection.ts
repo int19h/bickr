@@ -1,7 +1,6 @@
-import type { ResultRenderContext } from '../runtime/tool-result-views';
-import { renderStoredLoopMessage, type StoredResultViewColumns } from '../runtime/result-messages';
+import type { StoredResultViewColumns } from '../runtime/result-messages';
 import type { BotInferenceSubmissionMessage } from '@bickr/shared/model';
-import { compactionRowTokenFraction, estimateChatMessageTokens, type TextTokenCalibration } from './limits';
+import { compactionRowTokenFraction } from './limits';
 
 type ChatMessage = BotInferenceSubmissionMessage;
 
@@ -94,17 +93,11 @@ export function oldestRowsForTokenFraction<T>(rows: readonly { row: T; tokens: n
 }
 
 export function reducedCompactionRowsAfterOutputLimit<Row extends CompactionMessageRow>(
-	rows: readonly Row[],
-	calibration: TextTokenCalibration,
-	context: ResultRenderContext,
+	estimates: readonly CompactionCandidateEstimate<Row>[],
 ): Row[] {
-	const estimates = rows.map((row) => ({
-		row,
-		tokens: estimateChatMessageTokens(loopMessageChatMessageFromRow(row, context), calibration),
-	}));
 	const groups = loopMessageCompactionGroups(estimates);
 	if (groups.length <= 1) {
-		return [...rows];
+		return estimates.map(({ row }) => row);
 	}
 	const totalTokens = groups.reduce((total, group) => total + Math.max(0, group.tokens), 0);
 	const targetTokens = Math.max(1, Math.floor(totalTokens / 2));
@@ -129,7 +122,7 @@ export function reducedCompactionRowsAfterOutputLimit<Row extends CompactionMess
 	}
 	const reducedTokens = selectedGroups.reduce((total, group) => total + Math.max(0, group.tokens), 0);
 	if (reducedTokens < compactionOverBudgetFallbackMinSelectedTokens) {
-		return [...rows];
+		return estimates.map(({ row }) => row);
 	}
 	return selectedGroups.flatMap((group) => group.rows);
 }
@@ -138,49 +131,43 @@ export function loopMessageCompactionGroups<Row extends CompactionMessageRow>(
 	rows: readonly CompactionCandidateEstimate<Row>[],
 ): Array<{ rows: Row[]; tokens: number }> {
 	const groups: Array<{ rows: Row[]; tokens: number }> = [];
+	const pending: Row[] = [];
 	for (let index = 0; index < rows.length; index += 1) {
 		const current = rows[index]!;
 		const message = loopMessageStructureFromRow(current.row);
-		if (message.role !== 'assistant' || !message.tool_calls?.length) {
-			groups.push({ rows: [current.row], tokens: current.tokens });
+		let groupRows = [current.row];
+		let tokens = current.tokens;
+		if (message.role === 'assistant' && message.tool_calls?.length) {
+			const expectedToolCallIds = new Set(message.tool_calls.map((toolCall) => toolCall.id));
+			let scan = index + 1;
+			while (scan < rows.length) {
+				const next = rows[scan]!;
+				const nextMessage = loopMessageStructureFromRow(next.row);
+				if (nextMessage.role !== 'tool' || !nextMessage.tool_call_id || !expectedToolCallIds.has(nextMessage.tool_call_id)) {
+					break;
+				}
+				groupRows.push(next.row);
+				tokens += next.tokens;
+				expectedToolCallIds.delete(nextMessage.tool_call_id);
+				scan += 1;
+				if (expectedToolCallIds.size === 0) {
+					break;
+				}
+			}
+			index = scan - 1;
+		}
+		if (tokens <= 0) {
+			if (groups.length > 0) groups.at(-1)!.rows.push(...groupRows);
+			else pending.push(...groupRows);
 			continue;
 		}
-		const expectedToolCallIds = new Set(message.tool_calls.map((toolCall) => toolCall.id));
-		const groupRows = [current.row];
-		let tokens = current.tokens;
-		let scan = index + 1;
-		while (scan < rows.length) {
-			const next = rows[scan]!;
-			const nextMessage = loopMessageStructureFromRow(next.row);
-			if (nextMessage.role !== 'tool' || !nextMessage.tool_call_id || !expectedToolCallIds.has(nextMessage.tool_call_id)) {
-				break;
-			}
-			groupRows.push(next.row);
-			tokens += next.tokens;
-			expectedToolCallIds.delete(nextMessage.tool_call_id);
-			scan += 1;
-			if (expectedToolCallIds.size === 0) {
-				break;
-			}
+		if (pending.length > 0) {
+			groupRows = [...pending, ...groupRows];
+			pending.length = 0;
 		}
 		groups.push({ rows: groupRows, tokens });
-		index = scan - 1;
 	}
 	return groups;
-}
-
-export function loopMessageChatMessageFromRow(row: CompactionMessageRow, context: ResultRenderContext): ChatMessage {
-	const parsed = renderStoredLoopMessage(row, context);
-	const record = runtimeRecord(parsed);
-	const role = record.role;
-	if (role !== 'system' && role !== 'user' && role !== 'assistant' && role !== 'tool') {
-		return { role: 'assistant', content: '' };
-	}
-	return parsed as ChatMessage;
-}
-
-function runtimeRecord(value: unknown): Record<string, unknown> {
-	return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 /** Protocol readers use stored roles and call IDs. They do not read rendered content. */

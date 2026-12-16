@@ -35,7 +35,6 @@ function fixture() {
 		env: { BICKR_D1: {} }, state: { storage }, runtimeMessageStore: () => store,
 		legacyProfileUsernamesInActiveContext: () => new Set(),
 		appendNotificationSyntheticContext: prepareContext,
-		activeLoopMessagesForProvider: () => store.activeLoopMessageRows(),
 	});
 	const build = () => {
 		const pending = injections.pending();

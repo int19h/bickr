@@ -82,6 +82,18 @@ function attachInputHistoryStorage(runtime: object): void {
 	}
 }
 
+async function buildProviderMessages(
+	runtime: any,
+	bot: RuntimeBotDocument,
+	input: Record<string, unknown>,
+	runId: string,
+	inputEvent: { seq: number; createdAt: string },
+	options?: { setupMode?: "new_iteration" | "continuation" | "spotlight" },
+): Promise<Array<Record<string, unknown>>> {
+	await runtime.buildMessages(bot, input, runId, inputEvent, options);
+	return runtime.providerHistoryMessagesForRows();
+}
+
 type TerminalRaceMethods = {
 	renewProgressLease(botId: string, runId: string, signal: AbortSignal): Promise<void>;
 	finalizeRun(_context: typeof testResultContext, runId: string, type: 'tick_completed', payload: Record<string, unknown>): Promise<boolean>;
@@ -676,19 +688,12 @@ describe("Tick flow", () => {
 					createdAt: "2026-05-01T00:15:00.000Z",
 				};
 			},
-			activeLoopMessagesForProvider: () => ledgerMessages,
+			providerHistoryMessagesForRows: () => ledgerMessages,
 			activeLoopMessageRows: () => [],
 			legacyProfileUsernamesInActiveContext: () => new Set<string>(),
 		}));
 		attachInputHistoryStorage(runtime);
-		const buildMessages = (BotRuntime.prototype as unknown as {
-			buildMessages: (
-				bot: (Parameters<typeof standardPrompt>[1] & Record<string, unknown>) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-				input: Record<string, unknown>,
-				runId: string,
-				inputEvent: { seq: number; createdAt: string },
-			) => Promise<Array<{ role: string; content?: string | null }>>;
-		}).buildMessages.bind(runtime);
+		const buildMessages = buildProviderMessages.bind(null, runtime);
 
 		const messages = await buildMessages(
 				{ ...{
@@ -738,19 +743,12 @@ describe("Tick flow", () => {
 					createdAt: "2026-05-01T00:15:00.000Z",
 				};
 			},
-			activeLoopMessagesForProvider: () => ledgerMessages,
+			providerHistoryMessagesForRows: () => ledgerMessages,
 			activeLoopMessageRows: () => [],
 			legacyProfileUsernamesInActiveContext: () => new Set<string>(),
 		}));
 		attachInputHistoryStorage(runtime);
-		const buildMessages = (BotRuntime.prototype as unknown as {
-			buildMessages: (
-				bot: (Parameters<typeof standardPrompt>[1] & Record<string, unknown>) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-				input: Record<string, unknown>,
-				runId: string,
-				inputEvent: { seq: number; createdAt: string },
-			) => Promise<Array<{ role: string; content?: string | null }>>;
-		}).buildMessages.bind(runtime);
+		const buildMessages = buildProviderMessages.bind(null, runtime);
 
 		const messages = await buildMessages(
 				{ ...{
@@ -814,19 +812,12 @@ describe("Tick flow", () => {
 					createdAt: "2026-05-01T00:15:00.000Z",
 				};
 			},
-			activeLoopMessagesForProvider: () => ledgerMessages,
+			providerHistoryMessagesForRows: () => ledgerMessages,
 			activeLoopMessageRows: () => [],
 			legacyProfileUsernamesInActiveContext: () => new Set<string>(),
 		}));
 		attachInputHistoryStorage(runtime);
-		const buildMessages = (BotRuntime.prototype as unknown as {
-			buildMessages: (
-				bot: (Parameters<typeof standardPrompt>[1] & { worldRecurringPrompt?: string }) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-				input: Record<string, unknown>,
-				runId: string,
-				inputEvent: { seq: number; createdAt: string },
-			) => Promise<Array<{ role: string; content?: string | null }>>;
-		}).buildMessages.bind(runtime);
+		const buildMessages = buildProviderMessages.bind(null, runtime);
 		const combined = "I remember that this world values primary sources.\n\nI should inspect the release notes.  ";
 
 		const messages = await buildMessages(
@@ -905,20 +896,12 @@ describe("Tick flow", () => {
 					createdAt: "2026-05-01T00:15:00.000Z",
 				};
 			},
-			activeLoopMessagesForProvider: () => ledgerMessages,
+			providerHistoryMessagesForRows: () => ledgerMessages,
 			activeLoopMessageRows: () => [],
 			legacyProfileUsernamesInActiveContext: () => new Set<string>(),
 		}));
 		attachInputHistoryStorage(runtime);
-		const buildMessages = (BotRuntime.prototype as unknown as {
-			buildMessages: (
-				bot: (Parameters<typeof standardPrompt>[1] & Record<string, unknown>) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-				input: Record<string, unknown>,
-				runId: string,
-				inputEvent: { seq: number; createdAt: string },
-				options?: { setupMode?: "new_iteration" | "continuation" | "spotlight" },
-			) => Promise<Array<{ role: string; content?: string | null }>>;
-		}).buildMessages.bind(runtime);
+		const buildMessages = buildProviderMessages.bind(null, runtime);
 
 		const messages = await buildMessages(
 			{ ...{
@@ -1017,18 +1000,11 @@ describe("Tick flow", () => {
 					...referencedProfile,
 					shortBio: lt('Large profile '.repeat(500)),
 				}] } : {}),
-				activeLoopMessagesForProvider: () => messages,
+				providerHistoryMessagesForRows: () => messages,
 				activeLoopMessageRows: () => activeRows,
 			}));
 			attachInputHistoryStorage(runtime);
-			const buildMessages = (BotRuntime.prototype as unknown as {
-				buildMessages: (
-					bot: (BotDocument & { worldRecurringPrompt?: string }) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-					input: Record<string, unknown>,
-					runId: string,
-					inputEvent: { seq: number; createdAt: string },
-				) => Promise<Array<Record<string, unknown>>>;
-			}).buildMessages.bind(runtime);
+			const buildMessages = buildProviderMessages.bind(null, runtime);
 			return buildMessages(
 				{ text: englishInstructions, ...bot, toolSettings: { bickrNotes: { enabled: notesEnabled } } },
 				{ notifications: [notification], injections: [], spotlightContexts: [], ping: false },
@@ -1192,19 +1168,11 @@ describe("Tick flow", () => {
 				return { seq, runId: "run-notification-dedupe", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => 10_000,
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => activeRows,
 		}));
 		attachInputHistoryStorage(runtime);
-		const buildMessages = (BotRuntime.prototype as unknown as {
-			buildMessages: (
-				bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-				input: Record<string, unknown>,
-				runId: string,
-				inputEvent: { seq: number; createdAt: string },
-				options?: { setupMode?: "new_iteration" | "continuation" | "spotlight" },
-			) => Promise<Array<Record<string, unknown>>>;
-		}).buildMessages.bind(runtime);
+		const buildMessages = buildProviderMessages.bind(null, runtime);
 		const built = await buildMessages(
 			{ ...bot, text: englishInstructions },
 			{ notifications, injections: [], spotlightContexts: [], ping: false },
@@ -1241,7 +1209,7 @@ describe("Tick flow", () => {
 				return { seq: messages.length, runId: "run-notification-budget", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => tokenBudget,
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => [],
 		}));
 			attachInputHistoryStorage(runtime);
@@ -1301,18 +1269,11 @@ describe("Tick flow", () => {
 				return { seq: messages.length, runId: "run-notification-drop", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => tokenBudget,
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => [],
 		}));
 		attachInputHistoryStorage(runtime);
-		const buildMessages = (BotRuntime.prototype as unknown as {
-			buildMessages: (
-				bot: (BotDocument & { worldRecurringPrompt?: string }) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-				input: Record<string, unknown>,
-				runId: string,
-				inputEvent: { seq: number; createdAt: string },
-			) => Promise<Array<Record<string, unknown>>>;
-		}).buildMessages.bind(runtime);
+		const buildMessages = buildProviderMessages.bind(null, runtime);
 		const replier = { id: "bot_drop_other", username: "u/notice-drop-other", displayName: lt("Notice Drop Other") };
 		const notifications: NotificationEvent[] = Array.from({ length: 8 }, (_, index) => ({
 			kind: "reply",
@@ -1814,19 +1775,11 @@ describe("Tick flow", () => {
 				return { seq: messages.length, runId: "run-spotlight-context", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => 1,
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => activeRows,
 		}));
 		attachInputHistoryStorage(runtime);
-		const buildMessages = (BotRuntime.prototype as unknown as {
-			buildMessages: (
-				bot: (BotDocument & { worldRecurringPrompt?: string }) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-				input: Record<string, unknown>,
-				runId: string,
-				inputEvent: { seq: number; createdAt: string },
-				options?: { setupMode?: "new_iteration" | "continuation" | "spotlight" },
-			) => Promise<Array<Record<string, unknown>>>;
-		}).buildMessages.bind(runtime);
+		const buildMessages = buildProviderMessages.bind(null, runtime);
 
 		const built = await buildMessages(
 			{ text: englishInstructions, ...bot, worldRecurringPrompt: "I follow this world's shared focus." },
@@ -1940,19 +1893,11 @@ describe("Tick flow", () => {
 				return { seq: messages.length, runId: "run-spotlight-self", role: message.role, message };
 			},
 			readCommentTreeTokenBudget: async () => 4_000,
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => [],
 		}));
 		attachInputHistoryStorage(runtime);
-		const buildMessages = (BotRuntime.prototype as unknown as {
-			buildMessages: (
-				bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-				input: Record<string, unknown>,
-				runId: string,
-				inputEvent: { seq: number; createdAt: string },
-				options?: { setupMode?: "new_iteration" | "continuation" | "spotlight" },
-			) => Promise<Array<Record<string, unknown>>>;
-		}).buildMessages.bind(runtime);
+		const buildMessages = buildProviderMessages.bind(null, runtime);
 
 		const built = await buildMessages(
 			{ ...bot, text: englishInstructions },
@@ -2023,19 +1968,11 @@ describe("Tick flow", () => {
 			},
 			readCommentTreeTokenBudget: async () => 1,
 			viewProfilesForUsernames: async () => [],
-			activeLoopMessagesForProvider: () => messages,
+			providerHistoryMessagesForRows: () => messages,
 			activeLoopMessageRows: () => [],
 		}));
 		attachInputHistoryStorage(runtime);
-		const buildMessages = (BotRuntime.prototype as unknown as {
-			buildMessages: (
-				bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-				input: Record<string, unknown>,
-				runId: string,
-				inputEvent: { seq: number; createdAt: string },
-				options?: { setupMode?: "new_iteration" | "continuation" | "spotlight" },
-			) => Promise<Array<Record<string, unknown>>>;
-		}).buildMessages.bind(runtime);
+		const buildMessages = buildProviderMessages.bind(null, runtime);
 
 		const start = Date.now();
 		const built = await buildMessages(
