@@ -8615,7 +8615,10 @@ export class BotRuntime {
 			const plan = planCompactionRestoration(groups, decoded);
 			providerRows = plan.rows;
 			repairs = plan.repairs;
-			if (!providerRows.length) {
+			const planHistory = this.filteredProviderHistoryRowsForSelection(context, providerRows, settings, calibration);
+			providerRowEstimates = planHistory.estimates;
+			compactedMessages = providerRows.flatMap(row => planHistory.messagesBySeq.has(row.seq) ? [planHistory.messagesBySeq.get(row.seq)!] : []);
+			if (compactedMessages.length === 0) {
 				discardResponse();
 				if (summaryEvent) this.replaceEventPayload(summaryEvent, {
 					...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq), status: 'skipped',
@@ -8624,9 +8627,6 @@ export class BotRuntime {
 			}
 			compactionReasoning ??= this.compactionReasoningForSettings(settings);
 			ledgerRows = this.compactionLedgerRows(providerRows, active);
-			const planHistory = this.filteredProviderHistoryRowsForSelection(context, providerRows, settings, calibration);
-			providerRowEstimates = planHistory.estimates;
-			compactedMessages = providerRows.flatMap(row => planHistory.messagesBySeq.has(row.seq) ? [planHistory.messagesBySeq.get(row.seq)!] : []);
 			recentActivity = compactedMessages.map(message => truncateForContext(loopMessageContextLine(bot.text, message), 1_200)).join('\n');
 			const baseLimits = providerCompactionSummaryLimitsForChat(
 				bot,
