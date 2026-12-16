@@ -1,7 +1,6 @@
-import type { ResultRenderContext } from '../runtime/tool-result-views';
-import { renderStoredLoopMessage, type StoredResultViewColumns } from '../runtime/result-messages';
+import type { StoredResultViewColumns } from '../runtime/result-messages';
 import type { BotInferenceSubmissionMessage } from '@bickr/shared/model';
-import { compactionRowTokenFraction, estimateChatMessageTokens, type TextTokenCalibration } from './limits';
+import { compactionRowTokenFraction } from './limits';
 
 type ChatMessage = BotInferenceSubmissionMessage;
 
@@ -94,17 +93,11 @@ export function oldestRowsForTokenFraction<T>(rows: readonly { row: T; tokens: n
 }
 
 export function reducedCompactionRowsAfterOutputLimit<Row extends CompactionMessageRow>(
-	rows: readonly Row[],
-	calibration: TextTokenCalibration,
-	context: ResultRenderContext,
+	estimates: readonly CompactionCandidateEstimate<Row>[],
 ): Row[] {
-	const estimates = rows.map((row) => ({
-		row,
-		tokens: estimateChatMessageTokens(loopMessageChatMessageFromRow(row, context), calibration),
-	}));
 	const groups = loopMessageCompactionGroups(estimates);
 	if (groups.length <= 1) {
-		return [...rows];
+		return estimates.map(({ row }) => row);
 	}
 	const totalTokens = groups.reduce((total, group) => total + Math.max(0, group.tokens), 0);
 	const targetTokens = Math.max(1, Math.floor(totalTokens / 2));
@@ -129,7 +122,7 @@ export function reducedCompactionRowsAfterOutputLimit<Row extends CompactionMess
 	}
 	const reducedTokens = selectedGroups.reduce((total, group) => total + Math.max(0, group.tokens), 0);
 	if (reducedTokens < compactionOverBudgetFallbackMinSelectedTokens) {
-		return [...rows];
+		return estimates.map(({ row }) => row);
 	}
 	return selectedGroups.flatMap((group) => group.rows);
 }
@@ -167,20 +160,6 @@ export function loopMessageCompactionGroups<Row extends CompactionMessageRow>(
 		index = scan - 1;
 	}
 	return groups;
-}
-
-export function loopMessageChatMessageFromRow(row: CompactionMessageRow, context: ResultRenderContext): ChatMessage {
-	const parsed = renderStoredLoopMessage(row, context);
-	const record = runtimeRecord(parsed);
-	const role = record.role;
-	if (role !== 'system' && role !== 'user' && role !== 'assistant' && role !== 'tool') {
-		return { role: 'assistant', content: '' };
-	}
-	return parsed as ChatMessage;
-}
-
-function runtimeRecord(value: unknown): Record<string, unknown> {
-	return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 /** Protocol readers use stored roles and call IDs. They do not read rendered content. */

@@ -646,24 +646,24 @@ export function resolveToolCallPolicyForModel(
 		case "bickr_automatic": requestedStrategy = policy.defaultToolCalls; break;
 		case "strategy": requestedStrategy = intent.strategy; break;
 	}
-	// Encrypted history can make Meta the only route even when Google is allowed.
-	// Never emit required tool choice for a model Meta can serve, regardless of pins.
-	const strategyForRoute = openRouter && openRouterModelUsesMetaMuseRoute(model ?? "") && requestedStrategy === "require"
-		? "railroad"
-		: requestedStrategy;
 	const capability = requiredToolCallResolution(
 		policy.requiredToolCalls,
-		strategyForRoute,
+		requestedStrategy,
 		effectiveReasoningShape,
 		providerRouting,
 	);
+	// Encrypted history can make Meta the only route even when Google is allowed.
+	// Never emit required tool choice for a model Meta can serve, regardless of pins.
+	const adjustedCapability = requestedStrategy === "require" && openRouter && openRouterModelUsesMetaMuseRoute(model ?? "")
+		? { ...capability, applied: "railroad" as const, adjustment: "provider_compatibility_incomplete" as const }
+		: capability;
 	return {
 		intent,
 		reasoningShape: effectiveReasoningShape,
 		requestedStrategy,
-		appliedStrategy: capability.applied,
+		appliedStrategy: adjustedCapability.applied,
 		emission: "emit_tool_choice",
-		capability,
+		capability: adjustedCapability,
 	};
 }
 

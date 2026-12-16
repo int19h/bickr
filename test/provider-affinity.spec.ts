@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { botText } from '../workers/agent-runtime/src/localization';
 import { providerTranslationToolDefinitions } from '../workers/agent-runtime/src/prompt-and-tools';
 import { providerChatCompletionRequest, providerCompactionRequest, providerTokenProbeRequest, providerTranslationRequest } from '../workers/agent-runtime/src/runtime/bot-runtime';
+import { resolveToolCallPolicyForModel } from '../packages/shared/src/openrouter-model-capabilities';
+import { adjustmentText } from '../apps/web/src/inference/field-model';
 
 describe('provider request affinity across text operations', () => {
 	it('respects the Muse probe minimum without changing other request budgets', () => {
@@ -81,5 +83,27 @@ describe('provider request affinity across text operations', () => {
 				expect(request).not.toHaveProperty('prompt_cache_retention');
 			}
 		}
+	});
+});
+
+describe('Muse Require adjustment explanation', () => {
+	it.each(['meta/muse-spark-1.3', 'meta/muse-ember', 'meta/muse-ember-1.1', 'meta/muse-wonder'])('explains Railroad and omits forbidden tool choice for %s', model => {
+		const policy = resolveToolCallPolicyForModel(model, true, { kind: 'strategy', strategy: 'require' });
+		expect(policy.appliedStrategy).toBe('railroad');
+		expect(policy.capability?.adjustment).toBe('provider_compatibility_incomplete');
+		expect(adjustmentText('toolCalls', { kind: 'tool_call_policy', policy })).toBe('Required tool calls are not known compatible across every eligible provider, so Railroad is applied.');
+		const settings = { text: botText('en'), baseUrl: 'https://openrouter.ai/api/v1', model, temperature: 0.2 };
+		const request = providerChatCompletionRequest(settings, [{ role: 'user', content: 'Use a tool.' }], [], undefined, 'require');
+		expect(request).not.toHaveProperty('tool_choice');
+	});
+
+	it('keeps Require without an explanation for a GPT model', () => {
+		const model = 'openai/gpt-5-mini';
+		const policy = resolveToolCallPolicyForModel(model, true, { kind: 'strategy', strategy: 'require' });
+		expect(policy.appliedStrategy).toBe('require');
+		expect(policy.capability?.adjustment).toBeNull();
+		expect(adjustmentText('toolCalls', { kind: 'tool_call_policy', policy })).toBeNull();
+		const settings = { text: botText('en'), baseUrl: 'https://openrouter.ai/api/v1', model, temperature: 0.2 };
+		expect(providerChatCompletionRequest(settings, [{ role: 'user', content: 'Use a tool.' }], [], undefined, 'require').tool_choice).toBe('required');
 	});
 });

@@ -369,11 +369,11 @@ describe('agent log storage', () => {
 				activeProviderRequestMessages: () => [{ role: 'assistant', content: 'Current transcript' }],
 				textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 				estimateProviderPromptTokens: () => ({ promptTokens: 20_000, source: 'fixture', calibrationSampleCount: 0 }),
-				compactionPromptTokenLimit: () => outputLimited ? 3_000 : 2_000, compactionRowsLeaveOutputBudget: () => true,
+				compactionPromptTokenLimit: () => outputLimited ? 6_000 : 2_000, compactionRowsLeaveOutputBudget: () => true,
 				...(outputLimited ? {
-					filteredProviderHistoryRowsForSelection: () => ({
-						estimates: messages.activeLoopMessageRows().map(row => ({ row, tokens: 1_001 })),
-						messagesBySeq: new Map(messages.activeLoopMessageRows().map(row => [row.seq, JSON.parse(row.message_json)])),
+					filteredProviderHistoryRowsForSelection: (_context: unknown, rows: Array<{ seq: number; message_json: string }>) => ({
+						estimates: rows.map(row => ({ row, tokens: 2_000 })),
+						messagesBySeq: new Map(rows.map(row => [row.seq, JSON.parse(row.message_json)])),
 					}),
 				} : {}),
 			});

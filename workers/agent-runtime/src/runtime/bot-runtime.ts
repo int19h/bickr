@@ -8570,6 +8570,7 @@ export class BotRuntime {
 		let ledgerRows: LoopMessageRow[] = [];
 		let recentActivity = '';
 		let compactedMessages: ChatMessage[] = [];
+		let providerRowEstimates: CompactionCandidateEstimate<LoopMessageRow>[] = [];
 		let providerRows: LoopMessageRow[];
 		let repairs: CompactionResultRow[];
 		let outputLimitShrinkAttempts = 0;
@@ -8622,7 +8623,9 @@ export class BotRuntime {
 			}
 			compactionReasoning ??= this.compactionReasoningForSettings(settings);
 			ledgerRows = this.compactionLedgerRows(providerRows, active);
-			compactedMessages = this.providerHistoryMessagesForRows(context, providerRows, settings);
+			const planHistory = this.filteredProviderHistoryRowsForSelection(context, providerRows, settings, calibration);
+			providerRowEstimates = planHistory.estimates;
+			compactedMessages = providerRows.flatMap(row => planHistory.messagesBySeq.has(row.seq) ? [planHistory.messagesBySeq.get(row.seq)!] : []);
 			recentActivity = compactedMessages.map(message => truncateForContext(loopMessageContextLine(bot.text, message), 1_200)).join('\n');
 			const baseLimits = providerCompactionSummaryLimitsForChat(
 				bot,
@@ -8716,7 +8719,7 @@ export class BotRuntime {
 							};
 				} catch (error) {
 					const reducedRows = isProviderCompactionOutputLimitFailure(error)
-						? reducedCompactionRowsAfterOutputLimit(providerRows, calibration, context)
+						? reducedCompactionRowsAfterOutputLimit(providerRowEstimates)
 						: providerRows;
 					if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
 						outputLimitShrinkAttempts += 1;
