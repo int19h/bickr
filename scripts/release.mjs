@@ -5,7 +5,7 @@ import {
 	assertChecks, assertCommit, buildDirectory, buildManifest, checksPath, migrationState,
 	releasePlan, repoRoot, withReleaseLock, workerDeploymentMatches,
 } from "./release-support.mjs";
-import { verifyPublicRelease } from "./verify-release.mjs";
+import { PublicReleaseVerificationError, verifyPublicRelease } from "./verify-release.mjs";
 
 const { values } = parseArgs({ options: {
 	environment: { type: "string" }, commit: { type: "string" },
@@ -96,12 +96,13 @@ async function release(run) {
 		if (pages?.deployment_trigger?.metadata?.commit_hash !== plan.commit || pages?.environment !== (plan.environment === "test" ? "preview" : "production")) {
 			throw new Error("Pages deployment source or environment does not match the release.");
 		}
-		await verifyPublicRelease(plan, checks, readFileSync(join(buildDirectory, "index.html"), "utf8"));
+		record.publicVerification = await verifyPublicRelease(plan, checks, readFileSync(join(buildDirectory, "index.html"), "utf8"));
 		record.status = "verified";
 		record.verifiedAt = new Date().toISOString();
 	} catch (error) {
 		// A failed upload can leave changes in Cloudflare. Keep the started step and raw
 		// Wrangler operation records. Do not retry or roll back automatically.
+		if (error instanceof PublicReleaseVerificationError) record.publicVerification = error.verification;
 		record.status = "failed";
 		record.failedAt = new Date().toISOString();
 		throw error;
