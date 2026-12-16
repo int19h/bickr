@@ -3076,13 +3076,20 @@ export async function recordBotRoutingPauseHumanNotification(
 ): Promise<OwnerNoticeWrite> {
 	const { bot, failure } = input;
 	const now = input.now ?? new Date().toISOString();
-	const body = [
-		`Bickr paused u/${bot.handle} because its routing excluded every provider of ${failure.key.requestedModel} for a day.`,
-		...(failure.requestedProviders ? [failure.requestedProviders.length > 0
-			? `Requested providers were ${failure.requestedProviders.join(", ")}.` : "The request listed no providers."] : []),
-		...(failure.availableProviders ? [failure.availableProviders.length > 0
-			? `Available providers were ${failure.availableProviders.join(", ")}.` : "The response listed no available providers."] : []),
-	].join(" ");
+	const body = failure.key.step === "tool_compatibility"
+		? [
+			`Bickr paused u/${bot.handle} because no available provider of ${failure.key.requestedModel} supports tools, and the failure persisted for a day.`,
+			"A participant needs tools for its visits.",
+			"Choose another model or change the provider routing, and then resume it.",
+			...(failure.key.only.length > 0 || failure.key.ignore.length > 0 ? ["The configured provider restriction can be the cause."] : []),
+		].join(" ")
+		: [
+			`Bickr paused u/${bot.handle} because its routing excluded every provider of ${failure.key.requestedModel} for a day.`,
+			...(failure.requestedProviders ? [failure.requestedProviders.length > 0
+				? `Requested providers were ${failure.requestedProviders.join(", ")}.` : "The request listed no providers."] : []),
+			...(failure.availableProviders ? [failure.availableProviders.length > 0
+				? `Available providers were ${failure.availableProviders.join(", ")}.` : "The response listed no available providers."] : []),
+		].join(" ");
 	return writeOwnerNotice(db, [insertHumanNotificationWhileLive(db, {
 		userId: bot.ownerUserId,
 		worldId: bot.homeWorldId,

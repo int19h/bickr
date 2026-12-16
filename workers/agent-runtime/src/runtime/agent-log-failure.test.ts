@@ -75,6 +75,22 @@ describe('agent log failure causes', () => {
 		expect(agentLogFailure(new ProviderCompactionRequestError(error, '{}', diagnostic))).toEqual(expected);
 	});
 
+	it('uses the structured owner message for a tool-compatibility failure', () => {
+		const error = new ProviderRequestError(404, 'google/lyria-4', 'https://provider.test', 'Provider prose', {
+			providerError: {
+				kind: 'provider_error', status: 404,
+				routingStep: { kind: 'tool_compatibility', value: 'Filter by Tool Compatibility' },
+			},
+		});
+		error.routingAttempt = {
+			requestedModel: 'google/lyria-4', ownerOnly: [], ownerIgnore: [], retry: { kind: 'owner' },
+		};
+		expect(agentLogFailure(error)).toEqual({
+			kind: 'provider_error', status: 404, errorType: null,
+			message: 'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. Choose another model or change the provider routing.',
+		});
+	});
+
 	it.each([new Error('Local failure.'), new RepositoryError('server_error', 'Storage failed.', 500), 'Unknown failure.'])('keeps local failures separate from provider errors: %s', error => {
 		expect(agentLogFailure(error)).toEqual({ kind: 'runtime_error', message: error instanceof Error ? error.message : error });
 	});

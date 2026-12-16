@@ -13,8 +13,8 @@ export function routingConfigurationFailure(cause: RuntimeErrorCause | string): 
 	const { providerError, routingAttempt } = cause;
 	if (cause.status !== 404 && providerError.status !== 404) return;
 	const step = providerError.routingStep?.kind;
-	if (step !== 'allowed_providers' && step !== 'ignored_providers') return;
-	if (step === 'ignored_providers' && routingAttempt.retry.kind === 'retry_added') return;
+	if (step !== 'allowed_providers' && step !== 'ignored_providers' && step !== 'tool_compatibility') return;
+	if ((step === 'ignored_providers' || step === 'tool_compatibility') && routingAttempt.retry.kind === 'retry_added') return;
 	const requestedModel = routingAttempt.requestedModel;
 	const only = providerSet(routingAttempt.ownerOnly);
 	const key: RoutingFailureKey = step === 'allowed_providers'

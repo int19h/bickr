@@ -19,6 +19,7 @@ import {
 } from './helpers/index-harness';
 import allowed from './fixtures/openrouter-routing/allowed.json';
 import ignored from './fixtures/openrouter-routing/ignored-single.json';
+import toolCompatibility from './fixtures/openrouter-routing/tool-compatibility.json';
 
 const day = 86_400_000;
 const minute = 60_000;
@@ -39,6 +40,10 @@ function allowedError(): Response {
 
 function ignoredError(): Response {
 	return Response.json(ignored, { status: 404 });
+}
+
+function toolCompatibilityError(): Response {
+	return Response.json(toolCompatibility, { status: 404 });
 }
 
 async function fixture(handle: string, routing: JsonObject = pins) {
@@ -198,6 +203,37 @@ describe('terminal routing failures and owner pauses', () => {
 		expect((await h.notices()).find(row => row.event_key === `bot_runtime_failed:${h.participant.id}:${result.runId}`)?.body).not.toContain('paused');
 		await h.alarm();
 		expect(await h.pauseNotices()).toHaveLength(1);
+	});
+
+	it('pauses after 24 hours of tool-compatibility failures with cause-specific owner text', async () => {
+		const h = await fixture('routing-tools');
+		expect(await h.runAt(0, toolCompatibilityError)).toMatchObject({ status: 'failed' });
+		expect(await h.runAt(day - 1, toolCompatibilityError)).toMatchObject({ status: 'failed' });
+		expect(h.patches).toEqual([]);
+		const result = await h.runAt(day, toolCompatibilityError);
+		expect(result.status).toBe('failed');
+		expect(h.patches).toEqual([{ revision: String(h.initial.revision), status: 200 }]);
+		expect(await h.index()).toMatchObject({ enabled: 0, next_due_at: null });
+		const event = await h.event(result.runId);
+		expect(event).toMatchObject({
+			pauseRequested: true, reason: 'persistent_routing_failure',
+			routingFailure: {
+				key: { requestedModel: model, step: 'tool_compatibility', only: pins.only, ignore: pins.ignore },
+				retry: { kind: 'owner' },
+			},
+		});
+		expect(event.message).toBe(
+			`No available provider of ${model} supports tools. A participant needs tools for its visits. Choose another model or change the provider routing. The configured provider restriction can be the cause.`,
+		);
+		expect(event.message).not.toContain('No endpoints found');
+		expect(await h.pauseNotices()).toEqual([{
+			event_key: `bot_routing_paused:${h.participant.id}:${result.runId}`,
+			title: 'Routing Tools paused after a provider routing failure',
+			body: `Bickr paused u/routing-tools because no available provider of ${model} supports tools, and the failure persisted for a day. A participant needs tools for its visits. Choose another model or change the provider routing, and then resume it. The configured provider restriction can be the cause.`,
+		}]);
+		const ordinary = (await h.notices()).find(row => row.event_key === `bot_runtime_failed:${h.participant.id}:${result.runId}`);
+		expect(ordinary?.body).toContain(event.message);
+		expect(ordinary?.body).not.toContain('No endpoints found');
 	});
 
 	it.each(['model', 'step', 'pin', 'ignored-step pin', 'owner ignore'] as const)('starts a new routing period when the %s changes', async change => {

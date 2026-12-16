@@ -15,8 +15,9 @@ import {
 	ProviderLoopRequestError, ProviderRequestError, ProviderRequestTimeoutError,
 	ProviderResponseBodyTimeoutError, ProviderResponseInterruptedError, ProviderStreamIdleTimeoutError,
 	ProviderStreamIncompleteError, ProviderStructuredOutputValidationError, ResponseBodySizeLimitError,
-	RuntimeOperationTimeoutError, TickStoppedError,
+	RuntimeOperationTimeoutError, TickStoppedError, runtimeErrorCause,
 } from '../errors';
+import { ownerFacingRuntimeErrorMessage } from '@bickr/shared/runtime-errors';
 import type { RuntimeStorage, RuntimeMessageStore } from './message-store';
 
 // Requests, attempts, and body chunks stay for the newest three pages.
@@ -92,7 +93,12 @@ export function agentLogFailure(error: unknown): AgentLogFailure {
 	if (error instanceof RepositoryError && error.code === 'bad_request') return { kind: 'validation', issue: error.code, message: error.message };
 	if (error instanceof ProviderRequestTimeoutError || error instanceof ProviderResponseBodyTimeoutError || error instanceof ProviderStreamIdleTimeoutError || error instanceof RuntimeOperationTimeoutError) return { kind: 'timeout' };
 	if (error instanceof ProviderResponseInterruptedError || error instanceof ProviderStreamIncompleteError || error instanceof TickStoppedError || (error instanceof Error && error.name === 'AbortError')) return { kind: 'interrupted' };
-	if (error instanceof ProviderRequestError) return { kind: 'provider_error', status: error.status, errorType: error.providerError?.errorType ?? null, message: error.message };
+	if (error instanceof ProviderRequestError) {
+		const message = error.providerError?.routingStep?.kind === 'tool_compatibility'
+			? ownerFacingRuntimeErrorMessage(runtimeErrorCause(error)) ?? error.message
+			: error.message;
+		return { kind: 'provider_error', status: error.status, errorType: error.providerError?.errorType ?? null, message };
+	}
 	return { kind: 'runtime_error', message: error instanceof Error ? error.message : String(error) };
 }
 
