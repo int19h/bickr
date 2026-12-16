@@ -49,6 +49,11 @@ import {
 	openRouterSuggestedImageAspectRatios,
 	openRouterSuggestedImageSizes,
 } from "@bickr/shared/model";
+import { isOpenRouterProviderBaseUrl } from "@bickr/shared/inference-settings";
+import {
+	completeOpenRouterModelId,
+	type OpenRouterModelToolSupport,
+} from "@bickr/shared/openrouter-model-tool-support";
 import { useApiQuery } from "../use-api";
 import { ConfigurationSummaryRow, KindBadge } from "./summary";
 import { useConfigurationPage } from "./use-configuration-page";
@@ -89,6 +94,11 @@ function InferenceConfigurationEditorScreenContent({
 	// The same catalogue the previous editor offered, kept as non-binding
 	// completions: a custom value is still stored exactly as typed.
 	const imageModelsQuery = useApiQuery<{ models: { id: string; name?: string }[] }>("/api/openrouter/image-models", []);
+	const toolSupportRequests = useRequestIdentity();
+	const [toolSupportAnswer, setToolSupportAnswer] = useState<{
+		model: string;
+		support: OpenRouterModelToolSupport;
+	} | null>(null);
 
 	const [modelSuggestions, setModelSuggestions] = useState<string[]>([]);
 	useEffect(() => {
@@ -103,6 +113,29 @@ function InferenceConfigurationEditorScreenContent({
 		});
 		return () => controller.abort();
 	}, []);
+
+	const visitModelForToolSupport = dto && drafts ? participantVisitModelForToolSupport(dto, drafts) : undefined;
+	useEffect(() => {
+		const current = toolSupportRequests.begin();
+		setToolSupportAnswer(null);
+		if (!visitModelForToolSupport) return undefined;
+		const model = visitModelForToolSupport;
+		const controller = new AbortController();
+		const timer = window.setTimeout(() => {
+			void api<{ support: OpenRouterModelToolSupport }>(
+				`/api/openrouter/tool-support?model=${encodeURIComponent(model)}`,
+				{ signal: controller.signal },
+			).then((result) => {
+				if (current() && !controller.signal.aborted && result.ok) {
+					setToolSupportAnswer({ model, support: result.data.support });
+				}
+			});
+		}, 400);
+		return () => {
+			window.clearTimeout(timer);
+			controller.abort();
+		};
+	}, [toolSupportRequests, visitModelForToolSupport]);
 
 	// Read by the focus listener, which must see the drafts as they are when the
 	// window comes back rather than the ones its subscription closed over.
@@ -225,6 +258,10 @@ function InferenceConfigurationEditorScreenContent({
 	const parentEntry = dto.path[1] ?? null;
 	const dirty = draftsChanged(drafts, dto.fields);
 	const nameDirty = isCustom && nameDraft.trim() !== dto.identity.name;
+	const toolSupportWarning = toolSupportAnswer && toolSupportAnswer.model === visitModelForToolSupport &&
+		toolSupportAnswer.support.kind === "unsupported"
+		? "Participants need tools for visits. No available provider of this model supports tools, so visits with this model will fail. Choose another model or change the provider routing."
+		: undefined;
 
 	/**
 	 * The patch is always the difference between the drafts and the copy those
@@ -531,6 +568,7 @@ function InferenceConfigurationEditorScreenContent({
 								onChange={(draft) => patchDraft(field, draft)}
 								path={dto.path}
 								{...(suggestions[field] ? { suggestions: suggestions[field] } : {})}
+								{...(field === "model" && toolSupportWarning ? { warning: toolSupportWarning } : {})}
 								{...(fieldHelp(field, isAccountDefault) ? { help: fieldHelp(field, isAccountDefault) } : {})}
 							/>
 						))}
@@ -598,6 +636,21 @@ function InferenceConfigurationEditorScreenContent({
 			/>
 		</div>
 	);
+}
+
+function participantVisitModelForToolSupport(
+	dto: RedactedInferenceConfigurationDto,
+	drafts: InferenceFieldDraftMap,
+): string | undefined {
+	if (dto.kind === "translation" || dto.kind === "world") return undefined;
+	const model = drafts.model.mode === "inherit"
+		? dto.fields.model.effective
+		: drafts.model.state === "value" ? drafts.model.text : "";
+	const baseUrl = drafts.baseUrl.mode === "inherit"
+		? dto.fields.baseUrl.effective
+		: drafts.baseUrl.state === "value" ? drafts.baseUrl.text : undefined;
+	if (!baseUrl || !isOpenRouterProviderBaseUrl(baseUrl)) return undefined;
+	return completeOpenRouterModelId(model);
 }
 
 const providerRoutingDocsUrl = "https://openrouter.ai/docs/guides/routing/provider-selection";

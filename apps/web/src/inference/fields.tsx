@@ -35,6 +35,7 @@ export type InferenceFieldProps = {
 	field: InferenceConfigurationField;
 	isAccountDefault: boolean;
 	help?: ReactNode;
+	warning?: ReactNode;
 	onChange: (draft: InferenceFieldDraft) => void;
 	path: readonly InferenceConfigurationPathEntry[];
 	/** Non-binding completions; a custom value is always sent as typed. */
@@ -75,6 +76,7 @@ function FieldShell({
 	labelRow,
 	statusId,
 	status,
+	warning,
 }: {
 	adjustment: string | null;
 	children: ReactNode;
@@ -83,6 +85,7 @@ function FieldShell({
 	labelRow: ReactNode;
 	statusId: string;
 	status: string;
+	warning?: ReactNode;
 }) {
 	return (
 		<div className={`inference-field inference-field-${control}`}>
@@ -90,6 +93,7 @@ function FieldShell({
 			{children}
 			<p className="help inference-field-status" id={statusId}>{status}</p>
 			{adjustment && <p className="runtime-message inference-field-adjustment">{adjustment}</p>}
+			{warning && <p className="runtime-message inference-field-warning" role="alert">{warning}</p>}
 			{help && <div className="help">{help}</div>}
 		</div>
 	);
@@ -122,6 +126,7 @@ function BooleanInferenceField(props: InferenceFieldProps) {
 			adjustment={adjustmentText(props.field, props.dto.adjustment)}
 			control="boolean"
 			help={props.help}
+			warning={props.warning}
 			labelRow={
 				<div className="inference-field-head">
 					{/* One native checkbox carries all three states; the browser maps
@@ -168,6 +173,7 @@ function EnumInferenceField(props: InferenceFieldProps & { options: readonly { v
 			adjustment={adjustmentText(props.field, props.dto.adjustment)}
 			control="enum"
 			help={props.help}
+			warning={props.warning}
 			labelRow={
 				<div className="inference-field-head">
 					<label htmlFor={inputId}>{label}</label>
@@ -241,6 +247,7 @@ function TextualInferenceField(
 			adjustment={adjustmentText(props.field, props.dto.adjustment)}
 			control={props.multiline ? "json" : props.numeric ? "number" : "text"}
 			help={props.help}
+			warning={props.warning}
 			labelRow={
 				<div className="inference-field-head">
 					{/* Adjacent to the label, never nested inside it: an owner reaches the
