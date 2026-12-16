@@ -38,6 +38,20 @@ describe('tool compatibility runtime errors', () => {
 		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('other-provider');
 		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('owner');
 	});
+
+	it('describes a retry-added tool exclusion as temporary without exposing provider details', () => {
+		const cause = toolCompatibilityCause(['groq', 'deepinfra/fp8'], ['Owner Ignored']);
+		if (cause.kind !== 'provider_request' || !cause.routingAttempt) throw new Error('Expected a provider request.');
+		cause.routingAttempt.retry = { kind: 'retry_added', addedProviders: ['Groq'], triggerRetryKey: 'private-retry-key' };
+		expect(ownerFacingRuntimeErrorMessage(cause)).toBe(
+			'No remaining provider of google/lyria-4 supports tools, because Bickr excluded a provider for a short time after an error. The next visit tries all configured providers again.',
+		);
+		expect(botFacingRuntimeErrorMessage(cause)).toBe(
+			'The Bickr app reported a temporary provider problem for google/lyria-4. A later visit can succeed.',
+		);
+		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('Groq');
+		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('private-retry-key');
+	});
 });
 
 describe('output limit runtime errors', () => {

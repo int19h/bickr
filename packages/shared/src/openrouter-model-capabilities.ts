@@ -382,6 +382,10 @@ export function openRouterModelCapabilities(model: string | undefined): OpenRout
 	return manualOpenRouterModelPolicies[normalized] ?? generatedOpenRouterModelCapabilities.get(normalized) ?? conservativeOpenRouterModelCapabilities;
 }
 
+export function openRouterModelMeasurementId(model: string): string {
+	return normalizedOpenRouterModelId(model).replace(/:(?:nitro|floor)$/, "");
+}
+
 export function openRouterModelHasMeasuredToolSupport(model: string | undefined): boolean {
 	const capabilities = openRouterModelCapabilities(model).requiredToolCalls;
 	if (capabilities.kind !== "provider_matrix") return false;

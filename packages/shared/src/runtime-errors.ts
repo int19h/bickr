@@ -178,6 +178,9 @@ function ownerFacingToolCompatibilityMessage(
 ): string | undefined {
 	const attempt = error.routingAttempt;
 	if (error.providerError?.routingStep?.kind !== "tool_compatibility" || !attempt) return undefined;
+	if (attempt.retry.kind === "retry_added") {
+		return `No remaining provider of ${attempt.requestedModel} supports tools, because Bickr excluded a provider for a short time after an error. The next visit tries all configured providers again.`;
+	}
 	const restricted = attempt.ownerOnly.length > 0 || attempt.ownerIgnore.length > 0;
 	return `No available provider of ${attempt.requestedModel} supports tools. A participant needs tools for its visits. ${restricted
 		? "The configured provider restriction can be the cause; choose another model or change the provider routing."
@@ -264,9 +267,12 @@ export function botFacingRuntimeErrorMessage(error: RuntimeErrorCause | string |
 		case "compaction_reasoning_refusal":
 			return `Context compaction could not select a supported reasoning level: ${compactionReasoningRefusalMessage(error.refusal)}`;
 		case "provider_request":
-			return error.providerError?.routingStep?.kind === "tool_compatibility" && error.routingAttempt
-				? `The Bickr app reported that no available provider of ${error.routingAttempt.requestedModel} supports the tools this participant needs. Visits cannot succeed until this participant's model configuration changes.`
-				: `Inference request failed with status ${error.status} at the configured provider${error.body ? `. Response: ${error.body}` : "."}`;
+			if (error.providerError?.routingStep?.kind === "tool_compatibility" && error.routingAttempt) {
+				return error.routingAttempt.retry.kind === "retry_added"
+					? `The Bickr app reported a temporary provider problem for ${error.routingAttempt.requestedModel}. A later visit can succeed.`
+					: `The Bickr app reported that no available provider of ${error.routingAttempt.requestedModel} supports the tools this participant needs. Visits cannot succeed until this participant's model configuration changes.`;
+			}
+			return `Inference request failed with status ${error.status} at the configured provider${error.body ? `. Response: ${error.body}` : "."}`;
 		case "provider_loop_request": {
 			const cause = botFacingRuntimeErrorMessage(error.cause);
 			if (error.attempts <= 1) {

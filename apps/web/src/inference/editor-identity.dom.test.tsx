@@ -199,7 +199,7 @@ it("ignores a late tool-support answer for an older model and does not block sav
 	expect(box.querySelector(".inference-field-warning")).toBeNull();
 	await act(async () => newer({ support: { kind: "unsupported" } }));
 	expect(box.querySelector(".inference-field-warning")?.textContent).toBe(
-		"Participants need tools for visits. No available provider of this model supports tools, so visits with this model will fail. Choose another model.",
+		"No available provider of google/lyria-3-pro-preview supports tools. Participants need tools for visits, so they cannot use this model. Choose another model.",
 	);
 	expect(box.querySelector(".inference-field-warning")?.getAttribute("role")).toBe("status");
 	expect([...box.querySelectorAll("button")].find((button) => button.textContent === "Save changes")?.disabled).toBe(false);
@@ -321,6 +321,26 @@ it("uses consistent data for a model already saved as inherit", async () => {
 	await advanceToolSupportLookup();
 	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
 	expect(box.querySelector(".inference-field-warning")).not.toBeNull();
+});
+
+it("names the saved direct model in the warning beside its fallback note", async () => {
+	vi.useFakeTimers();
+	const configuration = visitDto("bot", "google/lyria-4");
+	configuration.effectiveModel = "openrouter/free";
+	Object.assign(configuration.fields.model, {
+		effective: "openrouter/free",
+		adjustment: { kind: "model_fell_back", requestedModel: "google/lyria-4", effectiveModel: "openrouter/free" },
+	});
+	await render("cfg_A");
+	await respondConfiguration(configuration);
+	await advanceToolSupportLookup();
+	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind: "unsupported" } }));
+	expect(box.querySelector(".inference-field-adjustment")?.textContent).toBe(
+		"google/lyria-4 cannot use the resolved provider credential, so openrouter/free is in effect.",
+	);
+	expect(box.querySelector(".inference-field-warning")?.textContent).toBe(
+		"No available provider of google/lyria-4 supports tools. Participants need tools for visits, so they cannot use this model. Choose another model.",
+	);
 });
 
 it.each(["translation", "world"] as const)("does not look up or warn about the %s model role", async (kind) => {

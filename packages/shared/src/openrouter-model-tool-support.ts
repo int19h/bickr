@@ -1,5 +1,5 @@
 import { BodyReadTimeoutError, BodySizeLimitError, readBoundedBytes, withBodyDeadline } from "./bounded-body";
-import { openRouterModelHasMeasuredToolSupport } from "./openrouter-model-capabilities";
+import { openRouterModelHasMeasuredToolSupport, openRouterModelMeasurementId } from "./openrouter-model-capabilities";
 import { fetchProviderResponse, ProviderTransportError } from "./provider-transport";
 
 export type OpenRouterModelToolSupport = { kind: "supported" | "unsupported" | "unknown" };
@@ -63,7 +63,7 @@ export function createOpenRouterModelToolSupportLookup(
 			}
 			if (endpoints.length === 0) return { kind: "unknown" } as const;
 			const endpointSupport = endpoints.some(endpointListsTools);
-			return endpointSupport || openRouterModelHasMeasuredToolSupport(normalized)
+			return endpointSupport || openRouterModelHasMeasuredToolSupport(openRouterModelMeasurementId(normalized))
 				? { kind: "supported" } as const
 				: { kind: "unsupported" } as const;
 		});

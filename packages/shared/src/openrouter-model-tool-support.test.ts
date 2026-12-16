@@ -37,6 +37,18 @@ describe("OpenRouter model tool support", () => {
 		expect(await empty("nvidia/switchyard")).toEqual({ kind: "unknown" });
 	});
 
+	it.each(["nitro", "floor"])("uses the base model's measured tool calls for the :%s provider sort shortcut", async (shortcut) => {
+		const fetcher = vi.fn<typeof fetchProviderResponse>(async () => Response.json(endpoints()));
+		const load = createOpenRouterModelToolSupportLookup(fetcher);
+		expect(await load(`ricursiveai/ripple-65b-preview:${shortcut}`)).toEqual({ kind: "supported" });
+		expect(String(fetcher.mock.calls[0]?.[0])).toContain(`ripple-65b-preview%3A${shortcut}/endpoints`);
+	});
+
+	it("keeps :free as a distinct variant rather than borrowing base-model measurements", async () => {
+		const load = createOpenRouterModelToolSupportLookup(async () => Response.json(endpoints()));
+		expect(await load("ricursiveai/ripple-65b-preview:free")).toEqual({ kind: "unsupported" });
+	});
+
 	it("caches completed answers for five minutes and retries failures", async () => {
 		let now = 0;
 		const fetcher = vi.fn<typeof fetchProviderResponse>()

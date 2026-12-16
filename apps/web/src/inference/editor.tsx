@@ -94,7 +94,10 @@ function InferenceConfigurationEditorScreenContent({
 	// The same catalogue the previous editor offered, kept as non-binding
 	// completions: a custom value is still stored exactly as typed.
 	const imageModelsQuery = useApiQuery<{ models: { id: string; name?: string }[] }>("/api/openrouter/image-models", []);
-	const [toolSupportAnswer, setToolSupportAnswer] = useState<OpenRouterModelToolSupport | null>(null);
+	const [toolSupportAnswer, setToolSupportAnswer] = useState<{
+		model: string;
+		support: OpenRouterModelToolSupport;
+	} | null>(null);
 
 	const [modelSuggestions, setModelSuggestions] = useState<string[]>([]);
 	useEffect(() => {
@@ -122,7 +125,7 @@ function InferenceConfigurationEditorScreenContent({
 				{ signal: controller.signal },
 			).then((result) => {
 				if (!controller.signal.aborted && result.ok) {
-					setToolSupportAnswer(result.data.support);
+					setToolSupportAnswer({ model, support: result.data.support });
 				}
 			});
 		}, 400);
@@ -253,8 +256,8 @@ function InferenceConfigurationEditorScreenContent({
 	const parentEntry = dto.path[1] ?? null;
 	const dirty = draftsChanged(drafts, dto.fields);
 	const nameDirty = isCustom && nameDraft.trim() !== dto.identity.name;
-	const toolSupportWarning = toolSupportAnswer?.kind === "unsupported"
-		? "Participants need tools for visits. No available provider of this model supports tools, so visits with this model will fail. Choose another model."
+	const toolSupportWarning = toolSupportAnswer?.support.kind === "unsupported"
+		? `No available provider of ${toolSupportAnswer.model} supports tools. Participants need tools for visits, so they cannot use this model. Choose another model.`
 		: undefined;
 
 	/**
