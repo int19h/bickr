@@ -32,10 +32,12 @@ async function checkPublicRelease(plan, checks, paths, remainingTime, request, r
 	// Send it on the entry and asset requests. It grants no account identity.
 	const headers = plan.environment === "test" ? { cookie: "bickr_test_environment=1" } : {};
 	const get = (path, timeout) => {
-		const requestTimeout = Math.min(timeout, Math.max(0, remainingTime()));
-		requestState.deadlineLimited = requestTimeout < timeout;
+		const remaining = Math.max(0, remainingTime());
+		const requestTimeout = Math.min(timeout, remaining);
+		requestState.deadlineLimited = remaining <= timeout;
+		requestState.signal = AbortSignal.timeout(requestTimeout);
 		return request(`${plan.origin}${path}`, {
-			headers, cache: "no-store", signal: AbortSignal.timeout(requestTimeout),
+			headers, cache: "no-store", signal: requestState.signal,
 		});
 	};
 	const health = await get("/api/runtime/health", 40_000);
@@ -85,16 +87,17 @@ export async function verifyPublicRelease(plan, checks, localHtml, request = fet
 			return { attempts, durationMs: elapsedTime() };
 		} catch (error) {
 			const earlierFailure = lastFailure;
-			lastFailure = error;
+			const cutOff = requestState.deadlineLimited && error === requestState.signal?.reason && error?.name === "TimeoutError";
+			lastFailure = cutOff && earlierFailure ? earlierFailure : error;
 			const durationMs = elapsedTime();
 			const remainingMs = verificationTimeoutMs - durationMs;
 			if (remainingMs <= 0) {
 				console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error)}; time limit reached.`);
-				const cutOff = requestState.deadlineLimited && error?.name === "TimeoutError";
-				throw new PublicReleaseVerificationError(cutOff && earlierFailure ? earlierFailure : error, attempts, durationMs);
+				throw new PublicReleaseVerificationError(lastFailure, attempts, durationMs);
 			}
-			const waitMs = Math.min(retryDelayMs, remainingMs);
-			console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error)}; waiting ${waitMs} ms before the next attempt.`);
+			const nextAttempt = !cutOff && remainingMs > retryDelayMs;
+			const waitMs = nextAttempt ? retryDelayMs : remainingMs;
+			console.error(`Public release verification attempt ${attempts} failed: ${errorMessage(error)}; waiting ${waitMs} ms ${nextAttempt ? "before the next attempt" : "for the time limit"}.`);
 			await wait(waitMs);
 		}
 	}

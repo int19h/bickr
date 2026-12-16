@@ -133,6 +133,50 @@ describe("custom domain release verification", () => {
 		expectRequestSignals(request, timeout);
 	});
 
+	it("keeps the earlier failure when the signal fires just before the clock reaches the limit", async () => {
+		const firstFailure = new Error("specific public failure");
+		let time = 0.5;
+		const controller = new AbortController();
+		const request = vi.fn()
+			.mockImplementationOnce(async () => { time = 114_000.25; throw firstFailure; })
+			.mockImplementationOnce(async (_url, options) => {
+				queueMicrotask(() => controller.abort(new DOMException("Deadline expired", "TimeoutError")));
+				return rejectOnAbort(options.signal, () => { time = 119_990.5; });
+			});
+		const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait).catch((failure) => failure);
+		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
+		expect(error.cause).toBe(firstFailure);
+		expect(error.verification).toEqual({ attempts: 2, durationMs: 120_000 });
+		expect(wait.mock.calls).toEqual([[5_000], [10]]);
+		expect(log).toHaveBeenCalledTimes(2);
+		expect(log.mock.calls[1][0]).toContain("waiting 10 ms for the time limit");
+		expect(log.mock.calls[1][0]).not.toContain("before the next attempt");
+		expectRequestSignals(request, timeout);
+	});
+
+	it("treats a normal request limit equal to the remaining time as a cut-off", async () => {
+		const firstFailure = new Error("specific public failure");
+		let time = 0;
+		const controller = new AbortController();
+		const request = vi.fn()
+			.mockImplementationOnce(async () => { time = 75_000; throw firstFailure; })
+			.mockImplementationOnce(async (_url, options) => {
+				queueMicrotask(() => controller.abort(new DOMException("Deadline expired", "TimeoutError")));
+				return rejectOnAbort(options.signal, () => { time = 120_000.5; });
+			});
+		const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait).catch((failure) => failure);
+		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
+		expect(error.cause).toBe(firstFailure);
+		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 40_000]);
+		expectRequestSignals(request, timeout);
+	});
+
 	it("reports the cut-off itself when no earlier failure exists", async () => {
 		let time = 0.5;
 		let clockReads = 0;
@@ -197,6 +241,23 @@ describe("custom domain release verification", () => {
 		expect(timeout.mock.calls.map(([milliseconds]) => milliseconds)).toEqual([40_000, 1_000]);
 		expectRequestSignals(request, timeout);
 		expect(log).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not promise another attempt when the wait ends at the time limit", async () => {
+		const failure = new Error("public failure");
+		let time = 0;
+		const request = vi.fn(async () => { time = 115_000; throw failure; });
+		const wait = vi.fn(async (milliseconds) => { time += milliseconds; });
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const error = await verifyPublicRelease(plan(), checks, localHtml, request, () => time, wait).catch((caught) => caught);
+		expect(error).toBeInstanceOf(PublicReleaseVerificationError);
+		expect(error.cause).toBe(failure);
+		expect(error.verification).toEqual({ attempts: 1, durationMs: 120_000 });
+		expect(request).toHaveBeenCalledTimes(1);
+		expect(wait).toHaveBeenCalledExactlyOnceWith(5_000);
+		expect(log).toHaveBeenCalledTimes(1);
+		expect(log.mock.calls[0][0]).toContain("waiting 5000 ms for the time limit");
+		expect(log.mock.calls[0][0]).not.toContain("before the next attempt");
 	});
 
 	it("does not repeat a local build with no release marker for the commit", async () => {
