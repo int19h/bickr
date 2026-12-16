@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { JsonObject } from '@bickr/shared/model';
 import { BotRuntime, runtimeSchema } from './bot-runtime';
+import { agentLogFailure } from './agent-log-store';
+import { ownerFacingRuntimeErrorMessage, botFacingRuntimeErrorMessage } from '@bickr/shared/runtime-errors';
 import { RunLiveness, runInactivityMs, untilRunStopped } from './run-liveness';
 import { createRuntimeTestStorage } from './sqlite-test-helper';
 import { testResultContext } from './result-render-context.test-support';
@@ -12,6 +14,7 @@ import { runtimeErrorCause } from '../errors';
 import { routingConfigurationFailure } from './routing-failure';
 import ignoredSingle from '../../../../test/fixtures/openrouter-routing/ignored-single.json';
 import ignoredMultiple from '../../../../test/fixtures/openrouter-routing/ignored-multiple.json';
+import toolCompatibility from '../../../../test/fixtures/openrouter-routing/tool-compatibility.json';
 
 const text = botText('en');
 const settings = {
@@ -242,6 +245,58 @@ describe('routing across provider attempts', () => {
 			});
 			expect(h.dispatches).toHaveLength(5);
 			expect(h.events('provider_retry')).toHaveLength(4);
+		} finally { h.close(); }
+	});
+
+	it('restores owner routing and retries a tool-compatibility failure with attempts left', async () => {
+		const h = await harness(attempt => [
+			() => rateLimit(191),
+			() => Response.json(toolCompatibility, { status: 404 }),
+			loopSuccess,
+		][attempt - 1]!());
+		try {
+			const result = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(9_000);
+			expect(await result).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches).toEqual([
+				{ at: 0, provider: owner },
+				{ at: 0, provider: { ...owner, ignore: ['Baidu'] } },
+				{ at: 9_000, provider: owner },
+			]);
+		} finally { h.close(); }
+	});
+
+	it('restores owner routing for a compaction tool-compatibility failure', async () => {
+		const h = await harness(attempt => [
+			() => rateLimit(191),
+			() => Response.json(toolCompatibility, { status: 404 }),
+			() => Response.json(compactReply(true)),
+		][attempt - 1]!());
+		try {
+			const result = h.compact();
+			await h.firstDispatch;
+			await vi.advanceTimersByTimeAsync(9_000);
+			expect(await result).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches.map(attempt => attempt.provider)).toEqual([owner, { ...owner, ignore: ['Baidu'] }, owner]);
+		} finally { h.close(); }
+	});
+
+	it('uses temporary owner, participant, and agent-log text when the last attempt has a retry-added tool exclusion', async () => {
+		const h = await harness(attempt => attempt === 5 ? Response.json(toolCompatibility, { status: 404 }) : rateLimit(attempt, `Provider ${attempt}`));
+		const ownerMessage = `No remaining provider of ${settings.model} supports tools, because Bickr excluded a provider for a short time after an error. The next visit tries all configured providers again.`;
+		const participantMessage = `The Bickr app reported a temporary provider problem for ${settings.model}. A later visit can succeed.`;
+		try {
+			const error = await h.loop(owner);
+			const cause = runtimeErrorCause(error);
+			expect(cause).toMatchObject({
+				kind: 'provider_loop_request', attempts: 5,
+				cause: { providerError: { routingStep: { kind: 'tool_compatibility' } }, routingAttempt: { retry: { kind: 'retry_added' } } },
+			});
+			expect(routingConfigurationFailure(cause)).toBeUndefined();
+			expect(ownerFacingRuntimeErrorMessage(cause)).toBe(`Inference failed after 5 provider attempts: ${ownerMessage}`);
+			expect(botFacingRuntimeErrorMessage(cause)).toBe(`Inference failed after 5 provider attempts. Last error: ${participantMessage}`);
+			expect(agentLogFailure(error)).toMatchObject({ kind: 'provider_error', status: 404, message: ownerMessage });
+			expect(h.dispatches).toHaveLength(5);
 		} finally { h.close(); }
 	});
 

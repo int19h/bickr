@@ -10934,9 +10934,10 @@ export function providerRequestErrorFromBody(
 	});
 }
 
-const openRouterRoutingSteps = new Map<string, 'allowed_providers' | 'ignored_providers'>([
+const openRouterRoutingSteps = new Map<string, 'allowed_providers' | 'ignored_providers' | 'tool_compatibility'>([
 	['Filter by Allowed Providers', 'allowed_providers'],
 	['Filter by Ignored Providers', 'ignored_providers'],
+	['Filter by Tool Compatibility', 'tool_compatibility'],
 ]);
 
 function providerErrorList(value: unknown): string[] | undefined {

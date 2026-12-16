@@ -164,12 +164,15 @@ export class ProviderRoutingRetry {
 		const routing = this.routing;
 		const action = classifyProviderRetry(error);
 		if (action.kind === 'routing') {
-			if (routing.kind !== 'retry_added' || action.error.providerError.routingStep.kind !== 'ignored_providers') return;
+			const step = action.error.providerError.routingStep.kind;
+			if (routing.kind !== 'retry_added' || (step !== 'ignored_providers' && step !== 'tool_compatibility')) return;
 			this.routing = { kind: 'restored', addedProviders: routing.addedProviders, triggerRetryKey: routing.triggerRetryKey };
 			return {
 				previousRetryKey: routing.triggerRetryKey,
 				delayMs: providerRetryDelayMsForAttempt(attempt + 1),
-				reason: 'Restoring owner routing after retry-added provider ignores excluded every provider.',
+				reason: step === 'tool_compatibility'
+					? 'Restoring owner routing after retry-added provider ignores left no tool-compatible providers.'
+					: 'Restoring owner routing after retry-added provider ignores excluded every provider.',
 			};
 		}
 		if (action.kind === 'ignore' && routing.kind !== 'restored') {

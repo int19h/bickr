@@ -382,6 +382,18 @@ export function openRouterModelCapabilities(model: string | undefined): OpenRout
 	return manualOpenRouterModelPolicies[normalized] ?? generatedOpenRouterModelCapabilities.get(normalized) ?? conservativeOpenRouterModelCapabilities;
 }
 
+export function openRouterModelMeasurementId(model: string): string {
+	return normalizedOpenRouterModelId(model).replace(/:(?:nitro|floor)$/, "");
+}
+
+export function openRouterModelHasMeasuredToolSupport(model: string | undefined): boolean {
+	const capabilities = openRouterModelCapabilities(model).requiredToolCalls;
+	if (capabilities.kind !== "provider_matrix") return false;
+	return capabilities.modelReasoningOff === "supported" || capabilities.providers.some((provider) =>
+		provider.providerDefault.status === "supported" || provider.reasoningOff.status === "supported" || provider.reasoningOn.status === "supported"
+	);
+}
+
 export function openRouterModelPolicy(model: string | undefined, providerRouting?: JsonObject): OpenRouterModelPolicy {
 	const normalized = normalizedOpenRouterModelId(model);
 	if (!normalized) {

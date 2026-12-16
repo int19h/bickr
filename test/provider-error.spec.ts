@@ -4,6 +4,7 @@ import { readProviderErrorBody } from "../workers/agent-runtime/src/provider/sse
 import { providerRetryKey } from "../workers/agent-runtime/src/provider/retry";
 import allowed from "./fixtures/openrouter-routing/allowed.json";
 import ignored from "./fixtures/openrouter-routing/ignored-single.json";
+import toolCompatibility from "./fixtures/openrouter-routing/tool-compatibility.json";
 
 async function httpError(status: number, body: unknown) {
 	const read = await readProviderErrorBody(Response.json(body, { status }), new AbortController().signal);
@@ -27,6 +28,15 @@ describe("provider error boundary", () => {
 		const error = await httpError(404, { diagnostics: "界".repeat(6_000), ...allowed });
 		expect(error.providerError).toBeUndefined();
 		expect(new TextEncoder().encode(error.body).length).toBeLessThanOrEqual(1_203);
+	});
+
+	it("recognizes the tool-compatibility routing step without using provider prose", async () => {
+		const error = await httpError(404, toolCompatibility);
+		expect(error.providerError?.routingStep).toEqual({
+			kind: "tool_compatibility",
+			value: "Filter by Tool Compatibility",
+		});
+		expect(providerRetryKey(error)).toBeNull();
 	});
 
 	it("keeps an unknown step verbatim and does not infer steps from the message", async () => {

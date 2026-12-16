@@ -8301,6 +8301,12 @@ button.avatar-large-preview:not(:disabled),
 	margin: 0;
 }
 
+.inference-field-warning {
+	color: var(--danger);
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
 .inference-secret-actions {
 	display: flex;
 	flex-wrap: wrap;

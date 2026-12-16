@@ -1,6 +1,59 @@
 import { describe, expect, it } from 'vitest';
 import { botFacingRuntimeErrorMessage, isRuntimeErrorCause, ownerFacingRuntimeErrorMessage, type RuntimeErrorCause } from './runtime-errors';
 
+function toolCompatibilityCause(ownerOnly: string[] = [], ownerIgnore: string[] = []): RuntimeErrorCause {
+	return {
+		kind: 'provider_request', status: 404, body: '{"error":{"message":"Provider prose must not appear."}}',
+		providerError: {
+			kind: 'provider_error', status: 404, message: 'Provider prose must not appear.',
+			routingStep: { kind: 'tool_compatibility', value: 'Filter by Tool Compatibility' },
+		},
+		routingAttempt: {
+			requestedModel: 'google/lyria-4', ownerOnly, ownerIgnore,
+			retry: { kind: 'owner' },
+		},
+	};
+}
+
+describe('tool compatibility runtime errors', () => {
+	it('tells the owner how to fix an unrestricted model', () => {
+		const cause = toolCompatibilityCause();
+		const message = 'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. Choose another model.';
+		expect(ownerFacingRuntimeErrorMessage(cause)).toBe(message);
+		expect(ownerFacingRuntimeErrorMessage({ kind: 'provider_compaction_request', cause })).toBe(message);
+		expect(ownerFacingRuntimeErrorMessage({ kind: 'provider_loop_request', attempts: 1, cause })).toBe(message);
+		expect(botFacingRuntimeErrorMessage(cause)).toBe(
+			"The Bickr app reported that no available provider of google/lyria-4 supports the tools this participant needs. Visits cannot succeed until this participant's model configuration changes.",
+		);
+	});
+
+	it('names the owner provider restriction without exposing it to the participant', () => {
+		const cause = toolCompatibilityCause(['google-ai-studio'], ['other-provider']);
+		expect(ownerFacingRuntimeErrorMessage(cause)).toBe(
+			'No available provider of google/lyria-4 supports tools. A participant needs tools for its visits. The configured provider restriction can be the cause; choose another model or change the provider routing.',
+		);
+		expect(botFacingRuntimeErrorMessage(cause)).toBe(
+			"The Bickr app reported that no available provider of google/lyria-4 supports the tools this participant needs. Visits cannot succeed until this participant's model configuration changes.",
+		);
+		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('other-provider');
+		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('owner');
+	});
+
+	it('describes a retry-added tool exclusion as temporary without exposing provider details', () => {
+		const cause = toolCompatibilityCause(['groq', 'deepinfra/fp8'], ['Owner Ignored']);
+		if (cause.kind !== 'provider_request' || !cause.routingAttempt) throw new Error('Expected a provider request.');
+		cause.routingAttempt.retry = { kind: 'retry_added', addedProviders: ['Groq'], triggerRetryKey: 'private-retry-key' };
+		expect(ownerFacingRuntimeErrorMessage(cause)).toBe(
+			'No remaining provider of google/lyria-4 supports tools, because Bickr excluded a provider for a short time after an error. The next visit tries all configured providers again.',
+		);
+		expect(botFacingRuntimeErrorMessage(cause)).toBe(
+			'The Bickr app reported a temporary provider problem for google/lyria-4. A later visit can succeed.',
+		);
+		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('Groq');
+		expect(botFacingRuntimeErrorMessage(cause)).not.toContain('private-retry-key');
+	});
+});
+
 describe('output limit runtime errors', () => {
 	const cause = { kind: 'provider_output_limit', maxCompletionTokens: 5_000, finishReason: 'length', nativeFinishReason: 'MAX_TOKENS' } satisfies RuntimeErrorCause;
 

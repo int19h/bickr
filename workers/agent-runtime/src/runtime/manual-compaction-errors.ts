@@ -1,4 +1,6 @@
 import { RepositoryError } from '@bickr/shared/repository';
+import { ownerFacingRuntimeErrorMessage, toolCompatibilityProviderRequest } from '@bickr/shared/runtime-errors';
+import { runtimeErrorCause } from '../errors';
 import { agentLogFailure } from './agent-log-store';
 
 function validationMessage(issue: string | null): string {
@@ -31,7 +33,10 @@ export function manualCompactionError(error: unknown): RepositoryError | null {
 		case 'timeout': return new RepositoryError('bad_request', 'Compaction timed out. Try again later.', 408, { compactionFailure: { kind: 'timeout' } });
 		case 'interrupted': return new RepositoryError('conflict', 'Compaction was interrupted.', 409, { compactionFailure: { kind: 'interrupted' } });
 		case 'provider_error': {
-			const message = failure.errorType === 'connection'
+			const toolCompatibility = toolCompatibilityProviderRequest(runtimeErrorCause(error));
+			const message = toolCompatibility
+				? ownerFacingRuntimeErrorMessage(toolCompatibility)!
+				: failure.errorType === 'connection'
 				? 'Compaction could not connect to the inference provider. Try again later.'
 				: failure.errorType === 'redirect'
 					? 'The inference provider redirected the compaction request. Set its final HTTPS URL before you try again.'
