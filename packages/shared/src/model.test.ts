@@ -46,6 +46,8 @@ describe("OpenRouter image aspect ratios", () => {
 		expect(openRouterSuggestedImageSizes("google/gemini-3.1-flash-image-preview")).toEqual(["512","1K","2K","4K","0.5K"]);
 		expect(openRouterSuggestedImageAspectRatios("microsoft/mai-image-2.6")).toEqual(["1:1","4:3","3:4","16:9","9:16","3:2","2:3","auto"]);
 		expect(openRouterSuggestedImageSizes("microsoft/mai-image-2.6")).toEqual(["1K","2K","4K","1024x1024"]);
+		expect(openRouterSuggestedImageAspectRatios("meta/muse-image-2")).toEqual(["1:1","2:3","3:2","3:4","4:3","4:5","5:4","9:16","16:9","21:9","1:4","4:1","1:8","8:1","2:1","1:2","19.5:9","9:19.5","20:9","9:20","1:3","2.35:1","3:1","5:2","5:7","7:5","9:21"]);
+		expect(openRouterSuggestedImageSizes("meta/muse-image-2")).toEqual(["1K","2K","1024x1024"]);
 		expect(openRouterSuggestedImageAspectRatios("x-ai/grok-imagine-image-2.0")).toContain("auto");
 		expect(openRouterSuggestedImageAspectRatios("x-ai/grok-imagine-image-2.0")).not.toContain("4:5");
 		expect(openRouterSuggestedImageAspectRatios("x-ai/grok-imagine-image-2.0")).toContain("21:9");
