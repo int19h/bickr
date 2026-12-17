@@ -8,7 +8,7 @@ export type HumanNotificationAudience =
 	| { kind: "subscriptions"; scopes: Array<{ scopeType: HumanSubscriptionScope; scopeId: string }> }
 	| { kind: "world_owners"; worldId: string; excludeUserId: string };
 type Source = { kind: "thread" | "comment" | "bot"; id: string } | { kind: "world"; id: string; revision: number };
-type Event = { audience: HumanNotificationAudience; source: Source; notification: HumanNotificationInsertRow; unified?: boolean };
+type Event = { audience: HumanNotificationAudience; source: Source; notification: HumanNotificationInsertRow; unifiedCursor?: string };
 type Job = { eventSequence: number; eventId: string; eventJson: string; scopeIndex: number; userCursor: string; updatedAt: string };
 type FanoutResult = { pages: number; recipients: number; pending: boolean };
 type WaitUntilContext = { waitUntil(promise: Promise<unknown>): void };
@@ -34,10 +34,7 @@ export async function enqueueHumanNotificationFanout(
 		audience,
 		source: input.source,
 		notification: humanNotificationInsertRow({ ...input.notification, userId: "" }),
-		...(audience.kind === "subscriptions" && audience.scopes.length > 1 ? { unified: true } : {}),
 	};
-	// Old workers ignore this JSON marker and drain every scope. Keeping the
-	// pending index at zero makes mixed-version delivery and rollback safe.
 	await db.prepare(`INSERT OR IGNORE INTO human_notification_fanout
 		(event_id, event_json, scope_index, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`)
 		.bind(eventId, JSON.stringify(event), 0, createdAt, createdAt, new Date(Date.parse(createdAt) + retentionMs).toISOString()).run();
@@ -146,9 +143,12 @@ export async function runHumanNotificationFanout(
 async function deliverPage(db: D1DatabaseLike, job: Job, now: string, direct: boolean): Promise<{ recipients: number; advanced: boolean; nextJob: Job | null }> {
 	const event = JSON.parse(job.eventJson) as Event;
 	const scopeCount = event.audience.kind === "subscriptions" ? event.audience.scopes.length : 1;
-	// The scope-count sentinel existed only in round 1. Rewrite it to the
-	// rollback-safe JSON marker on the next successful page.
-	const unified = event.unified === true || job.scopeIndex >= scopeCount;
+	const freshUnified = event.audience.kind === "subscriptions" && event.audience.scopes.length > 1
+		&& event.unifiedCursor === undefined && job.scopeIndex === 0 && job.userCursor === "";
+	// A later page is unified only while the cursor still equals the one written
+	// by unified delivery. Any old-worker cursor drains per scope from its position.
+	const unified = freshUnified || (event.audience.kind === "subscriptions" && job.scopeIndex === 0
+		&& job.userCursor !== "" && event.unifiedCursor === job.userCursor);
 	const users = await audiencePage(db, event, job, unified);
 	const scopeDone = users.length < humanNotificationFanoutPageSize;
 	const nextScope = unified ? 0 : scopeDone ? job.scopeIndex + 1 : job.scopeIndex;
@@ -160,10 +160,10 @@ async function deliverPage(db: D1DatabaseLike, job: Job, now: string, direct: bo
 	// delivery needs its own SQL fence. Only thread/comment sources can be staged.
 	const sourceGuard = event.source.kind === "thread" || event.source.kind === "comment" ? `AND ${sourcePresentSql(event.source)}` : "";
 	statements.push(db.prepare(`UPDATE human_notification_fanout SET scope_index = ?, user_cursor = ?,
-		phase = ?, event_json = CASE WHEN ? THEN NULL WHEN ? THEN json_set(event_json, '$.unified', json('true')) ELSE event_json END, updated_at = ?
+		phase = ?, event_json = CASE WHEN ? THEN NULL WHEN ? THEN json_set(event_json, '$.unifiedCursor', ?) ELSE event_json END, updated_at = ?
 		WHERE event_id = ? AND phase = 'pending' AND scope_index = ? AND user_cursor = ?
 		${sourceGuard} ${direct ? `AND ${maintenanceOffSql}` : ""}`)
-		.bind(nextScope, nextCursor, complete ? "complete" : "pending", complete ? 1 : 0, unified ? 1 : 0, now,
+		.bind(nextScope, nextCursor, complete ? "complete" : "pending", complete ? 1 : 0, unified ? 1 : 0, unified ? nextCursor : null, now,
 			job.eventId, job.scopeIndex, job.userCursor, ...(sourceGuard ? [event.source.id] : [])));
 	const results = await db.batch(statements);
 	const advanced = Boolean(results[results.length - 1]?.meta?.changes);
@@ -177,7 +177,7 @@ async function deliverPage(db: D1DatabaseLike, job: Job, now: string, direct: bo
 	return {
 		recipients: users.length ? results[0]?.meta?.changes ?? 0 : 0,
 		advanced,
-		nextJob: advanced && !complete ? { ...job, eventJson: unified ? JSON.stringify({ ...event, unified: true }) : job.eventJson,
+		nextJob: advanced && !complete ? { ...job, eventJson: unified ? JSON.stringify({ ...event, unifiedCursor: nextCursor }) : job.eventJson,
 			scopeIndex: nextScope, userCursor: nextCursor, updatedAt: now } : null,
 	};
 }

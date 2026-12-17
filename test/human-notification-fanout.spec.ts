@@ -4,6 +4,7 @@ import { deliverHumanNotificationFanout, enqueueHumanNotificationFanout, runHuma
 import { substringIndexFields } from "@bickr/shared/indexed-substring-search";
 import type { D1DatabaseLike, D1PreparedStatementLike } from "@bickr/shared/storage";
 import { resetD1Schema } from "./helpers/d1-schema";
+import { runHumanNotificationFanout as runLegacyHumanNotificationFanout } from "./fixtures/human-notification-fanout-31bef9c5";
 
 const db = env.BICKR_D1 as unknown as D1DatabaseLike;
 const createdAt = "2026-10-01T00:00:00.000Z";
@@ -55,6 +56,27 @@ async function members(owners: string[]) {
 }
 
 async function count() { return (await db.prepare("SELECT COUNT(*) AS n FROM human_notifications").first<{ n: number }>())!.n; }
+
+async function overlappingAudience() {
+	const ids = await recipients(170);
+	await db.prepare("DELETE FROM human_subscriptions").run();
+	for (let start = 0; start < ids.length; start += 50) {
+		await db.batch(ids.slice(start, start + 50).flatMap((id, offset) => {
+			const index = start + offset;
+			return [
+				...(index >= 50 ? [db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
+					VALUES (?, ?, ?, 'world', ?, 1, 0, ?, ?)`).bind(`world:${id}`, id, worldId, worldId, createdAt, createdAt)] : []),
+				...(index < 120 ? [db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
+					VALUES (?, ?, ?, 'bot', 'bot_a', 1, 0, ?, ?)`).bind(`bot:${id}`, id, worldId, createdAt, createdAt)] : []),
+			];
+		}));
+	}
+	return { ...input, audience: { kind: "subscriptions" as const, scopes: [...input.audience.scopes, { scopeType: "bot" as const, scopeId: "bot_a" }] } };
+}
+
+async function expectCompleteOverlappingDelivery() {
+	expect(await db.prepare(`SELECT COUNT(*) AS rows, COUNT(DISTINCT user_id || ':' || event_key) AS deliveries FROM human_notifications`).first()).toEqual({ rows: 170, deliveries: 170 });
+}
 
 async function createCommentSource() {
 	await db.batch([
@@ -315,13 +337,13 @@ describe("human notification direct delivery and unified fanout", () => {
 		await db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
 			SELECT subscription_id || '-bot', user_id,world_id,'bot','bot_a',active,auto_created,created_at,updated_at FROM human_subscriptions`).run();
 		const eventId = await enqueueHumanNotificationFanout(db, { ...input, audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "bot", scopeId: "bot_a" }] } });
-		await db.prepare("UPDATE human_notification_fanout SET scope_index = 0, event_json = json_remove(event_json, '$.unified') WHERE event_id = ?").bind(eventId).run();
+		await db.prepare("UPDATE human_notification_fanout SET scope_index = 0, event_json = json_remove(event_json, '$.unifiedCursor') WHERE event_id = ?").bind(eventId).run();
 		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
 		for (let attempt = 0; attempt < 6; attempt += 1) {
 			if (!(await runHumanNotificationFanout(db, now, { maxPages: 1 })).pending) break;
 		}
 		expect(await count()).toBe(60);
-		expect(await db.prepare("SELECT phase, scope_index FROM human_notification_fanout WHERE event_id = ?").bind(eventId).first()).toEqual({ phase: "complete", scope_index: 2 });
+		expect(await db.prepare("SELECT phase, scope_index FROM human_notification_fanout WHERE event_id = ?").bind(eventId).first()).toEqual({ phase: "complete", scope_index: 0 });
 	});
 
 	it("fences direct delivery overlapping the recovery pump", async () => {
@@ -522,20 +544,40 @@ describe("human notification recovery scheduling and compatibility", () => {
 		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
 		expect(await db.prepare("SELECT scope_index FROM human_notification_fanout WHERE event_id = ?").bind(eventId).first()).toEqual({ scope_index: 0 });
 		// Old workers ignore the marker and take the legacy per-scope branch.
-		await db.prepare("UPDATE human_notification_fanout SET event_json = json_remove(event_json, '$.unified') WHERE event_id = ?").bind(eventId).run();
+		await db.prepare("UPDATE human_notification_fanout SET event_json = json_remove(event_json, '$.unifiedCursor') WHERE event_id = ?").bind(eventId).run();
 		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ recipients: 70, pending: false });
 		expect(await count()).toBe(120);
 	});
+});
 
-	it("upgrades a round-1 sentinel cursor to the rollback-safe marker", async () => {
-		await recipients(120);
-		await db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
-			SELECT subscription_id || '-bot', user_id,world_id,'bot','bot_a',active,auto_created,created_at,updated_at FROM human_subscriptions`).run();
-		const eventId = await enqueueHumanNotificationFanout(db, { ...input, audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "bot", scopeId: "bot_a" }] } });
-		await db.prepare("UPDATE human_notification_fanout SET scope_index = 2, event_json = json_remove(event_json, '$.unified') WHERE event_id = ?").bind(eventId).run();
+
+describe("human notification mixed-version cursor ownership", () => {
+	it("drains safely when the real old worker goes first and the new worker follows", async () => {
+		const event = await overlappingAudience();
+		await enqueueHumanNotificationFanout(db, event);
+		expect(await runLegacyHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
+		expect(await db.prepare("SELECT user_cursor FROM human_notification_fanout").first()).toEqual({ user_cursor: "usr_0099" });
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ recipients: 120, pending: false });
+		await expectCompleteOverlappingDelivery();
+	});
+
+	it("drains safely when the new worker goes first and the real old worker follows", async () => {
+		const event = await overlappingAudience();
+		await enqueueHumanNotificationFanout(db, event);
+		expect(await db.prepare("SELECT json_extract(event_json, '$.unifiedCursor') AS cursor FROM human_notification_fanout").first()).toEqual({ cursor: null });
 		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
-		expect(await db.prepare("SELECT scope_index, json_extract(event_json, '$.unified') AS unified FROM human_notification_fanout WHERE event_id = ?").bind(eventId).first()).toEqual({ scope_index: 0, unified: 1 });
+		expect(await db.prepare("SELECT json_extract(event_json, '$.unifiedCursor') AS cursor FROM human_notification_fanout").first()).toEqual({ cursor: "usr_0049" });
+		expect(await runLegacyHumanNotificationFanout(db, now)).toMatchObject({ recipients: 120, pending: false });
+		await expectCompleteOverlappingDelivery();
+	});
+
+	it("drains safely through new, real old, then new ownership", async () => {
+		const event = await overlappingAudience();
+		await enqueueHumanNotificationFanout(db, event);
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
+		expect(await runLegacyHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
+		expect(await db.prepare("SELECT user_cursor, json_extract(event_json, '$.unifiedCursor') AS unifiedCursor FROM human_notification_fanout").first()).toEqual({ user_cursor: "usr_0099", unifiedCursor: "usr_0049" });
 		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ recipients: 70, pending: false });
-		expect(await count()).toBe(120);
+		await expectCompleteOverlappingDelivery();
 	});
 });
