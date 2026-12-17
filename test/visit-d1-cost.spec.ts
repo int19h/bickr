@@ -20,7 +20,7 @@ const count = (calls: RecordedStatement[], fragment: string) => calls.filter(cal
 describe('D1 cost of one visit', () => {
 	it('reads per-visit facts once and keeps per-round reads to one statement each', async () => {
 		const fixture = await visitFixture('cost');
-		const { outcome, calls } = await recordVisit(fixture.participant.id, readingScript(fixture));
+		const { outcome, calls, deliveryCalls } = await recordVisit(fixture.participant.id, readingScript(fixture));
 		expect(outcome.run, JSON.stringify(outcome)).toMatchObject({ status: 'completed' });
 		// Set to true to print the per-site counts used in the D1 cost report.
 		// Run vitest with --disableConsoleIntercept to see the output.
@@ -29,6 +29,7 @@ describe('D1 cost of one visit', () => {
 			console.log(JSON.stringify({
 				calls: { start: bindingCalls(calls, 'start'), loop: bindingCalls(calls, 'loop'), after: bindingCalls(calls, 'after') },
 				statements: { start: sqlStatements(calls, 'start'), loop: sqlStatements(calls, 'loop'), after: sqlStatements(calls, 'after') },
+				delivery: { calls: deliveryCalls.length, statements: deliveryCalls.reduce((total, call) => total + call.statements, 0) },
 				start: statementCounts(calls, 'start'),
 				loop: statementCounts(calls, 'loop'),
 			}, null, 1));
@@ -60,6 +61,11 @@ describe('D1 cost of one visit', () => {
 		// 27 start and 108 loop calls, 28 start and 128 loop statements.
 		expect(bindingCalls(calls, 'start')).toBeLessThanOrEqual(18);
 		expect(bindingCalls(calls, 'loop')).toBeLessThanOrEqual(75);
+		// Delivery has its own budget outside the visit. A one-page event needs
+		// one job read, one audience read and one two-statement batch. The reply
+		// and vote therefore make exactly six calls and eight statements total.
+		expect(deliveryCalls).toHaveLength(6);
+		expect(deliveryCalls.reduce((total, call) => total + call.statements, 0)).toBe(8);
 		// The run claim and the usage export batch each end with one read of the
 		// maintenance condition, in the same transaction, so the caller can tell
 		// a held write from a refused one. Each adds one statement and no binding

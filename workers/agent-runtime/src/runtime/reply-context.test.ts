@@ -401,7 +401,7 @@ describe('comment reads with reply context', () => {
 			const events = new RuntimeEventsStore(storage);
 			const messages = new RuntimeMessageStore(storage);
 			const { env, prepare, get } = fixture([]);
-			const runtime = new RuntimeTools({ env, appendEvent: events.appendEvent.bind(events),
+			const runtime = new RuntimeTools({ env, notificationDb: env.BICKR_D1, waitUntil: () => {}, appendEvent: events.appendEvent.bind(events),
 				throwIfStopped() {}, markToolReading() {}, recordMutationIdentity() {},
 				readCommentTreeTokenBudget: async () => 250_000, resultContextScope: async () => new ResultContextScope(),
 			} as unknown as RuntimeToolsRuntime);
@@ -456,7 +456,7 @@ describe('comment reads with reply context', () => {
 			const events = new RuntimeEventsStore(storage);
 			const { env } = fixture([]);
 			const vectorSearchBots = vi.fn(async () => []);
-			const runtime = new RuntimeTools({ env, vectorSearchBots, appendEvent: events.appendEvent.bind(events),
+			const runtime = new RuntimeTools({ env, notificationDb: env.BICKR_D1, waitUntil: () => {}, vectorSearchBots, appendEvent: events.appendEvent.bind(events),
 				throwIfStopped() {}, markToolReading() {}, recordMutationIdentity() {},
 				readCommentTreeTokenBudget: async () => 250_000, resultContextScope: async () => new ResultContextScope(),
 			} as unknown as RuntimeToolsRuntime);
@@ -525,7 +525,8 @@ describe('comment reads with reply context', () => {
 			const messages = new RuntimeMessageStore(storage);
 			for (const scenario of cases) for (const budget of [1, 250_000]) {
 				writes.length = 0;
-				const runtime = { env: fixture(scenario.threads).env, appendEvent: events.appendEvent.bind(events),
+				const environment = fixture(scenario.threads).env;
+				const runtime = { env: environment, notificationDb: environment.BICKR_D1, waitUntil: () => {}, appendEvent: events.appendEvent.bind(events),
 					replaceEventPayload: events.replaceEventPayload.bind(events),
 					throwIfStopped() {}, markToolReading() {}, recordMutationIdentity() {}, readCommentTreeTokenBudget: async () => budget,
 					resultContextScope: async () => new ResultContextScope() } as unknown as RuntimeToolsRuntime;

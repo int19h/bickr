@@ -91,7 +91,7 @@ type CoordinatorObject = { fetch(request: Request): Promise<Response>; alarm(): 
  * coordinator's storage-backed paths (mutation receipts, wake rows and
  * projections) run as they do in production.
  */
-function localNamespace(make: (state: DurableObjectState) => CoordinatorObject) {
+function localNamespace(make: (state: DurableObjectState) => CoordinatorObject, waitUntil: (promise: Promise<unknown>) => void) {
 	const objects = new Map<string, { object: CoordinatorObject; storage: DurableObjectStorage }>();
 	const namespace = {
 		idFromName: (name: string) => ({ name, toString: () => name, equals: (other: { toString(): string }) => other.toString() === name }),
@@ -100,7 +100,7 @@ function localNamespace(make: (state: DurableObjectState) => CoordinatorObject) 
 			let entry = objects.get(key);
 			if (!entry) {
 				const { storage } = memoryDurableStorage();
-				entry = { object: make({ id, storage } as unknown as DurableObjectState), storage };
+				entry = { object: make({ id, storage, waitUntil } as unknown as DurableObjectState), storage };
 				objects.set(key, entry);
 			}
 			const { object } = entry;
@@ -200,6 +200,17 @@ export type VisitOutcome = {
 	runtimeState: Record<string, unknown>;
 };
 
+/** Identify one direct fanout read or batch independently of task timing. */
+function isNotificationDelivery(sqls: string[]): boolean {
+	return sqls.some(sql =>
+		(sql.startsWith('SELECT sequence AS eventSequence') && sql.includes('WHERE event_id = ?'))
+		|| sql.startsWith('WITH RECURSIVE audience')
+		|| sql.startsWith('SELECT user_id AS userId FROM human_subscriptions')
+		|| sql.startsWith('INSERT INTO human_notifications')
+		|| sql.startsWith('UPDATE human_notification_fanout')
+	);
+}
+
 /**
  * Run one scheduled visit through the real Durable Object. Every D1 statement
  * that the object and the forum coordinator send is recorded. The phase
@@ -210,6 +221,7 @@ export type VisitOutcome = {
  * errors come from. `beforeRound(round)` runs before the provider answers
  * stream request `round` (0-based). `forumResponse` can replace the forum
  * Worker's answer after the Worker served the request, as a lost reply does.
+ * Background notification delivery is awaited and returned separately.
  */
 export async function recordVisit(
 	botId: string,
@@ -219,8 +231,10 @@ export async function recordVisit(
 		beforeRound?: (round: number) => Promise<void>;
 		forumResponse?: (request: Request, response: Response) => Promise<Response>;
 	} = {},
-): Promise<{ outcome: VisitOutcome; calls: RecordedStatement[] }> {
+): Promise<{ outcome: VisitOutcome; calls: RecordedStatement[]; deliveryCalls: RecordedStatement[] }> {
 	const calls: RecordedStatement[] = [];
+	const deliveryCalls: RecordedStatement[] = [];
+	const backgroundTasks: Promise<unknown>[] = [];
 	let phase = 'start';
 	const faults = (options.faults ?? []).map(fault => ({ ...fault }));
 	const stub = namespace.get(namespace.idFromName(botId));
@@ -228,8 +242,9 @@ export async function recordVisit(
 		const runtime = instance as unknown as LocalRuntime;
 		const originalEnv = runtime.env;
 		const intercepted = interceptD1(originalEnv.BICKR_D1, (sqls) => {
-			// D1 counts a batch as one query, so record it once.
-			calls.push({ phase, sql: sqls.length === 1 ? sqls[0]! : `BATCH(${sqls.length}) ${sqls.join('; ')}`, site: applicationSite(4), statements: sqls.length });
+			// D1 counts a batch as one query, so record it once. Delivery has a
+			// separate budget and never depends on which phase ran the background task.
+			(isNotificationDelivery(sqls) ? deliveryCalls : calls).push({ phase, sql: sqls.length === 1 ? sqls[0]! : `BATCH(${sqls.length}) ${sqls.join('; ')}`, site: applicationSite(4), statements: sqls.length });
 			const fault = faults.find(entry => entry.times > 0 && sqls.some(sql => sql.includes(entry.sql)));
 			if (fault) {
 				fault.times -= 1;
@@ -261,8 +276,8 @@ export async function recordVisit(
 			// normal visit does not reach. A call fails the visit loudly.
 			AGENT_RUNTIME_SERVICE: { fetch: async (request: Request) => { throw new Error(`Unexpected runtime service call: ${request.url}`); } },
 		} as unknown as ForumWorkerEnv;
-		const forums = localNamespace(state => new ForumCoordinator(state, forumEnv));
-		const worlds = localNamespace(state => new WorldCoordinator(state, forumEnv));
+		const forums = localNamespace(state => new ForumCoordinator(state, forumEnv), promise => { backgroundTasks.push(promise); });
+		const worlds = localNamespace(state => new WorldCoordinator(state, forumEnv), promise => { backgroundTasks.push(promise); });
 		forumEnv.FORUM_COORDINATOR = forums.namespace;
 		forumEnv.WORLD_COORDINATOR = worlds.namespace;
 		runtime.env = {
@@ -288,6 +303,8 @@ export async function recordVisit(
 			phase = 'after';
 			await forums.runAlarms();
 			await worlds.runAlarms();
+			phase = 'delivery';
+			await Promise.all(backgroundTasks);
 			const events = state.storage.sql.exec<{ type: string; payload_json: string }>("SELECT type, payload_json FROM events WHERE type != 'provider_request' ORDER BY seq").toArray()
 				.map(row => ({ type: row.type, payload: JSON.parse(row.payload_json) as Record<string, unknown> }));
 			const runtimeState = Object.fromEntries(state.storage.sql.exec<{ key: string; value_json: string }>('SELECT key, value_json FROM runtime_state').toArray()
@@ -298,7 +315,7 @@ export async function recordVisit(
 			runtime.env = originalEnv;
 		}
 	});
-	return { outcome, calls };
+	return { outcome, calls, deliveryCalls };
 }
 
 /** Binding calls in one phase. A batch is one call. */

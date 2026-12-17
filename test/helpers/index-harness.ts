@@ -2014,6 +2014,7 @@ export function testRuntimeForToolExecution(): BotRuntime {
 			storage: {
 				sql: memoryRuntimeSql(),
 			},
+			waitUntil: (promise: Promise<unknown>) => { void promise; },
 		},
 		events,
 		appendEvent: (runId: string, type: string, payload: unknown) => {

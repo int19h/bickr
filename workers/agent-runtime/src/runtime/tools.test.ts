@@ -364,6 +364,8 @@ function toolExecutionRecorder() {
 			BICKR_D1: { prepare: unreachable("a D1 statement") },
 			BICKR_KV: { get: unreachable("a KV read"), put: unreachable("a KV write") },
 		} as unknown as RuntimeToolsRuntime["env"],
+		notificationDb: { prepare: unreachable("a D1 statement") } as unknown as RuntimeToolsRuntime["notificationDb"],
+		waitUntil: () => {},
 		appendEvent: (runId, type, payload) => {
 			seq += 1;
 			const event: BotRuntimeEvent = { seq, runId, type, payload, tokenEstimate: 0, createdAt: "2026-09-01T00:00:00.000Z" };

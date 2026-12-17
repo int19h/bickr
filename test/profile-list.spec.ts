@@ -107,6 +107,8 @@ async function fetchSnapshotPage(db: RuntimeToolsRuntime["env"]["BICKR_D1"], arg
 	const unused = () => { throw new Error("Unexpected capability in list_profiles."); };
 	const tools = new RuntimeTools({
 		env: { BICKR_D1: db, BICKR_KV: testEnv.BICKR_KV },
+		notificationDb: db,
+		waitUntil: () => {},
 		appendEvent: (runId, type, payload) => ({ seq: 1, runId, type, payload, tokenEstimate: 0, createdAt: now }),
 		replaceEventPayload: unused, throwIfStopped() {}, forumService: unused, vectorSearchBots: unused,
 		readCommentTreeTokenBudget: async () => budget, resultContextScope: async () => new ResultContextScope(),

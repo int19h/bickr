@@ -122,8 +122,8 @@ import {
 
 export type RuntimeToolsRuntime = {
 	env: RuntimeDataBindings;
-	notificationDb?: D1DatabaseLike;
-	waitUntil?(promise: Promise<unknown>): void;
+	notificationDb: D1DatabaseLike;
+	waitUntil(promise: Promise<unknown>): void;
 	appendEvent(runId: string, type: 'tool_call' | 'tool_result', payload: unknown): BotRuntimeEvent;
 	replaceEventPayload(event: BotRuntimeEvent, payload: unknown): BotRuntimeEvent;
 	throwIfStopped(runId: string, signal: AbortSignal): void;
@@ -739,7 +739,7 @@ export class RuntimeTools {
 					this.runtime.markToolDispatched();
 					dispatched = true;
 				}, onHumanNotificationEvent: (eventId: string) => {
-					if (this.runtime.waitUntil) scheduleHumanNotificationFanout({ waitUntil: this.runtime.waitUntil }, this.runtime.notificationDb ?? this.runtime.env.BICKR_D1, eventId);
+					scheduleHumanNotificationFanout({ waitUntil: this.runtime.waitUntil }, this.runtime.notificationDb, eventId);
 				} };
 				const follow = shouldFollow
 					? await followBot(this.runtime.env.BICKR_KV, this.runtime.env.BICKR_D1, bot.id, profile.id, undefined, options)

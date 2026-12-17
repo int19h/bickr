@@ -57,19 +57,16 @@ export async function deliverHumanNotificationFanout(db: D1DatabaseLike, eventId
 	let pages = 0;
 	let recipients = 0;
 	let pending = false;
-	while (pages < humanNotificationDirectPageLimit) {
-		const job = await db.prepare(`SELECT sequence AS eventSequence, event_id AS eventId, event_json AS eventJson,
-			scope_index AS scopeIndex, user_cursor AS userCursor, updated_at AS updatedAt FROM human_notification_fanout
-			WHERE event_id = ? AND phase = 'pending' AND expires_at > ?`).bind(eventId, now).first<Job>();
-		if (!job) {
-			pending = false;
-			break;
-		}
+	let job = await db.prepare(`SELECT sequence AS eventSequence, event_id AS eventId, event_json AS eventJson,
+		scope_index AS scopeIndex, user_cursor AS userCursor, updated_at AS updatedAt FROM human_notification_fanout
+		WHERE event_id = ? AND phase = 'pending' AND expires_at > ?`).bind(eventId, now).first<Job>();
+	while (job && pages < humanNotificationDirectPageLimit) {
 		const delivered = await deliverPage(db, job, now, true);
 		pages += 1;
 		recipients += delivered.recipients;
 		pending = !delivered.advanced || delivered.nextJob !== null;
 		if (!delivered.advanced) break;
+		job = delivered.nextJob;
 	}
 	return { pages, recipients, pending };
 }

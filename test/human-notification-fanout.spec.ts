@@ -581,3 +581,29 @@ describe("human notification mixed-version cursor ownership", () => {
 		await expectCompleteOverlappingDelivery();
 	});
 });
+
+
+describe("human notification direct delivery call count", () => {
+	it("uses one job read, one audience read and one batch for a one-page event", async () => {
+		await recipients(1);
+		const eventId = await enqueueHumanNotificationFanout(db, input);
+		let jobReads = 0;
+		let audienceReads = 0;
+		let batches = 0;
+		const measured: D1DatabaseLike = {
+			prepare: sql => db.prepare(sql),
+			batch: async statements => {
+				batches += 1;
+				return db.batch(statements);
+			},
+		};
+		const originalPrepare = measured.prepare;
+		measured.prepare = sql => {
+			if (sql.startsWith("SELECT sequence AS eventSequence") && sql.includes("WHERE event_id = ? AND phase = 'pending'")) jobReads += 1;
+			if (sql.startsWith("SELECT user_id AS userId FROM human_subscriptions") || sql.startsWith("WITH RECURSIVE audience")) audienceReads += 1;
+			return originalPrepare(sql);
+		};
+		expect(await deliverHumanNotificationFanout(measured, eventId, now)).toEqual({ pages: 1, recipients: 1, pending: false });
+		expect({ jobReads, audienceReads, batches }).toEqual({ jobReads: 1, audienceReads: 1, batches: 1 });
+	});
+});

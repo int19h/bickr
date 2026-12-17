@@ -792,6 +792,8 @@ describe("Tick limits and recovery", () => {
 			markToolReading: () => {},
 			recordMutationIdentity: () => {},
 			env: { BICKR_D1: testEnv.BICKR_D1, BICKR_KV: testEnv.BICKR_KV },
+			notificationDb: testEnv.BICKR_D1,
+			waitUntil: () => {},
 			listNotes: unreachable("notes"),
 			readNote: unreachable("notes"),
 			writeNote: unreachable("notes"),
