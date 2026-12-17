@@ -66,7 +66,8 @@ describe('D1 cost of one visit', () => {
 		// and vote therefore make exactly six calls and eight statements total.
 		expect(deliveryCalls).toHaveLength(6);
 		expect(deliveryCalls.reduce((total, call) => total + call.statements, 0)).toBe(8);
-		// The combined total includes coordinator cleanup and both deliveries.
+		// The combined total includes coordinator cleanup and both deliveries. Every
+		// recorded array counts, including an unclassified call in the delivery phase.
 		expect(bindingCalls(calls, 'start') + bindingCalls(calls, 'loop') + bindingCalls(calls, 'after') + deliveryCalls.length).toBeLessThanOrEqual(101);
 		expect(sqlStatements(calls, 'start') + sqlStatements(calls, 'loop') + sqlStatements(calls, 'after') + deliveryCalls.reduce((total, call) => total + call.statements, 0)).toBeLessThanOrEqual(127);
 		// The run claim and the usage export batch each end with one read of the
@@ -75,6 +76,22 @@ describe('D1 cost of one visit', () => {
 		// call.
 		expect(sqlStatements(calls, 'start')).toBeLessThanOrEqual(20);
 		expect(sqlStatements(calls, 'loop')).toBeLessThanOrEqual(96);
+	});
+
+	it('waits for a slow runtime follow delivery before reporting its cost', async () => {
+		const fixture = await visitFixture('follow-cost');
+		const target = await testEnv.BICKR_D1.prepare('SELECT handle FROM bots_index WHERE bot_id = (SELECT author_bot_id FROM comments_index WHERE comment_id = ?)').bind(fixture.comments[0]!.id).first<{ handle: string }>();
+		const { outcome, deliveryCalls } = await recordVisit(fixture.participant.id, [
+			[{ id: 'call-follow', name: 'follow_profile', args: { targets: [{ username: target!.handle, reason: 'Follow for the cost test.' }] } }],
+			[{ id: 'call-log-off', name: 'log_off', args: { reason: 'Done for now.' } }],
+		], { onDelivery: async () => { await new Promise(resolve => setTimeout(resolve, 50)); } });
+		expect(outcome.run, JSON.stringify(outcome.run)).toMatchObject({ status: 'completed' });
+		expect(deliveryCalls).toHaveLength(3);
+		expect(deliveryCalls.reduce((total, call) => total + call.statements, 0)).toBe(4);
+		expect(await testEnv.BICKR_D1.prepare("SELECT COUNT(*) AS count FROM human_notifications WHERE notification_type = 'bot_followed'").first()).toEqual({ count: 1 });
+		const returned = deliveryCalls.length;
+		await new Promise(resolve => setTimeout(resolve, 100));
+		expect(deliveryCalls).toHaveLength(returned);
 	});
 
 	it('stops a visit whose participant is deleted between rounds before its next tool runs', async () => {

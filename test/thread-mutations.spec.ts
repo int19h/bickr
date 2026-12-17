@@ -7,7 +7,8 @@ import { RepositoryError } from "@bickr/shared/repository";
 import { parseInstructionIssue } from "@bickr/shared/instruction-issues";
 import { type ForumDocument } from "@bickr/shared/model";
 import { clearKv, resetD1Schema } from "./helpers/d1-schema";
-import { authCookie, createBotForTest, createCommentForTest, createForumForTest, createThreadForTest, ExclusiveOperationQueue, handleForumCoordinatorRequest, jsonRequest, kvKeys, memoryDurableStorage, requiredLt, seedWorld, testEnv } from "./helpers/index-harness";
+import { authCookie, createBotForTest, createCommentForTest, createForumForTest, createThreadForTest, deferred, ExclusiveOperationQueue, handleForumCoordinatorRequest, jsonRequest, kvKeys, memoryDurableStorage, requiredLt, seedWorld, testEnv } from "./helpers/index-harness";
+import { interceptD1 } from "./helpers/visit-recorder";
 
 beforeEach(async () => { await resetD1Schema(testEnv.BICKR_D1); await clearKv(testEnv.BICKR_KV); });
 
@@ -145,6 +146,55 @@ describe("durable thread mutations", () => {
 		await expectCommittedResultUnavailable(await handleForumCoordinatorRequest(request(), env, creator));
 		expect((await handleForumCoordinatorRequest(request(), env, creator)).status).toBe(201);
 		expect(await testEnv.BICKR_D1.prepare(`SELECT count(*) AS count FROM threads_index WHERE forum_id = ? AND title = ?`).bind(f.forum.id, "Created once").first()).toEqual({ count: 1 });
+	});
+
+	it("delivers a handed-off thread once after the sender's cleanup", async () => {
+		const f = await fixture();
+		const order: string[] = [];
+		const firstRead = deferred<void>();
+		const releaseFirstRead = deferred<void>();
+		const tasks: Promise<unknown>[] = [];
+		const db = interceptD1(testEnv.BICKR_D1, async sqls => {
+			if (sqls.some(sql => sql.startsWith("SELECT sequence AS eventSequence"))) {
+				order.push("first-delivery-read");
+				firstRead.resolve();
+				await releaseFirstRead.promise;
+			} else if (sqls.some(sql => sql.includes("DELETE FROM thread_mutation_wakes"))) {
+				order.push("cleanup");
+			}
+		});
+		const owners = new Map<string, ReturnType<typeof f.context> & { waitUntil(promise: Promise<unknown>): void }>();
+		let loseResponse = true;
+		const namespace = {
+			idFromName: (id: string) => id as unknown as DurableObjectId,
+			get: (id: DurableObjectId) => ({ fetch: async (request: Request) => {
+				const key = String(id);
+				if (!owners.has(key)) owners.set(key, { ...f.context(), objectId: key, storage: memoryDurableStorage().storage,
+					waitUntil: (promise: Promise<unknown>) => { tasks.push(promise); },
+				});
+				const response = await handleForumCoordinatorRequest(request, { ...f.env, BICKR_D1: db }, owners.get(key)!);
+				if (loseResponse) { loseResponse = false; throw new Error("Lost handoff response"); }
+				return response;
+			} }),
+		} as unknown as DurableObjectNamespace;
+		const request = () => jsonRequest(`https://internal.bickr/forums/${f.forum.id}/threads`, "POST", { title: requiredLt("Created once"), body: requiredLt("Root body") }, undefined, { "x-bickr-bot-id": f.bot.id, "x-bickr-idempotency-key": "creation-retry" });
+		const creator = { ...f.context(), objectId: f.forum.id, waitUntil: (promise: Promise<unknown>) => { tasks.push(promise); } } as ReturnType<typeof f.context> & { waitUntil(promise: Promise<unknown>): void };
+		const env = { ...f.env, BICKR_D1: db, FORUM_COORDINATOR: namespace };
+		await expectCommittedResultUnavailable(await handleForumCoordinatorRequest(request(), env, creator));
+		expect(order).not.toContain("first-delivery-read");
+		const pendingResponse = handleForumCoordinatorRequest(request(), env, creator);
+		await firstRead.promise;
+		expect(order).toContain("cleanup");
+		expect(order.indexOf("cleanup")).toBeLessThan(order.indexOf("first-delivery-read"));
+		expect((await pendingResponse).status).toBe(201);
+		releaseFirstRead.resolve();
+		await Promise.all(tasks);
+		const threadId = (await testEnv.BICKR_D1.prepare("SELECT thread_id AS id FROM threads_index WHERE title = 'Created once'").first<{ id: string }>())!.id;
+		const notifications = () => testEnv.BICKR_D1.prepare("SELECT COUNT(*) AS count FROM human_notifications WHERE event_key = ?").bind(`thread_created:${threadId}`).first<{ count: number }>();
+		expect(await notifications()).toEqual({ count: 1 });
+		expect((await handleForumCoordinatorRequest(request(), env, creator)).status).toBe(201);
+		await handleForumCoordinatorRequest(new Request("https://internal.bickr/maintenance/thread-mutations/recover", { method: "POST" }), env, owners.get(threadId)!);
+		expect(await notifications()).toEqual({ count: 1 });
 	});
 
 	it("replays a failed D1 projection before the next deletion without resurrecting a comment", async () => {

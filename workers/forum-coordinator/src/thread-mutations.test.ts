@@ -101,13 +101,14 @@ describe("thread mutation notification delivery", () => {
 		expect(order).toEqual(["d1-batch", "pending-delete", "d1-batch"]);
 	});
 
-	it("lets the receiving thread coordinator schedule a handed-off creation", async () => {
+	it("keeps handoff delivery on the sender after its own cleanup", async () => {
 		const order: string[] = [];
-		const committed = vi.fn();
-		const receivingHandoff = vi.fn(async () => { order.push("handoff-commit"); });
+		const committed = vi.fn((eventIds: string[]) => { order.push(`notify:${eventIds.join(",")}`); });
+		const receivingHandoff = vi.fn(async (_threadId: string, _plan: ThreadMutationPlan) => { order.push("handoff-commit"); });
 		await replayThreadMutation(storageWithPlan(plan({ handoffThreadId: "thr_new" }), order), database(order), kv, "coordinator", receivingHandoff, committed);
 		expect(receivingHandoff).toHaveBeenCalledOnce();
-		expect(committed).not.toHaveBeenCalled();
-		expect(order).toEqual(["handoff-commit", "pending-delete", "d1-batch"]);
+		expect(receivingHandoff.mock.calls[0]?.[1]?.humanNotificationEventIds).toBeUndefined();
+		expect(committed).toHaveBeenCalledOnce();
+		expect(order).toEqual(["handoff-commit", "pending-delete", "d1-batch", "notify:hnt_event"]);
 	});
 });

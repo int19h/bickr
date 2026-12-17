@@ -222,6 +222,8 @@ function isNotificationDelivery(sqls: string[]): boolean {
  * stream request `round` (0-based). `forumResponse` can replace the forum
  * Worker's answer after the Worker served the request, as a lost reply does.
  * Background notification delivery is awaited and returned separately.
+ * `onDelivery` can hold a delivery statement to verify that the final snapshot
+ * still includes runtime, forum and world background tasks.
  */
 export async function recordVisit(
 	botId: string,
@@ -230,6 +232,7 @@ export async function recordVisit(
 		faults?: D1Fault[];
 		beforeRound?: (round: number) => Promise<void>;
 		forumResponse?: (request: Request, response: Response) => Promise<Response>;
+		onDelivery?: (sqls: string[]) => Promise<void>;
 	} = {},
 ): Promise<{ outcome: VisitOutcome; calls: RecordedStatement[]; deliveryCalls: RecordedStatement[] }> {
 	const calls: RecordedStatement[] = [];
@@ -241,10 +244,16 @@ export async function recordVisit(
 	const outcome = await runInDurableObject(stub, async (instance, state) => {
 		const runtime = instance as unknown as LocalRuntime;
 		const originalEnv = runtime.env;
-		const intercepted = interceptD1(originalEnv.BICKR_D1, (sqls) => {
+		const realWaitUntil = state.waitUntil;
+		state.waitUntil = promise => {
+			backgroundTasks.push(promise);
+			realWaitUntil.call(state, promise);
+		};
+		const intercepted = interceptD1(originalEnv.BICKR_D1, async (sqls) => {
 			// D1 counts a batch as one query, so record it once. Delivery has a
 			// separate budget and never depends on which phase ran the background task.
 			(isNotificationDelivery(sqls) ? deliveryCalls : calls).push({ phase, sql: sqls.length === 1 ? sqls[0]! : `BATCH(${sqls.length}) ${sqls.join('; ')}`, site: applicationSite(4), statements: sqls.length });
+			if (isNotificationDelivery(sqls)) await options.onDelivery?.(sqls);
 			const fault = faults.find(entry => entry.times > 0 && sqls.some(sql => sql.includes(entry.sql)));
 			if (fault) {
 				fault.times -= 1;
@@ -313,6 +322,7 @@ export async function recordVisit(
 		} finally {
 			vi.unstubAllGlobals();
 			runtime.env = originalEnv;
+			state.waitUntil = realWaitUntil;
 		}
 	});
 	return { outcome, calls, deliveryCalls };
