@@ -43,7 +43,7 @@ describe('compaction reasoning refusal diagnostics', () => {
 });
 
 it('serializes the original structured timeout for unknown website outcomes', () => {
- const cause = JSON.parse(JSON.stringify(runtimeErrorCause(new ToolOutcomeUnknownError(new RuntimeOperationTimeoutError('The Bickr page request', 30_000)))));
- expect(cause).toEqual({ kind: 'tool_outcome_unknown', cause: { kind: 'runtime_operation_timeout', operation: 'The Bickr page request', timeoutMs: 30_000 } });
- expect(ownerFacingRuntimeErrorMessage(cause)).toContain('The Bickr page request did not finish within 30 seconds.');
+ const cause = JSON.parse(JSON.stringify(runtimeErrorCause(new ToolOutcomeUnknownError(new RuntimeOperationTimeoutError('The Bickr page request', 60_000)))));
+ expect(cause).toEqual({ kind: 'tool_outcome_unknown', cause: { kind: 'runtime_operation_timeout', operation: 'The Bickr page request', timeoutMs: 60_000 } });
+ expect(ownerFacingRuntimeErrorMessage(cause)).toContain('The Bickr page request did not finish within 60 seconds.');
 });

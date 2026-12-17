@@ -78,7 +78,10 @@ export const openRouterExperimentalMetadataHeader = 'X-OpenRouter-Experimental-M
 
 export const openRouterGenerationIdHeader = 'x-generation-id';
 
-export const serviceBindingTimeoutMs = 30_000;
+// One thread handles changes one after another, so a request in a busy thread
+// waits for its turn. Cutting it off loses the reply or leaves its outcome unknown.
+// Queue-time evidence: https://github.com/int19h/bickr/issues/408.
+export const serviceBindingTimeoutMs = 60_000;
 
 export const serviceBindingResponseBodyMaxBytes = 1_000_000;
 
