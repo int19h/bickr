@@ -22,7 +22,7 @@ describe('per-target batch outcomes', () => {
 			calls += 1;
 			if (calls === 2) throw failure;
 			return { thread: { id: 'thr_test', comments: [] } as unknown as ThreadDocument };
-		} } as unknown as RuntimeToolsRuntime;
+		}, notificationDb: {} as unknown as RuntimeToolsRuntime['notificationDb'], waitUntil() {} } as unknown as RuntimeToolsRuntime;
 		const tools = new RuntimeTools(runtime) as unknown as { voteTool: (bot: BotDocument, runId: string, votes: { commentId: string; value: 1 }[], reason: RequiredLocalizedText, signal: AbortSignal, spotlightId: string, scope: { commentIds: Set<string> }) => Promise<unknown> };
 		try {
 			await tools.voteTool({ id: 'bot_test' } as BotDocument, 'run_test',
@@ -185,6 +185,8 @@ describe('per-target batch outcomes', () => {
 			const runtime = {
 				throwIfStopped() {},
 				markToolDispatched() {},
+				notificationDb: db,
+				waitUntil() {},
 				env: {
 					BICKR_KV: { get: async (key: string) => kvByKey.get(key) ?? null },
 					BICKR_D1: db,

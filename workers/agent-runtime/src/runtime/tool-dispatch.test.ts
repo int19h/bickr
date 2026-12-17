@@ -53,7 +53,7 @@ function harness(name: string, args: Record<string, unknown>) {
 	const events: BotRuntimeEvent[] = [];
 	const beforeWrite = () => { if (signal.signal.aborted) throw new TickStoppedError(); runtime.markPendingToolDispatched('run', call.id); };
 	const capabilities: RuntimeToolsRuntime = {
-		env, throwIfStopped: () => { if (signal.signal.aborted) throw new TickStoppedError(); },
+		env, notificationDb: env.BICKR_D1, waitUntil: () => {}, throwIfStopped: () => { if (signal.signal.aborted) throw new TickStoppedError(); },
 		appendEvent: (runId, type, payload) => { const event = { runId, type, payload, seq: events.length + 1, createdAt: '', tokenEstimate: 0 }; events.push(event); return event; },
 		replaceEventPayload: (event, payload) => ({ ...event, payload }),
 		forumService: (path, id, body, abort, onDispatch) => runtime.forumService(path, id, body, abort, () => { beforeWrite(); onDispatch?.(); }, undefined, 'run:request:call'),

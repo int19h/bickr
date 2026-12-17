@@ -7042,6 +7042,8 @@ export class BotRuntime {
 		const bindings = this.runDataBindings(beforeDispatch, runContext.signal);
 		const tools = new RuntimeTools({
 			env: bindings,
+			notificationDb: this.env.BICKR_D1,
+			waitUntil: promise => this.state.waitUntil(promise),
 			appendEvent: this.appendEvent.bind(this),
 			replaceEventPayload: this.replaceEventPayload.bind(this),
 			throwIfStopped: this.throwIfStopped.bind(this),

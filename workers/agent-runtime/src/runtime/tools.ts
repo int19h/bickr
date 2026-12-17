@@ -1,4 +1,5 @@
 import { buildToolResultView, renderToolResultView, resultViewBuildRenderContext, shownReadPosts } from './tool-result-views';
+import { scheduleHumanNotificationFanout } from '@bickr/shared/human-notification-fanout';
 import { commentParentPath } from '@bickr/shared/comment-path';
 import { formatCommentRef, formatThreadRef } from '@bickr/shared/ids';
 import { maxCommentReadDepth } from '../constants';
@@ -121,6 +122,8 @@ import {
 
 export type RuntimeToolsRuntime = {
 	env: RuntimeDataBindings;
+	notificationDb: D1DatabaseLike;
+	waitUntil(promise: Promise<unknown>): void;
 	appendEvent(runId: string, type: 'tool_call' | 'tool_result', payload: unknown): BotRuntimeEvent;
 	replaceEventPayload(event: BotRuntimeEvent, payload: unknown): BotRuntimeEvent;
 	throwIfStopped(runId: string, signal: AbortSignal): void;
@@ -716,6 +719,7 @@ export class RuntimeTools {
 
 		const results: ToolResultProfileAction[] = [];
 		const effectiveTargets: FollowToolTarget[] = [];
+		const humanNotificationEventIds: string[] = [];
 		let relatedMutationCount = 0;
 		let unrelatedMutationCount = 0;
 		const completed: ToolBatchOutcomeItem[] = [];
@@ -735,6 +739,8 @@ export class RuntimeTools {
 					this.runtime.throwIfStopped(runId, signal);
 					this.runtime.markToolDispatched();
 					dispatched = true;
+				}, onHumanNotificationEvent: (eventId: string) => {
+					humanNotificationEventIds.push(eventId);
 				} };
 				const follow = shouldFollow
 					? await followBot(this.runtime.env.BICKR_KV, this.runtime.env.BICKR_D1, bot.id, profile.id, undefined, options)
@@ -767,6 +773,7 @@ export class RuntimeTools {
 		if (results.length === 0) {
 			throw new SelfCorrectingToolCallError(selfCorrectionMessages[0] ?? followToolSelfCorrectionMessage(bot.text, toolName, []));
 		}
+		for (const eventId of humanNotificationEventIds) scheduleHumanNotificationFanout({ waitUntil: this.runtime.waitUntil }, this.runtime.notificationDb, eventId);
 		return {
 			results,
 			effectiveTargets,

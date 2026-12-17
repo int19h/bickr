@@ -21,6 +21,7 @@ export type ThreadMutationPlan = {
 	thread: ThreadDocument | null;
 	sql: SqlWrite[];
 	kv: KvWrite[];
+	humanNotificationEventIds?: string[];
 	/** Creation starts at the forum writer, then commits at the new thread's writer. */
 	handoffThreadId?: string;
 };
@@ -113,11 +114,14 @@ export async function replayThreadMutation(
 	kv: KVNamespaceLike,
 	coordinatorId: string,
 	handoff: (threadId: string, plan: ThreadMutationPlan) => Promise<void>,
+	onHumanNotificationCommitted: (eventIds: string[]) => void = () => {},
 ): Promise<void> {
 	const plan = await readPendingThreadMutation(storage);
+	let humanNotificationEventIds: string[] = [];
 	if (plan) {
+		humanNotificationEventIds = plan.humanNotificationEventIds ?? [];
 		if (plan.handoffThreadId) {
-			await handoff(plan.handoffThreadId, { ...plan, handoffThreadId: undefined });
+			await handoff(plan.handoffThreadId, { ...plan, handoffThreadId: undefined, humanNotificationEventIds: undefined });
 		} else {
 			for (const write of plan.kv) {
 				if (write.kind === "put") await kv.put(write.key, write.value, write.options);
@@ -140,6 +144,7 @@ export async function replayThreadMutation(
 		db.prepare(`DELETE FROM thread_projection_receipts WHERE coordinator_id = ?`).bind(coordinatorId),
 		db.prepare(`DELETE FROM thread_mutation_wakes WHERE coordinator_id = ?`).bind(coordinatorId),
 	]);
+	if (plan) onHumanNotificationCommitted(humanNotificationEventIds);
 }
 
 export async function pruneThreadMutationReceipts(storage: DurableObjectStorage): Promise<void> {

@@ -45,6 +45,7 @@ import {
 	rootCommentForThread,
 	softDeleteComment,
 	softDeleteThread,
+	type HumanNotificationEventOptions,
 } from "./social";
 import {
 	type D1DatabaseLike,
@@ -69,6 +70,7 @@ async function updateWorld(
 	userId: string,
 	input: UpdateWorldInput,
 	now = new Date().toISOString(),
+	options: HumanNotificationEventOptions = {},
 ): Promise<WorldSummary> {
 	const world = await worldDocumentByHandle(kv, db, worldHandle);
 	assertWorldOwner(world, userId);
@@ -161,7 +163,7 @@ async function updateWorld(
 	}
 	await upsertWorldSearchIndex(db, updated);
 	await putObjectIndex(db, updated, "world", entityIndexVersions.world, updated.id);
-	await recordWorldSettingsChangedHumanNotifications(db, { previous: world, updated, editorUserId: userId, now });
+	await recordWorldSettingsChangedHumanNotifications(db, { previous: world, updated, editorUserId: userId, now }, options);
 	return worldSummaryFromDocument(updated);
 }
 
@@ -172,6 +174,7 @@ async function updateWorldAvatar(
 	userId: string,
 	avatar: AvatarImage | undefined,
 	now = new Date().toISOString(),
+	options: HumanNotificationEventOptions = {},
 ): Promise<WorldSummary> {
 	const world = await worldDocumentByHandle(kv, db, worldHandle);
 	assertWorldOwner(world, userId);
@@ -192,7 +195,7 @@ async function updateWorldAvatar(
 		.run();
 	await upsertWorldSearchIndex(db, updated);
 	await putObjectIndex(db, updated, "world", entityIndexVersions.world, updated.id);
-	await recordWorldSettingsChangedHumanNotifications(db, { previous: world, updated, editorUserId: userId, now });
+	await recordWorldSettingsChangedHumanNotifications(db, { previous: world, updated, editorUserId: userId, now }, options);
 	return worldSummaryFromDocument(updated);
 }
 

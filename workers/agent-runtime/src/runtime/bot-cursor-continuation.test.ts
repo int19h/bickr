@@ -314,6 +314,8 @@ describe('Section 8.2 & 8.3.1: bot tool cursor continuation, pruning, minimum re
 		const events: Array<{ type: string; payload: unknown }> = [];
 		const makeRuntime = (filterAfterKeyId: number | null): RuntimeToolsRuntime => ({
 			env: makeEnv(filterAfterKeyId),
+			notificationDb: makeEnv(filterAfterKeyId).BICKR_D1,
+			waitUntil: () => {},
 			throwIfStopped: () => {},
 			markToolReading: () => {},
 			recordMutationIdentity: () => {},
@@ -585,6 +587,8 @@ describe('Section 8.2 & 8.3.1: bot tool cursor continuation, pruning, minimum re
 						put: async () => {},
 					},
 				} as unknown as RuntimeToolsRuntime['env'],
+				notificationDb: { prepare: (sql: string) => makeStmt(sql), batch: async () => [] } as unknown as RuntimeToolsRuntime['notificationDb'],
+				waitUntil: () => {},
 				throwIfStopped: () => {},
 				markToolReading: () => {},
 				recordMutationIdentity: () => {},

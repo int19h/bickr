@@ -3845,3 +3845,38 @@ describe("Forum coordinator", () => {
 		]);
 	});
 });
+
+
+describe("world update notification ordering", () => {
+	it("persists rename follow-up work before starting owner delivery", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const ownerId = await userIdForHandle("octocat");
+		const { storage } = memoryDurableStorage();
+		const order: string[] = [];
+		const tasks: Promise<unknown>[] = [];
+		const put = storage.put.bind(storage);
+		storage.put = ((key: string, value: unknown) => {
+			order.push(`put:${key}`);
+			return put(key, value);
+		}) as typeof storage.put;
+		storage.setAlarm = async () => { order.push("alarm"); };
+		const worldId = (await testEnv.BICKR_D1.prepare("SELECT world_id AS id FROM worlds_index WHERE handle = 'patch-notes'").first<{ id: string }>())!.id;
+		const response = await handleForumCoordinatorRequest(new Request(`http://example.com/owner/worlds/${worldId}/mutate`, {
+			method: "POST",
+			headers: { "content-type": "application/json", "x-bickr-user-id": ownerId, "x-bickr-user-coordinator": "1" },
+			body: JSON.stringify({ kind: "world_update", worldHandle: "patch-notes", input: { handle: "patch-notes-renamed", name: "Renamed world", language: "en" } }),
+		}), { BICKR_D1: testEnv.BICKR_D1, BICKR_KV: testEnv.BICKR_KV }, {
+			objectId: "world-coordinator",
+			storage,
+			queue: new ExclusiveOperationQueue(),
+			waitUntil: promise => {
+				order.push("delivery");
+				tasks.push(promise);
+			},
+		});
+		expect(response.status, await response.clone().text()).toBe(200);
+		expect(order).toEqual(["put:object-index-convergence-task", "alarm", "delivery"]);
+		await Promise.all(tasks);
+	});
+});

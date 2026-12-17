@@ -31,8 +31,11 @@ function harness() {
 	const events: BotRuntimeEvent[] = [];
 	const service = vi.fn(async () => ({ thread, comment }));
 	const signal = new AbortController();
+	const db = { prepare: () => ({ bind: () => ({ first: async () => ({ threadId: 'thr_thread' }) }) }) } as unknown as RuntimeToolsRuntime['notificationDb'];
 	const runtime: RuntimeToolsRuntime = {
-		env: { BICKR_D1: { prepare: () => ({ bind: () => ({ first: async () => ({ threadId: 'thr_thread' }) }) }) } } as unknown as RuntimeToolsRuntime['env'],
+		env: { BICKR_D1: db } as unknown as RuntimeToolsRuntime['env'],
+		notificationDb: db,
+		waitUntil: () => {},
 		appendEvent(runId, type, payload) { const event = { runId, type, payload, seq: events.length + 1, tokenEstimate: 0, createdAt: '2026-01-01' }; events.push(event); return event; },
 		replaceEventPayload: (event, payload) => ({ ...event, payload }),
 		throwIfStopped: () => { if (signal.signal.aborted) throw new TickStoppedError(); },
