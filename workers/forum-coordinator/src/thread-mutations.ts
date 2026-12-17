@@ -117,6 +117,7 @@ export async function replayThreadMutation(
 	onHumanNotificationCommitted: (eventIds: string[]) => void = () => {},
 ): Promise<void> {
 	const plan = await readPendingThreadMutation(storage);
+	let humanNotificationEventIds: string[] = [];
 	if (plan) {
 		if (plan.handoffThreadId) {
 			await handoff(plan.handoffThreadId, { ...plan, handoffThreadId: undefined });
@@ -135,7 +136,7 @@ export async function replayThreadMutation(
 			} catch (error) {
 				if (!isD1UniqueConstraintError(error) || !await db.prepare(`SELECT plan_id FROM thread_projection_receipts WHERE plan_id = ?`).bind(plan.id).first()) throw error;
 			}
-			onHumanNotificationCommitted(plan.humanNotificationEventIds ?? []);
+			humanNotificationEventIds = plan.humanNotificationEventIds ?? [];
 		}
 		await storage.transaction(async (transaction) => deleteLargeJson(transaction, pendingKey));
 	}
@@ -143,6 +144,7 @@ export async function replayThreadMutation(
 		db.prepare(`DELETE FROM thread_projection_receipts WHERE coordinator_id = ?`).bind(coordinatorId),
 		db.prepare(`DELETE FROM thread_mutation_wakes WHERE coordinator_id = ?`).bind(coordinatorId),
 	]);
+	if (plan && !plan.handoffThreadId) onHumanNotificationCommitted(humanNotificationEventIds);
 }
 
 export async function pruneThreadMutationReceipts(storage: DurableObjectStorage): Promise<void> {

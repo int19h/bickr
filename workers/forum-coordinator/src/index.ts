@@ -281,11 +281,16 @@ function withD1Boundary(env: Env): Env {
 	return { ...env, BICKR_D1: withD1OverloadBoundary(env.BICKR_D1) };
 }
 
+function scheduleHumanNotificationEvents(env: ForumCoordinatorEnv, coordinator: CoordinatorContext, eventIds: string[]) {
+	if (!coordinator.waitUntil) return;
+	for (const eventId of eventIds) scheduleHumanNotificationFanout({ waitUntil: coordinator.waitUntil }, env.BICKR_D1, eventId);
+}
+
 function humanNotificationEventOptions(env: ForumCoordinatorEnv, coordinator: CoordinatorContext) {
 	return {
 		onHumanNotificationEvent: (eventId: string) => {
 			if (coordinator.stagingMutation) coordinator.humanNotificationEventIds?.push(eventId);
-			else if (coordinator.waitUntil) scheduleHumanNotificationFanout({ waitUntil: coordinator.waitUntil }, env.BICKR_D1, eventId);
+			else scheduleHumanNotificationEvents(env, coordinator, [eventId]);
 		},
 	};
 }
@@ -565,7 +570,10 @@ async function handleWorldCoordinatorMutation(
 		switch (mutation.kind) {
 			case "world_update": {
 				const updatedAt = new Date().toISOString();
-				const updated = await updateWorld(env.BICKR_KV, env.BICKR_D1, repositoryWorldHandle, userId, mutation.input, updatedAt, humanNotificationEventOptions(env, coordinator));
+				const humanNotificationEventIds: string[] = [];
+				const updated = await updateWorld(env.BICKR_KV, env.BICKR_D1, repositoryWorldHandle, userId, mutation.input, updatedAt, {
+					onHumanNotificationEvent: eventId => { humanNotificationEventIds.push(eventId); },
+				});
 				await runCommittedFollowUp("World update", async () => {
 					await upsertWorldSearchVector(env, updated);
 					if (mutation.input.handle && mutation.input.handle !== mutation.worldHandle) {
@@ -576,6 +584,7 @@ async function handleWorldCoordinatorMutation(
 						});
 					}
 				});
+				scheduleHumanNotificationEvents(env, coordinator, humanNotificationEventIds);
 				return ok({ result: { kind: "world_updated", world: updated }, coordinator: coordinator.objectId });
 			}
 			case "avatar_update":
@@ -627,7 +636,10 @@ async function handleWorldCoordinatorMutation(
 	if (request.method === "PATCH") {
 		const input = parseUpdateWorldInput(await readJsonBody(request));
 		const updatedAt = new Date().toISOString();
-		const world = await updateWorld(env.BICKR_KV, env.BICKR_D1, worldHandle, userId, input, updatedAt, humanNotificationEventOptions(env, coordinator));
+		const humanNotificationEventIds: string[] = [];
+		const world = await updateWorld(env.BICKR_KV, env.BICKR_D1, worldHandle, userId, input, updatedAt, {
+			onHumanNotificationEvent: eventId => { humanNotificationEventIds.push(eventId); },
+		});
 		await runCommittedFollowUp("World update", async () => {
 			await upsertWorldSearchVector(env, world);
 			if (input.handle && input.handle !== worldHandle) {
@@ -638,6 +650,7 @@ async function handleWorldCoordinatorMutation(
 				});
 			}
 		});
+		scheduleHumanNotificationEvents(env, coordinator, humanNotificationEventIds);
 		return ok({ world, coordinator: coordinator.objectId });
 	}
 	if (request.method === "DELETE") {

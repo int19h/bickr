@@ -57,6 +57,41 @@ async function members(owners: string[]) {
 
 async function count() { return (await db.prepare("SELECT COUNT(*) AS n FROM human_notifications").first<{ n: number }>())!.n; }
 
+function measuredD1() {
+	const native = new WeakMap<D1PreparedStatementLike, D1PreparedStatementLike>();
+	let rowsRead = 0;
+	let rowsWritten = 0;
+	const record = (meta: Record<string, unknown> | undefined) => {
+		rowsRead += Number(meta?.rows_read ?? 0);
+		rowsWritten += Number(meta?.rows_written ?? 0);
+	};
+	const wrap = (statement: D1PreparedStatementLike): D1PreparedStatementLike => {
+		const wrapped: D1PreparedStatementLike = {
+			bind: (...args) => wrap(statement.bind(...args)),
+			first: async <T>() => {
+				const result = await statement.all<T>();
+				record(result.meta);
+				return result.results?.[0] ?? null;
+			},
+			all: async <T>() => { const result = await statement.all<T>(); record(result.meta); return result; },
+			run: async () => { const result = await statement.run(); record(result.meta); return result; },
+		};
+		native.set(wrapped, statement);
+		return wrapped;
+	};
+	return {
+		database: {
+			prepare: (sql: string) => wrap(db.prepare(sql)),
+			batch: async (statements: D1PreparedStatementLike[]) => {
+				const results = await db.batch(statements.map(statement => native.get(statement) ?? statement));
+				for (const result of results) record(result.meta);
+				return results;
+			},
+		} as D1DatabaseLike,
+		totals: () => ({ rowsRead, rowsWritten }),
+	};
+}
+
 async function overlappingAudience() {
 	const ids = await recipients(170);
 	await db.prepare("DELETE FROM human_subscriptions").run();
@@ -605,5 +640,28 @@ describe("human notification direct delivery call count", () => {
 		};
 		expect(await deliverHumanNotificationFanout(measured, eventId, now)).toEqual({ pages: 1, recipients: 1, pending: false });
 		expect({ jobReads, audienceReads, batches }).toEqual({ jobReads: 1, audienceReads: 1, batches: 1 });
+	});
+});
+
+
+describe("human notification sparse delivery costs", () => {
+	it("bounds a default automatic subscription that matches only the last scope", async () => {
+		await recipients(1);
+		await db.prepare("DELETE FROM human_subscriptions WHERE scope_type = 'world'").run();
+		await db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
+			VALUES ('auto-actor', 'usr_0000', ?, 'bot', 'bot_a', 1, 1, ?, ?)`).bind(worldId, createdAt, createdAt).run();
+		const eventId = await enqueueHumanNotificationFanout(db, { ...input, audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "bot", scopeId: "bot_a" }] } });
+		const measured = measuredD1();
+		expect(await deliverHumanNotificationFanout(measured.database, eventId, now)).toEqual({ pages: 1, recipients: 1, pending: false });
+		expect(measured.totals().rowsRead).toBeLessThanOrEqual(31);
+		expect(measured.totals().rowsWritten).toBe(12);
+	});
+
+	it("bounds an empty multi-scope direct delivery", async () => {
+		const eventId = await enqueueHumanNotificationFanout(db, { ...input, audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "bot", scopeId: "bot_a" }] } });
+		const measured = measuredD1();
+		expect(await deliverHumanNotificationFanout(measured.database, eventId, now)).toEqual({ pages: 1, recipients: 0, pending: false });
+		expect(measured.totals().rowsRead).toBeLessThanOrEqual(12);
+		expect(measured.totals().rowsWritten).toBe(2);
 	});
 });

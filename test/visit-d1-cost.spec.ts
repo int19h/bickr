@@ -66,6 +66,9 @@ describe('D1 cost of one visit', () => {
 		// and vote therefore make exactly six calls and eight statements total.
 		expect(deliveryCalls).toHaveLength(6);
 		expect(deliveryCalls.reduce((total, call) => total + call.statements, 0)).toBe(8);
+		// The combined total includes coordinator cleanup and both deliveries.
+		expect(bindingCalls(calls, 'start') + bindingCalls(calls, 'loop') + bindingCalls(calls, 'after') + deliveryCalls.length).toBeLessThanOrEqual(101);
+		expect(sqlStatements(calls, 'start') + sqlStatements(calls, 'loop') + sqlStatements(calls, 'after') + deliveryCalls.reduce((total, call) => total + call.statements, 0)).toBeLessThanOrEqual(127);
 		// The run claim and the usage export batch each end with one read of the
 		// maintenance condition, in the same transaction, so the caller can tell
 		// a held write from a refused one. Each adds one statement and no binding

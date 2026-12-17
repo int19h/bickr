@@ -719,6 +719,7 @@ export class RuntimeTools {
 
 		const results: ToolResultProfileAction[] = [];
 		const effectiveTargets: FollowToolTarget[] = [];
+		const humanNotificationEventIds: string[] = [];
 		let relatedMutationCount = 0;
 		let unrelatedMutationCount = 0;
 		const completed: ToolBatchOutcomeItem[] = [];
@@ -739,7 +740,7 @@ export class RuntimeTools {
 					this.runtime.markToolDispatched();
 					dispatched = true;
 				}, onHumanNotificationEvent: (eventId: string) => {
-					scheduleHumanNotificationFanout({ waitUntil: this.runtime.waitUntil }, this.runtime.notificationDb, eventId);
+					humanNotificationEventIds.push(eventId);
 				} };
 				const follow = shouldFollow
 					? await followBot(this.runtime.env.BICKR_KV, this.runtime.env.BICKR_D1, bot.id, profile.id, undefined, options)
@@ -772,6 +773,7 @@ export class RuntimeTools {
 		if (results.length === 0) {
 			throw new SelfCorrectingToolCallError(selfCorrectionMessages[0] ?? followToolSelfCorrectionMessage(bot.text, toolName, []));
 		}
+		for (const eventId of humanNotificationEventIds) scheduleHumanNotificationFanout({ waitUntil: this.runtime.waitUntil }, this.runtime.notificationDb, eventId);
 		return {
 			results,
 			effectiveTargets,
