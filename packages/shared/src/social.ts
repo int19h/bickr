@@ -3672,11 +3672,7 @@ export async function setVote(
 			});
 		}
 		await createMergedNotifications(kv, db, updated.worldId, notificationRecipients, now, voter.id);
-		await notifyHumanVoteCast(db, updated, voteInput, voter, now, {
-			activityId,
-			...(options.spotlightId ? { spotlightId: options.spotlightId } : {}),
-			...(options.spotlightLabel ? { spotlightLabel: options.spotlightLabel } : {}),
-		});
+		await notifyHumanVoteCast(db, updated, voteInput, voter, now, { ...options, activityId });
 	}
 
 	return updated;
@@ -4022,12 +4018,7 @@ export async function followBot(
 				},
 			});
 			await createMergedNotifications(kv, db, follower.homeWorldId, notificationRecipients, now, follower.id);
-			await notifyHumanFollowCreated(db, follower, followed, now, {
-				activityId,
-				reason: options.reason,
-				...(options.spotlightId ? { spotlightId: options.spotlightId } : {}),
-				...(options.spotlightLabel ? { spotlightLabel: options.spotlightLabel } : {}),
-			});
+			await notifyHumanFollowCreated(db, follower, followed, now, { ...options, activityId });
 		} catch (cause) {
 			throw committedFollowError(cause);
 		}
@@ -4106,12 +4097,7 @@ export async function unfollowBot(
 				},
 			});
 			await createMergedNotifications(kv, db, follower.homeWorldId, notificationRecipients, now, follower.id);
-			await notifyHumanFollowRemoved(db, follower, followed, now, {
-				activityId,
-				reason: options.reason,
-				...(options.spotlightId ? { spotlightId: options.spotlightId } : {}),
-				...(options.spotlightLabel ? { spotlightLabel: options.spotlightLabel } : {}),
-			});
+			await notifyHumanFollowRemoved(db, follower, followed, now, { ...options, activityId });
 		} catch (cause) {
 			throw committedFollowError(cause);
 		}

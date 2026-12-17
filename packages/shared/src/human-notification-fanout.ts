@@ -8,13 +8,16 @@ export type HumanNotificationAudience =
 	| { kind: "subscriptions"; scopes: Array<{ scopeType: HumanSubscriptionScope; scopeId: string }> }
 	| { kind: "world_owners"; worldId: string; excludeUserId: string };
 type Source = { kind: "thread" | "comment" | "bot"; id: string } | { kind: "world"; id: string; revision: number };
-type Event = { audience: HumanNotificationAudience; source: Source; notification: HumanNotificationInsertRow };
-type Job = { eventSequence: number; eventId: string; eventJson: string; scopeIndex: number; userCursor: string };
+type Event = { audience: HumanNotificationAudience; source: Source; notification: HumanNotificationInsertRow; unified?: boolean };
+type Job = { eventSequence: number; eventId: string; eventJson: string; scopeIndex: number; userCursor: string; updatedAt: string };
 type FanoutResult = { pages: number; recipients: number; pending: boolean };
 type WaitUntilContext = { waitUntil(promise: Promise<unknown>): void };
 
 export const humanNotificationFanoutPageSize = 50;
+// Cap background work at 500 candidates; recovery owns any larger remainder.
+export const humanNotificationDirectPageLimit = 10;
 const defaultPagesPerRun = 100;
+const preferredFirstPagesPerRun = 75;
 const retentionMs = 30 * 24 * 60 * 60 * 1_000;
 
 /** Enqueue only: thread coordinators stage this write before the content commit. */
@@ -31,40 +34,44 @@ export async function enqueueHumanNotificationFanout(
 		audience,
 		source: input.source,
 		notification: humanNotificationInsertRow({ ...input.notification, userId: "" }),
+		...(audience.kind === "subscriptions" && audience.scopes.length > 1 ? { unified: true } : {}),
 	};
-	// A pending scope index at the scope count is the unified-cursor format.
-	// Older pending jobs always have a smaller index and drain with their old
-	// per-scope cursor, so a deployment needs neither a migration nor a backfill.
-	const scopeIndex = audience.kind === "subscriptions" && audience.scopes.length > 1 ? audience.scopes.length : 0;
+	// Old workers ignore this JSON marker and drain every scope. Keeping the
+	// pending index at zero makes mixed-version delivery and rollback safe.
 	await db.prepare(`INSERT OR IGNORE INTO human_notification_fanout
 		(event_id, event_json, scope_index, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`)
-		.bind(eventId, JSON.stringify(event), scopeIndex, createdAt, createdAt, new Date(Date.parse(createdAt) + retentionMs).toISOString()).run();
+		.bind(eventId, JSON.stringify(event), 0, createdAt, createdAt, new Date(Date.parse(createdAt) + retentionMs).toISOString()).run();
 	return eventId;
 }
 
 /** Start one event after its content commit; the recovery pump owns any remainder. */
 export function scheduleHumanNotificationFanout(context: WaitUntilContext, db: D1DatabaseLike, eventId: string, now = new Date().toISOString()): void {
-	context.waitUntil(deliverHumanNotificationFanout(db, eventId, now).catch(error => {
+	const onError = (error: unknown) => {
 		console.error(JSON.stringify({ event: "human_notification_direct_delivery_failed", eventId, error: String(error) }));
-	}));
+	};
+	try {
+		context.waitUntil(deliverHumanNotificationFanout(db, eventId, now).catch(onError));
+	} catch (error) {
+		onError(error);
+	}
 }
 
 export async function deliverHumanNotificationFanout(db: D1DatabaseLike, eventId: string, now = new Date().toISOString()): Promise<FanoutResult> {
 	let pages = 0;
 	let recipients = 0;
 	let pending = false;
-	for (;;) {
+	while (pages < humanNotificationDirectPageLimit) {
 		const job = await db.prepare(`SELECT sequence AS eventSequence, event_id AS eventId, event_json AS eventJson,
-			scope_index AS scopeIndex, user_cursor AS userCursor FROM human_notification_fanout
+			scope_index AS scopeIndex, user_cursor AS userCursor, updated_at AS updatedAt FROM human_notification_fanout
 			WHERE event_id = ? AND phase = 'pending' AND expires_at > ?`).bind(eventId, now).first<Job>();
 		if (!job) {
 			pending = false;
 			break;
 		}
-		pending = true;
 		const delivered = await deliverPage(db, job, now, true);
 		pages += 1;
 		recipients += delivered.recipients;
+		pending = !delivered.advanced || delivered.nextJob !== null;
 		if (!delivered.advanced) break;
 	}
 	return { pages, recipients, pending };
@@ -89,39 +96,62 @@ export async function runHumanNotificationFanout(
 	)`).bind(now).run();
 	let pages = 0;
 	let recipients = 0;
-	// Never-started events go first. Two index-ordered selects avoid sorting the
-	// pending queue before LIMIT. Within each group, updated_at rotates large
-	// audiences fairly; one run advances a selected job by at most one page.
 	const firstJobs = await db.prepare(`SELECT sequence AS eventSequence, event_id AS eventId, event_json AS eventJson,
-		scope_index AS scopeIndex, user_cursor AS userCursor FROM human_notification_fanout
+		scope_index AS scopeIndex, user_cursor AS userCursor, updated_at AS updatedAt FROM human_notification_fanout
 		WHERE phase = 'pending' AND expires_at > ? AND updated_at = created_at
 		ORDER BY updated_at, event_id LIMIT ?`)
 		.bind(now, maxPages).all<Job>();
 	const queue = [...firstJobs.results ?? []];
-	if (queue.length === 0) {
-		const continuations = await db.prepare(`SELECT sequence AS eventSequence, event_id AS eventId, event_json AS eventJson,
-			scope_index AS scopeIndex, user_cursor AS userCursor FROM human_notification_fanout
-			WHERE phase = 'pending' AND expires_at > ? AND updated_at != created_at
-			ORDER BY updated_at, event_id LIMIT ?`)
-			.bind(now, maxPages).all<Job>();
-		queue.push(...continuations.results ?? []);
-	}
-	for (const job of queue) {
+	const resumable = new Map<string, Job>();
+	const stalled = new Set<string>();
+	const attempt = async (job: Job) => {
 		const delivered = await deliverPage(db, job, now, false);
 		pages += 1;
 		recipients += delivered.recipients;
+		if (delivered.nextJob) resumable.set(job.eventId, delivered.nextJob);
+		else {
+			resumable.delete(job.eventId);
+			if (!delivered.advanced) stalled.add(job.eventId);
+		}
+	};
+	// With both kinds waiting, 75 first pages leave at least 25 pages for
+	// continuations. Unused slots and the catch-up phase keep the 100-page run
+	// full without repeating a job that failed to advance.
+	const preferred = Math.min(preferredFirstPagesPerRun, maxPages);
+	for (const job of queue.slice(0, preferred)) await attempt(job);
+	if (pages < maxPages) {
+		const waiting = await db.prepare("SELECT event_id FROM human_notification_fanout WHERE phase = 'pending' AND expires_at > ? LIMIT 1").bind(now).first();
+		if (!waiting) return { pages, recipients, expiredJobs: expired.meta?.changes ?? 0, pending: false };
+		const continuations = await db.prepare(`SELECT sequence AS eventSequence, event_id AS eventId, event_json AS eventJson,
+			scope_index AS scopeIndex, user_cursor AS userCursor, updated_at AS updatedAt FROM human_notification_fanout
+			WHERE phase = 'pending' AND expires_at > ? AND updated_at != created_at
+			ORDER BY updated_at, event_id LIMIT ?`)
+			.bind(now, maxPages - pages).all<Job>();
+		for (const job of continuations.results ?? []) {
+			if (pages < maxPages && !stalled.has(job.eventId)) await attempt(job);
+		}
+	}
+	for (const job of queue.slice(preferred)) {
+		if (pages < maxPages) await attempt(job);
+	}
+	while (pages < maxPages && resumable.size > 0) {
+		const [eventId, job] = resumable.entries().next().value as [string, Job];
+		resumable.delete(eventId);
+		await attempt(job);
 	}
 	const pending = await db.prepare("SELECT event_id FROM human_notification_fanout WHERE phase = 'pending' AND expires_at > ? LIMIT 1").bind(now).first();
 	return { pages, recipients, expiredJobs: expired.meta?.changes ?? 0, pending: Boolean(pending) };
 }
 
-async function deliverPage(db: D1DatabaseLike, job: Job, now: string, direct: boolean): Promise<{ recipients: number; advanced: boolean }> {
+async function deliverPage(db: D1DatabaseLike, job: Job, now: string, direct: boolean): Promise<{ recipients: number; advanced: boolean; nextJob: Job | null }> {
 	const event = JSON.parse(job.eventJson) as Event;
 	const scopeCount = event.audience.kind === "subscriptions" ? event.audience.scopes.length : 1;
-	const unified = job.scopeIndex >= scopeCount;
+	// The scope-count sentinel existed only in round 1. Rewrite it to the
+	// rollback-safe JSON marker on the next successful page.
+	const unified = event.unified === true || job.scopeIndex >= scopeCount;
 	const users = await audiencePage(db, event, job, unified);
 	const scopeDone = users.length < humanNotificationFanoutPageSize;
-	const nextScope = unified ? scopeCount : scopeDone ? job.scopeIndex + 1 : job.scopeIndex;
+	const nextScope = unified ? 0 : scopeDone ? job.scopeIndex + 1 : job.scopeIndex;
 	const nextCursor = scopeDone ? "" : users[users.length - 1]!;
 	const complete = unified ? scopeDone : nextScope >= scopeCount;
 	const deliveries = await Promise.all(users.map(async userId => ({ userId, notificationId: await deterministicId("hnt", JSON.stringify(["fanout", job.eventId, userId])) })));
@@ -130,15 +160,25 @@ async function deliverPage(db: D1DatabaseLike, job: Job, now: string, direct: bo
 	// delivery needs its own SQL fence. Only thread/comment sources can be staged.
 	const sourceGuard = event.source.kind === "thread" || event.source.kind === "comment" ? `AND ${sourcePresentSql(event.source)}` : "";
 	statements.push(db.prepare(`UPDATE human_notification_fanout SET scope_index = ?, user_cursor = ?,
-		phase = ?, event_json = CASE WHEN ? THEN NULL ELSE event_json END, updated_at = ?
+		phase = ?, event_json = CASE WHEN ? THEN NULL WHEN ? THEN json_set(event_json, '$.unified', json('true')) ELSE event_json END, updated_at = ?
 		WHERE event_id = ? AND phase = 'pending' AND scope_index = ? AND user_cursor = ?
 		${sourceGuard} ${direct ? `AND ${maintenanceOffSql}` : ""}`)
-		.bind(nextScope, nextCursor, complete ? "complete" : "pending", complete ? 1 : 0, now,
+		.bind(nextScope, nextCursor, complete ? "complete" : "pending", complete ? 1 : 0, unified ? 1 : 0, now,
 			job.eventId, job.scopeIndex, job.userCursor, ...(sourceGuard ? [event.source.id] : [])));
 	const results = await db.batch(statements);
+	const advanced = Boolean(results[results.length - 1]?.meta?.changes);
+	if (!advanced) {
+		// Move a stalled job behind its peers without changing its delivery cursor.
+		// A competing winner has already changed updated_at and wins this check too.
+		await db.prepare(`UPDATE human_notification_fanout SET updated_at = ?
+			WHERE event_id = ? AND phase = 'pending' AND updated_at = ? ${direct ? `AND ${maintenanceOffSql}` : ""}`)
+			.bind(now, job.eventId, job.updatedAt).run();
+	}
 	return {
 		recipients: users.length ? results[0]?.meta?.changes ?? 0 : 0,
-		advanced: Boolean(results[results.length - 1]?.meta?.changes),
+		advanced,
+		nextJob: advanced && !complete ? { ...job, eventJson: unified ? JSON.stringify({ ...event, unified: true }) : job.eventJson,
+			scopeIndex: nextScope, userCursor: nextCursor, updatedAt: now } : null,
 	};
 }
 

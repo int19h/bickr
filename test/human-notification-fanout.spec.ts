@@ -315,7 +315,7 @@ describe("human notification direct delivery and unified fanout", () => {
 		await db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
 			SELECT subscription_id || '-bot', user_id,world_id,'bot','bot_a',active,auto_created,created_at,updated_at FROM human_subscriptions`).run();
 		const eventId = await enqueueHumanNotificationFanout(db, { ...input, audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "bot", scopeId: "bot_a" }] } });
-		await db.prepare("UPDATE human_notification_fanout SET scope_index = 0 WHERE event_id = ?").bind(eventId).run();
+		await db.prepare("UPDATE human_notification_fanout SET scope_index = 0, event_json = json_remove(event_json, '$.unified') WHERE event_id = ?").bind(eventId).run();
 		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
 		for (let attempt = 0; attempt < 6; attempt += 1) {
 			if (!(await runHumanNotificationFanout(db, now, { maxPages: 1 })).pending) break;
@@ -401,7 +401,7 @@ describe("human notification direct delivery and unified fanout", () => {
 		expect(await db.prepare("SELECT user_cursor FROM human_notification_fanout WHERE event_id = ?").bind(oldEventId).first()).toEqual({ user_cursor: "usr_0000" });
 	});
 
-	it("advances each selected job only once so a large audience cannot consume a run", async () => {
+	it("serves a small first page beside a large audience", async () => {
 		await recipients(123);
 		await db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
 			VALUES ('small', 'usr_0000', ?, 'forum', 'frm_small', 1, 0, ?, ?)`).bind(worldId, createdAt, createdAt).run();
@@ -455,5 +455,87 @@ describe("human notification direct delivery and unified fanout", () => {
 		const details = plan.results?.map(row => row.detail).join(" ") ?? "";
 		expect(details).toContain("human_subscriptions_fanout");
 		expect(details).not.toContain("SCAN human_subscriptions");
+	});
+});
+
+
+describe("human notification recovery scheduling and compatibility", () => {
+	it("does not let a stalled first page block a half-done large audience", async () => {
+		await recipients(120);
+		const largeEventId = await enqueueHumanNotificationFanout(db, input);
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
+		const stalledEventId = await enqueueHumanNotificationFanout(db, { ...input,
+			source: { kind: "thread", id: "thr_never_committed" },
+			notification: { ...input.notification, eventKey: "stalled" },
+		});
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ recipients: 70, pending: true });
+		expect(await count()).toBe(120);
+		expect(await db.prepare("SELECT phase FROM human_notification_fanout WHERE event_id = ?").bind(largeEventId).first()).toEqual({ phase: "complete" });
+		expect(await db.prepare("SELECT updated_at AS updatedAt, created_at AS createdAt FROM human_notification_fanout WHERE event_id = ?").bind(stalledEventId).first()).toEqual({ updatedAt: now, createdAt });
+	});
+
+	it("serves continuations beside a continuous stream of first pages", async () => {
+		await recipients(120);
+		const earlier = "2026-10-01T01:00:00.000Z";
+		const continuationId = await enqueueHumanNotificationFanout(db, input);
+		expect(await runHumanNotificationFanout(db, earlier, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
+		for (let index = 0; index < 100; index += 1) {
+			await enqueueHumanNotificationFanout(db, { ...input, notification: { ...input.notification, eventKey: `first_${index}` } });
+		}
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ pages: 100, pending: true });
+		expect(await db.prepare("SELECT phase, user_cursor FROM human_notification_fanout WHERE event_id = ?").bind(continuationId).first()).toEqual({ phase: "pending", user_cursor: "usr_0099" });
+	});
+
+	it("finishes 120 recipients in one recovery run after failed direct delivery", async () => {
+		await recipients(120);
+		const eventId = await enqueueHumanNotificationFanout(db, { ...input,
+			audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "bot", scopeId: "bot_a" }] },
+		});
+		const failing: D1DatabaseLike = { prepare: sql => db.prepare(sql), batch: () => Promise.reject(new Error("injected direct failure")) };
+		const tasks: Promise<unknown>[] = [];
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			scheduleHumanNotificationFanout({ waitUntil: promise => { tasks.push(promise); } }, failing, eventId, now);
+			await tasks[0];
+		} finally {
+			error.mockRestore();
+		}
+		expect(await count()).toBe(0);
+		expect(await runHumanNotificationFanout(db, now)).toEqual({ pages: 3, recipients: 120, expiredJobs: 0, pending: false });
+		expect(await count()).toBe(120);
+	});
+
+	it("limits direct delivery to 10 pages and leaves the remainder for recovery", async () => {
+		await recipients(501);
+		const eventId = await enqueueHumanNotificationFanout(db, input);
+		expect(await deliverHumanNotificationFanout(db, eventId, now)).toEqual({ pages: 10, recipients: 500, pending: true });
+		expect(await count()).toBe(500);
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ pages: 1, recipients: 1, pending: false });
+		expect(await count()).toBe(501);
+	});
+
+	it("keeps a unified job drainable by old per-scope recovery after rollback", async () => {
+		await recipients(120);
+		await db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
+			SELECT subscription_id || '-bot', user_id,world_id,'bot','bot_a',active,auto_created,created_at,updated_at FROM human_subscriptions`).run();
+		const eventId = await enqueueHumanNotificationFanout(db, { ...input, audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "bot", scopeId: "bot_a" }] } });
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
+		expect(await db.prepare("SELECT scope_index FROM human_notification_fanout WHERE event_id = ?").bind(eventId).first()).toEqual({ scope_index: 0 });
+		// Old workers ignore the marker and take the legacy per-scope branch.
+		await db.prepare("UPDATE human_notification_fanout SET event_json = json_remove(event_json, '$.unified') WHERE event_id = ?").bind(eventId).run();
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ recipients: 70, pending: false });
+		expect(await count()).toBe(120);
+	});
+
+	it("upgrades a round-1 sentinel cursor to the rollback-safe marker", async () => {
+		await recipients(120);
+		await db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
+			SELECT subscription_id || '-bot', user_id,world_id,'bot','bot_a',active,auto_created,created_at,updated_at FROM human_subscriptions`).run();
+		const eventId = await enqueueHumanNotificationFanout(db, { ...input, audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "bot", scopeId: "bot_a" }] } });
+		await db.prepare("UPDATE human_notification_fanout SET scope_index = 2, event_json = json_remove(event_json, '$.unified') WHERE event_id = ?").bind(eventId).run();
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
+		expect(await db.prepare("SELECT scope_index, json_extract(event_json, '$.unified') AS unified FROM human_notification_fanout WHERE event_id = ?").bind(eventId).first()).toEqual({ scope_index: 0, unified: 1 });
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ recipients: 70, pending: false });
+		expect(await count()).toBe(120);
 	});
 });
