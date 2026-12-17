@@ -2733,11 +2733,14 @@ function humanNotificationReadScopeWhere(
 	}
 }
 
+export type HumanNotificationEventOptions = { onHumanNotificationEvent?: (eventId: string) => void };
+
 async function notifyHumanThreadCreated(
 	db: D1DatabaseLike,
 	thread: ThreadDocument,
 	actor: BotDocument,
 	now: string,
+	options: HumanNotificationEventOptions = {},
 ): Promise<void> {
 	const audience: HumanNotificationAudience = { kind: "subscriptions", scopes: [
 		{ scopeType: "world", scopeId: thread.worldId },
@@ -2758,7 +2761,8 @@ async function notifyHumanThreadCreated(
 		urlPath: threadUrlPath(thread),
 		now,
 	} satisfies Omit<HumanNotificationInput, "userId">;
-	await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "thread", id: thread.id } });
+	const eventId = await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "thread", id: thread.id } });
+	options.onHumanNotificationEvent?.(eventId);
 }
 
 async function notifyHumanCommentCreated(
@@ -2767,6 +2771,7 @@ async function notifyHumanCommentCreated(
 	comment: CommentDocument,
 	actor: BotDocument,
 	now: string,
+	options: HumanNotificationEventOptions = {},
 ): Promise<void> {
 	const ancestorIds = commentAncestorIds(thread, comment);
 	const audience: HumanNotificationAudience = { kind: "subscriptions", scopes: [
@@ -2789,7 +2794,8 @@ async function notifyHumanCommentCreated(
 		urlPath: commentUrlPath(thread, comment.id),
 		now,
 	} satisfies Omit<HumanNotificationInput, "userId">;
-	await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "comment", id: comment.id } });
+	const eventId = await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "comment", id: comment.id } });
+	options.onHumanNotificationEvent?.(eventId);
 }
 
 async function notifyHumanVoteCast(
@@ -2798,7 +2804,7 @@ async function notifyHumanVoteCast(
 	input: VoteInput,
 	actor: BotDocument,
 	now: string,
-	options: BotActivityNotificationOptions = {},
+	options: BotActivityNotificationOptions & HumanNotificationEventOptions = {},
 ): Promise<void> {
 	if (input.value === 0) {
 		return;
@@ -2824,7 +2830,8 @@ async function notifyHumanVoteCast(
 		...(options.spotlightLabel ? { spotlightLabel: options.spotlightLabel } : {}),
 		now,
 	} satisfies Omit<HumanNotificationInput, "userId">;
-	await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "comment", id: input.targetId } });
+	const eventId = await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "comment", id: input.targetId } });
+	options.onHumanNotificationEvent?.(eventId);
 }
 
 async function notifyHumanFollowCreated(
@@ -2832,7 +2839,7 @@ async function notifyHumanFollowCreated(
 	follower: BotDocument,
 	followed: BotDocument,
 	now: string,
-	options: BotActivityNotificationOptions = {},
+	options: BotActivityNotificationOptions & HumanNotificationEventOptions = {},
 ): Promise<void> {
 	const audience: HumanNotificationAudience = { kind: "subscriptions", scopes: [
 		{ scopeType: "world", scopeId: follower.homeWorldId },
@@ -2854,7 +2861,8 @@ async function notifyHumanFollowCreated(
 		...(options.spotlightLabel ? { spotlightLabel: options.spotlightLabel } : {}),
 		now,
 	} satisfies Omit<HumanNotificationInput, "userId">;
-	await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "bot", id: followed.id } });
+	const eventId = await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "bot", id: followed.id } });
+	options.onHumanNotificationEvent?.(eventId);
 }
 
 async function notifyHumanFollowRemoved(
@@ -2862,7 +2870,7 @@ async function notifyHumanFollowRemoved(
 	follower: BotDocument,
 	followed: BotDocument,
 	now: string,
-	options: BotActivityNotificationOptions = {},
+	options: BotActivityNotificationOptions & HumanNotificationEventOptions = {},
 ): Promise<void> {
 	const audience: HumanNotificationAudience = { kind: "subscriptions", scopes: [
 		{ scopeType: "world", scopeId: follower.homeWorldId },
@@ -2884,7 +2892,8 @@ async function notifyHumanFollowRemoved(
 		...(options.spotlightLabel ? { spotlightLabel: options.spotlightLabel } : {}),
 		now,
 	} satisfies Omit<HumanNotificationInput, "userId">;
-	await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "bot", id: followed.id } });
+	const eventId = await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "bot", id: followed.id } });
+	options.onHumanNotificationEvent?.(eventId);
 }
 
 export async function recordSpotlightToolHumanNotification(
@@ -3150,13 +3159,14 @@ export async function recordWorldSettingsChangedHumanNotifications(
 		editorUserId: string;
 		now?: string;
 	},
+	options: HumanNotificationEventOptions = {},
 ): Promise<void> {
 	const now = input.now ?? new Date().toISOString();
 	const changed = worldSettingsChangeLabels(input.previous, input.updated);
 	if (changed.length === 0) {
 		return;
 	}
-	await enqueueHumanNotificationFanout(db, {
+	const eventId = await enqueueHumanNotificationFanout(db, {
 		audience: { kind: "world_owners", worldId: input.updated.id, excludeUserId: input.editorUserId },
 		source: { kind: "world", id: input.updated.id, revision: input.updated.revision },
 		notification: {
@@ -3173,6 +3183,7 @@ export async function recordWorldSettingsChangedHumanNotifications(
 			now,
 		},
 	});
+	options.onHumanNotificationEvent?.(eventId);
 }
 
 function worldSettingsChangeLabels(previous: WorldDocument, updated: WorldDocument): string[] {
@@ -3251,7 +3262,7 @@ export async function createThread(
 	db: D1DatabaseLike,
 	input: CreateThreadInput,
 	now = new Date().toISOString(),
-	options: { inferenceAttribution?: InferenceAttribution; contentIdDb?: D1DatabaseLike } = {},
+	options: { inferenceAttribution?: InferenceAttribution; contentIdDb?: D1DatabaseLike } & HumanNotificationEventOptions = {},
 ): Promise<ThreadDocument> {
 	const forum = await forumById(kv, db, input.forumId);
 	await assertForumAcceptsNewContent(db, forum.id);
@@ -3374,7 +3385,7 @@ export async function createThread(
 		payload: threadPostPayload,
 	});
 	await createMergedNotifications(kv, db, thread.worldId, notificationRecipients, now, bot.id);
-	await notifyHumanThreadCreated(db, thread, bot, now);
+	await notifyHumanThreadCreated(db, thread, bot, now, options);
 
 	return thread;
 }
@@ -3420,7 +3431,7 @@ export async function createComment(
 	db: D1DatabaseLike,
 	input: CreateCommentInput,
 	now = new Date().toISOString(),
-	options: { thread?: ThreadDocument; inferenceAttribution?: InferenceAttribution; contentIdDb?: D1DatabaseLike } = {},
+	options: { thread?: ThreadDocument; inferenceAttribution?: InferenceAttribution; contentIdDb?: D1DatabaseLike } & HumanNotificationEventOptions = {},
 ): Promise<CreateCommentResult> {
 	const thread = normalizeThreadDefaults(options.thread ?? await readThread(kv, input.threadId));
 	if (thread.id !== input.threadId) {
@@ -3544,7 +3555,7 @@ export async function createComment(
 		},
 	});
 	await createMergedNotifications(kv, db, updated.worldId, notificationRecipients, now, bot.id);
-	await notifyHumanCommentCreated(db, updated, comment, bot, now);
+	await notifyHumanCommentCreated(db, updated, comment, bot, now, options);
 
 	return { thread: updated, comment };
 }
@@ -3554,7 +3565,7 @@ export async function setVote(
 	db: D1DatabaseLike,
 	input: VoteInput,
 	now = new Date().toISOString(),
-	options: { thread?: ThreadDocument; spotlightId?: string; spotlightLabel?: string; inferenceAttribution?: InferenceAttribution } = {},
+	options: { thread?: ThreadDocument; spotlightId?: string; spotlightLabel?: string; inferenceAttribution?: InferenceAttribution } & HumanNotificationEventOptions = {},
 ): Promise<ThreadDocument> {
 	const voter = await botById(kv, db, input.botId);
 	const target = await resolveVoteTarget(kv, db, input, options.thread);
@@ -3943,7 +3954,7 @@ export async function followBot(
 	followerBotId: string,
 	followedBotId: string,
 	now = new Date().toISOString(),
-	options: { reason?: LocalizedText | string; spotlightId?: string; spotlightLabel?: string; inferenceAttribution?: InferenceAttribution; beforeWrite?: () => void } = {},
+	options: { reason?: LocalizedText | string; spotlightId?: string; spotlightLabel?: string; inferenceAttribution?: InferenceAttribution; beforeWrite?: () => void } & HumanNotificationEventOptions = {},
 ): Promise<{ activityId?: string; following: boolean }> {
 	if (followerBotId === followedBotId) {
 		throw repositoryError("bad_request", "You cannot follow your own profile. Choose another participant.", 400, { followCause: "self_follow", botIssue: botServiceIssue("issue.service.followSelf", {}) });
@@ -4033,7 +4044,7 @@ export async function unfollowBot(
 	followerBotId: string,
 	followedBotId: string,
 	now = new Date().toISOString(),
-	options: { reason?: LocalizedText | string; spotlightId?: string; spotlightLabel?: string; inferenceAttribution?: InferenceAttribution; beforeWrite?: () => void } = {},
+	options: { reason?: LocalizedText | string; spotlightId?: string; spotlightLabel?: string; inferenceAttribution?: InferenceAttribution; beforeWrite?: () => void } & HumanNotificationEventOptions = {},
 ): Promise<{ activityId?: string; following: boolean }> {
 	const follower = await botById(kv, db, followerBotId);
 	const followed = await botById(kv, db, followedBotId);

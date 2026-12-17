@@ -2,7 +2,7 @@ import { resolveLiveWorldAndForumByHandles } from "@bickr/shared/bounded-search"
 import { pruneFollowerActivity } from "@bickr/shared/follower-activity";
 import { parseDrawingPreviewInput, renderDrawingPreview } from "./drawing-preview";
 import { botServiceIssue, isCommittedBotServiceIssue } from '@bickr/shared/bot-service-issues';
-import { runHumanNotificationFanout } from "@bickr/shared/human-notification-fanout";
+import { runHumanNotificationFanout, scheduleHumanNotificationFanout } from "@bickr/shared/human-notification-fanout";
 import { finishForumCreation, readForumCreationIntent } from "@bickr/shared/forum-creation";
 import { maintainSearchFtsIndexes } from "@bickr/shared/fts-maintenance";
 import { runBotNotificationFanout } from "@bickr/shared/bot-notification-fanout";
@@ -169,6 +169,8 @@ type CoordinatorContext = {
 	objectId: string;
 	queue?: ExclusiveOperationQueue;
 	storage?: DurableObjectStorage;
+	waitUntil?: (promise: Promise<unknown>) => void;
+	humanNotificationEventIds?: string[];
 	failureInjector?: LifecycleFailureInjector;
 };
 
@@ -216,6 +218,7 @@ export class WorldCoordinator {
 			objectId: this.state.id.toString(),
 			queue: this.queue,
 			storage: this.state.storage,
+			waitUntil: promise => this.state.waitUntil(promise),
 		});
 	}
 
@@ -227,6 +230,7 @@ export class WorldCoordinator {
 			objectId: this.state.id.toString(),
 			queue: this.queue,
 			storage: this.state.storage,
+			waitUntil: promise => this.state.waitUntil(promise),
 		}, alarmInfo);
 	}
 }
@@ -251,6 +255,7 @@ export class ForumCoordinator {
 			objectId: this.state.id.toString(),
 			queue: this.queue,
 			storage: this.state.storage,
+			waitUntil: promise => this.state.waitUntil(promise),
 		});
 	}
 
@@ -263,6 +268,7 @@ export class ForumCoordinator {
 			objectId: this.state.id.toString(),
 			queue: this.queue,
 			storage: this.state.storage,
+			waitUntil: promise => this.state.waitUntil(promise),
 		}, alarmInfo);
 	}
 }
@@ -273,6 +279,15 @@ export class ForumCoordinator {
  */
 function withD1Boundary(env: Env): Env {
 	return { ...env, BICKR_D1: withD1OverloadBoundary(env.BICKR_D1) };
+}
+
+function humanNotificationEventOptions(env: ForumCoordinatorEnv, coordinator: CoordinatorContext) {
+	return {
+		onHumanNotificationEvent: (eventId: string) => {
+			if (coordinator.stagingMutation) coordinator.humanNotificationEventIds?.push(eventId);
+			else if (coordinator.waitUntil) scheduleHumanNotificationFanout({ waitUntil: coordinator.waitUntil }, env.BICKR_D1, eventId);
+		},
+	};
 }
 
 export async function handleForumCoordinatorRequest(
@@ -550,7 +565,7 @@ async function handleWorldCoordinatorMutation(
 		switch (mutation.kind) {
 			case "world_update": {
 				const updatedAt = new Date().toISOString();
-				const updated = await updateWorld(env.BICKR_KV, env.BICKR_D1, repositoryWorldHandle, userId, mutation.input, updatedAt);
+				const updated = await updateWorld(env.BICKR_KV, env.BICKR_D1, repositoryWorldHandle, userId, mutation.input, updatedAt, humanNotificationEventOptions(env, coordinator));
 				await runCommittedFollowUp("World update", async () => {
 					await upsertWorldSearchVector(env, updated);
 					if (mutation.input.handle && mutation.input.handle !== mutation.worldHandle) {
@@ -566,7 +581,7 @@ async function handleWorldCoordinatorMutation(
 			case "avatar_update":
 				return ok({ result: {
 					kind: "world_updated",
-					world: await updateWorldAvatar(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.avatar),
+					world: await updateWorldAvatar(env.BICKR_KV, env.BICKR_D1, mutation.worldHandle, userId, mutation.avatar, undefined, humanNotificationEventOptions(env, coordinator)),
 				},
 					coordinator: coordinator.objectId,
 				});
@@ -612,7 +627,7 @@ async function handleWorldCoordinatorMutation(
 	if (request.method === "PATCH") {
 		const input = parseUpdateWorldInput(await readJsonBody(request));
 		const updatedAt = new Date().toISOString();
-		const world = await updateWorld(env.BICKR_KV, env.BICKR_D1, worldHandle, userId, input, updatedAt);
+		const world = await updateWorld(env.BICKR_KV, env.BICKR_D1, worldHandle, userId, input, updatedAt, humanNotificationEventOptions(env, coordinator));
 		await runCommittedFollowUp("World update", async () => {
 			await upsertWorldSearchVector(env, world);
 			if (input.handle && input.handle !== worldHandle) {
@@ -750,7 +765,7 @@ async function handleThreadCoordinatorMutation(
 			...input,
 			forumId,
 			authorBotId: actor.botId,
-		}, undefined, { inferenceAttribution: attributionFromRequest(request, actor.botId), contentIdDb: env.contentIdDb });
+		}, undefined, { inferenceAttribution: attributionFromRequest(request, actor.botId), contentIdDb: env.contentIdDb, ...humanNotificationEventOptions(env, coordinator) });
 		return okThread(coordinator, overlay, { thread }, { status: 201 });
 	}
 
@@ -791,6 +806,7 @@ async function handleCommentCoordinatorMutation(
 			...(latestThread ? { thread: latestThread } : {}),
 			inferenceAttribution: attributionFromRequest(request, actor.botId),
 			contentIdDb: env.contentIdDb,
+			...humanNotificationEventOptions(env, coordinator),
 		});
 		await writeFreshThread(coordinator, thread);
 		return okThread(coordinator, overlay, { thread, comment }, { status: 201 });
@@ -858,6 +874,7 @@ async function createCommentReply(
 		...(latestThread ? { thread: latestThread } : {}),
 		inferenceAttribution: attributionFromRequest(request, actor.botId),
 		contentIdDb: env.contentIdDb,
+		...humanNotificationEventOptions(env, coordinator),
 	});
 	await writeFreshThread(coordinator, thread);
 	return okThread(coordinator, overlay, { thread, comment }, { status: 201 });
@@ -995,6 +1012,7 @@ async function handleVoteCoordinatorMutation(
 		...(latestThread ? { thread: latestThread } : {}),
 		...(spotlightId ? { spotlightId } : {}),
 		inferenceAttribution: attributionFromRequest(request, actor.botId),
+		...humanNotificationEventOptions(env, coordinator),
 	});
 	await writeFreshThread(coordinator, thread);
 	return okThread(coordinator, overlay, { thread });
@@ -2285,7 +2303,7 @@ async function executeDurableThreadMutation(request: Request, env: ForumCoordina
 	await pruneThreadMutationReceipts(storage);
 	if (receipt) return renderThreadMutationReply(receipt, env, coordinator);
 	const staged = stageThreadMutation(env.BICKR_KV, env.BICKR_D1);
-	const stagedContext: CoordinatorContext = { ...coordinator, receiptReply: undefined, stagingMutation: true, cache: { entry: coordinator.cache?.entry ?? null } };
+	const stagedContext: CoordinatorContext = { ...coordinator, receiptReply: undefined, stagingMutation: true, humanNotificationEventIds: [], cache: { entry: coordinator.cache?.entry ?? null } };
 	const response = await handleForumCoordinatorRequestExclusive(request, {
 		...env, BICKR_D1: staged.database as D1Database, BICKR_KV: staged.kv as KVNamespace, contentIdDb: env.BICKR_D1,
 	}, stagedContext);
@@ -2295,6 +2313,7 @@ async function executeDurableThreadMutation(request: Request, env: ForumCoordina
 	const plan: ThreadMutationPlan = {
 		id: crypto.randomUUID(), createdAt: Date.now(), ...identity,
 		response: await saveResponse(response), reply: stagedContext.receiptReply, thread, sql: staged.sql, kv: staged.writes,
+		humanNotificationEventIds: stagedContext.humanNotificationEventIds,
 		...(creation && thread && env.FORUM_COORDINATOR ? { handoffThreadId: thread.id } : {}),
 	};
 	await commitThreadMutation(storage, env.BICKR_D1, coordinator.objectId, plan);
@@ -2388,6 +2407,9 @@ async function replayCoordinatorThreadMutation(env: ForumCoordinatorEnv, coordin
 				},
 			},
 		);
+	}, eventIds => {
+		if (!coordinator.waitUntil) return;
+		for (const eventId of eventIds) scheduleHumanNotificationFanout({ waitUntil: coordinator.waitUntil }, env.BICKR_D1, eventId);
 	});
 }
 

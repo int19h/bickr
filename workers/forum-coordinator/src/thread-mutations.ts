@@ -21,6 +21,7 @@ export type ThreadMutationPlan = {
 	thread: ThreadDocument | null;
 	sql: SqlWrite[];
 	kv: KvWrite[];
+	humanNotificationEventIds?: string[];
 	/** Creation starts at the forum writer, then commits at the new thread's writer. */
 	handoffThreadId?: string;
 };
@@ -113,6 +114,7 @@ export async function replayThreadMutation(
 	kv: KVNamespaceLike,
 	coordinatorId: string,
 	handoff: (threadId: string, plan: ThreadMutationPlan) => Promise<void>,
+	onHumanNotificationCommitted: (eventIds: string[]) => void = () => {},
 ): Promise<void> {
 	const plan = await readPendingThreadMutation(storage);
 	if (plan) {
@@ -133,6 +135,7 @@ export async function replayThreadMutation(
 			} catch (error) {
 				if (!isD1UniqueConstraintError(error) || !await db.prepare(`SELECT plan_id FROM thread_projection_receipts WHERE plan_id = ?`).bind(plan.id).first()) throw error;
 			}
+			onHumanNotificationCommitted(plan.humanNotificationEventIds ?? []);
 		}
 		await storage.transaction(async (transaction) => deleteLargeJson(transaction, pendingKey));
 	}

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:test";
-import { enqueueHumanNotificationFanout, runHumanNotificationFanout } from "@bickr/shared/human-notification-fanout";
+import { deliverHumanNotificationFanout, enqueueHumanNotificationFanout, runHumanNotificationFanout, scheduleHumanNotificationFanout } from "@bickr/shared/human-notification-fanout";
 import { substringIndexFields } from "@bickr/shared/indexed-substring-search";
 import type { D1DatabaseLike, D1PreparedStatementLike } from "@bickr/shared/storage";
 import { resetD1Schema } from "./helpers/d1-schema";
@@ -55,6 +55,17 @@ async function members(owners: string[]) {
 }
 
 async function count() { return (await db.prepare("SELECT COUNT(*) AS n FROM human_notifications").first<{ n: number }>())!.n; }
+
+async function createCommentSource() {
+	await db.batch([
+		db.prepare(`INSERT INTO forums_index (forum_id,world_id,world_handle,handle,description,created_by_user_id,created_at,updated_at)
+			VALUES ('frm_source',?,'fanout','source','','usr_editor',?,?)`).bind(worldId,createdAt,createdAt),
+		db.prepare(`INSERT INTO threads_index (thread_id,world_id,world_handle,forum_id,forum_handle,author_bot_id,author_handle,author_display_name,title,body_preview,search_text,search_short_tokens,created_at,last_activity_at)
+			VALUES ('thr_source',?,'fanout','frm_source','source','bot_source','source','Source','Title','Body','Body',?,?,?)`).bind(worldId, substringIndexFields("Body").shortTokens, createdAt, createdAt),
+		db.prepare(`INSERT INTO comments_index (comment_id,thread_id,world_id,forum_id,author_bot_id,author_handle,body_preview,search_text,search_short_tokens,created_at)
+			VALUES ('cmt_source','thr_source',?,'frm_source','bot_source','source','Body','Body',?,?)`).bind(worldId, substringIndexFields("Body").shortTokens, createdAt),
+	]);
+}
 
 describe("human notification fanout", () => {
 	it("bounds each page at 50 and resumes through a 123-person audience without duplicates", async () => {
@@ -242,7 +253,7 @@ describe("human notification fanout", () => {
 	it("finishes small multi-scope jobs within one pump invocation", async () => {
 		await recipients(3);
 		await enqueueHumanNotificationFanout(db, { ...input, audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "forum", scopeId: "frm_empty" }] } });
-		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ pages: 2, recipients: 3, pending: false });
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ pages: 1, recipients: 3, pending: false });
 	});
 
 	it.each(["comment", "thread", "forum"] as const)("suppresses delivery when its %s is deleted", async kind => {
@@ -273,5 +284,176 @@ describe("human notification fanout", () => {
 		expect(subscriptions.results?.map(row => row.detail).join(" ")).toContain("human_subscriptions_fanout");
 		expect(owners.results?.map(row => row.detail).join(" ")).toContain("bots_index_human_fanout");
 		expect([...subscriptions.results!, ...owners.results!].some(row => row.detail.includes("TEMP B-TREE"))).toBe(false);
+	});
+});
+
+
+describe("human notification direct delivery and unified fanout", () => {
+	it("delivers all scopes through one cursor without duplicate recipients", async () => {
+		await recipients(60);
+		await db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
+			SELECT subscription_id || '-bot', user_id,world_id,'bot','bot_a',active,auto_created,created_at,updated_at FROM human_subscriptions`).run();
+		const eventId = await enqueueHumanNotificationFanout(db, { ...input, audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "bot", scopeId: "bot_a" }] } });
+		expect(await deliverHumanNotificationFanout(db, eventId, now)).toEqual({ pages: 2, recipients: 60, pending: false });
+		expect(await count()).toBe(60);
+		expect(await db.prepare("SELECT COUNT(DISTINCT user_id) AS n FROM human_notifications").first()).toEqual({ n: 60 });
+	});
+
+	it("keeps a staged event pending until its thread source commits", async () => {
+		await recipients(1);
+		const eventId = await enqueueHumanNotificationFanout(db, { ...input, source: { kind: "thread", id: "thr_source" } });
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 0, pending: true });
+		expect(await count()).toBe(0);
+		expect(await db.prepare("SELECT phase, user_cursor FROM human_notification_fanout WHERE event_id = ?").bind(eventId).first()).toEqual({ phase: "pending", user_cursor: "" });
+		await createCommentSource();
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 1, pending: false });
+		expect(await count()).toBe(1);
+	});
+
+	it("drains a half-done old per-scope job without loss or duplication", async () => {
+		await recipients(60);
+		await db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
+			SELECT subscription_id || '-bot', user_id,world_id,'bot','bot_a',active,auto_created,created_at,updated_at FROM human_subscriptions`).run();
+		const eventId = await enqueueHumanNotificationFanout(db, { ...input, audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "bot", scopeId: "bot_a" }] } });
+		await db.prepare("UPDATE human_notification_fanout SET scope_index = 0 WHERE event_id = ?").bind(eventId).run();
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
+		for (let attempt = 0; attempt < 6; attempt += 1) {
+			if (!(await runHumanNotificationFanout(db, now, { maxPages: 1 })).pending) break;
+		}
+		expect(await count()).toBe(60);
+		expect(await db.prepare("SELECT phase, scope_index FROM human_notification_fanout WHERE event_id = ?").bind(eventId).first()).toEqual({ phase: "complete", scope_index: 2 });
+	});
+
+	it("fences direct delivery overlapping the recovery pump", async () => {
+		await recipients(60);
+		const eventId = await enqueueHumanNotificationFanout(db, input);
+		let release!: () => void;
+		const gate = new Promise<void>(resolve => { release = resolve; });
+		let entered!: () => void;
+		const batchStarted = new Promise<void>(resolve => { entered = resolve; });
+		let batches = 0;
+		const overlapping: D1DatabaseLike = {
+			prepare: sql => db.prepare(sql),
+			batch: async statements => {
+				if (batches++ === 0) {
+					entered();
+					await gate;
+				}
+				return db.batch(statements);
+			},
+		};
+		const direct = deliverHumanNotificationFanout(overlapping, eventId, now);
+		await batchStarted;
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
+		release();
+		await direct;
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 10, pending: false });
+		expect(await count()).toBe(60);
+		expect(await db.prepare("SELECT COUNT(*) AS n, COUNT(DISTINCT user_id) AS users FROM human_notifications").first()).toEqual({ n: 60, users: 60 });
+	});
+
+	it("logs a failed direct delivery and leaves it for recovery to repair", async () => {
+		await recipients(1);
+		const eventId = await enqueueHumanNotificationFanout(db, input);
+		let fail = true;
+		const failing: D1DatabaseLike = {
+			prepare: sql => db.prepare(sql),
+			batch: statements => fail ? Promise.reject(new Error("injected delivery failure")) : db.batch(statements),
+		};
+		const tasks: Promise<unknown>[] = [];
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		let logged: { event?: string; eventId?: string };
+		let errorCalls = 0;
+		try {
+			scheduleHumanNotificationFanout({ waitUntil: promise => { tasks.push(promise); } }, failing, eventId, now);
+			await expect(tasks[0]).resolves.toBeUndefined();
+			errorCalls = error.mock.calls.length;
+			logged = JSON.parse(String(error.mock.calls[0]?.[0]));
+		} finally {
+			error.mockRestore();
+		}
+		expect(errorCalls).toBe(1);
+		expect(logged!).toMatchObject({ event: "human_notification_direct_delivery_failed", eventId });
+		expect(await count()).toBe(0);
+		fail = false;
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ recipients: 1, pending: false });
+		expect(await count()).toBe(1);
+	});
+
+	it("holds direct delivery during the maintenance freeze", async () => {
+		await recipients(1);
+		const eventId = await enqueueHumanNotificationFanout(db, input);
+		await db.prepare("UPDATE maintenance_control SET enabled = 1, activated_at = ?, updated_at = ? WHERE id = 1").bind(now, now).run();
+		expect(await deliverHumanNotificationFanout(db, eventId, now)).toEqual({ pages: 1, recipients: 0, pending: true });
+		expect(await count()).toBe(0);
+		await db.prepare("UPDATE maintenance_control SET enabled = 0, activated_at = NULL, updated_at = ? WHERE id = 1").bind(now).run();
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ recipients: 1, pending: false });
+		expect(await count()).toBe(1);
+	});
+
+	it("puts a new event's first page ahead of an older continuation", async () => {
+		await recipients(123);
+		const oldEventId = await enqueueHumanNotificationFanout(db, { ...input, notification: { ...input.notification, eventKey: "old" } });
+		const newEventId = await enqueueHumanNotificationFanout(db, { ...input, notification: { ...input.notification, eventKey: "new" } });
+		await db.prepare("UPDATE human_notification_fanout SET scope_index = 0, user_cursor = 'usr_0000', updated_at = '2026-09-30T00:00:00.000Z' WHERE event_id = ?").bind(oldEventId).run();
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 1 })).toMatchObject({ recipients: 50, pending: true });
+		expect(await db.prepare("SELECT user_cursor FROM human_notification_fanout WHERE event_id = ?").bind(newEventId).first()).toEqual({ user_cursor: "usr_0049" });
+		expect(await db.prepare("SELECT user_cursor FROM human_notification_fanout WHERE event_id = ?").bind(oldEventId).first()).toEqual({ user_cursor: "usr_0000" });
+	});
+
+	it("advances each selected job only once so a large audience cannot consume a run", async () => {
+		await recipients(123);
+		await db.prepare(`INSERT INTO human_subscriptions (subscription_id,user_id,world_id,scope_type,scope_id,active,auto_created,created_at,updated_at)
+			VALUES ('small', 'usr_0000', ?, 'forum', 'frm_small', 1, 0, ?, ?)`).bind(worldId, createdAt, createdAt).run();
+		const largeEventId = await enqueueHumanNotificationFanout(db, { ...input, notification: { ...input.notification, eventKey: "large" } });
+		const smallEventId = await enqueueHumanNotificationFanout(db, { ...input,
+			audience: { kind: "subscriptions", scopes: [{ scopeType: "forum", scopeId: "frm_small" }] },
+			notification: { ...input.notification, eventKey: "small" },
+		});
+		await db.prepare("UPDATE human_notification_fanout SET created_at = '2026-09-30T00:00:00.000Z', updated_at = '2026-09-30T00:00:00.000Z' WHERE event_id = ?").bind(largeEventId).run();
+		expect(await runHumanNotificationFanout(db, now, { maxPages: 2 })).toMatchObject({ pages: 2, recipients: 51, pending: true });
+		expect(await db.prepare("SELECT phase FROM human_notification_fanout WHERE event_id = ?").bind(smallEventId).first()).toEqual({ phase: "complete" });
+		expect(await db.prepare("SELECT user_cursor FROM human_notification_fanout WHERE event_id = ?").bind(largeEventId).first()).toEqual({ user_cursor: "usr_0049" });
+	});
+
+	it("delivers a new comment event at once behind 600 queued comment events", async () => {
+		await recipients(1);
+		await createCommentSource();
+		for (let index = 0; index < 600; index += 1) {
+			await enqueueHumanNotificationFanout(db, { ...input,
+				audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "thread", scopeId: "thr_source" }] },
+				source: { kind: "comment", id: "cmt_source" },
+				notification: { ...input.notification, eventKey: `comment_created:cmt_${index}`, notificationType: "comment_created" },
+			});
+		}
+		const eventId = await enqueueHumanNotificationFanout(db, { ...input,
+			audience: { kind: "subscriptions", scopes: [...input.audience.scopes, { scopeType: "thread", scopeId: "thr_source" }] },
+			source: { kind: "comment", id: "cmt_source" },
+			notification: { ...input.notification, eventKey: "comment_created:cmt_new", notificationType: "comment_created" },
+		});
+		expect(await deliverHumanNotificationFanout(db, eventId, now)).toEqual({ pages: 1, recipients: 1, pending: false });
+		expect(await count()).toBe(1);
+		expect(await db.prepare("SELECT COUNT(*) AS n FROM human_notification_fanout WHERE phase = 'pending'").first()).toEqual({ n: 600 });
+	});
+
+	it("uses the fanout index for every scope of a unified audience page", async () => {
+		const scopes = JSON.stringify([{ scopeType: "world", scopeId: worldId }, { scopeType: "bot", scopeId: "bot_a" }]);
+		const plan = await db.prepare(`EXPLAIN QUERY PLAN WITH RECURSIVE audience(scope_type, scope_id, user_id, count) AS (
+			SELECT json_extract(value, '$.scopeType'), json_extract(value, '$.scopeId'),
+				(SELECT user_id FROM human_subscriptions
+					WHERE scope_type = json_extract(value, '$.scopeType') AND scope_id = json_extract(value, '$.scopeId')
+					AND active = 1 AND user_id > ? ORDER BY user_id LIMIT 1), 1
+			FROM json_each(?)
+			UNION ALL
+			SELECT audience.scope_type, audience.scope_id,
+				(SELECT user_id FROM human_subscriptions
+					WHERE scope_type = audience.scope_type AND scope_id = audience.scope_id
+					AND active = 1 AND user_id > audience.user_id ORDER BY user_id LIMIT 1), count + 1
+			FROM audience WHERE user_id IS NOT NULL AND count < ?
+		) SELECT DISTINCT user_id AS userId FROM audience WHERE user_id IS NOT NULL ORDER BY user_id LIMIT ?`)
+			.bind("", scopes, 50, 50).all<{ detail: string }>();
+		const details = plan.results?.map(row => row.detail).join(" ") ?? "";
+		expect(details).toContain("human_subscriptions_fanout");
+		expect(details).not.toContain("SCAN human_subscriptions");
 	});
 });
