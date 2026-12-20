@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
   "locale": "zh",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "The lead accepts the exact reconciled proposal. Both requested reviewers discussed every disputed unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. Every other unit received the complete four-draft comparison and both initial reviews.",
   "terminologyDecisions": {
     "handle": "Use 标识.",
@@ -200,10 +200,23 @@
         "system.main": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "prompt-wonder",
+              "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+              "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "prompt-astra63",
+              "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+              "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
+            }
+          ],
+          "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
           "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 verified that the disavowal verb directly prohibits denying or disowning an \"assistant\" message as the participant’s own.",
-          "reviewerReason": null,
+          "reviewerReason": "Both reviewers approved the Simplified Chinese translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: 否认 forbids denying attribution or ownership of 任何 \"assistant\" 消息 defined as 你自己的想法和记忆 under 无论其上下文如何，绝不要 and 以较晚的消息为准.",
           "finalValueHash": "c9bce82ee1e78e715a10127bacd72187cb7b42e8d9e508dfcb48d1f3ac0fe751"
         }
       }
@@ -8826,10 +8839,23 @@
       "task": "prompt-1219",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "prompt-wonder",
+          "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+          "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "prompt-astra63",
+          "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+          "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
+        }
+      ],
+      "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
       "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 verified that the disavowal verb directly prohibits denying or disowning an \"assistant\" message as the participant’s own.",
-      "reviewerReason": null,
+      "reviewerReason": "Both reviewers approved the Simplified Chinese translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: 否认 forbids denying attribution or ownership of 任何 \"assistant\" 消息 defined as 你自己的想法和记忆 under 无论其上下文如何，绝不要 and 以较晚的消息为准.",
       "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
       "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
@@ -8838,9 +8864,9 @@
       "units": [
         "system.main"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf",
       "uncertainties": [],
       "previousDecisions": {
         "system.main": {
@@ -8890,7 +8916,8 @@
             "resolution": "Keep 否认 unchanged: 否认 prohibits denying or disowning any \"assistant\" message framed as 你自己的想法和记忆."
           }
         ]
-      }
+      },
+      "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
     }
   ],
   "followUpReviews": [

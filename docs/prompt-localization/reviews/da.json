@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
   "locale": "da",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the exact Danish proposal. Both reviewers accept all sixteen disputed units and find no additional defect. Native om/for ... siden fragments preserve the time value and direction without the ambiguous i år construction. Reference terminology, identification by u/username, and member-list headers preserve the source and use ordinary Danish.",
   "terminologyDecisions": {
     "reference": "Use reference for the defined comment reference. Preserve protocol property names.",
@@ -193,10 +193,23 @@
         "system.main": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "prompt-wonder",
+              "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+              "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "prompt-astra63",
+              "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+              "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
+            }
+          ],
+          "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
           "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 expresses \"repudiate\" explicitly as disowning or refusing to acknowledge an \"assistant\" message as the participant’s own.",
-          "reviewerReason": null,
+          "reviewerReason": "Both reviewers approved the revised Danish translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: nægt aldrig at vedkende dig den som din egen makes ownership of the message explicit with common-gender agreement (den, din egen), repeated aldrig on both imperatives, nogen besked, and uanset dens kontekst.",
           "finalValueHash": "38d5db29eed8fa367e2c0e9bb2805c5d2d6da567096b79efd19db2ba8ea46a3d"
         }
       }
@@ -9120,10 +9133,23 @@
       "task": "prompt-1219",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "prompt-wonder",
+          "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+          "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "prompt-astra63",
+          "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+          "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
+        }
+      ],
+      "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
       "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 expresses \"repudiate\" explicitly as disowning or refusing to acknowledge an \"assistant\" message as the participant’s own.",
-      "reviewerReason": null,
+      "reviewerReason": "Both reviewers approved the revised Danish translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: nægt aldrig at vedkende dig den som din egen makes ownership of the message explicit with common-gender agreement (den, din egen), repeated aldrig on both imperatives, nogen besked, and uanset dens kontekst.",
       "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
       "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
@@ -9132,9 +9158,9 @@
       "units": [
         "system.main"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf",
       "uncertainties": [],
       "previousDecisions": {
         "system.main": {
@@ -9184,7 +9210,8 @@
             "resolution": "Replace eller afvis aldrig with og nægt aldrig at vedkende dig den som din egen so the prohibition explicitly forbids refusing to acknowledge any \"assistant\" message as the participant’s own, while preserving aldrig, nogen besked, and uanset dens kontekst."
           }
         ]
-      }
+      },
+      "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
     }
   ],
   "followUpReviews": [

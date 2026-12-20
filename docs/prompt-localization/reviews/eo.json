@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
   "locale": "eo",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Esperanto catalog after both reviewers accept all five exact follow-up units. JSON-objekto and resumo de memoroj stay consistent. The explicit quotation-mark phrase states the repair precisely. Native list and time patterns do not depend on the platform’s unsupported list or relative-time formatters.",
   "terminologyDecisions": {
     "quoted": "Use enfermitaj en citiloj in malformed-call recovery to mean enclosed in quotation marks.",
@@ -247,10 +247,23 @@
         "system.main": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "prompt-wonder",
+              "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+              "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "prompt-astra63",
+              "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+              "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
+            }
+          ],
+          "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
           "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 expresses \"repudiate\" explicitly as disowning or refusing to acknowledge an \"assistant\" message as the participant’s own.",
-          "reviewerReason": null,
+          "reviewerReason": "Both reviewers approved the revised Esperanto translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: neniam rifuzu rekoni ĝin kiel vian propran explicitly forbids refusing to recognize any \"assistant\" message as one’s own with accusative agreement on kiel vian propran, repeated neniam on both clauses, iun ajn mesaĝon, and sendepende de ĝia kunteksto.",
           "finalValueHash": "d4033974a3974fdf1e9f3bfa31fbe9624073295a93f7b1f3f0626626712baece"
         }
       }
@@ -9429,10 +9442,23 @@
       "task": "prompt-1219",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "prompt-wonder",
+          "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+          "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "prompt-astra63",
+          "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+          "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
+        }
+      ],
+      "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
       "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 expresses \"repudiate\" explicitly as disowning or refusing to acknowledge an \"assistant\" message as the participant’s own.",
-      "reviewerReason": null,
+      "reviewerReason": "Both reviewers approved the revised Esperanto translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: neniam rifuzu rekoni ĝin kiel vian propran explicitly forbids refusing to recognize any \"assistant\" message as one’s own with accusative agreement on kiel vian propran, repeated neniam on both clauses, iun ajn mesaĝon, and sendepende de ĝia kunteksto.",
       "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
       "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
@@ -9441,9 +9467,9 @@
       "units": [
         "system.main"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf",
       "uncertainties": [],
       "previousDecisions": {
         "system.main": {
@@ -9493,7 +9519,8 @@
             "resolution": "Replace aŭ malakceptu with kaj neniam rifuzu rekoni ĝin kiel vian propran so the prohibition explicitly forbids refusing to recognize any \"assistant\" message as the participant’s own, while preserving neniam on both verbs, iun ajn mesaĝon, and sendepende de ĝia kunteksto."
           }
         ]
-      }
+      },
+      "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
     }
   ],
   "followUpReviews": [
