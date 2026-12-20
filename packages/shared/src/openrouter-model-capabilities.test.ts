@@ -982,7 +982,7 @@ describe("structured-output provider evidence", () => {
 
 describe("Meta-served Muse request rules", () => {
 	const museModels = [
-		"meta/muse-spark-1.3-contributor",
+		"meta/muse-spark-1.2",
 		"meta/muse-spark-1.3-contributor-20260902",
 		"~META/muse-spark-1.3:nitro",
 		"meta/muse-ember",
@@ -1005,10 +1005,25 @@ describe("Meta-served Muse request rules", () => {
 		}
 	});
 
-	it.each(["meta/muse-spark-open", "meta/muse-glimmer-30b", "~meta/muse-spark-open:nitro", "meta/muse-glimmer-30b:batch"])("keeps open-weight Muse defaults for %s", (model) => {
+	it.each(["meta/muse-spark-open", "meta/muse-glimmer-1.5", "meta/muse-glimmer-30b", "~meta/muse-spark-open:nitro", "meta/muse-glimmer-30b:batch"])("keeps open-weight Muse defaults for %s", (model) => {
 		expect(reasoningHistoryReplayPolicyForModel(model, true)).toEqual({ kind: "replay_all" });
 		expect(structuredCompactionToolsPolicyForModel(model, true, false)).toEqual({ kind: "retain_tools_and_disable" });
 		expect(tokenProbeCompletionTokensForModel(model, true, false)).toBe(1);
+	});
+
+	it.each(["meta/muse-glimmer-1.5", "meta/muse-spark-open"])("allows required tools with measured non-Meta routes for %s", (model) => {
+		expect(resolveToolCallPolicyForModel(model, true, { kind: "strategy", strategy: "require" })).toMatchObject({
+			appliedStrategy: "require",
+			capability: { adjustment: null },
+		});
+	});
+
+	it("keeps the conservative fallback for an unknown Muse ID", () => {
+		const model = "meta/muse-future-9.0";
+		expect(reasoningHistoryReplayPolicyForModel(model, true)).toEqual({ kind: "encrypted_details_only" });
+		expect(structuredCompactionToolsPolicyForModel(model, true, false)).toEqual({ kind: "omit_tools_and_choice" });
+		expect(tokenProbeCompletionTokensForModel(model, true, false)).toBe(16);
+		expect(resolveToolCallPolicyForModel(model, true, { kind: "strategy", strategy: "require" }).appliedStrategy).toBe("railroad");
 	});
 
 	it("keeps custom-provider reasoning replay unchanged", () => {

@@ -60,7 +60,7 @@ describe('reasoning history replay', () => {
 	});
 
 	const openRouter = 'https://openrouter.ai/api/v1';
-	const muse = { text, model: 'meta/muse-spark-1.3-contributor', temperature: 0.2, baseUrl: openRouter };
+	const muse = { text, model: 'meta/muse-spark-1.2', temperature: 0.2, baseUrl: openRouter };
 	const fetchTools = [{ type: 'openrouter:web_fetch' as const }];
 
 	it.each([
@@ -87,7 +87,7 @@ describe('encrypted reasoning writer attribution', () => {
 		sanitizeProviderMessagesForRequest(messages, { kind: 'replay_all' }, target(model));
 
 	it.each([
-		['meta/muse-spark-1.3-contributor', 'meta/muse-ember-1.1'],
+		['meta/muse-spark-1.2', 'meta/muse-ember-1.1'],
 		['meta/muse-ember-1.1', 'meta/muse-wonder'],
 	])('drops encrypted reasoning written by %s when replaying to %s', (writer, model) => {
 		const messages = replay([written({ role: 'assistant', content: 'Earlier.', reasoning_details: [googleEncrypted] }, { kind: 'known', requestedModel: writer, responseModel: null })], model);
@@ -96,9 +96,9 @@ describe('encrypted reasoning writer attribution', () => {
 	});
 
 	it('replays encrypted reasoning when changing back to its writer', () => {
-		const message = written({ role: 'assistant', content: 'Spark thought.', reasoning_details: [encrypted] }, { kind: 'known', requestedModel: 'meta/muse-spark-1.3-contributor', responseModel: null });
+		const message = written({ role: 'assistant', content: 'Spark thought.', reasoning_details: [encrypted] }, { kind: 'known', requestedModel: 'meta/muse-spark-1.2', responseModel: null });
 		expect(replay([message], 'meta/muse-ember-1.1')[0]?.reasoning_details).toBeUndefined();
-		expect(replay([message], 'meta/muse-spark-1.3-contributor')[0]?.reasoning_details).toEqual([encrypted]);
+		expect(replay([message], 'meta/muse-spark-1.2')[0]?.reasoning_details).toEqual([encrypted]);
 	});
 
 	it('treats dated and undated writer slugs as the same model', () => {

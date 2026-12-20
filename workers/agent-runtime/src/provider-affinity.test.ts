@@ -9,7 +9,7 @@ describe('provider request affinity', () => {
 		}
 	});
 	it('requests extended caching for both Meta namespaces and aliases', () => {
-		for (const model of ['meta/muse-spark-1.3', 'meta/muse-spark-1.3-contributor', 'meta-llama/llama-3.3-70b-instruct', ' ~META/muse-spark-1.3:free ']) {
+		for (const model of ['meta/muse-spark-1.3', 'meta/muse-spark-1.2', 'meta-llama/llama-3.3-70b-instruct', ' ~META/muse-spark-1.3:free ']) {
 			expect(providerChatAffinity({ ...openRouter, model }, 'bot:one')).toEqual({
 				session_id: 'bot:one', prompt_cache_key: 'bot:one', prompt_cache_retention: '24h',
 			});

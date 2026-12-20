@@ -11,7 +11,7 @@ import type { RuntimeBotDocument } from '../types';
 vi.mock('./result-render-context', async original => ({ ...await original<object>(), buildResultRenderContext: async () => testResultContext }));
 afterEach(() => vi.unstubAllGlobals());
 
-const spark = 'meta/muse-spark-1.3-contributor';
+const spark = 'meta/muse-spark-1.2';
 const ember = 'meta/muse-ember-1.1';
 const sparkEncrypted = { type: 'reasoning.encrypted', data: 'spark-opaque', format: 'meta-responses-v1', index: 0 };
 const emberEncrypted = { type: 'reasoning.encrypted', data: 'ember-opaque', format: 'meta-responses-v1', index: 0 };

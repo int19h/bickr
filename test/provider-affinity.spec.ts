@@ -8,7 +8,7 @@ import { adjustmentText } from '../apps/web/src/inference/field-model';
 describe('provider request affinity across text operations', () => {
 	it('respects the Muse probe minimum without changing other request budgets', () => {
 		const messages = [{ role: 'system' as const, content: 'Stable instructions.' }, { role: 'user' as const, content: 'Count prompt tokens.' }];
-		for (const model of ['meta/muse-spark-1.3', 'meta/muse-spark-1.3-contributor', '~meta/muse-spark-1.3', 'meta/muse-spark-1.3:free', 'meta/muse-ember', 'meta/muse-ember-1.1', 'meta/muse-wonder', 'meta/muse-future-9.0']) {
+		for (const model of ['meta/muse-spark-1.3', 'meta/muse-spark-1.2', '~meta/muse-spark-1.3', 'meta/muse-spark-1.3:free', 'meta/muse-ember', 'meta/muse-ember-1.1', 'meta/muse-wonder', 'meta/muse-future-9.0']) {
 			const settings = { text: botText('en'), baseUrl: 'https://openrouter.ai/api/v1', model, temperature: 0.2 };
 			const probe = providerTokenProbeRequest(settings, messages, [], 'bot:affinity');
 			expect(probe.max_tokens).toBe(16);
@@ -47,7 +47,7 @@ describe('provider request affinity across text operations', () => {
 			expect(request.response_format?.type).toBe('json_schema');
 			expect(request.prompt_cache_key).toBe('bot:affinity');
 		}
-		const contributorFallback = providerCompactionRequest({ text: botText('en'), baseUrl: 'https://openrouter.ai/api/v1', model: 'meta/muse-spark-1.3-contributor' }, messages, undefined, tools, 'structured_output', undefined, 'bot:affinity');
+		const contributorFallback = providerCompactionRequest({ text: botText('en'), baseUrl: 'https://openrouter.ai/api/v1', model: 'meta/muse-spark-1.2' }, messages, undefined, tools, 'structured_output', undefined, 'bot:affinity');
 		if (!contributorFallback.response_format) {
 			expect(contributorFallback.tools).toEqual(tools);
 			expect(contributorFallback).not.toHaveProperty('tool_choice');

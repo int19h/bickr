@@ -68,7 +68,7 @@ describe('filtered compaction selection', () => {
 			const requestId = log.begin({ runId: 'run', eventSeq: 1, purpose: 'loop' });
 			const attempt = log.startAttempt(requestId, '{}');
 			log.recordAttribution(attempt, {
-				model: 'meta/muse-spark-1.3-contributor', parameters: {},
+				model: 'meta/muse-spark-1.2', parameters: {},
 				source: { botId: 'participant', worldHandle: 'home', botHandle: 'participant', runId: 'run', requestSeq: 1 },
 			});
 			store.appendLoopMessage(testResultContext, 'run', { role: 'user', content: 'Before.' }, 'input');

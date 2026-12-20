@@ -82,7 +82,7 @@ describe('agent log storage', () => {
 		const id = request();
 		const failed = store.startAttempt(id, '{"messages":[]}');
 		store.recordAttribution(failed, {
-			model: 'meta/muse-spark-1.3-contributor', parameters: {},
+			model: 'meta/muse-spark-1.2', parameters: {},
 			source: { botId: 'bot', worldHandle: 'world', botHandle: 'alice', runId: 'run', requestSeq: 1 },
 		});
 		store.settle(failed, { kind: 'provider_error', status: 503, errorType: 'unavailable', message: 'Unavailable.' });

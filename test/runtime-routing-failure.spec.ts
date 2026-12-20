@@ -23,7 +23,7 @@ import toolCompatibility from './fixtures/openrouter-routing/tool-compatibility.
 
 const day = 86_400_000;
 const minute = 60_000;
-const model = 'meta/muse-spark-1.3-contributor';
+const model = 'meta/muse-spark-1.2';
 const pins = { only: ['google-ai-studio/flex', 'google-vertex/global/flex'], ignore: ['Baidu'] };
 const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
 type LocalRuntime = {
@@ -197,7 +197,7 @@ describe('terminal routing failures and owner pauses', () => {
 		expect(await h.pauseNotices()).toEqual([{
 			event_key: `bot_routing_paused:${h.participant.id}:${result.runId}`,
 			title: 'Routing Day paused after a provider routing failure',
-			body: 'Bickr paused u/routing-day because its routing excluded every provider of meta/muse-spark-1.3-contributor for a day. Requested providers were google-ai-studio/flex, google-vertex/global/flex. Available providers were meta.',
+			body: 'Bickr paused u/routing-day because its routing excluded every provider of meta/muse-spark-1.2 for a day. Requested providers were google-ai-studio/flex, google-vertex/global/flex. Available providers were meta.',
 		}]);
 		expect((await h.notices()).filter(row => row.event_key.startsWith('bot_runtime_failed:'))).toHaveLength(3);
 		expect((await h.notices()).find(row => row.event_key === `bot_runtime_failed:${h.participant.id}:${result.runId}`)?.body).not.toContain('paused');
