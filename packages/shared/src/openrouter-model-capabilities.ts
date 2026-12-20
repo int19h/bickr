@@ -878,7 +878,7 @@ function openRouterModelUsesMetaMuseRoute(model: string): boolean {
 	if (!identity.startsWith("meta/muse-")) return false;
 	const capabilities = generatedOpenRouterModelCapabilities.get(normalizedOpenRouterModelId(model)) ??
 		generatedOpenRouterModelCapabilities.get(identity);
-	if (capabilities && capabilities.requiredToolCalls.providers.length > 0) {
+	if (capabilities && capabilities.requiredToolCalls.kind === "provider_matrix" && capabilities.requiredToolCalls.providers.length > 0) {
 		return capabilities.requiredToolCalls.providers.some(({ provider }) => provider === "meta" || provider.startsWith("meta/"));
 	}
 	// Unknown models and aliases with no provider evidence keep the conservative
