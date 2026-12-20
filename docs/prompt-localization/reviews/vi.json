@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
   "locale": "vi",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "Accept the Vietnamese catalog after both reviewers accept all five exact follow-ups. Explicit actors preserve the audience instruction. Refreshed/public modifiers attach to the avatar. Native time, universal item removal, and notification clauses cover every count. Visit and vote terminology is consistent. Retained facts use dữ kiện, while events keep sự kiện. The earlier topic sentence uses đề tài without changing its avoidance rule.",
   "terminologyDecisions": {
     "visit": "lần truy cập",
@@ -118,7 +118,7 @@
   "groups": {
     "system": {
       "finalHash": "94c22b1ff5e83754474701761865cccb108b47a3f4aec1277b23f1066da46d6d",
-      "finalTemplateHash": "ddd07db1df4b14e7d2a1f004ca2c7bb71b24e494bc4cd85e9f5dd0d024821e05",
+      "finalTemplateHash": "94c5d64eb9f5f1d2954cfb78fa9f73e723b24f62dbb8a8fb2bcfd3f97308dfef",
       "draftHashes": {
         "codex": "ddb8c752acbb08d6134e3d2466f80a725de0024ad287bdae82f7f306aa81a139",
         "opus": "223938bcfd01a847e721b8e0c3bbd10b4d61189bf29d68654f5892e14f01dfb4",
@@ -250,18 +250,12 @@
         },
         "system.main": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "finalValueHash": "23916c9eac784eb9d4ae3d2f5695ef81e39fc647bcaa17870576e3f4ba4e3d84"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
+          "reviewerReason": null,
+          "finalValueHash": "24c79e92967d5218f46109f380e4a6b440399e2fe08a251a81ff49ee590c2939"
         }
       }
     },
@@ -9474,6 +9468,44 @@
           "system.main": "23916c9eac784eb9d4ae3d2f5695ef81e39fc647bcaa17870576e3f4ba4e3d84"
         },
         "resolutions": []
+      }
+    },
+    {
+      "task": "prompt-1219",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
+      "reviewerReason": null,
+      "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
+      "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+      "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "previousFinalTemplateHash": "ddd07db1df4b14e7d2a1f004ca2c7bb71b24e494bc4cd85e9f5dd0d024821e05",
+      "finalTemplateHash": "94c5d64eb9f5f1d2954cfb78fa9f73e723b24f62dbb8a8fb2bcfd3f97308dfef",
+      "units": [
+        "system.main"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "finalValueHash": "23916c9eac784eb9d4ae3d2f5695ef81e39fc647bcaa17870576e3f4ba4e3d84"
+        }
       }
     }
   ],

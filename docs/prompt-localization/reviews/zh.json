@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
   "locale": "zh",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "The lead accepts the exact reconciled proposal. Both requested reviewers discussed every disputed unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. Every other unit received the complete four-draft comparison and both initial reviews.",
   "terminologyDecisions": {
     "handle": "Use 标识.",
@@ -58,7 +58,7 @@
   "groups": {
     "system": {
       "finalHash": "a5ec08be649250005239ef445da95f2607aff798062dd09855bc75b4f8380881",
-      "finalTemplateHash": "5031722aa8034344895741d0318582e9c440d39a7e2cf27c64c878336b3e23e9",
+      "finalTemplateHash": "3df899bccf02cfcd1ae41878768b4b3d09cb7d5118be6b1a918540e08943c3da",
       "draftHashes": {
         "codex": "d34fb593f3dc766172ba5953c7e3e59b4782f547dfb338fd35560e96fde8fb1b",
         "opus": "e0987191c061e755cd70f4c32402714289f7a4ce90023b867d69c0e08726ab75",
@@ -199,18 +199,12 @@
         },
         "system.main": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Remove the ASCII space after a full-width stop in the private length instruction.",
-          "finalValueHash": "1b96d72a593f693b5ca135e03497e2985d49526615350ca5e13a38e9fd0c22b0"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
+          "reviewerReason": null,
+          "finalValueHash": "c9bce82ee1e78e715a10127bacd72187cb7b42e8d9e508dfcb48d1f3ac0fe751"
         }
       }
     },
@@ -8826,6 +8820,44 @@
           "system.main": "1b96d72a593f693b5ca135e03497e2985d49526615350ca5e13a38e9fd0c22b0"
         },
         "resolutions": []
+      }
+    },
+    {
+      "task": "prompt-1219",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
+      "reviewerReason": null,
+      "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
+      "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+      "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "previousFinalTemplateHash": "5031722aa8034344895741d0318582e9c440d39a7e2cf27c64c878336b3e23e9",
+      "finalTemplateHash": "3df899bccf02cfcd1ae41878768b4b3d09cb7d5118be6b1a918540e08943c3da",
+      "units": [
+        "system.main"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Remove the ASCII space after a full-width stop in the private length instruction.",
+          "finalValueHash": "1b96d72a593f693b5ca135e03497e2985d49526615350ca5e13a38e9fd0c22b0"
+        }
       }
     }
   ],

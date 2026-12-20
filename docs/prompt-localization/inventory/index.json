@@ -1,7 +1,7 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "sourceUnitCount": 557,
-  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
   "baseCommit": "cd3c3d2db56d1ab7281a11bfbfc37eafac2ea62a",
   "groups": [
     {
@@ -795,8 +795,24 @@
       "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
       "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
       "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd"
+    },
+    {
+      "task": "prompt-1219",
+      "date": "2026-12-19",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
+      "changedUnits": [
+        "system.main"
+      ],
+      "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+      "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "sourceFreeze": "Describe messages with the \"assistant\" role as the participant’s own thoughts and memory in first-person narration, always trustworthy, and never to be ignored or repudiated regardless of context, with later \"assistant\" messages taking precedence over earlier narration that they contradict. Remove the old earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
+      "review": "Independent translation review is pending."
     }
   ],
-  "pendingTranslationKeys": [],
+  "pendingTranslationKeys": [
+    "system.main"
+  ],
   "pendingUnits": []
 }
