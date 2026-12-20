@@ -808,7 +808,40 @@
       "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "sourceFreeze": "Describe messages with the \"assistant\" role as the participant’s own thoughts and memory in first-person narration, always trustworthy, and never to be ignored or repudiated regardless of context, with later \"assistant\" messages taking precedence over earlier narration that they contradict. Remove the old earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
-      "review": "Independent translation review is pending."
+      "review": "Round 1 screening approved the draft; Round 1 full review requested explicit disavowal-as-one’s-own wording for \"repudiate\" in seven locales. All 18 locales were checked against that rule and the seven affected locales were revised; independent review of the revised translations is pending.",
+      "draftReview": {
+        "reviewedDraftCommit": "a7500c03d122a8ae6fda5ce4f51ca86611e3e49a",
+        "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+        "verdict": "changes_required",
+        "scope": "Screening approved all 18 locales (Irish as best effort). Full review approved 11 locales (Irish as best effort) and required explicit disavowal-as-one’s-own wording for \"repudiate\" in be, da, de, eo, ru, tr, and uk.",
+        "reviewerSessions": [
+          {
+            "reviewer": "muse-wonder",
+            "seat": "prompt-wonder",
+            "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+            "verdict": "approved",
+            "reportHash": "2ddeeb0712bc7f12ce47f3382163ee920ea95bcd1fb3a028effd0e6e37af82ad"
+          },
+          {
+            "reviewer": "codex-astra",
+            "seat": "prompt-astra63",
+            "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+            "verdict": "changes_required",
+            "reportHash": "e5d3cdb2eb17d1727737d420b9d73600c8cf9146395335bbe85c5ff383684298"
+          }
+        ],
+        "revisedUnits": {
+          "system.main": [
+            "be",
+            "da",
+            "de",
+            "eo",
+            "ru",
+            "tr",
+            "uk"
+          ]
+        }
+      }
     }
   ],
   "pendingTranslationKeys": [

@@ -250,7 +250,7 @@
           "lead": "agy-carbon",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
+          "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 verified that the disavowal verb directly prohibits denying or disowning an \"assistant\" message as the participant’s own.",
           "reviewerReason": null,
           "finalValueHash": "a2a117000c98a38632ed441b515369a7f6452d2e9c758eeefeb456559d3492b1"
         }
@@ -9364,7 +9364,7 @@
       "lead": "agy-carbon",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
+      "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 verified that the disavowal verb directly prohibits denying or disowning an \"assistant\" message as the participant’s own.",
       "reviewerReason": null,
       "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
       "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
@@ -9394,6 +9394,38 @@
           "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
           "finalValueHash": "ba8450d66d3697eed0396d13a5ce864fd371979e68e6c9a44ba86ce7e24263d8"
         }
+      },
+      "draftReview": {
+        "reviewedDraftCommit": "a7500c03d122a8ae6fda5ce4f51ca86611e3e49a",
+        "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+        "verdict": "changes_required",
+        "localeVerdict": "approved",
+        "reportHash": "e5d3cdb2eb17d1727737d420b9d73600c8cf9146395335bbe85c5ff383684298",
+        "screeningReportHash": "2ddeeb0712bc7f12ce47f3382163ee920ea95bcd1fb3a028effd0e6e37af82ad",
+        "reviewerSessions": [
+          {
+            "reviewer": "muse-wonder",
+            "seat": "prompt-wonder",
+            "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065"
+          },
+          {
+            "reviewer": "codex-astra",
+            "seat": "prompt-astra63",
+            "session": "01a29129-2782-7491-8c4e-13a5d39780fc"
+          }
+        ],
+        "finalTemplateHash": "25c0adebfde132ca072019aa8d19bab9a2796cdd29bf732b2760e9b97b42903a",
+        "finalValueHashes": {
+          "system.main": "a2a117000c98a38632ed441b515369a7f6452d2e9c758eeefeb456559d3492b1"
+        },
+        "resolutions": [
+          {
+            "unit": "system.main",
+            "line": 22,
+            "origin": "class_audit",
+            "resolution": "Keep ne désavouez jamais unchanged: désavouer directly prohibits disavowing or denying authorship/ownership of any \"assistant\" message."
+          }
+        ]
       }
     }
   ],

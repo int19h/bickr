@@ -101,7 +101,7 @@
   "groups": {
     "system": {
       "finalHash": "d65403f2e2be49e8a3f002f4ab9f22f2608ca4e361f7713a0a4c3fc3c5a9c788",
-      "finalTemplateHash": "6b2650160abba4f1d53ff2ab0d2a6ef4467f19ea484f675406a0b0c3688bde0b",
+      "finalTemplateHash": "bb38d3c608eff4564ef5ed5434d4018f18e5fe0db3abf17b94286ec7b8f2e4c7",
       "draftHashes": {
         "codex": "6ddf5f7c87ce16b4ceee5b55893dc27132fae9ecf66e0f45599f6caebd845323",
         "opus": "aeb2aea629d1858bd97da135c9b37a53f7f2d9b9a0cf2319b7a9cc38089f598a",
@@ -247,9 +247,9 @@
           "lead": "agy-carbon",
           "reviewerSessions": [],
           "reviewedCommit": null,
-          "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
+          "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 expresses \"repudiate\" explicitly as disowning or refusing to acknowledge an \"assistant\" message as the participant’s own.",
           "reviewerReason": null,
-          "finalValueHash": "8fad8edf59c175d537f02696001c375eb95df49c1a44882b4060ac0253cba9c7"
+          "finalValueHash": "024eb918fb34c3654dbf05fcfa9b15ef4386d1ceadee6f9d6dbeec026d5d6331"
         }
       }
     },
@@ -9356,13 +9356,13 @@
       "lead": "agy-carbon",
       "reviewerSessions": [],
       "reviewedCommit": null,
-      "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
+      "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 expresses \"repudiate\" explicitly as disowning or refusing to acknowledge an \"assistant\" message as the participant’s own.",
       "reviewerReason": null,
       "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
       "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
       "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "previousFinalTemplateHash": "d9170257a44cbd5d6cf529ff14ee95fdaf7d1937763c9703682ba168bb7d35b3",
-      "finalTemplateHash": "6b2650160abba4f1d53ff2ab0d2a6ef4467f19ea484f675406a0b0c3688bde0b",
+      "finalTemplateHash": "bb38d3c608eff4564ef5ed5434d4018f18e5fe0db3abf17b94286ec7b8f2e4c7",
       "units": [
         "system.main"
       ],
@@ -9386,6 +9386,38 @@
           "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
           "finalValueHash": "1dfd02fad3416216054ede3a871827fbbe43d3918f0db76a5eea89bbcc227261"
         }
+      },
+      "draftReview": {
+        "reviewedDraftCommit": "a7500c03d122a8ae6fda5ce4f51ca86611e3e49a",
+        "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+        "verdict": "changes_required",
+        "localeVerdict": "changes_required",
+        "reportHash": "e5d3cdb2eb17d1727737d420b9d73600c8cf9146395335bbe85c5ff383684298",
+        "screeningReportHash": "2ddeeb0712bc7f12ce47f3382163ee920ea95bcd1fb3a028effd0e6e37af82ad",
+        "reviewerSessions": [
+          {
+            "reviewer": "muse-wonder",
+            "seat": "prompt-wonder",
+            "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065"
+          },
+          {
+            "reviewer": "codex-astra",
+            "seat": "prompt-astra63",
+            "session": "01a29129-2782-7491-8c4e-13a5d39780fc"
+          }
+        ],
+        "finalTemplateHash": "6b2650160abba4f1d53ff2ab0d2a6ef4467f19ea484f675406a0b0c3688bde0b",
+        "finalValueHashes": {
+          "system.main": "8fad8edf59c175d537f02696001c375eb95df49c1a44882b4060ac0253cba9c7"
+        },
+        "resolutions": [
+          {
+            "unit": "system.main",
+            "line": 22,
+            "origin": "review",
+            "resolution": "Replace verwerfen with verleugnen so the prohibition explicitly forbids disowning an \"assistant\" message rather than merely discarding it, while preserving niemals, eine Nachricht mit der Rolle \"assistant\", and unabhängig von ihrem Kontext."
+          }
+        ]
       }
     }
   ],
