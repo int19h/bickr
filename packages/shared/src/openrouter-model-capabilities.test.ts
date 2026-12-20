@@ -982,7 +982,7 @@ describe("structured-output provider evidence", () => {
 
 describe("Meta-served Muse request rules", () => {
 	const museModels = [
-		"meta/muse-spark-1.3-contributor",
+		"meta/muse-spark-1.2",
 		"meta/muse-spark-1.3-contributor-20260902",
 		"~META/muse-spark-1.3:nitro",
 		"meta/muse-ember",

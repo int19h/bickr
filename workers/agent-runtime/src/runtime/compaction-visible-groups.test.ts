@@ -32,7 +32,7 @@ function hidden(store: RuntimeMessageStore, log: AgentLogStore, eventSeq: number
 	const requestId = log.begin({ runId: 'run', eventSeq, purpose: 'loop' });
 	const attempt = log.startAttempt(requestId, '{}');
 	log.recordAttribution(attempt, {
-		model: 'meta/muse-spark-1.3-contributor', parameters: {},
+		model: 'meta/muse-spark-1.2', parameters: {},
 		source: { botId: 'participant', worldHandle: 'home', botHandle: 'participant', runId: 'run', requestSeq: eventSeq },
 	});
 	store.appendLoopMessage(testResultContext, 'run', {
