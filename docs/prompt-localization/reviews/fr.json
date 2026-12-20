@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
   "locale": "fr",
   "status": "approved",
   "leadReason": "Accept the French catalog after both reviewers accept all three exact follow-up units. Repeated de marks coordinated infinitives. The count formatter inserts digits, so the many variant uses the reviewed numeric plural without a written million noun. Décor denotes the visual setting consistently.",
@@ -115,7 +115,7 @@
   "groups": {
     "system": {
       "finalHash": "8c8ce340e75ccac5c38ec62e05e36052bb28faffdb1815943f0ea0d4f691a755",
-      "finalTemplateHash": "37a900e0a665ea6d5f6a73c68f98c105131bc950fdec4a56f87b3c632ba791ed",
+      "finalTemplateHash": "25c0adebfde132ca072019aa8d19bab9a2796cdd29bf732b2760e9b97b42903a",
       "draftHashes": {
         "codex": "70c9394a47234379fb5cb4d6dbbe67cbfb709b3c84bb26e96c9bb3b81d5bbebf",
         "opus": "38307d681d9a820d4b1e37bd6586e2c592ce3ee286a9d9785baee29b1792bb9b",
@@ -247,18 +247,25 @@
         },
         "system.main": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
+          "lead": "agy-carbon",
           "reviewerSessions": [
             {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
+              "reviewer": "muse-wonder",
+              "seat": "prompt-wonder",
+              "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+              "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "prompt-astra63",
+              "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+              "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
             }
           ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "finalValueHash": "ba8450d66d3697eed0396d13a5ce864fd371979e68e6c9a44ba86ce7e24263d8"
+          "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+          "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 verified that the disavowal verb directly prohibits denying or disowning an \"assistant\" message as the participant’s own.",
+          "reviewerReason": "Both reviewers approved the French translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: ne désavouez jamais directly forbids disowning one’s own words across aucun message ayant le rôle \"assistant\", with repeated jamais, quel que soit son contexte, and prévaut.",
+          "finalValueHash": "a2a117000c98a38632ed441b515369a7f6452d2e9c758eeefeb456559d3492b1"
         }
       }
     },
@@ -9363,6 +9370,90 @@
         },
         "resolutions": []
       }
+    },
+    {
+      "task": "prompt-1219",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "prompt-wonder",
+          "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+          "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "prompt-astra63",
+          "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+          "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
+        }
+      ],
+      "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 verified that the disavowal verb directly prohibits denying or disowning an \"assistant\" message as the participant’s own.",
+      "reviewerReason": "Both reviewers approved the French translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: ne désavouez jamais directly forbids disowning one’s own words across aucun message ayant le rôle \"assistant\", with repeated jamais, quel que soit son contexte, and prévaut.",
+      "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
+      "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+      "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "previousFinalTemplateHash": "37a900e0a665ea6d5f6a73c68f98c105131bc950fdec4a56f87b3c632ba791ed",
+      "finalTemplateHash": "25c0adebfde132ca072019aa8d19bab9a2796cdd29bf732b2760e9b97b42903a",
+      "units": [
+        "system.main"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf",
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "finalValueHash": "ba8450d66d3697eed0396d13a5ce864fd371979e68e6c9a44ba86ce7e24263d8"
+        }
+      },
+      "draftReview": {
+        "reviewedDraftCommit": "a7500c03d122a8ae6fda5ce4f51ca86611e3e49a",
+        "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+        "verdict": "changes_required",
+        "localeVerdict": "approved",
+        "reportHash": "e5d3cdb2eb17d1727737d420b9d73600c8cf9146395335bbe85c5ff383684298",
+        "screeningReportHash": "2ddeeb0712bc7f12ce47f3382163ee920ea95bcd1fb3a028effd0e6e37af82ad",
+        "reviewerSessions": [
+          {
+            "reviewer": "muse-wonder",
+            "seat": "prompt-wonder",
+            "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065"
+          },
+          {
+            "reviewer": "codex-astra",
+            "seat": "prompt-astra63",
+            "session": "01a29129-2782-7491-8c4e-13a5d39780fc"
+          }
+        ],
+        "finalTemplateHash": "25c0adebfde132ca072019aa8d19bab9a2796cdd29bf732b2760e9b97b42903a",
+        "finalValueHashes": {
+          "system.main": "a2a117000c98a38632ed441b515369a7f6452d2e9c758eeefeb456559d3492b1"
+        },
+        "resolutions": [
+          {
+            "unit": "system.main",
+            "line": 22,
+            "origin": "class_audit",
+            "resolution": "Keep ne désavouez jamais unchanged: désavouer directly prohibits disavowing or denying authorship/ownership of any \"assistant\" message."
+          }
+        ]
+      },
+      "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
     }
   ],
   "followUpReviews": [

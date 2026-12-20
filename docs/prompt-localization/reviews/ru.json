@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
   "locale": "ru",
   "status": "approved",
   "leadReason": "Accept the Russian catalog after both reviewers accept the exact final follow-up. Prompt terminology separates the complete persona prompt from a marked instruction. Guillemets wrap inserted titles without changing authored bytes. All initial comma, gender-neutral narration, entity-case, and count-bound choices preserve the source.",
@@ -112,7 +112,7 @@
   "groups": {
     "system": {
       "finalHash": "c3b3740a7c06ca4e4b61f4d824601dfc5792ce040e14c6dfa045b709efe39716",
-      "finalTemplateHash": "19e4f8d73fb77277678c7615c02ca1cd6f4ff1d5b0992bd3145837ef79bb95fe",
+      "finalTemplateHash": "c40b86c3e131055a23ec5fcde94c7033ff32082eb8381c2bdba1570584a2e51f",
       "draftHashes": {
         "codex": "88cd8e17fb0e7f77c2ccbe3f26fac0b175babc706118453c8320fb88696b902c",
         "opus": "c239cf4c5b9f8467a75d666bf657a33f8c7a02b1694e092dd81dd0485351f4c9",
@@ -244,18 +244,25 @@
         },
         "system.main": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
+          "lead": "agy-carbon",
           "reviewerSessions": [
             {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
+              "reviewer": "muse-wonder",
+              "seat": "prompt-wonder",
+              "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+              "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "prompt-astra63",
+              "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+              "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
             }
           ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "finalValueHash": "bb41b48debea71c4b96b3e0b00da66a5316355fbe487e21f239e4e3e12f905e1"
+          "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+          "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 expresses \"repudiate\" explicitly as disowning or refusing to acknowledge an \"assistant\" message as the participant’s own.",
+          "reviewerReason": "Both reviewers approved the revised Russian translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: никогда не отказывайтесь признавать его своим explicitly rules out disowning any \"assistant\" message with neuter instrumental agreement (своим), repeated никогда, ни одного сообщения, and независимо от его контекста.",
+          "finalValueHash": "590b291773c6b3614fe30944e039b421f7f498992fc1dbffa5fd2c2cd02f9479"
         }
       }
     },
@@ -9367,6 +9374,90 @@
         },
         "resolutions": []
       }
+    },
+    {
+      "task": "prompt-1219",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "prompt-wonder",
+          "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+          "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "prompt-astra63",
+          "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+          "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
+        }
+      ],
+      "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 expresses \"repudiate\" explicitly as disowning or refusing to acknowledge an \"assistant\" message as the participant’s own.",
+      "reviewerReason": "Both reviewers approved the revised Russian translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: никогда не отказывайтесь признавать его своим explicitly rules out disowning any \"assistant\" message with neuter instrumental agreement (своим), repeated никогда, ни одного сообщения, and независимо от его контекста.",
+      "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
+      "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+      "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "previousFinalTemplateHash": "19e4f8d73fb77277678c7615c02ca1cd6f4ff1d5b0992bd3145837ef79bb95fe",
+      "finalTemplateHash": "c40b86c3e131055a23ec5fcde94c7033ff32082eb8381c2bdba1570584a2e51f",
+      "units": [
+        "system.main"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf",
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "leadReason": "Separate the reply motivation list from the next instruction, as in the English source.",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "finalValueHash": "bb41b48debea71c4b96b3e0b00da66a5316355fbe487e21f239e4e3e12f905e1"
+        }
+      },
+      "draftReview": {
+        "reviewedDraftCommit": "a7500c03d122a8ae6fda5ce4f51ca86611e3e49a",
+        "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+        "verdict": "changes_required",
+        "localeVerdict": "changes_required",
+        "reportHash": "e5d3cdb2eb17d1727737d420b9d73600c8cf9146395335bbe85c5ff383684298",
+        "screeningReportHash": "2ddeeb0712bc7f12ce47f3382163ee920ea95bcd1fb3a028effd0e6e37af82ad",
+        "reviewerSessions": [
+          {
+            "reviewer": "muse-wonder",
+            "seat": "prompt-wonder",
+            "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065"
+          },
+          {
+            "reviewer": "codex-astra",
+            "seat": "prompt-astra63",
+            "session": "01a29129-2782-7491-8c4e-13a5d39780fc"
+          }
+        ],
+        "finalTemplateHash": "3e99e18acd8838bcea5701b320e658174e2b418a7fd06b0bdda1c2cd3c8e9372",
+        "finalValueHashes": {
+          "system.main": "00056637580b01de0d873356caf1638cc4d76fa68a71609803c8acf9f7415e32"
+        },
+        "resolutions": [
+          {
+            "unit": "system.main",
+            "line": 22,
+            "origin": "review",
+            "resolution": "Replace и не отвергайте with и никогда не отказывайтесь признавать его своим so the prohibition explicitly forbids refusing to acknowledge any \"assistant\" message as the participant’s own, while preserving никогда, ни одного сообщения, and независимо от его контекста."
+          }
+        ]
+      },
+      "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
     }
   ],
   "followUpReviews": [

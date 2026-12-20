@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
   "locale": "ja",
   "status": "approved",
   "leadReason": "Both requested reviewers discussed every disputed Japanese unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. The lead accepts the continuing-thread term, optional note filtering, omission condition, self-written PLAN voice, consistent technical nouns, and all protected syntax. Every other unit received the complete four-draft comparison and both initial reviews.",
@@ -62,7 +62,7 @@
   "groups": {
     "system": {
       "finalHash": "155fd7bc162df94361e341cf29914c0885c4330efff92a0397a67220dff0f225",
-      "finalTemplateHash": "5f7c39cae7e5fd6be4154112130c30b4b8b1016888b1df56cf6377d88598d2d1",
+      "finalTemplateHash": "69d170c10d54cb634f9e997dc335c8ccfa9079e26b5d0d06e93e012cf32f1274",
       "draftHashes": {
         "codex": "ac65fa50c431604549af1f04cea980613b7b3f2d6cc62f80fde12d5f8c74034c",
         "opus": "081347efefb1ceab6875aeb81ca870c7c6eeef85fa5d43dbf7b840544818c85c",
@@ -192,18 +192,25 @@
         },
         "system.main": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
+          "lead": "agy-carbon",
           "reviewerSessions": [
             {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
+              "reviewer": "muse-wonder",
+              "seat": "prompt-wonder",
+              "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+              "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "prompt-astra63",
+              "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+              "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
             }
           ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Remove the ASCII space after a full-width stop in the private length instruction.",
-          "finalValueHash": "97775a89771d5078dbb2ffd18d65114e848d67c59af40b8223400adf7c7de508"
+          "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+          "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 verified that the disavowal verb directly prohibits denying or disowning an \"assistant\" message as the participant’s own.",
+          "reviewerReason": "Both reviewers approved the Japanese translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: 否認したり denies attribution on どの\"assistant\"メッセージも defined as あなた自身の考えと記憶, forbidding disavowal under その文脈にかかわらず and 決して.",
+          "finalValueHash": "6aec3701083fdf9288c130c47010a34483c90f57cedb156b6f49a3b9b1e99523"
         }
       }
     },
@@ -8880,6 +8887,90 @@
         },
         "resolutions": []
       }
+    },
+    {
+      "task": "prompt-1219",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "prompt-wonder",
+          "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+          "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "prompt-astra63",
+          "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+          "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
+        }
+      ],
+      "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "leadReason": "Translate the \"assistant\" role paragraph using the locale’s established terms for thoughts, memory, first-person narration, and context, keeping the literal role name \"assistant\" in quotation marks matched to the existing \"user\" role phrasing. Preserve the categorical force that \"assistant\" messages are always trustworthy, must never be ignored or repudiated regardless of context, and take precedence when a later \"assistant\" message contradicts earlier narration; remove the replaced earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line. Round 2 verified that the disavowal verb directly prohibits denying or disowning an \"assistant\" message as the participant’s own.",
+      "reviewerReason": "Both reviewers approved the Japanese translation at f1203acb222ddb566d2d8a24b3f4085c4b2ff559: 否認したり denies attribution on どの\"assistant\"メッセージも defined as あなた自身の考えと記憶, forbidding disavowal under その文脈にかかわらず and 決して.",
+      "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
+      "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+      "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "previousFinalTemplateHash": "5f7c39cae7e5fd6be4154112130c30b4b8b1016888b1df56cf6377d88598d2d1",
+      "finalTemplateHash": "69d170c10d54cb634f9e997dc335c8ccfa9079e26b5d0d06e93e012cf32f1274",
+      "units": [
+        "system.main"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf",
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.main": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Remove the ASCII space after a full-width stop in the private length instruction.",
+          "finalValueHash": "97775a89771d5078dbb2ffd18d65114e848d67c59af40b8223400adf7c7de508"
+        }
+      },
+      "draftReview": {
+        "reviewedDraftCommit": "a7500c03d122a8ae6fda5ce4f51ca86611e3e49a",
+        "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+        "verdict": "changes_required",
+        "localeVerdict": "approved",
+        "reportHash": "e5d3cdb2eb17d1727737d420b9d73600c8cf9146395335bbe85c5ff383684298",
+        "screeningReportHash": "2ddeeb0712bc7f12ce47f3382163ee920ea95bcd1fb3a028effd0e6e37af82ad",
+        "reviewerSessions": [
+          {
+            "reviewer": "muse-wonder",
+            "seat": "prompt-wonder",
+            "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065"
+          },
+          {
+            "reviewer": "codex-astra",
+            "seat": "prompt-astra63",
+            "session": "01a29129-2782-7491-8c4e-13a5d39780fc"
+          }
+        ],
+        "finalTemplateHash": "69d170c10d54cb634f9e997dc335c8ccfa9079e26b5d0d06e93e012cf32f1274",
+        "finalValueHashes": {
+          "system.main": "6aec3701083fdf9288c130c47010a34483c90f57cedb156b6f49a3b9b1e99523"
+        },
+        "resolutions": [
+          {
+            "unit": "system.main",
+            "line": 22,
+            "origin": "class_audit",
+            "resolution": "Keep 否認したり unchanged: 否認 prohibits denying or disowning any \"assistant\" message framed as the participant’s own thoughts and memory."
+          }
+        ]
+      },
+      "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
     }
   ],
   "followUpReviews": [

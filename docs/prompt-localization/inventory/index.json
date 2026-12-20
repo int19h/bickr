@@ -1,7 +1,7 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "sourceUnitCount": 557,
-  "catalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
   "baseCommit": "cd3c3d2db56d1ab7281a11bfbfc37eafac2ea62a",
   "groups": [
     {
@@ -795,6 +795,72 @@
       "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
       "reviewedDraftCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
       "reportHash": "aa598cd83172fabad663aa516ab77468e6f873731ff846110ede2e2fe25fd5dd"
+    },
+    {
+      "task": "prompt-1219",
+      "date": "2026-12-19",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "sourceCommit": "9e98542bced2d25f574c1b5f3d9a1ba467fa836b",
+      "changedUnits": [
+        "system.main"
+      ],
+      "previousCatalogSourceHash": "9da8e17197640c9ad39440b8cabe61b55ec32e9900c3de1fe9709deb63e3561d",
+      "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "sourceFreeze": "Describe messages with the \"assistant\" role as the participant’s own thoughts and memory in first-person narration, always trustworthy, and never to be ignored or repudiated regardless of context, with later \"assistant\" messages taking precedence over earlier narration that they contradict. Remove the old earlier-messages sentence and separate the \"assistant\" and \"user\" role paragraphs with a blank line.",
+      "review": "Round 1 screening approved the draft; Round 1 full review approved 11 locales and required explicit disavowal-as-one’s-own wording for \"repudiate\" in be, da, de, eo, ru, tr, and uk. Round 2 screening (muse-wonder) and full review (codex-astra) approved all 18 translations at f1203acb222ddb566d2d8a24b3f4085c4b2ff559. Irish remains best effort with three recorded open questions.",
+      "draftReview": {
+        "reviewedDraftCommit": "a7500c03d122a8ae6fda5ce4f51ca86611e3e49a",
+        "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+        "verdict": "changes_required",
+        "scope": "Screening approved all 18 locales (Irish as best effort). Full review approved 11 locales (Irish as best effort) and required explicit disavowal-as-one’s-own wording for \"repudiate\" in be, da, de, eo, ru, tr, and uk.",
+        "reviewerSessions": [
+          {
+            "reviewer": "muse-wonder",
+            "seat": "prompt-wonder",
+            "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+            "verdict": "approved",
+            "reportHash": "2ddeeb0712bc7f12ce47f3382163ee920ea95bcd1fb3a028effd0e6e37af82ad"
+          },
+          {
+            "reviewer": "codex-astra",
+            "seat": "prompt-astra63",
+            "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+            "verdict": "changes_required",
+            "reportHash": "e5d3cdb2eb17d1727737d420b9d73600c8cf9146395335bbe85c5ff383684298"
+          }
+        ],
+        "revisedUnits": {
+          "system.main": [
+            "be",
+            "da",
+            "de",
+            "eo",
+            "ru",
+            "tr",
+            "uk"
+          ]
+        }
+      },
+      "status": "approved",
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "prompt-wonder",
+          "session": "0f0489d5-9bea-46d6-8008-327aa5ff0065",
+          "reportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "prompt-astra63",
+          "session": "01a29129-2782-7491-8c4e-13a5d39780fc",
+          "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf"
+        }
+      ],
+      "reviewedCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "reviewedDraftCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
+      "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf",
+      "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
     }
   ],
   "pendingTranslationKeys": [],
