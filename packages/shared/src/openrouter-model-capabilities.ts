@@ -664,8 +664,8 @@ export function resolveToolCallPolicyForModel(
 		effectiveReasoningShape,
 		providerRouting,
 	);
-	// Encrypted history can make Meta the only route even when Google is allowed.
-	// Never emit required tool choice for a model Meta can serve, regardless of pins.
+	// Meta's native endpoint supports only automatic tool selection. Never emit
+	// required tool choice for a model Meta can serve, regardless of pins.
 	const adjustedCapability = capability.applied === "require" && openRouter && openRouterModelUsesMetaMuseRoute(model ?? "")
 		? { ...capability, applied: "railroad" as const, adjustment: "provider_compatibility_incomplete" as const }
 		: capability;
@@ -868,8 +868,6 @@ export type StructuredCompactionToolsPolicy =
 	| { kind: "retain_tools_and_disable" }
 	| { kind: "omit_tools_and_choice" };
 
-const openWeightMuseModels = new Set(["meta/muse-spark-open", "meta/muse-glimmer-30b"]);
-
 /** Canonical identity for capability rules and encrypted-reasoning attribution. */
 export function openRouterModelIdentity(model: string): string {
 	return normalizedOpenRouterModelId(model).replace(/^~/, "").split(":")[0]!.replace(/-\d{8}$/, "");
@@ -877,7 +875,15 @@ export function openRouterModelIdentity(model: string): string {
 
 function openRouterModelUsesMetaMuseRoute(model: string): boolean {
 	const identity = openRouterModelIdentity(model);
-	return identity.startsWith("meta/muse-") && !openWeightMuseModels.has(identity);
+	if (!identity.startsWith("meta/muse-")) return false;
+	const capabilities = generatedOpenRouterModelCapabilities.get(normalizedOpenRouterModelId(model)) ??
+		generatedOpenRouterModelCapabilities.get(identity);
+	if (capabilities && capabilities.requiredToolCalls.providers.length > 0) {
+		return capabilities.requiredToolCalls.providers.some(({ provider }) => provider === "meta" || provider.startsWith("meta/"));
+	}
+	// Unknown models and aliases with no provider evidence keep the conservative
+	// native-Muse policy instead of guessing open-weight support from the name.
+	return true;
 }
 
 // Meta's native Muse endpoint only supports automatic tool selection. Retaining
