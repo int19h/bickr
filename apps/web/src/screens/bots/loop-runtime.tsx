@@ -59,8 +59,6 @@ import {
 } from "./runtime-utils";
 import { ContextWindowBar, TokenUsagePanel } from "./token-usage";
 
-const tokenUsageIntervalMs = 10_000;
-
 export type RuntimeMonitorPayload = {
 	type?: string;
 	event?: BotRuntimeEvent;
@@ -188,8 +186,6 @@ export function BotRuntimePanel({
 	const endedRunsRef = useRef(new Set<string>());
 	const eventsBaselinePendingRef = useRef(true);
 	const usageRequestGenerationRef = useRef(0);
-	const tokenUsageWindowStartedAtRef = useRef<number | null>(null);
-	const tokenUsageTrailingTimerRef = useRef<number | undefined>(undefined);
 	const reconnectAttemptRef = useRef(0);
 	const readGenerationRef = useRef(0);
 	const navigationTokenRef = useRef(0);
@@ -250,7 +246,6 @@ export function BotRuntimePanel({
 		compactionSourcesRef.current.clear();
 		usageRequestGenerationRef.current += 1;
 		monitorReadyRef.current = false;
-		resetTokenUsageHelper();
 		reconnectAttemptRef.current = 0;
 		streamRevisionRef.current = 0;
 		liveUpdatesRef.current.clear();
@@ -314,6 +309,14 @@ export function BotRuntimePanel({
 			}, delay);
 		}
 
+		// One usage read for this opening of the panel. A reconnect keeps the stats on screen.
+		let initialUsageArmed = false;
+		function armInitialUsage(): void {
+			if (initialUsageArmed || !panelVisibleRef.current) return;
+			initialUsageArmed = true;
+			requestTokenUsage();
+		}
+
 		function armFallback(): void {
 			fallbackTimer = clearNamedTimer(fallbackTimer);
 			fallbackTimer = window.setTimeout(() => {
@@ -321,6 +324,7 @@ export function BotRuntimePanel({
 				if (closed || !panelVisibleRef.current || socket?.readyState === WebSocket.OPEN) return;
 				monitorReadyRef.current = true;
 				void refreshLog();
+				armInitialUsage();
 				onPanelVisibleRef.current();
 			}, monitorOpenFallbackMs);
 		}
@@ -360,7 +364,6 @@ export function BotRuntimePanel({
 			monitorReadyRef.current = false;
 			readGenerationRef.current += 1;
 			usageRequestGenerationRef.current += 1;
-			resetTokenUsageHelper();
 			clearReconnectTimer();
 			clearHeartbeatTimer();
 			fallbackTimer = clearNamedTimer(fallbackTimer);
@@ -405,6 +408,9 @@ export function BotRuntimePanel({
 			if (payload.type === "runtime_released") {
 				const runId = payload.runId;
 				if (runId && statusRef.current?.status === "running" && statusRef.current.activeRunId === runId) {
+					// The page read still clears "running". Recording the run here shares that ending
+					// with the terminal frame and the later status change.
+					rememberEndedRun(runId);
 					void requestPage("soon");
 				}
 				return;
@@ -422,7 +428,6 @@ export function BotRuntimePanel({
 				currentLoopPageRef.current = 1;
 				currentLoopSourceCompactionSeqRef.current = null;
 				setMessage("Loop history erased.");
-				requestTokenUsage({ immediate: true });
 				void requestPage("soon");
 				refreshPendingDetails();
 				return;
@@ -432,7 +437,6 @@ export function BotRuntimePanel({
 				setDeletingLoopMessageSeq(null);
 				// A compaction renumbers nested pages. Preserve the generation anchor
 				// and resolve its new page from the authoritative page-1 index.
-				requestTokenUsage({ immediate: true });
 				void requestPage("soon");
 				refreshPendingDetails();
 				return;
@@ -457,8 +461,6 @@ export function BotRuntimePanel({
 				return;
 			}
 			if (payload.type === "loop_message" && payload.loopMessage) {
-				// The context bar still moves during a run when this frame belongs to another page.
-				requestTokenUsage();
 				if (currentLoopPageRef.current !== 1) {
 					return;
 				}
@@ -566,6 +568,7 @@ export function BotRuntimePanel({
 				fallbackTimer = clearNamedTimer(fallbackTimer);
 				armStable();
 				void refreshLog();
+				armInitialUsage();
 				noteMonitorReady();
 				refreshPendingDetails();
 				heartbeatTimer = window.setInterval(() => {
@@ -617,7 +620,6 @@ export function BotRuntimePanel({
 			deliberate = true;
 			readGenerationRef.current += 1;
 			usageRequestGenerationRef.current += 1;
-			resetTokenUsageHelper();
 			clearReconnectTimer();
 			clearHeartbeatTimer();
 			fallbackTimer = clearNamedTimer(fallbackTimer);
@@ -740,7 +742,7 @@ export function BotRuntimePanel({
 		for (const [id, update] of liveUpdatesRef.current) if (update.runId === runId) liveUpdatesRef.current.delete(id);
 		// Snapshots repeat terminal events. Usage is requested only for a newly recorded run,
 		// and the first snapshot after mount or a bot switch declines the request.
-		if (added && options?.requestUsage !== false) requestTokenUsage({ immediate: true });
+		if (added && options?.requestUsage !== false) requestTokenUsage();
 	}
 
 	function startPendingInference(): void {
@@ -767,9 +769,9 @@ export function BotRuntimePanel({
 		return requestPage('now');
 	}
 
-	function refreshLog(): Promise<void> {
+	function refreshLog(options?: { usage?: boolean }): Promise<void> {
 		archiveRefreshPendingRef.current = true;
-		requestTokenUsage({ immediate: true });
+		if (options?.usage) requestTokenUsage();
 		return refreshAuthoritativeCurrentPage();
 	}
 
@@ -793,8 +795,14 @@ export function BotRuntimePanel({
 	}
 
 	function rememberStatus(next: BotRuntimeStatus): void {
+		const previous = statusRef.current;
 		statusRef.current = next;
 		setStatus(next);
+		// The first status is the baseline. Leaving that running visit, or replacing its run,
+		// is the same ending as a terminal frame or a release.
+		if (previous?.status !== "running" || !previous.activeRunId) return;
+		if (next.status === "running" && next.activeRunId === previous.activeRunId) return;
+		rememberEndedRun(previous.activeRunId);
 	}
 
 	function rememberSnapshot(pageInfo: BotLoopMessagePage, messages: BotLoopMessage[]): void {
@@ -1036,8 +1044,6 @@ export function BotRuntimePanel({
 
 	async function runUsageRead(signal: AbortSignal): Promise<PanelReadOutcome> {
 		const generation = usageRequestGenerationRef.current;
-		// The next slot is measured from this start, including while the response is still outstanding.
-		tokenUsageWindowStartedAtRef.current = Date.now();
 		const result = await panelGet<{ usage: BotTokenUsageStats }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/token-usage`, signal);
 		// A bot switch bumps the generation and is not a timer. Drop the result.
 		if (signal.aborted || generation !== usageRequestGenerationRef.current) return 'aborted';
@@ -1129,32 +1135,9 @@ export function BotRuntimePanel({
 		return panelReadOutcome(result);
 	}
 
-	function resetTokenUsageHelper(): void {
-		tokenUsageWindowStartedAtRef.current = null;
-		if (tokenUsageTrailingTimerRef.current !== undefined) {
-			window.clearTimeout(tokenUsageTrailingTimerRef.current);
-			tokenUsageTrailingTimerRef.current = undefined;
-		}
-	}
-
-	function requestTokenUsage(options?: { immediate?: boolean }): void {
+	function requestTokenUsage(): void {
 		if (!panelVisibleRef.current) return;
-		const startedAt = tokenUsageWindowStartedAtRef.current;
-		const elapsed = startedAt === null ? tokenUsageIntervalMs : Date.now() - startedAt;
-		if (options?.immediate || elapsed >= tokenUsageIntervalMs) {
-			if (tokenUsageTrailingTimerRef.current !== undefined) {
-				window.clearTimeout(tokenUsageTrailingTimerRef.current);
-				tokenUsageTrailingTimerRef.current = undefined;
-			}
-			gateRef.current?.demandUsage();
-			return;
-		}
-		if (tokenUsageTrailingTimerRef.current !== undefined) return;
-		tokenUsageTrailingTimerRef.current = window.setTimeout(() => {
-			tokenUsageTrailingTimerRef.current = undefined;
-			if (!panelVisibleRef.current) return;
-			gateRef.current?.demandUsage();
-		}, tokenUsageIntervalMs - elapsed);
+		gateRef.current?.demandUsage();
 	}
 
 	async function switchLoopPage(page: number): Promise<void> {
@@ -1217,7 +1200,6 @@ export function BotRuntimePanel({
 				:	`Tick ${result.data.run.status}.`
 			:	result.message,
 		);
-		requestTokenUsage({ immediate: true });
 		queuePagePlan({ page: 1 });
 		await requestPage('now');
 		setStartingTick(false);
@@ -1262,7 +1244,6 @@ export function BotRuntimePanel({
 					break;
 			}
 		}
-		requestTokenUsage({ immediate: true });
 		await refreshAuthoritativeCurrentPage();
 	}
 
@@ -1391,7 +1372,6 @@ export function BotRuntimePanel({
 			setLoopEntries(current => current.filter(entry => entry.kind !== 'message' || entry.message.seq !== loopMessage.seq));
 			setOpenLoopMessageLogs((current) => current && current.message.seq === loopMessage.seq ? null : current);
 			setMessage("Loop message deleted.");
-			requestTokenUsage({ immediate: true });
 			void requestPage('soon');
 			return;
 		}
@@ -1408,7 +1388,6 @@ export function BotRuntimePanel({
 		if (result.ok) {
 			const count = result.data.compacted.messageCount;
 			setMessage(count > 0 ? `Compacted ${count} loop chat message${count === 1 ? "" : "s"}.` : "There is no new loop history to compact.");
-			requestTokenUsage({ immediate: true });
 			await refreshAuthoritativeCurrentPage();
 			return;
 		}
@@ -1433,7 +1412,6 @@ export function BotRuntimePanel({
 			currentLoopPageRef.current = 1;
 			currentLoopSourceCompactionSeqRef.current = null;
 			setMessage(`Reset ${result.data.cleared.messages ?? 0} loop chat messages and ${result.data.cleared.events} legacy events.`);
-			requestTokenUsage({ immediate: true });
 			queuePagePlan({ page: 1 });
 			void requestPage('soon');
 		} else {
@@ -1454,7 +1432,7 @@ export function BotRuntimePanel({
 			{chat.open ? <LoopChatView bot={bot} status={status} connected={connected} enabled={runtimeEnabled} starting={startingTick} busy={busy || togglingEnabled}
 				context={tokenUsage?.contextWindow} startedAt={events.find(event => event.type === 'tick_started' && event.runId === status?.activeRunId)?.createdAt}
 				entries={loopEntries} page={loopMessagePage} injection={injection} injecting={injecting} archiveRefreshKey={archiveRefreshKey} setInjection={setInjection} onInject={inject} onRun={() => void runTick()} onStop={() => void stopTick()}
-				onPause={() => void setLoopEnabled(!runtimeEnabled)} onCompact={() => setCompactConfirm(true)} canCompact={canCompact} onRefresh={() => void refreshLog()} onExit={chat.exit}
+				onPause={() => void setLoopEnabled(!runtimeEnabled)} onCompact={() => setCompactConfirm(true)} canCompact={canCompact} onRefresh={() => void refreshLog({ usage: true })} onExit={chat.exit}
 				onPage={(page, notice) => {
 					chatNoticeRef.current = !!notice;
 					if (page === currentLoopPageRef.current && logRef.current) {
@@ -1518,7 +1496,7 @@ export function BotRuntimePanel({
 					>
 						Stop current visit
 					</button>
-					<button className="btn ghost" onClick={() => void refreshLog()} type="button">
+					<button className="btn ghost" onClick={() => void refreshLog({ usage: true })} type="button">
 						Refresh log
 					</button>
 					<button

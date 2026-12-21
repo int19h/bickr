@@ -1205,7 +1205,7 @@ it('shows nothing to compact and keeps the summary after the manual request', as
 	const usageFetches = tokenUsagePaths.length;
 	await act(async () => pendingCompactions[0]!.resolve(json({ ok: true, data: { compacted: { messageCount: 0 } } })));
 	await answerMessages(2, [{ ...loopMessage(1, 'Kept history'), origin: 'compaction' }]);
-	expect(tokenUsagePaths).toHaveLength(usageFetches + 1);
+	expect(tokenUsagePaths).toHaveLength(usageFetches);
 	expect(container.textContent).toContain('There is no new loop history to compact.');
 	expect(container.textContent).toContain('Kept history');
 	expect(container.textContent).not.toContain('Compacted 1 loop chat message');
@@ -1637,7 +1637,7 @@ describe('token usage refresh', () => {
 		expect(pendingTokenUsage).toHaveLength(1);
 	});
 
-	it('fetches token usage twice when the socket opens during the first fetch', async () => {
+	it('does not fetch token usage again when the socket opens during the first fetch', async () => {
 		holdTokenUsage = true;
 		await remount();
 		await answerMessages(0, [loopMessage(1, 'Visible before usage')]);
@@ -1646,9 +1646,7 @@ describe('token usage refresh', () => {
 		expect(tokenUsagePaths).toHaveLength(1);
 		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('startup-usage', 100)));
 		await answerMessages(1, [loopMessage(1, 'Visible before usage')]);
-		expect(tokenUsagePaths).toHaveLength(2);
-		await act(async () => pendingTokenUsage[1]!.resolve(usageResponse('startup-usage', 100)));
-		expect(tokenUsagePaths).toHaveLength(2);
+		expect(tokenUsagePaths).toHaveLength(1);
 		expect(container.textContent).toContain('startup-usage');
 	});
 
@@ -1678,10 +1676,11 @@ describe('token usage refresh', () => {
 		expect(tokenUsagePaths).toHaveLength(2);
 	});
 
-	it('requests token usage about once per 10 seconds for a stream of loop messages', async () => {
+	it('does not request token usage for a stream of loop messages', async () => {
 		await remount(bot, { fakeTimers: true });
 		await answerMessages(0, [loopMessage(1, 'Streaming history')]);
 		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).toContain('panel-usage');
 		for (let second = 1; second <= 35; second += 1) {
 			await act(async () => {
 				await vi.advanceTimersByTimeAsync(700);
@@ -1690,28 +1689,114 @@ describe('token usage refresh', () => {
 			await act(async () => { await vi.advanceTimersByTimeAsync(300); });
 			if (pendingMessages.length > second) await answerMessages(second, [loopMessage(1, 'Streaming history')]);
 		}
-		expect(tokenUsagePaths).toHaveLength(4);
+		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).toContain('panel-usage');
 	});
 
-	it('restarts the usage window when a fetch starts and queues one trailing fire', async () => {
-		holdTokenUsage = true;
+	it('requests token usage once when the same visit ends more than once', async () => {
+		runtimeStatus = 'running';
 		await remount(bot, { fakeTimers: true });
-		await answerMessages(0, [loopMessage(1, 'Streaming history')]);
+		const running = { botId: bot.id, enabled: true, status: 'running' as const, activeRunId: 'run-dup' };
+		await answerMessages(0, [loopMessage(1, 'During the run')], undefined, { status: running });
 		expect(tokenUsagePaths).toHaveLength(1);
-		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
-		await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(2, 'Frame') }));
-		// The loop message arrived inside the open usage window, so the follow-up waits for that window.
-		// Resolve before the request's own 10s deadline, which is the same instant the window ends.
-		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('first-window', 100)));
+		const socket = MonitorSocket.instances.at(-1)!;
+		await act(async () => {
+			socket.emit({ type: 'event', event: runtimeEvent(8, 'run-dup', 'tick_completed') });
+			socket.emit({ type: 'event', event: runtimeEvent(9, 'run-dup', 'tick_completed') });
+		});
 		expect(tokenUsagePaths).toHaveLength(1);
 		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Streaming history'), loopMessage(2, 'Frame')]);
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+			events: [runtimeEvent(8, 'run-dup', 'tick_completed'), runtimeEvent(9, 'run-dup', 'tick_completed')],
+		});
+		expect(tokenUsagePaths).toHaveLength(2);
+		await act(async () => socket.emit({ type: 'event', event: runtimeEvent(10, 'run-dup', 'tick_completed') }));
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		if (pendingMessages.length > 2) await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')]);
+		expect(tokenUsagePaths).toHaveLength(2);
+	});
+
+	it('requests token usage once when a release and a later status change report the same visit', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		const running = { botId: bot.id, enabled: true, status: 'running' as const, activeRunId: 'run-release' };
+		await answerMessages(0, [loopMessage(1, 'During the run')], undefined, { status: running });
 		expect(tokenUsagePaths).toHaveLength(1);
-		await act(async () => { await vi.advanceTimersByTimeAsync(8_700); });
+		const socket = MonitorSocket.instances.at(-1)!;
+		await act(async () => {
+			socket.emit({ type: 'runtime_released', runId: 'run-release' });
+			socket.emit({ type: 'runtime_released', runId: 'run-release' });
+			socket.emit({ type: 'runtime_released', runId: 'someone-else' });
+		});
+		expect(tokenUsagePaths).toHaveLength(1);
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+		});
 		expect(tokenUsagePaths).toHaveLength(2);
-		await act(async () => pendingTokenUsage[1]!.resolve(usageResponse('trailing-window', 100)));
-		await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+	});
+
+	it('collapses visits that ended while disconnected into one usage read', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		await answerMessages(0, [loopMessage(1, 'Before the gap')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-gap' },
+		});
+		expect(tokenUsagePaths).toHaveLength(1);
+		await act(async () => MonitorSocket.instances.at(-1)!.close());
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Before the gap')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+			events: [
+				runtimeEvent(4, 'run-gap', 'tick_completed'),
+				runtimeEvent(5, 'run-missed', 'tick_failed'),
+				runtimeEvent(6, 'run-other', 'tick_stopped'),
+			],
+		});
 		expect(tokenUsagePaths).toHaveLength(2);
+	});
+
+	it('reads usage once when a visit ends while the panel is hidden', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		await answerMessages(0, [loopMessage(1, 'Visible run')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-hidden' },
+		});
+		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).toContain('panel-usage');
+		await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+		expect(tokenUsagePaths).toHaveLength(1);
+		await act(async () => { window.dispatchEvent(new Event('pageshow')); });
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Visible run')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-hidden' },
+		});
+		expect(tokenUsagePaths).toHaveLength(1);
+		await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+		await act(async () => { window.dispatchEvent(new Event('pageshow')); });
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Visible run')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+			events: [runtimeEvent(4, 'run-hidden', 'tick_completed')],
+		});
+		expect(tokenUsagePaths).toHaveLength(2);
+		expect(container.textContent).toContain('panel-usage');
+	});
+
+	it('does not request token usage from a stop click while the visit is still running', async () => {
+		runtimeStatus = 'running';
+		await remount();
+		const running = { botId: bot.id, enabled: true, status: 'running' as const, activeRunId: 'run-stop' };
+		await answerMessages(0, [loopMessage(1, 'During the run')], undefined, { status: running });
+		expect(tokenUsagePaths).toHaveLength(1);
+		const stop = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Stop current visit')!;
+		expect(stop.disabled).toBe(false);
+		await act(async () => stop.click());
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')], undefined, { status: running });
+		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).toContain('Network request failed.');
 	});
 
 	it('fetches token usage when a closed socket sees the run end, and later polls do not refetch it', async () => {
@@ -1731,15 +1816,17 @@ describe('token usage refresh', () => {
 		expect(tokenUsagePaths).toHaveLength(before + 1);
 	});
 
-	it('requests token usage from an archive page during a run', async () => {
+	it('does not request token usage from an archive page or a loop message during a run', async () => {
 		runtimeStatus = 'idle';
 		await remount(bot, { fakeTimers: true });
 		await openArchivePage();
+		expect(tokenUsagePaths).toHaveLength(1);
 		const before = tokenUsagePaths.length;
 		await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
 		expect(tokenUsagePaths).toHaveLength(before);
 		await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(91, 'Live on the archive') }));
-		expect(tokenUsagePaths).toHaveLength(before + 1);
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		expect(tokenUsagePaths).toHaveLength(before);
 		expect(container.textContent).not.toContain('Live on the archive');
 		expect(container.textContent).toContain('Selected archive');
 	});
@@ -1770,7 +1857,7 @@ describe('token usage refresh', () => {
 		expect(tokenUsagePaths).toHaveLength(withoutTerminalEvents);
 	});
 
-	it('requests token usage when the owner reset succeeds', async () => {
+	it('does not request token usage when the owner reset succeeds', async () => {
 		runtimeStatus = 'idle';
 		await remount();
 		await answerMessages(0, [loopMessage(1, 'History to reset')], undefined, { through: 7, events: [runtimeEvent(7, 'old-run', 'tick_completed')] });
@@ -1787,7 +1874,7 @@ describe('token usage refresh', () => {
 		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
 		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=7');
 		await answerMessages(pendingMessages.length - 1, []);
-		expect(tokenUsagePaths).toHaveLength(before + 1);
+		expect(tokenUsagePaths).toHaveLength(before);
 	});
 
 	it('never renders one participant\'s usage for another, including a queued follow-up', async () => {
