@@ -1,13 +1,51 @@
-import type { BotLoopMessage, BotLoopMessageLog, BotRuntimeEvent } from "@bickr/shared/model";
+import {
+	isPanelLifecycleEventType,
+	type BotLoopMessage,
+	type BotLoopMessageLog,
+	type BotRuntimeEvent,
+	type BotRuntimeEventType,
+	type PanelLifecycleEvent,
+} from "@bickr/shared/model";
 import { loopMessageSort } from "../../loop-message-order";
 import {
 	isLiveProviderLoopMessage,
 	removeLiveProviderLoopMessagesForFinalizedMessages,
 } from "../../loop-message-streams";
 
-export function upsertEvent(events: BotRuntimeEvent[], event: BotRuntimeEvent): BotRuntimeEvent[] {
-	const without = events.filter((item) => item.seq !== event.seq);
-	return [...without, event].sort((left, right) => left.seq - right.seq);
+const compactionToasts = {
+	pending: "Compacting loop context...",
+	complete: "Loop context compacted.",
+	failed: "Loop context compaction failed.",
+} as const;
+
+const compactionToastText: ReadonlySet<string> = new Set(Object.values(compactionToasts));
+
+export function isRuntimeCompactionToast(message: string): boolean {
+	return compactionToastText.has(message);
+}
+
+/** Keep tick lifecycle rows only, newest 240 by sequence. */
+export function mergeLifecycleEvents(
+	current: readonly PanelLifecycleEvent[],
+	incoming: readonly PanelLifecycleEvent[],
+	options?: { activeRunId?: string; dropStaleStarts?: boolean },
+): PanelLifecycleEvent[] {
+	const dropStaleStarts = options?.dropStaleStarts === true;
+	const activeRunId = options?.activeRunId;
+	const bySeq = new Map<number, PanelLifecycleEvent>();
+	const keep = (event: PanelLifecycleEvent): boolean => {
+		if (!isPanelLifecycleEventType(event.type)) return false;
+		if (dropStaleStarts && event.type === "tick_started" && event.runId !== activeRunId) return false;
+		return true;
+	};
+	for (const event of [...current, ...incoming]) {
+		if (!keep(event)) {
+			bySeq.delete(event.seq);
+			continue;
+		}
+		bySeq.set(event.seq, { seq: event.seq, runId: event.runId, createdAt: event.createdAt, type: event.type });
+	}
+	return [...bySeq.values()].sort((left, right) => left.seq - right.seq).slice(-240);
 }
 
 export function runtimeCompactionMessage(event: BotRuntimeEvent): string | null {
@@ -19,20 +57,10 @@ export function runtimeCompactionMessage(event: BotRuntimeEvent): string | null 
 		return null;
 	}
 	const status = (payload as { status?: unknown }).status;
-	if (status === "pending") {
-		return "Compacting loop context...";
-	}
-	if (status === "complete") {
-		return "Loop context compacted.";
-	}
-	if (status === "failed") {
-		return "Loop context compaction failed.";
-	}
+	if (status === "pending") return compactionToasts.pending;
+	if (status === "complete") return compactionToasts.complete;
+	if (status === "failed") return compactionToasts.failed;
 	return null;
-}
-
-export function latestPersistentEventSeq(events: BotRuntimeEvent[]): number {
-	return events.reduce((latest, event) => Number.isInteger(event.seq) ? Math.max(latest, event.seq) : latest, 0);
 }
 
 export function upsertLoopMessage(messages: BotLoopMessage[], message: BotLoopMessage): BotLoopMessage[] {
@@ -52,10 +80,6 @@ export function mergeLoopMessages(current: BotLoopMessage[], fetched: BotLoopMes
 		bySeq.set(loopMessageKey(message), message);
 	}
 	return [...bySeq.values()].sort(loopMessageSort);
-}
-
-export function latestLoopMessageSeq(messages: BotLoopMessage[]): number {
-	return messages.reduce((latest, message) => Number.isInteger(message.seq) && !isLiveProviderLoopMessage(message) ? Math.max(latest, message.seq) : latest, 0);
 }
 
 export function loopMessageKey(message: BotLoopMessage): string {
@@ -116,6 +140,23 @@ export function loopMessageLogKindLabel(kind: BotLoopMessageLog["kind"]): string
 
 export function reconnectDelayMs(attempt: number): number {
 	return Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+}
+
+/** Socket changes that replace the selected page. Deltas, estimates, and other audit rows stay local. */
+export const selectedPageReadEventTypes: ReadonlySet<BotRuntimeEventType> = new Set([
+	"tick_started",
+	"tick_stop_requested",
+	"tick_stopped",
+	"tick_completed",
+	"tick_failed",
+	"compaction",
+	"provider_request",
+	"provider_retry",
+]);
+
+export function reconnectDelayWithJitterMs(attempt: number, randomUnit: number): number {
+	const unit = Math.min(1, Math.max(0, randomUnit));
+	return reconnectDelayMs(attempt) + Math.floor(unit * 1_000);
 }
 
 export function scrollLogToBottom(logRef: { current: HTMLDivElement | null }): number {

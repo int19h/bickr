@@ -203,6 +203,15 @@ import {
 	type BotRuntimeEvent,
 	type BotRuntimeEventType,
 	type BotRuntimeStatus,
+	type AgentLogAttemptSummary,
+	type AgentLogAuthor,
+	type AgentLogCompactionOutcome,
+	type AgentLogEntry,
+	type AgentLogFailure,
+	type AgentLogNotice,
+	type PanelLifecycleEvent,
+	type PanelLogEntry,
+	type PanelRuntimeStatus,
 	type BotRuntimeStopResult,
 	type BotSearchResult,
 	type BotSummary,
@@ -433,7 +442,6 @@ import {
 	openRouterGenerationIdHeader,
 	serviceBindingTimeoutMs,
 	serviceBindingResponseBodyMaxBytes,
-	providerUsageExportBatchSize,
 	runtimeEventRetentionDays,
 	compactedLoopMessageRetentionDays,
 	compactionSummaryLoopMessageRetentionDays,
@@ -2512,9 +2520,38 @@ export class BotRuntime {
 			const after = Number(url.searchParams.get('after') ?? 0);
 			const page = Number(url.searchParams.get('page') ?? 1);
 			const input = { after: Number.isFinite(after) ? after : 0, page: Number.isFinite(page) ? page : 1 };
+			const panel = url.searchParams.get('panel');
 			const { rows, page: pageInfo } = this.runtimeMessageStore().loopMessagePageRows(input);
 			const context = await this.resultRenderContextForRows(botId, rows);
-			return ok(this.loopMessagesPage(context, input, { rows, page: pageInfo }));
+			if (panel !== '1' && panel !== 'page') return ok(this.loopMessagesPage(context, input, { rows, page: pageInfo }));
+			if (panel === 'page') {
+				const pageBody = this.loopMessagesPage(context, input, { rows, page: pageInfo });
+				return ok({
+					kind: 'page' as const,
+					messages: pageBody.messages,
+					entries: pageBody.entries.map(panelLogEntry),
+					page: pageBody.page,
+				});
+			}
+			// Status is a D1 read. The event window is taken after it, so the cursor
+			// covers rows written while that read was in flight.
+			const status = await this.readStatus(botId);
+			const log = this.runtimeEventsStore().logEvents(panelAfterEvent(url.searchParams.get('afterEvent')));
+			const pageBody = this.loopMessagesPage(context, input, { rows, page: pageInfo });
+			return ok({
+				kind: 'panel' as const,
+				messages: pageBody.messages,
+				entries: pageBody.entries.map(panelLogEntry),
+				page: pageBody.page,
+				status: panelStatusReply(status),
+				through: log.through,
+				events: log.events.map((event): PanelLifecycleEvent => ({
+					seq: event.seq,
+					runId: event.runId,
+					createdAt: event.createdAt,
+					type: event.type,
+				})),
+			});
 		}
 
 		if (request.method === 'GET' && url.pathname.endsWith('/inference-logs')) {
@@ -2860,15 +2897,19 @@ export class BotRuntime {
 		const pair = new WebSocketPair();
 		const [client, server] = Object.values(pair);
 		this.state.acceptWebSocket(server, [botId]);
-		const messageBackfill = runtimeMonitorBackfillCursor(url, 'afterMessage');
-		const eventBackfill = runtimeMonitorBackfillCursor(url, 'afterEvent');
-		const rows = this.runtimeMessageStore().loopMessageRowsForPage(null, messageBackfill.afterSeq, messageBackfill.initialLimit);
-		const context = await this.resultRenderContextForRows(botId, rows);
-		for (const message of this.loopMessagesAfter(context, messageBackfill.afterSeq, messageBackfill.initialLimit, rows)) {
-			server.send(JSON.stringify({ type: 'loop_message', loopMessage: message }));
-		}
-		for (const event of this.eventsAfter(eventBackfill.afterSeq, eventBackfill.initialLimit)) {
-			server.send(JSON.stringify({ type: 'event', event }));
+		// The panel asks for replay=0 and catches up with one HTTP read after subscribe.
+		// Every other caller keeps the message and event backfill.
+		if (url.searchParams.get('replay') !== '0') {
+			const messageBackfill = runtimeMonitorBackfillCursor(url, 'afterMessage');
+			const eventBackfill = runtimeMonitorBackfillCursor(url, 'afterEvent');
+			const rows = this.runtimeMessageStore().loopMessageRowsForPage(null, messageBackfill.afterSeq, messageBackfill.initialLimit);
+			const context = await this.resultRenderContextForRows(botId, rows);
+			for (const message of this.loopMessagesAfter(context, messageBackfill.afterSeq, messageBackfill.initialLimit, rows)) {
+				server.send(JSON.stringify({ type: 'loop_message', loopMessage: message }));
+			}
+			for (const event of this.eventsAfter(eventBackfill.afterSeq, eventBackfill.initialLimit)) {
+				server.send(JSON.stringify({ type: 'event', event }));
+			}
 		}
 		return new Response(null, { status: 101, webSocket: client });
 	}
@@ -3795,9 +3836,13 @@ export class BotRuntime {
 			});
 			// A false CAS means this run no longer owns the row, including a prior
 			// accepted release whose response was lost. Never release its successor.
-			if (this.runtimeStorageClearedAt) return;
+			if (this.runtimeStorageClearedAt) {
+				this.notifyRuntimeReleased(final.runId);
+				return;
+			}
 			this.liveness.clear(final.runId);
 			this.clearStopRequest(final.runId);
+			this.notifyRuntimeReleased(final.runId);
 			if (!this.liveness.read()) await this.armAlarm(null);
 		} catch (error) {
 			if (isCurrent()) this.recordCleanupFailure(final.runId, 'runtime_release', error);
@@ -4216,7 +4261,10 @@ export class BotRuntime {
 			botId: bot.id, runId, status: 'idle', lastError: null, now,
 			nextDueAt: proposedRunNextDueAt(trigger, 'idle', bot.tickSettings.intervalSeconds * 1000, Date.parse(now)),
 		});
-		if (this.runtimeStorageClearedAt) return { released, confirmed: released };
+		if (this.runtimeStorageClearedAt) {
+			if (released) this.notifyRuntimeReleased(runId);
+			return { released, confirmed: released };
+		}
 		if (!released) {
 			return { released: false, confirmed: this.hasTerminalEvent(runId) };
 		}
@@ -4228,6 +4276,7 @@ export class BotRuntime {
 			this.appendEvent(runId, 'tick_stopped', { message: 'This Bickr visit was stopped.' });
 		}
 		this.clearStopRequest(runId);
+		this.notifyRuntimeReleased(runId);
 		return { released: true, confirmed: true };
 	}
 
@@ -6434,44 +6483,44 @@ export class BotRuntime {
 			.toArray();
 	}
 
-	private providerUsageExportRows(since: string, afterId: number, limit: number): ProviderUsageExportRow[] {
-		return this.state.storage.sql
-			.exec<ProviderUsageExportRow>(
-				`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
-				        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
-				        cached_tokens, reasoning_tokens, cost, central_name_pending
-				 FROM provider_usage
-				 WHERE id > ?
-				   AND created_at >= ?
-				 ORDER BY id ASC
-				 LIMIT ?`,
-				afterId,
-				since,
-				limit,
-			)
-			.toArray();
+	private providerUsageExportRows(since: string, afterId: number): ProviderUsageExportRow[] {
+		const rows: ProviderUsageExportRow[] = [];
+		for (const row of this.state.storage.sql.exec<ProviderUsageExportRow>(
+			`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
+			        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
+			        cached_tokens, reasoning_tokens, cost, central_name_pending
+			 FROM provider_usage
+			 WHERE id > ?
+			   AND created_at >= ?
+			 ORDER BY id ASC
+			 LIMIT ?`,
+			afterId,
+			since,
+			botInferenceUsageRowsPerBatch,
+		)) rows.push(row);
+		return rows;
 	}
 
 	/** Rows at or below the cursor whose provider name the central row does not hold yet. */
-	private providerUsageNameRepairRows(since: string, cursor: number, afterId: number, limit: number): ProviderUsageExportRow[] {
-		return this.state.storage.sql
-			.exec<ProviderUsageExportRow>(
-				`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
-				        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
-				        cached_tokens, reasoning_tokens, cost, central_name_pending
-				 FROM provider_usage
-				 WHERE central_name_pending = 1
-				   AND id > ?
-				   AND id <= ?
-				   AND created_at >= ?
-				 ORDER BY id ASC
-				 LIMIT ?`,
-				afterId,
-				cursor,
-				since,
-				limit,
-			)
-			.toArray();
+	private providerUsageNameRepairRows(since: string, cursor: number, afterId: number): ProviderUsageExportRow[] {
+		const rows: ProviderUsageExportRow[] = [];
+		for (const row of this.state.storage.sql.exec<ProviderUsageExportRow>(
+			`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
+			        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
+			        cached_tokens, reasoning_tokens, cost, central_name_pending
+			 FROM provider_usage
+			 WHERE central_name_pending = 1
+			   AND id > ?
+			   AND id <= ?
+			   AND created_at >= ?
+			 ORDER BY id ASC
+			 LIMIT ?`,
+			afterId,
+			cursor,
+			since,
+			botInferenceUsageRowsPerBatch,
+		)) rows.push(row);
+		return rows;
 	}
 
 	/**
@@ -6536,33 +6585,31 @@ export class BotRuntime {
 			beforeDispatch,
 		), signal);
 		let afterId = this.centralProviderUsageExportCursor();
-		let maxExportedProviderUsageId = afterId;
 		for (;;) {
 			signal.throwIfAborted();
-			const rows = this.providerUsageExportRows(since, afterId, providerUsageExportBatchSize);
-			if (rows.length === 0) {
+			// The cursor is finished before the D1 send. The next page waits until
+			// this batch is acknowledged.
+			const batch = this.providerUsageExportRows(since, afterId);
+			if (batch.length === 0) {
 				break;
 			}
-			for (let index = 0; index < rows.length; index += botInferenceUsageRowsPerBatch) {
-				const batch = rows.slice(index, index + botInferenceUsageRowsPerBatch);
-				// One D1 batch. The upsert merges by (bot_id, run_id, request_seq), so
-				// a repeat after an overload, or a late reply, cannot erase a newer
-				// name or export time. Only this batch is retried: the cursor already
-				// covers the batches before it.
-				const outcome = await send(batch);
-				if (this.runtimeStorageClearedAt) return;
-				// Maintenance held this batch, so its rows and the cursor stay as
-				// they are for a later export.
-				if (outcome === 'held_by_maintenance') return;
-				maxExportedProviderUsageId = Math.max(maxExportedProviderUsageId, ...batch.map((row) => row.id));
-				// Acknowledge after each committed batch, so a later failure does
-				// not export this batch again. A late reply after the deadline still
-				// acknowledges only this batch.
-				this.acknowledgeProviderUsageExport(batch, maxExportedProviderUsageId, exportedAt);
-				signal.throwIfAborted();
-			}
-			afterId = maxExportedProviderUsageId;
-			if (rows.length < providerUsageExportBatchSize) {
+			// One D1 batch. The upsert merges by (bot_id, run_id, request_seq), so
+			// a repeat after an overload, or a late reply, cannot erase a newer
+			// name or export time. Only this batch is retried: the cursor already
+			// covers the batches before it.
+			const outcome = await send(batch);
+			if (this.runtimeStorageClearedAt) return;
+			// Maintenance held this batch, so its rows and the cursor stay as
+			// they are for a later export.
+			if (outcome === 'held_by_maintenance') return;
+			const batchEnd = batch.reduce((max, row) => Math.max(max, row.id), afterId);
+			// Acknowledge after each committed batch, so a later failure does
+			// not export this batch again. A late reply after the deadline still
+			// acknowledges only this batch.
+			this.acknowledgeProviderUsageExport(batch, batchEnd, exportedAt);
+			signal.throwIfAborted();
+			afterId = batchEnd;
+			if (batch.length < botInferenceUsageRowsPerBatch) {
 				break;
 			}
 		}
@@ -6573,7 +6620,7 @@ export class BotRuntime {
 		let repairAfterId = 0;
 		for (;;) {
 			signal.throwIfAborted();
-			const rows = this.providerUsageNameRepairRows(since, cursor, repairAfterId, botInferenceUsageRowsPerBatch);
+			const rows = this.providerUsageNameRepairRows(since, cursor, repairAfterId);
 			if (rows.length === 0) return;
 			const outcome = await send(rows);
 			if (this.runtimeStorageClearedAt) return;
@@ -9103,6 +9150,25 @@ export class BotRuntime {
 		}
 	}
 
+	/** Best-effort. A slow D1 release can leave the screen on "running" after the terminal event. */
+	private notifyRuntimeReleased(runId: string): void {
+		const data = JSON.stringify({ type: 'runtime_released', runId });
+		let sockets: WebSocket[] = [];
+		try {
+			sockets = typeof this.state.getWebSockets === 'function' ? this.state.getWebSockets() : [];
+		} catch (error) {
+			console.warn('bot runtime release notice failed', error);
+			return;
+		}
+		for (const socket of sockets) {
+			try {
+				if (socket.readyState === WebSocket.OPEN) socket.send(data);
+			} catch (error) {
+				console.warn('bot runtime release notice failed', error);
+			}
+		}
+	}
+
 	private async runtimeStatusIndexRow(botId: string): Promise<RuntimeStatusIndexRow | null> {
 		return this.env.BICKR_D1.prepare(
 			`SELECT
@@ -9191,6 +9257,7 @@ export class BotRuntime {
 				this.appendEvent(runId, 'tick_stopped', { message: 'This Bickr visit was stopped.' });
 			}
 			this.clearStopRequest(runId);
+			if (runId) this.notifyRuntimeReleased(runId);
 			return true;
 		}
 
@@ -9213,7 +9280,10 @@ export class BotRuntime {
 		if (!reaped || this.runtimeStorageClearedAt) return reaped;
 		if (runId && !this.hasTerminalEvent(runId)) {
 			const context = await this.resultRenderContextForRows(botId, this.activeLoopMessageRows());
-			if (this.runtimeStorageClearedAt) return true;
+			if (this.runtimeStorageClearedAt) {
+				this.notifyRuntimeReleased(runId);
+				return true;
+			}
 			this.recordTickFailure(context, runId, {
 				message,
 				leaseExpiresAt: row.leaseExpiresAt,
@@ -9228,6 +9298,7 @@ export class BotRuntime {
 			this.setStopRequest(runId);
 			this.activeAbortController.abort();
 		}
+		if (runId) this.notifyRuntimeReleased(runId);
 		return true;
 	}
 
@@ -9242,7 +9313,7 @@ export class BotRuntime {
 		const nextDueAt = row.enabled === 1 && !runKeepsStandingSchedule(trigger)
 			? new Date(Date.parse(now) + row.tickIntervalSeconds * 1000).toISOString()
 			: null;
-		return releaseStaleRuntimeRun(this.env.BICKR_D1, {
+		const released = await releaseStaleRuntimeRun(this.env.BICKR_D1, {
 			botId,
 			runId: row.activeRunId,
 			status: 'idle',
@@ -9251,6 +9322,8 @@ export class BotRuntime {
 			now,
 			staleCutoff,
 		});
+		if (released && row.activeRunId) this.notifyRuntimeReleased(row.activeRunId);
+		return released;
 	}
 
 	private hasTerminalEvent(runId: string): boolean {
@@ -9880,6 +9953,124 @@ export type RuntimeMonitorBackfillCursor = {
 export function runtimeMonitorBackfillCursor(url: URL, cursorName: 'afterMessage' | 'afterEvent'): RuntimeMonitorBackfillCursor {
 	const afterSeq = positiveCursorValue(url.searchParams.get(cursorName)) ?? positiveCursorValue(url.searchParams.get('after')) ?? 0;
 	return afterSeq > 0 ? { afterSeq } : { afterSeq: 0, initialLimit: runtimeMonitorInitialBackfillLimit };
+}
+
+/** A missing or non-digit cursor is the first panel load. Zero is a real cursor. */
+export function panelAfterEvent(value: string | null): number | undefined {
+	if (value === null || !/^\d+$/.test(value)) return undefined;
+	const parsed = Number(value);
+	if (!Number.isSafeInteger(parsed)) return undefined;
+	return parsed;
+}
+
+function panelAuthor(author: AgentLogAuthor): AgentLogAuthor {
+	if (author.kind === 'tool_result') return { kind: 'tool_result', synthetic: author.synthetic };
+	return { kind: author.kind };
+}
+
+function panelFailure(failure: AgentLogFailure): AgentLogFailure {
+	switch (failure.kind) {
+		case 'unknown': return { kind: 'unknown' };
+		case 'timeout': return { kind: 'timeout' };
+		case 'runtime_error': return { kind: 'runtime_error', message: failure.message };
+		case 'provider_error': return { kind: 'provider_error', status: failure.status, errorType: failure.errorType, message: failure.message };
+		case 'validation': return { kind: 'validation', issue: failure.issue, message: failure.message };
+		case 'interrupted': return failure.response !== undefined ? { kind: 'interrupted', response: failure.response } : { kind: 'interrupted' };
+		case 'dropped_invalid_output': return {
+			kind: 'dropped_invalid_output',
+			droppedCalls: failure.droppedCalls.map((call) => ({
+				id: call.id,
+				name: call.name,
+				reason: call.reason,
+				argumentsPreview: call.argumentsPreview,
+			})),
+		};
+	}
+}
+
+function panelAttemptSummary(attempts: AgentLogAttemptSummary): AgentLogAttemptSummary {
+	return {
+		count: attempts.count,
+		failures: attempts.failures.map((failure) => ({
+			attemptId: failure.attemptId,
+			outcome: panelFailure(failure.outcome),
+		})),
+	};
+}
+
+function panelCompactionOutcome(outcome: AgentLogCompactionOutcome): AgentLogCompactionOutcome {
+	switch (outcome.kind) {
+		case 'pending': return { kind: 'pending' };
+		case 'skipped': return { kind: 'skipped' };
+		case 'succeeded': return { kind: 'succeeded', summarySeq: outcome.summarySeq };
+		case 'failed': return { kind: 'failed', error: panelFailure(outcome.error) };
+		case 'partial': return {
+			kind: 'partial',
+			summarySeqs: [...outcome.summarySeqs],
+			failedBatchCount: outcome.failedBatchCount,
+			error: panelFailure(outcome.error),
+		};
+	}
+}
+
+function panelNotice(notice: AgentLogNotice): AgentLogNotice {
+	switch (notice.kind) {
+		case 'runtime_error':
+		case 'dropped_output':
+			return { kind: notice.kind, message: notice.message, messageSeq: notice.messageSeq };
+		case 'request_failed':
+			return { kind: 'request_failed', requestId: notice.requestId, attempts: panelAttemptSummary(notice.attempts) };
+		case 'compaction_started':
+			return {
+				kind: 'compaction_started',
+				sessionId: notice.sessionId,
+				outcome: panelCompactionOutcome(notice.outcome),
+				createdAt: notice.createdAt,
+				requestCount: notice.requestCount,
+				attemptCount: notice.attemptCount,
+			};
+	}
+}
+
+/** Message rows keep their text in `messages`. A message entry carries the sequence only. */
+function panelLogEntry(entry: AgentLogEntry): PanelLogEntry {
+	if (entry.kind === 'message') {
+		return {
+			kind: 'message',
+			position: entry.position,
+			messageSeq: entry.message.seq,
+			author: panelAuthor(entry.author),
+			requestId: entry.requestId,
+			sessionId: entry.sessionId,
+			attempts: entry.attempts ? panelAttemptSummary(entry.attempts) : null,
+		};
+	}
+	if (entry.kind === 'live') {
+		return {
+			kind: 'live',
+			position: entry.position,
+			requestId: entry.requestId,
+			runId: entry.runId,
+			attempts: panelAttemptSummary(entry.attempts),
+			partialResponse: entry.partialResponse,
+			response: entry.response,
+			...(entry.deltaRevision !== undefined ? { deltaRevision: entry.deltaRevision } : {}),
+			...(entry.attemptId !== undefined ? { attemptId: entry.attemptId } : {}),
+		};
+	}
+	return { kind: 'notice', position: entry.position, notice: panelNotice(entry.notice) };
+}
+
+function panelStatusReply(status: BotRuntimeStatus): PanelRuntimeStatus {
+	return {
+		botId: status.botId,
+		enabled: status.enabled,
+		status: status.status,
+		...(status.activeRunId !== undefined ? { activeRunId: status.activeRunId } : {}),
+		...(status.pendingStopRunId !== undefined ? { pendingStopRunId: status.pendingStopRunId } : {}),
+		...(status.stopState !== undefined ? { stopState: status.stopState } : {}),
+		...(status.nextDueAt !== undefined ? { nextDueAt: status.nextDueAt } : {}),
+	};
 }
 
 function positiveCursorValue(value: string | null): number | undefined {

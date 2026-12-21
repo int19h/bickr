@@ -115,6 +115,11 @@ export function agentLogFailure(error: unknown): AgentLogFailure {
 const responsePublicationKey = 'pending_response_v1';
 export type ResponsePublication = { kind: 'provider_response'; runId: string; requestId: string; eventSeq: number; attemptId: number; assistantSeq: number | null; pendingCallIds: string[] };
 
+const authorMigrationBatch = 16;
+const partialReasoningMigrationBatch = 16;
+const noticeAnchorMigrationBatch = 16;
+const legacyRequestMigrationBatch = 4;
+
 export class AgentLogStore {
 	private readonly storage: RuntimeStorage;
 	private readonly liveAttempts = new Map<string, LiveAttempt>();
@@ -448,7 +453,17 @@ export class AgentLogStore {
 	}
 
 	private readChunks(id: number, kind: 'body' | 'outcome' | 'partial'): string {
-		return this.storage.sql.exec<{ text: string }>('SELECT text FROM inference_body_chunks WHERE attempt_id = ? AND kind = ? ORDER BY chunk_index LIMIT 10000', id, kind).toArray().map(chunk => chunk.text).join('');
+		let text = '';
+		for (const chunk of this.storage.sql.exec<{ text: string }>('SELECT text FROM inference_body_chunks WHERE attempt_id = ? AND kind = ? ORDER BY chunk_index LIMIT 10000', id, kind)) {
+			text += chunk.text;
+		}
+		return text;
+	}
+
+	private sqlRows<T extends Record<string, SqlStorageValue>>(query: string, ...bindings: unknown[]): T[] {
+		const rows: T[] = [];
+		for (const row of this.storage.sql.exec<T>(query, ...bindings)) rows.push(row);
+		return rows;
 	}
 
 	private outcome(id: number, metadata: string): AgentLogAttemptOutcome {
@@ -643,11 +658,16 @@ export class AgentLogStore {
 			this.migratePartialReasoning();
 			const authorsDone = this.migrationDone('agent_log_authors_v1');
 			const requestsDone = this.migrationDone('agent_log_request_store_v1');
-			const rows = authorsDone ? [] : this.storage.sql.exec<{ seq: number; origin: BotLoopMessage['origin']; role: string; message_json: string }>('SELECT seq, origin, role, message_json FROM loop_messages WHERE author_json IS NULL ORDER BY seq LIMIT 100').toArray();
-			for (const row of rows) this.writeAuthor(row.seq, row.origin, row.role, row.origin === 'synthetic_context' && Array.isArray(JSON.parse(row.message_json).tool_calls) ? 'synthetic_tool_call' : undefined, true);
-			if (!authorsDone && rows.length < 100) this.markMigration('agent_log_authors_v1');
-			const logs = requestsDone ? [] : this.storage.sql.exec<{ id: number; message_seq: number; kind: string; created_at: string; run_id: string; stream_seq: number | null }>("SELECT l.id, l.message_seq, l.kind, l.created_at, m.run_id, m.stream_seq FROM loop_message_logs l JOIN loop_messages m ON m.seq = l.message_seq WHERE l.kind IN ('provider_request', 'compaction_request') ORDER BY l.id LIMIT 100").toArray();
-			for (const log of logs) {
+			// Keys first. Each conversion then reads one message body.
+			const authorSeqs = authorsDone ? [] : this.sqlRows<{ seq: number }>('SELECT seq FROM loop_messages WHERE author_json IS NULL ORDER BY seq LIMIT ?', authorMigrationBatch);
+			for (const key of authorSeqs) {
+				const row = this.storage.sql.exec<{ seq: number; origin: BotLoopMessage['origin']; role: string; message_json: string }>('SELECT seq, origin, role, message_json FROM loop_messages WHERE seq = ? LIMIT 1', key.seq).one();
+				this.writeAuthor(row.seq, row.origin, row.role, row.origin === 'synthetic_context' && Array.isArray(JSON.parse(row.message_json).tool_calls) ? 'synthetic_tool_call' : undefined, true);
+			}
+			if (!authorsDone && authorSeqs.length < authorMigrationBatch) this.markMigration('agent_log_authors_v1');
+			const logIds = requestsDone ? [] : this.sqlRows<{ id: number }>("SELECT l.id FROM loop_message_logs l JOIN loop_messages m ON m.seq = l.message_seq WHERE l.kind IN ('provider_request', 'compaction_request') ORDER BY l.id LIMIT ?", legacyRequestMigrationBatch);
+			for (const key of logIds) {
+				const log = this.storage.sql.exec<{ id: number; message_seq: number; kind: string; created_at: string; run_id: string; stream_seq: number | null }>('SELECT l.id, l.message_seq, l.kind, l.created_at, m.run_id, m.stream_seq FROM loop_message_logs l JOIN loop_messages m ON m.seq = l.message_seq WHERE l.id = ? LIMIT 1', key.id).one();
 				const body = messages.reconstructLoopMessageLogText(log.id);
 				const id = this.begin({ runId: log.run_id, eventSeq: log.stream_seq ?? -log.id, purpose: log.kind === 'compaction_request' ? 'compaction' : 'loop', createdAt: log.created_at });
 				this.storage.sql.exec('UPDATE inference_requests SET anchor_seq = ?, position = (SELECT position FROM loop_messages WHERE seq = ?) WHERE id = ?', log.message_seq, log.message_seq, id);
@@ -665,13 +685,13 @@ export class AgentLogStore {
 				this.finish(id, message.origin === 'runtime_error' || message.origin === 'dropped_provider_response' ? 'failed' : 'succeeded');
 				messages.removeLog(log.id);
 			}
-			if (!requestsDone && logs.length < 100) this.markMigration('agent_log_request_store_v1');
+			if (!requestsDone && logIds.length < legacyRequestMigrationBatch) this.markMigration('agent_log_request_store_v1');
 			this.migrateNoticeAnchors();
 		});
 	}
 
 
-	// Startup and maintenance migrate at most 100 notices per pass. After a zero-row
+	// Startup and maintenance migrate at most 16 notices per pass. After a zero-row
 	// fleet census, advance schemaVersion to 2 and remove this adapter and its state.
 	private migrateNoticeAnchors(): void {
 		const key = 'agent_log_notice_anchors_v1';
@@ -682,8 +702,9 @@ export class AgentLogStore {
 			this.storage.sql.exec('INSERT INTO runtime_state(key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json', key, JSON.stringify({ schemaVersion: 1, complete: false, phase, cursor }));
 		};
 		if (state.phase === 'sessions') {
-			const rows = this.storage.sql.exec<SessionRow>('SELECT * FROM compaction_sessions WHERE id > ? ORDER BY id LIMIT 100', state.cursor).toArray();
-			for (const row of rows) {
+			const ids = this.sqlRows<{ id: string }>('SELECT id FROM compaction_sessions WHERE id > ? ORDER BY id LIMIT ?', state.cursor, noticeAnchorMigrationBatch);
+			for (const key of ids) {
+				const row = this.storage.sql.exec<SessionRow>('SELECT * FROM compaction_sessions WHERE id = ? LIMIT 1', key.id).one();
 				const outcome = readLogCompactionOutcome(row.outcome_json);
 				if (outcome.kind === 'succeeded' || outcome.kind === 'partial') {
 					if (row.anchor_seq !== null && !this.firstReachableSummary(row.id) && !this.earliestRestoredHistory(row.id) && this.legacyRestoredAnchor(row.id) !== null) this.linkRestoredHistory(row.id, row.anchor_seq);
@@ -694,16 +715,17 @@ export class AgentLogStore {
 					this.deleteSession(row.id);
 				}
 			}
-			if (rows.length === 100) {
-				save('sessions', rows.at(-1)!.id);
+			if (ids.length === noticeAnchorMigrationBatch) {
+				save('sessions', ids.at(-1)!.id);
 				return;
 			}
 			save('requests', '');
-			if (rows.length > 0) return;
+			if (ids.length > 0) return;
 		}
 		const cursor = state.phase === 'requests' ? state.cursor : '';
-		const rows = this.storage.sql.exec<RequestRow>('SELECT * FROM inference_requests WHERE id > ? ORDER BY id LIMIT 100', cursor).toArray();
-		for (const row of rows) {
+		const ids = this.sqlRows<{ id: string }>('SELECT id FROM inference_requests WHERE id > ? ORDER BY id LIMIT ?', cursor, noticeAnchorMigrationBatch);
+		for (const key of ids) {
+			const row = this.storage.sql.exec<RequestRow>('SELECT * FROM inference_requests WHERE id = ? LIMIT 1', key.id).one();
 			if (row.message_seq !== null) {
 				if (this.storage.sql.exec('SELECT seq FROM loop_messages WHERE seq = ? LIMIT 1', row.message_seq).toArray().length) this.storage.sql.exec('UPDATE inference_requests SET anchor_seq = ? WHERE id = ?', row.message_seq, row.id);
 				else this.deleteRequest(row.id);
@@ -712,24 +734,25 @@ export class AgentLogStore {
 				else this.storage.sql.exec('UPDATE inference_requests SET anchor_seq = NULL WHERE id = ?', row.id);
 			}
 		}
-		if (rows.length < 100) this.markMigration(key);
-		else save('requests', rows.at(-1)!.id);
+		if (ids.length < noticeAnchorMigrationBatch) this.markMigration(key);
+		else save('requests', ids.at(-1)!.id);
 	}
 
 	// This one runtime_state record stays until the schema-version-2 retirement.
-	// Startup and the fleet retention sweep each visit at most 100 attempts.
+	// Startup and the fleet retention sweep each visit at most 16 attempts.
+	// partial_response only says that chunk text exists. The text stays in the chunks.
 	private migratePartialReasoning(): void {
 		const key = 'agent_log_partial_reasoning_v1';
 		if (this.migrationDone(key)) return;
 		const state = this.storage.sql.exec<{ value_json: string }>('SELECT value_json FROM runtime_state WHERE key = ? LIMIT 1', key).toArray()[0];
 		const cursor = state ? (JSON.parse(state.value_json) as { cursor: number }).cursor : 0;
-		const rows = this.storage.sql.exec<{ id: number; partial_response: string | null }>('SELECT id, partial_response FROM inference_attempts WHERE id > ? ORDER BY id LIMIT 100', cursor).toArray();
+		const rows = this.sqlRows<{ id: number; present: number }>('SELECT id, CASE WHEN partial_response IS NOT NULL AND partial_response != \'\' THEN 1 ELSE 0 END AS present FROM inference_attempts WHERE id > ? ORDER BY id LIMIT ?', cursor, partialReasoningMigrationBatch);
 		for (const row of rows) {
-			if (!row.partial_response) continue;
+			if (!row.present) continue;
 			const value = storedLogValue(this.readChunks(row.id, 'partial')) as { reasoningParts?: unknown };
 			if (!Array.isArray(value.reasoningParts)) this.writeChunks(row.id, JSON.stringify(logPartial(value)), 'partial');
 		}
-		if (rows.length < 100) this.markMigration(key);
+		if (rows.length < partialReasoningMigrationBatch) this.markMigration(key);
 		else this.storage.sql.exec('INSERT INTO runtime_state(key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json', key, JSON.stringify({ schemaVersion: 1, complete: false, cursor: rows.at(-1)!.id }));
 	}
 

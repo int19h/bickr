@@ -597,7 +597,10 @@ export class RuntimeMessageStore {
 		for (;;) {
 			const row = this.storage.sql.exec<LoopMessageLogRow>('SELECT * FROM loop_message_logs WHERE id = ? LIMIT 1', id).toArray()[0];
 			if (!row) throw new RepositoryError('not_found', 'Loop message log was not found.', 404);
-			const suffix = this.storage.sql.exec<LoopMessageLogChunkRow>('SELECT * FROM loop_message_log_chunks WHERE log_id = ? ORDER BY chunk_index LIMIT 10000', id).toArray().map(chunk => chunk.text).join('');
+			let suffix = '';
+			for (const chunk of this.storage.sql.exec<LoopMessageLogChunkRow>('SELECT * FROM loop_message_log_chunks WHERE log_id = ? ORDER BY chunk_index LIMIT 10000', id)) {
+				suffix += chunk.text;
+			}
 			chain.push({ row, suffix });
 			if (row.encoding === 'full') break;
 			if (!row.base_log_id || row.base_log_id >= row.id) throw new RepositoryError('server_error', 'The log chain is invalid.', 500);

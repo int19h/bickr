@@ -81,6 +81,7 @@ import {
 	streamedProviderRateLimit,
 	testAppendLoopMessageGroup,
 	testEnv,
+	iterableSqlCursor,
 	testLanguage,
 	testRuntimeForToolExecution,
 	toolDefinitions,
@@ -1227,6 +1228,7 @@ describe("Provider requests", () => {
 				return value === undefined ? undefined : JSON.parse(value);
 			},
 			exec<T>(query: string, ...params: unknown[]) {
+				return iterableSqlCursor((() => {
 				const normalized = query.trim().replace(/\s+/g, " ");
 				const tableInfo = /^PRAGMA table_info\(([^)]+)\)$/.exec(normalized);
 				if (tableInfo) {
@@ -1252,6 +1254,7 @@ describe("Provider requests", () => {
 					return { toArray: () => [{ payload_json: JSON.stringify({ botId: "bot_constructor_violation" }) } as T] };
 				}
 				return { one: () => ({} as T), toArray: () => [] as T[] };
+				})());
 			},
 		};
 		const pending: Promise<void>[] = [];

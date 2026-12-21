@@ -1,5 +1,5 @@
 import { reasoningRuntimeOutput } from './agent-log-runtime-output.test-support.mjs';
-import type { AgentLogAuthor, AgentLogEntry, BotLoopMessage, BotLoopMessagePage, BotRuntimeEvent, BotSummary, BotTokenUsageStats } from '@bickr/shared/model';
+import { panelLifecycleEventTypes, type AgentLogAuthor, type AgentLogEntry, type BotLoopMessage, type BotLoopMessagePage, type BotRuntimeEvent, type BotSummary, type BotTokenUsageStats } from '@bickr/shared/model';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,12 +22,17 @@ function takeMarkdownTexts(): string[] {
 
 type PendingMessages = {
 	path: string;
-	resolve: (response: { messages: BotLoopMessage[]; entries: AgentLogEntry[]; page: BotLoopMessagePage }) => void;
+	resolve: (response: {
+		messages: BotLoopMessage[];
+		entries: AgentLogEntry[];
+		page: BotLoopMessagePage;
+		events?: BotRuntimeEvent[];
+		through?: number;
+		status?: { botId: string; enabled: boolean; status: 'running' | 'idle' | 'failed'; activeRunId?: string };
+	}) => void;
 };
 
-type PendingEvents = {
-	resolve: (events: BotRuntimeEvent[]) => void;
-};
+const panelLifecycleTypes = new Set<string>(panelLifecycleEventTypes);
 
 class MonitorSocket {
 	static readonly CONNECTING = 0;
@@ -92,11 +97,10 @@ let pendingTokenUsage: Array<{ path: string; resolve: (response: Response) => vo
 let tokenUsagePaths: string[];
 let holdTokenUsage: boolean;
 let scriptedEvents: BotRuntimeEvent[] | null;
+let lastPanelWire = '';
 let container: HTMLDivElement;
 let root: Root;
 let pendingMessages: PendingMessages[];
-let pendingEvents: PendingEvents[];
-let holdEventSnapshots: boolean;
 let pendingInference: Array<{ path: string; resolve: (response: Response) => void }>;
 let pendingRequests: Array<{ path: string; resolve: (response: Response) => void }>;
 let pendingSessions: Array<{ path: string; resolve: (response: Response) => void }>;
@@ -105,8 +109,6 @@ let pendingLogs: Array<{ path: string; resolve: (response: Response) => void }>;
 beforeEach(async () => {
 	(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 	pendingMessages = [];
-	pendingEvents = [];
-	holdEventSnapshots = false;
 	runtimeStatus = 'running';
 	pendingInference = [];
 	pendingLogs = [];
@@ -116,6 +118,7 @@ beforeEach(async () => {
 	tokenUsagePaths = [];
 	holdTokenUsage = false;
 	scriptedEvents = null;
+	lastPanelWire = '';
 	pendingRequests = [];
 	pendingSessions = [];
 	MonitorSocket.instances = [];
@@ -128,25 +131,16 @@ beforeEach(async () => {
 		if (path.includes('/effective-models?')) {
 			return Promise.resolve(json({ ok: true, data: { effectiveModels: { models: [{ botId: bot.id, effectiveModel: 'test/model' }] } } }));
 		}
-		if (path.endsWith('/runtime/status')) {
-			return Promise.resolve(json({ ok: true, data: { status: { botId: bot.id, enabled: true, status: runtimeStatus } } }));
-		}
-		if (path.endsWith('/runtime/events') && init?.method === 'DELETE') {
+		if (path.includes('/runtime/events') && init?.method === 'DELETE') {
 			return new Promise<Response>((resolve) => pendingHistoryResets.push({ path, method: init.method, resolve }));
 		}
-		if (path.endsWith('/runtime/events')) {
-			if (holdEventSnapshots) {
-				return new Promise<Response>((resolve) => {
-					pendingEvents.push({ resolve: (events) => resolve(json({ ok: true, data: { events } })) });
-				});
-			}
-			if (scriptedEvents) return Promise.resolve(json({ ok: true, data: { events: scriptedEvents } }));
-			return Promise.resolve(json({ ok: true, data: { events: [] } }));
+		if (path.includes('/runtime/status') || path.includes('/runtime/events')) {
+			throw new Error(`Unexpected fetch: ${path}`);
 		}
 		if (path.endsWith('/runtime/token-usage')) {
 			tokenUsagePaths.push(path);
 			if (holdTokenUsage) return new Promise<Response>((resolve) => pendingTokenUsage.push({ path, resolve }));
-			return Promise.resolve(json({ ok: false, error: 'unavailable', message: 'usage unavailable' }, 503));
+			return Promise.resolve(usageResponse('panel-usage', 10));
 		}
 		if (path.includes('/runtime/requests/')) {
 			return new Promise<Response>(resolve => pendingRequests.push({ path, resolve }));
@@ -161,11 +155,20 @@ beforeEach(async () => {
 			return new Promise<Response>(resolve => pendingLogs.push({ path, resolve }));
 		}
 		if (path.includes('/runtime/messages')) {
+			const panelFlag = new URL(path, 'https://panel.test').searchParams.get('panel');
 			return new Promise<Response>((resolve) => {
-				pendingMessages.push({ path, resolve: ({ messages, entries, page }) => resolve(json({
-					ok: true,
-					data: { messages, entries, page },
-				})) });
+				pendingMessages.push({ path, resolve: (body) => {
+					if (panelFlag !== '1' && panelFlag !== 'page') {
+						resolve(json({ ok: true, data: { messages: body.messages, entries: body.entries, page: body.page } }));
+						return;
+					}
+					const wire = encodePanelEntries(body.messages, body.entries);
+					const data = panelFlag === 'page'
+						? { kind: 'page' as const, messages: wire.messages, entries: wire.entries, page: body.page }
+						: panelSnapshot(wire.messages, wire.entries, body);
+					lastPanelWire = JSON.stringify(data);
+					resolve(json({ ok: true, data }));
+				} });
 			});
 		}
 		throw new Error(`Unexpected fetch: ${path}`);
@@ -173,8 +176,12 @@ beforeEach(async () => {
 	container = document.createElement('div');
 	document.body.append(container);
 	root = createRoot(container);
+	vi.spyOn(Math, 'random').mockReturnValue(0);
 	await act(async () => {
 		root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />);
+	});
+	await act(async () => {
+		MonitorSocket.instances[0]?.open();
 	});
 });
 
@@ -196,6 +203,7 @@ describe('source inference navigation', () => {
 		window.history.replaceState({}, '', `/w/primary/u/runtime-dom/loop${query}`);
 		root = createRoot(container);
 		await act(async () => root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />));
+		await act(async () => MonitorSocket.instances.at(-1)?.open());
 	}
 
 	async function resolveSource(target: BotLoopMessage, index = 0): Promise<void> {
@@ -238,6 +246,8 @@ describe('source inference navigation', () => {
 		const bottomScroll = vi.spyOn(runtimeUtils, 'scrollLogToBottom');
 		await openSource();
 		const target = { ...loopMessage(12, 'Active source'), runId: 'run-source' };
+		// The open reconciliation holds the only GET. The source lookup starts after it.
+		await answerMessages(0, [loopMessage(1, 'Opening response')]);
 		await resolveSource(target);
 		await answerMessages(1, [target, loopMessage(90, 'Newer response')]);
 		await paintScroll();
@@ -248,13 +258,12 @@ describe('source inference navigation', () => {
 		expect(bottomScroll.mock.calls.length).toBe(callsAfterNavigation);
 		expect(container.querySelector('.source-message-highlight')?.textContent).toContain('Active source');
 		expect(document.querySelector('.modal')).toBeNull();
-		// An initial snapshot must not overwrite the navigation response.
-		await answerMessages(0, [loopMessage(1, 'Stale response')]);
-		expect(container.textContent).not.toContain('Stale response');
+		expect(container.textContent).not.toContain('Opening response');
 	});
 
 	it('shows an unavailable source error without opening a modal', async () => {
 		await openSource();
+		await answerMessages(0, []);
 		await act(async () => pendingInference[0]!.resolve(json({ ok: false, error: 'not_found', message: 'The source inference is no longer retained in this loop.' }, 404)));
 		expect(container.textContent).toContain('The source inference is no longer retained in this loop.');
 		expect(document.querySelector('.modal')).toBeNull();
@@ -265,15 +274,19 @@ describe('source inference navigation', () => {
 		const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
 		await openSource();
 		const target = { ...loopMessage(12, 'Source moved during navigation'), runId: 'run-source' };
+		await answerMessages(0, [loopMessage(1, 'Opening response')]);
 		await resolveSource(target);
 		const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 40 }];
 		await answerMessages(1, [loopMessage(40, 'New compaction')], page(1, { 40: 2 }, pages));
 		expect(pendingInference).toHaveLength(2);
-		// Live refreshes during the second lookup must not consume its retry.
+		// A refresh during the retry lookup waits. It must not consume that lookup.
 		await act(async () => MonitorSocket.instances.at(-1)!.open());
-		await answerMessages(2, [loopMessage(40, 'New compaction')], page(1, { 40: 2 }, pages));
-		expect(container.textContent).not.toContain('no longer available on its loop page');
+		expect(pendingMessages).toHaveLength(2);
 		await resolveSource({ ...target, compactedBy: 40 }, 1);
+		// The open refresh already started its one panel read. The lookup replaces that plan.
+		await answerMessages(2, [loopMessage(99, 'superseded refresh')]);
+		expect(container.textContent).not.toContain('superseded refresh');
+		expect(pendingMessages[3]?.path).not.toContain('page=');
 		await answerMessages(3, [loopMessage(40, 'New compaction')], page(1, { 40: 2 }, pages));
 		expect(pendingMessages[4]?.path).toContain('page=2');
 		await answerMessages(4, [{ ...target, compactedBy: 40 }], page(2, { 40: 2 }, pages));
@@ -282,11 +295,13 @@ describe('source inference navigation', () => {
 		expect(scroll).toHaveBeenCalledTimes(1);
 		expect(pendingInference).toHaveLength(2);
 		expect(document.querySelector('.modal')).toBeNull();
+		expect(container.textContent).not.toContain('no longer available on its loop page');
 	});
 
 	it('bounds source resolution if the message remains absent', async () => {
 		await openSource();
 		const target = { ...loopMessage(12, 'Missing source'), runId: 'run-source' };
+		await answerMessages(0, []);
 		await resolveSource(target);
 		await answerMessages(1, []);
 		expect(pendingInference).toHaveLength(2);
@@ -305,8 +320,10 @@ describe('source inference navigation', () => {
 
 	it('ignores a source lookup that completes after the participant changes', async () => {
 		await openSource();
+		await answerMessages(0, []);
 		const other = { ...bot, id: 'other-bot' };
 		await act(async () => root.render(<BotRuntimePanel bot={other} busy={false} onSave={async () => true} />));
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
 		await resolveSource({ ...loopMessage(12, 'Wrong participant'), runId: 'run-source' });
 		expect(pendingMessages).toHaveLength(2);
 		expect(container.querySelector('.source-message-highlight')).toBeNull();
@@ -314,59 +331,223 @@ describe('source inference navigation', () => {
 	});
 });
 
-describe('runtime monitor authoritative reconciliation', () => {
-	it('invalidates an older event snapshot on an ordinary socket event and converges through one trailing snapshot', async () => {
-		await answerMessages(0, []);
-		const observedEventSeqs: number[][] = [];
-		const latestPersistentEventSeq = runtimeUtils.latestPersistentEventSeq;
-		vi.spyOn(runtimeUtils, 'latestPersistentEventSeq').mockImplementation((events) => {
-			observedEventSeqs.push(events.map((event) => event.seq));
-			return latestPersistentEventSeq(events);
-		});
-		holdEventSnapshots = true;
-
+describe('panel event cursor', () => {
+	it('drops a socket sequence from before the baseline when the socket closes first', async () => {
+		const socket = MonitorSocket.instances[0]!;
+		await act(async () => socket.emit({ type: 'event', event: runtimeEvent(4, 'run-early', 'tick_started') }));
+		await act(async () => socket.close());
+		await answerMessages(0, [loopMessage(1, 'Baseline')], undefined, { through: 2, events: [runtimeEvent(2, 'run-early', 'tick_started')] });
 		const refresh = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim() === 'Refresh log');
 		await act(async () => refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-		expect(pendingEvents).toHaveLength(1);
+		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=2');
+		expect(pendingMessages.at(-1)?.path).not.toContain('afterEvent=4');
+	});
+
+	it('asks for an older chat page without repeating its message text', async () => {
+		vi.stubGlobal('matchMedia', () => ({ matches: false }));
+		const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }];
+		await answerMessages(0, [loopMessage(10, 'Newest content')], page(1, { 50: 2 }, pages));
+		await act(async () => container.querySelector<HTMLButtonElement>('.loop-chat-enter')!.click());
+		await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Load page 1')!.click());
+		expect(pendingMessages.at(-1)?.path).toContain('panel=page');
+		expect(pendingMessages.at(-1)?.path).toContain('page=2');
+		await answerMessages(pendingMessages.length - 1, [loopMessage(4, 'ARCHIVE-SENTINEL')], page(2, { 50: 2 }, pages));
+		expect(container.textContent).toContain('ARCHIVE-SENTINEL');
+		expect(lastPanelWire.split('ARCHIVE-SENTINEL').length - 1).toBe(1);
+	});
+
+	it('renders message text that the wire sends only in the messages array', async () => {
+		await answerMessages(0, [loopMessage(1, 'SENTINEL-panel-once')]);
+		expect(container.textContent).toContain('SENTINEL-panel-once');
+		expect(lastPanelWire.split('SENTINEL-panel-once').length - 1).toBe(1);
+		expect(lastPanelWire).toContain('"messageSeq":1');
+	});
+
+	it('does not replace the page when a message entry names a missing row', async () => {
+		await answerMessages(0, [loopMessage(1, 'Visible baseline')], undefined, { through: 2 });
+		const refresh = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim() === 'Refresh log');
+		await act(async () => refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+		await act(async () => pendingMessages.at(-1)!.resolve({
+			messages: [loopMessage(1, 'Replacement that must not appear')],
+			entries: [{ kind: 'message', position: 1, messageSeq: 99, author: { kind: 'model' }, requestId: null, sessionId: null, attempts: null } as unknown as AgentLogEntry],
+			page: page(1, {}, [{ page: 1, messageCount: 1 }]),
+			through: 9,
+		}));
+		expect(container.textContent).toContain('Visible baseline');
+		expect(container.textContent).not.toContain('Replacement that must not appear');
+		await act(async () => refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=2');
+		expect(pendingMessages.at(-1)?.path).not.toContain('afterEvent=9');
+	});
+
+	it('keeps the loading panel read when a terminal arrives on the socket', async () => {
+		const socket = MonitorSocket.instances[0]!;
+		await act(async () => socket.emit({ type: 'event', event: runtimeEvent(3, 'run-loading', 'tick_completed') }));
+		expect(pendingMessages).toHaveLength(1);
+		await answerMessages(0, [loopMessage(1, 'Loaded during terminal')], undefined, {
+			through: 3,
+			events: [runtimeEvent(3, 'run-loading', 'tick_completed')],
+		});
+		expect(container.textContent).toContain('Loaded during terminal');
+		expect(pendingMessages).toHaveLength(1);
+		const refresh = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim() === 'Refresh log');
+		await act(async () => refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=3');
+	});
+
+	it('keeps the cursor when history is cleared and removes a deleted event', async () => {
+		await answerMessages(0, [loopMessage(1, 'Visible history')], undefined, {
+			through: 5,
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-live' },
+			events: [runtimeEvent(5, 'run-live', 'tick_started')],
+		});
+		await act(async () => container.querySelector<HTMLButtonElement>('.loop-chat-enter')!.click());
+		expect(container.textContent).toContain('visit running ·');
+		const socket = MonitorSocket.instances[0]!;
+		await act(async () => socket.emit({ type: 'event_deleted', seq: 5 }));
+		expect(container.textContent).not.toContain('visit running ·');
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=5');
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Visible history')], undefined, {
+			through: 5,
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-live' },
+		});
+		await act(async () => socket.emit({ type: 'history_cleared' }));
+		expect(container.textContent).toContain('Loop history erased.');
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=5');
+	});
+
+	it('ignores a fractional delta and applies a same-sequence compaction at once', async () => {
+		await answerMessages(0, [loopMessage(1, 'Quiet')], undefined, { through: 8 });
+		const socket = MonitorSocket.instances[0]!;
+		await act(async () => socket.emit({
+			type: 'stream_delta',
+			event: {
+				seq: 8.5,
+				runId: 'run-live',
+				type: 'provider_delta',
+				payload: { requestId: 'live-request', kind: 'content', text: 'x', streamSeq: 1 },
+				tokenEstimate: 0,
+				createdAt: '2026-08-24T00:00:00.000Z',
+			},
+		}));
+		await act(async () => socket.emit({
+			type: 'event',
+			event: {
+				seq: 8,
+				runId: 'run-live',
+				type: 'compaction',
+				payload: { status: 'complete', summary: 'done' },
+				tokenEstimate: 0,
+				createdAt: '2026-08-24T00:00:00.000Z',
+			},
+		}));
+		expect(container.textContent).toContain('Loop context compacted.');
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=8');
+		expect(pendingMessages.at(-1)?.path).not.toContain('afterEvent=9');
+	});
+
+	it('clears a stale compaction toast when the monitor opens again', async () => {
+		await answerMessages(0, []);
+		const socket = MonitorSocket.instances[0]!;
+		await act(async () => socket.emit({
+			type: 'event',
+			event: {
+				seq: 1,
+				runId: 'run-live',
+				type: 'compaction',
+				payload: { status: 'pending' },
+				tokenEstimate: 0,
+				createdAt: '2026-08-24T00:00:00.000Z',
+			},
+		}));
+		expect(container.textContent).toContain('Compacting loop context...');
+		await act(async () => socket.open());
+		expect(container.textContent).not.toContain('Compacting loop context...');
+		await act(async () => socket.emit({
+			type: 'event',
+			event: {
+				seq: 2,
+				runId: 'run-live',
+				type: 'compaction',
+				payload: { status: 'complete', summary: 'fresh' },
+				tokenEstimate: 0,
+				createdAt: '2026-08-24T00:00:01.000Z',
+			},
+		}));
+		expect(container.textContent).toContain('Loop context compacted.');
+	});
+
+	it('keeps the newest 240 lifecycle rows and drops a stale start on the next baseline', () => {
+		const older = Array.from({ length: 240 }, (_, index) => ({
+			seq: index + 1,
+			runId: 'old-run',
+			createdAt: '2026-08-24T00:00:00.000Z',
+			type: 'tick_completed' as const,
+		}));
+		const merged = runtimeUtils.mergeLifecycleEvents(older, [{
+			seq: 241,
+			runId: 'new-run',
+			createdAt: '2026-08-24T00:00:01.000Z',
+			type: 'tick_started',
+		}], { dropStaleStarts: true, activeRunId: 'new-run' });
+		expect(merged).toHaveLength(240);
+		expect(merged[0]?.seq).toBe(2);
+		expect(merged.at(-1)?.type).toBe('tick_started');
+		const starts = runtimeUtils.mergeLifecycleEvents(
+			[{ seq: 4, runId: 'old-run', createdAt: '2026-08-24T00:00:00.000Z', type: 'tick_started' }],
+			[{ seq: 5, runId: 'new-run', createdAt: '2026-08-24T00:00:01.000Z', type: 'tick_started' }],
+			{ dropStaleStarts: true, activeRunId: 'new-run' },
+		);
+		expect(starts.map((event) => event.runId)).toEqual(['new-run']);
+	});
+});
+
+describe('runtime monitor authoritative reconciliation', () => {
+	it('uses one panel read per refresh and ignores a superseded cursor', async () => {
+		await answerMessages(0, []);
+		expect(pendingMessages[0]?.path).toContain('panel=1');
+		expect(pendingMessages[0]?.path).not.toContain('afterEvent=');
+		expect(MonitorSocket.instances[0]?.url).toContain('replay=0');
+		expect(MonitorSocket.instances[0]?.url).not.toContain('afterEvent');
+		const refresh = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim() === 'Refresh log');
+		await act(async () => refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 		expect(pendingMessages).toHaveLength(2);
+		expect(pendingMessages[1]?.path).toContain('panel=1');
+		expect(pendingMessages[1]?.path).toContain('afterEvent=0');
 
 		const socket = MonitorSocket.instances[0]!;
 		await act(async () => socket.emit({
 			type: 'event',
-			event: runtimeEvent(9, 'run-live-event', 'provider_request'),
+			event: runtimeEvent(5, 'run-gap', 'provider_request'),
 		}));
-		expect(observedEventSeqs.at(-1)).toEqual([9]);
-
-		// This snapshot was read before seq 9 arrived. Its generation was
-		// invalidated by the socket event, so completing the whole refresh cannot
-		// replace the newer component state.
-		await answerEvents(0, []);
-		await answerMessages(1, []);
-		expect(observedEventSeqs.at(-1)).toEqual([9]);
-
-		await waitForPendingEvents(2);
-		expect(pendingEvents).toHaveLength(2);
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages).toHaveLength(2);
+		await answerMessages(1, [loopMessage(1, 'stale generation')], undefined, { through: 9, events: [runtimeEvent(9, 'run-gap', 'tick_started')] });
+		expect(container.textContent).not.toContain('stale generation');
 		expect(pendingMessages).toHaveLength(3);
-		await answerEvents(1, [runtimeEvent(10, 'run-authoritative-event', 'provider_request')]);
-		await answerMessages(2, []);
-		expect(observedEventSeqs.at(-1)).toEqual([10]);
-
-		// The debounce is trailing and bounded: one persistent event schedules one
-		// replacement, with no self-perpetuating request after it commits.
-		await act(async () => new Promise((resolve) => setTimeout(resolve, 150)));
-		expect(pendingEvents).toHaveLength(2);
+		expect(pendingMessages[2]?.path).toContain('afterEvent=0');
+		await answerMessages(2, [loopMessage(2, 'current generation')]);
+		expect(container.textContent).toContain('current generation');
+		await act(async () => refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+		expect(pendingMessages).toHaveLength(4);
+		expect(pendingMessages[3]?.path).toContain('afterEvent=0');
+		expect(pendingMessages[3]?.path).not.toContain('afterEvent=5');
+		expect(pendingMessages[3]?.path).not.toContain('afterEvent=9');
 	});
 
 	it('keeps the newest reconnect snapshot, preserves live deltas, and ignores an invalidated stale response', async () => {
 		expect(pendingMessages).toHaveLength(1);
 		const socket = MonitorSocket.instances[0]!;
+		// The open read is already the only GET. A second open queues the replacement.
 		await act(async () => socket.open());
-		expect(pendingMessages).toHaveLength(2);
-
-		// The reconnect replacement arrives first. The older initial request must
-		// not later union its retired row back into the active generation.
-		await answerMessages(1, [loopMessage(20, 'new authoritative generation')]);
+		expect(pendingMessages).toHaveLength(1);
 		await answerMessages(0, [loopMessage(10, 'retired old generation')]);
+		expect(container.textContent).not.toContain('retired old generation');
+		expect(pendingMessages).toHaveLength(2);
+		await answerMessages(1, [loopMessage(20, 'new authoritative generation')]);
 		expect(container.textContent).toContain('new authoritative generation');
 		expect(container.textContent).not.toContain('retired old generation');
 
@@ -401,6 +582,10 @@ describe('runtime monitor authoritative reconciliation', () => {
 		expect(container.textContent).not.toContain('new authoritative generation');
 		await answerMessages(3, [loopMessage(20, 'new authoritative generation')]);
 		expect(container.textContent).not.toContain('new authoritative generation');
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages).toHaveLength(5);
+		await answerMessages(4, []);
+		expect(container.textContent).not.toContain('new authoritative generation');
 	});
 
 	it('replaces events on reconnect so a missed deletion cannot survive in the replay cursor', async () => {
@@ -416,17 +601,21 @@ describe('runtime monitor authoritative reconciliation', () => {
 				createdAt: '2026-08-23T00:00:00.000Z',
 			},
 		}));
+		// The open read is still outstanding. The compaction invalidates it, and
+		// opening again demands the replacement behind that same GET.
 		await act(async () => socket.open());
-		await answerMessages(1, [loopMessage(20, 'authoritative messages')]);
 		await answerMessages(0, [loopMessage(10, 'obsolete messages')]);
+		expect(container.textContent).not.toContain('obsolete messages');
+		await answerMessages(1, [loopMessage(20, 'authoritative messages')]);
+		expect(container.textContent).toContain('authoritative messages');
 
 		await act(async () => socket.close());
 		await act(async () => new Promise((resolve) => setTimeout(resolve, 1_100)));
 
 		expect(MonitorSocket.instances).toHaveLength(2);
-		// If refresh had unioned the empty authoritative event snapshot with the
-		// WebSocket row, reconnect would still request afterEvent=9 here.
-		expect(MonitorSocket.instances[1]?.url).not.toContain('afterEvent=9');
+		expect(MonitorSocket.instances[1]?.url).toContain('replay=0');
+		expect(MonitorSocket.instances[1]?.url).not.toContain('afterEvent');
+		expect(MonitorSocket.instances[1]?.url).not.toContain('afterMessage');
 	});
 
 	it('re-resolves a nested generation across reconnect/reset and bounds mismatch fallback', async () => {
@@ -616,12 +805,15 @@ it('applies a delta once when it arrives just after the snapshot resolves', asyn
 it('removes ended runs even when their last delta arrives after snapshot start', async () => {
 	await act(async () => pendingMessages[0]?.resolve({ messages: [], entries: [liveEntry('ended', 'Old live response', 1)], page: page(1, {}, [{ page: 1, messageCount: 0 }]) }));
 	expect(container.querySelector('.agent-log-card.is-live')?.textContent).toContain('Old live response');
-	holdEventSnapshots = true;
 	const socket = MonitorSocket.instances[0]!;
 	await act(async () => socket.open());
 	await act(async () => streamDelta(socket, 'ended', 'Late text', 2));
-	await answerEvents(0, [runtimeEvent(10, 'run-ended', 'tick_completed')]);
-	await act(async () => pendingMessages[1]?.resolve({ messages: [], entries: [liveEntry('ended', 'Old live response', 1)], page: page(1, {}, [{ page: 1, messageCount: 0 }]) }));
+	await act(async () => pendingMessages[1]?.resolve({
+		messages: [],
+		entries: [liveEntry('ended', 'Old live response', 1)],
+		page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+		events: [runtimeEvent(10, 'run-ended', 'tick_completed')],
+	}));
 	expect(container.querySelector('.agent-log-card.is-live')).toBeNull();
 	await act(async () => streamDelta(socket, 'ended', 'Later stale text', 3));
 	expect(container.querySelector('.agent-log-card.is-live')).toBeNull();
@@ -677,8 +869,12 @@ it('shows no finished-compaction pill on the newest page and fetches a session o
 
 it('opens the session modal from a finished pill on its archive page', async () => {
 	const entry: AgentLogEntry = { kind: 'notice', position: 2, notice: { kind: 'compaction_started', sessionId: 'archive-session', outcome: { kind: 'succeeded', summarySeq: 50 }, createdAt: '2026-08-23T00:00:00.000Z', requestCount: 1, attemptCount: 1 } };
-	const archive = { ...page(2, { 50: 2 }, [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }]), newerPage: 1 };
-	await act(async () => pendingMessages[0]?.resolve({ messages: [], entries: [entry], page: archive }));
+	const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }];
+	await answerMessages(0, [loopMessage(50, 'Summary')], page(1, { 50: 2 }, pages));
+	const pageTwo = container.querySelector<HTMLAnchorElement>('a[title^="Open loop page 2"]')!;
+	await act(async () => pageTwo.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+	const archive = { ...page(2, { 50: 2 }, pages), newerPage: 1 };
+	await act(async () => pendingMessages[1]!.resolve({ messages: [], entries: [entry], page: archive }));
 	expect(pendingSessions).toHaveLength(0);
 
 	await act(async () => container.querySelector<HTMLButtonElement>('.agent-log-compaction')!.click());
@@ -687,14 +883,18 @@ it('opens the session modal from a finished pill on its archive page', async () 
 	expect(container.querySelector('.modal')).not.toBeNull();
 });
 
-async function answerMessages(index: number, messages: BotLoopMessage[], responsePage = page(1, {}, [
-	{ page: 1, messageCount: messages.length },
-])): Promise<void> {
-	await act(async () => pendingMessages[index]?.resolve({ messages, entries: messages.map(message => ({ kind: 'message' as const, position: message.position ?? message.seq, message, author: { kind: 'model' as const }, requestId: null, sessionId: null, attempts: null })), page: responsePage }));
-}
-
-async function answerEvents(index: number, events: BotRuntimeEvent[]): Promise<void> {
-	await act(async () => pendingEvents[index]?.resolve(events));
+async function answerMessages(
+	index: number,
+	messages: BotLoopMessage[],
+	responsePage = page(1, {}, [{ page: 1, messageCount: messages.length }]),
+	extra?: { events?: BotRuntimeEvent[]; through?: number; status?: { botId: string; enabled: boolean; status: 'running' | 'idle' | 'failed'; activeRunId?: string } },
+): Promise<void> {
+	await act(async () => pendingMessages[index]?.resolve({
+		messages,
+		entries: messages.map(message => ({ kind: 'message' as const, position: message.position ?? message.seq, message, author: { kind: 'model' as const }, requestId: null, sessionId: null, attempts: null })),
+		page: responsePage,
+		...extra,
+	}));
 }
 
 function page(
@@ -713,14 +913,6 @@ async function waitForPendingMessages(count: number): Promise<void> {
 	});
 }
 
-async function waitForPendingEvents(count: number): Promise<void> {
-	await act(async () => {
-		while (pendingEvents.length < count) {
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-	});
-}
-
 function runtimeEvent(seq: number, runId: string, type: BotRuntimeEvent['type']): BotRuntimeEvent {
 	return {
 		seq,
@@ -729,6 +921,59 @@ function runtimeEvent(seq: number, runId: string, type: BotRuntimeEvent['type'])
 		payload: {},
 		tokenEstimate: 0,
 		createdAt: '2026-08-24T00:00:00.000Z',
+	};
+}
+
+function encodePanelEntries(messages: BotLoopMessage[], entries: AgentLogEntry[]): { messages: BotLoopMessage[]; entries: unknown[] } {
+	const included = new Map(messages.map((message) => [message.seq, message]));
+	const wireMessages = [...messages];
+	const wireEntries = entries.map((entry) => {
+		if (entry.kind !== 'message') return entry;
+		const embedded = entry.message;
+		const named = 'messageSeq' in entry ? (entry as { messageSeq?: number }).messageSeq : undefined;
+		const messageSeq = embedded?.seq ?? named;
+		if (embedded && messageSeq !== undefined && !included.has(messageSeq)) {
+			included.set(messageSeq, embedded);
+			wireMessages.push(embedded);
+		}
+		return {
+			kind: 'message' as const,
+			position: entry.position,
+			messageSeq,
+			author: entry.author,
+			requestId: entry.requestId,
+			sessionId: entry.sessionId,
+			attempts: entry.attempts,
+		};
+	});
+	return { messages: wireMessages, entries: wireEntries };
+}
+
+function panelSnapshot(
+	messages: BotLoopMessage[],
+	entries: unknown[],
+	body: {
+		page: BotLoopMessagePage;
+		events?: BotRuntimeEvent[];
+		through?: number;
+		status?: { botId: string; enabled: boolean; status: 'running' | 'idle' | 'failed'; activeRunId?: string };
+	},
+) {
+	const events = body.events ?? scriptedEvents ?? [];
+	const sequences = events.map((event) => event.seq).filter((seq) => Number.isInteger(seq));
+	return {
+		kind: 'panel' as const,
+		messages,
+		entries,
+		page: body.page,
+		status: body.status ?? { botId: bot.id, enabled: true, status: runtimeStatus },
+		through: body.through ?? (sequences.length > 0 ? Math.max(...sequences) : 0),
+		events: events.filter((event) => panelLifecycleTypes.has(event.type)).map((event) => ({
+			seq: event.seq,
+			runId: event.runId,
+			createdAt: event.createdAt,
+			type: event.type,
+		})),
 	};
 }
 
@@ -764,20 +1009,23 @@ it('keeps live request details current through completion', async () => {
 	try {
 		await act(async () => pendingRequests[0]!.resolve(json({ ok: true, data: { request: pending } })));
 		expect(container.querySelector('.modal')?.textContent).toContain('No response yet.');
-		await act(async () => vi.advanceTimersByTimeAsync(500));
-		await act(async () => pendingRequests[1]!.resolve(json({ ok: true, data: { request: { ...pending, attempts: [{ ...pending.attempts[0], partialResponse: JSON.stringify({ content: 'Text in the modal', reasoning: 'A partial thought' }) }] } } })));
+		const refreshDetail = async (body: unknown, seq: number): Promise<void> => {
+			const index = pendingRequests.length;
+			await act(async () => MonitorSocket.instances[0]!.emit({ type: 'event', event: runtimeEvent(seq, 'run-streaming-modal', 'provider_request') }));
+			expect(pendingRequests).toHaveLength(index + 1);
+			await act(async () => pendingRequests[index]!.resolve(json({ ok: true, data: { request: body } })));
+		};
+		await refreshDetail({ ...pending, attempts: [{ ...pending.attempts[0], partialResponse: JSON.stringify({ content: 'Text in the modal', reasoning: 'A partial thought' }) }] }, 21);
 		expect(container.querySelector('.modal')?.textContent).toContain('Partial response');
 		expect(container.querySelector('.modal')?.textContent).toContain('Text in the modal');
 		expect(container.querySelector('.is-live')?.textContent).toContain('Text on the card');
-		await act(async () => vi.advanceTimersByTimeAsync(500));
-		await act(async () => pendingRequests[2]!.resolve(json({ ok: true, data: { request: { ...pending, attempts: [{ ...pending.attempts[0], partialResponse: JSON.stringify({ content: 'Longer text in the modal' }) }] } } })));
+		await refreshDetail({ ...pending, attempts: [{ ...pending.attempts[0], partialResponse: JSON.stringify({ content: 'Longer text in the modal' }) }] }, 22);
 		expect(container.querySelector('.modal')?.textContent).toContain('Longer text in the modal');
-		await act(async () => vi.advanceTimersByTimeAsync(500));
-		await act(async () => pendingRequests[3]!.resolve(json({ ok: true, data: { request: { ...pending, state: 'succeeded', attempts: [{ ...pending.attempts[0], outcome: { kind: 'success', response: JSON.stringify({ content: 'Completed response in the modal' }) } }] } } })));
+		await refreshDetail({ ...pending, state: 'succeeded', attempts: [{ ...pending.attempts[0], outcome: { kind: 'success', response: JSON.stringify({ content: 'Completed response in the modal' }) } }] }, 23);
 		expect(container.querySelector('.modal')?.textContent).toContain('Completed response in the modal');
 		expect(container.querySelector('.modal')?.textContent).not.toContain('Partial response');
 		expect(container.querySelector('.modal')?.textContent).not.toContain('Longer text in the modal');
-		await act(async () => vi.advanceTimersByTimeAsync(1000));
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
 		expect(pendingRequests).toHaveLength(4);
 	} finally { vi.useRealTimers(); }
 });
@@ -787,25 +1035,35 @@ it.each([2, 3])('keeps the selected archive when a monitor refresh moves it to p
 		{ page: 1, isNewest: true, messageCount: 1, fromSeq: 40, toSeq: 40, olderPage: 2 },
 		{ page: 2, isNewest: false, messageCount: 1, fromSeq: 12, toSeq: 12, sourceCompactionSeq: 40, newerPage: 1 },
 	];
-	const active = loopMessage(40, 'Current context');
+	const active = loopMessage(40, 'Active page summary');
 	await answerMessages(0, [active], page(1, { 40: 2 }, pages));
 	const pageTwo = container.querySelector<HTMLAnchorElement>('a[title^="Open loop page 2"]')!;
 	await act(async () => pageTwo.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
 	expect(pendingMessages[1]?.path).toContain('page=2');
 	await act(async () => MonitorSocket.instances[0]!.emit({ type: 'event', event: runtimeEvent(99, 'monitor-run', 'tick_completed') }));
-	await waitForPendingMessages(3);
+	// The click's read is the only GET. The terminal event supersedes it.
+	await answerMessages(1, [{ ...loopMessage(12, 'Stale archive response'), compactedBy: 40 }], page(2, { 40: 2 }, pages));
+	expect(container.textContent).not.toContain('Stale archive response');
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+	expect(pendingMessages[2]?.path).toContain('page=2');
 	const refreshedPages = archivePage === 2 ? pages : [
 		{ page: 1, isNewest: true, messageCount: 1, fromSeq: 80, toSeq: 80, olderPage: 2 },
 		{ page: 2, isNewest: false, messageCount: 1, fromSeq: 40, toSeq: 40, sourceCompactionSeq: 80, newerPage: 1, olderPage: 3 },
 		{ page: 3, isNewest: false, messageCount: 1, fromSeq: 12, toSeq: 12, sourceCompactionSeq: 40, newerPage: 2 },
 	];
 	const map: Record<number, number> = archivePage === 2 ? { 40: 2 } : { 80: 2, 40: 3 };
-	await answerMessages(2, [archivePage === 2 ? active : loopMessage(80, 'New context')], page(1, map, refreshedPages));
-	expect(pendingMessages[3]?.path).toContain(`page=${archivePage}`);
-	await answerMessages(3, [{ ...loopMessage(12, 'Selected archive'), compactedBy: 40 }], page(archivePage, map, refreshedPages));
-	await answerMessages(1, [{ ...loopMessage(12, 'Stale archive response'), compactedBy: 40 }], page(2, { 40: 2 }, pages));
+	if (archivePage === 2) {
+		await answerMessages(2, [{ ...loopMessage(12, 'Selected archive'), compactedBy: 40 }], page(2, map, refreshedPages));
+	} else {
+		// Page 2 no longer holds the selected generation. Re-resolve from the page-1 index, then open that page.
+		await answerMessages(2, [loopMessage(40, 'Moved context')], page(2, map, refreshedPages));
+		expect(pendingMessages[3]?.path).not.toContain('page=');
+		await answerMessages(3, [loopMessage(80, 'Newer summary')], page(1, map, refreshedPages));
+		expect(pendingMessages[4]?.path).toContain('page=3');
+		await answerMessages(4, [{ ...loopMessage(12, 'Selected archive'), compactedBy: 40 }], page(3, map, refreshedPages));
+	}
 	expect(container.querySelector('.agent-log-archive')?.textContent).toContain('Selected archive');
-	expect(container.textContent).not.toContain('Current context');
+	expect(container.textContent).not.toContain('Active page summary');
 	expect(container.textContent).not.toContain('Stale archive response');
 	expect(container.querySelector('[aria-current="page"]')?.textContent).toBe(String(archivePage));
 	expect([...container.querySelectorAll('button')].find(button => button.textContent === 'Compact chat')?.disabled).toBe(true);
@@ -821,7 +1079,7 @@ it.each([false, true])('keeps the watched generation after compaction with pinne
 	act(() => log.dispatchEvent(new Event('scroll', { bubbles: true })));
 	const callsBefore = bottom.mock.calls.length;
 	await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_messages_reset' }));
-	await act(async () => new Promise(resolve => window.setTimeout(resolve, 120)));
+	await act(async () => new Promise(resolve => window.setTimeout(resolve, 300)));
 	const pages = [{ page: 1, messageCount: 1, fromSeq: 80, toSeq: 80, olderPage: 2, isNewest: true }, { page: 2, messageCount: 1, fromSeq: 41, toSeq: 41, sourceCompactionSeq: 80, newerPage: 1, isNewest: false }];
 	await answerMessages(1, [loopMessage(80, 'New summary')], page(1, { 80: 2 }, pages));
 	expect(pendingLogs[0]?.path).toContain('/messages/41/logs');
@@ -846,21 +1104,17 @@ it('keeps watched content after compaction while the monitor is disconnected', a
 	const original = loopMessage(41, 'Watched while disconnected');
 	await answerMessages(0, [original]);
 	const socket = MonitorSocket.instances[0]!;
-	await act(async () => socket.open());
-	await answerMessages(1, [original]);
-	vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
 	vi.useFakeTimers();
 	try {
 		await act(async () => socket.close());
-		await answerMessages(2, [original]);
-		await act(async () => vi.advanceTimersByTimeAsync(5_000));
-		expect(pendingMessages).toHaveLength(4);
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
 		const pages = [{ page: 1, isNewest: true, messageCount: 1 }, { page: 2, isNewest: false, sourceCompactionSeq: 80, messageCount: 1 }];
-		await answerMessages(3, [loopMessage(80, 'New summary')], page(1, { 80: 2 }, pages));
+		await answerMessages(1, [loopMessage(80, 'New summary')], page(1, { 80: 2 }, pages));
 		expect(pendingLogs[0]?.path).toContain('/messages/41/logs');
 		await act(async () => pendingLogs[0]!.resolve(json({ ok: true, data: { message: { ...original, compactedBy: 80 }, logs: [] } })));
-		expect(pendingMessages[4]?.path).toContain('page=2');
-		await answerMessages(4, [{ ...original, compactedBy: 80 }], page(2, { 80: 2 }, pages));
+		expect(pendingMessages[2]?.path).toContain('page=2');
+		await answerMessages(2, [{ ...original, compactedBy: 80 }], page(2, { 80: 2 }, pages));
 		expect(container.querySelector('.agent-log-archive')?.textContent).toContain('Watched while disconnected');
 		expect([...container.querySelectorAll('button')].find(button => button.textContent === 'Compact chat')?.disabled).toBe(true);
 	} finally {
@@ -898,8 +1152,8 @@ it('ignores a watched row lookup after a newer snapshot', async () => {
 	]));
 	const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Refresh log')!;
 	await act(async () => refresh.click());
-	await answerMessages(2, [original, loopMessage(81, 'Owner selected current context')]);
 	await act(async () => pendingLogs[0]!.resolve(json({ ok: true, data: { message: { ...original, compactedBy: 80 }, logs: [] } })));
+	await answerMessages(2, [original, loopMessage(81, 'Owner selected current context')]);
 	expect(container.textContent).toContain('Owner selected current context');
 	expect(pendingMessages).toHaveLength(3);
 });
@@ -909,10 +1163,12 @@ it('keeps the latest selected request when detail responses arrive out of order'
 	await act(async () => pendingMessages[0]!.resolve({ messages: [first, second], entries: [first, second].map((message, index) => ({ kind: 'message', position: index + 1, message, author: { kind: 'model' }, requestId: `request-${index}`, sessionId: null, attempts: null })), page: page(1, {}, [{ page: 1, messageCount: 2 }]) }));
 	const buttons = container.querySelectorAll<HTMLButtonElement>('.agent-log-info');
 	await act(async () => { buttons[0]!.click(); buttons[1]!.click(); });
-	await act(async () => pendingRequests[1]!.resolve(json({ ok: true, data: { request: { ...requestFixture, id: 'request-1' } } })));
-	await act(async () => pendingRequests[0]!.resolve(json({ ok: true, data: { request: { ...requestFixture, id: 'request-0', attempts: [] } } })));
+	expect(pendingRequests).toHaveLength(1);
+	expect(pendingRequests[0]?.path).toContain('/requests/request-1');
+	await act(async () => pendingRequests[0]!.resolve(json({ ok: true, data: { request: { ...requestFixture, id: 'request-1' } } })));
 	expect(container.querySelector('.modal')?.textContent).toContain('I must include the thread reference.');
 	expect(container.querySelector('.modal')?.textContent).not.toContain('The exact request is not retained.');
+	expect(pendingRequests).toHaveLength(1);
 });
 
 
@@ -948,8 +1204,8 @@ it('shows nothing to compact and keeps the summary after the manual request', as
 	await confirmManualCompaction('compaction');
 	const usageFetches = tokenUsagePaths.length;
 	await act(async () => pendingCompactions[0]!.resolve(json({ ok: true, data: { compacted: { messageCount: 0 } } })));
-	expect(tokenUsagePaths).toHaveLength(usageFetches + 1);
 	await answerMessages(2, [{ ...loopMessage(1, 'Kept history'), origin: 'compaction' }]);
+	expect(tokenUsagePaths).toHaveLength(usageFetches);
 	expect(container.textContent).toContain('There is no new loop history to compact.');
 	expect(container.textContent).toContain('Kept history');
 	expect(container.textContent).not.toContain('Compacted 1 loop chat message');
@@ -973,12 +1229,11 @@ it('keeps a pasted archive selection when the monitor opens before the first sna
 	await act(async () => root.unmount()); pendingMessages = [];
 	history.replaceState({}, '', '/w/local/u/runtime-dom/loop?page=2&view=chat'); root = createRoot(container);
 	await act(async () => root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />));
-	expect(pendingMessages[0]!.path).toContain('page=2');
+	expect(pendingMessages).toHaveLength(0);
 	await act(async () => MonitorSocket.instances.at(-1)!.open());
-	expect(pendingMessages[1]!.path).toContain('page=2');
+	expect(pendingMessages[0]!.path).toContain('page=2');
 	const archive = page(2, { 50: 2 }, [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }]);
-	await answerMessages(1, [loopMessage(4, 'Selected archive')], archive);
-	await answerMessages(0, [loopMessage(3, 'Stale archive')], archive);
+	await answerMessages(0, [loopMessage(4, 'Selected archive')], archive);
 	expect(container.textContent).toContain('Selected archive'); expect(container.textContent).not.toContain('Stale archive');
 	expect(container.textContent).toContain('Page 1 · archive');
 });
@@ -1035,10 +1290,13 @@ it('scopes the compaction shortcut to the selected main page', async () => {
 	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/runtime/compaction-sessions/') ? Promise.resolve(json({ ok: false, error: 'not_found', message: 'No retained session' }, 404)) : previous(input, init));
 	const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }, { page: 3, messageCount: 1, sourceCompactionSeq: 25 }];
 	const notice = (id: string): AgentLogEntry => ({ kind: 'notice', position: 1, notice: { kind: 'compaction_started', sessionId: id, outcome: { kind: 'succeeded', summarySeq: 50 }, createdAt: '2026-08-23T00:00:00.000Z', requestCount: 1, attemptCount: 1 } });
-	await act(async () => pendingMessages[0]!.resolve({ messages: [], entries: [notice('selected-session')], page: page(2, { 50: 2, 25: 3 }, pages) }));
+	await answerMessages(0, [loopMessage(80, 'Current summary')], page(1, { 50: 2, 25: 3 }, pages));
+	const pageTwo = container.querySelector<HTMLAnchorElement>('a[title^="Open loop page 2"]')!;
+	await act(async () => pageTwo.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+	await act(async () => pendingMessages[1]!.resolve({ messages: [], entries: [notice('selected-session')], page: page(2, { 50: 2, 25: 3 }, pages) }));
 	await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Chat view')!.click());
 	await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Load page 1')!.click());
-	await act(async () => pendingMessages[1]!.resolve({ messages: [], entries: [notice('older-session')], page: page(3, { 50: 2, 25: 3 }, pages) }));
+	await act(async () => pendingMessages[2]!.resolve({ messages: [], entries: [notice('older-session')], page: page(3, { 50: 2, 25: 3 }, pages) }));
 	const selected = container.querySelector('#loop-session-selected-session')!, older = container.querySelector('#loop-session-older-session')!;
 	const selectedScroll = vi.spyOn(selected, 'scrollIntoView'), olderScroll = vi.spyOn(older, 'scrollIntoView');
 	await act(async () => container.querySelector<HTMLButtonElement>('.chat-page-chip')!.click());
@@ -1050,6 +1308,7 @@ it('loads the visible archive when exiting a pasted chat link in place', async (
 	await act(async () => root.unmount()); pendingMessages = [];
 	history.replaceState({}, '', '/w/local/u/runtime-dom/loop?view=chat'); root = createRoot(container);
 	await act(async () => root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />));
+	await act(async () => MonitorSocket.instances.at(-1)!.open());
 	const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }];
 	await answerMessages(0, [loopMessage(10, 'Newest content')], page(1, { 50: 2 }, pages));
 	await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Load page 1')!.click());
@@ -1155,7 +1414,8 @@ it('does not parse unchanged markdown for an identical snapshot, and parses one 
 	const responsePage = page(1, {}, [{ page: 1, messageCount: entries.length }]);
 	await showEntries(entries);
 	expect(takeMarkdownTexts()).toEqual(['Kept markdown', 'Other markdown', '### Tool markdown']);
-	await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+	const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Refresh log')!;
+	await act(async () => refresh.click());
 	expect(pendingMessages).toHaveLength(2);
 	await act(async () => pendingMessages[1]!.resolve(structuredClone({
 		messages: entries.map(entry => entry.message),
@@ -1163,7 +1423,7 @@ it('does not parse unchanged markdown for an identical snapshot, and parses one 
 		page: responsePage,
 	})));
 	expect(takeMarkdownTexts()).toEqual([]);
-	await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+	await act(async () => refresh.click());
 	const changed = structuredClone({
 		messages: entries.map(entry => entry.message),
 		entries,
@@ -1246,8 +1506,8 @@ it('keeps the watched archive and marks a failed refresh at scroll offset zero',
 	vi.stubGlobal('matchMedia', () => ({ matches: false }));
 	const previous = globalThis.fetch;
 	let failArchive = false;
-	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => failArchive && String(input).endsWith('/runtime/messages?page=2')
-		? Promise.resolve(json({ ok: false, error: 'unavailable', message: 'Archive unavailable' }, 503)) : previous(input, init));
+	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => failArchive && String(input).includes('/runtime/messages?page=2&panel=page')
+		? Promise.resolve(json({ ok: false, error: 'unavailable', message: 'Archive unavailable' }, 422)) : previous(input, init));
 	const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }];
 	await answerMessages(0, [loopMessage(10, 'Newest content')], page(1, { 50: 2 }, pages));
 	await act(async () => container.querySelector<HTMLButtonElement>('.loop-chat-enter')!.click());
@@ -1342,7 +1602,6 @@ async function remount(next: BotSummary = bot, options?: { fakeTimers?: boolean 
 	await act(async () => root.unmount());
 	if (options?.fakeTimers) vi.useFakeTimers({ now: Date.now() });
 	pendingMessages = [];
-	pendingEvents = [];
 	pendingCompactions = [];
 	pendingHistoryResets = [];
 	pendingTokenUsage = [];
@@ -1353,6 +1612,7 @@ async function remount(next: BotSummary = bot, options?: { fakeTimers?: boolean 
 	MonitorSocket.instances = [];
 	root = createRoot(container);
 	await act(async () => root.render(<BotRuntimePanel bot={next} busy={false} onSave={async () => true} />));
+	await act(async () => MonitorSocket.instances.at(-1)?.open());
 }
 
 async function openArchivePage(): Promise<void> {
@@ -1377,16 +1637,16 @@ describe('token usage refresh', () => {
 		expect(pendingTokenUsage).toHaveLength(1);
 	});
 
-	it('fetches token usage twice when the socket opens during the first fetch', async () => {
+	it('does not fetch token usage again when the socket opens during the first fetch', async () => {
 		holdTokenUsage = true;
 		await remount();
+		await answerMessages(0, [loopMessage(1, 'Visible before usage')]);
 		expect(tokenUsagePaths).toHaveLength(1);
 		await act(async () => MonitorSocket.instances[0]!.open());
 		expect(tokenUsagePaths).toHaveLength(1);
 		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('startup-usage', 100)));
-		expect(tokenUsagePaths).toHaveLength(2);
-		await act(async () => pendingTokenUsage[1]!.resolve(usageResponse('startup-usage', 100)));
-		expect(tokenUsagePaths).toHaveLength(2);
+		await answerMessages(1, [loopMessage(1, 'Visible before usage')]);
+		expect(tokenUsagePaths).toHaveLength(1);
 		expect(container.textContent).toContain('startup-usage');
 	});
 
@@ -1406,97 +1666,208 @@ describe('token usage refresh', () => {
 		expect(container.textContent).toContain('Loading current context...');
 		const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Refresh log')!;
 		await act(async () => refresh.click());
+		// The usage GET is the one in flight. The refresh waits for it.
 		expect(tokenUsagePaths).toHaveLength(1);
-		await answerMessages(1, [loopMessage(1, 'Log before usage')]);
+		expect(pendingMessages).toHaveLength(1);
 		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('usage-still-applied', 3333)));
 		expect(container.textContent).toContain('usage-still-applied');
+		await answerMessages(1, [loopMessage(1, 'Log before usage')]);
 		expect(container.textContent).toContain('Log before usage');
 		expect(tokenUsagePaths).toHaveLength(2);
 	});
 
-	it('requests token usage about once per 10 seconds for a stream of loop messages', async () => {
+	it('does not request token usage for a stream of loop messages', async () => {
 		await remount(bot, { fakeTimers: true });
 		await answerMessages(0, [loopMessage(1, 'Streaming history')]);
 		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).toContain('panel-usage');
 		for (let second = 1; second <= 35; second += 1) {
 			await act(async () => {
-				await vi.advanceTimersByTimeAsync(1_000);
+				await vi.advanceTimersByTimeAsync(700);
 				MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(100 + second, `Frame ${second}`) });
 			});
+			await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+			if (pendingMessages.length > second) await answerMessages(second, [loopMessage(1, 'Streaming history')]);
 		}
-		expect(tokenUsagePaths).toHaveLength(4);
+		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).toContain('panel-usage');
 	});
 
-	it('restarts the usage window when a fetch starts and queues a trailing fire that arrives in flight', async () => {
-		holdTokenUsage = true;
+	it('requests token usage once when the same visit ends more than once', async () => {
+		runtimeStatus = 'running';
 		await remount(bot, { fakeTimers: true });
+		const running = { botId: bot.id, enabled: true, status: 'running' as const, activeRunId: 'run-dup' };
+		await answerMessages(0, [loopMessage(1, 'During the run')], undefined, { status: running });
 		expect(tokenUsagePaths).toHaveLength(1);
-		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
-		await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(2, 'Frame') }));
-		await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+		const socket = MonitorSocket.instances.at(-1)!;
+		await act(async () => {
+			socket.emit({ type: 'event', event: runtimeEvent(8, 'run-dup', 'tick_completed') });
+			socket.emit({ type: 'event', event: runtimeEvent(9, 'run-dup', 'tick_completed') });
+		});
 		expect(tokenUsagePaths).toHaveLength(1);
-		await act(async () => pendingTokenUsage[0]!.resolve(json({ ok: false, error: 'unavailable', message: 'usage unavailable' }, 503)));
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+			events: [runtimeEvent(8, 'run-dup', 'tick_completed'), runtimeEvent(9, 'run-dup', 'tick_completed')],
+		});
 		expect(tokenUsagePaths).toHaveLength(2);
-		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
-		await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(3, 'Again') }));
-		await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
-		const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Refresh log')!;
-		await act(async () => refresh.click());
+		await act(async () => socket.emit({ type: 'event', event: runtimeEvent(10, 'run-dup', 'tick_completed') }));
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		if (pendingMessages.length > 2) await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')]);
 		expect(tokenUsagePaths).toHaveLength(2);
-		await act(async () => pendingTokenUsage[1]!.resolve(json({ ok: false, error: 'unavailable', message: 'usage unavailable' }, 503)));
-		expect(tokenUsagePaths).toHaveLength(3);
-		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-		expect(tokenUsagePaths).toHaveLength(3);
-		await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(4, 'After') }));
-		await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-		expect(tokenUsagePaths).toHaveLength(3);
-		await act(async () => pendingTokenUsage[2]!.resolve(json({ ok: false, error: 'unavailable', message: 'usage unavailable' }, 503)));
-		expect(tokenUsagePaths).toHaveLength(4);
+	});
+
+	it('follows a release that arrives before the first status is on screen', async () => {
+		const socket = MonitorSocket.instances[0]!;
+		expect(pendingMessages).toHaveLength(1);
+		await act(async () => {
+			socket.emit({ type: 'event', event: runtimeEvent(3, 'run-early', 'tick_completed') });
+			socket.emit({ type: 'runtime_released', runId: 'run-early' });
+		});
+		expect(pendingMessages).toHaveLength(1);
+		await answerMessages(0, [loopMessage(1, 'Stale running page')], undefined, {
+			through: 3,
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-early' },
+			events: [runtimeEvent(3, 'run-early', 'tick_completed')],
+		});
+		await act(async () => container.querySelector<HTMLButtonElement>('.loop-chat-enter')!.click());
+		expect(container.textContent).toContain('visit running');
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages).toHaveLength(2);
+		expect(pendingMessages[1]?.path).toContain('panel=1');
+		await answerMessages(1, [loopMessage(1, 'Released page')], undefined, {
+			through: 3,
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+			events: [runtimeEvent(3, 'run-early', 'tick_completed')],
+		});
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages).toHaveLength(2);
+		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).not.toContain('visit running');
+	});
+
+	it('requests token usage once when a release and a later status change report the same visit', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		const running = { botId: bot.id, enabled: true, status: 'running' as const, activeRunId: 'run-release' };
+		await answerMessages(0, [loopMessage(1, 'During the run')], undefined, { status: running });
+		expect(tokenUsagePaths).toHaveLength(1);
+		const socket = MonitorSocket.instances.at(-1)!;
+		await act(async () => {
+			socket.emit({ type: 'runtime_released', runId: 'run-release' });
+			socket.emit({ type: 'runtime_released', runId: 'run-release' });
+			socket.emit({ type: 'runtime_released', runId: 'someone-else' });
+		});
+		expect(tokenUsagePaths).toHaveLength(1);
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+		});
+		expect(tokenUsagePaths).toHaveLength(2);
+	});
+
+	it('collapses visits that ended while disconnected into one usage read', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		await answerMessages(0, [loopMessage(1, 'Before the gap')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-gap' },
+		});
+		expect(tokenUsagePaths).toHaveLength(1);
+		await act(async () => MonitorSocket.instances.at(-1)!.close());
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Before the gap')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+			events: [
+				runtimeEvent(4, 'run-gap', 'tick_completed'),
+				runtimeEvent(5, 'run-missed', 'tick_failed'),
+				runtimeEvent(6, 'run-other', 'tick_stopped'),
+			],
+		});
+		expect(tokenUsagePaths).toHaveLength(2);
+	});
+
+	it('reads usage once when a visit ends while the panel is hidden', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		await answerMessages(0, [loopMessage(1, 'Visible run')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-hidden' },
+		});
+		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).toContain('panel-usage');
+		await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+		expect(tokenUsagePaths).toHaveLength(1);
+		await act(async () => { window.dispatchEvent(new Event('pageshow')); });
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Visible run')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-hidden' },
+		});
+		expect(tokenUsagePaths).toHaveLength(1);
+		await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+		await act(async () => { window.dispatchEvent(new Event('pageshow')); });
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Visible run')], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+			events: [runtimeEvent(4, 'run-hidden', 'tick_completed')],
+		});
+		expect(tokenUsagePaths).toHaveLength(2);
+		expect(container.textContent).toContain('panel-usage');
+	});
+
+	it('does not request token usage from a stop click while the visit is still running', async () => {
+		runtimeStatus = 'running';
+		await remount();
+		const running = { botId: bot.id, enabled: true, status: 'running' as const, activeRunId: 'run-stop' };
+		await answerMessages(0, [loopMessage(1, 'During the run')], undefined, { status: running });
+		expect(tokenUsagePaths).toHaveLength(1);
+		const stop = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Stop current visit')!;
+		expect(stop.disabled).toBe(false);
+		await act(async () => stop.click());
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')], undefined, { status: running });
+		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).toContain('Network request failed.');
 	});
 
 	it('fetches token usage when a closed socket sees the run end, and later polls do not refetch it', async () => {
-		holdTokenUsage = true;
 		runtimeStatus = 'running';
 		await remount(bot, { fakeTimers: true });
 		await answerMessages(0, [loopMessage(1, 'During the run')]);
-		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('during-run', 100)));
 		scriptedEvents = [runtimeEvent(3, 'run-ended', 'tick_completed')];
 		const before = tokenUsagePaths.length;
-		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+		await act(async () => MonitorSocket.instances.at(-1)!.close());
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
 		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')]);
 		expect(tokenUsagePaths).toHaveLength(before + 1);
-		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')]);
+		const messagesAfter = pendingMessages.length;
+		await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+		expect(pendingMessages).toHaveLength(messagesAfter);
 		expect(tokenUsagePaths).toHaveLength(before + 1);
-		expect(pendingTokenUsage).toHaveLength(2);
 	});
 
-	it('requests token usage from an archive page during a run', async () => {
+	it('does not request token usage from an archive page or a loop message during a run', async () => {
 		runtimeStatus = 'idle';
 		await remount(bot, { fakeTimers: true });
 		await openArchivePage();
+		expect(tokenUsagePaths).toHaveLength(1);
 		const before = tokenUsagePaths.length;
 		await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
 		expect(tokenUsagePaths).toHaveLength(before);
 		await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(91, 'Live on the archive') }));
-		expect(tokenUsagePaths).toHaveLength(before + 1);
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		expect(tokenUsagePaths).toHaveLength(before);
 		expect(container.textContent).not.toContain('Live on the archive');
 		expect(container.textContent).toContain('Selected archive');
 	});
 
-	it('requests token usage on each running poll while an archive page is open', async () => {
+	it('does not poll usage or the page while a running archive stays connected', async () => {
 		runtimeStatus = 'running';
 		await remount(bot, { fakeTimers: true });
-		// The mount fetch opens the 10s window. Let 3s pass before status becomes
-		// running, so the trailing fetch and the next 5s poll do not share a deadline.
-		await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
 		await openArchivePage();
 		const usageBefore = tokenUsagePaths.length;
 		const messagesBefore = pendingMessages.length;
-		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+		await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
 		expect(tokenUsagePaths).toHaveLength(usageBefore);
-		await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
-		expect(tokenUsagePaths).toHaveLength(usageBefore + 1);
 		expect(pendingMessages).toHaveLength(messagesBefore);
 	});
 
@@ -1515,10 +1886,10 @@ describe('token usage refresh', () => {
 		expect(tokenUsagePaths).toHaveLength(withoutTerminalEvents);
 	});
 
-	it('requests token usage when the owner reset succeeds', async () => {
+	it('does not request token usage when the owner reset succeeds', async () => {
 		runtimeStatus = 'idle';
 		await remount();
-		await answerMessages(0, [loopMessage(1, 'History to reset')]);
+		await answerMessages(0, [loopMessage(1, 'History to reset')], undefined, { through: 7, events: [runtimeEvent(7, 'old-run', 'tick_completed')] });
 		const before = tokenUsagePaths.length;
 		const reset = () => [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Reset loop')!;
 		await act(async () => reset().click());
@@ -1529,18 +1900,21 @@ describe('token usage refresh', () => {
 		await act(async () => reset().click());
 		await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.modal button')].find((button) => button.textContent === 'Reset loop')!.click());
 		await act(async () => pendingHistoryResets[1]!.resolve(json({ ok: true, data: { cleared: { events: 1, injections: 0, runtimeState: 0, messages: 1 } } })));
-		expect(tokenUsagePaths).toHaveLength(before + 1);
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=7');
+		await answerMessages(pendingMessages.length - 1, []);
+		expect(tokenUsagePaths).toHaveLength(before);
 	});
 
 	it('never renders one participant\'s usage for another, including a queued follow-up', async () => {
 		holdTokenUsage = true;
 		await remount();
 		await answerMessages(0, [loopMessage(1, 'Bot A log')]);
-		const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Refresh log')!;
-		await act(async () => refresh.click());
 		expect(tokenUsagePaths).toEqual([expect.stringContaining(`/bots/${bot.id}/runtime/token-usage`)]);
 		const botB = { ...bot, id: 'bot_b_usage' } as BotSummary;
 		await act(async () => root.render(<BotRuntimePanel bot={botB} busy={false} onSave={async () => true} />));
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
+		await answerMessages(1, [loopMessage(1, 'Bot B log')]);
 		expect(tokenUsagePaths.filter((path) => path.includes(`/bots/${bot.id}/`))).toHaveLength(1);
 		expect(tokenUsagePaths.filter((path) => path.includes('/bots/bot_b_usage/'))).toHaveLength(1);
 		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('usage-model-bot-a', 1111)));
@@ -1549,5 +1923,640 @@ describe('token usage refresh', () => {
 		await act(async () => pendingTokenUsage[1]!.resolve(usageResponse('usage-model-bot-b', 2222)));
 		expect(container.textContent).toContain('usage-model-bot-b');
 		expect(container.textContent).not.toContain('usage-model-bot-a');
+	});
+});
+
+describe('read demands', () => {
+	function stopEnabled(): boolean {
+		return [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Stop current visit')?.disabled === false;
+	}
+
+	it('follows a release after an idle snapshot', async () => {
+		runtimeStatus = 'idle';
+		await remount(bot, { fakeTimers: true });
+		const socket = MonitorSocket.instances[0]!;
+		const first = pendingMessages.length - 1;
+		await answerMessages(first, []);
+		const start = runtimeEvent(1, 'short', 'tick_started');
+		const end = runtimeEvent(2, 'short', 'tick_stopped');
+		await act(async () => socket.emit({ type: 'event', event: start }));
+		await act(async () => { await vi.advanceTimersByTimeAsync(75); });
+		await act(async () => socket.emit({ type: 'event', event: end }));
+		await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+		const stale = pendingMessages.length - 1;
+		expect(stale).toBeGreaterThan(first);
+		await act(async () => socket.emit({ type: 'runtime_released', runId: 'short' }));
+		await answerMessages(stale, [], undefined, {
+			through: 2,
+			events: [],
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'short' },
+		});
+		expect(stopEnabled()).toBe(true);
+		await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+		expect(pendingMessages.length).toBeGreaterThan(stale + 1);
+		await answerMessages(pendingMessages.length - 1, []);
+		expect(stopEnabled()).toBe(false);
+	});
+
+	it('follows a release for a different run than the one on screen', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		await answerMessages(0, [], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-shown' },
+		});
+		const socket = MonitorSocket.instances.at(-1)!;
+		await act(async () => socket.emit({ type: 'event', event: runtimeEvent(2, 'run-other', 'tick_started') }));
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		const inflight = pendingMessages.length - 1;
+		expect(inflight).toBeGreaterThan(0);
+		await act(async () => socket.emit({ type: 'runtime_released', runId: 'run-other' }));
+		await answerMessages(inflight, [], undefined, {
+			through: 2,
+			events: [runtimeEvent(2, 'run-other', 'tick_started')],
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-other' },
+		});
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		expect(pendingMessages).toHaveLength(inflight + 2);
+	});
+
+	it('follows a release that arrives during the reconnect read', async () => {
+		runtimeStatus = 'idle';
+		await remount(bot, { fakeTimers: true });
+		await answerMessages(0, []);
+		await act(async () => window.dispatchEvent(new Event('pagehide')));
+		await act(async () => window.dispatchEvent(new Event('pageshow')));
+		const socket = MonitorSocket.instances.at(-1)!;
+		await act(async () => socket.open());
+		expect(pendingMessages).toHaveLength(2);
+		await act(async () => socket.emit({ type: 'runtime_released', runId: 'hidden-run' }));
+		await answerMessages(1, [loopMessage(1, 'Completed')], undefined, {
+			through: 4,
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'hidden-run' },
+			events: [runtimeEvent(1, 'hidden-run', 'tick_started'), runtimeEvent(4, 'hidden-run', 'tick_completed')],
+		});
+		await act(async () => container.querySelector<HTMLButtonElement>('.loop-chat-enter')!.click());
+		// The panel stops a read after 10s. Answer the follow-up before that, or the idle body is dropped.
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+		expect(pendingMessages).toHaveLength(3);
+		await answerMessages(2, [loopMessage(1, 'Completed')], undefined, {
+			through: 4,
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+			events: [runtimeEvent(4, 'hidden-run', 'tick_completed')],
+		});
+		expect(container.textContent).not.toContain('visit running');
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+		expect(pendingMessages).toHaveLength(3);
+	});
+
+	it('reads usage that was waiting when the panel hides', async () => {
+		runtimeStatus = 'idle';
+		await remount(bot, { fakeTimers: true });
+		await act(async () => window.dispatchEvent(new Event('pagehide')));
+		await answerMessages(0, []);
+		await act(async () => window.dispatchEvent(new Event('pageshow')));
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
+		await answerMessages(1, [loopMessage(1, 'Loaded')]);
+		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).toContain('Loaded');
+		expect(container.textContent).not.toContain('Loading current context...');
+	});
+
+	it('keeps an inference link when the page hides during the lookup', async () => {
+		await act(async () => root.unmount());
+		pendingMessages = [];
+		pendingInference = [];
+		MonitorSocket.instances = [];
+		window.history.replaceState({}, '', `/w/primary/u/runtime-dom/loop?inference=7&sourceBot=${bot.id}&runId=run-source`);
+		root = createRoot(container);
+		await act(async () => root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />));
+		const socket = MonitorSocket.instances[0]!;
+		await act(async () => socket.open());
+		const target = { ...loopMessage(12, 'Source response'), runId: 'run-source', hasLogs: true };
+		await answerMessages(pendingMessages.length - 1, [target]);
+		expect(pendingInference).toHaveLength(1);
+		await act(async () => window.dispatchEvent(new Event('pagehide')));
+		await act(async () => pendingInference[0]!.resolve(json({ ok: true, data: { message: target, logs: [] } })));
+		await act(async () => window.dispatchEvent(new Event('pageshow')));
+		if (MonitorSocket.instances.at(-1) !== socket) await act(async () => MonitorSocket.instances.at(-1)!.open());
+		if (pendingInference[1]) await act(async () => pendingInference[1]!.resolve(json({ ok: true, data: { message: target, logs: [] } })));
+		await answerMessages(pendingMessages.length - 1, [target]);
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+		expect(container.querySelector('.source-message-highlight')?.textContent ?? '').toContain('Source response');
+	});
+
+	it('refreshes a request dialog opened while its card is still streaming', async () => {
+		await remount(bot, { fakeTimers: true });
+		const socket = MonitorSocket.instances[0]!;
+		const latest = pendingMessages.length - 1;
+		await act(async () => pendingMessages[latest]!.resolve({
+			messages: [],
+			entries: [liveEntry('request-example', 'Partial')],
+			page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+		}));
+		await act(async () => container.querySelector<HTMLButtonElement>('.is-live .agent-log-info')!.click());
+		const pending = {
+			...requestFixture,
+			state: 'pending' as const,
+			runId: 'run-request-example',
+			messageSeq: null,
+			attempts: [{ ...requestFixture.attempts[0]!, outcome: null, partialResponse: null }],
+		};
+		const msg = { ...loopMessage(3, 'Final response'), runId: 'run-request-example' };
+		await act(async () => {
+			socket.emit({ type: 'loop_message', loopMessage: msg });
+			socket.emit({ type: 'event', event: runtimeEvent(12, 'run-request-example', 'tick_completed') });
+			socket.emit({ type: 'runtime_released', runId: 'run-request-example' });
+			await vi.advanceTimersByTimeAsync(400);
+		});
+		await act(async () => pendingRequests[0]!.resolve(json({ ok: true, data: { request: pending } })));
+		await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+		for (let i = latest + 1; i < pendingMessages.length; i += 1) await answerMessages(i, [msg], undefined, { through: 12 });
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		expect(pendingRequests.length).toBeGreaterThan(1);
+		const settled = {
+			...pending,
+			state: 'succeeded' as const,
+			messageSeq: 3,
+			attempts: [{ ...pending.attempts[0]!, outcome: { kind: 'success' as const, response: JSON.stringify({ content: 'Final response' }) } }],
+		};
+		await act(async () => pendingRequests[1]!.resolve(json({ ok: true, data: { request: settled } })));
+		expect(container.querySelector('.modal')?.textContent).not.toContain('No response yet.');
+		expect(container.querySelector('.modal')?.textContent).toContain('Final response');
+	});
+
+	it('refreshes a session dialog opened while compaction is still streaming', async () => {
+		await remount(bot, { fakeTimers: true });
+		const notice: AgentLogEntry = {
+			kind: 'notice',
+			position: 1,
+			notice: {
+				kind: 'compaction_started',
+				sessionId: 'session-live',
+				outcome: { kind: 'pending' },
+				createdAt: '2026-08-23T00:00:00.000Z',
+				requestCount: 1,
+				attemptCount: 1,
+			},
+		};
+		await act(async () => pendingMessages[0]!.resolve({
+			messages: [],
+			entries: [notice],
+			page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+		}));
+		await act(async () => container.querySelector<HTMLButtonElement>('.agent-log-compaction')!.click());
+		expect(pendingSessions).toHaveLength(1);
+		await act(async () => {
+			MonitorSocket.instances[0]!.emit({ type: 'event', event: runtimeEvent(4, 'run-session', 'compaction') });
+			await vi.advanceTimersByTimeAsync(400);
+		});
+		const pending = { ...sessionFixture, id: 'session-live', outcome: { kind: 'pending' as const } };
+		await act(async () => pendingSessions[0]!.resolve(json({ ok: true, data: { session: pending } })));
+		await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+		for (let i = 1; i < pendingMessages.length; i += 1) await answerMessages(i, [], undefined, { through: 4 });
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		expect(pendingSessions.length).toBeGreaterThan(1);
+		const settled = { ...sessionFixture, id: 'session-live', outcome: { kind: 'succeeded' as const, summarySeq: 50 } };
+		await act(async () => pendingSessions[1]!.resolve(json({ ok: true, data: { session: settled } })));
+		expect(container.querySelector('.modal')?.textContent).toContain('Compaction succeeded');
+		expect(container.querySelector('.modal')?.textContent).not.toContain('Compaction in progress');
+	});
+
+	it('polls a disconnected running visit again when the live revision changes', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		const respond = async (index: number): Promise<void> => {
+			await act(async () => pendingMessages[index]!.resolve({
+				messages: [],
+				entries: [liveEntry('stream', `Text revision ${index}`, index + 1, 7)],
+				page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+				through: 2,
+				status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-stream' },
+			}));
+		};
+		await respond(0);
+		await act(async () => MonitorSocket.instances[0]!.close());
+		for (let index = 1; index <= 3; index += 1) {
+			await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+			expect(pendingMessages).toHaveLength(index + 1);
+			await respond(index);
+		}
+		expect(container.querySelector('.is-live')?.textContent).toContain('Text revision 3');
+	});
+
+	it('slows the disconnected poll when the live revision stays the same', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		const same = liveEntry('stream', 'Same text', 4, 7);
+		const respond = async (index: number): Promise<void> => {
+			await act(async () => pendingMessages[index]!.resolve({
+				messages: [],
+				entries: [same],
+				page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+				through: 2,
+				status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-stream' },
+			}));
+		};
+		await respond(0);
+		await act(async () => MonitorSocket.instances[0]!.close());
+		await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+		expect(pendingMessages).toHaveLength(2);
+		await respond(1);
+		await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+		expect(pendingMessages).toHaveLength(2);
+		await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+		expect(pendingMessages).toHaveLength(3);
+	});
+
+	it('polls the page while usage stays unavailable and the socket is down', async () => {
+		const original = globalThis.fetch;
+		vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			if (path.endsWith('/runtime/token-usage')) {
+				return Promise.resolve(json({ ok: false, error: 'offline', message: 'unavailable' }, 503));
+			}
+			return original(input, init);
+		});
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Before')]);
+		const before = pendingMessages.length;
+		await act(async () => MonitorSocket.instances[0]!.close());
+		runtimeStatus = 'idle';
+		let next = before;
+		for (let step = 0; step < 45; step += 1) {
+			await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+			while (next < pendingMessages.length) {
+				await answerMessages(next, [loopMessage(2, 'After visit')]);
+				next += 1;
+			}
+		}
+		expect(container.textContent).toContain('After visit');
+	});
+
+	it('refreshes an open request dialog when a disconnected snapshot shows the result', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		const socket = MonitorSocket.instances[0]!;
+		await act(async () => pendingMessages.at(-1)!.resolve({
+			messages: [],
+			entries: [liveEntry('request-example', 'Partial')],
+			page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+			through: 11,
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-request-example' },
+		}));
+		await act(async () => container.querySelector<HTMLButtonElement>('.is-live .agent-log-info')!.click());
+		const pending = {
+			...requestFixture,
+			state: 'pending' as const,
+			runId: 'run-request-example',
+			messageSeq: null,
+			attempts: [{ ...requestFixture.attempts[0]!, outcome: null, partialResponse: null }],
+		};
+		await act(async () => pendingRequests[0]!.resolve(json({ ok: true, data: { request: pending } })));
+		expect(container.querySelector('.modal')?.textContent).toContain('No response yet.');
+		await act(async () => socket.close());
+		runtimeStatus = 'idle';
+		const msg = { ...loopMessage(3, 'Final response'), runId: 'run-request-example' };
+		const settled = {
+			...requestFixture,
+			state: 'succeeded' as const,
+			runId: msg.runId,
+			messageSeq: 3,
+			attempts: [{ ...requestFixture.attempts[0]!, outcome: { kind: 'success' as const, response: JSON.stringify({ content: 'Detail result arrived' }) } }],
+		};
+		let next = pendingMessages.length;
+		let detail = 1;
+		for (let step = 0; step < 30; step += 1) {
+			await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+			while (next < pendingMessages.length) {
+				const index = next;
+				next += 1;
+				await act(async () => pendingMessages[index]!.resolve({
+					messages: [msg],
+					entries: [{
+						kind: 'message',
+						position: 3,
+						message: msg,
+						author: { kind: 'model' },
+						requestId: 'request-example',
+						sessionId: null,
+						attempts: { count: 1, failures: [] },
+					}],
+					page: page(1, {}, [{ page: 1, messageCount: 1 }]),
+					through: 12,
+					events: [runtimeEvent(12, msg.runId, 'tick_completed')],
+					status: { botId: bot.id, enabled: true, status: 'idle' },
+				}));
+			}
+			while (detail < pendingRequests.length) {
+				const index = detail;
+				detail += 1;
+				await act(async () => pendingRequests[index]!.resolve(json({ ok: true, data: { request: settled } })));
+			}
+		}
+		expect(pendingRequests).toHaveLength(2);
+		expect(container.querySelector('.modal')?.textContent ?? '').toContain('Detail result arrived');
+		expect(container.querySelector('.modal')?.textContent ?? '').not.toContain('No response yet.');
+	});
+
+	async function runManualCompactionDialog(mode: 'settled-first' | 'pending-on-return'): Promise<void> {
+		runtimeStatus = 'idle';
+		await remount(bot, { fakeTimers: true });
+		const setVisibility = async (state: DocumentVisibilityState): Promise<void> => {
+			await act(async () => {
+				Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+				document.dispatchEvent(new Event('visibilitychange'));
+			});
+		};
+		const advance = async (ms: number): Promise<void> => {
+			await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+		};
+		const old = loopMessage(41, 'Watched original');
+		const runId = 'manual-run';
+		const id = 'manual-session';
+		const succeeded = { kind: 'succeeded' as const, summarySeq: 80 };
+		const request = { ...requestFixture, id: 'summary-request', purpose: 'compaction' as const, runId, sessionId: id };
+		const detail = (done: boolean) => json({
+			ok: true,
+			data: {
+				session: {
+					...sessionFixture,
+					id,
+					trigger: { kind: 'manual' as const },
+					outcome: done ? succeeded : { kind: 'pending' as const },
+					requests: [done
+						? { ...request, messageSeq: 80 }
+						: { ...request, state: 'pending' as const, messageSeq: null, attempts: [{ ...request.attempts[0]!, outcome: null }] }],
+				},
+			},
+		});
+		const notice = (done: boolean): AgentLogEntry => ({
+			kind: 'notice',
+			position: 41.5,
+			notice: {
+				kind: 'compaction_started',
+				sessionId: id,
+				outcome: done ? succeeded : { kind: 'pending' },
+				createdAt: sessionFixture.createdAt,
+				requestCount: 1,
+				attemptCount: 1,
+			},
+		});
+		const entry = (message: BotLoopMessage, summary = false): AgentLogEntry => ({
+			kind: 'message',
+			position: 41,
+			message,
+			author: { kind: summary ? 'compaction_summary' : 'model' },
+			requestId: null,
+			sessionId: summary ? id : null,
+			attempts: null,
+		});
+		try {
+			await answerMessages(0, [old]);
+			const start = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Compact chat');
+			await act(async () => start?.click());
+			const confirm = [...document.querySelectorAll<HTMLButtonElement>('.modal button')].find((button) => button.textContent === 'Compact chat');
+			await act(async () => confirm?.click());
+			expect(pendingCompactions).toHaveLength(1);
+			await act(async () => MonitorSocket.instances[0]!.emit({
+				type: 'event',
+				event: { ...runtimeEvent(1, runId, 'compaction'), payload: { status: 'pending' } },
+			}));
+			await advance(400);
+			let next = 1;
+			let details = 0;
+			const pendingPage = async (): Promise<void> => {
+				const index = next;
+				next += 1;
+				await act(async () => pendingMessages[index]!.resolve({
+					messages: [old],
+					entries: [entry(old), notice(false)],
+					page: page(1, {}, [{ page: 1, messageCount: 1 }]),
+					through: 1,
+				}));
+			};
+			const answerDetails = async (done: boolean): Promise<void> => {
+				while (details < pendingSessions.length) {
+					const index = details;
+					details += 1;
+					await act(async () => pendingSessions[index]!.resolve(detail(done)));
+				}
+			};
+			await pendingPage();
+			await act(async () => container.querySelector<HTMLButtonElement>('.agent-log-compaction')!.click());
+			await answerDetails(false);
+			expect(container.querySelector('.modal')?.textContent).toContain('Compaction in progress');
+			if (mode === 'pending-on-return') {
+				await setVisibility('hidden');
+				await advance(2_000);
+				await setVisibility('visible');
+				await advance(3_100);
+			} else {
+				await act(async () => MonitorSocket.instances[0]!.close());
+				await advance(4_000);
+			}
+			if (mode !== 'settled-first') await pendingPage();
+			await answerDetails(false);
+			const beforeSettlement = details;
+			await advance(4_000);
+			await act(async () => pendingCompactions[0]!.resolve(json({
+				ok: true,
+				data: { compacted: { messageCount: 1, fromSeq: 41, toSeq: 41 } },
+			})));
+			const summary = { ...loopMessage(80, 'Summary text'), origin: 'compaction' as const, runId };
+			const archived = { ...old, compactedBy: 80 };
+			const pages = [
+				{ page: 1, isNewest: true, messageCount: 1, fromSeq: 80, toSeq: 80, olderPage: 2 },
+				{ page: 2, isNewest: false, messageCount: 1, fromSeq: 41, toSeq: 41, sourceCompactionSeq: 80, newerPage: 1 },
+			];
+			const finalPage = async (): Promise<void> => {
+				const item = pendingMessages[next];
+				if (!item) return;
+				next += 1;
+				const archive = item.path.includes('page=2');
+				await act(async () => item.resolve({
+					messages: archive ? [archived] : [summary],
+					entries: archive ? [entry(archived), notice(true)] : [entry(summary, true)],
+					page: { ...page(archive ? 2 : 1, { 80: 2 }, pages), ...(archive ? { newerPage: 1 } : { olderPage: 2 }) },
+					through: 1,
+				}));
+			};
+			await finalPage();
+			if (pendingLogs[0]) await act(async () => pendingLogs[0]!.resolve(json({ ok: true, data: { message: archived, logs: [] } })));
+			if (pendingMessages[next]) await finalPage();
+			await answerDetails(true);
+			expect(pendingSessions).toHaveLength(beforeSettlement + 1);
+			expect(container.querySelector('.modal')?.textContent ?? '').toContain('Compaction succeeded');
+			expect(container.querySelector('.modal')?.textContent ?? '').not.toContain('Compaction in progress');
+			const afterSettlement = pendingSessions.length;
+			await advance(61_000);
+			while (pendingMessages[next]) await finalPage();
+			await answerDetails(true);
+			expect(pendingSessions).toHaveLength(afterSettlement);
+		} finally {
+			Reflect.deleteProperty(document, 'visibilityState');
+		}
+	}
+
+	it('refreshes a session dialog when the first disconnected snapshot already shows the completed compaction', async () => {
+		await runManualCompactionDialog('settled-first');
+	});
+
+	it('refreshes a session dialog after an app switch whose early detail read is still pending', async () => {
+		await runManualCompactionDialog('pending-on-return');
+	});
+
+	async function runTwoBatchSessionDialog(mode: 'blocked-monitor' | 'lost-monitor'): Promise<void> {
+		runtimeStatus = 'idle';
+		await act(async () => root.unmount());
+		vi.useFakeTimers({ now: Date.now() });
+		pendingMessages = [];
+		pendingSessions = [];
+		pendingLogs = [];
+		MonitorSocket.instances = [];
+		root = createRoot(container);
+		await act(async () => root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />));
+		const sessionId = 'batch-session';
+		const summary = (seq: number, text: string): BotLoopMessage => ({ ...loopMessage(seq, text), origin: 'compaction', runId: 'batch-run' });
+		const summaryEntry = (message: BotLoopMessage): AgentLogEntry => ({
+			kind: 'message',
+			position: message.seq,
+			message,
+			author: { kind: 'compaction_summary' },
+			requestId: null,
+			sessionId,
+			attempts: null,
+		});
+		const first = summary(3, 'First batch summary');
+		const second = summary(4, 'Second batch summary');
+		const kept = loopMessage(2, 'Message that stays beside the first summary');
+		const pendingNotice: AgentLogEntry = {
+			kind: 'notice',
+			position: 3.5,
+			notice: {
+				kind: 'compaction_started',
+				sessionId,
+				outcome: { kind: 'pending' },
+				createdAt: sessionFixture.createdAt,
+				requestCount: 2,
+				attemptCount: 2,
+			},
+		};
+		const midPages = [
+			{ page: 1, isNewest: true, messageCount: 2, fromSeq: 2, toSeq: 3, olderPage: 2 },
+			{ page: 2, isNewest: false, messageCount: 1, fromSeq: 1, toSeq: 1, sourceCompactionSeq: 3, newerPage: 1 },
+		];
+		const donePages = [
+			{ page: 1, isNewest: true, messageCount: 2, fromSeq: 3, toSeq: 4, olderPage: 2 },
+			{ page: 2, isNewest: false, messageCount: 1, fromSeq: 2, toSeq: 2, sourceCompactionSeq: 4, newerPage: 1 },
+			{ page: 3, isNewest: false, messageCount: 1, fromSeq: 1, toSeq: 1, sourceCompactionSeq: 3, newerPage: 1 },
+		];
+		const sessionBody = (done: boolean) => json({
+			ok: true,
+			data: {
+				session: {
+					...sessionFixture,
+					id: sessionId,
+					outcome: done ? { kind: 'succeeded' as const, summarySeq: 4 } : { kind: 'pending' as const },
+				},
+			},
+		});
+		const advance = async (ms: number): Promise<void> => {
+			await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+		};
+		if (mode === 'blocked-monitor') await advance(3_100);
+		else await act(async () => MonitorSocket.instances[0]!.open());
+		await act(async () => pendingMessages[0]!.resolve({
+			messages: [first, kept],
+			entries: [summaryEntry(first), {
+				kind: 'message',
+				position: kept.seq,
+				message: kept,
+				author: { kind: 'model' },
+				requestId: null,
+				sessionId: null,
+				attempts: null,
+			}, pendingNotice],
+			page: page(1, { 3: 2 }, midPages),
+			through: 2,
+		}));
+		const open = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Open the session log');
+		await act(async () => open?.click());
+		expect(pendingSessions[0]?.path).toContain(sessionId);
+		await act(async () => pendingSessions[0]!.resolve(sessionBody(false)));
+		expect(container.querySelector('.modal')?.textContent).toContain('Compaction in progress');
+		if (mode === 'lost-monitor') await act(async () => MonitorSocket.instances[0]!.close());
+		let next = 1;
+		let details = 1;
+		for (let step = 0; step < 2; step += 1) {
+			await advance(61_000);
+			while (next < pendingMessages.length) {
+				const index = next;
+				next += 1;
+				await act(async () => pendingMessages[index]!.resolve({
+					messages: [first, second],
+					entries: [summaryEntry(first), summaryEntry(second)],
+					page: page(1, { 3: 3, 4: 2 }, donePages),
+					through: 2,
+				}));
+			}
+			while (details < pendingSessions.length) {
+				const index = details;
+				details += 1;
+				await act(async () => pendingSessions[index]!.resolve(sessionBody(true)));
+			}
+		}
+		expect(container.querySelectorAll('.tint-summary')).toHaveLength(2);
+		expect(container.querySelector('.modal')?.textContent ?? '').toContain('Compaction succeeded');
+		expect(container.querySelector('.modal')?.textContent ?? '').not.toContain('Compaction in progress');
+	}
+
+	it('refreshes a pending session dialog when a disconnected poll no longer shows the compaction notice', async () => {
+		await runTwoBatchSessionDialog('blocked-monitor');
+	});
+
+	it('refreshes a pending session dialog after the monitor drops and the notice leaves the page', async () => {
+		await runTwoBatchSessionDialog('lost-monitor');
+	});
+
+	it('makes no reads while a settled dialog stays open on a connected idle page', async () => {
+		runtimeStatus = 'idle';
+		await remount(bot, { fakeTimers: true });
+		const message = { ...loopMessage(3, 'Settled summary'), origin: 'compaction' as const, runId: 'settled-run' };
+		await act(async () => pendingMessages[0]!.resolve({
+			messages: [message],
+			entries: [{
+				kind: 'message',
+				position: 3,
+				message,
+				author: { kind: 'compaction_summary' },
+				requestId: null,
+				sessionId: 'settled-session',
+				attempts: null,
+			}],
+			page: page(1, {}, [{ page: 1, isNewest: true, messageCount: 1, fromSeq: 3, toSeq: 3 }]),
+		}));
+		const open = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Open the session log');
+		await act(async () => open?.click());
+		await act(async () => pendingSessions[0]!.resolve(json({
+			ok: true,
+			data: { session: { ...sessionFixture, id: 'settled-session', outcome: { kind: 'succeeded', summarySeq: 3 } } },
+		})));
+		expect(container.querySelector('.modal')?.textContent).toContain('Compaction succeeded');
+		const pages = pendingMessages.length;
+		const sessions = pendingSessions.length;
+		const requests = pendingRequests.length;
+		const usage = tokenUsagePaths.length;
+		const socket = MonitorSocket.instances.at(-1)!;
+		// A silent socket closes itself after 45 seconds. A pong keeps this visit connected past the idle poll.
+		for (let step = 0; step < 4; step += 1) {
+			await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+			await act(async () => socket.emit({ type: 'pong' }));
+		}
+		expect(pendingMessages).toHaveLength(pages);
+		expect(pendingSessions).toHaveLength(sessions);
+		expect(pendingRequests).toHaveLength(requests);
+		expect(tokenUsagePaths).toHaveLength(usage);
 	});
 });

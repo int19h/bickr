@@ -1688,6 +1688,21 @@ export function memoryInferenceSubmissionSql() {
 	};
 }
 
+/** A fake SQL cursor walks with for...of, the same way a Durable Object cursor does. */
+export function iterableSqlCursor<T, C extends { toArray(): readonly T[] }>(cursor: C): C & Iterable<T> {
+	// C only promises toArray. A direct Iterable cast does not overlap with that constraint.
+	const iterator = (cursor as unknown as { [Symbol.iterator]?: unknown })[Symbol.iterator];
+	if (typeof iterator === 'function') return cursor as C & Iterable<T>;
+	const rows = cursor.toArray();
+	return {
+		...cursor,
+		toArray: () => rows,
+		*[Symbol.iterator](): IterableIterator<T> {
+			yield* rows;
+		},
+	} as C & Iterable<T>;
+}
+
 export function memoryLoopMessageLogSql(options: {
 	streamSeq?: number | null;
 	providerUsage?: {
@@ -1740,6 +1755,7 @@ export function memoryLoopMessageLogSql(options: {
 	let lastInsertId = 0;
 	return {
 		exec<T>(sql: string, ...params: unknown[]) {
+			return iterableSqlCursor((() => {
 			if (/SELECT id\s+FROM loop_message_logs\s+WHERE kind = \?/.test(sql)) {
 				const row = [...logs].reverse().find((item) => item.kind === String(params[0]));
 				return { toArray: () => (row ? [{ id: row.id } as T] : []) };
@@ -1824,6 +1840,7 @@ export function memoryLoopMessageLogSql(options: {
 				one: () => ({} as T),
 				toArray: () => [],
 			};
+			})());
 		},
 	};
 }
@@ -1949,6 +1966,7 @@ export function memoryExistingLoopMessageSchemaSql() {
 		indexCreatedBeforeDeletedAt: () => loopMessagesVisibleIndexBeforeDeletedAt,
 		statements: () => executedStatements,
 		exec<T>(sql: string) {
+			return iterableSqlCursor((() => {
 			const normalized = sql.trim().replace(/\s+/g, " ");
 			executedStatements.push(normalized);
 			const tableInfo = /^PRAGMA table_info\(([^)]+)\)$/.exec(normalized);
@@ -1990,6 +2008,7 @@ export function memoryExistingLoopMessageSchemaSql() {
 				one: () => ({} as T),
 				toArray: () => [],
 			};
+			})());
 		},
 	};
 }

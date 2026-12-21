@@ -1,9 +1,24 @@
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
-import type { BotRuntimeEvent, BotRuntimeEventType } from '@bickr/shared/model';
+import {
+	isPanelLifecycleEventType,
+	panelLifecycleEventTypes,
+	type BotRuntimeEvent,
+	type BotRuntimeEventType,
+	type PanelLifecycleEvent,
+} from '@bickr/shared/model';
 import { dayMs, runtimeEventRetentionDays } from '../constants';
 import type { RuntimeRow } from '../types';
 
 export type RuntimeEventsStorage = Pick<DurableObjectStorage, 'sql'>;
+
+const panelEventWindow = 240;
+
+type PanelEventKeyRow = {
+	seq: number;
+	type: string;
+	run_id: string | null;
+	created_at: string | null;
+};
 
 export class RuntimeEventsStore {
 	private readonly storage: RuntimeEventsStorage;
@@ -67,6 +82,45 @@ export class RuntimeEventsStore {
 		);
 		const updated = { ...event, payload, tokenEstimate };
 		return updated;
+	}
+
+	/**
+	 * Newest 240 non-delta keys, then the tick lifecycle rows inside that window.
+	 * No payload column: a tool result must not be parsed to paint the panel.
+	 * `through` is the newest key examined, including rows the panel does not show.
+	 * A missing cursor is the first load. Zero is a real cursor and still uses `seq > 0`.
+	 */
+	logEvents(afterSeq: number | undefined): { through: number; events: PanelLifecycleEvent[] } {
+		const lifecycle = panelLifecycleEventTypes.map((type) => `'${type}'`).join(', ');
+		const projection = `seq, type,
+			CASE WHEN type IN (${lifecycle}) THEN run_id END AS run_id,
+			CASE WHEN type IN (${lifecycle}) THEN created_at END AS created_at`;
+		const newestFirst = afterSeq === undefined
+			? this.storage.sql.exec<PanelEventKeyRow>(
+				`SELECT ${projection}
+				 FROM events
+				 WHERE type != 'provider_delta'
+				 ORDER BY seq DESC
+				 LIMIT ${panelEventWindow}`,
+			).toArray()
+			: this.storage.sql.exec<PanelEventKeyRow>(
+				`SELECT ${projection}
+				 FROM events
+				 WHERE seq > ?
+				   AND type != 'provider_delta'
+				 ORDER BY seq DESC
+				 LIMIT ${panelEventWindow}`,
+				afterSeq,
+			).toArray();
+		const newest = newestFirst[0]?.seq ?? 0;
+		const through = Math.max(afterSeq ?? 0, newest);
+		const events: PanelLifecycleEvent[] = [];
+		for (let index = newestFirst.length - 1; index >= 0; index -= 1) {
+			const row = newestFirst[index]!;
+			if (!isPanelLifecycleEventType(row.type) || row.run_id === null || row.created_at === null) continue;
+			events.push({ seq: row.seq, runId: row.run_id, createdAt: row.created_at, type: row.type });
+		}
+		return { through, events };
 	}
 
 	eventsAfter(afterSeq: number, initialLimit?: number): BotRuntimeEvent[] {

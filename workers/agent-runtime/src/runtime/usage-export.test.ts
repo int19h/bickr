@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { D1OverloadError } from '@bickr/shared/d1-errors';
 import { botInferenceUsageRowsPerBatch } from '@bickr/shared/token-spend';
 import { BotRuntime, runtimeSchema } from './bot-runtime';
@@ -112,4 +112,98 @@ describe('provider usage export under overload', () => {
 		expect(calls).toBe(1);
 		expect(storage.sql.exec("SELECT value_json FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'").toArray()).toEqual([]);
 	});
+
+	it('sends one batch when the page is exactly 50 rows', async () => {
+		storage = createRuntimeTestStorage();
+		storage.database.exec(runtimeSchema);
+		const created = new Date().toISOString();
+		for (let index = 0; index < botInferenceUsageRowsPerBatch; index += 1) {
+			storage.sql.exec(
+				"INSERT INTO provider_usage (run_id, request_seq, requested_model, model, context_window_tokens, provider_base_url, prompt_tokens, completion_tokens, total_tokens, usage_json, created_at) VALUES ('run', ?, 'm', 'm', 1000, 'https://p', 1, 1, 2, '{}', ?)",
+				index + 1, created,
+			);
+		}
+		const pages = watchUsagePages(storage);
+		const batches: { firstSeq: unknown; size: number }[] = [];
+		const statement = (values: unknown[] = []) => ({ bind: (...bound: unknown[]) => statement(bound), values });
+		const db = {
+			prepare: () => statement(),
+			batch: async (statements: { values: unknown[] }[]) => {
+				const writes = statements.slice(0, -1);
+				batches.push({ firstSeq: writes[0]!.values[6], size: writes.length });
+				return [...writes.map(() => ({ success: true, meta: {} })), maintenanceOff];
+			},
+		};
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+			state: { storage }, env: { BICKR_D1: db }, runtimeStorageClearedAt: null,
+		}) as unknown as { exportRecentProviderUsage(bot: unknown, now: Date, signal: AbortSignal): Promise<void> };
+		await runtime.exportRecentProviderUsage(bot, new Date(), new AbortController().signal);
+		expect(batches).toEqual([{ firstSeq: 1, size: botInferenceUsageRowsPerBatch }]);
+		expect(pages.every(page => page.limit === botInferenceUsageRowsPerBatch && !page.usedToArray)).toBe(true);
+		expect(pages.length).toBeGreaterThan(0);
+		const cursor = JSON.parse(storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'").one().value_json);
+		expect(cursor).toMatchObject({ lastExportedProviderUsageId: botInferenceUsageRowsPerBatch });
+	});
+
+	it('repairs pending names in pages of 50 and leaves the export cursor where it was', async () => {
+		storage = createRuntimeTestStorage();
+		storage.database.exec(runtimeSchema);
+		const created = new Date().toISOString();
+		const rows = botInferenceUsageRowsPerBatch + 1;
+		for (let index = 0; index < rows; index += 1) {
+			storage.sql.exec(
+				"INSERT INTO provider_usage (run_id, request_seq, requested_model, model, context_window_tokens, provider_base_url, provider_name, prompt_tokens, completion_tokens, total_tokens, usage_json, central_name_pending, created_at) VALUES ('run', ?, 'm', 'm', 1000, 'https://p', 'named', 1, 1, 2, '{}', 1, ?)",
+				index + 1, created,
+			);
+		}
+		const exportedAt = '2026-12-01T00:00:00.000Z';
+		storage.sql.exec(
+			"INSERT INTO runtime_state (key, value_json) VALUES ('central_provider_usage_export_cursor', ?)",
+			JSON.stringify({ lastExportedProviderUsageId: rows, exportedAt }),
+		);
+		const pages = watchUsagePages(storage);
+		const batches: { firstSeq: unknown; size: number; providerName: unknown }[] = [];
+		const statement = (values: unknown[] = []) => ({ bind: (...bound: unknown[]) => statement(bound), values });
+		const db = {
+			prepare: () => statement(),
+			batch: async (statements: { values: unknown[] }[]) => {
+				const writes = statements.slice(0, -1);
+				batches.push({ firstSeq: writes[0]!.values[6], size: writes.length, providerName: writes[0]!.values[13] });
+				return [...writes.map(() => ({ success: true, meta: {} })), maintenanceOff];
+			},
+		};
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+			state: { storage }, env: { BICKR_D1: db }, runtimeStorageClearedAt: null,
+		}) as unknown as { exportRecentProviderUsage(bot: unknown, now: Date, signal: AbortSignal): Promise<void> };
+		await runtime.exportRecentProviderUsage(bot, new Date(), new AbortController().signal);
+		expect(batches).toEqual([
+			{ firstSeq: 1, size: botInferenceUsageRowsPerBatch, providerName: 'named' },
+			{ firstSeq: botInferenceUsageRowsPerBatch + 1, size: 1, providerName: 'named' },
+		]);
+		expect(pages.every(page => page.limit === botInferenceUsageRowsPerBatch && !page.usedToArray)).toBe(true);
+		expect(storage.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM provider_usage WHERE central_name_pending = 1').one().n).toBe(0);
+		const cursor = JSON.parse(storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'").one().value_json);
+		expect(cursor).toEqual({ lastExportedProviderUsageId: rows, exportedAt });
+	});
 });
+
+/** Records each paged provider-usage read and whether that cursor was materialized with toArray. */
+function watchUsagePages(storage: RuntimeTestStorage): { limit: unknown; usedToArray: boolean }[] {
+	const exec = storage.sql.exec.bind(storage.sql);
+	const pages: { limit: unknown; usedToArray: boolean }[] = [];
+	vi.spyOn(storage.sql, 'exec').mockImplementation(((query: string, ...bindings: unknown[]) => {
+		const cursor = exec(query, ...bindings);
+		if (query.includes('FROM provider_usage') && query.includes('LIMIT')) {
+			const page = { limit: bindings.at(-1), usedToArray: false };
+			pages.push(page);
+			const writable = cursor as { toArray: () => unknown };
+			const toArray = writable.toArray.bind(cursor);
+			writable.toArray = () => {
+				page.usedToArray = true;
+				return toArray();
+			};
+		}
+		return cursor;
+	}) as typeof storage.sql.exec);
+	return pages;
+}

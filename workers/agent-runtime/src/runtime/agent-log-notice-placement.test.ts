@@ -123,7 +123,7 @@ describe('agent-log notice placement and lifetime', () => {
 		messages.pruneExpiredLoopMessages({ now, limit: 1000 });
 		const prunedMissing = missingArchivePills();
 		const deletedSessions = missingSessions();
-		for (let pass = 0; pass < 6 && store.migrationStatus().anchorsPending; pass++) {
+		for (let pass = 0; pass < 40 && store.migrationStatus().anchorsPending; pass++) {
 			store = new AgentLogStore(storage);
 			store.migrate(messages);
 		}
