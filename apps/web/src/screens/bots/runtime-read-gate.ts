@@ -1,10 +1,10 @@
 /**
  * One in-flight runtime GET for a participant panel.
  *
- * Socket changes share one fixed 300 ms window measured from the first change.
- * A change during a read sets one follow-up window. A retryable failure keeps
- * that demand on one backoff timer and does not block a different demand.
- * A disconnected panel polls only after a read completes.
+ * A demand stays until a successful read satisfies it, a newer demand of the
+ * same kind replaces it, or the panel is disposed. Hiding aborts the transport
+ * and keeps usage and keyed demands. Each failed demand keeps its own retry
+ * deadline. One timer wakes every demand that is due.
  */
 
 export const panelCoalesceMs = 300;
@@ -25,6 +25,8 @@ type Waiter = {
 	key: string;
 	resolvers: Array<() => void>;
 	started: boolean;
+	attempt: number;
+	notBefore: number;
 };
 
 type Job = {
@@ -72,12 +74,16 @@ export class RuntimeReadGate {
 	private pageDirty = false;
 	private pageImmediate = false;
 	private usageDirty = false;
+	private pageAttempt = 0;
+	private pageNotBefore = 0;
+	private usageAttempt = 0;
+	private usageNotBefore = 0;
 	private windowTimer: number | undefined;
-	private retryTimer: number | undefined;
+	private wakeTimer: number | undefined;
+	private wakeAt: number | null = null;
 	private pollTimer: number | undefined;
-	private retryKind: PanelReadKind | null = null;
-	private failureAttempt = 0;
 	private pollDelay: number | null = null;
+	private lastPollWait: number | null = null;
 	private windowDue = false;
 	private lastKey: string | null = null;
 	private waiters: Waiter[] = [];
@@ -95,16 +101,20 @@ export class RuntimeReadGate {
 		if (this.disposed) return;
 		if (this.visible === visible) return;
 		this.visible = visible;
-		if (visible) return;
-		this.abortInFlight();
-		this.clearWindow();
-		this.clearRetry();
-		this.clearPoll();
-		this.pageDirty = false;
-		this.pageImmediate = false;
-		this.usageDirty = false;
-		this.finishWaiters(this.waiters.splice(0));
-		this.finishPageWaiters();
+		if (!visible) {
+			this.abortInFlight();
+			this.clearWindow();
+			this.clearWake();
+			this.clearPoll();
+			// The host requests the page again when the panel returns.
+			// Usage and keyed demands stay until a successful read or disposal.
+			this.pageDirty = false;
+			this.pageImmediate = false;
+			this.finishPageWaiters();
+			return;
+		}
+		this.armWake();
+		this.schedulePump();
 	}
 
 	setConnected(connected: boolean): void {
@@ -113,6 +123,7 @@ export class RuntimeReadGate {
 		if (connected) {
 			this.clearPoll();
 			this.pollDelay = null;
+			this.lastPollWait = null;
 			return;
 		}
 		this.maybePoll();
@@ -122,35 +133,40 @@ export class RuntimeReadGate {
 	demandPage(mode: 'now' | 'soon'): Promise<void> {
 		if (this.disposed || !this.visible) return Promise.resolve();
 		this.pageDirty = true;
-		if (mode === 'now') this.pageImmediate = true;
+		if (mode === 'now') {
+			this.pageImmediate = true;
+			this.clearWindow();
+		} else {
+			this.armWindow();
+		}
 		const done = new Promise<void>((resolve) => this.pageWaiters.push(resolve));
-		if (mode === 'now' && this.retryKind === 'page') this.clearRetry();
-		// The window starts at the first change, including while another read is in flight.
-		// A window that elapses during that read dispatches when the read returns.
-		if (mode === 'soon') this.armWindow();
-		else this.clearWindow();
-		if (this.pumpActive) return done;
-		if (this.kindBlocked('page') && mode !== 'now') return done;
-		this.schedulePump();
+		// A retry deadline survives refresh, a socket frame, and a socket open.
+		if (this.blocked(this.pageNotBefore)) this.armWake();
+		if (!this.pumpActive) this.schedulePump();
 		return done;
 	}
 
 	demandUsage(): void {
 		if (this.disposed || !this.visible) return;
 		this.usageDirty = true;
-		if (this.pumpActive || this.kindBlocked('usage')) return;
-		this.schedulePump();
+		if (this.blocked(this.usageNotBefore)) this.armWake();
+		if (!this.pumpActive) this.schedulePump();
 	}
 
 	/** Archive, detail, and source reads. The same queued key shares one GET. */
 	demandKeyed(kind: Exclude<PanelReadKind, 'page' | 'usage'>, key: string): Promise<void> {
 		if (this.disposed || !this.visible) return Promise.resolve();
 		const existing = this.waiters.find((waiter) => waiter.kind === kind && waiter.key === key && !waiter.started);
-		if (existing) return new Promise((resolve) => existing.resolvers.push(resolve));
-		const waiter: Waiter = { kind, key, resolvers: [], started: false };
+		if (existing) {
+			const done = new Promise<void>((resolve) => existing.resolvers.push(resolve));
+			if (this.blocked(existing.notBefore)) this.armWake();
+			if (!this.pumpActive && !this.blocked(existing.notBefore)) this.schedulePump();
+			return done;
+		}
+		const waiter: Waiter = { kind, key, resolvers: [], started: false, attempt: 0, notBefore: 0 };
 		this.waiters.push(waiter);
 		const done = new Promise<void>((resolve) => waiter.resolvers.push(resolve));
-		if (!this.pumpActive && !this.kindBlocked(kind)) this.schedulePump();
+		if (!this.pumpActive) this.schedulePump();
 		return done;
 	}
 
@@ -159,7 +175,7 @@ export class RuntimeReadGate {
 		this.disposed = true;
 		this.abortInFlight();
 		this.clearWindow();
-		this.clearRetry();
+		this.clearWake();
 		this.clearPoll();
 		this.pageDirty = false;
 		this.pageImmediate = false;
@@ -179,8 +195,8 @@ export class RuntimeReadGate {
 		});
 	}
 
-	private kindBlocked(kind: PanelReadKind): boolean {
-		return this.retryTimer !== undefined && this.retryKind === kind;
+	private blocked(notBefore: number): boolean {
+		return notBefore > Date.now();
 	}
 
 	private abortInFlight(): void {
@@ -203,11 +219,11 @@ export class RuntimeReadGate {
 		this.windowTimer = undefined;
 	}
 
-	private clearRetry(): void {
-		if (this.retryTimer === undefined) return;
-		window.clearTimeout(this.retryTimer);
-		this.retryTimer = undefined;
-		this.retryKind = null;
+	private clearWake(): void {
+		this.wakeAt = null;
+		if (this.wakeTimer === undefined) return;
+		window.clearTimeout(this.wakeTimer);
+		this.wakeTimer = undefined;
 	}
 
 	private clearPoll(): void {
@@ -216,25 +232,39 @@ export class RuntimeReadGate {
 		this.pollTimer = undefined;
 	}
 
-	private armRetry(kind: PanelReadKind): void {
+	private earliestDeadline(): number | null {
+		let earliest: number | null = null;
+		const consider = (dirty: boolean, notBefore: number): void => {
+			if (!dirty || !this.blocked(notBefore)) return;
+			if (earliest === null || notBefore < earliest) earliest = notBefore;
+		};
+		consider(this.pageDirty, this.pageNotBefore);
+		consider(this.usageDirty, this.usageNotBefore);
+		for (const waiter of this.waiters) consider(!waiter.started, waiter.notBefore);
+		return earliest;
+	}
+
+	private armWake(): void {
 		if (this.disposed || !this.visible) return;
-		if (this.retryTimer !== undefined) return;
-		this.retryKind = kind;
-		const delay = panelFailureDelayMs(this.failureAttempt, Math.random());
-		this.failureAttempt += 1;
-		this.retryTimer = window.setTimeout(() => {
-			this.retryTimer = undefined;
-			this.retryKind = null;
+		const due = this.earliestDeadline();
+		if (due === null) return;
+		if (this.wakeTimer !== undefined && this.wakeAt !== null && this.wakeAt <= due) return;
+		this.clearWake();
+		this.wakeAt = due;
+		this.wakeTimer = window.setTimeout(() => {
+			this.wakeTimer = undefined;
+			this.wakeAt = null;
+			if (this.pumpActive) return;
 			void this.pump();
-		}, delay);
+		}, Math.max(0, due - Date.now()));
 	}
 
 	private maybePoll(): void {
 		if (this.disposed || !this.visible || this.connected || this.pumpActive) return;
 		if (this.pollTimer !== undefined || this.windowTimer !== undefined) return;
 		if (this.pageDirty || this.usageDirty || this.waiters.some((waiter) => !waiter.started)) return;
-		if (this.kindBlocked('page')) return;
 		const delay = this.pollDelay ?? (this.host.isRunning() ? panelPollRunningMs : panelPollIdleMs);
+		this.lastPollWait = delay;
 		this.pollTimer = window.setTimeout(() => {
 			this.pollTimer = undefined;
 			if (this.disposed || !this.visible || this.connected) return;
@@ -246,13 +276,13 @@ export class RuntimeReadGate {
 
 	private take(): Job | null {
 		const pageHeld = this.windowTimer !== undefined && !this.pageImmediate && !this.windowDue;
-		if (this.pageDirty && !pageHeld && !this.kindBlocked('page')) {
+		if (this.pageDirty && !pageHeld && !this.blocked(this.pageNotBefore)) {
 			this.pageDirty = false;
 			this.pageImmediate = false;
 			this.windowDue = false;
 			return { kind: 'page', finish: () => this.finishPageWaiters() };
 		}
-		const waiter = this.waiters.find((item) => !item.started && !this.kindBlocked(item.kind));
+		const waiter = this.waiters.find((item) => !item.started && !this.blocked(item.notBefore));
 		if (waiter) {
 			waiter.started = true;
 			return {
@@ -264,7 +294,7 @@ export class RuntimeReadGate {
 				},
 			};
 		}
-		if (this.usageDirty && !this.kindBlocked('usage') && (this.windowTimer === undefined || this.pageImmediate)) {
+		if (this.usageDirty && !this.blocked(this.usageNotBefore) && (this.windowTimer === undefined || this.pageImmediate)) {
 			this.usageDirty = false;
 			return { kind: 'usage', finish: () => {} };
 		}
@@ -277,7 +307,8 @@ export class RuntimeReadGate {
 		const job = this.take();
 		if (!job) {
 			this.pumpActive = false;
-			if (this.pageDirty && this.windowTimer === undefined && !this.pageImmediate) this.armWindow();
+			if (this.pageDirty && this.windowTimer === undefined && !this.pageImmediate && !this.blocked(this.pageNotBefore)) this.armWindow();
+			this.armWake();
 			this.maybePoll();
 			return;
 		}
@@ -292,20 +323,45 @@ export class RuntimeReadGate {
 		}
 		if (this.inFlight === controller) this.inFlight = null;
 		this.pumpActive = false;
-		if (this.disposed || !this.visible) {
+		if (this.disposed) {
 			job.finish();
+			return;
+		}
+		// Hide and pagehide abort the transport. They do not satisfy the demand.
+		if (outcome === 'aborted' && controller.signal.aborted) {
+			if (job.kind !== 'page') this.restore(job);
+			if (this.visible) this.schedulePump();
+			return;
+		}
+		if (!this.visible) {
+			if (outcome === 'retry') {
+				this.restore(job);
+				this.noteFailure(job);
+				return;
+			}
+			if (outcome === 'aborted') {
+				if (job.kind !== 'page') job.finish();
+				return;
+			}
+			this.settle(job, outcome);
+			if (outcome === 'follow') {
+				this.pageDirty = true;
+				this.pageImmediate = true;
+			}
+			const pageSettled = job.kind === 'page' && outcome !== 'follow' && !this.pageDirty;
+			if (pageSettled || job.kind !== 'page') job.finish();
 			return;
 		}
 		if (outcome === 'retry') {
 			// Keep the caller's promise until a later attempt settles. A retryable
 			// failure must not look like an empty result.
 			this.restore(job);
-			this.armRetry(job.kind);
+			this.noteFailure(job);
 			if (this.hasUnblockedWork()) void this.pump();
+			else this.armWake();
 			return;
 		}
-		if (outcome === 'ok' || outcome === 'follow') this.failureAttempt = 0;
-		if (outcome === 'ok' && job.kind === 'page') this.noteSnapshot();
+		this.settle(job, outcome);
 		if (outcome === 'follow') {
 			this.pageDirty = true;
 			this.pageImmediate = true;
@@ -313,22 +369,62 @@ export class RuntimeReadGate {
 		const pageSettled = job.kind === 'page' && outcome !== 'follow' && !this.pageDirty;
 		if (pageSettled || job.kind !== 'page') job.finish();
 		// A window that elapsed during this read dispatches once, when the read returns.
-		if (this.pageDirty && (this.pageImmediate || this.windowDue)) {
+		if (this.pageDirty && (this.pageImmediate || this.windowDue) && !this.blocked(this.pageNotBefore)) {
 			void this.pump();
 			return;
 		}
-		if (this.pageDirty) this.armWindow();
-		if (this.waiters.some((waiter) => !waiter.started) || this.usageDirty) {
+		if (this.pageDirty && !this.blocked(this.pageNotBefore)) this.armWindow();
+		this.armWake();
+		if (this.waiters.some((waiter) => !waiter.started && !this.blocked(waiter.notBefore)) || (this.usageDirty && !this.blocked(this.usageNotBefore))) {
 			void this.pump();
 			return;
 		}
 		this.maybePoll();
 	}
 
+	private settle(job: Job, outcome: PanelReadOutcome): void {
+		if (outcome === 'ok' || outcome === 'follow') this.noteSuccess(job);
+		if (outcome === 'ok' && job.kind === 'page') this.noteSnapshot();
+	}
+
 	private hasUnblockedWork(): boolean {
-		if (this.pageDirty && !this.kindBlocked('page')) return true;
-		if (this.usageDirty && !this.kindBlocked('usage')) return true;
-		return this.waiters.some((waiter) => !waiter.started && !this.kindBlocked(waiter.kind));
+		if (this.pageDirty && !this.blocked(this.pageNotBefore) && (this.pageImmediate || this.windowDue || this.windowTimer === undefined)) return true;
+		if (this.usageDirty && !this.blocked(this.usageNotBefore) && (this.windowTimer === undefined || this.pageImmediate)) return true;
+		return this.waiters.some((waiter) => !waiter.started && !this.blocked(waiter.notBefore));
+	}
+
+	private noteFailure(job: Job): void {
+		const attempt = this.attemptOf(job);
+		const delay = panelFailureDelayMs(attempt, Math.random());
+		this.setAttempt(job, attempt + 1, Date.now() + delay);
+		this.armWake();
+	}
+
+	private noteSuccess(job: Job): void {
+		this.setAttempt(job, 0, 0);
+	}
+
+	private attemptOf(job: Job): number {
+		if (job.kind === 'page') return this.pageAttempt;
+		if (job.kind === 'usage') return this.usageAttempt;
+		return this.waiters.find((waiter) => waiter.kind === job.kind && waiter.key === job.key)?.attempt ?? 0;
+	}
+
+	private setAttempt(job: Job, attempt: number, notBefore: number): void {
+		if (job.kind === 'page') {
+			this.pageAttempt = attempt;
+			this.pageNotBefore = notBefore;
+			return;
+		}
+		if (job.kind === 'usage') {
+			this.usageAttempt = attempt;
+			this.usageNotBefore = notBefore;
+			return;
+		}
+		const waiter = this.waiters.find((item) => item.kind === job.kind && item.key === job.key);
+		if (!waiter) return;
+		waiter.attempt = attempt;
+		waiter.notBefore = notBefore;
 	}
 
 	private restore(job: Job): void {
@@ -346,10 +442,12 @@ export class RuntimeReadGate {
 	}
 
 	private noteSnapshot(): void {
-		if (this.connected) return;
 		const key = this.host.snapshotKey();
-		const unchanged = this.lastKey !== null && key === this.lastKey;
-		this.pollDelay = nextDisconnectedPollDelayMs(this.pollDelay, unchanged, this.host.isRunning());
+		if (!this.connected) {
+			const previous = this.pollDelay ?? this.lastPollWait;
+			const unchanged = this.lastKey !== null && key === this.lastKey;
+			this.pollDelay = nextDisconnectedPollDelayMs(previous, unchanged, this.host.isRunning());
+		}
 		this.lastKey = key;
 	}
 

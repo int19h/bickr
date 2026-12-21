@@ -1925,3 +1925,246 @@ describe('token usage refresh', () => {
 		expect(container.textContent).not.toContain('usage-model-bot-a');
 	});
 });
+
+describe('read demands', () => {
+	function stopEnabled(): boolean {
+		return [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Stop current visit')?.disabled === false;
+	}
+
+	it('follows a release after an idle snapshot', async () => {
+		runtimeStatus = 'idle';
+		await remount(bot, { fakeTimers: true });
+		const socket = MonitorSocket.instances[0]!;
+		const first = pendingMessages.length - 1;
+		await answerMessages(first, []);
+		const start = runtimeEvent(1, 'short', 'tick_started');
+		const end = runtimeEvent(2, 'short', 'tick_stopped');
+		await act(async () => socket.emit({ type: 'event', event: start }));
+		await act(async () => { await vi.advanceTimersByTimeAsync(75); });
+		await act(async () => socket.emit({ type: 'event', event: end }));
+		await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+		const stale = pendingMessages.length - 1;
+		expect(stale).toBeGreaterThan(first);
+		await act(async () => socket.emit({ type: 'runtime_released', runId: 'short' }));
+		await answerMessages(stale, [], undefined, {
+			through: 2,
+			events: [],
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'short' },
+		});
+		expect(stopEnabled()).toBe(true);
+		await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+		expect(pendingMessages.length).toBeGreaterThan(stale + 1);
+		await answerMessages(pendingMessages.length - 1, []);
+		expect(stopEnabled()).toBe(false);
+	});
+
+	it('follows a release for a different run than the one on screen', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		await answerMessages(0, [], undefined, {
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-shown' },
+		});
+		const socket = MonitorSocket.instances.at(-1)!;
+		await act(async () => socket.emit({ type: 'event', event: runtimeEvent(2, 'run-other', 'tick_started') }));
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		const inflight = pendingMessages.length - 1;
+		expect(inflight).toBeGreaterThan(0);
+		await act(async () => socket.emit({ type: 'runtime_released', runId: 'run-other' }));
+		await answerMessages(inflight, [], undefined, {
+			through: 2,
+			events: [runtimeEvent(2, 'run-other', 'tick_started')],
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-other' },
+		});
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		expect(pendingMessages).toHaveLength(inflight + 2);
+	});
+
+	it('follows a release that arrives during the reconnect read', async () => {
+		runtimeStatus = 'idle';
+		await remount(bot, { fakeTimers: true });
+		await answerMessages(0, []);
+		await act(async () => window.dispatchEvent(new Event('pagehide')));
+		await act(async () => window.dispatchEvent(new Event('pageshow')));
+		const socket = MonitorSocket.instances.at(-1)!;
+		await act(async () => socket.open());
+		expect(pendingMessages).toHaveLength(2);
+		await act(async () => socket.emit({ type: 'runtime_released', runId: 'hidden-run' }));
+		await answerMessages(1, [loopMessage(1, 'Completed')], undefined, {
+			through: 4,
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'hidden-run' },
+			events: [runtimeEvent(1, 'hidden-run', 'tick_started'), runtimeEvent(4, 'hidden-run', 'tick_completed')],
+		});
+		await act(async () => container.querySelector<HTMLButtonElement>('.loop-chat-enter')!.click());
+		// The panel stops a read after 10s. Answer the follow-up before that, or the idle body is dropped.
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+		expect(pendingMessages).toHaveLength(3);
+		await answerMessages(2, [loopMessage(1, 'Completed')], undefined, {
+			through: 4,
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+			events: [runtimeEvent(4, 'hidden-run', 'tick_completed')],
+		});
+		expect(container.textContent).not.toContain('visit running');
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+		expect(pendingMessages).toHaveLength(3);
+	});
+
+	it('reads usage that was waiting when the panel hides', async () => {
+		runtimeStatus = 'idle';
+		await remount(bot, { fakeTimers: true });
+		await act(async () => window.dispatchEvent(new Event('pagehide')));
+		await answerMessages(0, []);
+		await act(async () => window.dispatchEvent(new Event('pageshow')));
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
+		await answerMessages(1, [loopMessage(1, 'Loaded')]);
+		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).toContain('Loaded');
+		expect(container.textContent).not.toContain('Loading current context...');
+	});
+
+	it('keeps an inference link when the page hides during the lookup', async () => {
+		await act(async () => root.unmount());
+		pendingMessages = [];
+		pendingInference = [];
+		MonitorSocket.instances = [];
+		window.history.replaceState({}, '', `/w/primary/u/runtime-dom/loop?inference=7&sourceBot=${bot.id}&runId=run-source`);
+		root = createRoot(container);
+		await act(async () => root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />));
+		const socket = MonitorSocket.instances[0]!;
+		await act(async () => socket.open());
+		const target = { ...loopMessage(12, 'Source response'), runId: 'run-source', hasLogs: true };
+		await answerMessages(pendingMessages.length - 1, [target]);
+		expect(pendingInference).toHaveLength(1);
+		await act(async () => window.dispatchEvent(new Event('pagehide')));
+		await act(async () => pendingInference[0]!.resolve(json({ ok: true, data: { message: target, logs: [] } })));
+		await act(async () => window.dispatchEvent(new Event('pageshow')));
+		if (MonitorSocket.instances.at(-1) !== socket) await act(async () => MonitorSocket.instances.at(-1)!.open());
+		if (pendingInference[1]) await act(async () => pendingInference[1]!.resolve(json({ ok: true, data: { message: target, logs: [] } })));
+		await answerMessages(pendingMessages.length - 1, [target]);
+		await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+		expect(container.querySelector('.source-message-highlight')?.textContent ?? '').toContain('Source response');
+	});
+
+	it('refreshes a request dialog opened while its card is still streaming', async () => {
+		await remount(bot, { fakeTimers: true });
+		const socket = MonitorSocket.instances[0]!;
+		const latest = pendingMessages.length - 1;
+		await act(async () => pendingMessages[latest]!.resolve({
+			messages: [],
+			entries: [liveEntry('request-example', 'Partial')],
+			page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+		}));
+		await act(async () => container.querySelector<HTMLButtonElement>('.is-live .agent-log-info')!.click());
+		const pending = {
+			...requestFixture,
+			state: 'pending' as const,
+			runId: 'run-request-example',
+			messageSeq: null,
+			attempts: [{ ...requestFixture.attempts[0]!, outcome: null, partialResponse: null }],
+		};
+		const msg = { ...loopMessage(3, 'Final response'), runId: 'run-request-example' };
+		await act(async () => {
+			socket.emit({ type: 'loop_message', loopMessage: msg });
+			socket.emit({ type: 'event', event: runtimeEvent(12, 'run-request-example', 'tick_completed') });
+			socket.emit({ type: 'runtime_released', runId: 'run-request-example' });
+			await vi.advanceTimersByTimeAsync(400);
+		});
+		await act(async () => pendingRequests[0]!.resolve(json({ ok: true, data: { request: pending } })));
+		await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+		for (let i = latest + 1; i < pendingMessages.length; i += 1) await answerMessages(i, [msg], undefined, { through: 12 });
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		expect(pendingRequests.length).toBeGreaterThan(1);
+		const settled = {
+			...pending,
+			state: 'succeeded' as const,
+			messageSeq: 3,
+			attempts: [{ ...pending.attempts[0]!, outcome: { kind: 'success' as const, response: JSON.stringify({ content: 'Final response' }) } }],
+		};
+		await act(async () => pendingRequests[1]!.resolve(json({ ok: true, data: { request: settled } })));
+		expect(container.querySelector('.modal')?.textContent).not.toContain('No response yet.');
+		expect(container.querySelector('.modal')?.textContent).toContain('Final response');
+	});
+
+	it('refreshes a session dialog opened while compaction is still streaming', async () => {
+		await remount(bot, { fakeTimers: true });
+		const notice: AgentLogEntry = {
+			kind: 'notice',
+			position: 1,
+			notice: {
+				kind: 'compaction_started',
+				sessionId: 'session-live',
+				outcome: { kind: 'pending' },
+				createdAt: '2026-08-23T00:00:00.000Z',
+				requestCount: 1,
+				attemptCount: 1,
+			},
+		};
+		await act(async () => pendingMessages[0]!.resolve({
+			messages: [],
+			entries: [notice],
+			page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+		}));
+		await act(async () => container.querySelector<HTMLButtonElement>('.agent-log-compaction')!.click());
+		expect(pendingSessions).toHaveLength(1);
+		await act(async () => {
+			MonitorSocket.instances[0]!.emit({ type: 'event', event: runtimeEvent(4, 'run-session', 'compaction') });
+			await vi.advanceTimersByTimeAsync(400);
+		});
+		const pending = { ...sessionFixture, id: 'session-live', outcome: { kind: 'pending' as const } };
+		await act(async () => pendingSessions[0]!.resolve(json({ ok: true, data: { session: pending } })));
+		await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+		for (let i = 1; i < pendingMessages.length; i += 1) await answerMessages(i, [], undefined, { through: 4 });
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		expect(pendingSessions.length).toBeGreaterThan(1);
+		const settled = { ...sessionFixture, id: 'session-live', outcome: { kind: 'succeeded' as const, summarySeq: 50 } };
+		await act(async () => pendingSessions[1]!.resolve(json({ ok: true, data: { session: settled } })));
+		expect(container.querySelector('.modal')?.textContent).toContain('Compaction succeeded');
+		expect(container.querySelector('.modal')?.textContent).not.toContain('Compaction in progress');
+	});
+
+	it('polls a disconnected running visit again when the live revision changes', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		const respond = async (index: number): Promise<void> => {
+			await act(async () => pendingMessages[index]!.resolve({
+				messages: [],
+				entries: [liveEntry('stream', `Text revision ${index}`, index + 1, 7)],
+				page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+				through: 2,
+				status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-stream' },
+			}));
+		};
+		await respond(0);
+		await act(async () => MonitorSocket.instances[0]!.close());
+		for (let index = 1; index <= 3; index += 1) {
+			await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+			expect(pendingMessages).toHaveLength(index + 1);
+			await respond(index);
+		}
+		expect(container.querySelector('.is-live')?.textContent).toContain('Text revision 3');
+	});
+
+	it('slows the disconnected poll when the live revision stays the same', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		const same = liveEntry('stream', 'Same text', 4, 7);
+		const respond = async (index: number): Promise<void> => {
+			await act(async () => pendingMessages[index]!.resolve({
+				messages: [],
+				entries: [same],
+				page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+				through: 2,
+				status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-stream' },
+			}));
+		};
+		await respond(0);
+		await act(async () => MonitorSocket.instances[0]!.close());
+		await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+		expect(pendingMessages).toHaveLength(2);
+		await respond(1);
+		await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+		expect(pendingMessages).toHaveLength(2);
+		await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+		expect(pendingMessages).toHaveLength(3);
+	});
+});

@@ -167,6 +167,8 @@ export function BotRuntimePanel({
 	const sourceMessageScrolledRef = useRef(false);
 	const sourceMessageRetriedRef = useRef(false);
 	const sourceLookupPendingRef = useRef(false);
+	// Set when hide aborts a lookup. The replacement read chooses the page.
+	const sourceCancelledRef = useRef(false);
 	const sourceNavigationGenerationRef = useRef(0);
 	const [sourceMessage, setSourceMessage] = useState<{ botId: string; seq: number; runId: string; requestSeq: number; generation: number } | null>(null);
 	const shouldStickToBottomRef = useRef(true);
@@ -192,9 +194,13 @@ export function BotRuntimePanel({
 	const planRef = useRef<PageReadPlan | null>(null);
 	const snapshotKeyRef = useRef("");
 	const statusRef = useRef<BotRuntimeStatus | null>(null);
-	// A release frame has no event sequence. It can arrive before the first status.
-	const pendingReleasedRunRef = useRef<string | null>(null);
-	const releaseReadPendingRef = useRef(false);
+	// Releases have no event sequence. A read records the ones that arrive while it is in flight.
+	const pageReadInFlightRef = useRef(false);
+	const releasesDuringReadRef = useRef(new Set<string>());
+	const settledReleasesRef = useRef(new Set<string>());
+	const releaseReadRequestedRef = useRef(new Set<string>());
+	const detailReadActiveRef = useRef(false);
+	const detailChangedDuringReadRef = useRef(false);
 	const gateRef = useRef<RuntimeReadGate | null>(null);
 	const hostRef = useRef<RuntimeReadGateHost | null>(null);
 	const panelVisibleRef = useRef(typeof document === "undefined" || document.visibilityState !== "hidden");
@@ -238,6 +244,8 @@ export function BotRuntimePanel({
 		setSourceMessage(null);
 		sourceMessageScrolledRef.current = false;
 		sourceMessageRetriedRef.current = false;
+		sourceLookupPendingRef.current = false;
+		sourceCancelledRef.current = false;
 		latestPersistentEventSeqRef.current = 0;
 		eventCursorKnownRef.current = false;
 		eventCursorReadyRef.current = false;
@@ -274,8 +282,12 @@ export function BotRuntimePanel({
 		setTokenUsage(null);
 		setConnected(false);
 		statusRef.current = null;
-		pendingReleasedRunRef.current = null;
-		releaseReadPendingRef.current = false;
+		pageReadInFlightRef.current = false;
+		releasesDuringReadRef.current = new Set();
+		settledReleasesRef.current = new Set();
+		releaseReadRequestedRef.current = new Set();
+		detailReadActiveRef.current = false;
+		detailChangedDuringReadRef.current = false;
 		snapshotKeyRef.current = "";
 		planRef.current = null;
 		pendingRequestIdRef.current = null;
@@ -342,7 +354,12 @@ export function BotRuntimePanel({
 			}, monitorStableResetMs);
 		}
 
+		function noteDetailChange(): void {
+			if (detailReadActiveRef.current) detailChangedDuringReadRef.current = true;
+		}
+
 		function refreshPendingDetails(): void {
+			noteDetailChange();
 			const generation = detailGenerationRef.current;
 			const requestId = pendingRequestIdRef.current;
 			if (requestId) void gate.demandKeyed("detail", detailReadKey("request", generation, requestId));
@@ -412,23 +429,17 @@ export function BotRuntimePanel({
 		function handleMonitorPayload(payload: RuntimeMonitorPayload): void {
 			if (payload.type === "runtime_released") {
 				const runId = payload.runId;
-				if (!runId) return;
-				const status = statusRef.current;
-				const showingRun = status?.status === "running" && status.activeRunId === runId;
-				// Idle, failed, or a different run has already settled this frame.
-				// A missing status has not. The in-flight read can still paint this run as running.
-				if (status && !showingRun) return;
-				pendingReleasedRunRef.current = runId;
-				// The page read still clears "running". Recording the run here shares that ending
-				// with the terminal frame and the later status change.
+				if (!runId || settledReleasesRef.current.has(runId)) return;
+				// The displayed status can predate this visit. Compare the release with the
+				// snapshot that was already in flight, and request a page only when none is.
 				rememberEndedRun(runId);
-				if (showingRun) {
-					// The status is already on screen, so this demand is the follow-up.
-					releaseReadPendingRef.current = false;
-					void requestPage("soon");
-				} else {
-					releaseReadPendingRef.current = true;
+				if (pageReadInFlightRef.current) {
+					releasesDuringReadRef.current.add(runId);
+					return;
 				}
+				if (releaseReadRequestedRef.current.has(runId)) return;
+				releaseReadRequestedRef.current.add(runId);
+				void requestPage("soon");
 				return;
 			}
 			if (payload.type === "history_cleared") {
@@ -531,6 +542,7 @@ export function BotRuntimePanel({
 				const terminal = event.type === "tick_completed" || event.type === "tick_failed" || event.type === "tick_stopped";
 				if (terminal) {
 					rememberEndedRun(event.runId);
+					noteDetailChange();
 					setLoopEntries(current => current.filter(entry => entry.kind !== 'live' || entry.runId !== event.runId));
 					if (currentLoopPageRef.current === 1) {
 						setLoopMessages((current) => removeLiveProviderLoopMessagesForRun(current, event.runId));
@@ -788,6 +800,9 @@ export function BotRuntimePanel({
 	function refreshLog(options?: { usage?: boolean }): Promise<void> {
 		archiveRefreshPendingRef.current = true;
 		if (options?.usage) requestTokenUsage();
+		// Hide cancelled this lookup. Its replacement read requests the page.
+		// A page started now would keep the plan from before that read.
+		if (sourceCancelledRef.current) return Promise.resolve();
 		return refreshAuthoritativeCurrentPage();
 	}
 
@@ -810,18 +825,24 @@ export function BotRuntimePanel({
 		return authoritativePlan();
 	}
 
-	function followPendingRelease(status: BotRuntimeStatus): void {
-		const runId = pendingReleasedRunRef.current;
-		if (!runId) return;
-		if (status.status !== "running" || status.activeRunId !== runId) {
-			pendingReleasedRunRef.current = null;
-			releaseReadPendingRef.current = false;
-			return;
+	function releaseStillRunning(status: BotRuntimeStatus, runId: string): boolean {
+		return status.status === "running" && status.activeRunId === runId;
+	}
+
+	function observeReleases(status: BotRuntimeStatus, alreadyFollowing: boolean): void {
+		let follow = false;
+		for (const runId of releasesDuringReadRef.current) {
+			if (releaseStillRunning(status, runId)) follow = true;
+			else settledReleasesRef.current.add(runId);
 		}
-		// One later read. A second running snapshot does not start a poll.
-		if (!releaseReadPendingRef.current) return;
-		releaseReadPendingRef.current = false;
-		void requestPage("soon");
+		releasesDuringReadRef.current.clear();
+		for (const runId of releaseReadRequestedRef.current) {
+			if (!releaseStillRunning(status, runId)) settledReleasesRef.current.add(runId);
+			releaseReadRequestedRef.current.delete(runId);
+		}
+		// One later read when this snapshot is older than a release that arrived during it.
+		// A second running answer does not start another read.
+		if (follow && !alreadyFollowing) void requestPage("soon");
 	}
 
 	function rememberStatus(next: BotRuntimeStatus): void {
@@ -835,13 +856,19 @@ export function BotRuntimePanel({
 		rememberEndedRun(previous.activeRunId);
 	}
 
-	function rememberSnapshot(pageInfo: BotLoopMessagePage, messages: BotLoopMessage[]): void {
+	function rememberSnapshot(pageInfo: BotLoopMessagePage, messages: BotLoopMessage[], entries: AgentLogEntry[]): void {
 		const current = statusRef.current;
 		const tail = messages.at(-1);
 		let liveAttempt = 0;
 		for (const update of liveUpdatesRef.current.values()) {
 			if (update.attemptId !== undefined && update.attemptId > liveAttempt) liveAttempt = update.attemptId;
 		}
+		const liveRevisions: string[] = [];
+		for (const entry of entries) {
+			if (entry.kind !== 'live') continue;
+			liveRevisions.push(`${entry.requestId}:${entry.attemptId ?? ''}:${entry.deltaRevision ?? ''}`);
+		}
+		liveRevisions.sort();
 		snapshotKeyRef.current = [
 			current?.status ?? '',
 			current?.activeRunId ?? '',
@@ -855,6 +882,7 @@ export function BotRuntimePanel({
 			tail ? `${tail.seq}:${tail.runId}` : '',
 			String(streamRevisionRef.current),
 			String(liveAttempt),
+			liveRevisions.join(','),
 		].join('\n');
 	}
 
@@ -925,6 +953,15 @@ export function BotRuntimePanel({
 	}
 
 	async function runPageRead(signal: AbortSignal): Promise<PanelReadOutcome> {
+		pageReadInFlightRef.current = true;
+		try {
+			return await readAcceptedPage(signal);
+		} finally {
+			pageReadInFlightRef.current = false;
+		}
+	}
+
+	async function readAcceptedPage(signal: AbortSignal): Promise<PanelReadOutcome> {
 		const generation = readGenerationRef.current;
 		const tokenAtStart = navigationTokenRef.current;
 		const cursorReadyAtStart = eventCursorReadyRef.current;
@@ -980,6 +1017,7 @@ export function BotRuntimePanel({
 					currentLoopSourceCompactionSeqRef.current = null;
 					queuePagePlan({ page: 1 });
 				}
+				observeReleases(panelStatus(data.status), true);
 				return 'follow';
 			}
 			const hasNewArchive = Object.keys(page.compactionPageBySeq).some(seq => !compactionSourcesRef.current.has(seq));
@@ -993,11 +1031,13 @@ export function BotRuntimePanel({
 				if (readStale(signal, generation)) return 'aborted';
 				if (compactedBy !== undefined && archivePage === undefined && (options.resolverAttempt ?? 0) < 1) {
 					queuePagePlan({ sourceCompactionSeq: null, watchedMessageSeq: options.watchedMessageSeq, resolverAttempt: 1 });
-					return 'follow';
+					observeReleases(panelStatus(data.status), true);
+				return 'follow';
 				}
 				if (archivePage !== undefined) {
 					queuePagePlan({ page: archivePage, expectedSourceCompactionSeq: compactedBy });
-					return 'follow';
+					observeReleases(panelStatus(data.status), true);
+				return 'follow';
 				}
 			}
 			if (anchoredSource !== undefined) {
@@ -1007,7 +1047,8 @@ export function BotRuntimePanel({
 				if (anchoredPage && anchoredPage !== page.currentPage) {
 					if (readStale(signal, generation)) return 'aborted';
 					queuePagePlan({ page: anchoredPage, expectedSourceCompactionSeq: anchoredSource, resolverAttempt: options.resolverAttempt ?? 0 });
-					return 'follow';
+					observeReleases(panelStatus(data.status), true);
+				return 'follow';
 				}
 			}
 			if (readStale(signal, generation)) return 'aborted';
@@ -1062,16 +1103,15 @@ export function BotRuntimePanel({
 				setLoopMessages(data.messages);
 			}
 			if (planRef.current?.token === tokenAtStart) planRef.current = null;
-			rememberSnapshot(page, data.messages);
+			rememberSnapshot(page, data.messages, attachedEntries);
 			// The snapshot did not reach a frame that arrived while it was loading.
 			// One later read uses the acknowledged cursor. A miss does not jump ahead.
 			if (!cursorReadyAtStart && socketHighRef.current !== null && socketHighRef.current > latestPersistentEventSeqRef.current) {
 				void requestPage('soon');
 			}
-			// history_cleared, loop_messages_reset, deletions, and loop_message already
-			// call requestPage. That retires an in-flight read. A release frame cannot
-			// do that before the first status exists, so the mark above supplies the read.
-			followPendingRelease(panelStatus(data.status));
+			// Releases that arrived during this read are compared with the run it returned.
+			// Sequence-less frames that already called requestPage are not repeated here.
+			observeReleases(panelStatus(data.status), false);
 			return 'ok';
 		}
 	}
@@ -1112,12 +1152,36 @@ export function BotRuntimePanel({
 		return 'ok';
 	}
 
+	function queueDetailFollowUp(kind: 'request' | 'session', id: string, key: string, generation: number, pending: boolean): void {
+		if (!pending) {
+			if (kind === 'request' && pendingRequestIdRef.current === id) pendingRequestIdRef.current = null;
+			if (kind === 'session' && pendingSessionIdRef.current === id) pendingSessionIdRef.current = null;
+			detailChangedDuringReadRef.current = false;
+			return;
+		}
+		if (kind === 'request') pendingRequestIdRef.current = id;
+		else pendingSessionIdRef.current = id;
+		if (!detailChangedDuringReadRef.current || generation !== detailGenerationRef.current) return;
+		detailChangedDuringReadRef.current = false;
+		void gateRef.current?.demandKeyed('detail', key);
+	}
+
 	async function runDetailRead(signal: AbortSignal, key: string): Promise<PanelReadOutcome> {
 		const parsed = parseDetailReadKey(key);
 		// The generation is the one from the click. A later click supersedes this read
 		// before the request starts, and again when the response arrives.
 		if (!parsed || parsed.generation !== detailGenerationRef.current) return 'aborted';
 		const generation = parsed.generation;
+		detailReadActiveRef.current = true;
+		detailChangedDuringReadRef.current = false;
+		try {
+			return await readOpenDetail(signal, key, parsed, generation);
+		} finally {
+			detailReadActiveRef.current = false;
+		}
+	}
+
+	async function readOpenDetail(signal: AbortSignal, key: string, parsed: { kind: DetailReadKind; generation: number; id: string }, generation: number): Promise<PanelReadOutcome> {
 		if (parsed.kind === 'logs') {
 			const seq = Number(parsed.id);
 			const result = await panelGet<BotLoopMessageLogsResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages/${encodeURIComponent(String(seq))}/logs`, signal);
@@ -1142,8 +1206,7 @@ export function BotRuntimePanel({
 				return outcome;
 			}
 			setSessionDetail(result.data.session);
-			if (result.data.session.outcome.kind === 'pending') pendingSessionIdRef.current = id;
-			else if (pendingSessionIdRef.current === id) pendingSessionIdRef.current = null;
+			queueDetailFollowUp('session', id, key, generation, result.data.session.outcome.kind === 'pending');
 			return 'ok';
 		}
 		const id = parsed.id;
@@ -1155,8 +1218,7 @@ export function BotRuntimePanel({
 			return outcome;
 		}
 		setRequestDetail(result.data.request);
-		if (result.data.request.state === 'pending') pendingRequestIdRef.current = id;
-		else if (pendingRequestIdRef.current === id) pendingRequestIdRef.current = null;
+		queueDetailFollowUp('request', id, key, generation, result.data.request.state === 'pending');
 		return 'ok';
 	}
 
@@ -1164,7 +1226,11 @@ export function BotRuntimePanel({
 		const lookup = sourceLookupRef.current;
 		if (!lookup || `${lookup.requestSeq}:${lookup.runId}:${lookup.generation}` !== key) return 'aborted';
 		const result = await panelGet<BotLoopMessageLogsResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/inference-logs?requestSeq=${lookup.requestSeq}&runId=${encodeURIComponent(lookup.runId)}`, signal);
-		if (signal.aborted || lookup.generation !== sourceNavigationGenerationRef.current) return 'aborted';
+		if (signal.aborted || lookup.generation !== sourceNavigationGenerationRef.current) {
+			// The same lookup stays open. Resume must not race it with a reconnect page.
+			if (signal.aborted && lookup.generation === sourceNavigationGenerationRef.current) sourceCancelledRef.current = true;
+			return 'aborted';
+		}
 		lookup.result = result;
 		return panelReadOutcome(result);
 	}
@@ -1329,6 +1395,7 @@ export function BotRuntimePanel({
 		const gate = gateRef.current;
 		if (!gate) return;
 		await gate.demandKeyed('source', `${requestSeq}:${runId}:${generation}`);
+		sourceCancelledRef.current = false;
 		if (generation !== sourceNavigationGenerationRef.current) return;
 		sourceLookupPendingRef.current = false;
 		const result = lookup.result;
