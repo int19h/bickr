@@ -21,7 +21,7 @@ export function agentLogStoreStub(this: { state?: { storage?: RuntimeStorage } }
 		stageResponsePublication: () => {}, responsePublication: () => null, completeResponsePublication: () => {}, discardResponsePublication: () => {},
 		recordAttribution: () => {}, linkUsage: () => {}, assertCanWrite: () => {}, settle: () => {}, finish: () => {}, partial: () => 'request', streamState: () => ({ kind: 'none' }),
 		failPending: () => {}, migrate: () => {}, prune: () => {}, body: () => null,
-		anchorUnattachedNotices: () => {}, clear: () => {}, migrationStatus: () => ({}),
+		anchorUnattachedNotices: () => {}, inheritCompactionHistory: () => {}, restoreCompactionSummary: () => {}, settleSoftDeletedLoopMessage: () => {}, clear: () => {}, migrationStatus: () => ({}),
 		reasoningWritersForMessages: (seqs: number[]) => new Map(seqs.map(seq => [seq, { kind: 'unknown' }])),
 		startSession: () => 'session', settleSession: () => {}, requestForMessage: () => null,
 		entries: (messages: BotLoopMessage[]) => messages.map(message => ({ kind: 'message', position: message.position ?? message.seq, message, author: agentLogAuthor(message.origin, message.role), requestId: null, sessionId: null, attempts: null })),

@@ -22,6 +22,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	storage.database.close();
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
@@ -29,17 +30,22 @@ function append(content = 'Reply', origin: 'provider_response' | 'compaction' | 
 	return messages.appendLoopMessage(testResultContext, 'run', { role: origin === 'runtime_error' ? 'user' : 'assistant', content }, origin);
 }
 
-function compactionRig(split = false) {
+function compactionRig(split = false, failure: 'always' | 'second' | null = null) {
 	const text = botText('en');
 	const bot = { id: 'reader', handle: 'reader', text, tickSettings: {}, toolSettings: {}, inferenceSettings: {} };
 	const settings = { text, model: 'fixture', apiKey: 'fixture', baseUrl: 'https://provider.test' };
 	const events = new RuntimeEventsStore(storage);
+	let calls = 0;
 	const runtime = Object.assign(Object.create(BotRuntime.prototype), {
 		state: { storage }, agentLogs: store, env: {},
 		...(split ? { compactionPromptTokenLimit: () => 2000, compactionRowsLeaveOutputBudget: () => true } : {}),
 		renewProgressLease: vi.fn(), broadcast: vi.fn(), broadcastControl: vi.fn(),
 		appendEvent: events.appendEvent.bind(events), recordInferenceAttribution: vi.fn(), providerProgressCallback: vi.fn(),
-		fetchProviderCompactionResponse: vi.fn(async () => ({ content: 'I summarized this.' })),
+		fetchProviderCompactionResponse: vi.fn(async () => {
+			calls++;
+			if (failure === 'always' || (failure === 'second' && calls > 1)) throw new DOMException('Stopped', 'AbortError');
+			return { content: 'I summarized this.' };
+		}),
 		textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 	});
 	return async (run: string, manual = true) => {
@@ -61,6 +67,27 @@ function sessionIdsOn(source: number | null): string[] {
 
 function anchor(id: string): number | null {
 	return storage.sql.exec<{ anchor_seq: number | null }>('SELECT anchor_seq FROM compaction_sessions WHERE id = ?', id).one().anchor_seq;
+}
+
+function failedNotices(runId: string, withAttempt = false): { requestId: string; sessionId: string } {
+	const requestId = store.begin({ runId: `${runId}-request`, eventSeq: 9000, purpose: 'loop' });
+	if (withAttempt) store.settle(store.startAttempt(requestId, JSON.stringify({ messages: [{ role: 'user', content: 'old history' }] })), { kind: 'timeout' });
+	store.finish(requestId, 'failed');
+	const sessionId = store.startSession(runId, { kind: 'manual' });
+	store.settleSession(sessionId, { kind: 'failed', error: { kind: 'timeout' } });
+	return { requestId, sessionId };
+}
+
+function sweep() {
+	store.prune(messages, new Date());
+	return messages.pruneExpiredLoopMessages({ now: new Date(), limit: 1000 });
+}
+
+function artifactCounts(): { requests: number; attempts: number; chunks: number } {
+	return storage.sql.exec<{ requests: number; attempts: number; chunks: number }>(`SELECT
+		(SELECT COUNT(*) FROM inference_requests) AS requests,
+		(SELECT COUNT(*) FROM inference_attempts) AS attempts,
+		(SELECT COUNT(*) FROM inference_body_chunks) AS chunks`).one();
 }
 
 describe('agent-log notice placement and lifetime', () => {
@@ -139,7 +166,7 @@ describe('agent-log notice placement and lifetime', () => {
 		expect(storage.sql.exec<{ session_id: string }>('SELECT session_id FROM loop_messages WHERE seq = ?', second).one().session_id).toBe(sessionId);
 	});
 
-	it('follows restored history into the next compaction and expires the deleted summary later', async () => {
+	it('follows restored history into the next compaction and after the deleted summary expires', async () => {
 		const compact = compactionRig();
 		append();
 		append();
@@ -161,8 +188,8 @@ describe('agent-log notice placement and lifetime', () => {
 		storage.sql.exec('UPDATE loop_messages SET created_at = ? WHERE seq = ?', old, firstSummary);
 		store.prune(messages, new Date());
 		messages.pruneExpiredLoopMessages({ now: new Date() });
-		expect(sessionIdsOn(secondSummary)).toEqual([secondSession]);
-		expect(() => store.session(firstSession)).toThrow('not retained');
+		expect(sessionIdsOn(secondSummary).sort()).toEqual([firstSession, secondSession].sort());
+		expect(store.session(firstSession).id).toBe(firstSession);
 	});
 
 	it('moves fresh failed notices to a surviving page row before an owner-deleted anchor expires', () => {
@@ -201,6 +228,105 @@ describe('agent-log notice placement and lifetime', () => {
 		expect(anchor(sessionId)).not.toBe(diagnostic.seq);
 		expect(sessionIdsOn(null)).toEqual([sessionId]);
 		expect(store.entries([], null).some(entry => entry.kind === 'notice' && entry.notice.kind === 'request_failed' && entry.notice.requestId === requestId)).toBe(true);
+	});
+
+	it('removes an interrupted compaction request and all of its artifacts when no page survives', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime('2026-01-01T00:00:00.000Z');
+		const row = append();
+		vi.setSystemTime('2026-01-16T00:00:00.000Z');
+		await expect(compactionRig(false, 'always')('stopped')).rejects.toThrow();
+		messages.softDeleteLoopMessage(row.seq);
+		sweep();
+		expect(artifactCounts()).toEqual({ requests: 0, attempts: 0, chunks: 0 });
+	});
+
+	it('deletes a failed loop request through the shared delta-materializing path', () => {
+		const row = append();
+		const body = JSON.stringify({ messages: [{ role: 'user', content: 'x'.repeat(200) }] });
+		const failedId = store.begin({ runId: 'failed-loop', eventSeq: 1, purpose: 'loop' });
+		store.settle(store.startAttempt(failedId, body), { kind: 'timeout' });
+		store.finish(failedId, 'failed');
+		const survivingId = store.begin({ runId: 'surviving-loop', eventSeq: 1, purpose: 'loop' });
+		const dependentBody = `${body} `;
+		const dependentAttempt = store.startAttempt(survivingId, dependentBody);
+		messages.softDeleteLoopMessage(row.seq);
+		vi.setSystemTime(new Date(Date.now() + 15 * 86400000));
+		sweep();
+
+		expect(artifactCounts()).toEqual({ requests: 1, attempts: 1, chunks: 1 });
+		expect(store.body(dependentAttempt)).toBe(dependentBody);
+		expect(storage.sql.exec<{ base_id: number | null }>('SELECT base_id FROM inference_attempts WHERE id = ?', dependentAttempt).one().base_id).toBeNull();
+		expect(storage.sql.exec('SELECT attempt_id FROM inference_body_chunks WHERE attempt_id NOT IN (SELECT id FROM inference_attempts)').toArray()).toEqual([]);
+	});
+
+	it.each([99, 100, 199, 200])('excludes the whole deletion batch at the %i-row boundary', async size => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime('2026-01-01T00:00:00.000Z');
+		const compact = compactionRig();
+		append('Sibling');
+		await compact('sibling');
+		for (let index = 0; index < size; index++) append();
+		vi.setSystemTime('2026-01-16T00:00:00.000Z');
+		const { requestId, sessionId } = failedNotices('boundary', true);
+		await compact('archive');
+		const archive = messages.activeLoopMessageRows()[0]!.seq;
+		append();
+		await compact('outer');
+		append();
+		await compact('outer-two');
+		expect(sweep().deletedMessages).toBe(size + 1);
+
+		expect(storage.sql.exec('SELECT id FROM compaction_sessions WHERE anchor_seq NOT IN (SELECT seq FROM loop_messages)').toArray()).toEqual([]);
+		expect(storage.sql.exec('SELECT id FROM inference_requests WHERE anchor_seq NOT IN (SELECT seq FROM loop_messages)').toArray()).toEqual([]);
+		expect(anchor(sessionId)).not.toBeNull();
+		expect(storage.sql.exec<{ compacted_by: number }>('SELECT compacted_by FROM loop_messages WHERE seq = ?', anchor(sessionId)).one().compacted_by).toBe(archive);
+		expect(sessionIdsOn(archive)).toContain(sessionId);
+		expect(store.entries([], archive).some(entry => entry.kind === 'notice' && entry.notice.kind === 'request_failed' && entry.notice.requestId === requestId)).toBe(true);
+	});
+
+	it('keeps restored history with its earliest surviving row after a second owner deletion', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime('2026-01-01T00:00:00.000Z');
+		const compact = compactionRig();
+		const sibling = append('First restored row');
+		const deletedChild = append('Second restored row');
+		vi.setSystemTime('2026-01-16T00:00:00.000Z');
+		await compact('restored');
+		const summary = messages.activeLoopMessageRows()[0]!.seq;
+		const sessionId = storage.sql.exec<{ id: string }>('SELECT id FROM compaction_sessions').one().id;
+		messages.softDeleteLoopMessage(summary);
+		messages.softDeleteLoopMessage(deletedChild.seq);
+		sweep();
+		expect(sessionIdsOn(null)).toEqual([sessionId]);
+		expect(anchor(sessionId)).toBe(sibling.seq);
+
+		append('Later row');
+		await compact('next');
+		const nextSummary = messages.activeLoopMessageRows()[0]!.seq;
+		expect(sessionIdsOn(nextSummary)).toContain(sessionId);
+		expect(store.session(sessionId).id).toBe(sessionId);
+	});
+
+	it.each(['sweep-first', 'compact-first'] as const)('keeps failed notices with surviving history when sweeping %s', async order => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime('2026-01-01T00:00:00.000Z');
+		const compact = compactionRig();
+		append('Surviving history');
+		const victim = append('Deleted anchor');
+		vi.setSystemTime('2026-01-16T00:00:00.000Z');
+		const { requestId, sessionId } = failedNotices(`order-${order}`);
+		messages.softDeleteLoopMessage(victim.seq);
+		if (order === 'sweep-first') sweep();
+		append('New input');
+		await compact('retry');
+		const archive = messages.activeLoopMessageRows()[0]!.seq;
+		sweep();
+
+		expect(sessionIdsOn(archive)).toContain(sessionId);
+		expect(sessionIdsOn(null)).toEqual([]);
+		expect(store.entries([], archive).some(entry => entry.kind === 'notice' && entry.notice.kind === 'request_failed' && entry.notice.requestId === requestId)).toBe(true);
+		expect(store.entries([], null).some(entry => entry.kind === 'notice' && entry.notice.kind === 'request_failed' && entry.notice.requestId === requestId)).toBe(false);
 	});
 
 	it('anchors a provider-backed commit to its first summary before settlement', async () => {

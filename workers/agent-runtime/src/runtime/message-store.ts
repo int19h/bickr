@@ -339,6 +339,7 @@ export class RuntimeMessageStore {
 					seq,
 				);
 				if (restoredChildren) new AgentLogStore(this.storage).restoreCompactionSummary(seq, restoredChildren);
+				else new AgentLogStore(this.storage).settleSoftDeletedLoopMessage(seq);
 			}
 			result = { row, deletedAt: effectiveDeletedAt };
 		};
