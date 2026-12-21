@@ -2167,4 +2167,96 @@ describe('read demands', () => {
 		await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
 		expect(pendingMessages).toHaveLength(3);
 	});
+
+	it('polls the page while usage stays unavailable and the socket is down', async () => {
+		const original = globalThis.fetch;
+		vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			if (path.endsWith('/runtime/token-usage')) {
+				return Promise.resolve(json({ ok: false, error: 'offline', message: 'unavailable' }, 503));
+			}
+			return original(input, init);
+		});
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Before')]);
+		const before = pendingMessages.length;
+		await act(async () => MonitorSocket.instances[0]!.close());
+		runtimeStatus = 'idle';
+		let next = before;
+		for (let step = 0; step < 45; step += 1) {
+			await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+			while (next < pendingMessages.length) {
+				await answerMessages(next, [loopMessage(2, 'After visit')]);
+				next += 1;
+			}
+		}
+		expect(container.textContent).toContain('After visit');
+	});
+
+	it('refreshes an open request dialog when a disconnected snapshot shows the result', async () => {
+		runtimeStatus = 'running';
+		await remount(bot, { fakeTimers: true });
+		const socket = MonitorSocket.instances[0]!;
+		await act(async () => pendingMessages.at(-1)!.resolve({
+			messages: [],
+			entries: [liveEntry('request-example', 'Partial')],
+			page: page(1, {}, [{ page: 1, messageCount: 0 }]),
+			through: 11,
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-request-example' },
+		}));
+		await act(async () => container.querySelector<HTMLButtonElement>('.is-live .agent-log-info')!.click());
+		const pending = {
+			...requestFixture,
+			state: 'pending' as const,
+			runId: 'run-request-example',
+			messageSeq: null,
+			attempts: [{ ...requestFixture.attempts[0]!, outcome: null, partialResponse: null }],
+		};
+		await act(async () => pendingRequests[0]!.resolve(json({ ok: true, data: { request: pending } })));
+		expect(container.querySelector('.modal')?.textContent).toContain('No response yet.');
+		await act(async () => socket.close());
+		runtimeStatus = 'idle';
+		const msg = { ...loopMessage(3, 'Final response'), runId: 'run-request-example' };
+		const settled = {
+			...requestFixture,
+			state: 'succeeded' as const,
+			runId: msg.runId,
+			messageSeq: 3,
+			attempts: [{ ...requestFixture.attempts[0]!, outcome: { kind: 'success' as const, response: JSON.stringify({ content: 'Detail result arrived' }) } }],
+		};
+		let next = pendingMessages.length;
+		let detail = 1;
+		for (let step = 0; step < 30; step += 1) {
+			await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+			while (next < pendingMessages.length) {
+				const index = next;
+				next += 1;
+				await act(async () => pendingMessages[index]!.resolve({
+					messages: [msg],
+					entries: [{
+						kind: 'message',
+						position: 3,
+						message: msg,
+						author: { kind: 'model' },
+						requestId: 'request-example',
+						sessionId: null,
+						attempts: { count: 1, failures: [] },
+					}],
+					page: page(1, {}, [{ page: 1, messageCount: 1 }]),
+					through: 12,
+					events: [runtimeEvent(12, msg.runId, 'tick_completed')],
+					status: { botId: bot.id, enabled: true, status: 'idle' },
+				}));
+			}
+			while (detail < pendingRequests.length) {
+				const index = detail;
+				detail += 1;
+				await act(async () => pendingRequests[index]!.resolve(json({ ok: true, data: { request: settled } })));
+			}
+		}
+		expect(pendingRequests).toHaveLength(2);
+		expect(container.querySelector('.modal')?.textContent ?? '').toContain('Detail result arrived');
+		expect(container.querySelector('.modal')?.textContent ?? '').not.toContain('No response yet.');
+	});
 });

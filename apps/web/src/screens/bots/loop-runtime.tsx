@@ -108,6 +108,10 @@ function detailReadKey(kind: DetailReadKind, generation: number, id: string): st
 	return `${kind}:${generation}:${id}`;
 }
 
+function isSettledRunEvent(type: string): boolean {
+	return type === 'tick_completed' || type === 'tick_failed' || type === 'tick_stopped';
+}
+
 function parseDetailReadKey(key: string): { kind: DetailReadKind; generation: number; id: string } | null {
 	const first = key.indexOf(':');
 	const second = first === -1 ? -1 : key.indexOf(':', first + 1);
@@ -143,7 +147,12 @@ export function BotRuntimePanel({
 	const [requestErrors, setRequestErrors] = useState(false);
 	const [sessionDetail, setSessionDetail] = useState<AgentLogCompactionSession | null>(null);
 	const pendingRequestIdRef = useRef<string | null>(null);
+	const pendingRequestRunIdRef = useRef<string | null>(null);
 	const pendingSessionIdRef = useRef<string | null>(null);
+	const pendingSessionRunIdsRef = useRef<Set<string>>(new Set());
+	// One snapshot settlement queues one detail read. Later polls do not repeat it.
+	const consumedRequestIdRef = useRef<string | null>(null);
+	const consumedSessionIdRef = useRef<string | null>(null);
 	const [loopMessages, setLoopMessages] = useState<BotLoopMessage[]>([]);
 	const [loopMessagePage, setLoopMessagePage] = useState<BotLoopMessagePage | null>(null);
 	const [openLoopMessageLogs, setOpenLoopMessageLogs] = useState<BotLoopMessageLogsResponse | null>(null);
@@ -291,7 +300,11 @@ export function BotRuntimePanel({
 		snapshotKeyRef.current = "";
 		planRef.current = null;
 		pendingRequestIdRef.current = null;
+		pendingRequestRunIdRef.current = null;
 		pendingSessionIdRef.current = null;
+		pendingSessionRunIdsRef.current = new Set();
+		consumedRequestIdRef.current = null;
+		consumedSessionIdRef.current = null;
 		readGenerationRef.current += 1;
 
 		const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -1112,6 +1125,7 @@ export function BotRuntimePanel({
 			// Releases that arrived during this read are compared with the run it returned.
 			// Sequence-less frames that already called requestPage are not repeated here.
 			observeReleases(panelStatus(data.status), false);
+			noteAcceptedSnapshotDetail(attachedEntries, data.events, panelStatus(data.status));
 			return 'ok';
 		}
 	}
@@ -1152,18 +1166,91 @@ export function BotRuntimePanel({
 		return 'ok';
 	}
 
-	function queueDetailFollowUp(kind: 'request' | 'session', id: string, key: string, generation: number, pending: boolean): void {
+	function clearPendingDetail(kind: 'request' | 'session', id: string): void {
+		if (kind === 'request' && pendingRequestIdRef.current === id) {
+			pendingRequestIdRef.current = null;
+			pendingRequestRunIdRef.current = null;
+			consumedRequestIdRef.current = null;
+		}
+		if (kind === 'session' && pendingSessionIdRef.current === id) {
+			pendingSessionIdRef.current = null;
+			pendingSessionRunIdsRef.current = new Set();
+			consumedSessionIdRef.current = null;
+		}
+	}
+
+	function queueDetailFollowUp(kind: 'request' | 'session', id: string, key: string, generation: number, pending: boolean, runIds: string[]): void {
 		if (!pending) {
-			if (kind === 'request' && pendingRequestIdRef.current === id) pendingRequestIdRef.current = null;
-			if (kind === 'session' && pendingSessionIdRef.current === id) pendingSessionIdRef.current = null;
+			clearPendingDetail(kind, id);
 			detailChangedDuringReadRef.current = false;
 			return;
 		}
-		if (kind === 'request') pendingRequestIdRef.current = id;
-		else pendingSessionIdRef.current = id;
+		if (kind === 'request') {
+			pendingRequestIdRef.current = id;
+			pendingRequestRunIdRef.current = runIds[0] ?? null;
+		} else {
+			pendingSessionIdRef.current = id;
+			pendingSessionRunIdsRef.current = new Set(runIds);
+		}
 		if (!detailChangedDuringReadRef.current || generation !== detailGenerationRef.current) return;
 		detailChangedDuringReadRef.current = false;
+		if (kind === 'request') consumedRequestIdRef.current = id;
+		else consumedSessionIdRef.current = id;
 		void gateRef.current?.demandKeyed('detail', key);
+	}
+
+	function statusEndsNamedRun(status: BotRuntimeStatus, runId: string | null): boolean {
+		if (status.status !== 'running') return true;
+		// A running visit with no active id does not prove that this run ended.
+		if (runId === null || status.activeRunId === undefined) return false;
+		return status.activeRunId !== runId;
+	}
+
+	function snapshotSettlesRequest(id: string, runId: string | null, entries: AgentLogEntry[], events: PanelLifecycleEvent[], status: BotRuntimeStatus): boolean {
+		for (const entry of entries) {
+			if (entry.kind === 'message' && entry.requestId === id) return true;
+		}
+		if (runId !== null) {
+			for (const event of events) {
+				if (isSettledRunEvent(event.type) && event.runId === runId) return true;
+			}
+		}
+		return statusEndsNamedRun(status, runId);
+	}
+
+	function snapshotSettlesSession(id: string, runIds: Set<string>, entries: AgentLogEntry[], events: PanelLifecycleEvent[], status: BotRuntimeStatus): boolean {
+		for (const entry of entries) {
+			if (entry.kind === 'message' && entry.sessionId === id) return true;
+		}
+		for (const event of events) {
+			if (isSettledRunEvent(event.type) && runIds.has(event.runId)) return true;
+		}
+		if (status.status !== 'running') return true;
+		if (runIds.size === 0 || status.activeRunId === undefined) return false;
+		return !runIds.has(status.activeRunId);
+	}
+
+	function queueSnapshotDetail(kind: 'request' | 'session', id: string): void {
+		if (!panelVisibleRef.current && !detailReadActiveRef.current) return;
+		if (kind === 'request') consumedRequestIdRef.current = id;
+		else consumedSessionIdRef.current = id;
+		// The read already in flight records one follow-up. Do not queue a second waiter.
+		if (detailReadActiveRef.current) {
+			detailChangedDuringReadRef.current = true;
+			return;
+		}
+		void gateRef.current?.demandKeyed('detail', detailReadKey(kind, detailGenerationRef.current, id));
+	}
+
+	function noteAcceptedSnapshotDetail(entries: AgentLogEntry[], events: PanelLifecycleEvent[], status: BotRuntimeStatus): void {
+		const requestId = pendingRequestIdRef.current;
+		if (requestId && consumedRequestIdRef.current !== requestId && snapshotSettlesRequest(requestId, pendingRequestRunIdRef.current, entries, events, status)) {
+			queueSnapshotDetail('request', requestId);
+		}
+		const sessionId = pendingSessionIdRef.current;
+		if (sessionId && consumedSessionIdRef.current !== sessionId && snapshotSettlesSession(sessionId, pendingSessionRunIdsRef.current, entries, events, status)) {
+			queueSnapshotDetail('session', sessionId);
+		}
 	}
 
 	async function runDetailRead(signal: AbortSignal, key: string): Promise<PanelReadOutcome> {
@@ -1206,7 +1293,7 @@ export function BotRuntimePanel({
 				return outcome;
 			}
 			setSessionDetail(result.data.session);
-			queueDetailFollowUp('session', id, key, generation, result.data.session.outcome.kind === 'pending');
+			queueDetailFollowUp('session', id, key, generation, result.data.session.outcome.kind === 'pending', result.data.session.requests.map((request) => request.runId));
 			return 'ok';
 		}
 		const id = parsed.id;
@@ -1218,7 +1305,7 @@ export function BotRuntimePanel({
 			return outcome;
 		}
 		setRequestDetail(result.data.request);
-		queueDetailFollowUp('request', id, key, generation, result.data.request.state === 'pending');
+		queueDetailFollowUp('request', id, key, generation, result.data.request.state === 'pending', [result.data.request.runId]);
 		return 'ok';
 	}
 
@@ -1423,7 +1510,11 @@ export function BotRuntimePanel({
 	function closeDetails(): void {
 		detailGenerationRef.current += 1;
 		pendingRequestIdRef.current = null;
+		pendingRequestRunIdRef.current = null;
 		pendingSessionIdRef.current = null;
+		pendingSessionRunIdsRef.current = new Set();
+		consumedRequestIdRef.current = null;
+		consumedSessionIdRef.current = null;
 		detailIntentRef.current = null;
 		setRequestDetail(null);
 		setSessionDetail(null);

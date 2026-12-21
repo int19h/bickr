@@ -5,6 +5,11 @@
  * same kind replaces it, or the panel is disposed. Hiding aborts the transport
  * and keeps usage and keyed demands. Each failed demand keeps its own retry
  * deadline. One timer wakes every demand that is due.
+ *
+ * The disconnected page poll keeps a deadline of its own, measured from the
+ * last page completion. Usage, detail, and source reads do not move it. A due
+ * poll marks the page dirty and the serial drain runs it. A failed page still
+ * waits for its own retry deadline.
  */
 
 export const panelCoalesceMs = 300;
@@ -84,6 +89,8 @@ export class RuntimeReadGate {
 	private pollTimer: number | undefined;
 	private pollDelay: number | null = null;
 	private lastPollWait: number | null = null;
+	private pollDueAt: number | null = null;
+	private inFlightKind: PanelReadKind | null = null;
 	private windowDue = false;
 	private lastKey: string | null = null;
 	private waiters: Waiter[] = [];
@@ -126,7 +133,7 @@ export class RuntimeReadGate {
 			this.lastPollWait = null;
 			return;
 		}
-		this.maybePoll();
+		this.scheduleDisconnectedPoll();
 	}
 
 	/** Owner actions use `now`. Socket changes use `soon` and share one window. */
@@ -227,9 +234,47 @@ export class RuntimeReadGate {
 	}
 
 	private clearPoll(): void {
+		this.pollDueAt = null;
+		this.clearPollTimer();
+	}
+
+	private clearPollTimer(): void {
 		if (this.pollTimer === undefined) return;
 		window.clearTimeout(this.pollTimer);
 		this.pollTimer = undefined;
+	}
+
+	/** A later page completion replaces an earlier deadline. The same due time stays. */
+	private armPoll(delay: number): void {
+		if (this.disposed || !this.visible || this.connected) return;
+		const due = Date.now() + delay;
+		this.lastPollWait = delay;
+		if (this.pollTimer !== undefined && this.pollDueAt === due) return;
+		this.clearPollTimer();
+		this.pollDueAt = due;
+		this.pollTimer = window.setTimeout(() => {
+			this.pollTimer = undefined;
+			this.pollDueAt = null;
+			this.firePoll();
+		}, delay);
+	}
+
+	private firePoll(): void {
+		if (this.disposed || !this.visible || this.connected) return;
+		// The page read already in flight arms the next deadline when it completes.
+		if (this.pumpActive && this.inFlightKind === 'page') return;
+		this.pageDirty = true;
+		this.pageImmediate = true;
+		if (this.pumpActive) return;
+		void this.pump();
+	}
+
+	private scheduleDisconnectedPoll(): void {
+		if (this.disposed || !this.visible || this.connected || this.pollTimer !== undefined) return;
+		// A page that is already loading arms the deadline from its completion.
+		if (this.pumpActive && this.inFlightKind === 'page') return;
+		const delay = this.pollDelay ?? (this.host.isRunning() ? panelPollRunningMs : panelPollIdleMs);
+		this.armPoll(delay);
 	}
 
 	private earliestDeadline(): number | null {
@@ -257,21 +302,6 @@ export class RuntimeReadGate {
 			if (this.pumpActive) return;
 			void this.pump();
 		}, Math.max(0, due - Date.now()));
-	}
-
-	private maybePoll(): void {
-		if (this.disposed || !this.visible || this.connected || this.pumpActive) return;
-		if (this.pollTimer !== undefined || this.windowTimer !== undefined) return;
-		if (this.pageDirty || this.usageDirty || this.waiters.some((waiter) => !waiter.started)) return;
-		const delay = this.pollDelay ?? (this.host.isRunning() ? panelPollRunningMs : panelPollIdleMs);
-		this.lastPollWait = delay;
-		this.pollTimer = window.setTimeout(() => {
-			this.pollTimer = undefined;
-			if (this.disposed || !this.visible || this.connected) return;
-			this.pageDirty = true;
-			this.pageImmediate = true;
-			void this.pump();
-		}, delay);
 	}
 
 	private take(): Job | null {
@@ -309,10 +339,11 @@ export class RuntimeReadGate {
 			this.pumpActive = false;
 			if (this.pageDirty && this.windowTimer === undefined && !this.pageImmediate && !this.blocked(this.pageNotBefore)) this.armWindow();
 			this.armWake();
-			this.maybePoll();
 			return;
 		}
-		this.clearPoll();
+		// A page read owns the poll. Other reads leave that deadline in place.
+		if (job.kind === 'page') this.clearPoll();
+		this.inFlightKind = job.kind;
 		const controller = new AbortController();
 		this.inFlight = controller;
 		let outcome: PanelReadOutcome;
@@ -322,6 +353,7 @@ export class RuntimeReadGate {
 			outcome = controller.signal.aborted ? 'aborted' : 'retry';
 		}
 		if (this.inFlight === controller) this.inFlight = null;
+		this.inFlightKind = null;
 		this.pumpActive = false;
 		if (this.disposed) {
 			job.finish();
@@ -377,9 +409,7 @@ export class RuntimeReadGate {
 		this.armWake();
 		if (this.waiters.some((waiter) => !waiter.started && !this.blocked(waiter.notBefore)) || (this.usageDirty && !this.blocked(this.usageNotBefore))) {
 			void this.pump();
-			return;
 		}
-		this.maybePoll();
 	}
 
 	private settle(job: Job, outcome: PanelReadOutcome): void {
@@ -447,6 +477,7 @@ export class RuntimeReadGate {
 			const previous = this.pollDelay ?? this.lastPollWait;
 			const unchanged = this.lastKey !== null && key === this.lastKey;
 			this.pollDelay = nextDisconnectedPollDelayMs(previous, unchanged, this.host.isRunning());
+			this.armPoll(this.pollDelay);
 		}
 		this.lastKey = key;
 	}

@@ -133,4 +133,29 @@ describe('read demands', () => {
 		expect(settled).toBe(true);
 		gate.dispose();
 	});
+
+	it('polls a disconnected page while usage keeps failing', async () => {
+		const calls: PanelReadKind[] = [];
+		const gate = new RuntimeReadGate({
+			run: async (kind) => {
+				calls.push(kind);
+				return kind === 'usage' ? 'retry' : 'ok';
+			},
+			snapshotKey: () => 'visit',
+			isRunning: () => true,
+		});
+		gate.setVisible(true);
+		gate.setConnected(true);
+		void gate.demandPage('now');
+		gate.demandUsage();
+		await advance(0);
+		expect(calls).toEqual(['page', 'usage']);
+		gate.setConnected(false);
+		await advance(14_999);
+		expect(calls.filter((kind) => kind === 'page')).toEqual(['page']);
+		await advance(1);
+		expect(calls.filter((kind) => kind === 'page')).toEqual(['page', 'page']);
+		expect(calls.filter((kind) => kind === 'usage').length).toBeGreaterThan(2);
+		gate.dispose();
+	});
 });
