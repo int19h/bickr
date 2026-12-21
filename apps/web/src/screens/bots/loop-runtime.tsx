@@ -1,19 +1,23 @@
 import { appendAgentLogDelta, parseAgentLogPartial } from '../../agent-log-partial';
-import type {
-	AgentLogStreamPayload,
-	AgentLogEntry,
-	AgentLogRequest,
-	AgentLogCompactionSession,
-	BotLoopMessage,
-	BotLoopMessageLogsResponse,
-	BotLoopMessagePage,
-	BotLoopMessagesResponse,
-	BotRuntimeEvent,
-	BotRuntimeStopResult,
-	BotRuntimeStatus,
-	BotSummary,
-	BotTokenUsageStats,
-	UpdateBotInput,
+import {
+	isPanelLifecycleEventType,
+	type AgentLogStreamPayload,
+	type AgentLogEntry,
+	type AgentLogRequest,
+	type AgentLogCompactionSession,
+	type BotLoopMessage,
+	type BotLoopMessageLogsResponse,
+	type BotLoopMessagePage,
+	type BotLoopMessagesResponse,
+	type BotRuntimeEvent,
+	type BotRuntimeStopResult,
+	type BotRuntimeStatus,
+	type PanelLifecycleEvent,
+	type PanelMessagesResponse,
+	type PanelRuntimeStatus,
+	type BotSummary,
+	type BotTokenUsageStats,
+	type UpdateBotInput,
 } from "@bickr/shared/model";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../../api";
@@ -42,14 +46,13 @@ import {
 } from "./runtime-read-gate";
 import {
 	formatTickIntervalMinutes,
-	latestLoopMessageSeq,
-	latestPersistentEventSeq,
+	isRuntimeCompactionToast,
+	mergeLifecycleEvents,
 	mergeLoopMessages,
 	reconnectDelayWithJitterMs,
 	runtimeCompactionMessage,
 	scrollLogToBottom,
 	selectedPageReadEventTypes,
-	upsertEvent,
 	upsertLoopMessage,
 } from "./runtime-utils";
 import { ContextWindowBar, TokenUsagePanel } from "./token-usage";
@@ -134,7 +137,7 @@ export function BotRuntimePanel({
 	const normalRestoreRef = useRef<{ page: number; top: number } | null>(null);
 	const detailGenerationRef = useRef(0);
 	const [status, setStatus] = useState<BotRuntimeStatus | null>(null);
-	const [events, setEvents] = useState<BotRuntimeEvent[]>([]);
+	const [events, setEvents] = useState<PanelLifecycleEvent[]>([]);
 	const [loopEntries, setLoopEntries] = useState<AgentLogEntry[]>([]);
 	const [requestDetail, setRequestDetail] = useState<AgentLogRequest | null>(null);
 	const [requestErrors, setRequestErrors] = useState(false);
@@ -168,7 +171,9 @@ export function BotRuntimePanel({
 	const [sourceMessage, setSourceMessage] = useState<{ botId: string; seq: number; runId: string; requestSeq: number; generation: number } | null>(null);
 	const shouldStickToBottomRef = useRef(true);
 	const latestPersistentEventSeqRef = useRef(0);
-	const latestLoopMessageSeqRef = useRef(0);
+	const eventCursorKnownRef = useRef(false);
+	const eventCursorReadyRef = useRef(false);
+	const socketHighRef = useRef<number | null>(null);
 	const currentLoopPageRef = useRef(1);
 	const watchedMessageSeqRef = useRef<number | undefined>(undefined);
 	const compactionSourcesRef = useRef(new Set<string>());
@@ -233,7 +238,9 @@ export function BotRuntimePanel({
 		sourceMessageScrolledRef.current = false;
 		sourceMessageRetriedRef.current = false;
 		latestPersistentEventSeqRef.current = 0;
-		latestLoopMessageSeqRef.current = 0;
+		eventCursorKnownRef.current = false;
+		eventCursorReadyRef.current = false;
+		socketHighRef.current = null;
 		currentLoopPageRef.current = loopPageFromUrl();
 		selectedPageUnresolvedRef.current = currentLoopPageRef.current > 1;
 		currentLoopSourceCompactionSeqRef.current = null;
@@ -337,6 +344,12 @@ export function BotRuntimePanel({
 			onPanelVisibleRef.current();
 		}
 
+		function noteMonitorOpened(): void {
+			eventCursorReadyRef.current = false;
+			socketHighRef.current = null;
+			setMessage((current) => isRuntimeCompactionToast(current) ? "" : current);
+		}
+
 		function hidePanel(): void {
 			if (!panelVisibleRef.current) return;
 			panelVisibleRef.current = false;
@@ -370,6 +383,22 @@ export function BotRuntimePanel({
 			armFallback();
 		}
 
+		function noteSocketSeq(seq: number): void {
+			if (!Number.isInteger(seq) || seq < 0) return;
+			if (!eventCursorReadyRef.current) {
+				socketHighRef.current = Math.max(socketHighRef.current ?? 0, seq);
+				return;
+			}
+			if (seq <= latestPersistentEventSeqRef.current + 1) {
+				latestPersistentEventSeqRef.current = Math.max(latestPersistentEventSeqRef.current, seq);
+				if (socketHighRef.current !== null && socketHighRef.current <= latestPersistentEventSeqRef.current) {
+					socketHighRef.current = null;
+				}
+				return;
+			}
+			socketHighRef.current = Math.max(socketHighRef.current ?? 0, seq);
+		}
+
 		function handleMonitorPayload(payload: RuntimeMonitorPayload): void {
 			if (payload.type === "runtime_released") {
 				const runId = payload.runId;
@@ -388,8 +417,6 @@ export function BotRuntimePanel({
 				setLoopMessagePage(null);
 				setOpenLoopMessageLogs(null);
 				setDeletingLoopMessageSeq(null);
-				latestPersistentEventSeqRef.current = 0;
-				latestLoopMessageSeqRef.current = 0;
 				currentLoopPageRef.current = 1;
 				currentLoopSourceCompactionSeqRef.current = null;
 				setMessage("Loop history erased.");
@@ -401,7 +428,6 @@ export function BotRuntimePanel({
 			if (payload.type === "loop_messages_reset") {
 				setOpenLoopMessageLogs(null);
 				setDeletingLoopMessageSeq(null);
-				latestLoopMessageSeqRef.current = 0;
 				// A compaction renumbers nested pages. Preserve the generation anchor
 				// and resolve its new page from the authoritative page-1 index.
 				requestTokenUsage({ immediate: true });
@@ -434,7 +460,6 @@ export function BotRuntimePanel({
 				if (currentLoopPageRef.current !== 1) {
 					return;
 				}
-				rememberLoopMessageSeq(payload.loopMessage);
 				setLoopMessages((current) => upsertLoopMessage(removeLiveProviderLoopMessagesForFinalizedMessage(current, payload.loopMessage!), payload.loopMessage!));
 				void requestPage("soon");
 				refreshPendingDetails();
@@ -474,8 +499,11 @@ export function BotRuntimePanel({
 			if (payload.event) {
 				const event = payload.event;
 				const duplicate = Number.isInteger(event.seq) && event.seq <= latestPersistentEventSeqRef.current && event.type !== "compaction";
-				rememberPersistentEventSeq(event);
-				setEvents((current) => upsertEvent(current, event));
+				if (Number.isInteger(event.seq)) noteSocketSeq(event.seq);
+				if (isPanelLifecycleEventType(event.type)) {
+					const lifecycle: PanelLifecycleEvent = { seq: event.seq, runId: event.runId, createdAt: event.createdAt, type: event.type };
+					setEvents((current) => mergeLifecycleEvents(current, [lifecycle]));
+				}
 				const compactionMessage = runtimeCompactionMessage(event);
 				if (compactionMessage) {
 					setMessage(compactionMessage);
@@ -489,7 +517,9 @@ export function BotRuntimePanel({
 					}
 				}
 				// Deltas, estimates, duplicate frames, and other audit rows stay local.
-				if (!duplicate && selectedPageReadEventTypes.has(event.type)) {
+				// A frame before the baseline must not discard that in-flight panel read.
+				// Its sequence stays in socket high water until the snapshot covers it.
+				if (!duplicate && eventCursorReadyRef.current && selectedPageReadEventTypes.has(event.type)) {
 					void requestPage("soon");
 					refreshPendingDetails();
 				}
@@ -503,6 +533,8 @@ export function BotRuntimePanel({
 			if (closed || deliberate || socket !== currentSocket) return;
 			setConnected(false);
 			gate.setConnected(false);
+			eventCursorReadyRef.current = false;
+			socketHighRef.current = null;
 			clearHeartbeatTimer();
 			stableTimer = clearNamedTimer(stableTimer);
 			scheduleReconnect();
@@ -519,20 +551,13 @@ export function BotRuntimePanel({
 				socket = null;
 				previousSocket.close();
 			}
-			const params = new URLSearchParams();
-			if (latestPersistentEventSeqRef.current > 0) {
-				params.set("afterEvent", String(latestPersistentEventSeqRef.current));
-			}
-			if (latestLoopMessageSeqRef.current > 0) {
-				params.set("afterMessage", String(latestLoopMessageSeqRef.current));
-			}
-			const query = params.toString();
-			const currentSocket = new WebSocket(query ? `${monitorUrl}?${query}` : monitorUrl);
+			const currentSocket = new WebSocket(`${monitorUrl}?replay=0`);
 			socket = currentSocket;
 			currentSocket.onopen = () => {
 				if (closed || socket !== currentSocket) {
 					return;
 				}
+				noteMonitorOpened();
 				lastMonitorMessageAt = Date.now();
 				setConnected(true);
 				gate.setConnected(true);
@@ -667,16 +692,6 @@ export function BotRuntimePanel({
 		return () => observer.disconnect();
 	}, [loopMessages, loopEntries, chat.open]);
 
-	useEffect(() => {
-		latestPersistentEventSeqRef.current = latestPersistentEventSeq(events);
-	}, [events]);
-
-	useEffect(() => {
-		if ((loopMessagePage?.currentPage ?? 1) === 1) {
-			latestLoopMessageSeqRef.current = latestLoopMessageSeq(loopMessages);
-		}
-	}, [loopMessagePage?.currentPage, loopMessages]);
-
 	useLayoutEffect(() => {
 		if (!chat.open && previousChatRef.current) normalRestoreRef.current = { page: loopPageFromUrl(), top: chat.normalScroll.current };
 		previousChatRef.current = chat.open;
@@ -807,6 +822,28 @@ export function BotRuntimePanel({
 		return api<T>(path, { signal, timeoutMs: panelRequestTimeoutMs, includeFailureStatus: true });
 	}
 
+	function notePanelThrough(through: number): void {
+		if (!Number.isInteger(through) || through < 0) return;
+		latestPersistentEventSeqRef.current = Math.max(latestPersistentEventSeqRef.current, through);
+		if (socketHighRef.current !== null && socketHighRef.current <= latestPersistentEventSeqRef.current) {
+			socketHighRef.current = null;
+		}
+		eventCursorKnownRef.current = true;
+		eventCursorReadyRef.current = true;
+	}
+
+	function panelStatus(status: PanelRuntimeStatus): BotRuntimeStatus {
+		return {
+			botId: status.botId,
+			enabled: status.enabled,
+			status: status.status,
+			...(status.activeRunId !== undefined ? { activeRunId: status.activeRunId } : {}),
+			...(status.pendingStopRunId !== undefined ? { pendingStopRunId: status.pendingStopRunId } : {}),
+			...(status.stopState !== undefined ? { stopState: status.stopState } : {}),
+			...(status.nextDueAt !== undefined ? { nextDueAt: status.nextDueAt } : {}),
+		};
+	}
+
 	function readStale(signal: AbortSignal, generation: number): boolean {
 		return signal.aborted || generation !== readGenerationRef.current;
 	}
@@ -822,38 +859,42 @@ export function BotRuntimePanel({
 	async function runPageRead(signal: AbortSignal): Promise<PanelReadOutcome> {
 		const generation = readGenerationRef.current;
 		const tokenAtStart = navigationTokenRef.current;
+		const cursorReadyAtStart = eventCursorReadyRef.current;
 		const options = activePlan();
 		const anchoredSource = options.sourceCompactionSeq;
 		const requestedPage = anchoredSource !== undefined ? 1 : Math.max(1, Math.floor(options.page ?? currentLoopPageRef.current));
 		const streamRevisionAtStart = streamRevisionRef.current;
 		const messageQuery = new URLSearchParams();
-		if (requestedPage > 1) {
-			messageQuery.set("page", String(requestedPage));
-		}
-		const messagePath = `/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages${messageQuery.toString() ? `?${messageQuery.toString()}` : ""}`;
-		const statusResult = await panelGet<{ status: BotRuntimeStatus }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/status`, signal);
-		if (readStale(signal, generation)) return 'aborted';
-		if (!statusResult.ok) {
-			const outcome = panelReadOutcome(statusResult);
-			if (outcome === 'fail') setMessage(statusResult.message);
-			return outcome;
-		}
-		const eventsResult = await panelGet<{ events: BotRuntimeEvent[] }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/events`, signal);
-		if (readStale(signal, generation)) return 'aborted';
-		if (!eventsResult.ok) {
-			const outcome = panelReadOutcome(eventsResult);
-			if (outcome === 'fail') setMessage(eventsResult.message);
-			return outcome;
-		}
-		const messagesResult = await panelGet<BotLoopMessagesResponse>(messagePath, signal);
+		messageQuery.set("panel", "1");
+		if (requestedPage > 1) messageQuery.set("page", String(requestedPage));
+		if (eventCursorKnownRef.current) messageQuery.set("afterEvent", String(latestPersistentEventSeqRef.current));
+		const messagePath = `/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages?${messageQuery.toString()}`;
+		const messagesResult = await panelGet<PanelMessagesResponse>(messagePath, signal);
 		if (readStale(signal, generation)) return 'aborted';
 		if (!messagesResult.ok) {
 			const outcome = panelReadOutcome(messagesResult);
 			if (outcome === 'fail') setMessage(messagesResult.message);
 			return outcome;
 		}
+		const data = messagesResult.data;
+		if (data.kind !== 'panel' || !Number.isInteger(data.through) || data.through < 0) return 'fail';
+		rememberStatus(panelStatus(data.status));
+		const baselineSnapshot = eventsBaselinePendingRef.current;
+		if (baselineSnapshot) eventsBaselinePendingRef.current = false;
+		for (const event of data.events) {
+			if (event.type === 'tick_completed' || event.type === 'tick_failed' || event.type === 'tick_stopped') {
+				rememberEndedRun(event.runId, { requestUsage: !baselineSnapshot });
+			}
+		}
+		const dropStaleStarts = !eventCursorReadyRef.current;
+		notePanelThrough(data.through);
+		setEvents((current) => mergeLifecycleEvents(current, data.events, {
+			activeRunId: data.status.activeRunId,
+			dropStaleStarts,
+		}));
+		setLoopEntries(current => current.filter(entry => entry.kind !== 'live' || !endedRunsRef.current.has(entry.runId)));
 		{
-			const page = messagesResult.data.page;
+			const page = data.page;
 			const returnedSource = page.pages.find((item) => item.page === page.currentPage)?.sourceCompactionSeq ?? null;
 			if (options.expectedSourceCompactionSeq !== undefined && returnedSource !== options.expectedSourceCompactionSeq) {
 				if (readStale(signal, generation)) return 'aborted';
@@ -872,7 +913,7 @@ export function BotRuntimePanel({
 				return 'follow';
 			}
 			const hasNewArchive = Object.keys(page.compactionPageBySeq).some(seq => !compactionSourcesRef.current.has(seq));
-			if (anchoredSource === null && options.watchedMessageSeq !== undefined && hasNewArchive && !messagesResult.data.messages.some(message => message.seq === options.watchedMessageSeq)) {
+			if (anchoredSource === null && options.watchedMessageSeq !== undefined && hasNewArchive && !data.messages.some(message => message.seq === options.watchedMessageSeq)) {
 				// Active context has no stable page source. Follow a retained row when compaction moves it.
 				const retained = await panelGet<BotLoopMessageLogsResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages/${options.watchedMessageSeq}/logs`, signal);
 				if (readStale(signal, generation)) return 'aborted';
@@ -900,24 +941,6 @@ export function BotRuntimePanel({
 				}
 			}
 			if (readStale(signal, generation)) return 'aborted';
-			rememberStatus(statusResult.data.status);
-			for (const event of eventsResult.data.events) rememberPersistentEventSeq(event);
-			// The events route returns a retained snapshot. A row that arrived on the
-			// socket and is absent here was deleted or cleared while the panel was
-			// catching up, so the snapshot replaces the list.
-			setEvents(eventsResult.data.events);
-			// The first applied snapshot after mount or a bot switch lists runs that
-			// already ended. Record them without a usage request. The usage request
-			// from that open covers this state. Later snapshots still request usage
-			// when a run ends while the page is open.
-			const baselineSnapshot = eventsBaselinePendingRef.current;
-			if (baselineSnapshot) eventsBaselinePendingRef.current = false;
-			for (const event of eventsResult.data.events) {
-				if (event.type === 'tick_completed' || event.type === 'tick_failed' || event.type === 'tick_stopped') {
-					rememberEndedRun(event.runId, { requestUsage: !baselineSnapshot });
-				}
-			}
-			setLoopEntries(current => current.filter(entry => entry.kind !== 'live' || !endedRunsRef.current.has(entry.runId)));
 			selectedPageUnresolvedRef.current = false;
 			currentLoopPageRef.current = page.currentPage;
 			currentLoopSourceCompactionSeqRef.current = returnedSource;
@@ -934,11 +957,11 @@ export function BotRuntimePanel({
 				if (update.revision <= streamRevisionAtStart) liveUpdatesRef.current.delete(id);
 				else update.deltas = update.deltas.filter(delta => delta.arrival > streamRevisionAtStart);
 			}
-			streamSnapshotEntriesRef.current = new Map(messagesResult.data.entries.flatMap(entry => (entry.kind === 'live' || entry.kind === 'message') && entry.requestId ? [[entry.requestId, entry] as const] : []));
+			streamSnapshotEntriesRef.current = new Map(data.entries.flatMap(entry => (entry.kind === 'live' || entry.kind === 'message') && entry.requestId ? [[entry.requestId, entry] as const] : []));
 			const retainedUpdates = new Map([...liveUpdatesRef.current].map(([id, update]) => [id, { ...update, deltas: [...update.deltas] }]));
 			const endedRuns = new Set(endedRunsRef.current);
 			setLoopEntries(current => {
-				const entries = messagesResult.data.entries.filter(entry => entry.kind !== 'live' || !endedRuns.has(entry.runId));
+				const entries = data.entries.filter(entry => entry.kind !== 'live' || !endedRuns.has(entry.runId));
 				if (page.currentPage !== 1) return entries;
 				const newer = current.filter((entry): entry is Extract<AgentLogEntry, { kind: 'live' }> => entry.kind === 'live' && !endedRuns.has(entry.runId) && (retainedUpdates.get(entry.requestId)?.revision ?? 0) > streamRevisionAtStart);
 				const ids = new Set(entries.flatMap(entry => entry.kind === 'message' || entry.kind === 'live' ? entry.requestId ? [entry.requestId] : [] : entry.kind === 'notice' && entry.notice.kind === 'request_failed' ? [entry.notice.requestId] : []));
@@ -964,15 +987,17 @@ export function BotRuntimePanel({
 				}), ...newer.filter(entry => !ids.has(entry.requestId)).map(entry => mergeLive(entry))];
 			});
 			if (page.currentPage === 1) {
-				for (const loopMessage of messagesResult.data.messages) {
-					rememberLoopMessageSeq(loopMessage);
-				}
-				setLoopMessages((current) => mergeLoopMessages(current, messagesResult.data.messages));
+				setLoopMessages((current) => mergeLoopMessages(current, data.messages));
 			} else {
-				setLoopMessages(messagesResult.data.messages);
+				setLoopMessages(data.messages);
 			}
 			if (planRef.current?.token === tokenAtStart) planRef.current = null;
-			rememberSnapshot(page, messagesResult.data.messages);
+			rememberSnapshot(page, data.messages);
+			// The snapshot did not reach a frame that arrived while it was loading.
+			// One later read uses the acknowledged cursor. A miss does not jump ahead.
+			if (!cursorReadyAtStart && socketHighRef.current !== null && socketHighRef.current > latestPersistentEventSeqRef.current) {
+				void requestPage('soon');
+			}
 			return 'ok';
 		}
 	}
@@ -1154,18 +1179,6 @@ export function BotRuntimePanel({
 		queuePagePlan({ page: 1 });
 		await requestPage('now');
 		setStartingTick(false);
-	}
-
-	function rememberPersistentEventSeq(event: BotRuntimeEvent): void {
-		if (Number.isInteger(event.seq)) {
-			latestPersistentEventSeqRef.current = Math.max(latestPersistentEventSeqRef.current, event.seq);
-		}
-	}
-
-	function rememberLoopMessageSeq(loopMessage: BotLoopMessage): void {
-		if (Number.isInteger(loopMessage.seq) && !isLiveProviderLoopMessage(loopMessage)) {
-			latestLoopMessageSeqRef.current = Math.max(latestLoopMessageSeqRef.current, loopMessage.seq);
-		}
 	}
 
 	async function setLoopEnabled(enabled: boolean): Promise<void> {
@@ -1375,8 +1388,6 @@ export function BotRuntimePanel({
 			setLoopMessagePage(null);
 			setOpenLoopMessageLogs(null);
 			setDeletingLoopMessageSeq(null);
-			latestPersistentEventSeqRef.current = 0;
-			latestLoopMessageSeqRef.current = 0;
 			currentLoopPageRef.current = 1;
 			currentLoopSourceCompactionSeqRef.current = null;
 			setMessage(`Reset ${result.data.cleared.messages ?? 0} loop chat messages and ${result.data.cleared.events} legacy events.`);

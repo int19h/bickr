@@ -87,6 +87,30 @@ export type BotRuntimeEvent = {
 	compactedBy?: number;
 };
 
+/** Tick lifecycle rows the loop panel keeps. Other event types stay on the socket. */
+export const panelLifecycleEventTypes = [
+	"tick_started",
+	"tick_stop_requested",
+	"tick_stopped",
+	"tick_completed",
+	"tick_failed",
+] as const;
+
+export type PanelLifecycleEventType = (typeof panelLifecycleEventTypes)[number];
+
+export type PanelLifecycleEvent = {
+	seq: number;
+	runId: string;
+	createdAt: string;
+	type: PanelLifecycleEventType;
+};
+
+const panelLifecycleEventTypeSet: ReadonlySet<string> = new Set(panelLifecycleEventTypes);
+
+export function isPanelLifecycleEventType(type: string): type is PanelLifecycleEventType {
+	return panelLifecycleEventTypeSet.has(type);
+}
+
 export type BotInferenceSubmissionPurpose = "loop" | "compaction";
 
 export type BotInferenceSubmissionToolCall = {
@@ -455,6 +479,16 @@ export type BotRuntimeStatus = {
 	lastRunAt?: string;
 	nextDueAt?: string | null;
 	lastError?: string;
+};
+
+/** Status fields the loop panel paints. Census, last error, and last run time stay off this reply. */
+export type PanelRuntimeStatus = Pick<BotRuntimeStatus, "botId" | "enabled" | "status"> & Partial<Pick<BotRuntimeStatus, "activeRunId" | "pendingStopRunId" | "stopState" | "nextDueAt">>;
+
+export type PanelMessagesResponse = BotLoopMessagesResponse & {
+	kind: "panel";
+	status: PanelRuntimeStatus;
+	through: number;
+	events: PanelLifecycleEvent[];
 };
 
 export type BotRuntimeStopResult =

@@ -203,6 +203,8 @@ import {
 	type BotRuntimeEvent,
 	type BotRuntimeEventType,
 	type BotRuntimeStatus,
+	type PanelLifecycleEvent,
+	type PanelRuntimeStatus,
 	type BotRuntimeStopResult,
 	type BotSearchResult,
 	type BotSummary,
@@ -2512,9 +2514,29 @@ export class BotRuntime {
 			const after = Number(url.searchParams.get('after') ?? 0);
 			const page = Number(url.searchParams.get('page') ?? 1);
 			const input = { after: Number.isFinite(after) ? after : 0, page: Number.isFinite(page) ? page : 1 };
+			const panel = url.searchParams.get('panel') === '1';
 			const { rows, page: pageInfo } = this.runtimeMessageStore().loopMessagePageRows(input);
 			const context = await this.resultRenderContextForRows(botId, rows);
-			return ok(this.loopMessagesPage(context, input, { rows, page: pageInfo }));
+			if (!panel) return ok(this.loopMessagesPage(context, input, { rows, page: pageInfo }));
+			// Status is a D1 read. The event window is taken after it, so the cursor
+			// covers rows written while that read was in flight.
+			const status = await this.readStatus(botId);
+			const log = this.runtimeEventsStore().logEvents(panelAfterEvent(url.searchParams.get('afterEvent')));
+			const pageBody = this.loopMessagesPage(context, input, { rows, page: pageInfo });
+			return ok({
+				kind: 'panel' as const,
+				messages: pageBody.messages,
+				entries: pageBody.entries,
+				page: pageBody.page,
+				status: panelStatusReply(status),
+				through: log.through,
+				events: log.events.map((event): PanelLifecycleEvent => ({
+					seq: event.seq,
+					runId: event.runId,
+					createdAt: event.createdAt,
+					type: event.type,
+				})),
+			});
 		}
 
 		if (request.method === 'GET' && url.pathname.endsWith('/inference-logs')) {
@@ -2860,15 +2882,19 @@ export class BotRuntime {
 		const pair = new WebSocketPair();
 		const [client, server] = Object.values(pair);
 		this.state.acceptWebSocket(server, [botId]);
-		const messageBackfill = runtimeMonitorBackfillCursor(url, 'afterMessage');
-		const eventBackfill = runtimeMonitorBackfillCursor(url, 'afterEvent');
-		const rows = this.runtimeMessageStore().loopMessageRowsForPage(null, messageBackfill.afterSeq, messageBackfill.initialLimit);
-		const context = await this.resultRenderContextForRows(botId, rows);
-		for (const message of this.loopMessagesAfter(context, messageBackfill.afterSeq, messageBackfill.initialLimit, rows)) {
-			server.send(JSON.stringify({ type: 'loop_message', loopMessage: message }));
-		}
-		for (const event of this.eventsAfter(eventBackfill.afterSeq, eventBackfill.initialLimit)) {
-			server.send(JSON.stringify({ type: 'event', event }));
+		// The panel asks for replay=0 and catches up with one HTTP read after subscribe.
+		// Every other caller keeps the message and event backfill.
+		if (url.searchParams.get('replay') !== '0') {
+			const messageBackfill = runtimeMonitorBackfillCursor(url, 'afterMessage');
+			const eventBackfill = runtimeMonitorBackfillCursor(url, 'afterEvent');
+			const rows = this.runtimeMessageStore().loopMessageRowsForPage(null, messageBackfill.afterSeq, messageBackfill.initialLimit);
+			const context = await this.resultRenderContextForRows(botId, rows);
+			for (const message of this.loopMessagesAfter(context, messageBackfill.afterSeq, messageBackfill.initialLimit, rows)) {
+				server.send(JSON.stringify({ type: 'loop_message', loopMessage: message }));
+			}
+			for (const event of this.eventsAfter(eventBackfill.afterSeq, eventBackfill.initialLimit)) {
+				server.send(JSON.stringify({ type: 'event', event }));
+			}
 		}
 		return new Response(null, { status: 101, webSocket: client });
 	}
@@ -9914,6 +9940,26 @@ export type RuntimeMonitorBackfillCursor = {
 export function runtimeMonitorBackfillCursor(url: URL, cursorName: 'afterMessage' | 'afterEvent'): RuntimeMonitorBackfillCursor {
 	const afterSeq = positiveCursorValue(url.searchParams.get(cursorName)) ?? positiveCursorValue(url.searchParams.get('after')) ?? 0;
 	return afterSeq > 0 ? { afterSeq } : { afterSeq: 0, initialLimit: runtimeMonitorInitialBackfillLimit };
+}
+
+/** A missing or non-digit cursor is the first panel load. Zero is a real cursor. */
+export function panelAfterEvent(value: string | null): number | undefined {
+	if (value === null || !/^\d+$/.test(value)) return undefined;
+	const parsed = Number(value);
+	if (!Number.isSafeInteger(parsed)) return undefined;
+	return parsed;
+}
+
+function panelStatusReply(status: BotRuntimeStatus): PanelRuntimeStatus {
+	return {
+		botId: status.botId,
+		enabled: status.enabled,
+		status: status.status,
+		...(status.activeRunId !== undefined ? { activeRunId: status.activeRunId } : {}),
+		...(status.pendingStopRunId !== undefined ? { pendingStopRunId: status.pendingStopRunId } : {}),
+		...(status.stopState !== undefined ? { stopState: status.stopState } : {}),
+		...(status.nextDueAt !== undefined ? { nextDueAt: status.nextDueAt } : {}),
+	};
 }
 
 function positiveCursorValue(value: string | null): number | undefined {
