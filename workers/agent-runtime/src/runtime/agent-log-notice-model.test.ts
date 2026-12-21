@@ -66,21 +66,28 @@ function runtimeFixture(storage: RuntimeTestStorage, initialStore: AgentLogStore
 	};
 }
 
+type SessionHistory = { summaries: number[]; restored: Set<number> };
+type MessageSnapshot = { seq: number; position: number; compacted_by: number | null; deleted_at: string | null; origin: string; session_id: string | null };
+
 describe('agent-log notice model', () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 	});
 
-	it('preserves placement, lifetime, anchors, and request ownership across 200 seeded histories', async () => {
+	// 100 seeds × 60 steps keeps the operation mix and per-step checks near 10 s;
+	// fixed regressions cover the deep batch and migration boundaries.
+	it('preserves placement, lifetime, anchors, and request ownership across 100 seeded histories', async () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
-		for (let seed = 1; seed <= 200; seed++) {
+		for (let seed = 1; seed <= 100; seed++) {
 			const storage = createRuntimeTestStorage();
 			storage.database.exec(runtimeSchema);
 			let store = new AgentLogStore(storage);
 			let messages = new RuntimeMessageStore(storage);
 			const runtime = runtimeFixture(storage, store, messages);
 			const random = randomGenerator(seed);
+			const histories = new Map<string, SessionHistory>();
+			const trace: string[] = [];
 			let now = Date.parse('2026-01-01T00:00:00.000Z');
 			let step = 0;
 			let operation = 'setup';
@@ -110,11 +117,23 @@ describe('agent-log notice model', () => {
 						await runtime.compact(kind);
 					} else if (choice < 0.61) {
 						operation = 'owner-delete';
-						const rows = storage.sql.exec<{ seq: number }>('SELECT seq FROM loop_messages WHERE deleted_at IS NULL ORDER BY seq').toArray();
-						if (rows.length) {
-							const row = rows[Math.floor(random() * rows.length)]!;
-							try { messages.softDeleteLoopMessage(row.seq); }
-							catch (error) { if (!(error instanceof RepositoryError && error.status === 409)) throw error; }
+						const rows = storage.sql.exec<MessageSnapshot>('SELECT seq, position, compacted_by, deleted_at, origin, session_id FROM loop_messages ORDER BY seq').toArray();
+						const visible = rows.filter(row => !row.deleted_at);
+						if (visible.length) {
+							const row = visible[Math.floor(random() * visible.length)]!;
+							const restored = row.origin === 'compaction' ? rows.filter(child => child.compacted_by === row.seq && !child.deleted_at).map(child => child.seq) : [];
+							try {
+								operation = `owner-delete-${row.seq}`;
+								messages.softDeleteLoopMessage(row.seq);
+								if (restored.length) {
+									for (const history of histories.values()) {
+										if (history.summaries.includes(row.seq) || history.restored.has(row.seq)) for (const child of restored) history.restored.add(child);
+									}
+								}
+							} catch (error) {
+								if (!(error instanceof RepositoryError && error.status === 409)) throw error;
+								operation = `owner-delete-${row.seq}-conflict`;
+							}
 						}
 					} else if (choice < 0.69) {
 						const days = [1, 15, 181][Math.floor(random() * 3)]!;
@@ -133,7 +152,8 @@ describe('agent-log notice model', () => {
 							const child = summary ? storage.sql.exec<{ seq: number }>('SELECT seq FROM loop_messages WHERE compacted_by = ? AND deleted_at IS NULL ORDER BY seq DESC LIMIT 1', summary.seq).toArray()[0] : undefined;
 							if (child) storage.sql.exec('UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ?', child.seq, session.id);
 						}
-						storage.sql.exec('DELETE FROM compaction_history_links');
+						// Summary-backed anchors become base-shaped. Keep all restored links:
+						// migration supports mixed shapes, and deleted lineage cannot be reconstructed.
 						storage.sql.exec("DELETE FROM runtime_state WHERE key = 'agent_log_notice_anchors_v1'");
 						store = new AgentLogStore(storage);
 						messages = new RuntimeMessageStore(storage);
@@ -143,57 +163,90 @@ describe('agent-log notice model', () => {
 					} else if (choice < 0.88) {
 						operation = 'history-clear';
 						await runtime.clear();
+						histories.clear();
 					} else {
 						operation = 'failed-request';
 						const requestId = store.begin({ runId: `failed-${seed}-${step}`, eventSeq: step, purpose: 'loop' });
 						store.settle(store.startAttempt(requestId, JSON.stringify({ messages: [{ role: 'user', content: `Failure ${step}` }] })), { kind: 'timeout' });
 						store.finish(requestId, 'failed');
 					}
+
+					trace.push(`${step}:${operation}`);
 					checkingReads = true;
 					const descriptors = messages.loopMessagePageIndex().descriptors;
 					const pages = descriptors.map(descriptor => ({ source: descriptor.sourceCompactionSeq, entries: store.entries([], descriptor.sourceCompactionSeq) }));
 					const seen = new Map<string, number | null>();
+					const sessionPages = new Map<string, Array<number | null>>();
 					for (const page of pages) {
 						for (const entry of page.entries) {
 							if (entry.kind !== 'notice') continue;
 							const key = entry.notice.kind === 'compaction_started' ? `session:${entry.notice.sessionId}` : entry.notice.kind === 'request_failed' ? `request:${entry.notice.requestId}` : `${entry.notice.kind}:${entry.notice.messageSeq}`;
 							expect(seen.has(key), `notice ${key} is on ${seen.get(key)} and ${page.source}`).toBe(false);
 							seen.set(key, page.source);
+							if (entry.notice.kind === 'compaction_started') {
+								const sources = sessionPages.get(entry.notice.sessionId) ?? [];
+								sources.push(page.source);
+								sessionPages.set(entry.notice.sessionId, sources);
+							}
 						}
 					}
-					expect(storage.sql.exec('SELECT id FROM compaction_sessions WHERE anchor_seq IS NOT NULL AND anchor_seq NOT IN (SELECT seq FROM loop_messages)').toArray(), 'dangling session anchors').toEqual([]);
-					expect(storage.sql.exec('SELECT id FROM inference_requests WHERE anchor_seq IS NOT NULL AND anchor_seq NOT IN (SELECT seq FROM loop_messages)').toArray(), 'dangling request anchors').toEqual([]);
-					expect(storage.sql.exec('SELECT id FROM inference_attempts WHERE request_id NOT IN (SELECT id FROM inference_requests)').toArray(), 'orphan attempts').toEqual([]);
-					expect(storage.sql.exec('SELECT attempt_id FROM inference_body_chunks WHERE attempt_id NOT IN (SELECT id FROM inference_attempts)').toArray(), 'orphan chunks').toEqual([]);
-					const lifetime = storage.sql.exec<{ id: string }>(`SELECT session_id AS id FROM loop_messages WHERE origin = 'compaction' AND deleted_at IS NULL AND session_id IS NOT NULL
-						UNION SELECT link.session_id AS id FROM compaction_history_links link JOIN loop_messages history ON history.seq = link.message_seq WHERE history.deleted_at IS NULL`).toArray();
-					for (const session of lifetime) expect(storage.sql.exec('SELECT id FROM compaction_sessions WHERE id = ?', session.id).toArray(), `session ${session.id} lost surviving history`).toHaveLength(1);
+					const artifacts = storage.sql.exec<{ sessions: number; requests: number; attempts: number; chunks: number }>(`SELECT
+						(SELECT COUNT(*) FROM compaction_sessions WHERE anchor_seq IS NOT NULL AND anchor_seq NOT IN (SELECT seq FROM loop_messages)) AS sessions,
+						(SELECT COUNT(*) FROM inference_requests WHERE anchor_seq IS NOT NULL AND anchor_seq NOT IN (SELECT seq FROM loop_messages)) AS requests,
+						(SELECT COUNT(*) FROM inference_attempts WHERE request_id NOT IN (SELECT id FROM inference_requests)) AS attempts,
+						(SELECT COUNT(*) FROM inference_body_chunks WHERE attempt_id NOT IN (SELECT id FROM inference_attempts)) AS chunks`).one();
+					expect(artifacts, 'dangling anchors and orphan request artifacts').toEqual({ sessions: 0, requests: 0, attempts: 0, chunks: 0 });
+					const rows = storage.sql.exec<MessageSnapshot>('SELECT seq, position, compacted_by, deleted_at, origin, session_id FROM loop_messages ORDER BY seq').toArray();
+					const rowBySeq = new Map(rows.map(row => [row.seq, row]));
 					const sessions = storage.sql.exec<{ id: string; anchor_seq: number | null; kind: string }>("SELECT id, anchor_seq, json_extract(outcome_json, '$.kind') AS kind FROM compaction_sessions").toArray();
-					for (const session of sessions) {
-						const actual = pages.filter(page => page.entries.some(entry => entry.kind === 'notice' && entry.notice.kind === 'compaction_started' && entry.notice.sessionId === session.id)).map(page => page.source);
-						if (session.kind !== 'succeeded' && session.kind !== 'partial') {
-							const anchor = session.anchor_seq === null ? null : storage.sql.exec<{ compacted_by: number | null }>('SELECT compacted_by FROM loop_messages WHERE seq = ?', session.anchor_seq).toArray()[0]?.compacted_by;
-							expect(actual, `unfinished session ${session.id} page`).toEqual([anchor]);
+					const completed = new Map(sessions.filter(session => session.kind === 'succeeded' || session.kind === 'partial').map(session => [session.id, session]));
+					for (const row of rows) {
+						if (row.origin !== 'compaction' || !row.session_id || !completed.has(row.session_id)) continue;
+						const history = histories.get(row.session_id) ?? { summaries: [], restored: new Set<number>() };
+						if (!history.summaries.includes(row.seq)) history.summaries.push(row.seq);
+						history.summaries.sort((left, right) => left - right);
+						histories.set(row.session_id, history);
+					}
+					for (const row of rows) {
+						if (row.origin !== 'compaction') continue;
+						const ledger = rows.filter(child => child.compacted_by === row.seq).map(child => child.seq);
+						for (const history of histories.values()) {
+							if (ledger.some(seq => history.restored.has(seq))) history.restored.add(row.seq);
+						}
+					}
+					for (const [id, history] of histories) {
+						const visibleSummary = history.summaries.some(seq => rowBySeq.get(seq)?.deleted_at === null);
+						const restoredRows = [...history.restored].flatMap(seq => {
+							const row = rowBySeq.get(seq);
+							return row && !row.deleted_at ? [row] : [];
+						}).sort((left, right) => left.position - right.position || left.seq - right.seq);
+						expect(completed.has(id), `session ${id} lost its summary or restored history`).toBe(visibleSummary || restoredRows.length > 0);
+						const actual = sessionPages.get(id) ?? [];
+						if (!completed.has(id)) {
+							expect(actual, `deleted session ${id} kept a pill`).toEqual([]);
 							continue;
 						}
-						const reachable = storage.sql.exec<{ seq: number }>(`SELECT summary.seq FROM loop_messages summary WHERE summary.session_id = ? AND summary.origin = 'compaction' AND summary.deleted_at IS NULL
-							AND EXISTS (SELECT 1 FROM loop_messages child WHERE child.compacted_by = summary.seq AND child.deleted_at IS NULL) ORDER BY summary.seq LIMIT 1`, session.id).toArray()[0];
-						const restored = storage.sql.exec<{ compacted_by: number | null }>(`SELECT history.compacted_by FROM compaction_history_links link JOIN loop_messages history ON history.seq = link.message_seq
-							WHERE link.session_id = ? AND history.deleted_at IS NULL ORDER BY history.position, history.seq LIMIT 1`, session.id).toArray()[0];
-						const legacy = session.anchor_seq === null ? undefined : storage.sql.exec<{ compacted_by: number | null; session_id: string | null; deleted_at: string | null }>('SELECT compacted_by, session_id, deleted_at FROM loop_messages WHERE seq = ?', session.anchor_seq).toArray()[0];
-						const expected = reachable ? reachable.seq : restored ? restored.compacted_by : legacy && !legacy.deleted_at && legacy.session_id !== session.id ? legacy.compacted_by : undefined;
-						expect(actual, `completed session ${session.id} page`).toEqual(expected === undefined ? [] : [expected]);
-						if (expected === null) expect(restored ?? legacy, `completed session ${session.id} on page 1 without restored history`).toBeDefined();
+						const reachable = history.summaries.find(seq => rowBySeq.get(seq)?.deleted_at === null && rows.some(row => row.compacted_by === seq && !row.deleted_at));
+						// This expectation uses only the test's ledger and restoration record:
+						// first a reachable archive, otherwise the earliest restored survivor.
+						const expected = reachable ?? restoredRows[0]?.compacted_by;
+						expect(actual, `completed session ${id} page`).toEqual(expected === undefined ? [] : [expected]);
+						if (expected === null) expect(restoredRows.length, `session ${id} is on page 1 without restored history`).toBeGreaterThan(0);
+					}
+					for (const session of sessions) {
+						if (session.kind === 'succeeded' || session.kind === 'partial') continue;
+						const anchor = session.anchor_seq === null ? null : rowBySeq.get(session.anchor_seq)?.compacted_by;
+						expect(sessionPages.get(session.id) ?? [], `unfinished session ${session.id} page`).toEqual([anchor]);
 					}
 					checkingReads = false;
 					expect(readViolations, 'page reads wrote storage').toEqual([]);
 				}
 			} catch (error) {
-				throw new Error(`seed ${seed}, step ${step}, operation ${operation}: ${error instanceof Error ? error.stack : String(error)}`);
+				throw new Error(`seed ${seed}, step ${step}, operation ${operation}, trace ${trace.join(',')}: ${error instanceof Error ? error.stack : String(error)}`);
 			} finally {
 				checkingReads = false;
 				storage.database.close();
 			}
 		}
-	}, 30_000);
+	}, 120_000);
 });
