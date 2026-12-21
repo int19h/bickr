@@ -2406,4 +2406,157 @@ describe('read demands', () => {
 	it('refreshes a session dialog after an app switch whose early detail read is still pending', async () => {
 		await runManualCompactionDialog('pending-on-return');
 	});
+
+	async function runTwoBatchSessionDialog(mode: 'blocked-monitor' | 'lost-monitor'): Promise<void> {
+		runtimeStatus = 'idle';
+		await act(async () => root.unmount());
+		vi.useFakeTimers({ now: Date.now() });
+		pendingMessages = [];
+		pendingSessions = [];
+		pendingLogs = [];
+		MonitorSocket.instances = [];
+		root = createRoot(container);
+		await act(async () => root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />));
+		const sessionId = 'batch-session';
+		const summary = (seq: number, text: string): BotLoopMessage => ({ ...loopMessage(seq, text), origin: 'compaction', runId: 'batch-run' });
+		const summaryEntry = (message: BotLoopMessage): AgentLogEntry => ({
+			kind: 'message',
+			position: message.seq,
+			message,
+			author: { kind: 'compaction_summary' },
+			requestId: null,
+			sessionId,
+			attempts: null,
+		});
+		const first = summary(3, 'First batch summary');
+		const second = summary(4, 'Second batch summary');
+		const kept = loopMessage(2, 'Message that stays beside the first summary');
+		const pendingNotice: AgentLogEntry = {
+			kind: 'notice',
+			position: 3.5,
+			notice: {
+				kind: 'compaction_started',
+				sessionId,
+				outcome: { kind: 'pending' },
+				createdAt: sessionFixture.createdAt,
+				requestCount: 2,
+				attemptCount: 2,
+			},
+		};
+		const midPages = [
+			{ page: 1, isNewest: true, messageCount: 2, fromSeq: 2, toSeq: 3, olderPage: 2 },
+			{ page: 2, isNewest: false, messageCount: 1, fromSeq: 1, toSeq: 1, sourceCompactionSeq: 3, newerPage: 1 },
+		];
+		const donePages = [
+			{ page: 1, isNewest: true, messageCount: 2, fromSeq: 3, toSeq: 4, olderPage: 2 },
+			{ page: 2, isNewest: false, messageCount: 1, fromSeq: 2, toSeq: 2, sourceCompactionSeq: 4, newerPage: 1 },
+			{ page: 3, isNewest: false, messageCount: 1, fromSeq: 1, toSeq: 1, sourceCompactionSeq: 3, newerPage: 1 },
+		];
+		const sessionBody = (done: boolean) => json({
+			ok: true,
+			data: {
+				session: {
+					...sessionFixture,
+					id: sessionId,
+					outcome: done ? { kind: 'succeeded' as const, summarySeq: 4 } : { kind: 'pending' as const },
+				},
+			},
+		});
+		const advance = async (ms: number): Promise<void> => {
+			await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+		};
+		if (mode === 'blocked-monitor') await advance(3_100);
+		else await act(async () => MonitorSocket.instances[0]!.open());
+		await act(async () => pendingMessages[0]!.resolve({
+			messages: [first, kept],
+			entries: [summaryEntry(first), {
+				kind: 'message',
+				position: kept.seq,
+				message: kept,
+				author: { kind: 'model' },
+				requestId: null,
+				sessionId: null,
+				attempts: null,
+			}, pendingNotice],
+			page: page(1, { 3: 2 }, midPages),
+			through: 2,
+		}));
+		const open = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Open the session log');
+		await act(async () => open?.click());
+		expect(pendingSessions[0]?.path).toContain(sessionId);
+		await act(async () => pendingSessions[0]!.resolve(sessionBody(false)));
+		expect(container.querySelector('.modal')?.textContent).toContain('Compaction in progress');
+		if (mode === 'lost-monitor') await act(async () => MonitorSocket.instances[0]!.close());
+		let next = 1;
+		let details = 1;
+		for (let step = 0; step < 2; step += 1) {
+			await advance(61_000);
+			while (next < pendingMessages.length) {
+				const index = next;
+				next += 1;
+				await act(async () => pendingMessages[index]!.resolve({
+					messages: [first, second],
+					entries: [summaryEntry(first), summaryEntry(second)],
+					page: page(1, { 3: 3, 4: 2 }, donePages),
+					through: 2,
+				}));
+			}
+			while (details < pendingSessions.length) {
+				const index = details;
+				details += 1;
+				await act(async () => pendingSessions[index]!.resolve(sessionBody(true)));
+			}
+		}
+		expect(container.querySelectorAll('.tint-summary')).toHaveLength(2);
+		expect(container.querySelector('.modal')?.textContent ?? '').toContain('Compaction succeeded');
+		expect(container.querySelector('.modal')?.textContent ?? '').not.toContain('Compaction in progress');
+	}
+
+	it('refreshes a pending session dialog when a disconnected poll no longer shows the compaction notice', async () => {
+		await runTwoBatchSessionDialog('blocked-monitor');
+	});
+
+	it('refreshes a pending session dialog after the monitor drops and the notice leaves the page', async () => {
+		await runTwoBatchSessionDialog('lost-monitor');
+	});
+
+	it('makes no reads while a settled dialog stays open on a connected idle page', async () => {
+		runtimeStatus = 'idle';
+		await remount(bot, { fakeTimers: true });
+		const message = { ...loopMessage(3, 'Settled summary'), origin: 'compaction' as const, runId: 'settled-run' };
+		await act(async () => pendingMessages[0]!.resolve({
+			messages: [message],
+			entries: [{
+				kind: 'message',
+				position: 3,
+				message,
+				author: { kind: 'compaction_summary' },
+				requestId: null,
+				sessionId: 'settled-session',
+				attempts: null,
+			}],
+			page: page(1, {}, [{ page: 1, isNewest: true, messageCount: 1, fromSeq: 3, toSeq: 3 }]),
+		}));
+		const open = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Open the session log');
+		await act(async () => open?.click());
+		await act(async () => pendingSessions[0]!.resolve(json({
+			ok: true,
+			data: { session: { ...sessionFixture, id: 'settled-session', outcome: { kind: 'succeeded', summarySeq: 3 } } },
+		})));
+		expect(container.querySelector('.modal')?.textContent).toContain('Compaction succeeded');
+		const pages = pendingMessages.length;
+		const sessions = pendingSessions.length;
+		const requests = pendingRequests.length;
+		const usage = tokenUsagePaths.length;
+		const socket = MonitorSocket.instances.at(-1)!;
+		// A silent socket closes itself after 45 seconds. A pong keeps this visit connected past the idle poll.
+		for (let step = 0; step < 4; step += 1) {
+			await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+			await act(async () => socket.emit({ type: 'pong' }));
+		}
+		expect(pendingMessages).toHaveLength(pages);
+		expect(pendingSessions).toHaveLength(sessions);
+		expect(pendingRequests).toHaveLength(requests);
+		expect(tokenUsagePaths).toHaveLength(usage);
+	});
 });

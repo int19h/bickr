@@ -108,10 +108,6 @@ function detailReadKey(kind: DetailReadKind, generation: number, id: string): st
 	return `${kind}:${generation}:${id}`;
 }
 
-function isSettledRunEvent(type: string): boolean {
-	return type === 'tick_completed' || type === 'tick_failed' || type === 'tick_stopped';
-}
-
 function parseDetailReadKey(key: string): { kind: DetailReadKind; generation: number; id: string } | null {
 	const first = key.indexOf(':');
 	const second = first === -1 ? -1 : key.indexOf(':', first + 1);
@@ -147,12 +143,12 @@ export function BotRuntimePanel({
 	const [requestErrors, setRequestErrors] = useState(false);
 	const [sessionDetail, setSessionDetail] = useState<AgentLogCompactionSession | null>(null);
 	const pendingRequestIdRef = useRef<string | null>(null);
-	const pendingRequestRunIdRef = useRef<string | null>(null);
 	const pendingSessionIdRef = useRef<string | null>(null);
-	// The last settlement evidence already given a detail read. A pending answer does not
-	// block a later, different settlement. The same evidence does not queue a second read.
-	const queuedRequestObservationRef = useRef<string | null>(null);
-	const queuedSessionObservationRef = useRef<string | null>(null);
+	// The socket, read at page completion. React state can still be one render behind.
+	const monitorConnectedRef = useRef(false);
+	// Set when the socket opens. The next accepted page is the reconcile read.
+	const refreshDetailAfterPageRef = useRef(false);
+	const refreshOpenPendingDetailsRef = useRef<() => void>(() => {});
 	const [loopMessages, setLoopMessages] = useState<BotLoopMessage[]>([]);
 	const [loopMessagePage, setLoopMessagePage] = useState<BotLoopMessagePage | null>(null);
 	const [openLoopMessageLogs, setOpenLoopMessageLogs] = useState<BotLoopMessageLogsResponse | null>(null);
@@ -232,6 +228,14 @@ export function BotRuntimePanel({
 		snapshotKey: () => snapshotKeyRef.current,
 		isRunning: () => statusRef.current?.status === "running",
 	};
+	refreshOpenPendingDetailsRef.current = () => {
+		if (detailReadActiveRef.current) detailChangedDuringReadRef.current = true;
+		const generation = detailGenerationRef.current;
+		const requestId = pendingRequestIdRef.current;
+		if (requestId) void gateRef.current?.demandKeyed("detail", detailReadKey("request", generation, requestId));
+		const sessionId = pendingSessionIdRef.current;
+		if (sessionId) void gateRef.current?.demandKeyed("detail", detailReadKey("session", generation, sessionId));
+	};
 
 	useEffect(() => {
 		let closed = false;
@@ -300,10 +304,9 @@ export function BotRuntimePanel({
 		snapshotKeyRef.current = "";
 		planRef.current = null;
 		pendingRequestIdRef.current = null;
-		pendingRequestRunIdRef.current = null;
 		pendingSessionIdRef.current = null;
-		queuedRequestObservationRef.current = null;
-		queuedSessionObservationRef.current = null;
+		monitorConnectedRef.current = false;
+		refreshDetailAfterPageRef.current = false;
 		readGenerationRef.current += 1;
 
 		const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -371,12 +374,7 @@ export function BotRuntimePanel({
 		}
 
 		function refreshPendingDetails(): void {
-			noteDetailChange();
-			const generation = detailGenerationRef.current;
-			const requestId = pendingRequestIdRef.current;
-			if (requestId) void gate.demandKeyed("detail", detailReadKey("request", generation, requestId));
-			const sessionId = pendingSessionIdRef.current;
-			if (sessionId) void gate.demandKeyed("detail", detailReadKey("session", generation, sessionId));
+			refreshOpenPendingDetailsRef.current();
 		}
 
 		function noteMonitorReady(): void {
@@ -402,6 +400,8 @@ export function BotRuntimePanel({
 			clearHeartbeatTimer();
 			fallbackTimer = clearNamedTimer(fallbackTimer);
 			stableTimer = clearNamedTimer(stableTimer);
+			monitorConnectedRef.current = false;
+			refreshDetailAfterPageRef.current = false;
 			setConnected(false);
 			gate.setConnected(false);
 			gate.setVisible(false);
@@ -575,6 +575,7 @@ export function BotRuntimePanel({
 
 		function noteSocketDown(currentSocket: WebSocket): void {
 			if (closed || deliberate || socket !== currentSocket) return;
+			monitorConnectedRef.current = false;
 			setConnected(false);
 			gate.setConnected(false);
 			eventCursorReadyRef.current = false;
@@ -603,6 +604,8 @@ export function BotRuntimePanel({
 				}
 				noteMonitorOpened();
 				lastMonitorMessageAt = Date.now();
+				monitorConnectedRef.current = true;
+				refreshDetailAfterPageRef.current = true;
 				setConnected(true);
 				gate.setConnected(true);
 				fallbackTimer = clearNamedTimer(fallbackTimer);
@@ -610,7 +613,6 @@ export function BotRuntimePanel({
 				void refreshLog();
 				armInitialUsage();
 				noteMonitorReady();
-				refreshPendingDetails();
 				heartbeatTimer = window.setInterval(() => {
 					if (socket !== currentSocket || currentSocket.readyState !== WebSocket.OPEN) {
 						clearHeartbeatTimer();
@@ -1124,7 +1126,7 @@ export function BotRuntimePanel({
 			// Releases that arrived during this read are compared with the run it returned.
 			// Sequence-less frames that already called requestPage are not repeated here.
 			observeReleases(panelStatus(data.status), false);
-			noteAcceptedSnapshotDetail(attachedEntries, data.events, panelStatus(data.status));
+			noteAcceptedPageDetail();
 			return 'ok';
 		}
 	}
@@ -1166,96 +1168,31 @@ export function BotRuntimePanel({
 	}
 
 	function clearPendingDetail(kind: 'request' | 'session', id: string): void {
-		if (kind === 'request' && pendingRequestIdRef.current === id) {
-			pendingRequestIdRef.current = null;
-			pendingRequestRunIdRef.current = null;
-			queuedRequestObservationRef.current = null;
-		}
-		if (kind === 'session' && pendingSessionIdRef.current === id) {
-			pendingSessionIdRef.current = null;
-			queuedSessionObservationRef.current = null;
-		}
+		if (kind === 'request' && pendingRequestIdRef.current === id) pendingRequestIdRef.current = null;
+		if (kind === 'session' && pendingSessionIdRef.current === id) pendingSessionIdRef.current = null;
 	}
 
-	function queueDetailFollowUp(kind: 'request' | 'session', id: string, key: string, generation: number, pending: boolean, runIds: string[]): void {
+	function queueDetailFollowUp(kind: 'request' | 'session', id: string, key: string, generation: number, pending: boolean): void {
 		if (!pending) {
 			clearPendingDetail(kind, id);
 			detailChangedDuringReadRef.current = false;
 			return;
 		}
-		if (kind === 'request') {
-			pendingRequestIdRef.current = id;
-			pendingRequestRunIdRef.current = runIds[0] ?? null;
-		} else {
-			pendingSessionIdRef.current = id;
-		}
+		if (kind === 'request') pendingRequestIdRef.current = id;
+		else pendingSessionIdRef.current = id;
 		if (!detailChangedDuringReadRef.current || generation !== detailGenerationRef.current) return;
 		detailChangedDuringReadRef.current = false;
 		void gateRef.current?.demandKeyed('detail', key);
 	}
 
-	function statusEndsNamedRun(status: BotRuntimeStatus, runId: string | null): boolean {
-		if (status.status !== 'running') return true;
-		// A running visit with no active id does not prove that this run ended.
-		if (runId === null || status.activeRunId === undefined) return false;
-		return status.activeRunId !== runId;
-	}
-
-	function requestSettlementKey(id: string, runId: string | null, entries: AgentLogEntry[], events: PanelLifecycleEvent[], status: BotRuntimeStatus): string | null {
-		const parts: string[] = [];
-		for (const entry of entries) {
-			if (entry.kind === 'message' && entry.requestId === id) parts.push(`message:${entry.message.seq}`);
-		}
-		if (runId !== null) {
-			for (const event of events) {
-				if (isSettledRunEvent(event.type) && event.runId === runId) parts.push(`event:${event.type}:${event.seq}`);
-			}
-		}
-		if (statusEndsNamedRun(status, runId)) parts.push(`status:${status.status}:${status.activeRunId ?? ''}`);
-		if (parts.length === 0) return null;
-		parts.sort();
-		return parts.join('|');
-	}
-
-	function sessionSettlementKey(id: string, entries: AgentLogEntry[]): string | null {
-		// Manual compaction keeps the visit idle. The notice outcome is the session's own state.
-		let settled: string | null = null;
-		for (const entry of entries) {
-			if (entry.kind !== 'notice' || entry.notice.kind !== 'compaction_started' || entry.notice.sessionId !== id) continue;
-			const outcome = entry.notice.outcome;
-			if (outcome.kind === 'pending') continue;
-			if (outcome.kind === 'succeeded') settled = `notice:${id}:succeeded:${outcome.summarySeq}`;
-			else if (outcome.kind === 'partial') settled = `notice:${id}:partial:${outcome.summarySeqs.join(',')}:${outcome.failedBatchCount}`;
-			else if (outcome.kind === 'failed') settled = `notice:${id}:failed`;
-			else settled = `notice:${id}:skipped`;
-		}
-		return settled;
-	}
-
-	function queueSnapshotDetail(kind: 'request' | 'session', id: string, observation: string): void {
+	function noteAcceptedPageDetail(): void {
+		// A disconnected poll, and the page read that runs when the socket opens, each refresh a pending dialog once.
+		// Connected frames refresh the dialog themselves. The page body is not a settlement signal.
+		const reconcile = refreshDetailAfterPageRef.current;
+		if (monitorConnectedRef.current && !reconcile) return;
+		refreshDetailAfterPageRef.current = false;
 		if (!panelVisibleRef.current && !detailReadActiveRef.current) return;
-		const queued = kind === 'request' ? queuedRequestObservationRef : queuedSessionObservationRef;
-		if (queued.current === observation) return;
-		queued.current = observation;
-		// The read already in flight records one follow-up. Do not queue a second waiter.
-		if (detailReadActiveRef.current) {
-			detailChangedDuringReadRef.current = true;
-			return;
-		}
-		void gateRef.current?.demandKeyed('detail', detailReadKey(kind, detailGenerationRef.current, id));
-	}
-
-	function noteAcceptedSnapshotDetail(entries: AgentLogEntry[], events: PanelLifecycleEvent[], status: BotRuntimeStatus): void {
-		const requestId = pendingRequestIdRef.current;
-		if (requestId) {
-			const observation = requestSettlementKey(requestId, pendingRequestRunIdRef.current, entries, events, status);
-			if (observation) queueSnapshotDetail('request', requestId, observation);
-		}
-		const sessionId = pendingSessionIdRef.current;
-		if (sessionId) {
-			const observation = sessionSettlementKey(sessionId, entries);
-			if (observation) queueSnapshotDetail('session', sessionId, observation);
-		}
+		refreshOpenPendingDetailsRef.current();
 	}
 
 	async function runDetailRead(signal: AbortSignal, key: string): Promise<PanelReadOutcome> {
@@ -1298,7 +1235,7 @@ export function BotRuntimePanel({
 				return outcome;
 			}
 			setSessionDetail(result.data.session);
-			queueDetailFollowUp('session', id, key, generation, result.data.session.outcome.kind === 'pending', result.data.session.requests.map((request) => request.runId));
+			queueDetailFollowUp('session', id, key, generation, result.data.session.outcome.kind === 'pending');
 			return 'ok';
 		}
 		const id = parsed.id;
@@ -1310,7 +1247,7 @@ export function BotRuntimePanel({
 			return outcome;
 		}
 		setRequestDetail(result.data.request);
-		queueDetailFollowUp('request', id, key, generation, result.data.request.state === 'pending', [result.data.request.runId]);
+		queueDetailFollowUp('request', id, key, generation, result.data.request.state === 'pending');
 		return 'ok';
 	}
 
@@ -1515,10 +1452,7 @@ export function BotRuntimePanel({
 	function closeDetails(): void {
 		detailGenerationRef.current += 1;
 		pendingRequestIdRef.current = null;
-		pendingRequestRunIdRef.current = null;
 		pendingSessionIdRef.current = null;
-		queuedRequestObservationRef.current = null;
-		queuedSessionObservationRef.current = null;
 		detailIntentRef.current = null;
 		setRequestDetail(null);
 		setSessionDetail(null);
