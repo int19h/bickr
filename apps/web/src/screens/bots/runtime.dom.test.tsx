@@ -675,6 +675,18 @@ it('shows no finished-compaction pill on the newest page and fetches a session o
 	expect(container.querySelector('.modal')).not.toBeNull();
 });
 
+it('opens the session modal from a finished pill on its archive page', async () => {
+	const entry: AgentLogEntry = { kind: 'notice', position: 2, notice: { kind: 'compaction_started', sessionId: 'archive-session', outcome: { kind: 'succeeded', summarySeq: 50 }, createdAt: '2026-08-23T00:00:00.000Z', requestCount: 1, attemptCount: 1 } };
+	const archive = { ...page(2, { 50: 2 }, [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }]), newerPage: 1 };
+	await act(async () => pendingMessages[0]?.resolve({ messages: [], entries: [entry], page: archive }));
+	expect(pendingSessions).toHaveLength(0);
+
+	await act(async () => container.querySelector<HTMLButtonElement>('.agent-log-compaction')!.click());
+	expect(pendingSessions).toHaveLength(1);
+	await act(async () => pendingSessions[0]!.resolve(json({ ok: true, data: { session: { ...sessionFixture, id: 'archive-session', outcome: { kind: 'succeeded', summarySeq: 50 } } } })));
+	expect(container.querySelector('.modal')).not.toBeNull();
+});
+
 async function answerMessages(index: number, messages: BotLoopMessage[], responsePage = page(1, {}, [
 	{ page: 1, messageCount: messages.length },
 ])): Promise<void> {

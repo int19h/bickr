@@ -253,9 +253,10 @@ describe('agent log storage', () => {
 
 		expect(messages.loopMessageRow(anchor.seq)).toBeUndefined();
 		expect(messages.loopMessageRow(sibling.seq)).toBeDefined();
-		expect(store.entries([], summary.seq)).toMatchObject([{ notice }]);
+		expect(store.entries([], summary.seq)).toMatchObject([{ notice: { kind: 'request_failed', requestId: failedId } }, { notice }]);
 		expect(store.entries([], null)).toEqual([]);
-		expect(() => store.request(failedId)).toThrow('not retained');
+		expect(store.request(failedId).state).toBe('failed');
+		expect(storage.sql.exec<{ anchor_seq: number }>('SELECT anchor_seq FROM inference_requests WHERE id = ?', failedId).one().anchor_seq).toBe(sibling.seq);
 	});
 
 	it('uses explicit null anchors for the newest page and prunes null-anchored failures', () => {
@@ -310,6 +311,8 @@ describe('agent log storage', () => {
 			const id = `session-${String(index).padStart(3, '0')}`;
 			const summary = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: `Summary ${index}` }, 'compaction');
 			storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', id, summary.seq);
+			const child = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: `Child ${index}` }, 'provider_response');
+			storage.sql.exec('UPDATE loop_messages SET compacted_by = ? WHERE seq = ?', summary.seq, child.seq);
 			storage.sql.exec(`INSERT INTO compaction_sessions(id, run_id, trigger_json, position, anchor_seq, outcome_json, created_at)
 				VALUES (?, 'run', '{"kind":"manual"}', ?, ?, ?, '2026-09-01T00:00:00.000Z')`, id, index + 0.5, 900000 + index, JSON.stringify({ kind: 'succeeded', summarySeq: summary.seq }));
 		}

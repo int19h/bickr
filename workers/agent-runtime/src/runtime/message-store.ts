@@ -308,6 +308,7 @@ export class RuntimeMessageStore {
 				return;
 			}
 			const effectiveDeletedAt = row.deleted_at ?? deletedAt;
+			let restoredChildren: number[] | null = null;
 			if (!row.deleted_at) {
 				if (row.origin === 'compaction' && row.ledger_pruned_at) {
 					// Deleting a summary restores its absorbed children so the history
@@ -326,6 +327,7 @@ export class RuntimeMessageStore {
 				if (row.origin === 'compaction') {
 					// Compaction summaries are page-index anchors. Restore their children
 					// so deleting an anchor cannot make otherwise-live history unreachable.
+					restoredChildren = this.storage.sql.exec<{ seq: number }>('SELECT seq FROM loop_messages WHERE compacted_by = ? AND deleted_at IS NULL ORDER BY position, seq', seq).toArray().map(child => child.seq);
 					this.storage.sql.exec(`UPDATE loop_messages SET compacted_by = ? WHERE compacted_by = ?`, row.compacted_by, seq);
 				}
 				this.storage.sql.exec(
@@ -336,6 +338,7 @@ export class RuntimeMessageStore {
 					effectiveDeletedAt,
 					seq,
 				);
+				if (restoredChildren) new AgentLogStore(this.storage).restoreCompactionSummary(seq, restoredChildren);
 			}
 			result = { row, deletedAt: effectiveDeletedAt };
 		};

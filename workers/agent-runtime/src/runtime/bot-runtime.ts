@@ -8768,7 +8768,7 @@ export class BotRuntime {
 			// Anchor the pending session to its first summary in the commit itself.
 			// The summary outlives its compacted children, so later retention cannot
 			// move the notice to the newest page before settleSession runs.
-			if (session) this.state.storage.sql.exec("UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM loop_messages WHERE session_id = ? AND origin = 'compaction')", summaryMessage.seq, session.id, session.id);
+			if (session) this.state.storage.sql.exec("UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM loop_messages WHERE session_id = ? AND origin = 'compaction' AND seq < ?)", summaryMessage.seq, session.id, session.id, summaryMessage.seq);
 			if (session) this.state.storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', session.id, summaryMessage.seq);
 			this.writeCompactionResultRepairs(context, repairs);
 			for (const row of ledgerRows) {

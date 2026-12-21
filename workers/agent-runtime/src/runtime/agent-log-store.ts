@@ -534,11 +534,9 @@ export class AgentLogStore {
 			if (summaries.length) outcome = { kind: 'partial', summarySeqs: summaries.map(row => row.seq), failedBatchCount: 1, error: outcome.error };
 		}
 		if (outcome.kind === 'succeeded' || outcome.kind === 'partial') {
-			// The first summary identifies the archive this session began closing.
-			// It outlives the compacted children, so their retention cannot move the notice.
-			const summary = this.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY position, seq LIMIT 1", id).toArray()[0];
-			if (!summary) throw new RepositoryError('conflict', 'The compaction summary is not retained.', 409);
-			this.storage.sql.exec('UPDATE compaction_sessions SET outcome_json = ?, anchor_seq = ? WHERE id = ?', JSON.stringify(logCompactionOutcome(outcome)), summary.seq, id);
+			const summarySeq = this.completedAnchor(id);
+			if (summarySeq === null) throw new RepositoryError('conflict', 'The compaction summary is not retained.', 409);
+			this.storage.sql.exec('UPDATE compaction_sessions SET outcome_json = ?, anchor_seq = ? WHERE id = ?', JSON.stringify(logCompactionOutcome(outcome)), summarySeq, id);
 		} else {
 			this.storage.sql.exec('UPDATE compaction_sessions SET outcome_json = ? WHERE id = ?', JSON.stringify(logCompactionOutcome(outcome)), id);
 		}
@@ -593,15 +591,22 @@ export class AgentLogStore {
 		}
 		const outcomeKind = "COALESCE(CASE WHEN json_valid(s.outcome_json) THEN json_extract(s.outcome_json, '$.kind') END, 'failed')";
 		const completedOutcome = `((${outcomeKind}) IN ('succeeded', 'partial'))`;
-		// A completed session points at its first summary. While that summary is
-		// visible its own seq names the closed page; soft-deleting it restores the
-		// children to compacted_by, which then names the notice's page instead.
-		// Other outcomes point at a row on their page. A missing non-null anchor
-		// matches no page; only an explicitly null anchor belongs to the newest page.
+		const reachableSummary = `(SELECT summary.seq FROM loop_messages summary
+			 WHERE summary.session_id = s.id AND summary.origin = 'compaction' AND summary.deleted_at IS NULL
+			 AND EXISTS (SELECT 1 FROM loop_messages child WHERE child.compacted_by = summary.seq AND child.deleted_at IS NULL)
+			 ORDER BY summary.seq LIMIT 1)`;
+		const completedPage = `COALESCE(${reachableSummary}, CASE WHEN m.session_id = s.id THEN NULL ELSE m.compacted_by END)`;
+		const completedHasPage = `(${reachableSummary} IS NOT NULL OR (m.seq IS NOT NULL AND (m.session_id IS NULL OR m.session_id != s.id)))`;
+		// Completed/partial placement: first reachable linked summary in commit
+		// order, then the restored-history anchor. Lifetime: any linked summary.
+		// Failed/skipped/pending placement: a surviving row on the anchor's page.
+		// Lifetime: page protection plus the 14-day age rule; pending uses recovery.
+		// Unlinked failed requests use the same page rule and the 7-day age rule.
+		// Explicit NULL is the newest page; a missing non-null anchor is no page.
 		const sessionPagePredicate = source === null
-			? `((${completedOutcome} AND m.deleted_at IS NOT NULL AND m.compacted_by IS NULL) OR (NOT (${completedOutcome}) AND (s.anchor_seq IS NULL OR (m.seq IS NOT NULL AND m.compacted_by IS NULL))))`
-			: `((${completedOutcome} AND ((m.deleted_at IS NULL AND m.seq = ?) OR (m.deleted_at IS NOT NULL AND m.compacted_by = ?))) OR (NOT (${completedOutcome}) AND m.compacted_by = ?))`;
-		const sessionBindings = source === null ? [] : [source, source, source];
+			? `((${completedOutcome} AND ${completedHasPage} AND ${completedPage} IS NULL) OR (NOT (${completedOutcome}) AND (s.anchor_seq IS NULL OR (m.seq IS NOT NULL AND m.compacted_by IS NULL))))`
+			: `((${completedOutcome} AND ${completedPage} = ?) OR (NOT (${completedOutcome}) AND m.compacted_by = ?))`;
+		const sessionBindings = source === null ? [] : [source, source];
 		type SessionNoticeRow = SessionRow & { request_count: number; attempt_count: number };
 		const sessions = this.storage.sql.exec<SessionNoticeRow>(`SELECT s.*, COUNT(DISTINCT r.id) AS request_count, COUNT(a.id) AS attempt_count
 			 FROM compaction_sessions s LEFT JOIN loop_messages m ON m.seq = s.anchor_seq
@@ -669,8 +674,8 @@ export class AgentLogStore {
 			for (const row of rows) {
 				const outcome = readLogCompactionOutcome(row.outcome_json);
 				if (outcome.kind === 'succeeded' || outcome.kind === 'partial') {
-					const summary = this.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY position, seq LIMIT 1", row.id).toArray()[0];
-					if (summary) this.storage.sql.exec('UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ?', summary.seq, row.id);
+					const summarySeq = this.completedAnchor(row.id);
+					if (summarySeq !== null) this.storage.sql.exec('UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ?', summarySeq, row.id);
 					else this.storage.sql.exec('DELETE FROM compaction_sessions WHERE id = ?', row.id);
 				} else if (row.anchor_seq !== null && !this.storage.sql.exec('SELECT seq FROM loop_messages WHERE seq = ? LIMIT 1', row.anchor_seq).toArray().length) {
 					this.storage.sql.exec('DELETE FROM compaction_sessions WHERE id = ?', row.id);
@@ -746,23 +751,112 @@ export class AgentLogStore {
 		this.storage.sql.exec('DELETE FROM inference_submissions WHERE id IN (SELECT id FROM inference_submissions WHERE created_at < ? ORDER BY created_at LIMIT 100)', cutoff);
 	}
 
-	// Physical message deletion settles notices that used those rows as anchors.
-	// A live unlinked request moves to an explicit newest-page anchor; failed and
-	// completed notices have no surviving page evidence and are deleted with it.
+	private firstReachableSummary(sessionId: string, deletedSeqs = '[]'): { seq: number } | undefined {
+		return this.storage.sql.exec<{ seq: number }>(`SELECT summary.seq FROM loop_messages summary
+			 WHERE summary.session_id = ? AND summary.origin = 'compaction' AND summary.deleted_at IS NULL
+			 AND summary.seq NOT IN (SELECT value FROM json_each(?))
+			 AND EXISTS (SELECT 1 FROM loop_messages child WHERE child.compacted_by = summary.seq AND child.deleted_at IS NULL
+			 AND child.seq NOT IN (SELECT value FROM json_each(?)))
+			 ORDER BY summary.seq LIMIT 1`, sessionId, deletedSeqs, deletedSeqs).toArray()[0];
+	}
+
+	// The first summary is the first linked row in commit order (seq), not display
+	// position. If its archive is gone, use the first reachable linked summary;
+	// restored history can instead keep a non-summary anchor on its current page.
+	private completedAnchor(sessionId: string, deletedSeqs = '[]'): number | null {
+		const reachable = this.firstReachableSummary(sessionId, deletedSeqs);
+		if (reachable) return reachable.seq;
+		const linked = this.storage.sql.exec<{ seq: number }>(`SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction'
+			 AND seq NOT IN (SELECT value FROM json_each(?)) ORDER BY seq LIMIT 1`, sessionId, deletedSeqs).toArray()[0];
+		if (!linked) return null;
+		const current = this.storage.sql.exec<{ anchor_seq: number | null; seq: number | null; session_id: string | null }>(`SELECT s.anchor_seq, m.seq, m.session_id
+			 FROM compaction_sessions s LEFT JOIN loop_messages m ON m.seq = s.anchor_seq AND m.seq NOT IN (SELECT value FROM json_each(?))
+			 WHERE s.id = ?`, deletedSeqs, sessionId).toArray()[0];
+		if (current && current.anchor_seq !== null && current.seq !== null && current.session_id !== sessionId) return current.anchor_seq;
+		return linked.seq;
+	}
+
+	private replacementOnAnchorPage(anchorSeq: number, deletedSeqs: string): number | null {
+		const anchor = this.storage.sql.exec<{ compacted_by: number | null }>('SELECT compacted_by FROM loop_messages WHERE seq = ?', anchorSeq).toArray()[0];
+		if (!anchor) return null;
+		return this.storage.sql.exec<{ seq: number }>(`SELECT seq FROM loop_messages
+			 WHERE compacted_by IS ? AND deleted_at IS NULL AND seq NOT IN (SELECT value FROM json_each(?))
+			 ORDER BY position DESC, seq DESC LIMIT 1`, anchor.compacted_by, deletedSeqs).toArray()[0]?.seq ?? null;
+	}
+
+	private reanchorUnfinishedSession(id: string, anchorSeq: number, deletedSeqs: string): void {
+		const replacement = this.replacementOnAnchorPage(anchorSeq, deletedSeqs);
+		if (replacement !== null) this.storage.sql.exec('UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ?', replacement, id);
+		else this.storage.sql.exec('DELETE FROM compaction_sessions WHERE id = ?', id);
+	}
+
+	private reanchorUnlinkedRequest(id: string, anchorSeq: number, deletedSeqs: string): void {
+		const replacement = this.replacementOnAnchorPage(anchorSeq, deletedSeqs);
+		if (replacement !== null) this.storage.sql.exec('UPDATE inference_requests SET anchor_seq = ? WHERE id = ?', replacement, id);
+		else this.storage.sql.exec("UPDATE inference_requests SET anchor_seq = NULL WHERE id = ? AND state != 'failed'", id);
+		if (replacement === null) this.storage.sql.exec("DELETE FROM inference_requests WHERE id = ? AND state = 'failed'", id);
+	}
+
+	// Physical deletion first moves page anchors to surviving rows on the same
+	// page. Completed sessions instead follow their surviving linked summaries;
+	// only a session with no linked summary left is deleted.
 	settleDeletedLoopMessages(deletedSeqs: readonly number[]): void {
 		this.assertCanWrite();
 		for (let offset = 0; offset < deletedSeqs.length; offset += 100) {
 			const seqs = JSON.stringify(deletedSeqs.slice(offset, offset + 100));
+			const parents = JSON.stringify(this.storage.sql.exec<{ compacted_by: number }>('SELECT DISTINCT compacted_by FROM loop_messages WHERE seq IN (SELECT value FROM json_each(?)) AND compacted_by IS NOT NULL', seqs).toArray().map(row => row.compacted_by));
+			let completedAfter = '';
 			for (;;) {
-				const requests = this.storage.sql.exec<{ id: string }>(`SELECT id FROM inference_requests
-					 WHERE message_seq IN (SELECT value FROM json_each(?))
-					 OR (message_seq IS NULL AND anchor_seq IN (SELECT value FROM json_each(?)) AND state = 'failed')
-					 ORDER BY id LIMIT 100`, seqs, seqs).toArray();
-				if (requests.length === 0) break;
-				for (const request of requests) this.deleteRequest(request.id);
+				const completed = this.storage.sql.exec<{ id: string }>(`SELECT DISTINCT s.id FROM compaction_sessions s
+					 LEFT JOIN loop_messages summary ON summary.session_id = s.id AND summary.origin = 'compaction'
+					 WHERE COALESCE(CASE WHEN json_valid(s.outcome_json) THEN json_extract(s.outcome_json, '$.kind') END, 'failed') IN ('succeeded', 'partial')
+					 AND (s.anchor_seq IN (SELECT value FROM json_each(?)) OR s.anchor_seq IN (SELECT value FROM json_each(?))
+					 OR summary.seq IN (SELECT value FROM json_each(?))) AND s.id > ? ORDER BY s.id LIMIT 100`, seqs, parents, seqs, completedAfter).toArray();
+				if (completed.length === 0) break;
+				completedAfter = completed.at(-1)!.id;
+				for (const session of completed) {
+					const replacement = this.completedAnchor(session.id, seqs);
+					if (replacement !== null) this.storage.sql.exec('UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ?', replacement, session.id);
+					else this.storage.sql.exec('DELETE FROM compaction_sessions WHERE id = ?', session.id);
+				}
 			}
-			this.storage.sql.exec('UPDATE inference_requests SET anchor_seq = NULL WHERE message_seq IS NULL AND anchor_seq IN (SELECT value FROM json_each(?))', seqs);
-			this.storage.sql.exec('DELETE FROM compaction_sessions WHERE anchor_seq IN (SELECT value FROM json_each(?))', seqs);
+			for (;;) {
+				const unfinished = this.storage.sql.exec<{ id: string; anchor_seq: number }>("SELECT id, anchor_seq FROM compaction_sessions WHERE anchor_seq IN (SELECT value FROM json_each(?)) AND COALESCE(CASE WHEN json_valid(outcome_json) THEN json_extract(outcome_json, '$.kind') END, 'failed') NOT IN ('succeeded', 'partial') ORDER BY id LIMIT 100", seqs).toArray();
+				if (unfinished.length === 0) break;
+				for (const session of unfinished) this.reanchorUnfinishedSession(session.id, session.anchor_seq, seqs);
+			}
+			for (;;) {
+				const linked = this.storage.sql.exec<{ id: string }>('SELECT id FROM inference_requests WHERE message_seq IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 100', seqs).toArray();
+				if (linked.length === 0) break;
+				for (const request of linked) this.deleteRequest(request.id);
+			}
+			for (;;) {
+				const unlinked = this.storage.sql.exec<{ id: string; anchor_seq: number }>('SELECT id, anchor_seq FROM inference_requests WHERE message_seq IS NULL AND anchor_seq IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 100', seqs).toArray();
+				if (unlinked.length === 0) break;
+				for (const request of unlinked) this.reanchorUnlinkedRequest(request.id, request.anchor_seq, seqs);
+			}
+		}
+	}
+
+	// Restoration gives a completed session another reachable summary, or a
+	// restored child that will move with later compactions. Other notices move to
+	// any surviving row on the restored page. Their stored positions do not change.
+	restoreCompactionSummary(summarySeq: number, restoredChildren: readonly number[]): void {
+		this.assertCanWrite();
+		const deletedSeqs = JSON.stringify([summarySeq]);
+		for (const session of this.storage.sql.exec<{ id: string }>('SELECT id FROM compaction_sessions WHERE id IN (SELECT session_id FROM loop_messages WHERE seq = ?)', summarySeq).toArray()) {
+			const replacement = this.firstReachableSummary(session.id, deletedSeqs)?.seq ?? restoredChildren.at(-1) ?? null;
+			if (replacement !== null) this.storage.sql.exec('UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ?', replacement, session.id);
+		}
+		for (;;) {
+			const sessions = this.storage.sql.exec<{ id: string; anchor_seq: number }>("SELECT id, anchor_seq FROM compaction_sessions WHERE anchor_seq = ? AND COALESCE(CASE WHEN json_valid(outcome_json) THEN json_extract(outcome_json, '$.kind') END, 'failed') NOT IN ('succeeded', 'partial') ORDER BY id LIMIT 100", summarySeq).toArray();
+			if (sessions.length === 0) break;
+			for (const session of sessions) this.reanchorUnfinishedSession(session.id, session.anchor_seq, deletedSeqs);
+		}
+		for (;;) {
+			const requests = this.storage.sql.exec<{ id: string; anchor_seq: number }>('SELECT id, anchor_seq FROM inference_requests WHERE message_seq IS NULL AND anchor_seq = ? ORDER BY id LIMIT 100', summarySeq).toArray();
+			if (requests.length === 0) break;
+			for (const request of requests) this.reanchorUnlinkedRequest(request.id, request.anchor_seq, deletedSeqs);
 		}
 	}
 
