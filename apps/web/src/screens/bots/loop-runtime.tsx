@@ -149,10 +149,10 @@ export function BotRuntimePanel({
 	const pendingRequestIdRef = useRef<string | null>(null);
 	const pendingRequestRunIdRef = useRef<string | null>(null);
 	const pendingSessionIdRef = useRef<string | null>(null);
-	const pendingSessionRunIdsRef = useRef<Set<string>>(new Set());
-	// One snapshot settlement queues one detail read. Later polls do not repeat it.
-	const consumedRequestIdRef = useRef<string | null>(null);
-	const consumedSessionIdRef = useRef<string | null>(null);
+	// The last settlement evidence already given a detail read. A pending answer does not
+	// block a later, different settlement. The same evidence does not queue a second read.
+	const queuedRequestObservationRef = useRef<string | null>(null);
+	const queuedSessionObservationRef = useRef<string | null>(null);
 	const [loopMessages, setLoopMessages] = useState<BotLoopMessage[]>([]);
 	const [loopMessagePage, setLoopMessagePage] = useState<BotLoopMessagePage | null>(null);
 	const [openLoopMessageLogs, setOpenLoopMessageLogs] = useState<BotLoopMessageLogsResponse | null>(null);
@@ -302,9 +302,8 @@ export function BotRuntimePanel({
 		pendingRequestIdRef.current = null;
 		pendingRequestRunIdRef.current = null;
 		pendingSessionIdRef.current = null;
-		pendingSessionRunIdsRef.current = new Set();
-		consumedRequestIdRef.current = null;
-		consumedSessionIdRef.current = null;
+		queuedRequestObservationRef.current = null;
+		queuedSessionObservationRef.current = null;
 		readGenerationRef.current += 1;
 
 		const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
@@ -1170,12 +1169,11 @@ export function BotRuntimePanel({
 		if (kind === 'request' && pendingRequestIdRef.current === id) {
 			pendingRequestIdRef.current = null;
 			pendingRequestRunIdRef.current = null;
-			consumedRequestIdRef.current = null;
+			queuedRequestObservationRef.current = null;
 		}
 		if (kind === 'session' && pendingSessionIdRef.current === id) {
 			pendingSessionIdRef.current = null;
-			pendingSessionRunIdsRef.current = new Set();
-			consumedSessionIdRef.current = null;
+			queuedSessionObservationRef.current = null;
 		}
 	}
 
@@ -1190,12 +1188,9 @@ export function BotRuntimePanel({
 			pendingRequestRunIdRef.current = runIds[0] ?? null;
 		} else {
 			pendingSessionIdRef.current = id;
-			pendingSessionRunIdsRef.current = new Set(runIds);
 		}
 		if (!detailChangedDuringReadRef.current || generation !== detailGenerationRef.current) return;
 		detailChangedDuringReadRef.current = false;
-		if (kind === 'request') consumedRequestIdRef.current = id;
-		else consumedSessionIdRef.current = id;
 		void gateRef.current?.demandKeyed('detail', key);
 	}
 
@@ -1206,34 +1201,42 @@ export function BotRuntimePanel({
 		return status.activeRunId !== runId;
 	}
 
-	function snapshotSettlesRequest(id: string, runId: string | null, entries: AgentLogEntry[], events: PanelLifecycleEvent[], status: BotRuntimeStatus): boolean {
+	function requestSettlementKey(id: string, runId: string | null, entries: AgentLogEntry[], events: PanelLifecycleEvent[], status: BotRuntimeStatus): string | null {
+		const parts: string[] = [];
 		for (const entry of entries) {
-			if (entry.kind === 'message' && entry.requestId === id) return true;
+			if (entry.kind === 'message' && entry.requestId === id) parts.push(`message:${entry.message.seq}`);
 		}
 		if (runId !== null) {
 			for (const event of events) {
-				if (isSettledRunEvent(event.type) && event.runId === runId) return true;
+				if (isSettledRunEvent(event.type) && event.runId === runId) parts.push(`event:${event.type}:${event.seq}`);
 			}
 		}
-		return statusEndsNamedRun(status, runId);
+		if (statusEndsNamedRun(status, runId)) parts.push(`status:${status.status}:${status.activeRunId ?? ''}`);
+		if (parts.length === 0) return null;
+		parts.sort();
+		return parts.join('|');
 	}
 
-	function snapshotSettlesSession(id: string, runIds: Set<string>, entries: AgentLogEntry[], events: PanelLifecycleEvent[], status: BotRuntimeStatus): boolean {
+	function sessionSettlementKey(id: string, entries: AgentLogEntry[]): string | null {
+		// Manual compaction keeps the visit idle. The notice outcome is the session's own state.
+		let settled: string | null = null;
 		for (const entry of entries) {
-			if (entry.kind === 'message' && entry.sessionId === id) return true;
+			if (entry.kind !== 'notice' || entry.notice.kind !== 'compaction_started' || entry.notice.sessionId !== id) continue;
+			const outcome = entry.notice.outcome;
+			if (outcome.kind === 'pending') continue;
+			if (outcome.kind === 'succeeded') settled = `notice:${id}:succeeded:${outcome.summarySeq}`;
+			else if (outcome.kind === 'partial') settled = `notice:${id}:partial:${outcome.summarySeqs.join(',')}:${outcome.failedBatchCount}`;
+			else if (outcome.kind === 'failed') settled = `notice:${id}:failed`;
+			else settled = `notice:${id}:skipped`;
 		}
-		for (const event of events) {
-			if (isSettledRunEvent(event.type) && runIds.has(event.runId)) return true;
-		}
-		if (status.status !== 'running') return true;
-		if (runIds.size === 0 || status.activeRunId === undefined) return false;
-		return !runIds.has(status.activeRunId);
+		return settled;
 	}
 
-	function queueSnapshotDetail(kind: 'request' | 'session', id: string): void {
+	function queueSnapshotDetail(kind: 'request' | 'session', id: string, observation: string): void {
 		if (!panelVisibleRef.current && !detailReadActiveRef.current) return;
-		if (kind === 'request') consumedRequestIdRef.current = id;
-		else consumedSessionIdRef.current = id;
+		const queued = kind === 'request' ? queuedRequestObservationRef : queuedSessionObservationRef;
+		if (queued.current === observation) return;
+		queued.current = observation;
 		// The read already in flight records one follow-up. Do not queue a second waiter.
 		if (detailReadActiveRef.current) {
 			detailChangedDuringReadRef.current = true;
@@ -1244,12 +1247,14 @@ export function BotRuntimePanel({
 
 	function noteAcceptedSnapshotDetail(entries: AgentLogEntry[], events: PanelLifecycleEvent[], status: BotRuntimeStatus): void {
 		const requestId = pendingRequestIdRef.current;
-		if (requestId && consumedRequestIdRef.current !== requestId && snapshotSettlesRequest(requestId, pendingRequestRunIdRef.current, entries, events, status)) {
-			queueSnapshotDetail('request', requestId);
+		if (requestId) {
+			const observation = requestSettlementKey(requestId, pendingRequestRunIdRef.current, entries, events, status);
+			if (observation) queueSnapshotDetail('request', requestId, observation);
 		}
 		const sessionId = pendingSessionIdRef.current;
-		if (sessionId && consumedSessionIdRef.current !== sessionId && snapshotSettlesSession(sessionId, pendingSessionRunIdsRef.current, entries, events, status)) {
-			queueSnapshotDetail('session', sessionId);
+		if (sessionId) {
+			const observation = sessionSettlementKey(sessionId, entries);
+			if (observation) queueSnapshotDetail('session', sessionId, observation);
 		}
 	}
 
@@ -1512,9 +1517,8 @@ export function BotRuntimePanel({
 		pendingRequestIdRef.current = null;
 		pendingRequestRunIdRef.current = null;
 		pendingSessionIdRef.current = null;
-		pendingSessionRunIdsRef.current = new Set();
-		consumedRequestIdRef.current = null;
-		consumedSessionIdRef.current = null;
+		queuedRequestObservationRef.current = null;
+		queuedSessionObservationRef.current = null;
 		detailIntentRef.current = null;
 		setRequestDetail(null);
 		setSessionDetail(null);

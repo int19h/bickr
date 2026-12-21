@@ -2259,4 +2259,151 @@ describe('read demands', () => {
 		expect(container.querySelector('.modal')?.textContent ?? '').toContain('Detail result arrived');
 		expect(container.querySelector('.modal')?.textContent ?? '').not.toContain('No response yet.');
 	});
+
+	async function runManualCompactionDialog(mode: 'settled-first' | 'pending-on-return'): Promise<void> {
+		runtimeStatus = 'idle';
+		await remount(bot, { fakeTimers: true });
+		const setVisibility = async (state: DocumentVisibilityState): Promise<void> => {
+			await act(async () => {
+				Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+				document.dispatchEvent(new Event('visibilitychange'));
+			});
+		};
+		const advance = async (ms: number): Promise<void> => {
+			await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+		};
+		const old = loopMessage(41, 'Watched original');
+		const runId = 'manual-run';
+		const id = 'manual-session';
+		const succeeded = { kind: 'succeeded' as const, summarySeq: 80 };
+		const request = { ...requestFixture, id: 'summary-request', purpose: 'compaction' as const, runId, sessionId: id };
+		const detail = (done: boolean) => json({
+			ok: true,
+			data: {
+				session: {
+					...sessionFixture,
+					id,
+					trigger: { kind: 'manual' as const },
+					outcome: done ? succeeded : { kind: 'pending' as const },
+					requests: [done
+						? { ...request, messageSeq: 80 }
+						: { ...request, state: 'pending' as const, messageSeq: null, attempts: [{ ...request.attempts[0]!, outcome: null }] }],
+				},
+			},
+		});
+		const notice = (done: boolean): AgentLogEntry => ({
+			kind: 'notice',
+			position: 41.5,
+			notice: {
+				kind: 'compaction_started',
+				sessionId: id,
+				outcome: done ? succeeded : { kind: 'pending' },
+				createdAt: sessionFixture.createdAt,
+				requestCount: 1,
+				attemptCount: 1,
+			},
+		});
+		const entry = (message: BotLoopMessage, summary = false): AgentLogEntry => ({
+			kind: 'message',
+			position: 41,
+			message,
+			author: { kind: summary ? 'compaction_summary' : 'model' },
+			requestId: null,
+			sessionId: summary ? id : null,
+			attempts: null,
+		});
+		try {
+			await answerMessages(0, [old]);
+			const start = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Compact chat');
+			await act(async () => start?.click());
+			const confirm = [...document.querySelectorAll<HTMLButtonElement>('.modal button')].find((button) => button.textContent === 'Compact chat');
+			await act(async () => confirm?.click());
+			expect(pendingCompactions).toHaveLength(1);
+			await act(async () => MonitorSocket.instances[0]!.emit({
+				type: 'event',
+				event: { ...runtimeEvent(1, runId, 'compaction'), payload: { status: 'pending' } },
+			}));
+			await advance(400);
+			let next = 1;
+			let details = 0;
+			const pendingPage = async (): Promise<void> => {
+				const index = next;
+				next += 1;
+				await act(async () => pendingMessages[index]!.resolve({
+					messages: [old],
+					entries: [entry(old), notice(false)],
+					page: page(1, {}, [{ page: 1, messageCount: 1 }]),
+					through: 1,
+				}));
+			};
+			const answerDetails = async (done: boolean): Promise<void> => {
+				while (details < pendingSessions.length) {
+					const index = details;
+					details += 1;
+					await act(async () => pendingSessions[index]!.resolve(detail(done)));
+				}
+			};
+			await pendingPage();
+			await act(async () => container.querySelector<HTMLButtonElement>('.agent-log-compaction')!.click());
+			await answerDetails(false);
+			expect(container.querySelector('.modal')?.textContent).toContain('Compaction in progress');
+			if (mode === 'pending-on-return') {
+				await setVisibility('hidden');
+				await advance(2_000);
+				await setVisibility('visible');
+				await advance(3_100);
+			} else {
+				await act(async () => MonitorSocket.instances[0]!.close());
+				await advance(4_000);
+			}
+			if (mode !== 'settled-first') await pendingPage();
+			await answerDetails(false);
+			const beforeSettlement = details;
+			await advance(4_000);
+			await act(async () => pendingCompactions[0]!.resolve(json({
+				ok: true,
+				data: { compacted: { messageCount: 1, fromSeq: 41, toSeq: 41 } },
+			})));
+			const summary = { ...loopMessage(80, 'Summary text'), origin: 'compaction' as const, runId };
+			const archived = { ...old, compactedBy: 80 };
+			const pages = [
+				{ page: 1, isNewest: true, messageCount: 1, fromSeq: 80, toSeq: 80, olderPage: 2 },
+				{ page: 2, isNewest: false, messageCount: 1, fromSeq: 41, toSeq: 41, sourceCompactionSeq: 80, newerPage: 1 },
+			];
+			const finalPage = async (): Promise<void> => {
+				const item = pendingMessages[next];
+				if (!item) return;
+				next += 1;
+				const archive = item.path.includes('page=2');
+				await act(async () => item.resolve({
+					messages: archive ? [archived] : [summary],
+					entries: archive ? [entry(archived), notice(true)] : [entry(summary, true)],
+					page: { ...page(archive ? 2 : 1, { 80: 2 }, pages), ...(archive ? { newerPage: 1 } : { olderPage: 2 }) },
+					through: 1,
+				}));
+			};
+			await finalPage();
+			if (pendingLogs[0]) await act(async () => pendingLogs[0]!.resolve(json({ ok: true, data: { message: archived, logs: [] } })));
+			if (pendingMessages[next]) await finalPage();
+			await answerDetails(true);
+			expect(pendingSessions).toHaveLength(beforeSettlement + 1);
+			expect(container.querySelector('.modal')?.textContent ?? '').toContain('Compaction succeeded');
+			expect(container.querySelector('.modal')?.textContent ?? '').not.toContain('Compaction in progress');
+			const afterSettlement = pendingSessions.length;
+			await advance(61_000);
+			while (pendingMessages[next]) await finalPage();
+			await answerDetails(true);
+			expect(pendingSessions).toHaveLength(afterSettlement);
+		} finally {
+			Reflect.deleteProperty(document, 'visibilityState');
+		}
+	}
+
+	it('refreshes a session dialog when the first disconnected snapshot already shows the completed compaction', async () => {
+		await runManualCompactionDialog('settled-first');
+	});
+
+	it('refreshes a session dialog after an app switch whose early detail read is still pending', async () => {
+		await runManualCompactionDialog('pending-on-return');
+	});
 });
