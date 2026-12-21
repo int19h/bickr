@@ -111,8 +111,6 @@ export const scheduledDispatchTimeoutMs = 10_000;
  */
 export const runtimeMaintenanceDispatchTimeoutMs = 30_000;
 
-export const providerUsageExportBatchSize = 100;
-
 export const runtimeEventRetentionDays = 30;
 
 /**

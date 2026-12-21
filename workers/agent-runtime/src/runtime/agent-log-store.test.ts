@@ -326,14 +326,21 @@ describe('agent log storage', () => {
 		storage.sql.exec("INSERT INTO inference_requests(id, run_id, event_seq, purpose, state, position, anchor_seq, message_seq, created_at) VALUES ('request-linked', 'run', 101, 'loop', 'succeeded', 102, 800101, ?, '2026-09-01T00:00:00.000Z')", linked.seq);
 		storage.sql.exec("INSERT INTO inference_requests(id, run_id, event_seq, purpose, state, position, anchor_seq, message_seq, created_at) VALUES ('request-missing-message', 'run', 102, 'loop', 'failed', 103, 800102, 800102, '2026-09-01T00:00:00.000Z')");
 
-		store.migrate(messages);
-		expect(store.migrationStatus().anchorsPending).toBe(true);
-		expect(storage.sql.exec<{ anchor_seq: number }>("SELECT anchor_seq FROM compaction_sessions WHERE id = 'session-100'").one().anchor_seq).toBe(900100);
+		const sessionBatch = 16;
+		for (let pass = 0; pass < Math.floor(101 / sessionBatch); pass += 1) {
+			store.migrate(messages);
+			expect(store.migrationStatus().anchorsPending).toBe(true);
+			expect(storage.sql.exec<{ anchor_seq: number }>("SELECT anchor_seq FROM compaction_sessions WHERE id = 'session-100'").one().anchor_seq).toBe(900100);
+		}
 		store.migrate(messages);
 		expect(store.migrationStatus().anchorsPending).toBe(true);
 		expect(storage.sql.exec<{ anchor_seq: number }>("SELECT anchor_seq FROM compaction_sessions WHERE id = 'session-100'").one().anchor_seq).not.toBe(900100);
-		store.migrate(messages);
-		expect(store.migrationStatus().anchorsPending).toBe(true);
+		expect(storage.sql.exec('SELECT id FROM inference_requests WHERE id = ?', 'request-000').toArray()).not.toEqual([]);
+		const requestTotal = 103;
+		for (let pass = 0; pass < Math.floor(requestTotal / sessionBatch); pass += 1) {
+			store.migrate(messages);
+			expect(store.migrationStatus().anchorsPending).toBe(true);
+		}
 		store.migrate(messages);
 		expect(store.migrationStatus().anchorsPending).toBe(false);
 
@@ -834,26 +841,79 @@ describe('agent log storage', () => {
 
 	it('migrates legacy partial reasoning in resumable batches and never repairs on read', () => {
 		let id = '';
-		for (let eventSeq = 1; eventSeq <= 101; eventSeq++) {
+		let lastAttempt = 0;
+		const oversized = JSON.stringify({ content: 'Reply'.repeat(800), reasoning: 'OPAQUE_LEGACY', toolCalls: [] });
+		for (let eventSeq = 1; eventSeq <= 17; eventSeq++) {
 			id = request(eventSeq);
 			const attempt = store.startAttempt(id, '{}');
+			lastAttempt = attempt;
 			store.settle(attempt, { kind: 'interrupted' });
-			storage.sql.exec("INSERT INTO inference_body_chunks(attempt_id, kind, chunk_index, text) VALUES (?, 'partial', 0, ?)", attempt, JSON.stringify({ content: 'Reply', reasoning: 'OPAQUE_LEGACY', toolCalls: [] }));
+			const body = eventSeq === 17 ? oversized : JSON.stringify({ content: 'Reply', reasoning: 'OPAQUE_LEGACY', toolCalls: [] });
+			for (let offset = 0, index = 0; offset < body.length; offset += 1000, index += 1) {
+				storage.sql.exec("INSERT INTO inference_body_chunks(attempt_id, kind, chunk_index, text) VALUES (?, 'partial', ?, ?)", attempt, index, body.slice(offset, offset + 1000));
+			}
 			storage.sql.exec("UPDATE inference_attempts SET partial_response = 'retained' WHERE id = ?", attempt);
 		}
-		const original = storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = 101 AND kind = 'partial'").one().text;
+		const original = storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = ? AND kind = 'partial' ORDER BY chunk_index", lastAttempt).toArray().map(row => row.text).join('');
+		expect(original).toBe(oversized);
 		expect(store.request(id).attempts[0]!.partialResponse).not.toContain('OPAQUE_LEGACY');
-		expect(storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = 101 AND kind = 'partial'").one().text).toBe(original);
+		expect(storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = ? AND kind = 'partial' ORDER BY chunk_index", lastAttempt).toArray().map(row => row.text).join('')).toBe(original);
+		const queries: string[] = [];
+		const exec = storage.sql.exec.bind(storage.sql);
+		vi.spyOn(storage.sql, 'exec').mockImplementation(((query: string, ...bindings: unknown[]) => {
+			queries.push(query);
+			return exec(query, ...bindings);
+		}) as typeof storage.sql.exec);
 		store.migrate(messages);
+		expect(queries.some(query => query.includes('AS present FROM inference_attempts'))).toBe(true);
+		expect(queries.some(query => /SELECT id, partial_response FROM/i.test(query))).toBe(false);
 		expect(store.migrationStatus().partialReasoningPending).toBe(true);
-		expect(storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = 101 AND kind = 'partial'").one().text).toBe(original);
+		expect(storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = ? AND kind = 'partial' ORDER BY chunk_index", lastAttempt).toArray().map(row => row.text).join('')).toBe(original);
 		const restarted = new AgentLogStore(storage);
 		restarted.migrate(messages);
 		expect(restarted.migrationStatus().partialReasoningPending).toBe(false);
-		const migrated = storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = 101 AND kind = 'partial'").one().text;
-		expect(JSON.parse(migrated)).toEqual({ content: 'Reply', reasoning: '', reasoningParts: [{ kind: 'opaque', type: null }], toolCalls: [] });
+		const migrated = storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = ? AND kind = 'partial' ORDER BY chunk_index", lastAttempt).toArray().map(row => row.text).join('');
+		expect(JSON.parse(migrated)).toEqual({ content: 'Reply'.repeat(800), reasoning: '', reasoningParts: [{ kind: 'opaque', type: null }], toolCalls: [] });
 		restarted.migrate(messages);
-		expect(storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = 101 AND kind = 'partial'").one().text).toBe(migrated);
+		expect(storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = ? AND kind = 'partial' ORDER BY chunk_index", lastAttempt).toArray().map(row => row.text).join('')).toBe(migrated);
+	});
+
+	it('rolls a partial batch back when one body is unreadable', () => {
+		for (let eventSeq = 1; eventSeq <= 2; eventSeq += 1) {
+			const id = request(eventSeq);
+			const attempt = store.startAttempt(id, '{}');
+			store.settle(attempt, { kind: 'interrupted' });
+			storage.sql.exec("INSERT INTO inference_body_chunks(attempt_id, kind, chunk_index, text) VALUES (?, 'partial', 0, ?)", attempt, eventSeq === 1 ? JSON.stringify({ content: 'Keep', reasoning: 'OPAQUE_LEGACY', toolCalls: [] }) : '{');
+			storage.sql.exec("UPDATE inference_attempts SET partial_response = 'retained' WHERE id = ?", attempt);
+		}
+		const before = storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = 1 AND kind = 'partial'").one().text;
+		expect(() => store.migrate(messages)).toThrow(/unsupported shape/);
+		expect(store.migrationStatus().partialReasoningPending).toBe(true);
+		expect(storage.sql.exec<{ text: string }>("SELECT text FROM inference_body_chunks WHERE attempt_id = 1 AND kind = 'partial'").one().text).toBe(before);
+		expect(storage.sql.exec("SELECT value_json FROM runtime_state WHERE key = 'agent_log_partial_reasoning_v1'").toArray()).toEqual([]);
+	});
+
+	it('pages missing authors by 16 and legacy requests by 4', () => {
+		const seqs: number[] = [];
+		for (let index = 0; index < 17; index += 1) {
+			const row = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: `Author ${index}` }, 'provider_response', 'complete', { streamSeq: index + 1 });
+			seqs.push(row.seq);
+			storage.sql.exec('UPDATE loop_messages SET author_json = NULL WHERE seq = ?', row.seq);
+			messages.recordLoopMessageLog(row.seq, 'provider_request', JSON.stringify({ messages: [{ role: 'user', content: `body ${index}` }] }));
+		}
+		store.migrate(messages);
+		const missingAuthors = seqs.filter(seq => storage.sql.exec<{ author_json: string | null }>('SELECT author_json FROM loop_messages WHERE seq = ?', seq).one().author_json === null);
+		expect(missingAuthors).toEqual([seqs[16]]);
+		expect(store.migrationStatus().authorsPending).toBe(true);
+		expect(storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM loop_message_logs WHERE kind = 'provider_request'").one().n).toBe(13);
+		expect(store.migrationStatus().requestsPending).toBe(true);
+		store.migrate(messages);
+		expect(store.migrationStatus().authorsPending).toBe(false);
+		expect(storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM loop_messages WHERE author_json IS NULL").one().n).toBe(0);
+		expect(storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM loop_message_logs WHERE kind = 'provider_request'").one().n).toBe(9);
+		for (let pass = 0; pass < 3; pass += 1) store.migrate(messages);
+		expect(store.migrationStatus().requestsPending).toBe(false);
+		expect(storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM loop_message_logs WHERE kind = 'provider_request'").one().n).toBe(0);
 	});
 
 	it('flushes the last partial text at settlement', () => {

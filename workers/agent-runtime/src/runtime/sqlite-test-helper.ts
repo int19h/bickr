@@ -90,6 +90,9 @@ export function createRuntimeTestStorage(): RuntimeTestStorage {
 					return rows[0] as T;
 				},
 				toArray: (): T[] => rows,
+				*[Symbol.iterator](): IterableIterator<T> {
+					yield* rows;
+				},
 			};
 		},
 	};

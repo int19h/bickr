@@ -442,7 +442,6 @@ import {
 	openRouterGenerationIdHeader,
 	serviceBindingTimeoutMs,
 	serviceBindingResponseBodyMaxBytes,
-	providerUsageExportBatchSize,
 	runtimeEventRetentionDays,
 	compactedLoopMessageRetentionDays,
 	compactionSummaryLoopMessageRetentionDays,
@@ -6484,44 +6483,44 @@ export class BotRuntime {
 			.toArray();
 	}
 
-	private providerUsageExportRows(since: string, afterId: number, limit: number): ProviderUsageExportRow[] {
-		return this.state.storage.sql
-			.exec<ProviderUsageExportRow>(
-				`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
-				        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
-				        cached_tokens, reasoning_tokens, cost, central_name_pending
-				 FROM provider_usage
-				 WHERE id > ?
-				   AND created_at >= ?
-				 ORDER BY id ASC
-				 LIMIT ?`,
-				afterId,
-				since,
-				limit,
-			)
-			.toArray();
+	private providerUsageExportRows(since: string, afterId: number): ProviderUsageExportRow[] {
+		const rows: ProviderUsageExportRow[] = [];
+		for (const row of this.state.storage.sql.exec<ProviderUsageExportRow>(
+			`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
+			        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
+			        cached_tokens, reasoning_tokens, cost, central_name_pending
+			 FROM provider_usage
+			 WHERE id > ?
+			   AND created_at >= ?
+			 ORDER BY id ASC
+			 LIMIT ?`,
+			afterId,
+			since,
+			botInferenceUsageRowsPerBatch,
+		)) rows.push(row);
+		return rows;
 	}
 
 	/** Rows at or below the cursor whose provider name the central row does not hold yet. */
-	private providerUsageNameRepairRows(since: string, cursor: number, afterId: number, limit: number): ProviderUsageExportRow[] {
-		return this.state.storage.sql
-			.exec<ProviderUsageExportRow>(
-				`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
-				        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
-				        cached_tokens, reasoning_tokens, cost, central_name_pending
-				 FROM provider_usage
-				 WHERE central_name_pending = 1
-				   AND id > ?
-				   AND id <= ?
-				   AND created_at >= ?
-				 ORDER BY id ASC
-				 LIMIT ?`,
-				afterId,
-				cursor,
-				since,
-				limit,
-			)
-			.toArray();
+	private providerUsageNameRepairRows(since: string, cursor: number, afterId: number): ProviderUsageExportRow[] {
+		const rows: ProviderUsageExportRow[] = [];
+		for (const row of this.state.storage.sql.exec<ProviderUsageExportRow>(
+			`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
+			        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
+			        cached_tokens, reasoning_tokens, cost, central_name_pending
+			 FROM provider_usage
+			 WHERE central_name_pending = 1
+			   AND id > ?
+			   AND id <= ?
+			   AND created_at >= ?
+			 ORDER BY id ASC
+			 LIMIT ?`,
+			afterId,
+			cursor,
+			since,
+			botInferenceUsageRowsPerBatch,
+		)) rows.push(row);
+		return rows;
 	}
 
 	/**
@@ -6586,33 +6585,31 @@ export class BotRuntime {
 			beforeDispatch,
 		), signal);
 		let afterId = this.centralProviderUsageExportCursor();
-		let maxExportedProviderUsageId = afterId;
 		for (;;) {
 			signal.throwIfAborted();
-			const rows = this.providerUsageExportRows(since, afterId, providerUsageExportBatchSize);
-			if (rows.length === 0) {
+			// The cursor is finished before the D1 send. The next page waits until
+			// this batch is acknowledged.
+			const batch = this.providerUsageExportRows(since, afterId);
+			if (batch.length === 0) {
 				break;
 			}
-			for (let index = 0; index < rows.length; index += botInferenceUsageRowsPerBatch) {
-				const batch = rows.slice(index, index + botInferenceUsageRowsPerBatch);
-				// One D1 batch. The upsert merges by (bot_id, run_id, request_seq), so
-				// a repeat after an overload, or a late reply, cannot erase a newer
-				// name or export time. Only this batch is retried: the cursor already
-				// covers the batches before it.
-				const outcome = await send(batch);
-				if (this.runtimeStorageClearedAt) return;
-				// Maintenance held this batch, so its rows and the cursor stay as
-				// they are for a later export.
-				if (outcome === 'held_by_maintenance') return;
-				maxExportedProviderUsageId = Math.max(maxExportedProviderUsageId, ...batch.map((row) => row.id));
-				// Acknowledge after each committed batch, so a later failure does
-				// not export this batch again. A late reply after the deadline still
-				// acknowledges only this batch.
-				this.acknowledgeProviderUsageExport(batch, maxExportedProviderUsageId, exportedAt);
-				signal.throwIfAborted();
-			}
-			afterId = maxExportedProviderUsageId;
-			if (rows.length < providerUsageExportBatchSize) {
+			// One D1 batch. The upsert merges by (bot_id, run_id, request_seq), so
+			// a repeat after an overload, or a late reply, cannot erase a newer
+			// name or export time. Only this batch is retried: the cursor already
+			// covers the batches before it.
+			const outcome = await send(batch);
+			if (this.runtimeStorageClearedAt) return;
+			// Maintenance held this batch, so its rows and the cursor stay as
+			// they are for a later export.
+			if (outcome === 'held_by_maintenance') return;
+			const batchEnd = batch.reduce((max, row) => Math.max(max, row.id), afterId);
+			// Acknowledge after each committed batch, so a later failure does
+			// not export this batch again. A late reply after the deadline still
+			// acknowledges only this batch.
+			this.acknowledgeProviderUsageExport(batch, batchEnd, exportedAt);
+			signal.throwIfAborted();
+			afterId = batchEnd;
+			if (batch.length < botInferenceUsageRowsPerBatch) {
 				break;
 			}
 		}
@@ -6623,7 +6620,7 @@ export class BotRuntime {
 		let repairAfterId = 0;
 		for (;;) {
 			signal.throwIfAborted();
-			const rows = this.providerUsageNameRepairRows(since, cursor, repairAfterId, botInferenceUsageRowsPerBatch);
+			const rows = this.providerUsageNameRepairRows(since, cursor, repairAfterId);
 			if (rows.length === 0) return;
 			const outcome = await send(rows);
 			if (this.runtimeStorageClearedAt) return;

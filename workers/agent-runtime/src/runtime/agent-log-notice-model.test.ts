@@ -158,7 +158,7 @@ describe('agent-log notice model', () => {
 						store = new AgentLogStore(storage);
 						messages = new RuntimeMessageStore(storage);
 						runtime.setStore(store);
-						store.migrate(messages);
+						for (let pass = 0; pass < 20 && store.migrationStatus().anchorsPending; pass += 1) store.migrate(messages);
 						store.recoverInterrupted();
 					} else if (choice < 0.88) {
 						operation = 'history-clear';
