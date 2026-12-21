@@ -228,9 +228,9 @@ describe('Loop cards', () => {
 		const entry: AgentLogEntry = {
 			kind: 'notice',
 			position: 9,
-			notice: { kind: 'compaction_started', sessionId: sessionFixture.id, outcome },
+			notice: { kind: 'compaction_started', sessionId: sessionFixture.id, outcome, createdAt: sessionFixture.createdAt, requestCount: 2, attemptCount: 2 },
 		};
-		render([entry], { page: pageFixture(true), sessions: new Map([[sessionFixture.id, sessionFixture]]) });
+		render([entry], { page: pageFixture(true) });
 		expect(container.querySelector('.agent-log-compaction')?.textContent).toContain(
 			kind === 'failed'
 				? 'Compaction failed after 2 attempts'

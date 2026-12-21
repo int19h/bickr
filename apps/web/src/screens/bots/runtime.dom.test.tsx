@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BotRuntimePanel } from './runtime';
-import { messageFixture, requestFixture } from './agent-log.fixtures';
+import { messageFixture, requestFixture, sessionFixture } from './agent-log.fixtures';
 import * as runtimeUtils from './runtime-utils';
 
 const markdownCalls = vi.hoisted(() => ({ texts: [] as string[] }));
@@ -99,6 +99,7 @@ let pendingEvents: PendingEvents[];
 let holdEventSnapshots: boolean;
 let pendingInference: Array<{ path: string; resolve: (response: Response) => void }>;
 let pendingRequests: Array<{ path: string; resolve: (response: Response) => void }>;
+let pendingSessions: Array<{ path: string; resolve: (response: Response) => void }>;
 let pendingLogs: Array<{ path: string; resolve: (response: Response) => void }>;
 
 beforeEach(async () => {
@@ -116,6 +117,7 @@ beforeEach(async () => {
 	holdTokenUsage = false;
 	scriptedEvents = null;
 	pendingRequests = [];
+	pendingSessions = [];
 	MonitorSocket.instances = [];
 	vi.stubGlobal('WebSocket', MonitorSocket);
 	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -148,6 +150,9 @@ beforeEach(async () => {
 		}
 		if (path.includes('/runtime/requests/')) {
 			return new Promise<Response>(resolve => pendingRequests.push({ path, resolve }));
+		}
+		if (path.includes('/runtime/compaction-sessions/')) {
+			return new Promise<Response>(resolve => pendingSessions.push({ path, resolve }));
 		}
 		if (path.includes('/runtime/inference-logs')) {
 			return new Promise<Response>(resolve => pendingInference.push({ path, resolve }));
@@ -644,16 +649,30 @@ it('shows the full response while a live entry waits for its first tool', async 
 });
 
 it('shows a skipped compaction without a failure label', async () => {
-	const entry: AgentLogEntry = { kind: 'notice', position: 2, notice: { kind: 'compaction_started', sessionId: 'skipped-session', outcome: { kind: 'skipped' } } };
+	const entry: AgentLogEntry = { kind: 'notice', position: 2, notice: { kind: 'compaction_started', sessionId: 'skipped-session', outcome: { kind: 'skipped' }, createdAt: '2026-08-23T00:00:00.000Z', requestCount: 0, attemptCount: 0 } };
 	await act(async () => pendingMessages[0]?.resolve({ messages: [], entries: [entry], page: page(1, {}, [{ page: 1, messageCount: 0 }]) }));
 	expect(container.textContent).toContain('Compaction skipped');
 	expect(container.textContent).not.toContain('Compaction failed');
 });
 
 it('names the failed batch count for a partly successful compaction', async () => {
-	const entry: AgentLogEntry = { kind: 'notice', position: 2, notice: { kind: 'compaction_started', sessionId: 'partial-session', outcome: { kind: 'partial', summarySeqs: [3], failedBatchCount: 1, error: { kind: 'timeout' } } } };
+	const entry: AgentLogEntry = { kind: 'notice', position: 2, notice: { kind: 'compaction_started', sessionId: 'partial-session', outcome: { kind: 'partial', summarySeqs: [3], failedBatchCount: 1, error: { kind: 'timeout' } }, createdAt: '2026-08-23T00:00:00.000Z', requestCount: 1, attemptCount: 1 } };
 	await act(async () => pendingMessages[0]?.resolve({ messages: [], entries: [entry], page: page(1, {}, [{ page: 1, messageCount: 0 }]) }));
 	expect(container.textContent).toContain('Compaction partly succeeded · 1 batch failed');
+});
+
+it('shows no finished-compaction pill on the newest page and fetches a session only when opened', async () => {
+	const entry: AgentLogEntry = { kind: 'notice', position: 2, notice: { kind: 'compaction_started', sessionId: 'failed-newest', outcome: { kind: 'failed', error: { kind: 'timeout' } }, createdAt: '2026-08-23T00:00:00.000Z', requestCount: 3, attemptCount: 3 } };
+	await act(async () => pendingMessages[0]?.resolve({ messages: [], entries: [entry], page: page(1, {}, [{ page: 1, messageCount: 0 }]) }));
+	expect(container.textContent).toContain('Compaction failed after 3 attempts');
+	expect(container.textContent).toContain('3 calls');
+	expect(container.textContent).not.toContain('Compaction began here');
+	expect(pendingSessions).toHaveLength(0);
+
+	await act(async () => container.querySelector<HTMLButtonElement>('.agent-log-compaction')!.click());
+	expect(pendingSessions).toHaveLength(1);
+	await act(async () => pendingSessions[0]!.resolve(json({ ok: true, data: { session: { ...sessionFixture, id: 'failed-newest', outcome: { kind: 'failed', error: { kind: 'timeout' } } } } })));
+	expect(container.querySelector('.modal')).not.toBeNull();
 });
 
 async function answerMessages(index: number, messages: BotLoopMessage[], responsePage = page(1, {}, [
@@ -797,7 +816,7 @@ it.each([false, true])('keeps the watched generation after compaction with pinne
 	await act(async () => pendingLogs[0]!.resolve(json({ ok: true, data: { message: { ...original, compactedBy: 80 }, logs: [] } })));
 	expect(pendingMessages[2]?.path).toContain('page=2');
 	const archivedPage = { ...page(2, { 80: 2 }, pages), newerPage: 1 };
-	await act(async () => pendingMessages[2]!.resolve({ messages: [{ ...original, compactedBy: 80 }], entries: [{ kind: 'message', position: 41, message: { ...original, compactedBy: 80 }, author: { kind: 'model' }, requestId: null, sessionId: null, attempts: null }, { kind: 'notice', position: 42, notice: { kind: 'compaction_started', sessionId: 'watch-session', outcome: { kind: 'succeeded', summarySeq: 80 } } }], page: archivedPage }));
+	await act(async () => pendingMessages[2]!.resolve({ messages: [{ ...original, compactedBy: 80 }], entries: [{ kind: 'message', position: 41, message: { ...original, compactedBy: 80 }, author: { kind: 'model' }, requestId: null, sessionId: null, attempts: null }, { kind: 'notice', position: 42, notice: { kind: 'compaction_started', sessionId: 'watch-session', outcome: { kind: 'succeeded', summarySeq: 80 }, createdAt: '2026-08-23T00:00:00.000Z', requestCount: 1, attemptCount: 1 } }], page: archivedPage }));
 	await act(async () => new Promise<void>(resolve => window.requestAnimationFrame(() => resolve())));
 	expect(container.querySelector('.agent-log-archive')).not.toBeNull();
 	expect(container.textContent).toContain('Keep the watched message');
@@ -1003,7 +1022,7 @@ it('scopes the compaction shortcut to the selected main page', async () => {
 	const previous = globalThis.fetch;
 	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/runtime/compaction-sessions/') ? Promise.resolve(json({ ok: false, error: 'not_found', message: 'No retained session' }, 404)) : previous(input, init));
 	const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }, { page: 3, messageCount: 1, sourceCompactionSeq: 25 }];
-	const notice = (id: string): AgentLogEntry => ({ kind: 'notice', position: 1, notice: { kind: 'compaction_started', sessionId: id, outcome: { kind: 'succeeded', summarySeq: 50 } } });
+	const notice = (id: string): AgentLogEntry => ({ kind: 'notice', position: 1, notice: { kind: 'compaction_started', sessionId: id, outcome: { kind: 'succeeded', summarySeq: 50 }, createdAt: '2026-08-23T00:00:00.000Z', requestCount: 1, attemptCount: 1 } });
 	await act(async () => pendingMessages[0]!.resolve({ messages: [], entries: [notice('selected-session')], page: page(2, { 50: 2, 25: 3 }, pages) }));
 	await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Chat view')!.click());
 	await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Load page 1')!.click());

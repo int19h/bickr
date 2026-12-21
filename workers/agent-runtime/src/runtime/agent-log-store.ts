@@ -24,8 +24,8 @@ import type { ProviderReasoningWriter } from '../types';
 // Requests, attempts, and body chunks stay for the newest three pages.
 // Beyond those pages, a bounded alarm sweep removes them after seven days.
 // Successful and partly successful sessions share their summaries' lifetime.
-// Failed sessions share their page's lifetime. Skipped sessions outside the
-// newest three pages (or without an anchor) expire after 14 days.
+// Failed sessions share their page's lifetime. Failed or skipped sessions outside
+// the newest three pages (or without an anchor) expire after 14 days.
 export const agentLogSchema = `
 CREATE TABLE IF NOT EXISTS inference_requests (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, event_seq INTEGER NOT NULL,
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS inference_requests (
 CREATE INDEX IF NOT EXISTS inference_requests_anchor ON inference_requests(anchor_seq, position);
 CREATE INDEX IF NOT EXISTS inference_requests_age ON inference_requests(created_at, id);
 CREATE INDEX IF NOT EXISTS inference_requests_session ON inference_requests(session_id, created_at);
--- Age pruning skips unanchored unlinked requests, so this index covers the part of the table that can grow past 7 days.
+-- This index covers page reads and age pruning for requests without a response row.
 CREATE INDEX IF NOT EXISTS inference_requests_unlinked ON inference_requests(purpose, position, created_at) WHERE message_seq IS NULL;
 CREATE TABLE IF NOT EXISTS inference_attempts (
  id INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT NOT NULL, event_seq INTEGER NOT NULL, started_at TEXT NOT NULL,
@@ -417,11 +417,12 @@ export class AgentLogStore {
 		});
 	}
 
-	migrationStatus(): { partialReasoningPending: boolean; authorsPending: boolean; requestsPending: boolean; legacySubmissionsRemain: boolean; legacyAuthorsRemain: boolean; legacyPendingRequestsRemain: boolean } {
+	migrationStatus(): { partialReasoningPending: boolean; authorsPending: boolean; requestsPending: boolean; anchorsPending: boolean; legacySubmissionsRemain: boolean; legacyAuthorsRemain: boolean; legacyPendingRequestsRemain: boolean } {
 		return {
 			partialReasoningPending: !this.migrationDone('agent_log_partial_reasoning_v1'),
 			authorsPending: !this.migrationDone('agent_log_authors_v1'),
 			requestsPending: !this.migrationDone('agent_log_request_store_v1'),
+			anchorsPending: !this.migrationDone('agent_log_notice_anchors_v1'),
 			legacySubmissionsRemain: this.storage.sql.exec('SELECT id FROM inference_submissions LIMIT 1').toArray().length > 0,
 			legacyPendingRequestsRemain: this.storage.sql.exec("SELECT key FROM runtime_state WHERE key IN ('pending_tool_v1', 'pending_tool_v2', 'pending_tool_v3') AND (key != 'pending_tool_v3' OR json_extract(value_json, '$.requestId') IS NULL OR json_extract(value_json, '$.requestEventSeq') IS NULL) LIMIT 1").toArray().length > 0,
 			legacyAuthorsRemain: this.storage.sql.exec(`SELECT seq FROM loop_messages WHERE author_json = ? LIMIT 1`, JSON.stringify({ kind: 'legacy_synthetic' })).toArray().length > 0,
@@ -490,7 +491,9 @@ export class AgentLogStore {
 		const request = this.storage.sql.exec<RequestRow>('SELECT * FROM inference_requests WHERE id = ? AND run_id = ? LIMIT 1', requestId, runId).toArray()[0];
 		if (!request) return;
 		this.storage.sql.exec('UPDATE loop_messages SET request_id = ?, session_id = ? WHERE seq = ?', request.id, request.session_id, messageSeq);
-		if (origin === 'provider_response' || origin === 'compaction') this.storage.sql.exec('UPDATE inference_requests SET message_seq = ? WHERE id = ?', messageSeq, request.id);
+		// Once a response exists, it is also the request's retention anchor. Both
+		// fields then refer to the row whose deletion settles the request.
+		if (origin === 'provider_response' || origin === 'compaction') this.storage.sql.exec('UPDATE inference_requests SET anchor_seq = ?, message_seq = ? WHERE id = ?', messageSeq, messageSeq, request.id);
 	}
 
 	failPending(runId: string, failure: AgentLogFailure): void {
@@ -530,7 +533,15 @@ export class AgentLogStore {
 			const summaries = this.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY position, seq LIMIT 1000", id).toArray();
 			if (summaries.length) outcome = { kind: 'partial', summarySeqs: summaries.map(row => row.seq), failedBatchCount: 1, error: outcome.error };
 		}
-		this.storage.sql.exec('UPDATE compaction_sessions SET outcome_json = ? WHERE id = ?', JSON.stringify(logCompactionOutcome(outcome)), id);
+		if (outcome.kind === 'succeeded' || outcome.kind === 'partial') {
+			// The first summary identifies the archive this session began closing.
+			// It outlives the compacted children, so their retention cannot move the notice.
+			const summary = this.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY position, seq LIMIT 1", id).toArray()[0];
+			if (!summary) throw new RepositoryError('conflict', 'The compaction summary is not retained.', 409);
+			this.storage.sql.exec('UPDATE compaction_sessions SET outcome_json = ?, anchor_seq = ? WHERE id = ?', JSON.stringify(logCompactionOutcome(outcome)), summary.seq, id);
+		} else {
+			this.storage.sql.exec('UPDATE compaction_sessions SET outcome_json = ? WHERE id = ?', JSON.stringify(logCompactionOutcome(outcome)), id);
+		}
 		if (outcome.kind === 'succeeded') this.storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', id, outcome.summarySeq);
 	}
 
@@ -551,14 +562,14 @@ export class AgentLogStore {
 	entries(messages: BotLoopMessage[], source: number | null, activeRunId: string | null = null): AgentLogEntry[] {
 		type References = { seq: number; author_json: string | null; request_id: string | null; session_id: string | null };
 		const refs = new Map(this.storage.sql.exec<References>('SELECT seq, author_json, request_id, session_id FROM loop_messages WHERE seq IN (SELECT value FROM json_each(?))', JSON.stringify(messages.map(message => message.seq))).toArray().map(row => [row.seq, row]));
-		const pagePredicate = source === null ? 'm.compacted_by IS NULL' : 'm.compacted_by = ?';
-		const bindings = source === null ? [] : [source];
+		const requestPagePredicate = source === null ? '(r.anchor_seq IS NULL OR (m.seq IS NOT NULL AND m.compacted_by IS NULL))' : 'm.compacted_by = ?';
+		const requestBindings = source === null ? [] : [source];
 		type UnlinkedRequest = RequestRow & { attempt_id: number | null; partial_response: string | null; outcome_json: string | null };
 		const unlinked = this.storage.sql.exec<UnlinkedRequest>(`SELECT r.*, a.id AS attempt_id, a.partial_response, a.outcome_json
 		 FROM inference_requests r LEFT JOIN loop_messages m ON m.seq = r.anchor_seq
 		 LEFT JOIN inference_attempts a ON a.id = (SELECT id FROM inference_attempts WHERE request_id = r.id ORDER BY id DESC LIMIT 1)
-		 WHERE r.purpose = 'loop' AND r.message_seq IS NULL AND (r.state != 'succeeded' OR r.run_id = ?) AND (${source === null ? "r.state IN ('pending', 'succeeded') OR " : ''}${pagePredicate})
-		 ORDER BY r.position, r.created_at LIMIT 2000`, activeRunId, ...bindings).toArray();
+		 WHERE r.purpose = 'loop' AND r.message_seq IS NULL AND (r.state != 'succeeded' OR r.run_id = ?) AND (${source === null ? "r.state IN ('pending', 'succeeded') OR " : ''}${requestPagePredicate})
+		 ORDER BY r.position, r.created_at LIMIT 2000`, activeRunId, ...requestBindings).toArray();
 		const summaries = this.summaries([...new Set([...refs.values()].flatMap(row => row.request_id ? [row.request_id] : []).concat(unlinked.map(row => row.id)))]);
 		const summary = (id: string): AgentLogAttemptSummary => summaries.get(id) ?? { count: 0, failures: [] };
 		const entries: AgentLogEntry[] = messages.flatMap((message): AgentLogEntry[] => {
@@ -580,7 +591,24 @@ export class AgentLogStore {
 				entries.push({ kind: 'live', position: Number.MAX_SAFE_INTEGER, requestId: row.id, runId: row.run_id, attempts: summary(row.id), partialResponse: row.attempt_id !== null ? this.partialText(row.attempt_id, row.partial_response, partials.get(row.attempt_id)) : null, response, attemptId: row.attempt_id ?? undefined, deltaRevision: [...this.liveAttempts.values()].find(attempt => attempt.attemptId === row.attempt_id)?.revision ?? 0 });
 			} else if (row.state === 'failed') entries.push({ kind: 'notice', position: row.position, notice: { kind: 'request_failed', requestId: row.id, attempts: summary(row.id) } });
 		}
-		for (const row of this.storage.sql.exec<SessionRow>(`SELECT s.* FROM compaction_sessions s LEFT JOIN loop_messages m ON m.seq = s.anchor_seq WHERE ${pagePredicate} ORDER BY s.position, s.created_at LIMIT 2000`, ...bindings).toArray()) entries.push({ kind: 'notice', position: row.position, notice: { kind: 'compaction_started', sessionId: row.id, outcome: readLogCompactionOutcome(row.outcome_json) } });
+		const outcomeKind = "COALESCE(CASE WHEN json_valid(s.outcome_json) THEN json_extract(s.outcome_json, '$.kind') END, 'failed')";
+		const completedOutcome = `((${outcomeKind}) IN ('succeeded', 'partial'))`;
+		// A completed session points at its first summary. While that summary is
+		// visible its own seq names the closed page; soft-deleting it restores the
+		// children to compacted_by, which then names the notice's page instead.
+		// Other outcomes point at a row on their page. A missing non-null anchor
+		// matches no page; only an explicitly null anchor belongs to the newest page.
+		const sessionPagePredicate = source === null
+			? `((${completedOutcome} AND m.deleted_at IS NOT NULL AND m.compacted_by IS NULL) OR (NOT (${completedOutcome}) AND (s.anchor_seq IS NULL OR (m.seq IS NOT NULL AND m.compacted_by IS NULL))))`
+			: `((${completedOutcome} AND ((m.deleted_at IS NULL AND m.seq = ?) OR (m.deleted_at IS NOT NULL AND m.compacted_by = ?))) OR (NOT (${completedOutcome}) AND m.compacted_by = ?))`;
+		const sessionBindings = source === null ? [] : [source, source, source];
+		type SessionNoticeRow = SessionRow & { request_count: number; attempt_count: number };
+		const sessions = this.storage.sql.exec<SessionNoticeRow>(`SELECT s.*, COUNT(DISTINCT r.id) AS request_count, COUNT(a.id) AS attempt_count
+			 FROM compaction_sessions s LEFT JOIN loop_messages m ON m.seq = s.anchor_seq
+			 LEFT JOIN inference_requests r ON r.session_id = s.id
+			 LEFT JOIN inference_attempts a ON a.request_id = r.id
+			 WHERE ${sessionPagePredicate} GROUP BY s.id ORDER BY s.position, s.created_at LIMIT 2000`, ...sessionBindings).toArray();
+		for (const row of sessions) entries.push({ kind: 'notice', position: row.position, notice: { kind: 'compaction_started', sessionId: row.id, outcome: readLogCompactionOutcome(row.outcome_json), createdAt: row.created_at, requestCount: row.request_count, attemptCount: row.attempt_count } });
 		return entries.sort((a, b) => a.position - b.position);
 	}
 
@@ -621,9 +649,54 @@ export class AgentLogStore {
 				messages.removeLog(log.id);
 			}
 			if (!requestsDone && logs.length < 100) this.markMigration('agent_log_request_store_v1');
+			this.migrateNoticeAnchors();
 		});
 	}
 
+
+	// Startup and maintenance migrate at most 100 notices per pass. After a zero-row
+	// fleet census, advance schemaVersion to 2 and remove this adapter and its state.
+	private migrateNoticeAnchors(): void {
+		const key = 'agent_log_notice_anchors_v1';
+		if (this.migrationDone(key)) return;
+		const stored = this.storage.sql.exec<{ value_json: string }>('SELECT value_json FROM runtime_state WHERE key = ? LIMIT 1', key).toArray()[0];
+		const state = stored ? JSON.parse(stored.value_json) as { phase: 'sessions' | 'requests'; cursor: string } : { phase: 'sessions' as const, cursor: '' };
+		const save = (phase: 'sessions' | 'requests', cursor: string): void => {
+			this.storage.sql.exec('INSERT INTO runtime_state(key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json', key, JSON.stringify({ schemaVersion: 1, complete: false, phase, cursor }));
+		};
+		if (state.phase === 'sessions') {
+			const rows = this.storage.sql.exec<SessionRow>('SELECT * FROM compaction_sessions WHERE id > ? ORDER BY id LIMIT 100', state.cursor).toArray();
+			for (const row of rows) {
+				const outcome = readLogCompactionOutcome(row.outcome_json);
+				if (outcome.kind === 'succeeded' || outcome.kind === 'partial') {
+					const summary = this.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY position, seq LIMIT 1", row.id).toArray()[0];
+					if (summary) this.storage.sql.exec('UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ?', summary.seq, row.id);
+					else this.storage.sql.exec('DELETE FROM compaction_sessions WHERE id = ?', row.id);
+				} else if (row.anchor_seq !== null && !this.storage.sql.exec('SELECT seq FROM loop_messages WHERE seq = ? LIMIT 1', row.anchor_seq).toArray().length) {
+					this.storage.sql.exec('DELETE FROM compaction_sessions WHERE id = ?', row.id);
+				}
+			}
+			if (rows.length === 100) {
+				save('sessions', rows.at(-1)!.id);
+				return;
+			}
+			save('requests', '');
+			if (rows.length > 0) return;
+		}
+		const cursor = state.phase === 'requests' ? state.cursor : '';
+		const rows = this.storage.sql.exec<RequestRow>('SELECT * FROM inference_requests WHERE id > ? ORDER BY id LIMIT 100', cursor).toArray();
+		for (const row of rows) {
+			if (row.message_seq !== null) {
+				if (this.storage.sql.exec('SELECT seq FROM loop_messages WHERE seq = ? LIMIT 1', row.message_seq).toArray().length) this.storage.sql.exec('UPDATE inference_requests SET anchor_seq = ? WHERE id = ?', row.message_seq, row.id);
+				else this.deleteRequest(row.id);
+			} else if (row.anchor_seq !== null && !this.storage.sql.exec('SELECT seq FROM loop_messages WHERE seq = ? LIMIT 1', row.anchor_seq).toArray().length) {
+				if (row.state === 'failed') this.deleteRequest(row.id);
+				else this.storage.sql.exec('UPDATE inference_requests SET anchor_seq = NULL WHERE id = ?', row.id);
+			}
+		}
+		if (rows.length < 100) this.markMigration(key);
+		else save('requests', rows.at(-1)!.id);
+	}
 
 	// This one runtime_state record stays until the schema-version-2 retirement.
 	// Startup and the fleet retention sweep each visit at most 100 attempts.
@@ -655,18 +728,14 @@ export class AgentLogStore {
 		const pages = messages.loopMessagePageIndex().descriptors.slice(0, 3).flatMap(page => page.sourceCompactionSeq === null ? [] : [page.sourceCompactionSeq]);
 		const protectedPage = `m.seq IS NOT NULL AND (m.compacted_by IS NULL${pages.length ? ` OR m.compacted_by IN (${pages.map(() => '?').join(',')})` : ''})`;
 		const cutoff = new Date(now.getTime() - 7 * 86400000).toISOString();
-		const expired = this.storage.sql.exec<{ id: string }>(`SELECT r.id FROM inference_requests r LEFT JOIN loop_messages m ON m.seq = COALESCE(r.message_seq, r.anchor_seq) WHERE r.created_at < ? AND r.state != 'pending' AND NOT ((r.anchor_seq IS NULL AND r.message_seq IS NULL) OR (${protectedPage})) ORDER BY r.created_at, r.id LIMIT 100`, cutoff, ...pages).toArray();
+		const expired = this.storage.sql.exec<{ id: string }>(`SELECT r.id FROM inference_requests r LEFT JOIN loop_messages m ON m.seq = COALESCE(r.message_seq, r.anchor_seq) WHERE r.created_at < ? AND r.state != 'pending' AND NOT (${protectedPage}) ORDER BY r.created_at, r.id LIMIT 100`, cutoff, ...pages).toArray();
 		this.storage.transactionSync(() => {
-			for (const request of expired) {
-				const attempts = this.storage.sql.exec<{ id: number }>('SELECT id FROM inference_attempts WHERE request_id = ? ORDER BY id LIMIT 1000', request.id).toArray();
-				for (const attempt of attempts) this.removeAttempt(attempt.id);
-				this.storage.sql.exec('DELETE FROM inference_requests WHERE id = ?', request.id);
-			}
+			for (const request of expired) this.deleteRequest(request.id);
 			const outcomeKind = "CASE WHEN json_valid(s.outcome_json) THEN json_extract(s.outcome_json, '$.kind') END";
 			const sessions = this.storage.sql.exec<{ id: string }>(`SELECT s.id FROM compaction_sessions s LEFT JOIN loop_messages m ON m.seq = s.anchor_seq
 			 WHERE ((${outcomeKind}) IN ('succeeded', 'partial') AND NOT EXISTS (SELECT 1 FROM loop_messages summary WHERE summary.session_id = s.id AND summary.origin = 'compaction'))
 			 OR (CASE (${outcomeKind})
-				WHEN 'failed' THEN s.anchor_seq IS NOT NULL WHEN 'skipped' THEN 1 ELSE 0 END
+				WHEN 'failed' THEN 1 WHEN 'skipped' THEN 1 ELSE 0 END
 				AND s.created_at < ? AND NOT (${protectedPage}))
 			 ORDER BY s.created_at, s.id LIMIT 100`, new Date(now.getTime() - 14 * 86400000).toISOString(), ...pages).toArray();
 			for (const session of sessions) this.storage.sql.exec('DELETE FROM compaction_sessions WHERE id = ?', session.id);
@@ -675,6 +744,32 @@ export class AgentLogStore {
 		// The obsolete messages-only store receives no writes. After a zero-row fleet census,
 		// advance schemaVersion to 2 and remove its schema, readers, and retirement sweep.
 		this.storage.sql.exec('DELETE FROM inference_submissions WHERE id IN (SELECT id FROM inference_submissions WHERE created_at < ? ORDER BY created_at LIMIT 100)', cutoff);
+	}
+
+	// Physical message deletion settles notices that used those rows as anchors.
+	// A live unlinked request moves to an explicit newest-page anchor; failed and
+	// completed notices have no surviving page evidence and are deleted with it.
+	settleDeletedLoopMessages(deletedSeqs: readonly number[]): void {
+		this.assertCanWrite();
+		for (let offset = 0; offset < deletedSeqs.length; offset += 100) {
+			const seqs = JSON.stringify(deletedSeqs.slice(offset, offset + 100));
+			for (;;) {
+				const requests = this.storage.sql.exec<{ id: string }>(`SELECT id FROM inference_requests
+					 WHERE message_seq IN (SELECT value FROM json_each(?))
+					 OR (message_seq IS NULL AND anchor_seq IN (SELECT value FROM json_each(?)) AND state = 'failed')
+					 ORDER BY id LIMIT 100`, seqs, seqs).toArray();
+				if (requests.length === 0) break;
+				for (const request of requests) this.deleteRequest(request.id);
+			}
+			this.storage.sql.exec('UPDATE inference_requests SET anchor_seq = NULL WHERE message_seq IS NULL AND anchor_seq IN (SELECT value FROM json_each(?))', seqs);
+			this.storage.sql.exec('DELETE FROM compaction_sessions WHERE anchor_seq IN (SELECT value FROM json_each(?))', seqs);
+		}
+	}
+
+	private deleteRequest(id: string): void {
+		const attempts = this.storage.sql.exec<{ id: number }>('SELECT id FROM inference_attempts WHERE request_id = ? ORDER BY id LIMIT 1000', id).toArray();
+		for (const attempt of attempts) this.removeAttempt(attempt.id);
+		this.storage.sql.exec('DELETE FROM inference_requests WHERE id = ?', id);
 	}
 
 	private removeAttempt(id: number): void {

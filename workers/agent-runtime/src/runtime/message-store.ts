@@ -983,6 +983,8 @@ export class RuntimeMessageStore {
 	 * - A compaction summary that keeps a child must record that some of its
 	 *   children are gone, so `ledger_pruned_at` is stamped in the same
 	 *   transaction as the deletion that pruned them.
+	 * - Agent-log notices anchored to a deleted row are re-anchored or settled
+	 *   before the row disappears, so a dangling join cannot change their page.
 	 */
 	private physicallyDeleteLoopMessages(
 		expired: readonly ExpiredLoopMessageRow[],
@@ -995,6 +997,7 @@ export class RuntimeMessageStore {
 		const deletedSeqs = deletable.map((row) => row.seq);
 		const stampedSummaries = this.stampPrunedCompactionLedgers(deletable, prunedAt);
 		const deletedLogs = this.deleteLoopMessageLogs(deletedSeqs);
+		new AgentLogStore(this.storage).settleDeletedLoopMessages(deletedSeqs);
 		for (const chunk of chunked(deletedSeqs, loopMessageDeleteStatementWidth)) {
 			this.storage.sql.exec(`DELETE FROM loop_messages WHERE seq IN (${sqlPlaceholders(chunk.length)})`, ...chunk);
 		}

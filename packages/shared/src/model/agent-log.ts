@@ -79,7 +79,7 @@ export type AgentLogCompactionSession = {
 export type AgentLogNotice =
 	| { kind: 'runtime_error' | 'dropped_output'; message: string; messageSeq: number }
 	| { kind: 'request_failed'; requestId: string; attempts: AgentLogAttemptSummary }
-	| { kind: 'compaction_started'; sessionId: string; outcome: AgentLogCompactionOutcome };
+	| { kind: 'compaction_started'; sessionId: string; outcome: AgentLogCompactionOutcome; createdAt: string; requestCount: number; attemptCount: number };
 export type AgentLogEntry =
 	| { kind: 'message'; position: number; message: BotLoopMessage; author: AgentLogAuthor; requestId: string | null; sessionId: string | null; attempts: AgentLogAttemptSummary | null }
 	| { kind: 'live'; position: number; requestId: string; runId: string; attempts: AgentLogAttemptSummary; partialResponse: string | null; response: string | null; deltaRevision?: number; attemptId?: number }

@@ -1,5 +1,5 @@
 import { AgentLogCard, AgentLogBody, AgentLogExpandControl } from './agent-log-card';
-import type { AgentLogAuthor, AgentLogCompactionSession, AgentLogEntry, BotLoopMessage, BotLoopMessagePage } from '@bickr/shared/model';
+import type { AgentLogAuthor, AgentLogEntry, BotLoopMessage, BotLoopMessagePage } from '@bickr/shared/model';
 import type { Ref } from 'react';
 import { useMemo, useState } from 'react';
 import { TimeAgoLabel } from '../../components/record-display';
@@ -48,7 +48,6 @@ export type AgentLogViewProps = {
 	onRequest: (id: string, errors?: boolean) => void;
 	onSession: (id: string) => void;
 	onPage: (page: number, sessionId?: string) => void;
-	sessions?: ReadonlyMap<string, AgentLogCompactionSession>;
 	deletingSeq?: number | null;
 	loadingSeq?: number | null;
 	source?: { seq: number; runId: string } | null;
@@ -56,7 +55,7 @@ export type AgentLogViewProps = {
 };
 
 export function AgentLogView(props: AgentLogViewProps) {
-	const { entries, page, participantName, sessions, idPrefix = '' } = props;
+	const { entries, page, participantName, idPrefix = '' } = props;
 	const pageNumber = props.pageNumber ?? ((value: number) => value);
 	const [activeCall, setActiveCall] = useState<number | null>(null);
 	const ordered = useMemo(() => [...entries].sort((a, b) => a.position - b.position), [entries]);
@@ -84,7 +83,6 @@ export function AgentLogView(props: AgentLogViewProps) {
 							entry={entry}
 							pageNumber={pageNumber}
 							page={page}
-							session={entry.notice.kind === 'compaction_started' ? sessions?.get(entry.notice.sessionId) : undefined}
 							onRequest={props.onRequest}
 							onSession={props.onSession}
 							onPage={props.onPage}
@@ -273,7 +271,6 @@ function AgentLogNoticeView({
 	entry,
 	pageNumber,
 	page,
-	session,
 	onRequest,
 	onSession,
 	onPage,
@@ -281,7 +278,6 @@ function AgentLogNoticeView({
 	entry: Extract<AgentLogEntry, { kind: 'notice' }>;
 	pageNumber: (page: number) => number;
 	page: BotLoopMessagePage | null;
-	session?: AgentLogCompactionSession;
 	onRequest: AgentLogViewProps['onRequest'];
 	onSession: AgentLogViewProps['onSession'];
 	onPage: AgentLogViewProps['onPage'];
@@ -305,10 +301,9 @@ function AgentLogNoticeView({
 			);
 		case 'compaction_started': {
 			const outcome = notice.outcome;
-			const attempts = session?.requests.reduce((count, request) => count + request.attempts.length, 0);
 			const failed = outcome.kind === 'failed';
 			const label = failed
-				? `Compaction failed${attempts !== undefined ? ` after ${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}` : ''}`
+				? `Compaction failed after ${notice.attemptCount} ${notice.attemptCount === 1 ? 'attempt' : 'attempts'}`
 				: outcome.kind === 'partial'
 					? `Compaction partly succeeded · ${outcome.failedBatchCount} ${outcome.failedBatchCount === 1 ? 'batch' : 'batches'} failed`
 					: outcome.kind === 'pending' || outcome.kind === 'succeeded'
@@ -323,14 +318,9 @@ function AgentLogNoticeView({
 						type="button"
 						onClick={() => onSession(notice.sessionId)}
 					>
-						{label}
-						{session && (
-							<>
-								{' '}
-								· <TimeAgoLabel value={session.createdAt} /> · {session.requests.length} {session.requests.length === 1 ? 'call' : 'calls'}
-							</>
-						)}{' '}
-						· open the session log
+						{label}{' '}
+						· <TimeAgoLabel value={notice.createdAt} /> · {notice.requestCount} {notice.requestCount === 1 ? 'call' : 'calls'}
+						{' '}· open the session log
 					</button>
 					{(outcome.kind === 'succeeded' || outcome.kind === 'partial') && page?.newerPage && (
 						<p>

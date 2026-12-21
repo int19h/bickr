@@ -87,7 +87,6 @@ export function BotRuntimePanel({
 	const [loopEntries, setLoopEntries] = useState<AgentLogEntry[]>([]);
 	const [requestDetail, setRequestDetail] = useState<AgentLogRequest | null>(null);
 	const [requestErrors, setRequestErrors] = useState(false);
-	const [sessions, setSessions] = useState(new Map<string, AgentLogCompactionSession>());
 	const [sessionDetail, setSessionDetail] = useState<AgentLogCompactionSession | null>(null);
 	useEffect(() => {
 		if (!requestDetail || requestDetail.state !== 'pending') return;
@@ -121,17 +120,6 @@ export function BotRuntimePanel({
 		}, 1000);
 		return () => { closed = true; window.clearInterval(timer); };
 	}, [bot.id, sessionDetail?.id, sessionDetail?.outcome.kind]);
-	const sessionIds = loopEntries.flatMap(entry => entry.kind === "notice" && entry.notice.kind === "compaction_started" ? [entry.notice.sessionId] : []).join("\n");
-	useEffect(() => {
-		let closed = false;
-		void Promise.all([...new Set(sessionIds.split("\n").filter(Boolean))].map(async id => {
-			const result = await api<{ session: AgentLogCompactionSession }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/compaction-sessions/${encodeURIComponent(id)}`);
-			return result.ok ? result.data.session : null;
-		})).then(values => {
-			if (!closed) setSessions(new Map(values.flatMap(session => session ? [[session.id, session] as const] : [])));
-		});
-		return () => { closed = true; };
-	}, [bot.id, sessionIds, loopEntries.filter(entry => entry.kind === "notice" && entry.notice.kind === "compaction_started").map(entry => JSON.stringify(entry)).join("\n")]);
 	const [loopMessages, setLoopMessages] = useState<BotLoopMessage[]>([]);
 	const [loopMessagePage, setLoopMessagePage] = useState<BotLoopMessagePage | null>(null);
 	const [openLoopMessageLogs, setOpenLoopMessageLogs] = useState<BotLoopMessageLogsResponse | null>(null);
@@ -1129,7 +1117,7 @@ export function BotRuntimePanel({
 	const renderLog = (entries: AgentLogEntry[], page: BotLoopMessagePage | null) => <AgentLogView entries={entries} page={page} participantName={textValue(bot.displayName)} idPrefix={chat.open ? `chat-${page?.pages.find(item => item.page === page.currentPage)?.sourceCompactionSeq ?? 'current'}-` : undefined} pageNumber={chat.open && page ? value => chatPageNumber(page, value) : undefined}
 		onDelete={message => void deleteLoopMessage(message)} onLogs={message => void viewLoopMessageLogs(message)}
 		onRequest={(id, errors) => void viewRequest(id, errors)} onSession={id => void viewSession(id)} onPage={(page, sessionId) => { sessionAnchorRef.current = sessionId ?? null; void switchLoopPage(page); }}
-		sessions={sessions} deletingSeq={deletingLoopMessageSeq} loadingSeq={loopMessageLogLoadingSeq}
+		deletingSeq={deletingLoopMessageSeq} loadingSeq={loopMessageLogLoadingSeq}
 		source={sourceMessage?.botId === bot.id ? sourceMessage : null} sourceRef={sourceMessageRef} />;
 	const canCompact = currentLoopPage === 1 && status?.status !== 'running' && loopMessages.some(item => !isLiveProviderLoopMessage(item));
 

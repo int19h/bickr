@@ -222,6 +222,128 @@ describe('agent log storage', () => {
 		expect(store.session(recentOnOldPage).outcome).toEqual({ kind: 'skipped' });
 	});
 
+	it('keeps a completed compaction and its request counts on the archive after the old anchor is pruned', () => {
+		const anchor = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'Old anchor' }, 'provider_response');
+		const sibling = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'Retained sibling' }, 'provider_response');
+		const failedId = store.begin({ runId: 'failed-run', eventSeq: 1, purpose: 'loop' });
+		storage.sql.exec('UPDATE inference_requests SET anchor_seq = ? WHERE id = ?', anchor.seq, failedId);
+		store.settle(store.startAttempt(failedId, '{}'), { kind: 'timeout' });
+		store.finish(failedId, 'failed');
+		const sessionId = store.startSession('run', { kind: 'manual' });
+		const summary = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'First summary' }, 'compaction');
+		storage.sql.exec('UPDATE loop_messages SET compacted_by = ? WHERE seq IN (?, ?)', summary.seq, anchor.seq, sibling.seq);
+		storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', sessionId, summary.seq);
+		for (let eventSeq = 1; eventSeq <= 2; eventSeq++) {
+			const id = store.begin({ runId: 'run', eventSeq, purpose: 'compaction', sessionId });
+			store.settle(store.startAttempt(id, '{}'), { kind: 'success', response: 'Summary' });
+			store.finish(id, 'succeeded');
+		}
+		store.settleSession(sessionId, { kind: 'succeeded', summarySeq: summary.seq });
+		for (let page = 0; page < 2; page++) {
+			const newer = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'Newer summary' }, 'compaction');
+			storage.sql.exec('UPDATE loop_messages SET compacted_by = ? WHERE compacted_by IS NULL AND seq != ?', newer.seq, newer.seq);
+		}
+		expect(messages.loopMessagePageIndex().descriptors).toHaveLength(4);
+		const notice = { kind: 'compaction_started', sessionId, createdAt: store.session(sessionId).createdAt, requestCount: 2, attemptCount: 2 };
+		expect(store.entries([], summary.seq)).toMatchObject([{ notice: { kind: 'request_failed', requestId: failedId } }, { notice }]);
+		expect(store.entries([], null)).toEqual([]);
+		storage.sql.exec('UPDATE loop_messages SET created_at = ? WHERE seq = ?', '2026-09-01T00:00:00.000Z', anchor.seq);
+
+		expect(messages.pruneExpiredLoopMessages({ now: new Date('2026-10-24') }).deletedMessages).toBe(1);
+
+		expect(messages.loopMessageRow(anchor.seq)).toBeUndefined();
+		expect(messages.loopMessageRow(sibling.seq)).toBeDefined();
+		expect(store.entries([], summary.seq)).toMatchObject([{ notice }]);
+		expect(store.entries([], null)).toEqual([]);
+		expect(() => store.request(failedId)).toThrow('not retained');
+	});
+
+	it('uses explicit null anchors for the newest page and prunes null-anchored failures', () => {
+		const requestId = request();
+		store.settle(store.startAttempt(requestId, '{}'), { kind: 'timeout' });
+		store.finish(requestId, 'failed');
+		const sessionId = store.startSession('run', { kind: 'admission' });
+		store.settleSession(sessionId, { kind: 'failed', error: { kind: 'timeout' } });
+		expect(store.entries([], null)).toMatchObject([
+			{ notice: { kind: 'request_failed', requestId } },
+			{ notice: { kind: 'compaction_started', sessionId, requestCount: 0, attemptCount: 0 } },
+		]);
+		storage.sql.exec('UPDATE inference_requests SET created_at = ? WHERE id = ?', '2026-09-01T00:00:00.000Z', requestId);
+		storage.sql.exec('UPDATE compaction_sessions SET created_at = ? WHERE id = ?', '2026-10-20T00:00:00.000Z', sessionId);
+
+		store.prune(messages, new Date('2026-10-24'));
+		expect(() => store.request(requestId)).toThrow('not retained');
+		expect(store.session(sessionId).outcome.kind).toBe('failed');
+		store.prune(messages, new Date('2026-11-10'));
+		expect(() => store.session(sessionId)).toThrow('not retained');
+	});
+
+	it('does not treat a missing non-null anchor as a newest-page notice', () => {
+		const requestId = request();
+		store.settle(store.startAttempt(requestId, '{}'), { kind: 'timeout' });
+		store.finish(requestId, 'failed');
+		const sessionId = store.startSession('run', { kind: 'admission' });
+		store.settleSession(sessionId, { kind: 'failed', error: { kind: 'timeout' } });
+		storage.sql.exec('UPDATE inference_requests SET anchor_seq = 999999 WHERE id = ?', requestId);
+		storage.sql.exec('UPDATE compaction_sessions SET anchor_seq = 999999 WHERE id = ?', sessionId);
+
+		expect(store.entries([], null)).toEqual([]);
+	});
+
+	it('moves a completed notice with its restored children when the summary is soft-deleted', () => {
+		const child = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'Restored child' }, 'provider_response');
+		const sessionId = store.startSession('run', { kind: 'manual' });
+		const summary = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'Deleted summary' }, 'compaction');
+		storage.sql.exec('UPDATE loop_messages SET compacted_by = ? WHERE seq = ?', summary.seq, child.seq);
+		storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', sessionId, summary.seq);
+		store.settleSession(sessionId, { kind: 'succeeded', summarySeq: summary.seq });
+		expect(store.entries([], null)).toEqual([]);
+
+		messages.softDeleteLoopMessage(summary.seq);
+
+		expect(store.entries([], null)).toMatchObject([{ notice: { kind: 'compaction_started', sessionId } }]);
+		expect(store.entries([], summary.seq)).toEqual([]);
+	});
+
+	it('migrates dangling notice anchors in bounded batches', () => {
+		for (let index = 0; index < 101; index++) {
+			const id = `session-${String(index).padStart(3, '0')}`;
+			const summary = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: `Summary ${index}` }, 'compaction');
+			storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', id, summary.seq);
+			storage.sql.exec(`INSERT INTO compaction_sessions(id, run_id, trigger_json, position, anchor_seq, outcome_json, created_at)
+				VALUES (?, 'run', '{"kind":"manual"}', ?, ?, ?, '2026-09-01T00:00:00.000Z')`, id, index + 0.5, 900000 + index, JSON.stringify({ kind: 'succeeded', summarySeq: summary.seq }));
+		}
+		for (let index = 0; index < 101; index++) {
+			const id = `request-${String(index).padStart(3, '0')}`;
+			storage.sql.exec(`INSERT INTO inference_requests(id, run_id, event_seq, purpose, state, position, anchor_seq, created_at)
+				VALUES (?, 'run', ?, 'loop', ?, ?, ?, '2026-09-01T00:00:00.000Z')`, id, index, index === 0 ? 'failed' : 'pending', index + 0.5, 800000 + index);
+		}
+		storage.sql.exec("INSERT INTO inference_attempts(request_id, event_seq, started_at) VALUES ('request-000', 0, '2026-09-01T00:00:00.000Z')");
+		const linked = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'Linked response' }, 'provider_response', 'complete', { streamSeq: 1000 });
+		storage.sql.exec("INSERT INTO inference_requests(id, run_id, event_seq, purpose, state, position, anchor_seq, message_seq, created_at) VALUES ('request-linked', 'run', 101, 'loop', 'succeeded', 102, 800101, ?, '2026-09-01T00:00:00.000Z')", linked.seq);
+		storage.sql.exec("INSERT INTO inference_requests(id, run_id, event_seq, purpose, state, position, anchor_seq, message_seq, created_at) VALUES ('request-missing-message', 'run', 102, 'loop', 'failed', 103, 800102, 800102, '2026-09-01T00:00:00.000Z')");
+
+		store.migrate(messages);
+		expect(store.migrationStatus().anchorsPending).toBe(true);
+		expect(storage.sql.exec<{ anchor_seq: number }>("SELECT anchor_seq FROM compaction_sessions WHERE id = 'session-100'").one().anchor_seq).toBe(900100);
+		store.migrate(messages);
+		expect(store.migrationStatus().anchorsPending).toBe(true);
+		expect(storage.sql.exec<{ anchor_seq: number }>("SELECT anchor_seq FROM compaction_sessions WHERE id = 'session-100'").one().anchor_seq).not.toBe(900100);
+		store.migrate(messages);
+		expect(store.migrationStatus().anchorsPending).toBe(true);
+		store.migrate(messages);
+		expect(store.migrationStatus().anchorsPending).toBe(false);
+
+		expect(storage.sql.exec('SELECT id FROM inference_requests WHERE id = ?', 'request-000').toArray()).toEqual([]);
+		expect(storage.sql.exec('SELECT id FROM inference_attempts WHERE request_id = ?', 'request-000').toArray()).toEqual([]);
+		expect(storage.sql.exec<{ anchor_seq: number | null }>("SELECT anchor_seq FROM inference_requests WHERE id = 'request-001'").one().anchor_seq).toBeNull();
+		expect(storage.sql.exec<{ anchor_seq: number }>("SELECT anchor_seq FROM inference_requests WHERE id = 'request-linked'").one().anchor_seq).toBe(linked.seq);
+		expect(storage.sql.exec('SELECT id FROM inference_requests WHERE id = ?', 'request-missing-message').toArray()).toEqual([]);
+		const firstSummary = storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = 'session-000'").one().seq;
+		expect(store.entries([], firstSummary)).toMatchObject([{ notice: { kind: 'compaction_started', sessionId: 'session-000', requestCount: 0 } }]);
+		expect(store.entries([], null).filter(entry => entry.kind === 'notice' && entry.notice.kind === 'compaction_started')).toEqual([]);
+	});
+
 	it('settles interrupted work after a restart and removes it when history is cleared', () => {
 		const id = request();
 		store.startAttempt(id, '{"messages":[]}');
