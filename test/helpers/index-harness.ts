@@ -1690,7 +1690,9 @@ export function memoryInferenceSubmissionSql() {
 
 /** A fake SQL cursor walks with for...of, the same way a Durable Object cursor does. */
 export function iterableSqlCursor<T, C extends { toArray(): readonly T[] }>(cursor: C): C & Iterable<T> {
-	if (typeof (cursor as Iterable<T>)[Symbol.iterator] === 'function') return cursor as C & Iterable<T>;
+	// C only promises toArray. A direct Iterable cast does not overlap with that constraint.
+	const iterator = (cursor as unknown as { [Symbol.iterator]?: unknown })[Symbol.iterator];
+	if (typeof iterator === 'function') return cursor as C & Iterable<T>;
 	const rows = cursor.toArray();
 	return {
 		...cursor,
