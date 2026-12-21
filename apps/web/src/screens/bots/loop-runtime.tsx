@@ -192,6 +192,9 @@ export function BotRuntimePanel({
 	const planRef = useRef<PageReadPlan | null>(null);
 	const snapshotKeyRef = useRef("");
 	const statusRef = useRef<BotRuntimeStatus | null>(null);
+	// A release frame has no event sequence. It can arrive before the first status.
+	const pendingReleasedRunRef = useRef<string | null>(null);
+	const releaseReadPendingRef = useRef(false);
 	const gateRef = useRef<RuntimeReadGate | null>(null);
 	const hostRef = useRef<RuntimeReadGateHost | null>(null);
 	const panelVisibleRef = useRef(typeof document === "undefined" || document.visibilityState !== "hidden");
@@ -271,6 +274,8 @@ export function BotRuntimePanel({
 		setTokenUsage(null);
 		setConnected(false);
 		statusRef.current = null;
+		pendingReleasedRunRef.current = null;
+		releaseReadPendingRef.current = false;
 		snapshotKeyRef.current = "";
 		planRef.current = null;
 		pendingRequestIdRef.current = null;
@@ -407,11 +412,22 @@ export function BotRuntimePanel({
 		function handleMonitorPayload(payload: RuntimeMonitorPayload): void {
 			if (payload.type === "runtime_released") {
 				const runId = payload.runId;
-				if (runId && statusRef.current?.status === "running" && statusRef.current.activeRunId === runId) {
-					// The page read still clears "running". Recording the run here shares that ending
-					// with the terminal frame and the later status change.
-					rememberEndedRun(runId);
+				if (!runId) return;
+				const status = statusRef.current;
+				const showingRun = status?.status === "running" && status.activeRunId === runId;
+				// Idle, failed, or a different run has already settled this frame.
+				// A missing status has not. The in-flight read can still paint this run as running.
+				if (status && !showingRun) return;
+				pendingReleasedRunRef.current = runId;
+				// The page read still clears "running". Recording the run here shares that ending
+				// with the terminal frame and the later status change.
+				rememberEndedRun(runId);
+				if (showingRun) {
+					// The status is already on screen, so this demand is the follow-up.
+					releaseReadPendingRef.current = false;
 					void requestPage("soon");
+				} else {
+					releaseReadPendingRef.current = true;
 				}
 				return;
 			}
@@ -794,6 +810,20 @@ export function BotRuntimePanel({
 		return authoritativePlan();
 	}
 
+	function followPendingRelease(status: BotRuntimeStatus): void {
+		const runId = pendingReleasedRunRef.current;
+		if (!runId) return;
+		if (status.status !== "running" || status.activeRunId !== runId) {
+			pendingReleasedRunRef.current = null;
+			releaseReadPendingRef.current = false;
+			return;
+		}
+		// One later read. A second running snapshot does not start a poll.
+		if (!releaseReadPendingRef.current) return;
+		releaseReadPendingRef.current = false;
+		void requestPage("soon");
+	}
+
 	function rememberStatus(next: BotRuntimeStatus): void {
 		const previous = statusRef.current;
 		statusRef.current = next;
@@ -1038,6 +1068,10 @@ export function BotRuntimePanel({
 			if (!cursorReadyAtStart && socketHighRef.current !== null && socketHighRef.current > latestPersistentEventSeqRef.current) {
 				void requestPage('soon');
 			}
+			// history_cleared, loop_messages_reset, deletions, and loop_message already
+			// call requestPage. That retires an in-flight read. A release frame cannot
+			// do that before the first status exists, so the mark above supplies the read.
+			followPendingRelease(panelStatus(data.status));
 			return 'ok';
 		}
 	}

@@ -1717,6 +1717,35 @@ describe('token usage refresh', () => {
 		expect(tokenUsagePaths).toHaveLength(2);
 	});
 
+	it('follows a release that arrives before the first status is on screen', async () => {
+		const socket = MonitorSocket.instances[0]!;
+		expect(pendingMessages).toHaveLength(1);
+		await act(async () => {
+			socket.emit({ type: 'event', event: runtimeEvent(3, 'run-early', 'tick_completed') });
+			socket.emit({ type: 'runtime_released', runId: 'run-early' });
+		});
+		expect(pendingMessages).toHaveLength(1);
+		await answerMessages(0, [loopMessage(1, 'Stale running page')], undefined, {
+			through: 3,
+			status: { botId: bot.id, enabled: true, status: 'running', activeRunId: 'run-early' },
+			events: [runtimeEvent(3, 'run-early', 'tick_completed')],
+		});
+		await act(async () => container.querySelector<HTMLButtonElement>('.loop-chat-enter')!.click());
+		expect(container.textContent).toContain('visit running');
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages).toHaveLength(2);
+		expect(pendingMessages[1]?.path).toContain('panel=1');
+		await answerMessages(1, [loopMessage(1, 'Released page')], undefined, {
+			through: 3,
+			status: { botId: bot.id, enabled: true, status: 'idle' },
+			events: [runtimeEvent(3, 'run-early', 'tick_completed')],
+		});
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages).toHaveLength(2);
+		expect(tokenUsagePaths).toHaveLength(1);
+		expect(container.textContent).not.toContain('visit running');
+	});
+
 	it('requests token usage once when a release and a later status change report the same visit', async () => {
 		runtimeStatus = 'running';
 		await remount(bot, { fakeTimers: true });
