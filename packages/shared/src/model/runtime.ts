@@ -484,8 +484,33 @@ export type BotRuntimeStatus = {
 /** Status fields the loop panel paints. Census, last error, and last run time stay off this reply. */
 export type PanelRuntimeStatus = Pick<BotRuntimeStatus, "botId" | "enabled" | "status"> & Partial<Pick<BotRuntimeStatus, "activeRunId" | "pendingStopRunId" | "stopState" | "nextDueAt">>;
 
-export type PanelMessagesResponse = BotLoopMessagesResponse & {
+/** A panel message entry names the row. The message object is sent once, in `messages`. */
+export type PanelMessageEntry = {
+	kind: "message";
+	position: number;
+	messageSeq: number;
+	author: import("./agent-log.ts").AgentLogAuthor;
+	requestId: string | null;
+	sessionId: string | null;
+	attempts: import("./agent-log.ts").AgentLogAttemptSummary | null;
+};
+
+export type PanelLogEntry =
+	| PanelMessageEntry
+	| Extract<import("./agent-log.ts").AgentLogEntry, { kind: "live" | "notice" }>;
+
+export type PanelPageResponse = {
+	kind: "page";
+	messages: BotLoopMessage[];
+	entries: PanelLogEntry[];
+	page: BotLoopMessagePage;
+};
+
+export type PanelMessagesResponse = {
 	kind: "panel";
+	messages: BotLoopMessage[];
+	entries: PanelLogEntry[];
+	page: BotLoopMessagePage;
 	status: PanelRuntimeStatus;
 	through: number;
 	events: PanelLifecycleEvent[];

@@ -105,6 +105,71 @@ describe('panel message read', () => {
 	});
 });
 
+	it('sends message text once on panel reads and keeps the unflagged copy', async () => {
+		const messages = new RuntimeMessageStore(storage);
+		const logs = new AgentLogStore(storage);
+		const visible = messages.appendLoopMessage(testResultContext, 'run-live', { role: 'assistant', content: 'SENTINEL-panel-once' }, 'provider_response');
+		const diagnostic = messages.appendLoopMessage(testResultContext, 'run-live', { role: 'assistant', content: 'diagnostic-row-text' }, 'runtime_error');
+		const hidden = messages.appendLoopMessage(testResultContext, 'run-live', { role: 'assistant', content: '' }, 'provider_response');
+		const liveId = logs.begin({ runId: 'run-live', eventSeq: 20, purpose: 'loop' });
+		logs.startAttempt(liveId, 'SECRET-LIVE-BODY');
+		logs.partial('run-live', 20, { kind: 'content', text: 'LIVE-PARTIAL-TEXT' });
+		const failedId = logs.begin({ runId: 'run-live', eventSeq: 21, purpose: 'loop' });
+		const failedAttempt = logs.startAttempt(failedId, 'SECRET-FAILED-BODY');
+		logs.settle(failedAttempt, { kind: 'timeout' });
+		logs.finish(failedId, 'failed');
+		const sessionId = logs.startSession('run-live', { kind: 'manual' });
+		const compactionId = logs.begin({ runId: 'run-live', eventSeq: 22, purpose: 'compaction', sessionId });
+		logs.startAttempt(compactionId, 'SECRET-COMPACTION-BODY');
+		const runtime = runtimeFor(storage, new RuntimeEventsStore(storage), async () => ({ botId: 'participant', enabled: true, status: 'idle' as const }));
+		runtime.agentLogs = logs;
+		runtime.runtimeMessageStore = () => messages;
+
+		const load = async (query: string) => {
+			const url = new URL(`https://internal/bots/participant/messages?${query}`);
+			return (await (await runtime.handleRuntimeReadRequest(new Request(url), url, 'participant')).json()).data;
+		};
+		const legacy = await load('page=1');
+		const panel = await load('panel=1&page=1');
+		const archive = await load('panel=page&page=1');
+		const times = (body: unknown) => JSON.stringify(body).split('SENTINEL-panel-once').length - 1;
+
+		expect(Object.keys(legacy).sort()).toEqual(['entries', 'messages', 'page']);
+		expect(times(legacy)).toBe(2);
+		expect(times(panel)).toBe(1);
+		expect(times(archive)).toBe(1);
+		expect(Object.keys(archive).sort()).toEqual(['entries', 'kind', 'messages', 'page']);
+		expect(archive.kind).toBe('page');
+		expect(archive.status).toBeUndefined();
+		expect(archive.events).toBeUndefined();
+		expect(archive.through).toBeUndefined();
+
+		for (const body of [panel, archive]) {
+			const text = JSON.stringify(body);
+			expect(text).not.toContain('SECRET-LIVE-BODY');
+			expect(text).not.toContain('SECRET-FAILED-BODY');
+			expect(text).not.toContain('SECRET-COMPACTION-BODY');
+			expect(text).toContain('LIVE-PARTIAL-TEXT');
+			expect(text).toContain('diagnostic-row-text');
+			expect(body.messages.map((message: { seq: number }) => message.seq)).toEqual(expect.arrayContaining([visible.seq, diagnostic.seq, hidden.seq]));
+			const messageEntries = body.entries.filter((entry: { kind: string }) => entry.kind === 'message');
+			expect(messageEntries.map((entry: { messageSeq: number }) => entry.messageSeq)).toContain(visible.seq);
+			expect(messageEntries.map((entry: { messageSeq: number }) => entry.messageSeq)).not.toContain(hidden.seq);
+			expect(Object.keys(messageEntries[0]).sort()).toEqual(['attempts', 'author', 'kind', 'messageSeq', 'position', 'requestId', 'sessionId']);
+			const live = body.entries.find((entry: { kind: string }) => entry.kind === 'live');
+			expect(live.partialResponse).toContain('LIVE-PARTIAL-TEXT');
+			expect(live.response).toBeNull();
+			const failed = body.entries.find((entry: { kind: string; notice?: { kind: string } }) => entry.kind === 'notice' && entry.notice?.kind === 'request_failed');
+			expect(failed.notice.attempts.failures[0].outcome).toEqual({ kind: 'timeout' });
+			const compaction = body.entries.find((entry: { kind: string; notice?: { kind: string } }) => entry.kind === 'notice' && entry.notice?.kind === 'compaction_started');
+			expect(compaction.notice).toMatchObject({ sessionId, requestCount: 1, attemptCount: 1, outcome: { kind: 'pending' } });
+			expect(typeof compaction.notice.createdAt).toBe('string');
+			const diagnosticNotice = body.entries.find((entry: { kind: string; notice?: { messageSeq?: number } }) => entry.kind === 'notice' && entry.notice?.messageSeq === diagnostic.seq);
+			expect(diagnosticNotice.notice).toMatchObject({ kind: 'runtime_error', message: 'diagnostic-row-text', messageSeq: diagnostic.seq });
+		}
+		expect(legacy.entries.some((entry: { kind: string; message?: { seq: number } }) => entry.kind === 'message' && entry.message?.seq === visible.seq)).toBe(true);
+	});
+
 describe('monitor replay', () => {
 	it('skips both backfills only when replay=0', async () => {
 		const events = new RuntimeEventsStore(storage);

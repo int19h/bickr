@@ -97,6 +97,7 @@ let pendingTokenUsage: Array<{ path: string; resolve: (response: Response) => vo
 let tokenUsagePaths: string[];
 let holdTokenUsage: boolean;
 let scriptedEvents: BotRuntimeEvent[] | null;
+let lastPanelWire = '';
 let container: HTMLDivElement;
 let root: Root;
 let pendingMessages: PendingMessages[];
@@ -117,6 +118,7 @@ beforeEach(async () => {
 	tokenUsagePaths = [];
 	holdTokenUsage = false;
 	scriptedEvents = null;
+	lastPanelWire = '';
 	pendingRequests = [];
 	pendingSessions = [];
 	MonitorSocket.instances = [];
@@ -153,32 +155,19 @@ beforeEach(async () => {
 			return new Promise<Response>(resolve => pendingLogs.push({ path, resolve }));
 		}
 		if (path.includes('/runtime/messages')) {
-			const panel = new URL(path, 'https://panel.test').searchParams.get('panel') === '1';
+			const panelFlag = new URL(path, 'https://panel.test').searchParams.get('panel');
 			return new Promise<Response>((resolve) => {
 				pendingMessages.push({ path, resolve: (body) => {
-					if (!panel) {
+					if (panelFlag !== '1' && panelFlag !== 'page') {
 						resolve(json({ ok: true, data: { messages: body.messages, entries: body.entries, page: body.page } }));
 						return;
 					}
-					const events = body.events ?? scriptedEvents ?? [];
-					const sequences = events.map((event) => event.seq).filter((seq) => Number.isInteger(seq));
-					resolve(json({
-						ok: true,
-						data: {
-							kind: 'panel',
-							messages: body.messages,
-							entries: body.entries,
-							page: body.page,
-							status: body.status ?? { botId: bot.id, enabled: true, status: runtimeStatus },
-							through: body.through ?? (sequences.length > 0 ? Math.max(...sequences) : 0),
-							events: events.filter((event) => panelLifecycleTypes.has(event.type)).map((event) => ({
-								seq: event.seq,
-								runId: event.runId,
-								createdAt: event.createdAt,
-								type: event.type,
-							})),
-						},
-					}));
+					const wire = encodePanelEntries(body.messages, body.entries);
+					const data = panelFlag === 'page'
+						? { kind: 'page' as const, messages: wire.messages, entries: wire.entries, page: body.page }
+						: panelSnapshot(wire.messages, wire.entries, body);
+					lastPanelWire = JSON.stringify(data);
+					resolve(json({ ok: true, data }));
 				} });
 			});
 		}
@@ -352,6 +341,43 @@ describe('panel event cursor', () => {
 		await act(async () => refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=2');
 		expect(pendingMessages.at(-1)?.path).not.toContain('afterEvent=4');
+	});
+
+	it('asks for an older chat page without repeating its message text', async () => {
+		vi.stubGlobal('matchMedia', () => ({ matches: false }));
+		const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }];
+		await answerMessages(0, [loopMessage(10, 'Newest content')], page(1, { 50: 2 }, pages));
+		await act(async () => container.querySelector<HTMLButtonElement>('.loop-chat-enter')!.click());
+		await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Load page 1')!.click());
+		expect(pendingMessages.at(-1)?.path).toContain('panel=page');
+		expect(pendingMessages.at(-1)?.path).toContain('page=2');
+		await answerMessages(pendingMessages.length - 1, [loopMessage(4, 'ARCHIVE-SENTINEL')], page(2, { 50: 2 }, pages));
+		expect(container.textContent).toContain('ARCHIVE-SENTINEL');
+		expect(lastPanelWire.split('ARCHIVE-SENTINEL').length - 1).toBe(1);
+	});
+
+	it('renders message text that the wire sends only in the messages array', async () => {
+		await answerMessages(0, [loopMessage(1, 'SENTINEL-panel-once')]);
+		expect(container.textContent).toContain('SENTINEL-panel-once');
+		expect(lastPanelWire.split('SENTINEL-panel-once').length - 1).toBe(1);
+		expect(lastPanelWire).toContain('"messageSeq":1');
+	});
+
+	it('does not replace the page when a message entry names a missing row', async () => {
+		await answerMessages(0, [loopMessage(1, 'Visible baseline')], undefined, { through: 2 });
+		const refresh = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim() === 'Refresh log');
+		await act(async () => refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+		await act(async () => pendingMessages.at(-1)!.resolve({
+			messages: [loopMessage(1, 'Replacement that must not appear')],
+			entries: [{ kind: 'message', position: 1, messageSeq: 99, author: { kind: 'model' }, requestId: null, sessionId: null, attempts: null } as unknown as AgentLogEntry],
+			page: page(1, {}, [{ page: 1, messageCount: 1 }]),
+			through: 9,
+		}));
+		expect(container.textContent).toContain('Visible baseline');
+		expect(container.textContent).not.toContain('Replacement that must not appear');
+		await act(async () => refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=2');
+		expect(pendingMessages.at(-1)?.path).not.toContain('afterEvent=9');
 	});
 
 	it('keeps the loading panel read when a terminal arrives on the socket', async () => {
@@ -898,6 +924,59 @@ function runtimeEvent(seq: number, runId: string, type: BotRuntimeEvent['type'])
 	};
 }
 
+function encodePanelEntries(messages: BotLoopMessage[], entries: AgentLogEntry[]): { messages: BotLoopMessage[]; entries: unknown[] } {
+	const included = new Map(messages.map((message) => [message.seq, message]));
+	const wireMessages = [...messages];
+	const wireEntries = entries.map((entry) => {
+		if (entry.kind !== 'message') return entry;
+		const embedded = entry.message;
+		const named = 'messageSeq' in entry ? (entry as { messageSeq?: number }).messageSeq : undefined;
+		const messageSeq = embedded?.seq ?? named;
+		if (embedded && messageSeq !== undefined && !included.has(messageSeq)) {
+			included.set(messageSeq, embedded);
+			wireMessages.push(embedded);
+		}
+		return {
+			kind: 'message' as const,
+			position: entry.position,
+			messageSeq,
+			author: entry.author,
+			requestId: entry.requestId,
+			sessionId: entry.sessionId,
+			attempts: entry.attempts,
+		};
+	});
+	return { messages: wireMessages, entries: wireEntries };
+}
+
+function panelSnapshot(
+	messages: BotLoopMessage[],
+	entries: unknown[],
+	body: {
+		page: BotLoopMessagePage;
+		events?: BotRuntimeEvent[];
+		through?: number;
+		status?: { botId: string; enabled: boolean; status: 'running' | 'idle' | 'failed'; activeRunId?: string };
+	},
+) {
+	const events = body.events ?? scriptedEvents ?? [];
+	const sequences = events.map((event) => event.seq).filter((seq) => Number.isInteger(seq));
+	return {
+		kind: 'panel' as const,
+		messages,
+		entries,
+		page: body.page,
+		status: body.status ?? { botId: bot.id, enabled: true, status: runtimeStatus },
+		through: body.through ?? (sequences.length > 0 ? Math.max(...sequences) : 0),
+		events: events.filter((event) => panelLifecycleTypes.has(event.type)).map((event) => ({
+			seq: event.seq,
+			runId: event.runId,
+			createdAt: event.createdAt,
+			type: event.type,
+		})),
+	};
+}
+
 function json(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
@@ -1427,7 +1506,7 @@ it('keeps the watched archive and marks a failed refresh at scroll offset zero',
 	vi.stubGlobal('matchMedia', () => ({ matches: false }));
 	const previous = globalThis.fetch;
 	let failArchive = false;
-	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => failArchive && String(input).endsWith('/runtime/messages?page=2')
+	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => failArchive && String(input).includes('/runtime/messages?page=2&panel=page')
 		? Promise.resolve(json({ ok: false, error: 'unavailable', message: 'Archive unavailable' }, 422)) : previous(input, init));
 	const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }];
 	await answerMessages(0, [loopMessage(10, 'Newest content')], page(1, { 50: 2 }, pages));

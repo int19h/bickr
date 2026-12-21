@@ -13,7 +13,9 @@ import {
 	type BotRuntimeStopResult,
 	type BotRuntimeStatus,
 	type PanelLifecycleEvent,
+	type PanelLogEntry,
 	type PanelMessagesResponse,
+	type PanelPageResponse,
 	type PanelRuntimeStatus,
 	type BotSummary,
 	type BotTokenUsageStats,
@@ -822,6 +824,34 @@ export function BotRuntimePanel({
 		return api<T>(path, { signal, timeoutMs: panelRequestTimeoutMs, includeFailureStatus: true });
 	}
 
+	function attachPanelEntries(messages: readonly BotLoopMessage[], entries: readonly PanelLogEntry[]): AgentLogEntry[] | null {
+		const bySeq = new Map(messages.map((message) => [message.seq, message]));
+		const attached: AgentLogEntry[] = [];
+		for (const entry of entries) {
+			if (entry.kind === 'live' || entry.kind === 'notice') {
+				attached.push(entry);
+				continue;
+			}
+			// A kind the current bundle does not know stays intact for the log view.
+			if (entry.kind !== 'message') {
+				attached.push(entry as AgentLogEntry);
+				continue;
+			}
+			const message = bySeq.get(entry.messageSeq);
+			if (!message) return null;
+			attached.push({
+				kind: 'message',
+				position: entry.position,
+				message,
+				author: entry.author,
+				requestId: entry.requestId,
+				sessionId: entry.sessionId,
+				attempts: entry.attempts,
+			});
+		}
+		return attached;
+	}
+
 	function notePanelThrough(through: number): void {
 		if (!Number.isInteger(through) || through < 0) return;
 		latestPersistentEventSeqRef.current = Math.max(latestPersistentEventSeqRef.current, through);
@@ -878,6 +908,8 @@ export function BotRuntimePanel({
 		}
 		const data = messagesResult.data;
 		if (data.kind !== 'panel' || !Number.isInteger(data.through) || data.through < 0) return 'fail';
+		const attachedEntries = attachPanelEntries(data.messages, data.entries);
+		if (!attachedEntries) return 'fail';
 		rememberStatus(panelStatus(data.status));
 		const baselineSnapshot = eventsBaselinePendingRef.current;
 		if (baselineSnapshot) eventsBaselinePendingRef.current = false;
@@ -957,11 +989,11 @@ export function BotRuntimePanel({
 				if (update.revision <= streamRevisionAtStart) liveUpdatesRef.current.delete(id);
 				else update.deltas = update.deltas.filter(delta => delta.arrival > streamRevisionAtStart);
 			}
-			streamSnapshotEntriesRef.current = new Map(data.entries.flatMap(entry => (entry.kind === 'live' || entry.kind === 'message') && entry.requestId ? [[entry.requestId, entry] as const] : []));
+			streamSnapshotEntriesRef.current = new Map(attachedEntries.flatMap(entry => (entry.kind === 'live' || entry.kind === 'message') && entry.requestId ? [[entry.requestId, entry] as const] : []));
 			const retainedUpdates = new Map([...liveUpdatesRef.current].map(([id, update]) => [id, { ...update, deltas: [...update.deltas] }]));
 			const endedRuns = new Set(endedRunsRef.current);
 			setLoopEntries(current => {
-				const entries = data.entries.filter(entry => entry.kind !== 'live' || !endedRuns.has(entry.runId));
+				const entries = attachedEntries.filter(entry => entry.kind !== 'live' || !endedRuns.has(entry.runId));
 				if (page.currentPage !== 1) return entries;
 				const newer = current.filter((entry): entry is Extract<AgentLogEntry, { kind: 'live' }> => entry.kind === 'live' && !endedRuns.has(entry.runId) && (retainedUpdates.get(entry.requestId)?.revision ?? 0) > streamRevisionAtStart);
 				const ids = new Set(entries.flatMap(entry => entry.kind === 'message' || entry.kind === 'live' ? entry.requestId ? [entry.requestId] : [] : entry.kind === 'notice' && entry.notice.kind === 'request_failed' ? [entry.notice.requestId] : []));
@@ -1018,15 +1050,25 @@ export function BotRuntimePanel({
 		const split = key.indexOf(':');
 		const pageNumber = Number(split === -1 ? key : key.slice(0, split));
 		const source = split === -1 ? undefined : Number(key.slice(split + 1));
-		const result = await panelGet<BotLoopMessagesResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages?page=${pageNumber}`, signal);
+		const result = await panelGet<PanelPageResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages?page=${pageNumber}&panel=page`, signal);
 		if (signal.aborted) return 'aborted';
 		const outcome = panelReadOutcome(result);
 		if (!result.ok) {
 			if (outcome !== 'retry') archiveBodiesRef.current.set(key, null);
 			return outcome;
 		}
+		if (result.data.kind !== 'page') {
+			archiveBodiesRef.current.set(key, null);
+			return 'fail';
+		}
+		const attached = attachPanelEntries(result.data.messages, result.data.entries);
+		if (!attached) {
+			archiveBodiesRef.current.set(key, null);
+			return 'fail';
+		}
 		const returned = result.data.page.pages.find(item => item.page === result.data.page.currentPage)?.sourceCompactionSeq;
-		archiveBodiesRef.current.set(key, source === undefined || returned === source ? result.data : null);
+		const body: BotLoopMessagesResponse = { messages: result.data.messages, entries: attached, page: result.data.page };
+		archiveBodiesRef.current.set(key, source === undefined || returned === source ? body : null);
 		return 'ok';
 	}
 

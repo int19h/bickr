@@ -203,7 +203,14 @@ import {
 	type BotRuntimeEvent,
 	type BotRuntimeEventType,
 	type BotRuntimeStatus,
+	type AgentLogAttemptSummary,
+	type AgentLogAuthor,
+	type AgentLogCompactionOutcome,
+	type AgentLogEntry,
+	type AgentLogFailure,
+	type AgentLogNotice,
 	type PanelLifecycleEvent,
+	type PanelLogEntry,
 	type PanelRuntimeStatus,
 	type BotRuntimeStopResult,
 	type BotSearchResult,
@@ -2514,10 +2521,19 @@ export class BotRuntime {
 			const after = Number(url.searchParams.get('after') ?? 0);
 			const page = Number(url.searchParams.get('page') ?? 1);
 			const input = { after: Number.isFinite(after) ? after : 0, page: Number.isFinite(page) ? page : 1 };
-			const panel = url.searchParams.get('panel') === '1';
+			const panel = url.searchParams.get('panel');
 			const { rows, page: pageInfo } = this.runtimeMessageStore().loopMessagePageRows(input);
 			const context = await this.resultRenderContextForRows(botId, rows);
-			if (!panel) return ok(this.loopMessagesPage(context, input, { rows, page: pageInfo }));
+			if (panel !== '1' && panel !== 'page') return ok(this.loopMessagesPage(context, input, { rows, page: pageInfo }));
+			if (panel === 'page') {
+				const pageBody = this.loopMessagesPage(context, input, { rows, page: pageInfo });
+				return ok({
+					kind: 'page' as const,
+					messages: pageBody.messages,
+					entries: pageBody.entries.map(panelLogEntry),
+					page: pageBody.page,
+				});
+			}
 			// Status is a D1 read. The event window is taken after it, so the cursor
 			// covers rows written while that read was in flight.
 			const status = await this.readStatus(botId);
@@ -2526,7 +2542,7 @@ export class BotRuntime {
 			return ok({
 				kind: 'panel' as const,
 				messages: pageBody.messages,
-				entries: pageBody.entries,
+				entries: pageBody.entries.map(panelLogEntry),
 				page: pageBody.page,
 				status: panelStatusReply(status),
 				through: log.through,
@@ -9948,6 +9964,104 @@ export function panelAfterEvent(value: string | null): number | undefined {
 	const parsed = Number(value);
 	if (!Number.isSafeInteger(parsed)) return undefined;
 	return parsed;
+}
+
+function panelAuthor(author: AgentLogAuthor): AgentLogAuthor {
+	if (author.kind === 'tool_result') return { kind: 'tool_result', synthetic: author.synthetic };
+	return { kind: author.kind };
+}
+
+function panelFailure(failure: AgentLogFailure): AgentLogFailure {
+	switch (failure.kind) {
+		case 'unknown': return { kind: 'unknown' };
+		case 'timeout': return { kind: 'timeout' };
+		case 'runtime_error': return { kind: 'runtime_error', message: failure.message };
+		case 'provider_error': return { kind: 'provider_error', status: failure.status, errorType: failure.errorType, message: failure.message };
+		case 'validation': return { kind: 'validation', issue: failure.issue, message: failure.message };
+		case 'interrupted': return failure.response !== undefined ? { kind: 'interrupted', response: failure.response } : { kind: 'interrupted' };
+		case 'dropped_invalid_output': return {
+			kind: 'dropped_invalid_output',
+			droppedCalls: failure.droppedCalls.map((call) => ({
+				id: call.id,
+				name: call.name,
+				reason: call.reason,
+				argumentsPreview: call.argumentsPreview,
+			})),
+		};
+	}
+}
+
+function panelAttemptSummary(attempts: AgentLogAttemptSummary): AgentLogAttemptSummary {
+	return {
+		count: attempts.count,
+		failures: attempts.failures.map((failure) => ({
+			attemptId: failure.attemptId,
+			outcome: panelFailure(failure.outcome),
+		})),
+	};
+}
+
+function panelCompactionOutcome(outcome: AgentLogCompactionOutcome): AgentLogCompactionOutcome {
+	switch (outcome.kind) {
+		case 'pending': return { kind: 'pending' };
+		case 'skipped': return { kind: 'skipped' };
+		case 'succeeded': return { kind: 'succeeded', summarySeq: outcome.summarySeq };
+		case 'failed': return { kind: 'failed', error: panelFailure(outcome.error) };
+		case 'partial': return {
+			kind: 'partial',
+			summarySeqs: [...outcome.summarySeqs],
+			failedBatchCount: outcome.failedBatchCount,
+			error: panelFailure(outcome.error),
+		};
+	}
+}
+
+function panelNotice(notice: AgentLogNotice): AgentLogNotice {
+	switch (notice.kind) {
+		case 'runtime_error':
+		case 'dropped_output':
+			return { kind: notice.kind, message: notice.message, messageSeq: notice.messageSeq };
+		case 'request_failed':
+			return { kind: 'request_failed', requestId: notice.requestId, attempts: panelAttemptSummary(notice.attempts) };
+		case 'compaction_started':
+			return {
+				kind: 'compaction_started',
+				sessionId: notice.sessionId,
+				outcome: panelCompactionOutcome(notice.outcome),
+				createdAt: notice.createdAt,
+				requestCount: notice.requestCount,
+				attemptCount: notice.attemptCount,
+			};
+	}
+}
+
+/** Message rows keep their text in `messages`. A message entry carries the sequence only. */
+function panelLogEntry(entry: AgentLogEntry): PanelLogEntry {
+	if (entry.kind === 'message') {
+		return {
+			kind: 'message',
+			position: entry.position,
+			messageSeq: entry.message.seq,
+			author: panelAuthor(entry.author),
+			requestId: entry.requestId,
+			sessionId: entry.sessionId,
+			attempts: entry.attempts ? panelAttemptSummary(entry.attempts) : null,
+		};
+	}
+	if (entry.kind === 'live') {
+		return {
+			kind: 'live',
+			position: entry.position,
+			requestId: entry.requestId,
+			runId: entry.runId,
+			attempts: panelAttemptSummary(entry.attempts),
+			partialResponse: entry.partialResponse,
+			response: entry.response,
+			...(entry.deltaRevision !== undefined ? { deltaRevision: entry.deltaRevision } : {}),
+			...(entry.attemptId !== undefined ? { attemptId: entry.attemptId } : {}),
+		};
+	}
+	return { kind: 'notice', position: entry.position, notice: panelNotice(entry.notice) };
 }
 
 function panelStatusReply(status: BotRuntimeStatus): PanelRuntimeStatus {
