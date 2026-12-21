@@ -949,6 +949,9 @@ function runtimeState(database: DatabaseSync, sockets: FakeSocket[] = []) {
 					return results[0] as T;
 				},
 				toArray: (): T[] => results,
+				*[Symbol.iterator](): IterableIterator<T> {
+					yield* results;
+				},
 			};
 		},
 	};

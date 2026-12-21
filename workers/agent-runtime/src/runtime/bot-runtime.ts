@@ -10,7 +10,7 @@ import type { AgentLogStreamDelta, AgentLogStreamPayload } from '@bickr/shared/m
 import { logStreamDelta } from './agent-log-codecs';
 import { manualCompactionError } from './manual-compaction-errors';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { AgentLogStore, agentLogSchema, agentLogFailure, iterateSqlCursor } from './agent-log-store';
+import { AgentLogStore, agentLogSchema, agentLogFailure } from './agent-log-store';
 import { expired as expiredOwnerNotice, ownerNoticeMaintenanceRetryMs, PendingOwnerNotices, pendingOwnerNoticeSchema } from './pending-owner-notices';
 import type { AgentLogSource, AgentLogCompactionTrigger } from '@bickr/shared/model';
 import { legacyHistoryRateLimit, legacyHistoryRetryDelay, LegacyHistoryRateLimitError } from './legacy-history-maintenance';
@@ -6485,7 +6485,7 @@ export class BotRuntime {
 
 	private providerUsageExportRows(since: string, afterId: number): ProviderUsageExportRow[] {
 		const rows: ProviderUsageExportRow[] = [];
-		for (const row of iterateSqlCursor(this.state.storage.sql.exec<ProviderUsageExportRow>(
+		for (const row of this.state.storage.sql.exec<ProviderUsageExportRow>(
 			`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
 			        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
 			        cached_tokens, reasoning_tokens, cost, central_name_pending
@@ -6497,14 +6497,14 @@ export class BotRuntime {
 			afterId,
 			since,
 			botInferenceUsageRowsPerBatch,
-		))) rows.push(row);
+		)) rows.push(row);
 		return rows;
 	}
 
 	/** Rows at or below the cursor whose provider name the central row does not hold yet. */
 	private providerUsageNameRepairRows(since: string, cursor: number, afterId: number): ProviderUsageExportRow[] {
 		const rows: ProviderUsageExportRow[] = [];
-		for (const row of iterateSqlCursor(this.state.storage.sql.exec<ProviderUsageExportRow>(
+		for (const row of this.state.storage.sql.exec<ProviderUsageExportRow>(
 			`SELECT id, created_at, run_id, request_seq, model, requested_model, response_model, provider_base_url,
 			        provider_name, context_window_tokens, prompt_tokens, completion_tokens, total_tokens,
 			        cached_tokens, reasoning_tokens, cost, central_name_pending
@@ -6519,7 +6519,7 @@ export class BotRuntime {
 			cursor,
 			since,
 			botInferenceUsageRowsPerBatch,
-		))) rows.push(row);
+		)) rows.push(row);
 		return rows;
 	}
 

@@ -1,6 +1,6 @@
 import { estimateLoopMessageTokens } from './loop-message-tokens';
 import { readableReasoningFormat } from '@bickr/shared/model';
-import { AgentLogStore, iterateSqlCursor } from './agent-log-store';
+import { AgentLogStore } from './agent-log-store';
 import type { AgentLogSource } from '@bickr/shared/model';
 import { renderToolResultView, type ResultRenderContext } from './tool-result-views';
 import { renderStoredLoopMessage, toolResultViewForMessage } from './result-messages';
@@ -598,7 +598,7 @@ export class RuntimeMessageStore {
 			const row = this.storage.sql.exec<LoopMessageLogRow>('SELECT * FROM loop_message_logs WHERE id = ? LIMIT 1', id).toArray()[0];
 			if (!row) throw new RepositoryError('not_found', 'Loop message log was not found.', 404);
 			let suffix = '';
-			for (const chunk of iterateSqlCursor(this.storage.sql.exec<LoopMessageLogChunkRow>('SELECT * FROM loop_message_log_chunks WHERE log_id = ? ORDER BY chunk_index LIMIT 10000', id))) {
+			for (const chunk of this.storage.sql.exec<LoopMessageLogChunkRow>('SELECT * FROM loop_message_log_chunks WHERE log_id = ? ORDER BY chunk_index LIMIT 10000', id)) {
 				suffix += chunk.text;
 			}
 			chain.push({ row, suffix });

@@ -19,12 +19,6 @@ import {
 } from '../errors';
 import { ownerFacingRuntimeErrorMessage } from '@bickr/shared/runtime-errors';
 import type { RuntimeStorage, RuntimeMessageStore } from './message-store';
-
-/** Walk a SQL cursor. A real cursor is iterable. A test double may only offer toArray. */
-export function iterateSqlCursor<T>(cursor: Iterable<T> | { toArray(): readonly T[] }): Iterable<T> {
-	if (typeof (cursor as Iterable<T>)[Symbol.iterator] === 'function') return cursor as Iterable<T>;
-	return (cursor as { toArray(): readonly T[] }).toArray();
-}
 import type { ProviderReasoningWriter } from '../types';
 
 // Requests, attempts, and body chunks stay for the newest three pages.
@@ -460,7 +454,7 @@ export class AgentLogStore {
 
 	private readChunks(id: number, kind: 'body' | 'outcome' | 'partial'): string {
 		let text = '';
-		for (const chunk of iterateSqlCursor(this.storage.sql.exec<{ text: string }>('SELECT text FROM inference_body_chunks WHERE attempt_id = ? AND kind = ? ORDER BY chunk_index LIMIT 10000', id, kind))) {
+		for (const chunk of this.storage.sql.exec<{ text: string }>('SELECT text FROM inference_body_chunks WHERE attempt_id = ? AND kind = ? ORDER BY chunk_index LIMIT 10000', id, kind)) {
 			text += chunk.text;
 		}
 		return text;
@@ -468,7 +462,7 @@ export class AgentLogStore {
 
 	private sqlRows<T extends Record<string, SqlStorageValue>>(query: string, ...bindings: unknown[]): T[] {
 		const rows: T[] = [];
-		for (const row of iterateSqlCursor(this.storage.sql.exec<T>(query, ...bindings))) rows.push(row);
+		for (const row of this.storage.sql.exec<T>(query, ...bindings)) rows.push(row);
 		return rows;
 	}
 
