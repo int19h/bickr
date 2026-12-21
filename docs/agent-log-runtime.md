@@ -68,7 +68,7 @@ These three tables stay for the newest three pages. Beyond those pages, the rete
 
 Raw logs also start a full record after 16 delta links. Pending requests stay until completion or recovery. On restart, the runtime marks interrupted requests as failed.
 
-`compaction_sessions` holds the trigger, starting position, and outcome. Successful and partly successful sessions stay while their summary rows exist. Failed sessions stay on the newest three pages. Beyond those pages, failed sessions expire after 14 days. Request records and bodies follow the separate seven-day rule.
+`compaction_sessions` holds the trigger, starting position, and outcome. Successful and partly successful sessions stay while their summary rows or restored history survive. Failed sessions stay on the newest three pages. Beyond those pages, failed sessions expire after 14 days. Request records and bodies follow the separate seven-day rule.
 
 The `author_json`, `request_id`, and `session_id` columns belong to `loop_messages`. Each column follows its row's retention. New synthetic assistant rows require an explicit source. Retention keeps compacted ordinary rows on the newest three pages. Outside those pages, compacted ordinary rows expire after 14 days, summaries after 180 days, and deleted rows after 14 days.
 

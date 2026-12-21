@@ -8756,7 +8756,6 @@ export class BotRuntime {
 		let summaryMessage!: BotLoopMessage;
 		const commit = () => {
 			if (ledgerRows[0]) this.agentLogStore().anchorUnattachedNotices(ledgerRows[0].seq, summaryPosition, summaryEvent.createdAt);
-			if (session) this.state.storage.sql.exec("UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM loop_messages WHERE session_id = ? AND origin = 'compaction')", ledgerRows.at(-1)?.seq ?? null, session.id, session.id);
 			summaryMessage = this.insertLoopMessage(context, {
 				runId,
 				message: { role: 'assistant', content: summary },
@@ -8766,7 +8765,12 @@ export class BotRuntime {
 				streamSeq: summaryEvent.seq,
 				broadcast: false,
 			});
+			// Anchor the pending session to its first summary in the commit itself.
+			// The summary outlives its compacted children, so later retention cannot
+			// move the notice to the newest page before settleSession runs.
+			if (session) this.state.storage.sql.exec("UPDATE compaction_sessions SET anchor_seq = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM loop_messages WHERE session_id = ? AND origin = 'compaction' AND seq < ?)", summaryMessage.seq, session.id, session.id, summaryMessage.seq);
 			if (session) this.state.storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', session.id, summaryMessage.seq);
+			this.agentLogStore().inheritCompactionHistory(summaryMessage.seq, ledgerRows.map(row => row.seq));
 			this.writeCompactionResultRepairs(context, repairs);
 			for (const row of ledgerRows) {
 				this.state.storage.sql.exec(
