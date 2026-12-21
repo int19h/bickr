@@ -3795,9 +3795,13 @@ export class BotRuntime {
 			});
 			// A false CAS means this run no longer owns the row, including a prior
 			// accepted release whose response was lost. Never release its successor.
-			if (this.runtimeStorageClearedAt) return;
+			if (this.runtimeStorageClearedAt) {
+				this.notifyRuntimeReleased(final.runId);
+				return;
+			}
 			this.liveness.clear(final.runId);
 			this.clearStopRequest(final.runId);
+			this.notifyRuntimeReleased(final.runId);
 			if (!this.liveness.read()) await this.armAlarm(null);
 		} catch (error) {
 			if (isCurrent()) this.recordCleanupFailure(final.runId, 'runtime_release', error);
@@ -4216,7 +4220,10 @@ export class BotRuntime {
 			botId: bot.id, runId, status: 'idle', lastError: null, now,
 			nextDueAt: proposedRunNextDueAt(trigger, 'idle', bot.tickSettings.intervalSeconds * 1000, Date.parse(now)),
 		});
-		if (this.runtimeStorageClearedAt) return { released, confirmed: released };
+		if (this.runtimeStorageClearedAt) {
+			if (released) this.notifyRuntimeReleased(runId);
+			return { released, confirmed: released };
+		}
 		if (!released) {
 			return { released: false, confirmed: this.hasTerminalEvent(runId) };
 		}
@@ -4228,6 +4235,7 @@ export class BotRuntime {
 			this.appendEvent(runId, 'tick_stopped', { message: 'This Bickr visit was stopped.' });
 		}
 		this.clearStopRequest(runId);
+		this.notifyRuntimeReleased(runId);
 		return { released: true, confirmed: true };
 	}
 
@@ -9103,6 +9111,25 @@ export class BotRuntime {
 		}
 	}
 
+	/** Best-effort. A slow D1 release can leave the screen on "running" after the terminal event. */
+	private notifyRuntimeReleased(runId: string): void {
+		const data = JSON.stringify({ type: 'runtime_released', runId });
+		let sockets: WebSocket[] = [];
+		try {
+			sockets = typeof this.state.getWebSockets === 'function' ? this.state.getWebSockets() : [];
+		} catch (error) {
+			console.warn('bot runtime release notice failed', error);
+			return;
+		}
+		for (const socket of sockets) {
+			try {
+				if (socket.readyState === WebSocket.OPEN) socket.send(data);
+			} catch (error) {
+				console.warn('bot runtime release notice failed', error);
+			}
+		}
+	}
+
 	private async runtimeStatusIndexRow(botId: string): Promise<RuntimeStatusIndexRow | null> {
 		return this.env.BICKR_D1.prepare(
 			`SELECT
@@ -9191,6 +9218,7 @@ export class BotRuntime {
 				this.appendEvent(runId, 'tick_stopped', { message: 'This Bickr visit was stopped.' });
 			}
 			this.clearStopRequest(runId);
+			if (runId) this.notifyRuntimeReleased(runId);
 			return true;
 		}
 
@@ -9213,7 +9241,10 @@ export class BotRuntime {
 		if (!reaped || this.runtimeStorageClearedAt) return reaped;
 		if (runId && !this.hasTerminalEvent(runId)) {
 			const context = await this.resultRenderContextForRows(botId, this.activeLoopMessageRows());
-			if (this.runtimeStorageClearedAt) return true;
+			if (this.runtimeStorageClearedAt) {
+				this.notifyRuntimeReleased(runId);
+				return true;
+			}
 			this.recordTickFailure(context, runId, {
 				message,
 				leaseExpiresAt: row.leaseExpiresAt,
@@ -9228,6 +9259,7 @@ export class BotRuntime {
 			this.setStopRequest(runId);
 			this.activeAbortController.abort();
 		}
+		if (runId) this.notifyRuntimeReleased(runId);
 		return true;
 	}
 
@@ -9242,7 +9274,7 @@ export class BotRuntime {
 		const nextDueAt = row.enabled === 1 && !runKeepsStandingSchedule(trigger)
 			? new Date(Date.parse(now) + row.tickIntervalSeconds * 1000).toISOString()
 			: null;
-		return releaseStaleRuntimeRun(this.env.BICKR_D1, {
+		const released = await releaseStaleRuntimeRun(this.env.BICKR_D1, {
 			botId,
 			runId: row.activeRunId,
 			status: 'idle',
@@ -9251,6 +9283,8 @@ export class BotRuntime {
 			now,
 			staleCutoff,
 		});
+		if (released && row.activeRunId) this.notifyRuntimeReleased(row.activeRunId);
+		return released;
 	}
 
 	private hasTerminalEvent(runId: string): boolean {

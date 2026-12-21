@@ -146,7 +146,7 @@ beforeEach(async () => {
 		if (path.endsWith('/runtime/token-usage')) {
 			tokenUsagePaths.push(path);
 			if (holdTokenUsage) return new Promise<Response>((resolve) => pendingTokenUsage.push({ path, resolve }));
-			return Promise.resolve(json({ ok: false, error: 'unavailable', message: 'usage unavailable' }, 503));
+			return Promise.resolve(usageResponse('panel-usage', 10));
 		}
 		if (path.includes('/runtime/requests/')) {
 			return new Promise<Response>(resolve => pendingRequests.push({ path, resolve }));
@@ -173,8 +173,12 @@ beforeEach(async () => {
 	container = document.createElement('div');
 	document.body.append(container);
 	root = createRoot(container);
+	vi.spyOn(Math, 'random').mockReturnValue(0);
 	await act(async () => {
 		root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />);
+	});
+	await act(async () => {
+		MonitorSocket.instances[0]?.open();
 	});
 });
 
@@ -196,6 +200,7 @@ describe('source inference navigation', () => {
 		window.history.replaceState({}, '', `/w/primary/u/runtime-dom/loop${query}`);
 		root = createRoot(container);
 		await act(async () => root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />));
+		await act(async () => MonitorSocket.instances.at(-1)?.open());
 	}
 
 	async function resolveSource(target: BotLoopMessage, index = 0): Promise<void> {
@@ -238,6 +243,8 @@ describe('source inference navigation', () => {
 		const bottomScroll = vi.spyOn(runtimeUtils, 'scrollLogToBottom');
 		await openSource();
 		const target = { ...loopMessage(12, 'Active source'), runId: 'run-source' };
+		// The open reconciliation holds the only GET. The source lookup starts after it.
+		await answerMessages(0, [loopMessage(1, 'Opening response')]);
 		await resolveSource(target);
 		await answerMessages(1, [target, loopMessage(90, 'Newer response')]);
 		await paintScroll();
@@ -248,13 +255,12 @@ describe('source inference navigation', () => {
 		expect(bottomScroll.mock.calls.length).toBe(callsAfterNavigation);
 		expect(container.querySelector('.source-message-highlight')?.textContent).toContain('Active source');
 		expect(document.querySelector('.modal')).toBeNull();
-		// An initial snapshot must not overwrite the navigation response.
-		await answerMessages(0, [loopMessage(1, 'Stale response')]);
-		expect(container.textContent).not.toContain('Stale response');
+		expect(container.textContent).not.toContain('Opening response');
 	});
 
 	it('shows an unavailable source error without opening a modal', async () => {
 		await openSource();
+		await answerMessages(0, []);
 		await act(async () => pendingInference[0]!.resolve(json({ ok: false, error: 'not_found', message: 'The source inference is no longer retained in this loop.' }, 404)));
 		expect(container.textContent).toContain('The source inference is no longer retained in this loop.');
 		expect(document.querySelector('.modal')).toBeNull();
@@ -265,28 +271,30 @@ describe('source inference navigation', () => {
 		const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
 		await openSource();
 		const target = { ...loopMessage(12, 'Source moved during navigation'), runId: 'run-source' };
+		await answerMessages(0, [loopMessage(1, 'Opening response')]);
 		await resolveSource(target);
 		const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 40 }];
 		await answerMessages(1, [loopMessage(40, 'New compaction')], page(1, { 40: 2 }, pages));
 		expect(pendingInference).toHaveLength(2);
-		// Live refreshes during the second lookup must not consume its retry.
+		// A refresh during the retry lookup waits. It must not consume that lookup.
 		await act(async () => MonitorSocket.instances.at(-1)!.open());
-		await answerMessages(2, [loopMessage(40, 'New compaction')], page(1, { 40: 2 }, pages));
-		expect(container.textContent).not.toContain('no longer available on its loop page');
+		expect(pendingMessages).toHaveLength(2);
 		await resolveSource({ ...target, compactedBy: 40 }, 1);
-		await answerMessages(3, [loopMessage(40, 'New compaction')], page(1, { 40: 2 }, pages));
-		expect(pendingMessages[4]?.path).toContain('page=2');
-		await answerMessages(4, [{ ...target, compactedBy: 40 }], page(2, { 40: 2 }, pages));
+		await answerMessages(2, [loopMessage(40, 'New compaction')], page(1, { 40: 2 }, pages));
+		expect(pendingMessages[3]?.path).toContain('page=2');
+		await answerMessages(3, [{ ...target, compactedBy: 40 }], page(2, { 40: 2 }, pages));
 		await paintScroll();
 		expect(container.querySelector('.source-message-highlight')?.textContent).toContain('Source moved during navigation');
 		expect(scroll).toHaveBeenCalledTimes(1);
 		expect(pendingInference).toHaveLength(2);
 		expect(document.querySelector('.modal')).toBeNull();
+		expect(container.textContent).not.toContain('no longer available on its loop page');
 	});
 
 	it('bounds source resolution if the message remains absent', async () => {
 		await openSource();
 		const target = { ...loopMessage(12, 'Missing source'), runId: 'run-source' };
+		await answerMessages(0, []);
 		await resolveSource(target);
 		await answerMessages(1, []);
 		expect(pendingInference).toHaveLength(2);
@@ -305,8 +313,10 @@ describe('source inference navigation', () => {
 
 	it('ignores a source lookup that completes after the participant changes', async () => {
 		await openSource();
+		await answerMessages(0, []);
 		const other = { ...bot, id: 'other-bot' };
 		await act(async () => root.render(<BotRuntimePanel bot={other} busy={false} onSave={async () => true} />));
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
 		await resolveSource({ ...loopMessage(12, 'Wrong participant'), runId: 'run-source' });
 		expect(pendingMessages).toHaveLength(2);
 		expect(container.querySelector('.source-message-highlight')).toBeNull();
@@ -324,11 +334,13 @@ describe('runtime monitor authoritative reconciliation', () => {
 			return latestPersistentEventSeq(events);
 		});
 		holdEventSnapshots = true;
+		vi.useFakeTimers();
 
 		const refresh = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim() === 'Refresh log');
 		await act(async () => refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 		expect(pendingEvents).toHaveLength(1);
-		expect(pendingMessages).toHaveLength(2);
+		// Status and events are in flight. The messages GET waits for them.
+		expect(pendingMessages).toHaveLength(1);
 
 		const socket = MonitorSocket.instances[0]!;
 		await act(async () => socket.emit({
@@ -337,36 +349,35 @@ describe('runtime monitor authoritative reconciliation', () => {
 		}));
 		expect(observedEventSeqs.at(-1)).toEqual([9]);
 
-		// This snapshot was read before seq 9 arrived. Its generation was
-		// invalidated by the socket event, so completing the whole refresh cannot
-		// replace the newer component state.
+		// This snapshot was read before seq 9 arrived. The socket event superseded
+		// it, so releasing it does not start a messages GET or replace seq 9.
 		await answerEvents(0, []);
-		await answerMessages(1, []);
+		expect(pendingMessages).toHaveLength(1);
 		expect(observedEventSeqs.at(-1)).toEqual([9]);
 
-		await waitForPendingEvents(2);
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
 		expect(pendingEvents).toHaveLength(2);
-		expect(pendingMessages).toHaveLength(3);
 		await answerEvents(1, [runtimeEvent(10, 'run-authoritative-event', 'provider_request')]);
-		await answerMessages(2, []);
+		expect(pendingMessages).toHaveLength(2);
+		await answerMessages(1, []);
 		expect(observedEventSeqs.at(-1)).toEqual([10]);
 
-		// The debounce is trailing and bounded: one persistent event schedules one
-		// replacement, with no self-perpetuating request after it commits.
-		await act(async () => new Promise((resolve) => setTimeout(resolve, 150)));
+		// One persistent event schedules one replacement. Nothing further starts.
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
 		expect(pendingEvents).toHaveLength(2);
+		expect(pendingMessages).toHaveLength(2);
 	});
 
 	it('keeps the newest reconnect snapshot, preserves live deltas, and ignores an invalidated stale response', async () => {
 		expect(pendingMessages).toHaveLength(1);
 		const socket = MonitorSocket.instances[0]!;
+		// The open read is already the only GET. A second open queues the replacement.
 		await act(async () => socket.open());
-		expect(pendingMessages).toHaveLength(2);
-
-		// The reconnect replacement arrives first. The older initial request must
-		// not later union its retired row back into the active generation.
-		await answerMessages(1, [loopMessage(20, 'new authoritative generation')]);
+		expect(pendingMessages).toHaveLength(1);
 		await answerMessages(0, [loopMessage(10, 'retired old generation')]);
+		expect(container.textContent).not.toContain('retired old generation');
+		expect(pendingMessages).toHaveLength(2);
+		await answerMessages(1, [loopMessage(20, 'new authoritative generation')]);
 		expect(container.textContent).toContain('new authoritative generation');
 		expect(container.textContent).not.toContain('retired old generation');
 
@@ -401,6 +412,10 @@ describe('runtime monitor authoritative reconciliation', () => {
 		expect(container.textContent).not.toContain('new authoritative generation');
 		await answerMessages(3, [loopMessage(20, 'new authoritative generation')]);
 		expect(container.textContent).not.toContain('new authoritative generation');
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		expect(pendingMessages).toHaveLength(5);
+		await answerMessages(4, []);
+		expect(container.textContent).not.toContain('new authoritative generation');
 	});
 
 	it('replaces events on reconnect so a missed deletion cannot survive in the replay cursor', async () => {
@@ -416,16 +431,20 @@ describe('runtime monitor authoritative reconciliation', () => {
 				createdAt: '2026-08-23T00:00:00.000Z',
 			},
 		}));
+		// The open read is still outstanding. The compaction invalidates it, and
+		// opening again demands the replacement behind that same GET.
 		await act(async () => socket.open());
-		await answerMessages(1, [loopMessage(20, 'authoritative messages')]);
 		await answerMessages(0, [loopMessage(10, 'obsolete messages')]);
+		expect(container.textContent).not.toContain('obsolete messages');
+		await answerMessages(1, [loopMessage(20, 'authoritative messages')]);
+		expect(container.textContent).toContain('authoritative messages');
 
 		await act(async () => socket.close());
 		await act(async () => new Promise((resolve) => setTimeout(resolve, 1_100)));
 
 		expect(MonitorSocket.instances).toHaveLength(2);
-		// If refresh had unioned the empty authoritative event snapshot with the
-		// WebSocket row, reconnect would still request afterEvent=9 here.
+		// The empty authoritative event snapshot replaced the socket row, so
+		// reconnect does not resume after the deleted seq.
 		expect(MonitorSocket.instances[1]?.url).not.toContain('afterEvent=9');
 	});
 
@@ -677,8 +696,12 @@ it('shows no finished-compaction pill on the newest page and fetches a session o
 
 it('opens the session modal from a finished pill on its archive page', async () => {
 	const entry: AgentLogEntry = { kind: 'notice', position: 2, notice: { kind: 'compaction_started', sessionId: 'archive-session', outcome: { kind: 'succeeded', summarySeq: 50 }, createdAt: '2026-08-23T00:00:00.000Z', requestCount: 1, attemptCount: 1 } };
-	const archive = { ...page(2, { 50: 2 }, [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }]), newerPage: 1 };
-	await act(async () => pendingMessages[0]?.resolve({ messages: [], entries: [entry], page: archive }));
+	const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }];
+	await answerMessages(0, [loopMessage(50, 'Summary')], page(1, { 50: 2 }, pages));
+	const pageTwo = container.querySelector<HTMLAnchorElement>('a[title^="Open loop page 2"]')!;
+	await act(async () => pageTwo.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+	const archive = { ...page(2, { 50: 2 }, pages), newerPage: 1 };
+	await act(async () => pendingMessages[1]!.resolve({ messages: [], entries: [entry], page: archive }));
 	expect(pendingSessions).toHaveLength(0);
 
 	await act(async () => container.querySelector<HTMLButtonElement>('.agent-log-compaction')!.click());
@@ -708,14 +731,6 @@ function page(
 async function waitForPendingMessages(count: number): Promise<void> {
 	await act(async () => {
 		while (pendingMessages.length < count) {
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-	});
-}
-
-async function waitForPendingEvents(count: number): Promise<void> {
-	await act(async () => {
-		while (pendingEvents.length < count) {
 			await new Promise((resolve) => setTimeout(resolve, 10));
 		}
 	});
@@ -764,20 +779,23 @@ it('keeps live request details current through completion', async () => {
 	try {
 		await act(async () => pendingRequests[0]!.resolve(json({ ok: true, data: { request: pending } })));
 		expect(container.querySelector('.modal')?.textContent).toContain('No response yet.');
-		await act(async () => vi.advanceTimersByTimeAsync(500));
-		await act(async () => pendingRequests[1]!.resolve(json({ ok: true, data: { request: { ...pending, attempts: [{ ...pending.attempts[0], partialResponse: JSON.stringify({ content: 'Text in the modal', reasoning: 'A partial thought' }) }] } } })));
+		const refreshDetail = async (body: unknown, seq: number): Promise<void> => {
+			const index = pendingRequests.length;
+			await act(async () => MonitorSocket.instances[0]!.emit({ type: 'event', event: runtimeEvent(seq, 'run-streaming-modal', 'provider_request') }));
+			expect(pendingRequests).toHaveLength(index + 1);
+			await act(async () => pendingRequests[index]!.resolve(json({ ok: true, data: { request: body } })));
+		};
+		await refreshDetail({ ...pending, attempts: [{ ...pending.attempts[0], partialResponse: JSON.stringify({ content: 'Text in the modal', reasoning: 'A partial thought' }) }] }, 21);
 		expect(container.querySelector('.modal')?.textContent).toContain('Partial response');
 		expect(container.querySelector('.modal')?.textContent).toContain('Text in the modal');
 		expect(container.querySelector('.is-live')?.textContent).toContain('Text on the card');
-		await act(async () => vi.advanceTimersByTimeAsync(500));
-		await act(async () => pendingRequests[2]!.resolve(json({ ok: true, data: { request: { ...pending, attempts: [{ ...pending.attempts[0], partialResponse: JSON.stringify({ content: 'Longer text in the modal' }) }] } } })));
+		await refreshDetail({ ...pending, attempts: [{ ...pending.attempts[0], partialResponse: JSON.stringify({ content: 'Longer text in the modal' }) }] }, 22);
 		expect(container.querySelector('.modal')?.textContent).toContain('Longer text in the modal');
-		await act(async () => vi.advanceTimersByTimeAsync(500));
-		await act(async () => pendingRequests[3]!.resolve(json({ ok: true, data: { request: { ...pending, state: 'succeeded', attempts: [{ ...pending.attempts[0], outcome: { kind: 'success', response: JSON.stringify({ content: 'Completed response in the modal' }) } }] } } })));
+		await refreshDetail({ ...pending, state: 'succeeded', attempts: [{ ...pending.attempts[0], outcome: { kind: 'success', response: JSON.stringify({ content: 'Completed response in the modal' }) } }] }, 23);
 		expect(container.querySelector('.modal')?.textContent).toContain('Completed response in the modal');
 		expect(container.querySelector('.modal')?.textContent).not.toContain('Partial response');
 		expect(container.querySelector('.modal')?.textContent).not.toContain('Longer text in the modal');
-		await act(async () => vi.advanceTimersByTimeAsync(1000));
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
 		expect(pendingRequests).toHaveLength(4);
 	} finally { vi.useRealTimers(); }
 });
@@ -787,25 +805,35 @@ it.each([2, 3])('keeps the selected archive when a monitor refresh moves it to p
 		{ page: 1, isNewest: true, messageCount: 1, fromSeq: 40, toSeq: 40, olderPage: 2 },
 		{ page: 2, isNewest: false, messageCount: 1, fromSeq: 12, toSeq: 12, sourceCompactionSeq: 40, newerPage: 1 },
 	];
-	const active = loopMessage(40, 'Current context');
+	const active = loopMessage(40, 'Active page summary');
 	await answerMessages(0, [active], page(1, { 40: 2 }, pages));
 	const pageTwo = container.querySelector<HTMLAnchorElement>('a[title^="Open loop page 2"]')!;
 	await act(async () => pageTwo.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
 	expect(pendingMessages[1]?.path).toContain('page=2');
 	await act(async () => MonitorSocket.instances[0]!.emit({ type: 'event', event: runtimeEvent(99, 'monitor-run', 'tick_completed') }));
-	await waitForPendingMessages(3);
+	// The click's read is the only GET. The terminal event supersedes it.
+	await answerMessages(1, [{ ...loopMessage(12, 'Stale archive response'), compactedBy: 40 }], page(2, { 40: 2 }, pages));
+	expect(container.textContent).not.toContain('Stale archive response');
+	await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+	expect(pendingMessages[2]?.path).toContain('page=2');
 	const refreshedPages = archivePage === 2 ? pages : [
 		{ page: 1, isNewest: true, messageCount: 1, fromSeq: 80, toSeq: 80, olderPage: 2 },
 		{ page: 2, isNewest: false, messageCount: 1, fromSeq: 40, toSeq: 40, sourceCompactionSeq: 80, newerPage: 1, olderPage: 3 },
 		{ page: 3, isNewest: false, messageCount: 1, fromSeq: 12, toSeq: 12, sourceCompactionSeq: 40, newerPage: 2 },
 	];
 	const map: Record<number, number> = archivePage === 2 ? { 40: 2 } : { 80: 2, 40: 3 };
-	await answerMessages(2, [archivePage === 2 ? active : loopMessage(80, 'New context')], page(1, map, refreshedPages));
-	expect(pendingMessages[3]?.path).toContain(`page=${archivePage}`);
-	await answerMessages(3, [{ ...loopMessage(12, 'Selected archive'), compactedBy: 40 }], page(archivePage, map, refreshedPages));
-	await answerMessages(1, [{ ...loopMessage(12, 'Stale archive response'), compactedBy: 40 }], page(2, { 40: 2 }, pages));
+	if (archivePage === 2) {
+		await answerMessages(2, [{ ...loopMessage(12, 'Selected archive'), compactedBy: 40 }], page(2, map, refreshedPages));
+	} else {
+		// Page 2 no longer holds the selected generation. Re-resolve from the page-1 index, then open that page.
+		await answerMessages(2, [loopMessage(40, 'Moved context')], page(2, map, refreshedPages));
+		expect(pendingMessages[3]?.path).not.toContain('page=');
+		await answerMessages(3, [loopMessage(80, 'Newer summary')], page(1, map, refreshedPages));
+		expect(pendingMessages[4]?.path).toContain('page=3');
+		await answerMessages(4, [{ ...loopMessage(12, 'Selected archive'), compactedBy: 40 }], page(3, map, refreshedPages));
+	}
 	expect(container.querySelector('.agent-log-archive')?.textContent).toContain('Selected archive');
-	expect(container.textContent).not.toContain('Current context');
+	expect(container.textContent).not.toContain('Active page summary');
 	expect(container.textContent).not.toContain('Stale archive response');
 	expect(container.querySelector('[aria-current="page"]')?.textContent).toBe(String(archivePage));
 	expect([...container.querySelectorAll('button')].find(button => button.textContent === 'Compact chat')?.disabled).toBe(true);
@@ -821,7 +849,7 @@ it.each([false, true])('keeps the watched generation after compaction with pinne
 	act(() => log.dispatchEvent(new Event('scroll', { bubbles: true })));
 	const callsBefore = bottom.mock.calls.length;
 	await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_messages_reset' }));
-	await act(async () => new Promise(resolve => window.setTimeout(resolve, 120)));
+	await act(async () => new Promise(resolve => window.setTimeout(resolve, 300)));
 	const pages = [{ page: 1, messageCount: 1, fromSeq: 80, toSeq: 80, olderPage: 2, isNewest: true }, { page: 2, messageCount: 1, fromSeq: 41, toSeq: 41, sourceCompactionSeq: 80, newerPage: 1, isNewest: false }];
 	await answerMessages(1, [loopMessage(80, 'New summary')], page(1, { 80: 2 }, pages));
 	expect(pendingLogs[0]?.path).toContain('/messages/41/logs');
@@ -846,21 +874,17 @@ it('keeps watched content after compaction while the monitor is disconnected', a
 	const original = loopMessage(41, 'Watched while disconnected');
 	await answerMessages(0, [original]);
 	const socket = MonitorSocket.instances[0]!;
-	await act(async () => socket.open());
-	await answerMessages(1, [original]);
-	vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
 	vi.useFakeTimers();
 	try {
 		await act(async () => socket.close());
-		await answerMessages(2, [original]);
-		await act(async () => vi.advanceTimersByTimeAsync(5_000));
-		expect(pendingMessages).toHaveLength(4);
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
 		const pages = [{ page: 1, isNewest: true, messageCount: 1 }, { page: 2, isNewest: false, sourceCompactionSeq: 80, messageCount: 1 }];
-		await answerMessages(3, [loopMessage(80, 'New summary')], page(1, { 80: 2 }, pages));
+		await answerMessages(1, [loopMessage(80, 'New summary')], page(1, { 80: 2 }, pages));
 		expect(pendingLogs[0]?.path).toContain('/messages/41/logs');
 		await act(async () => pendingLogs[0]!.resolve(json({ ok: true, data: { message: { ...original, compactedBy: 80 }, logs: [] } })));
-		expect(pendingMessages[4]?.path).toContain('page=2');
-		await answerMessages(4, [{ ...original, compactedBy: 80 }], page(2, { 80: 2 }, pages));
+		expect(pendingMessages[2]?.path).toContain('page=2');
+		await answerMessages(2, [{ ...original, compactedBy: 80 }], page(2, { 80: 2 }, pages));
 		expect(container.querySelector('.agent-log-archive')?.textContent).toContain('Watched while disconnected');
 		expect([...container.querySelectorAll('button')].find(button => button.textContent === 'Compact chat')?.disabled).toBe(true);
 	} finally {
@@ -898,8 +922,8 @@ it('ignores a watched row lookup after a newer snapshot', async () => {
 	]));
 	const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Refresh log')!;
 	await act(async () => refresh.click());
-	await answerMessages(2, [original, loopMessage(81, 'Owner selected current context')]);
 	await act(async () => pendingLogs[0]!.resolve(json({ ok: true, data: { message: { ...original, compactedBy: 80 }, logs: [] } })));
+	await answerMessages(2, [original, loopMessage(81, 'Owner selected current context')]);
 	expect(container.textContent).toContain('Owner selected current context');
 	expect(pendingMessages).toHaveLength(3);
 });
@@ -909,10 +933,12 @@ it('keeps the latest selected request when detail responses arrive out of order'
 	await act(async () => pendingMessages[0]!.resolve({ messages: [first, second], entries: [first, second].map((message, index) => ({ kind: 'message', position: index + 1, message, author: { kind: 'model' }, requestId: `request-${index}`, sessionId: null, attempts: null })), page: page(1, {}, [{ page: 1, messageCount: 2 }]) }));
 	const buttons = container.querySelectorAll<HTMLButtonElement>('.agent-log-info');
 	await act(async () => { buttons[0]!.click(); buttons[1]!.click(); });
-	await act(async () => pendingRequests[1]!.resolve(json({ ok: true, data: { request: { ...requestFixture, id: 'request-1' } } })));
-	await act(async () => pendingRequests[0]!.resolve(json({ ok: true, data: { request: { ...requestFixture, id: 'request-0', attempts: [] } } })));
+	expect(pendingRequests).toHaveLength(1);
+	expect(pendingRequests[0]?.path).toContain('/requests/request-1');
+	await act(async () => pendingRequests[0]!.resolve(json({ ok: true, data: { request: { ...requestFixture, id: 'request-1' } } })));
 	expect(container.querySelector('.modal')?.textContent).toContain('I must include the thread reference.');
 	expect(container.querySelector('.modal')?.textContent).not.toContain('The exact request is not retained.');
+	expect(pendingRequests).toHaveLength(1);
 });
 
 
@@ -948,8 +974,8 @@ it('shows nothing to compact and keeps the summary after the manual request', as
 	await confirmManualCompaction('compaction');
 	const usageFetches = tokenUsagePaths.length;
 	await act(async () => pendingCompactions[0]!.resolve(json({ ok: true, data: { compacted: { messageCount: 0 } } })));
-	expect(tokenUsagePaths).toHaveLength(usageFetches + 1);
 	await answerMessages(2, [{ ...loopMessage(1, 'Kept history'), origin: 'compaction' }]);
+	expect(tokenUsagePaths).toHaveLength(usageFetches + 1);
 	expect(container.textContent).toContain('There is no new loop history to compact.');
 	expect(container.textContent).toContain('Kept history');
 	expect(container.textContent).not.toContain('Compacted 1 loop chat message');
@@ -973,12 +999,11 @@ it('keeps a pasted archive selection when the monitor opens before the first sna
 	await act(async () => root.unmount()); pendingMessages = [];
 	history.replaceState({}, '', '/w/local/u/runtime-dom/loop?page=2&view=chat'); root = createRoot(container);
 	await act(async () => root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />));
-	expect(pendingMessages[0]!.path).toContain('page=2');
+	expect(pendingMessages).toHaveLength(0);
 	await act(async () => MonitorSocket.instances.at(-1)!.open());
-	expect(pendingMessages[1]!.path).toContain('page=2');
+	expect(pendingMessages[0]!.path).toContain('page=2');
 	const archive = page(2, { 50: 2 }, [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }]);
-	await answerMessages(1, [loopMessage(4, 'Selected archive')], archive);
-	await answerMessages(0, [loopMessage(3, 'Stale archive')], archive);
+	await answerMessages(0, [loopMessage(4, 'Selected archive')], archive);
 	expect(container.textContent).toContain('Selected archive'); expect(container.textContent).not.toContain('Stale archive');
 	expect(container.textContent).toContain('Page 1 · archive');
 });
@@ -1035,10 +1060,13 @@ it('scopes the compaction shortcut to the selected main page', async () => {
 	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/runtime/compaction-sessions/') ? Promise.resolve(json({ ok: false, error: 'not_found', message: 'No retained session' }, 404)) : previous(input, init));
 	const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }, { page: 3, messageCount: 1, sourceCompactionSeq: 25 }];
 	const notice = (id: string): AgentLogEntry => ({ kind: 'notice', position: 1, notice: { kind: 'compaction_started', sessionId: id, outcome: { kind: 'succeeded', summarySeq: 50 }, createdAt: '2026-08-23T00:00:00.000Z', requestCount: 1, attemptCount: 1 } });
-	await act(async () => pendingMessages[0]!.resolve({ messages: [], entries: [notice('selected-session')], page: page(2, { 50: 2, 25: 3 }, pages) }));
+	await answerMessages(0, [loopMessage(80, 'Current summary')], page(1, { 50: 2, 25: 3 }, pages));
+	const pageTwo = container.querySelector<HTMLAnchorElement>('a[title^="Open loop page 2"]')!;
+	await act(async () => pageTwo.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+	await act(async () => pendingMessages[1]!.resolve({ messages: [], entries: [notice('selected-session')], page: page(2, { 50: 2, 25: 3 }, pages) }));
 	await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Chat view')!.click());
 	await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Load page 1')!.click());
-	await act(async () => pendingMessages[1]!.resolve({ messages: [], entries: [notice('older-session')], page: page(3, { 50: 2, 25: 3 }, pages) }));
+	await act(async () => pendingMessages[2]!.resolve({ messages: [], entries: [notice('older-session')], page: page(3, { 50: 2, 25: 3 }, pages) }));
 	const selected = container.querySelector('#loop-session-selected-session')!, older = container.querySelector('#loop-session-older-session')!;
 	const selectedScroll = vi.spyOn(selected, 'scrollIntoView'), olderScroll = vi.spyOn(older, 'scrollIntoView');
 	await act(async () => container.querySelector<HTMLButtonElement>('.chat-page-chip')!.click());
@@ -1050,6 +1078,7 @@ it('loads the visible archive when exiting a pasted chat link in place', async (
 	await act(async () => root.unmount()); pendingMessages = [];
 	history.replaceState({}, '', '/w/local/u/runtime-dom/loop?view=chat'); root = createRoot(container);
 	await act(async () => root.render(<BotRuntimePanel bot={bot} busy={false} onSave={async () => true} />));
+	await act(async () => MonitorSocket.instances.at(-1)!.open());
 	const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }];
 	await answerMessages(0, [loopMessage(10, 'Newest content')], page(1, { 50: 2 }, pages));
 	await act(async () => [...container.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Load page 1')!.click());
@@ -1155,7 +1184,8 @@ it('does not parse unchanged markdown for an identical snapshot, and parses one 
 	const responsePage = page(1, {}, [{ page: 1, messageCount: entries.length }]);
 	await showEntries(entries);
 	expect(takeMarkdownTexts()).toEqual(['Kept markdown', 'Other markdown', '### Tool markdown']);
-	await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+	const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Refresh log')!;
+	await act(async () => refresh.click());
 	expect(pendingMessages).toHaveLength(2);
 	await act(async () => pendingMessages[1]!.resolve(structuredClone({
 		messages: entries.map(entry => entry.message),
@@ -1163,7 +1193,7 @@ it('does not parse unchanged markdown for an identical snapshot, and parses one 
 		page: responsePage,
 	})));
 	expect(takeMarkdownTexts()).toEqual([]);
-	await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+	await act(async () => refresh.click());
 	const changed = structuredClone({
 		messages: entries.map(entry => entry.message),
 		entries,
@@ -1247,7 +1277,7 @@ it('keeps the watched archive and marks a failed refresh at scroll offset zero',
 	const previous = globalThis.fetch;
 	let failArchive = false;
 	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => failArchive && String(input).endsWith('/runtime/messages?page=2')
-		? Promise.resolve(json({ ok: false, error: 'unavailable', message: 'Archive unavailable' }, 503)) : previous(input, init));
+		? Promise.resolve(json({ ok: false, error: 'unavailable', message: 'Archive unavailable' }, 422)) : previous(input, init));
 	const pages = [{ page: 1, messageCount: 1 }, { page: 2, messageCount: 1, sourceCompactionSeq: 50 }];
 	await answerMessages(0, [loopMessage(10, 'Newest content')], page(1, { 50: 2 }, pages));
 	await act(async () => container.querySelector<HTMLButtonElement>('.loop-chat-enter')!.click());
@@ -1353,6 +1383,7 @@ async function remount(next: BotSummary = bot, options?: { fakeTimers?: boolean 
 	MonitorSocket.instances = [];
 	root = createRoot(container);
 	await act(async () => root.render(<BotRuntimePanel bot={next} busy={false} onSave={async () => true} />));
+	await act(async () => MonitorSocket.instances.at(-1)?.open());
 }
 
 async function openArchivePage(): Promise<void> {
@@ -1380,10 +1411,12 @@ describe('token usage refresh', () => {
 	it('fetches token usage twice when the socket opens during the first fetch', async () => {
 		holdTokenUsage = true;
 		await remount();
+		await answerMessages(0, [loopMessage(1, 'Visible before usage')]);
 		expect(tokenUsagePaths).toHaveLength(1);
 		await act(async () => MonitorSocket.instances[0]!.open());
 		expect(tokenUsagePaths).toHaveLength(1);
 		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('startup-usage', 100)));
+		await answerMessages(1, [loopMessage(1, 'Visible before usage')]);
 		expect(tokenUsagePaths).toHaveLength(2);
 		await act(async () => pendingTokenUsage[1]!.resolve(usageResponse('startup-usage', 100)));
 		expect(tokenUsagePaths).toHaveLength(2);
@@ -1406,10 +1439,12 @@ describe('token usage refresh', () => {
 		expect(container.textContent).toContain('Loading current context...');
 		const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Refresh log')!;
 		await act(async () => refresh.click());
+		// The usage GET is the one in flight. The refresh waits for it.
 		expect(tokenUsagePaths).toHaveLength(1);
-		await answerMessages(1, [loopMessage(1, 'Log before usage')]);
+		expect(pendingMessages).toHaveLength(1);
 		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('usage-still-applied', 3333)));
 		expect(container.textContent).toContain('usage-still-applied');
+		await answerMessages(1, [loopMessage(1, 'Log before usage')]);
 		expect(container.textContent).toContain('Log before usage');
 		expect(tokenUsagePaths).toHaveLength(2);
 	});
@@ -1420,55 +1455,51 @@ describe('token usage refresh', () => {
 		expect(tokenUsagePaths).toHaveLength(1);
 		for (let second = 1; second <= 35; second += 1) {
 			await act(async () => {
-				await vi.advanceTimersByTimeAsync(1_000);
+				await vi.advanceTimersByTimeAsync(700);
 				MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(100 + second, `Frame ${second}`) });
 			});
+			await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+			if (pendingMessages.length > second) await answerMessages(second, [loopMessage(1, 'Streaming history')]);
 		}
 		expect(tokenUsagePaths).toHaveLength(4);
 	});
 
-	it('restarts the usage window when a fetch starts and queues a trailing fire that arrives in flight', async () => {
+	it('restarts the usage window when a fetch starts and queues one trailing fire', async () => {
 		holdTokenUsage = true;
 		await remount(bot, { fakeTimers: true });
+		await answerMessages(0, [loopMessage(1, 'Streaming history')]);
 		expect(tokenUsagePaths).toHaveLength(1);
 		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
 		await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(2, 'Frame') }));
-		await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+		// The loop message arrived inside the open usage window, so the follow-up waits for that window.
+		// Resolve before the request's own 10s deadline, which is the same instant the window ends.
+		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('first-window', 100)));
 		expect(tokenUsagePaths).toHaveLength(1);
-		await act(async () => pendingTokenUsage[0]!.resolve(json({ ok: false, error: 'unavailable', message: 'usage unavailable' }, 503)));
+		await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'Streaming history'), loopMessage(2, 'Frame')]);
+		expect(tokenUsagePaths).toHaveLength(1);
+		await act(async () => { await vi.advanceTimersByTimeAsync(8_700); });
 		expect(tokenUsagePaths).toHaveLength(2);
-		await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
-		await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(3, 'Again') }));
-		await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
-		const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Refresh log')!;
-		await act(async () => refresh.click());
+		await act(async () => pendingTokenUsage[1]!.resolve(usageResponse('trailing-window', 100)));
+		await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
 		expect(tokenUsagePaths).toHaveLength(2);
-		await act(async () => pendingTokenUsage[1]!.resolve(json({ ok: false, error: 'unavailable', message: 'usage unavailable' }, 503)));
-		expect(tokenUsagePaths).toHaveLength(3);
-		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-		expect(tokenUsagePaths).toHaveLength(3);
-		await act(async () => MonitorSocket.instances.at(-1)!.emit({ type: 'loop_message', loopMessage: loopMessage(4, 'After') }));
-		await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
-		expect(tokenUsagePaths).toHaveLength(3);
-		await act(async () => pendingTokenUsage[2]!.resolve(json({ ok: false, error: 'unavailable', message: 'usage unavailable' }, 503)));
-		expect(tokenUsagePaths).toHaveLength(4);
 	});
 
 	it('fetches token usage when a closed socket sees the run end, and later polls do not refetch it', async () => {
-		holdTokenUsage = true;
 		runtimeStatus = 'running';
 		await remount(bot, { fakeTimers: true });
 		await answerMessages(0, [loopMessage(1, 'During the run')]);
-		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('during-run', 100)));
 		scriptedEvents = [runtimeEvent(3, 'run-ended', 'tick_completed')];
 		const before = tokenUsagePaths.length;
-		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+		await act(async () => MonitorSocket.instances.at(-1)!.close());
+		await act(async () => { await vi.advanceTimersByTimeAsync(1_100); });
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
 		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')]);
 		expect(tokenUsagePaths).toHaveLength(before + 1);
-		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-		await answerMessages(pendingMessages.length - 1, [loopMessage(1, 'During the run')]);
+		const messagesAfter = pendingMessages.length;
+		await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+		expect(pendingMessages).toHaveLength(messagesAfter);
 		expect(tokenUsagePaths).toHaveLength(before + 1);
-		expect(pendingTokenUsage).toHaveLength(2);
 	});
 
 	it('requests token usage from an archive page during a run', async () => {
@@ -1484,19 +1515,14 @@ describe('token usage refresh', () => {
 		expect(container.textContent).toContain('Selected archive');
 	});
 
-	it('requests token usage on each running poll while an archive page is open', async () => {
+	it('does not poll usage or the page while a running archive stays connected', async () => {
 		runtimeStatus = 'running';
 		await remount(bot, { fakeTimers: true });
-		// The mount fetch opens the 10s window. Let 3s pass before status becomes
-		// running, so the trailing fetch and the next 5s poll do not share a deadline.
-		await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
 		await openArchivePage();
 		const usageBefore = tokenUsagePaths.length;
 		const messagesBefore = pendingMessages.length;
-		await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+		await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
 		expect(tokenUsagePaths).toHaveLength(usageBefore);
-		await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
-		expect(tokenUsagePaths).toHaveLength(usageBefore + 1);
 		expect(pendingMessages).toHaveLength(messagesBefore);
 	});
 
@@ -1529,6 +1555,8 @@ describe('token usage refresh', () => {
 		await act(async () => reset().click());
 		await act(async () => [...document.querySelectorAll<HTMLButtonElement>('.modal button')].find((button) => button.textContent === 'Reset loop')!.click());
 		await act(async () => pendingHistoryResets[1]!.resolve(json({ ok: true, data: { cleared: { events: 1, injections: 0, runtimeState: 0, messages: 1 } } })));
+		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+		await answerMessages(pendingMessages.length - 1, []);
 		expect(tokenUsagePaths).toHaveLength(before + 1);
 	});
 
@@ -1536,11 +1564,11 @@ describe('token usage refresh', () => {
 		holdTokenUsage = true;
 		await remount();
 		await answerMessages(0, [loopMessage(1, 'Bot A log')]);
-		const refresh = [...container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Refresh log')!;
-		await act(async () => refresh.click());
 		expect(tokenUsagePaths).toEqual([expect.stringContaining(`/bots/${bot.id}/runtime/token-usage`)]);
 		const botB = { ...bot, id: 'bot_b_usage' } as BotSummary;
 		await act(async () => root.render(<BotRuntimePanel bot={botB} busy={false} onSave={async () => true} />));
+		await act(async () => MonitorSocket.instances.at(-1)!.open());
+		await answerMessages(1, [loopMessage(1, 'Bot B log')]);
 		expect(tokenUsagePaths.filter((path) => path.includes(`/bots/${bot.id}/`))).toHaveLength(1);
 		expect(tokenUsagePaths.filter((path) => path.includes('/bots/bot_b_usage/'))).toHaveLength(1);
 		await act(async () => pendingTokenUsage[0]!.resolve(usageResponse('usage-model-bot-a', 1111)));

@@ -1,4 +1,4 @@
-import type { BotLoopMessage, BotLoopMessageLog, BotRuntimeEvent } from "@bickr/shared/model";
+import type { BotLoopMessage, BotLoopMessageLog, BotRuntimeEvent, BotRuntimeEventType } from "@bickr/shared/model";
 import { loopMessageSort } from "../../loop-message-order";
 import {
 	isLiveProviderLoopMessage,
@@ -116,6 +116,23 @@ export function loopMessageLogKindLabel(kind: BotLoopMessageLog["kind"]): string
 
 export function reconnectDelayMs(attempt: number): number {
 	return Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+}
+
+/** Socket changes that replace the selected page. Deltas, estimates, and other audit rows stay local. */
+export const selectedPageReadEventTypes: ReadonlySet<BotRuntimeEventType> = new Set([
+	"tick_started",
+	"tick_stop_requested",
+	"tick_stopped",
+	"tick_completed",
+	"tick_failed",
+	"compaction",
+	"provider_request",
+	"provider_retry",
+]);
+
+export function reconnectDelayWithJitterMs(attempt: number, randomUnit: number): number {
+	const unit = Math.min(1, Math.max(0, randomUnit));
+	return reconnectDelayMs(attempt) + Math.floor(unit * 1_000);
 }
 
 export function scrollLogToBottom(logRef: { current: HTMLDivElement | null }): number {

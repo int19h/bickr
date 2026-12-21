@@ -90,6 +90,28 @@ describe('run finalization fault injection', () => {
 		h.storage.database.close();
 	});
 
+	it('tells open sockets when a delayed release finishes and ignores a send failure', async () => {
+		vi.useFakeTimers();
+		const h = await harness();
+		const duringRelease: string[] = [];
+		h.runtime.state.getWebSockets = () => [{ readyState: WebSocket.OPEN, send(data: string) { duringRelease.push(data); } }];
+		h.release.mockImplementation(() => new Promise(() => {}));
+		const run = h.run();
+		await vi.advanceTimersByTimeAsync(1);
+		await vi.advanceTimersByTimeAsync(cleanupTimeoutMs);
+		expect(await run).toMatchObject({ status: 'completed' });
+		expect(duringRelease.some(frame => frame.includes('runtime_released'))).toBe(false);
+		const sent: string[] = [];
+		const closed = { readyState: WebSocket.CLOSED, send: vi.fn() };
+		const broken = { readyState: WebSocket.OPEN, send() { throw new Error('gone'); } };
+		const open = { readyState: WebSocket.OPEN, send(data: string) { sent.push(data); } };
+		h.runtime.state.getWebSockets = () => [closed, broken, open];
+		h.release.mockResolvedValue({ success: true, meta: { changes: 1 } });
+		await expect(h.runtime.alarm()).resolves.toBeUndefined();
+		expect(sent).toEqual([JSON.stringify({ type: 'runtime_released', runId: 'run' })]);
+		expect(closed.send).not.toHaveBeenCalled();
+		h.storage.database.close();
+	});
 	it('persists terminal success while release hangs and retries without rewriting the outcome', async () => {
 		vi.useFakeTimers();
 		const h = await harness();

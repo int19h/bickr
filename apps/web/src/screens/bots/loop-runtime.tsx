@@ -33,13 +33,22 @@ import { AgentLogView } from "./agent-log-view";
 import { AgentLogRequestModal, AgentLogSessionModal } from "./agent-log-details";
 import { RuntimeRow } from "./runtime-row";
 import {
+	panelReadOutcome,
+	panelRequestTimeoutMs,
+	RuntimeReadGate,
+	type PanelReadKind,
+	type PanelReadOutcome,
+	type RuntimeReadGateHost,
+} from "./runtime-read-gate";
+import {
 	formatTickIntervalMinutes,
 	latestLoopMessageSeq,
 	latestPersistentEventSeq,
 	mergeLoopMessages,
-	reconnectDelayMs,
+	reconnectDelayWithJitterMs,
 	runtimeCompactionMessage,
 	scrollLogToBottom,
+	selectedPageReadEventTypes,
 	upsertEvent,
 	upsertLoopMessage,
 } from "./runtime-utils";
@@ -54,7 +63,32 @@ export type RuntimeMonitorPayload = {
 	loopMessage?: BotLoopMessage;
 	seq?: number;
 	deletedAt?: string;
+	runId?: string;
 };
+
+const monitorOpenFallbackMs = 3_000;
+const monitorStableResetMs = 60_000;
+
+type PageReadPlan = {
+	token: number;
+	page?: number;
+	sourceCompactionSeq?: number | null;
+	watchedMessageSeq?: number;
+	expectedSourceCompactionSeq?: number | null;
+	resolverAttempt?: number;
+};
+
+type SourceLookup = {
+	requestSeq: number;
+	runId: string;
+	generation: number;
+	result: Awaited<ReturnType<typeof api<BotLoopMessageLogsResponse>>> | null;
+};
+
+type DetailIntent =
+	| { kind: 'request'; id: string; generation: number }
+	| { kind: 'session'; id: string; generation: number }
+	| { kind: 'logs'; seq: number; generation: number };
 
 type RequestLogEntry = Extract<AgentLogEntry, { kind: 'live' | 'message' }>;
 
@@ -63,6 +97,23 @@ function ignoresStreamDelta(entry: RequestLogEntry | undefined, delta: { attempt
 	if (entry.kind === 'message') return true;
 	if (entry.attemptId !== undefined && delta.attemptId !== undefined && entry.attemptId !== delta.attemptId) return delta.attemptId < entry.attemptId;
 	return entry.response !== null || (entry.deltaRevision !== undefined && delta.deltaRevision !== undefined && delta.deltaRevision <= entry.deltaRevision);
+}
+
+type DetailReadKind = 'logs' | 'request' | 'session';
+
+function detailReadKey(kind: DetailReadKind, generation: number, id: string): string {
+	return `${kind}:${generation}:${id}`;
+}
+
+function parseDetailReadKey(key: string): { kind: DetailReadKind; generation: number; id: string } | null {
+	const first = key.indexOf(':');
+	const second = first === -1 ? -1 : key.indexOf(':', first + 1);
+	if (first <= 0 || second <= first + 1) return null;
+	const kind = key.slice(0, first);
+	if (kind !== 'logs' && kind !== 'request' && kind !== 'session') return null;
+	const generation = Number(key.slice(first + 1, second));
+	if (!Number.isInteger(generation)) return null;
+	return { kind, generation, id: key.slice(second + 1) };
 }
 
 export function BotRuntimePanel({
@@ -88,38 +139,8 @@ export function BotRuntimePanel({
 	const [requestDetail, setRequestDetail] = useState<AgentLogRequest | null>(null);
 	const [requestErrors, setRequestErrors] = useState(false);
 	const [sessionDetail, setSessionDetail] = useState<AgentLogCompactionSession | null>(null);
-	useEffect(() => {
-		if (!requestDetail || requestDetail.state !== 'pending') return;
-		const id = requestDetail.id;
-		const generation = detailGenerationRef.current;
-		let closed = false;
-		let fetching = false;
-		const timer = window.setInterval(async () => {
-			if (fetching) return;
-			fetching = true;
-			try {
-				const result = await api<{ request: AgentLogRequest }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/requests/${encodeURIComponent(id)}`);
-				if (!closed && generation === detailGenerationRef.current && result.ok) setRequestDetail(current => current?.id === id ? result.data.request : current);
-			} finally { fetching = false; }
-		}, 500);
-		return () => { closed = true; window.clearInterval(timer); };
-	}, [bot.id, requestDetail?.id, requestDetail?.state]);
-	useEffect(() => {
-		if (!sessionDetail || sessionDetail.outcome.kind !== "pending") return;
-		const id = sessionDetail.id;
-		const generation = detailGenerationRef.current;
-		let closed = false;
-		let fetching = false;
-		const timer = window.setInterval(async () => {
-			if (fetching) return;
-			fetching = true;
-			try {
-				const result = await api<{ session: AgentLogCompactionSession }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/compaction-sessions/${encodeURIComponent(id)}`);
-				if (!closed && generation === detailGenerationRef.current && result.ok) setSessionDetail(current => current?.id === id ? result.data.session : current);
-			} finally { fetching = false; }
-		}, 1000);
-		return () => { closed = true; window.clearInterval(timer); };
-	}, [bot.id, sessionDetail?.id, sessionDetail?.outcome.kind]);
+	const pendingRequestIdRef = useRef<string | null>(null);
+	const pendingSessionIdRef = useRef<string | null>(null);
 	const [loopMessages, setLoopMessages] = useState<BotLoopMessage[]>([]);
 	const [loopMessagePage, setLoopMessagePage] = useState<BotLoopMessagePage | null>(null);
 	const [openLoopMessageLogs, setOpenLoopMessageLogs] = useState<BotLoopMessageLogsResponse | null>(null);
@@ -153,9 +174,6 @@ export function BotRuntimePanel({
 	const compactionSourcesRef = useRef(new Set<string>());
 	const currentLoopSourceCompactionSeqRef = useRef<number | null>(null);
 	const selectedPageUnresolvedRef = useRef(false);
-	const statusRequestGenerationRef = useRef(0);
-	const eventsRequestGenerationRef = useRef(0);
-	const messagesRequestGenerationRef = useRef(0);
 	const streamRevisionRef = useRef(0);
 	// Keep only the current snapshot. Reject old frames before they enter the refresh buffer.
 	const streamSnapshotEntriesRef = useRef(new Map<string, RequestLogEntry>());
@@ -163,25 +181,52 @@ export function BotRuntimePanel({
 	const endedRunsRef = useRef(new Set<string>());
 	const eventsBaselinePendingRef = useRef(true);
 	const usageRequestGenerationRef = useRef(0);
-	const tokenUsageInFlightRef = useRef(false);
-	const tokenUsageQueuedRef = useRef(false);
 	const tokenUsageWindowStartedAtRef = useRef<number | null>(null);
 	const tokenUsageTrailingTimerRef = useRef<number | undefined>(undefined);
-	const trailingRefreshTimerRef = useRef<number | undefined>(undefined);
 	const reconnectAttemptRef = useRef(0);
+	const readGenerationRef = useRef(0);
+	const navigationTokenRef = useRef(0);
+	const planRef = useRef<PageReadPlan | null>(null);
+	const snapshotKeyRef = useRef("");
+	const statusRef = useRef<BotRuntimeStatus | null>(null);
+	const gateRef = useRef<RuntimeReadGate | null>(null);
+	const hostRef = useRef<RuntimeReadGateHost | null>(null);
+	const panelVisibleRef = useRef(typeof document === "undefined" || document.visibilityState !== "hidden");
+	const [panelVisible, setPanelVisible] = useState(panelVisibleRef.current);
+	const pendingInferenceRef = useRef<{ requestSeq: number; runId: string; generation: number } | null>(null);
+	const monitorReadyRef = useRef(false);
+	const archiveBodiesRef = useRef(new Map<string, BotLoopMessagesResponse | null>());
+	const onPanelVisibleRef = useRef<() => void>(() => {});
+	const sourceLookupRef = useRef<SourceLookup | null>(null);
+	const detailIntentRef = useRef<DetailIntent | null>(null);
 	const runtimeEnabled = status?.enabled ?? bot.tickSettings.enabled;
 	const currentLoopPage = loopMessagePage?.currentPage ?? 1;
 	// The model this participant actually runs is resolved by the server from
 	// its configuration, so the panel and the token-usage breakdown agree with
 	// the runtime instead of with a stale stored settings cascade.
-	const currentModel = useBotEffectiveModels([bot.id]).modelByBotId[bot.id] ?? "";
+	// A hidden panel does not ask. Visibility resumes the request with the cursor kept.
+	const currentModel = useBotEffectiveModels([bot.id], !panelVisible).modelByBotId[bot.id] ?? "";
+	hostRef.current = {
+		run: (kind, signal, key) => runPanelRead(kind, signal, key),
+		snapshotKey: () => snapshotKeyRef.current,
+		isRunning: () => statusRef.current?.status === "running",
+	};
 
 	useEffect(() => {
 		let closed = false;
+		let deliberate = false;
 		let reconnectTimer: number | undefined;
 		let heartbeatTimer: number | undefined;
+		let fallbackTimer: number | undefined;
+		let stableTimer: number | undefined;
 		let socket: WebSocket | null = null;
 		let lastMonitorMessageAt = Date.now();
+		const gate = new RuntimeReadGate({
+			run: (kind, signal, key) => hostRef.current?.run(kind, signal, key) ?? Promise.resolve("aborted"),
+			snapshotKey: () => hostRef.current?.snapshotKey() ?? "",
+			isRunning: () => hostRef.current?.isRunning() ?? false,
+		});
+		gateRef.current = gate;
 		shouldStickToBottomRef.current = !new URLSearchParams(window.location.search).has("inference");
 		closeDetails();
 		setSourceMessage(null);
@@ -194,10 +239,8 @@ export function BotRuntimePanel({
 		currentLoopSourceCompactionSeqRef.current = null;
 		watchedMessageSeqRef.current = undefined;
 		compactionSourcesRef.current.clear();
-		statusRequestGenerationRef.current += 1;
-		eventsRequestGenerationRef.current += 1;
-		messagesRequestGenerationRef.current += 1;
 		usageRequestGenerationRef.current += 1;
+		monitorReadyRef.current = false;
 		resetTokenUsageHelper();
 		reconnectAttemptRef.current = 0;
 		streamRevisionRef.current = 0;
@@ -223,8 +266,12 @@ export function BotRuntimePanel({
 		setDeletingLoopMessageSeq(null);
 		setTokenUsage(null);
 		setConnected(false);
-		void refresh({ page: loopPageFromUrl() });
-		requestTokenUsage({ immediate: true });
+		statusRef.current = null;
+		snapshotKeyRef.current = "";
+		planRef.current = null;
+		pendingRequestIdRef.current = null;
+		pendingSessionIdRef.current = null;
+		readGenerationRef.current += 1;
 
 		const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
 		const monitorUrl = `${protocol}//${window.location.host}/api/me/bots/${encodeURIComponent(bot.id)}/runtime/monitor`;
@@ -243,11 +290,14 @@ export function BotRuntimePanel({
 			}
 		}
 
+		function clearNamedTimer(current: number | undefined): number | undefined {
+			if (current !== undefined) window.clearTimeout(current);
+			return undefined;
+		}
+
 		function scheduleReconnect(): void {
-			if (closed || reconnectTimer !== undefined) {
-				return;
-			}
-			const delay = reconnectDelayMs(reconnectAttemptRef.current);
+			if (closed || deliberate || reconnectTimer !== undefined || !panelVisibleRef.current) return;
+			const delay = reconnectDelayWithJitterMs(reconnectAttemptRef.current, Math.random());
 			reconnectAttemptRef.current += 1;
 			reconnectTimer = window.setTimeout(() => {
 				reconnectTimer = undefined;
@@ -255,11 +305,82 @@ export function BotRuntimePanel({
 			}, delay);
 		}
 
+		function armFallback(): void {
+			fallbackTimer = clearNamedTimer(fallbackTimer);
+			fallbackTimer = window.setTimeout(() => {
+				fallbackTimer = undefined;
+				if (closed || !panelVisibleRef.current || socket?.readyState === WebSocket.OPEN) return;
+				monitorReadyRef.current = true;
+				void refreshLog();
+				onPanelVisibleRef.current();
+			}, monitorOpenFallbackMs);
+		}
+
+		function armStable(): void {
+			stableTimer = clearNamedTimer(stableTimer);
+			stableTimer = window.setTimeout(() => {
+				stableTimer = undefined;
+				reconnectAttemptRef.current = 0;
+			}, monitorStableResetMs);
+		}
+
+		function refreshPendingDetails(): void {
+			const generation = detailGenerationRef.current;
+			const requestId = pendingRequestIdRef.current;
+			if (requestId) void gate.demandKeyed("detail", detailReadKey("request", generation, requestId));
+			const sessionId = pendingSessionIdRef.current;
+			if (sessionId) void gate.demandKeyed("detail", detailReadKey("session", generation, sessionId));
+		}
+
+		function noteMonitorReady(): void {
+			monitorReadyRef.current = true;
+			onPanelVisibleRef.current();
+		}
+
+		function hidePanel(): void {
+			if (!panelVisibleRef.current) return;
+			panelVisibleRef.current = false;
+			setPanelVisible(false);
+			deliberate = true;
+			monitorReadyRef.current = false;
+			readGenerationRef.current += 1;
+			usageRequestGenerationRef.current += 1;
+			resetTokenUsageHelper();
+			clearReconnectTimer();
+			clearHeartbeatTimer();
+			fallbackTimer = clearNamedTimer(fallbackTimer);
+			stableTimer = clearNamedTimer(stableTimer);
+			setConnected(false);
+			gate.setConnected(false);
+			gate.setVisible(false);
+			if (socket) {
+				const previous = socket;
+				socket = null;
+				previous.close();
+			}
+		}
+
+		function showPanel(): void {
+			if (closed || panelVisibleRef.current) return;
+			panelVisibleRef.current = true;
+			setPanelVisible(true);
+			deliberate = false;
+			gate.setVisible(true);
+			connectMonitor();
+			armFallback();
+		}
+
 		function handleMonitorPayload(payload: RuntimeMonitorPayload): void {
+			if (payload.type === "runtime_released") {
+				const runId = payload.runId;
+				if (runId && statusRef.current?.status === "running" && statusRef.current.activeRunId === runId) {
+					void requestPage("soon");
+				}
+				return;
+			}
 			if (payload.type === "history_cleared") {
 				setChatNavigation(current => current + 1);
 				liveUpdatesRef.current.clear();
-				invalidateRefreshes({ events: true, messages: true });
 				setEvents([]);
 				setLoopMessages([]);
 				streamSnapshotEntriesRef.current.clear();
@@ -273,37 +394,38 @@ export function BotRuntimePanel({
 				currentLoopSourceCompactionSeqRef.current = null;
 				setMessage("Loop history erased.");
 				requestTokenUsage({ immediate: true });
-				scheduleTrailingRefresh({ page: 1 });
+				void requestPage("soon");
+				refreshPendingDetails();
 				return;
 			}
 			if (payload.type === "loop_messages_reset") {
-				invalidateRefreshes({ messages: true });
 				setOpenLoopMessageLogs(null);
 				setDeletingLoopMessageSeq(null);
 				latestLoopMessageSeqRef.current = 0;
 				// A compaction renumbers nested pages. Preserve the generation anchor
 				// and resolve its new page from the authoritative page-1 index.
 				requestTokenUsage({ immediate: true });
-				scheduleTrailingRefresh();
+				void requestPage("soon");
+				refreshPendingDetails();
 				return;
 			}
 			if (payload.type === "pong") {
 				return;
 			}
 			if (payload.type === "event_deleted" && Number.isInteger(payload.seq)) {
-				invalidateRefreshes({ events: true });
 				setEvents((current) => current.filter((item) => item.seq !== payload.seq));
-				scheduleTrailingRefresh();
+				void requestPage("soon");
+				refreshPendingDetails();
 				return;
 			}
 			if (payload.type === "loop_message_deleted" && Number.isInteger(payload.seq)) {
 				setDeletedSeqs(current => new Set([...current, payload.seq!]));
-				invalidateRefreshes({ messages: true });
 				setLoopMessages((current) => current.filter((item) => item.seq !== payload.seq));
 				setLoopEntries(current => current.filter(entry => entry.kind !== 'message' || entry.message.seq !== payload.seq));
 				setOpenLoopMessageLogs((current) => current && current.message.seq === payload.seq ? null : current);
 				setDeletingLoopMessageSeq((current) => current === payload.seq ? null : current);
-				scheduleTrailingRefresh();
+				void requestPage("soon");
+				refreshPendingDetails();
 				return;
 			}
 			if (payload.type === "loop_message" && payload.loopMessage) {
@@ -314,7 +436,8 @@ export function BotRuntimePanel({
 				}
 				rememberLoopMessageSeq(payload.loopMessage);
 				setLoopMessages((current) => upsertLoopMessage(removeLiveProviderLoopMessagesForFinalizedMessage(current, payload.loopMessage!), payload.loopMessage!));
-				scheduleTrailingRefresh();
+				void requestPage("soon");
+				refreshPendingDetails();
 				return;
 			}
 			if (payload.type === "stream_delta" && payload.event) {
@@ -349,33 +472,44 @@ export function BotRuntimePanel({
 				return;
 			}
 			if (payload.event) {
-				rememberPersistentEventSeq(payload.event);
-				setEvents((current) => upsertEvent(current, payload.event!));
-				const compactionMessage = runtimeCompactionMessage(payload.event);
+				const event = payload.event;
+				const duplicate = Number.isInteger(event.seq) && event.seq <= latestPersistentEventSeqRef.current && event.type !== "compaction";
+				rememberPersistentEventSeq(event);
+				setEvents((current) => upsertEvent(current, event));
+				const compactionMessage = runtimeCompactionMessage(event);
 				if (compactionMessage) {
 					setMessage(compactionMessage);
 				}
-				const terminal = ["tick_completed", "tick_failed", "tick_stopped"].includes(payload.event.type);
-				invalidateRefreshes({ events: true, messages: terminal });
+				const terminal = event.type === "tick_completed" || event.type === "tick_failed" || event.type === "tick_stopped";
 				if (terminal) {
-					rememberEndedRun(payload.event.runId);
-					setLoopEntries(current => current.filter(entry => entry.kind !== 'live' || entry.runId !== payload.event!.runId));
+					rememberEndedRun(event.runId);
+					setLoopEntries(current => current.filter(entry => entry.kind !== 'live' || entry.runId !== event.runId));
 					if (currentLoopPageRef.current === 1) {
-						setLoopMessages((current) => removeLiveProviderLoopMessagesForRun(current, payload.event!.runId));
+						setLoopMessages((current) => removeLiveProviderLoopMessagesForRun(current, event.runId));
 					}
 				}
-				// Persistent socket events are only an immediate view. Invalidating any
-				// in-flight older snapshot and scheduling one bounded replacement keeps
-				// reconnect cursors from advancing past an event the snapshot then drops.
-				scheduleTrailingRefresh();
+				// Deltas, estimates, duplicate frames, and other audit rows stay local.
+				if (!duplicate && selectedPageReadEventTypes.has(event.type)) {
+					void requestPage("soon");
+					refreshPendingDetails();
+				}
 			}
 			if (payload.message) {
 				setMessage(payload.message);
 			}
 		}
 
+		function noteSocketDown(currentSocket: WebSocket): void {
+			if (closed || deliberate || socket !== currentSocket) return;
+			setConnected(false);
+			gate.setConnected(false);
+			clearHeartbeatTimer();
+			stableTimer = clearNamedTimer(stableTimer);
+			scheduleReconnect();
+		}
+
 		function connectMonitor(): void {
-			if (closed) {
+			if (closed || !panelVisibleRef.current) {
 				return;
 			}
 			clearReconnectTimer();
@@ -399,10 +533,14 @@ export function BotRuntimePanel({
 				if (closed || socket !== currentSocket) {
 					return;
 				}
-				reconnectAttemptRef.current = 0;
 				lastMonitorMessageAt = Date.now();
 				setConnected(true);
+				gate.setConnected(true);
+				fallbackTimer = clearNamedTimer(fallbackTimer);
+				armStable();
 				void refreshLog();
+				noteMonitorReady();
+				refreshPendingDetails();
 				heartbeatTimer = window.setInterval(() => {
 					if (socket !== currentSocket || currentSocket.readyState !== WebSocket.OPEN) {
 						clearHeartbeatTimer();
@@ -416,18 +554,11 @@ export function BotRuntimePanel({
 				}, 15_000);
 			};
 			currentSocket.onclose = () => {
-				if (!closed && socket === currentSocket) {
-					setConnected(false);
-					clearHeartbeatTimer();
-					void refreshAuthoritativeCurrentPage();
-					scheduleReconnect();
-				}
+				noteSocketDown(currentSocket);
 			};
 			currentSocket.onerror = () => {
-				if (!closed && socket === currentSocket) {
-					setConnected(false);
-					currentSocket.close();
-				}
+				noteSocketDown(currentSocket);
+				currentSocket.close();
 			};
 			currentSocket.onmessage = (event) => {
 				if (closed || socket !== currentSocket) {
@@ -442,34 +573,40 @@ export function BotRuntimePanel({
 			};
 		}
 
-		connectMonitor();
+		function onVisibility(): void {
+			if (document.visibilityState === "hidden") hidePanel();
+			else showPanel();
+		}
+		document.addEventListener("visibilitychange", onVisibility);
+		window.addEventListener("pagehide", hidePanel);
+		window.addEventListener("pageshow", showPanel);
+		if (panelVisibleRef.current) {
+			gate.setVisible(true);
+			connectMonitor();
+			armFallback();
+		}
 		return () => {
 			closed = true;
-			clearReconnectTimer();
-			clearHeartbeatTimer();
-			if (trailingRefreshTimerRef.current !== undefined) {
-				window.clearTimeout(trailingRefreshTimerRef.current);
-				trailingRefreshTimerRef.current = undefined;
-			}
-			// Drop an in-flight result after unmount. A bot switch bumps this again in the setup below.
+			deliberate = true;
+			readGenerationRef.current += 1;
 			usageRequestGenerationRef.current += 1;
 			resetTokenUsageHelper();
-			socket?.close();
+			clearReconnectTimer();
+			clearHeartbeatTimer();
+			fallbackTimer = clearNamedTimer(fallbackTimer);
+			stableTimer = clearNamedTimer(stableTimer);
+			document.removeEventListener("visibilitychange", onVisibility);
+			window.removeEventListener("pagehide", hidePanel);
+			window.removeEventListener("pageshow", showPanel);
+			gate.dispose();
+			if (gateRef.current === gate) gateRef.current = null;
+			if (socket) {
+				const previous = socket;
+				socket = null;
+				previous.close();
+			}
 		};
 	}, [bot.id]);
-
-	useEffect(() => {
-		if (connected && status?.status !== "running") {
-			return undefined;
-		}
-		const interval = window.setInterval(() => {
-			// A hidden tab does not poll. Usage still moves on an archive page.
-			if (document.visibilityState !== "visible") return;
-			if (status?.status === "running") requestTokenUsage();
-			if (currentLoopPageRef.current === 1) void refreshAuthoritativeCurrentPage();
-		}, status?.status === "running" ? 5_000 : 15_000);
-		return () => window.clearInterval(interval);
-	}, [bot.id, connected, status?.status]);
 
 	useEffect(() => {
 		if (!shouldStickToBottomRef.current) {
@@ -589,9 +726,28 @@ export function BotRuntimePanel({
 		if (added && options?.requestUsage !== false) requestTokenUsage({ immediate: true });
 	}
 
-	function invalidateRefreshes(parts: { events?: boolean; messages?: boolean }): void {
-		if (parts.events) eventsRequestGenerationRef.current += 1;
-		if (parts.messages) messagesRequestGenerationRef.current += 1;
+	function startPendingInference(): void {
+		const pending = pendingInferenceRef.current;
+		if (!pending || !panelVisibleRef.current || !monitorReadyRef.current) return;
+		pendingInferenceRef.current = null;
+		void navigateToSourceInference(pending.requestSeq, pending.runId, pending.generation);
+	}
+	onPanelVisibleRef.current = startPendingInference;
+
+	function queuePagePlan(plan: Omit<PageReadPlan, 'token'>): void {
+		navigationTokenRef.current += 1;
+		planRef.current = { ...plan, token: navigationTokenRef.current };
+	}
+
+	function requestPage(mode: 'now' | 'soon'): Promise<void> {
+		readGenerationRef.current += 1;
+		return gateRef.current?.demandPage(mode) ?? Promise.resolve();
+	}
+
+	function refreshAuthoritativeCurrentPage(): Promise<void> {
+		navigationTokenRef.current += 1;
+		planRef.current = null;
+		return requestPage('now');
 	}
 
 	function refreshLog(): Promise<void> {
@@ -600,76 +756,109 @@ export function BotRuntimePanel({
 		return refreshAuthoritativeCurrentPage();
 	}
 
-	function refreshAuthoritativeCurrentPage(): Promise<void> {
+	function authoritativePlan(): PageReadPlan {
 		// An archive URL has no source identity until its first page map arrives.
-		if (selectedPageUnresolvedRef.current) return refresh({ page: currentLoopPageRef.current });
-		const sourceCompactionSeq = currentLoopSourceCompactionSeqRef.current;
-		return refresh({ sourceCompactionSeq, watchedMessageSeq: sourceCompactionSeq === null ? watchedMessageSeqRef.current : undefined });
-	}
-
-	function scheduleTrailingRefresh(options?: { page?: number }): void {
-		if (trailingRefreshTimerRef.current !== undefined) {
-			window.clearTimeout(trailingRefreshTimerRef.current);
+		if (selectedPageUnresolvedRef.current) {
+			return { token: navigationTokenRef.current, page: currentLoopPageRef.current };
 		}
-		trailingRefreshTimerRef.current = window.setTimeout(() => {
-			trailingRefreshTimerRef.current = undefined;
-			void (options?.page === undefined ? refreshAuthoritativeCurrentPage() : refresh({ page: options.page }));
-		}, 100);
+		const sourceCompactionSeq = currentLoopSourceCompactionSeqRef.current;
+		return {
+			token: navigationTokenRef.current,
+			sourceCompactionSeq,
+			watchedMessageSeq: sourceCompactionSeq === null ? watchedMessageSeqRef.current : undefined,
+		};
 	}
 
-	async function refresh(options: {
-		page?: number;
-		sourceCompactionSeq?: number | null;
-		watchedMessageSeq?: number;
-		expectedSourceCompactionSeq?: number | null;
-		resolverAttempt?: number;
-	} = {}): Promise<void> {
+	function activePlan(): PageReadPlan {
+		const pending = planRef.current;
+		if (pending && pending.token === navigationTokenRef.current) return pending;
+		return authoritativePlan();
+	}
+
+	function rememberStatus(next: BotRuntimeStatus): void {
+		statusRef.current = next;
+		setStatus(next);
+	}
+
+	function rememberSnapshot(pageInfo: BotLoopMessagePage, messages: BotLoopMessage[]): void {
+		const current = statusRef.current;
+		const tail = messages.at(-1);
+		let liveAttempt = 0;
+		for (const update of liveUpdatesRef.current.values()) {
+			if (update.attemptId !== undefined && update.attemptId > liveAttempt) liveAttempt = update.attemptId;
+		}
+		snapshotKeyRef.current = [
+			current?.status ?? '',
+			current?.activeRunId ?? '',
+			current?.pendingStopRunId ?? '',
+			current?.stopState ?? '',
+			current?.nextDueAt ?? '',
+			String(latestPersistentEventSeqRef.current),
+			String(pageInfo.currentPage),
+			String(currentLoopSourceCompactionSeqRef.current ?? ''),
+			String(messages.length),
+			tail ? `${tail.seq}:${tail.runId}` : '',
+			String(streamRevisionRef.current),
+			String(liveAttempt),
+		].join('\n');
+	}
+
+	function panelGet<T>(path: string, signal: AbortSignal) {
+		return api<T>(path, { signal, timeoutMs: panelRequestTimeoutMs, includeFailureStatus: true });
+	}
+
+	function readStale(signal: AbortSignal, generation: number): boolean {
+		return signal.aborted || generation !== readGenerationRef.current;
+	}
+
+	async function runPanelRead(kind: PanelReadKind, signal: AbortSignal, key: string | undefined): Promise<PanelReadOutcome> {
+		if (kind === 'page') return runPageRead(signal);
+		if (kind === 'usage') return runUsageRead(signal);
+		if (kind === 'archive') return runArchiveRead(signal, key ?? '');
+		if (kind === 'detail') return runDetailRead(signal, key ?? '');
+		return runSourceRead(signal, key ?? '');
+	}
+
+	async function runPageRead(signal: AbortSignal): Promise<PanelReadOutcome> {
+		const generation = readGenerationRef.current;
+		const tokenAtStart = navigationTokenRef.current;
+		const options = activePlan();
 		const anchoredSource = options.sourceCompactionSeq;
 		const requestedPage = anchoredSource !== undefined ? 1 : Math.max(1, Math.floor(options.page ?? currentLoopPageRef.current));
-		const statusGeneration = ++statusRequestGenerationRef.current;
-		const eventsGeneration = ++eventsRequestGenerationRef.current;
-		const messagesGeneration = ++messagesRequestGenerationRef.current;
 		const streamRevisionAtStart = streamRevisionRef.current;
 		const messageQuery = new URLSearchParams();
 		if (requestedPage > 1) {
 			messageQuery.set("page", String(requestedPage));
 		}
 		const messagePath = `/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages${messageQuery.toString() ? `?${messageQuery.toString()}` : ""}`;
-		const [statusResult, eventsResult, messagesResult] = await Promise.all([
-			api<{ status: BotRuntimeStatus }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/status`),
-			api<{ events: BotRuntimeEvent[] }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/events`),
-			api<BotLoopMessagesResponse>(messagePath),
-		]);
-		if (statusResult.ok && statusGeneration === statusRequestGenerationRef.current) {
-			setStatus(statusResult.data.status);
+		const statusResult = await panelGet<{ status: BotRuntimeStatus }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/status`, signal);
+		if (readStale(signal, generation)) return 'aborted';
+		if (!statusResult.ok) {
+			const outcome = panelReadOutcome(statusResult);
+			if (outcome === 'fail') setMessage(statusResult.message);
+			return outcome;
 		}
-		if (eventsResult.ok && eventsGeneration === eventsRequestGenerationRef.current) {
-			for (const event of eventsResult.data.events) {
-				rememberPersistentEventSeq(event);
-			}
-			// This endpoint returns a complete retained snapshot. WebSocket events
-			// remain additive, but a reconnect snapshot must remove rows whose delete
-			// or history-clear notification was missed while disconnected.
-			setEvents(eventsResult.data.events);
-			// The first applied snapshot after mount or a bot switch lists runs that
-			// already ended. Record them without a usage request. The usage request
-			// from that open covers this state. Later snapshots still request usage
-			// when a run ends while the page is open.
-			const baselineSnapshot = eventsBaselinePendingRef.current;
-			if (baselineSnapshot) eventsBaselinePendingRef.current = false;
-			for (const event of eventsResult.data.events) {
-				if (['tick_completed', 'tick_failed', 'tick_stopped'].includes(event.type)) {
-					rememberEndedRun(event.runId, { requestUsage: !baselineSnapshot });
-				}
-			}
-			setLoopEntries(current => current.filter(entry => entry.kind !== 'live' || !endedRunsRef.current.has(entry.runId)));
+		const eventsResult = await panelGet<{ events: BotRuntimeEvent[] }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/events`, signal);
+		if (readStale(signal, generation)) return 'aborted';
+		if (!eventsResult.ok) {
+			const outcome = panelReadOutcome(eventsResult);
+			if (outcome === 'fail') setMessage(eventsResult.message);
+			return outcome;
 		}
-		if (messagesResult.ok && messagesGeneration === messagesRequestGenerationRef.current) {
+		const messagesResult = await panelGet<BotLoopMessagesResponse>(messagePath, signal);
+		if (readStale(signal, generation)) return 'aborted';
+		if (!messagesResult.ok) {
+			const outcome = panelReadOutcome(messagesResult);
+			if (outcome === 'fail') setMessage(messagesResult.message);
+			return outcome;
+		}
+		{
 			const page = messagesResult.data.page;
 			const returnedSource = page.pages.find((item) => item.page === page.currentPage)?.sourceCompactionSeq ?? null;
 			if (options.expectedSourceCompactionSeq !== undefined && returnedSource !== options.expectedSourceCompactionSeq) {
+				if (readStale(signal, generation)) return 'aborted';
 				if ((options.resolverAttempt ?? 0) < 1) {
-					void refresh({
+					queuePagePlan({
 						sourceCompactionSeq: options.expectedSourceCompactionSeq,
 						resolverAttempt: (options.resolverAttempt ?? 0) + 1,
 					});
@@ -678,24 +867,26 @@ export function BotRuntimePanel({
 					// Clear the anchor and converge to page 1 instead of ping-ponging forever.
 					currentLoopPageRef.current = 1;
 					currentLoopSourceCompactionSeqRef.current = null;
-					void refresh({ page: 1 });
+					queuePagePlan({ page: 1 });
 				}
-				return;
+				return 'follow';
 			}
 			const hasNewArchive = Object.keys(page.compactionPageBySeq).some(seq => !compactionSourcesRef.current.has(seq));
 			if (anchoredSource === null && options.watchedMessageSeq !== undefined && hasNewArchive && !messagesResult.data.messages.some(message => message.seq === options.watchedMessageSeq)) {
 				// Active context has no stable page source. Follow a retained row when compaction moves it.
-				const retained = await api<BotLoopMessageLogsResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages/${options.watchedMessageSeq}/logs`);
-				if (messagesGeneration !== messagesRequestGenerationRef.current) return;
+				const retained = await panelGet<BotLoopMessageLogsResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages/${options.watchedMessageSeq}/logs`, signal);
+				if (readStale(signal, generation)) return 'aborted';
+				if (!retained.ok && panelReadOutcome(retained) === 'retry') return 'retry';
 				const compactedBy = retained.ok ? retained.data.message.compactedBy : undefined;
 				const archivePage = compactedBy === undefined ? undefined : page.compactionPageBySeq[String(compactedBy)];
+				if (readStale(signal, generation)) return 'aborted';
 				if (compactedBy !== undefined && archivePage === undefined && (options.resolverAttempt ?? 0) < 1) {
-					void refresh({ sourceCompactionSeq: null, watchedMessageSeq: options.watchedMessageSeq, resolverAttempt: 1 });
-					return;
+					queuePagePlan({ sourceCompactionSeq: null, watchedMessageSeq: options.watchedMessageSeq, resolverAttempt: 1 });
+					return 'follow';
 				}
 				if (archivePage !== undefined) {
-					void refresh({ page: archivePage, expectedSourceCompactionSeq: compactedBy });
-					return;
+					queuePagePlan({ page: archivePage, expectedSourceCompactionSeq: compactedBy });
+					return 'follow';
 				}
 			}
 			if (anchoredSource !== undefined) {
@@ -703,10 +894,30 @@ export function BotRuntimePanel({
 					? page.pages.find(item => (item.sourceCompactionSeq ?? null) === null)?.page
 					: page.compactionPageBySeq[String(anchoredSource)];
 				if (anchoredPage && anchoredPage !== page.currentPage) {
-					void refresh({ page: anchoredPage, expectedSourceCompactionSeq: anchoredSource, resolverAttempt: options.resolverAttempt ?? 0 });
-					return;
+					if (readStale(signal, generation)) return 'aborted';
+					queuePagePlan({ page: anchoredPage, expectedSourceCompactionSeq: anchoredSource, resolverAttempt: options.resolverAttempt ?? 0 });
+					return 'follow';
 				}
 			}
+			if (readStale(signal, generation)) return 'aborted';
+			rememberStatus(statusResult.data.status);
+			for (const event of eventsResult.data.events) rememberPersistentEventSeq(event);
+			// The events route returns a retained snapshot. A row that arrived on the
+			// socket and is absent here was deleted or cleared while the panel was
+			// catching up, so the snapshot replaces the list.
+			setEvents(eventsResult.data.events);
+			// The first applied snapshot after mount or a bot switch lists runs that
+			// already ended. Record them without a usage request. The usage request
+			// from that open covers this state. Later snapshots still request usage
+			// when a run ends while the page is open.
+			const baselineSnapshot = eventsBaselinePendingRef.current;
+			if (baselineSnapshot) eventsBaselinePendingRef.current = false;
+			for (const event of eventsResult.data.events) {
+				if (event.type === 'tick_completed' || event.type === 'tick_failed' || event.type === 'tick_stopped') {
+					rememberEndedRun(event.runId, { requestUsage: !baselineSnapshot });
+				}
+			}
+			setLoopEntries(current => current.filter(entry => entry.kind !== 'live' || !endedRunsRef.current.has(entry.runId)));
 			selectedPageUnresolvedRef.current = false;
 			currentLoopPageRef.current = page.currentPage;
 			currentLoopSourceCompactionSeqRef.current = returnedSource;
@@ -760,12 +971,98 @@ export function BotRuntimePanel({
 			} else {
 				setLoopMessages(messagesResult.data.messages);
 			}
+			if (planRef.current?.token === tokenAtStart) planRef.current = null;
+			rememberSnapshot(page, messagesResult.data.messages);
+			return 'ok';
 		}
 	}
 
+	async function runUsageRead(signal: AbortSignal): Promise<PanelReadOutcome> {
+		const generation = usageRequestGenerationRef.current;
+		// The next slot is measured from this start, including while the response is still outstanding.
+		tokenUsageWindowStartedAtRef.current = Date.now();
+		const result = await panelGet<{ usage: BotTokenUsageStats }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/token-usage`, signal);
+		// A bot switch bumps the generation and is not a timer. Drop the result.
+		if (signal.aborted || generation !== usageRequestGenerationRef.current) return 'aborted';
+		const outcome = panelReadOutcome(result);
+		if (result.ok) setTokenUsage(result.data.usage);
+		return outcome;
+	}
+
+	async function runArchiveRead(signal: AbortSignal, key: string): Promise<PanelReadOutcome> {
+		const split = key.indexOf(':');
+		const pageNumber = Number(split === -1 ? key : key.slice(0, split));
+		const source = split === -1 ? undefined : Number(key.slice(split + 1));
+		const result = await panelGet<BotLoopMessagesResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages?page=${pageNumber}`, signal);
+		if (signal.aborted) return 'aborted';
+		const outcome = panelReadOutcome(result);
+		if (!result.ok) {
+			if (outcome !== 'retry') archiveBodiesRef.current.set(key, null);
+			return outcome;
+		}
+		const returned = result.data.page.pages.find(item => item.page === result.data.page.currentPage)?.sourceCompactionSeq;
+		archiveBodiesRef.current.set(key, source === undefined || returned === source ? result.data : null);
+		return 'ok';
+	}
+
+	async function runDetailRead(signal: AbortSignal, key: string): Promise<PanelReadOutcome> {
+		const parsed = parseDetailReadKey(key);
+		// The generation is the one from the click. A later click supersedes this read
+		// before the request starts, and again when the response arrives.
+		if (!parsed || parsed.generation !== detailGenerationRef.current) return 'aborted';
+		const generation = parsed.generation;
+		if (parsed.kind === 'logs') {
+			const seq = Number(parsed.id);
+			const result = await panelGet<BotLoopMessageLogsResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages/${encodeURIComponent(String(seq))}/logs`, signal);
+			if (signal.aborted || generation !== detailGenerationRef.current) return 'aborted';
+			const outcome = panelReadOutcome(result);
+			if (!result.ok) {
+				if (outcome === 'fail') setLoopMessageLogError(result.message);
+				if (outcome !== 'retry') setLoopMessageLogLoadingSeq(null);
+				return outcome;
+			}
+			setLoopMessageLogLoadingSeq(null);
+			setOpenLoopMessageLogs(result.data);
+			return 'ok';
+		}
+		if (parsed.kind === 'session') {
+			const id = parsed.id;
+			const result = await panelGet<{ session: AgentLogCompactionSession }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/compaction-sessions/${encodeURIComponent(id)}`, signal);
+			if (signal.aborted || generation !== detailGenerationRef.current) return 'aborted';
+			const outcome = panelReadOutcome(result);
+			if (!result.ok) {
+				if (outcome === 'fail') setLoopMessageLogError(result.message);
+				return outcome;
+			}
+			setSessionDetail(result.data.session);
+			if (result.data.session.outcome.kind === 'pending') pendingSessionIdRef.current = id;
+			else if (pendingSessionIdRef.current === id) pendingSessionIdRef.current = null;
+			return 'ok';
+		}
+		const id = parsed.id;
+		const result = await panelGet<{ request: AgentLogRequest }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/requests/${encodeURIComponent(id)}`, signal);
+		if (signal.aborted || generation !== detailGenerationRef.current) return 'aborted';
+		const outcome = panelReadOutcome(result);
+		if (!result.ok) {
+			if (outcome === 'fail') setLoopMessageLogError(result.message);
+			return outcome;
+		}
+		setRequestDetail(result.data.request);
+		if (result.data.request.state === 'pending') pendingRequestIdRef.current = id;
+		else if (pendingRequestIdRef.current === id) pendingRequestIdRef.current = null;
+		return 'ok';
+	}
+
+	async function runSourceRead(signal: AbortSignal, key: string): Promise<PanelReadOutcome> {
+		const lookup = sourceLookupRef.current;
+		if (!lookup || `${lookup.requestSeq}:${lookup.runId}:${lookup.generation}` !== key) return 'aborted';
+		const result = await panelGet<BotLoopMessageLogsResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/inference-logs?requestSeq=${lookup.requestSeq}&runId=${encodeURIComponent(lookup.runId)}`, signal);
+		if (signal.aborted || lookup.generation !== sourceNavigationGenerationRef.current) return 'aborted';
+		lookup.result = result;
+		return panelReadOutcome(result);
+	}
+
 	function resetTokenUsageHelper(): void {
-		tokenUsageInFlightRef.current = false;
-		tokenUsageQueuedRef.current = false;
 		tokenUsageWindowStartedAtRef.current = null;
 		if (tokenUsageTrailingTimerRef.current !== undefined) {
 			window.clearTimeout(tokenUsageTrailingTimerRef.current);
@@ -774,48 +1071,23 @@ export function BotRuntimePanel({
 	}
 
 	function requestTokenUsage(options?: { immediate?: boolean }): void {
+		if (!panelVisibleRef.current) return;
 		const startedAt = tokenUsageWindowStartedAtRef.current;
 		const elapsed = startedAt === null ? tokenUsageIntervalMs : Date.now() - startedAt;
 		if (options?.immediate || elapsed >= tokenUsageIntervalMs) {
-			if (tokenUsageInFlightRef.current) {
-				tokenUsageQueuedRef.current = true;
-				return;
+			if (tokenUsageTrailingTimerRef.current !== undefined) {
+				window.clearTimeout(tokenUsageTrailingTimerRef.current);
+				tokenUsageTrailingTimerRef.current = undefined;
 			}
-			void startTokenUsageFetch();
+			gateRef.current?.demandUsage();
 			return;
 		}
 		if (tokenUsageTrailingTimerRef.current !== undefined) return;
 		tokenUsageTrailingTimerRef.current = window.setTimeout(() => {
 			tokenUsageTrailingTimerRef.current = undefined;
-			// The response is still out. Keep one follow-up, the same as an immediate request.
-			if (tokenUsageInFlightRef.current) {
-				tokenUsageQueuedRef.current = true;
-				return;
-			}
-			void startTokenUsageFetch();
+			if (!panelVisibleRef.current) return;
+			gateRef.current?.demandUsage();
 		}, tokenUsageIntervalMs - elapsed);
-	}
-
-	async function startTokenUsageFetch(): Promise<void> {
-		const generation = ++usageRequestGenerationRef.current;
-		const botId = bot.id;
-		tokenUsageInFlightRef.current = true;
-		tokenUsageQueuedRef.current = false;
-		if (tokenUsageTrailingTimerRef.current !== undefined) {
-			window.clearTimeout(tokenUsageTrailingTimerRef.current);
-			tokenUsageTrailingTimerRef.current = undefined;
-		}
-		// The next slot is measured from this start, including while the response is still outstanding.
-		tokenUsageWindowStartedAtRef.current = Date.now();
-		const result = await api<{ usage: BotTokenUsageStats }>(`/api/me/bots/${encodeURIComponent(botId)}/runtime/token-usage`);
-		// A bot switch bumps the generation and is not a timer. Drop the result, and do not
-		// start a follow-up that would still read the previous participant.
-		if (generation !== usageRequestGenerationRef.current) return;
-		tokenUsageInFlightRef.current = false;
-		if (result.ok) setTokenUsage(result.data.usage);
-		if (!tokenUsageQueuedRef.current) return;
-		tokenUsageQueuedRef.current = false;
-		void startTokenUsageFetch();
 	}
 
 	async function switchLoopPage(page: number): Promise<void> {
@@ -841,8 +1113,13 @@ export function BotRuntimePanel({
 		setOpenLoopMessageLogs(null);
 		setLoopMessageLogError("");
 		setMessage(`Loading loop page ${targetPage}...`);
-		await refresh({ page: targetPage, ...(selectedPageUnresolvedRef.current ? {} : { expectedSourceCompactionSeq: currentLoopSourceCompactionSeqRef.current }) });
-		setMessage("");
+		const loadingMessage = `Loading loop page ${targetPage}...`;
+		queuePagePlan({
+			page: targetPage,
+			...(selectedPageUnresolvedRef.current ? {} : { expectedSourceCompactionSeq: currentLoopSourceCompactionSeqRef.current }),
+		});
+		await requestPage('now');
+		setMessage(current => current === loadingMessage ? '' : current);
 	}
 
 	async function runTick(): Promise<void> {
@@ -854,7 +1131,6 @@ export function BotRuntimePanel({
 		sourceNavigationGenerationRef.current += 1;
 		setSourceMessage(null);
 		shouldStickToBottomRef.current = true;
-		invalidateRefreshes({ messages: true });
 		selectedPageUnresolvedRef.current = false;
 		currentLoopPageRef.current = 1;
 		currentLoopSourceCompactionSeqRef.current = null;
@@ -875,9 +1151,9 @@ export function BotRuntimePanel({
 			:	result.message,
 		);
 		requestTokenUsage({ immediate: true });
-		await refresh({ page: 1 });
+		queuePagePlan({ page: 1 });
+		await requestPage('now');
 		setStartingTick(false);
-		window.setTimeout(() => void refresh({ page: 1 }), 750);
 	}
 
 	function rememberPersistentEventSeq(event: BotRuntimeEvent): void {
@@ -965,17 +1241,28 @@ export function BotRuntimePanel({
 			setLoopMessageLogError("This profile no longer identifies the author of that inference.");
 			return;
 		}
-		void navigateToSourceInference(requestSeq, query.get("runId") ?? "", generation);
+		pendingInferenceRef.current = { requestSeq, runId: query.get("runId") ?? "", generation };
+		startPendingInference();
 		return () => {
 			if (generation === sourceNavigationGenerationRef.current) sourceNavigationGenerationRef.current += 1;
 		};
 	}, [bot.id]);
 
 	async function navigateToSourceInference(requestSeq: number, runId: string, generation: number): Promise<void> {
+		if (!panelVisibleRef.current || !monitorReadyRef.current) {
+			pendingInferenceRef.current = { requestSeq, runId, generation };
+			return;
+		}
 		sourceLookupPendingRef.current = true;
-		const result = await api<BotLoopMessageLogsResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/inference-logs?requestSeq=${requestSeq}&runId=${encodeURIComponent(runId)}`);
+		const lookup: SourceLookup = { requestSeq, runId, generation, result: null };
+		sourceLookupRef.current = lookup;
+		const gate = gateRef.current;
+		if (!gate) return;
+		await gate.demandKeyed('source', `${requestSeq}:${runId}:${generation}`);
 		if (generation !== sourceNavigationGenerationRef.current) return;
 		sourceLookupPendingRef.current = false;
+		const result = lookup.result;
+		if (!result) return;
 		if (!result.ok) {
 			setLoopMessageLogError(result.message);
 			setSourceMessage(null);
@@ -992,11 +1279,15 @@ export function BotRuntimePanel({
 		// Page numbers change after compaction. Resolve the source generation
 		// through the same authoritative page map used for history navigation.
 		currentLoopSourceCompactionSeqRef.current = target.compactedBy ?? null;
-		void refresh({ sourceCompactionSeq: target.compactedBy ?? null });
+		queuePagePlan({ sourceCompactionSeq: target.compactedBy ?? null });
+		await requestPage('now');
 	}
 
 	function closeDetails(): void {
 		detailGenerationRef.current += 1;
+		pendingRequestIdRef.current = null;
+		pendingSessionIdRef.current = null;
+		detailIntentRef.current = null;
 		setRequestDetail(null);
 		setSessionDetail(null);
 		setOpenLoopMessageLogs(null);
@@ -1004,42 +1295,28 @@ export function BotRuntimePanel({
 	}
 
 	async function viewLoopMessageLogs(loopMessage: BotLoopMessage): Promise<void> {
-		if (isLiveProviderLoopMessage(loopMessage)) {
-			return;
-		}
+		if (isLiveProviderLoopMessage(loopMessage)) return;
 		closeDetails();
 		const generation = detailGenerationRef.current;
 		setLoopMessageLogLoadingSeq(loopMessage.seq);
 		setLoopMessageLogError("");
-		const result = await api<BotLoopMessageLogsResponse>(
-			`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages/${encodeURIComponent(String(loopMessage.seq))}/logs`,
-		);
-		if (generation !== detailGenerationRef.current) return;
-		setLoopMessageLogLoadingSeq(null);
-		if (result.ok) {
-			setOpenLoopMessageLogs(result.data);
-			return;
-		}
-		setLoopMessageLogError(result.message);
+		detailIntentRef.current = { kind: 'logs', seq: loopMessage.seq, generation };
+		await gateRef.current?.demandKeyed('detail', detailReadKey('logs', generation, String(loopMessage.seq)));
 	}
 
 	async function viewRequest(id: string, errors = false): Promise<void> {
 		closeDetails();
 		const generation = detailGenerationRef.current;
 		setRequestErrors(errors);
-		const result = await api<{ request: AgentLogRequest }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/requests/${encodeURIComponent(id)}`);
-		if (generation !== detailGenerationRef.current) return;
-		if (result.ok) setRequestDetail(result.data.request);
-		else setLoopMessageLogError(result.message);
+		detailIntentRef.current = { kind: 'request', id, generation };
+		await gateRef.current?.demandKeyed('detail', detailReadKey('request', generation, id));
 	}
 
 	async function viewSession(id: string): Promise<void> {
 		closeDetails();
 		const generation = detailGenerationRef.current;
-		const result = await api<{ session: AgentLogCompactionSession }>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/compaction-sessions/${encodeURIComponent(id)}`);
-		if (generation !== detailGenerationRef.current) return;
-		if (result.ok) setSessionDetail(result.data.session);
-		else setLoopMessageLogError(result.message);
+		detailIntentRef.current = { kind: 'session', id, generation };
+		await gateRef.current?.demandKeyed('detail', detailReadKey('session', generation, id));
 	}
 
 	async function deleteLoopMessage(loopMessage: BotLoopMessage): Promise<void> {
@@ -1054,14 +1331,13 @@ export function BotRuntimePanel({
 		);
 		setDeletingLoopMessageSeq(null);
 		if (result.ok) {
-			invalidateRefreshes({ messages: true });
 			setDeletedSeqs(current => new Set([...current, loopMessage.seq]));
 			setLoopMessages((current) => current.filter((item) => item.seq !== loopMessage.seq));
 			setLoopEntries(current => current.filter(entry => entry.kind !== 'message' || entry.message.seq !== loopMessage.seq));
 			setOpenLoopMessageLogs((current) => current && current.message.seq === loopMessage.seq ? null : current);
 			setMessage("Loop message deleted.");
 			requestTokenUsage({ immediate: true });
-			scheduleTrailingRefresh();
+			void requestPage('soon');
 			return;
 		}
 		setMessage(result.message);
@@ -1075,7 +1351,6 @@ export function BotRuntimePanel({
 		);
 		setCompactConfirm(false);
 		if (result.ok) {
-			invalidateRefreshes({ messages: true });
 			const count = result.data.compacted.messageCount;
 			setMessage(count > 0 ? `Compacted ${count} loop chat message${count === 1 ? "" : "s"}.` : "There is no new loop history to compact.");
 			requestTokenUsage({ immediate: true });
@@ -1093,7 +1368,6 @@ export function BotRuntimePanel({
 		);
 		if (result.ok) {
 			setChatNavigation(current => current + 1);
-			invalidateRefreshes({ events: true, messages: true });
 			setEvents([]);
 			setLoopMessages([]);
 			streamSnapshotEntriesRef.current.clear();
@@ -1107,7 +1381,8 @@ export function BotRuntimePanel({
 			currentLoopSourceCompactionSeqRef.current = null;
 			setMessage(`Reset ${result.data.cleared.messages ?? 0} loop chat messages and ${result.data.cleared.events} legacy events.`);
 			requestTokenUsage({ immediate: true });
-			scheduleTrailingRefresh({ page: 1 });
+			queuePagePlan({ page: 1 });
+			void requestPage('soon');
 		} else {
 			setMessage(result.message);
 		}
@@ -1136,7 +1411,13 @@ export function BotRuntimePanel({
 						else section?.scrollIntoView({ block: 'start' });
 					} else void switchLoopPage(page);
 				}}
-				loadPage={async (page, source) => { const result = await api<BotLoopMessagesResponse>(`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/messages?page=${page}`); return result.ok && (source === undefined || result.data.page.pages.find(item => item.page === result.data.page.currentPage)?.sourceCompactionSeq === source) ? result.data : null; }}
+				loadPage={async (page, source) => {
+					const key = source === undefined ? String(page) : `${page}:${source}`;
+					const gate = gateRef.current;
+					if (!gate) return null;
+					await gate.demandKeyed('archive', key);
+					return archiveBodiesRef.current.get(key) ?? null;
+				}}
 				renderPage={renderLog} logRef={logRef} pinned={shouldStickToBottomRef} onScroll={trackLogScroll} message={loopMessageLogError || message} deletedSeqs={deletedSeqs} navigationKey={chatNavigation} /> :
 			<div className="runtime-card live-runtime loop-runtime">
 				<label className="switch-row runtime-switch">
