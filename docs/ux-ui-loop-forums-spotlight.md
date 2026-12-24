@@ -327,6 +327,11 @@ Send behavior:
   retry continues the same spotlight rather than deliver it again to bots it
   already reached.
 - After complete success, clear the selection. Do not silently leave stale selected checkboxes without feedback.
+- Report newly sent or queued bots separately from bots that an earlier attempt
+  already reached. A retry that reaches no new bots says that the bots already
+  had the spotlight. When failures remain, the toast also says how many bots
+  stay selected for retry. Bots already reached are unchecked with the others
+  that completed.
 - Closing the panel during a run stops the batches that have not been sent.
 
 The panel text explains:

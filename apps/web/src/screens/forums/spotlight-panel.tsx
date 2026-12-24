@@ -229,17 +229,20 @@ export function SpotlightPanel({
 			toast.push(`Spotlight stopped: ${result.message}`);
 			return;
 		}
-		const delivered = snapshot.length - runFailures.length;
+		const alreadyDelivered = result.alreadyDeliveredBotIds.length;
+		const delivered = snapshot.length - runFailures.length - alreadyDelivered;
+		const resultMessage = spotlightResultMessage({
+			autoStartTick,
+			delivered,
+			alreadyDelivered,
+			failures: runFailures.length,
+			total: snapshot.length,
+		});
 		if (runFailures.length > 0) {
-			toast.push(`Spotlight reached ${delivered} of ${snapshot.length} bots. ${runFailures.length} still selected for retry.`);
+			toast.push(resultMessage);
 			return;
 		}
-		toast.push(
-			autoStartTick ?
-				`Spotlight sent to ${delivered} bot${delivered === 1 ? "" : "s"}.`
-			:	`Spotlight queued for ${delivered} bot${delivered === 1 ? "" : "s"}.`,
-			"success",
-		);
+		toast.push(resultMessage, "success");
 		onClear();
 	}
 
@@ -443,6 +446,32 @@ function dropLeftoverScrollbar(box: HTMLTextAreaElement, wrapper: HTMLElement): 
 	// that, it adds one again only if the text does not fit.
 	void box.scrollHeight;
 	box.style.overflowY = "";
+}
+
+function spotlightResultMessage({
+	autoStartTick,
+	delivered,
+	alreadyDelivered,
+	failures,
+	total,
+}: {
+	autoStartTick: boolean;
+	delivered: number;
+	alreadyDelivered: number;
+	failures: number;
+	total: number;
+}): string {
+	const action = autoStartTick ?
+		`Spotlight sent to ${delivered} bot${delivered === 1 ? "" : "s"}.`
+	:	`Spotlight queued for ${delivered} bot${delivered === 1 ? "" : "s"}.`;
+	const already = `${alreadyDelivered} bot${alreadyDelivered === 1 ? "" : "s"} already had ${delivered > 0 ? "it" : "the spotlight"}.`;
+	if (failures > 0) {
+		if (alreadyDelivered === 0) {
+			return `Spotlight reached ${delivered} of ${total} bots. ${failures} still selected for retry.`;
+		}
+		return `${delivered > 0 ? `${action} ` : ""}${already} ${failures} still selected for retry.`;
+	}
+	return delivered > 0 ? `${action}${alreadyDelivered > 0 ? ` ${already}` : ""}` : already;
 }
 
 function failuresByBotId(failures: SpotlightDeliveryFailure[]): Record<string, string> {
