@@ -57,6 +57,14 @@ describe("runtimeActivities", () => {
 		});
 	});
 
+	it("does not split a grapheme when truncating a diagnostic payload", () => {
+		const family = "👩‍👩‍👧‍👦";
+		const [activity] = runtimeActivities([{ seq: 1, runId: "run", type: "tick_failed", createdAt: "2026-01-01", tokenEstimate: 0,
+			payload: { note: `${"x".repeat(2386)}${family}tail` },
+		}]);
+		expect(activity?.body).toBe(`{\n  "note": "${"x".repeat(2386)}${family}...`);
+	});
+
 	it("names a random draw from the typed envelope instead of the generic tool fallback", () => {
 		const ranges = [{ min: 1, max: 6 }, { min: 5, max: 5 }];
 		const events: BotRuntimeEvent[] = [
