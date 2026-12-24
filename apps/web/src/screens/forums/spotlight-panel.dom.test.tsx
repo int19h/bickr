@@ -309,6 +309,13 @@ describe("Spotlight panel", () => {
 		expect(toasts).toEqual([toast]);
 	});
 
+	it("scrolls the whole bot row into view when its checkbox receives focus", () => {
+		const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
+		mountPanel([bot(1)]);
+		act(() => checkboxes()[0]?.focus());
+		expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+	});
+
 	it("disables both buttons until a participant is selected", () => {
 		mountPanel([bot(1)]);
 		expectSendDisabled(true);

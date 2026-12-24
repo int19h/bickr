@@ -7816,11 +7816,14 @@ button.avatar-large-preview:not(:disabled),
 }
 
 .spot-panel .bot-pick-list {
+	--bot-pick-all-line-height: calc(18px * var(--font-scale));
 	border: none;
 	border-radius: 0;
 	flex: 1 1 auto;
 	min-height: 0;
 	overflow-y: auto;
+	/* The pinned row has 7px padding on each side and a 1px top border. */
+	scroll-padding-bottom: calc(15px + var(--bot-pick-all-line-height));
 }
 
 /* Last row of the list, as the owner asked, and pinned so it stays reachable
@@ -7831,6 +7834,7 @@ button.avatar-large-preview:not(:disabled),
 	bottom: 0;
 	display: flex;
 	justify-content: center;
+	line-height: var(--bot-pick-all-line-height);
 	padding: 7px 10px;
 	position: sticky;
 }

@@ -288,7 +288,12 @@ export function SpotlightPanel({
 					{visibleBots.map((bot) => {
 						const showHomeWorld = bot.homeWorldId !== world.id && bot.homeWorldHandle !== world.handle;
 						return (
-							<label className={`bot-pick-row ${selectedBots[bot.id] ? "checked" : ""}`} key={bot.id}>
+							<label
+									className={`bot-pick-row ${selectedBots[bot.id] ? "checked" : ""}`}
+									key={bot.id}
+									// Focusing the checkbox alone can leave the rest of its row clipped.
+									onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
+								>
 								<input
 									checked={Boolean(selectedBots[bot.id])}
 									className="cb"

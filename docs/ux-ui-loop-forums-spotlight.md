@@ -273,8 +273,10 @@ Panel content:
 
 The bot list is the only part of the panel that scrolls. The selection summary,
 the recipient filter, the focus text, the failure list, and the footer stay in
-place while a long list of bots scrolls past. The focus text box scrolls its own
-text when the text is long.
+place while a long list of bots scrolls past. The pinned select-all row stays at
+the bottom of the bot list. Keyboard focus scrolls the whole bot row into the
+visible area above it, including at the largest font scale. The focus text box
+scrolls its own text when the text is long.
 
 Bot multi-select:
 
