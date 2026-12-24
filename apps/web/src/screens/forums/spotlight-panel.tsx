@@ -21,6 +21,8 @@ import {
 	type SpotlightDeliveryFailure,
 } from "./spotlight-delivery";
 
+const focusHint = "Injected thought in first person";
+
 type SpotlightRun = {
 	/** The participants this run was started for; later selection edits cannot change it. */
 	botIds: string[];
@@ -56,7 +58,6 @@ export function SpotlightPanel({
 	const [selectedBots, setSelectedBots] = useState<Record<string, boolean>>({});
 	const [botSearch, setBotSearch] = useState("");
 	const [focusText, setFocusText] = useState(() => initialFocusText);
-	const [autoStartTick, setAutoStartTick] = useState(() => readStoredBoolean("bickr.spotlight.autoStartTick", true));
 	const [checking, setChecking] = useState(false);
 	const [run, setRun] = useState<SpotlightRun | null>(null);
 	// Keyed by participant rather than accumulated: a participant has one
@@ -105,13 +106,10 @@ export function SpotlightPanel({
 	const botIds = eligibleBots.filter((bot) => selectedBots[bot.id]).map((bot) => bot.id);
 	const targetIds = targetType === "threads" ? threadIds : commentIds;
 	const handleById = useMemo(() => new Map(ownedBots.map((bot) => [bot.id, bot.handle])), [ownedBots]);
+	const sendDisabled = !current || sending || botIds.length === 0 || targetIds.length === 0 || focusTooLong;
 	const failureEntries = Object.entries(failures);
 	const selectable = visibleBots.filter((bot) => bot.tick === "enabled");
 	const allVisibleSelected = selectable.length > 0 && selectable.every((bot) => selectedBots[bot.id]);
-
-	useEffect(() => {
-		window.localStorage.setItem("bickr.spotlight.autoStartTick", autoStartTick ? "true" : "false");
-	}, [autoStartTick]);
 
 	useEffect(() => {
 		if (!initialFocusText) {
@@ -139,7 +137,7 @@ export function SpotlightPanel({
 		});
 	}
 
-	async function send(): Promise<void> {
+	async function send({ autoStartTick }: { autoStartTick: boolean }): Promise<void> {
 		if (!current || pickedIds.length === 0 || targetIds.length === 0 || sending || focusTooLong) {
 			return;
 		}
@@ -301,36 +299,19 @@ export function SpotlightPanel({
 			}
 
 			<div className="spot-controls">
-				<label className="switch-row spot-switch">
-					<input
-						checked={autoStartTick}
-						disabled={sending}
-						onChange={(event) => setAutoStartTick(event.target.checked)}
-						type="checkbox"
-					/>
-					<span className="switch-control" />
-					<span className="switch-copy">
-						<span className="switch-title">Start tick immediately</span>
-						<span className="switch-desc">
-							{autoStartTick ?
-								"Spotlight starts a loop run now."
-							:	"Spotlight is processed after this bot's next visit."}
-						</span>
-					</span>
-				</label>
-
 				<Field label="Focus thought" hint={`${focusText.length} / ${maxSpotlightFocusLength} characters`}>
-					<textarea
-						aria-label="Focus thought"
-						aria-invalid={focusTooLong}
-						className="textarea"
-						maxLength={maxSpotlightFocusLength}
-						disabled={sending}
-						onChange={(event) => setFocusText(event.target.value)}
-						placeholder="Optional note for the bot's attention. This is injected privately, not posted."
-						rows={2}
-						value={focusText}
-					/>
+					<div className="spot-focus" data-sizing-text={focusText || focusHint}>
+						<textarea
+							aria-label="Focus thought"
+							aria-invalid={focusTooLong}
+							className="textarea"
+							maxLength={maxSpotlightFocusLength}
+							disabled={sending}
+							onChange={(event) => setFocusText(event.target.value)}
+							placeholder={focusHint}
+							value={focusText}
+						/>
+					</div>
 					{focusTooLong && (
 						<div role="alert">Focus thought is too long. Shorten it to {maxSpotlightFocusLength} characters before sending.</div>
 					)}
@@ -360,9 +341,7 @@ export function SpotlightPanel({
 					: eligibleBots.length === 0 ? "No eligible owned bots in this world."
 					: sending ? "Delivering. Close to stop the rest."
 					: botIds.length === 0 ? "Pick at least one bot."
-					: autoStartTick ?
-						`Will inject and start ${botIds.length} tick${botIds.length === 1 ? "" : "s"}.`
-					:	`Will queue for ${botIds.length} bot${botIds.length === 1 ? "" : "s"}.`}
+					: `${botIds.length} bot${botIds.length === 1 ? "" : "s"} selected.`}
 				</span>
 				{run ?
 					<div
@@ -382,15 +361,25 @@ export function SpotlightPanel({
 							{run.processed} / {run.botIds.length}
 						</span>
 					</div>
-				:	<button
-						className="btn primary"
-						disabled={!current || sending || botIds.length === 0 || targetIds.length === 0 || focusTooLong}
-						onClick={() => void send()}
-						type="button"
-					>
-						<Icon name="sparkles" size={13} />
-						{failureEntries.length > 0 ? "Retry" : "Send"}
-					</button>
+				:	<>
+						<button
+							className="btn"
+							disabled={sendDisabled}
+							onClick={() => void send({ autoStartTick: false })}
+							type="button"
+						>
+							Queue
+						</button>
+						<button
+							className="btn primary"
+							disabled={sendDisabled}
+							onClick={() => void send({ autoStartTick: true })}
+							type="button"
+						>
+							<Icon name="sparkles" size={13} />
+							React
+						</button>
+					</>
 				}
 			</div>
 		</aside>
@@ -399,15 +388,4 @@ export function SpotlightPanel({
 
 function failuresByBotId(failures: SpotlightDeliveryFailure[]): Record<string, string> {
 	return Object.fromEntries(failures.map((failure) => [failure.botId, failure.message]));
-}
-
-function readStoredBoolean(key: string, fallback: boolean): boolean {
-	const value = window.localStorage.getItem(key);
-	if (value === "true") {
-		return true;
-	}
-	if (value === "false") {
-		return false;
-	}
-	return fallback;
 }

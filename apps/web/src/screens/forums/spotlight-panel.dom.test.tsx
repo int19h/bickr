@@ -13,6 +13,7 @@ import {
 } from "@bickr/shared/model";
 import { maxSpotlightFocusLength } from "@bickr/shared/validation";
 import { ToastContext } from "../../ui";
+import type { ParticipantListRead } from "../../participant-list-read";
 import type { WorldView } from "../../components/content";
 import { SpotlightPanel } from "./spotlight-panel";
 
@@ -149,17 +150,30 @@ afterEach(() => {
 	}
 });
 
-function mountPanel(bots: OwnedBotListItem[], initialFocusText = "", project = () => bots): void {
+/** These replace a prop of the mounted panel, as its page does. */
+let setInitialFocusText: (text: string) => void = () => {};
+let setOwnedBotsRead: (read: ParticipantListRead) => void = () => {};
+
+function mountPanel(
+	bots: OwnedBotListItem[],
+	initialFocusText = "",
+	project: () => OwnedBotListItem[] | Promise<OwnedBotListItem[]> = () => bots,
+	commentIds = ["cmt_one"],
+): void {
 	function Harness() {
+		const [focusSeed, setFocusSeed] = useState(initialFocusText);
+		const [read, setRead] = useState<ParticipantListRead>({ kind: "current" });
+		setInitialFocusText = setFocusSeed;
+		setOwnedBotsRead = setRead;
 		const [rows, setRows] = useState(bots);
 		return <SpotlightPanel
-			commentIds={["cmt_one"]}
+			commentIds={commentIds}
 			forum={forum}
-			initialFocusText={initialFocusText}
+			initialFocusText={focusSeed}
 			onClear={() => { cleared += 1; }}
 			ownedBots={rows}
-			ownedBotsRead={{ kind: "current" }}
-			onReadOwnedBots={async () => { const current = project(); setRows(current); return current; }}
+			ownedBotsRead={read}
+			onReadOwnedBots={async () => { const current = await project(); setRows(current); return current; }}
 			targetType="comments"
 			threadId="thr_one"
 			threadIds={[]}
@@ -202,6 +216,22 @@ function clickText(text: string): void {
 	});
 }
 
+function button(text: string): HTMLButtonElement | undefined {
+	return [...container().querySelectorAll("button")].find((candidate) => candidate.textContent === text);
+}
+
+function expectSendDisabled(disabled: boolean): void {
+	expect([button("React")?.disabled, button("Queue")?.disabled]).toEqual([disabled, disabled]);
+}
+
+function typeFocus(text: string): void {
+	const textarea = container().querySelector<HTMLTextAreaElement>("textarea")!;
+	act(() => {
+		Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, text);
+		textarea.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+}
+
 async function settle(): Promise<void> {
 	await act(async () => {
 		await Promise.resolve();
@@ -217,6 +247,101 @@ const started = (botId: string): SpotlightDeliveryResult => ({
 });
 
 describe("Spotlight panel", () => {
+	it.each([
+		{ label: "React", autoStartTick: true, toast: "Spotlight sent to 1 bot." },
+		{ label: "Queue", autoStartTick: false, toast: "Spotlight queued for 1 bot." },
+	])("sends autoStartTick $autoStartTick and names the mode in the toast for $label", async ({ label, autoStartTick, toast }) => {
+		const harness = stubFetch((call) => ({ deliveries: call.botIds.map(started) }));
+		mountPanel([bot(1)]);
+		clickText("Select all");
+		expect(container().querySelector(".leftnote")?.textContent).toBe("1 bot selected.");
+		clickText(label);
+		await settle();
+		expect(harness.calls.map((call) => call.autoStartTick)).toEqual([autoStartTick]);
+		expect(toasts).toEqual([toast]);
+		expect(cleared).toBe(1);
+	});
+
+	it.each([
+		{ first: "React", retry: "React", modes: [true, true], toast: "Spotlight sent to 1 bot." },
+		{ first: "React", retry: "Queue", modes: [true, false], toast: "Spotlight queued for 1 bot." },
+		{ first: "Queue", retry: "React", modes: [false, true], toast: "Spotlight sent to 1 bot." },
+		{ first: "Queue", retry: "Queue", modes: [false, false], toast: "Spotlight queued for 1 bot." },
+	])("retries a failed $first with $retry under the same run", async ({ first, retry, modes, toast }) => {
+		const harness = stubFetch((call, index) => ({
+			deliveries: call.botIds.map((botId) =>
+				index === 0 ? { status: "not_injected", botId, cause: "timeout", message: "No answer." } : started(botId),
+			),
+		}));
+		mountPanel([bot(1)]);
+		clickText("Select all");
+		clickText(first);
+		await settle();
+		expect(button("Retry")).toBeUndefined();
+		expectSendDisabled(false);
+		toasts.length = 0;
+		clickText(retry);
+		await settle();
+		expect(harness.calls.map((call) => call.autoStartTick)).toEqual(modes);
+		expect(harness.calls[1]?.spotlightId).toBe(harness.calls[0]?.spotlightId);
+		expect(toasts).toEqual([toast]);
+	});
+
+	it("disables both buttons until a participant is selected", () => {
+		mountPanel([bot(1)]);
+		expectSendDisabled(true);
+		clickText("Select all");
+		expectSendDisabled(false);
+	});
+
+	it("disables both buttons when nothing is targeted", () => {
+		mountPanel([bot(1)], "", undefined, []);
+		clickText("Select all");
+		expectSendDisabled(true);
+	});
+
+	it.each<ParticipantListRead>([
+		{ kind: "pending" },
+		{ kind: "stale" },
+		{ kind: "denied" },
+		{ kind: "failed", message: "No answer." },
+	])("disables both buttons while the participant list is $kind", (read) => {
+		mountPanel([bot(1)]);
+		clickText("Select all");
+		expectSendDisabled(false);
+		act(() => setOwnedBotsRead(read));
+		expectSendDisabled(true);
+	});
+
+	it("disables both buttons and the focus text while it checks the recipients", async () => {
+		const harness = stubFetch((call) => ({ deliveries: call.botIds.map(started) }));
+		let answer: (rows: OwnedBotListItem[]) => void = () => {};
+		mountPanel([bot(1)], "", () => new Promise((resolve) => { answer = resolve; }));
+		clickText("Select all");
+		clickText("Queue");
+		expectSendDisabled(true);
+		expect(container().querySelector("textarea")?.disabled).toBe(true);
+		answer([bot(1)]);
+		await settle();
+		expect(harness.calls).toHaveLength(1);
+	});
+
+	// jsdom has no layout. The box takes its height from this copy of the text.
+	it("sizes the focus text box from its text, or from the hint when it is empty", () => {
+		mountPanel([bot(1)]);
+		const textarea = container().querySelector("textarea")!;
+		const sizingText = () => container().querySelector(".spot-focus")?.getAttribute("data-sizing-text");
+		expect(textarea.placeholder).toBe("Injected thought in first person");
+		expect(sizingText()).toBe(textarea.placeholder);
+		act(() => setInitialFocusText("A quote\nselected later"));
+		expect(textarea.value).toBe("A quote\nselected later");
+		expect(sizingText()).toBe(textarea.value);
+		typeFocus("Short");
+		expect(sizingText()).toBe("Short");
+		typeFocus("");
+		expect(sizingText()).toBe(textarea.placeholder);
+	});
+
 	it("shows the focus limit and sends all 5000 characters without trimming", async () => {
 		const focus = ` ${"x".repeat(maxSpotlightFocusLength - 6)} end `;
 		const harness = stubFetch((call) => ({ deliveries: call.botIds.map(started) }));
@@ -226,7 +351,7 @@ describe("Spotlight panel", () => {
 		expect(textarea.value).toBe(focus);
 		expect(container().textContent).toContain("5000 / 5000 characters");
 		clickText("Select all");
-		clickText("Send");
+		clickText("React");
 		await settle();
 		expect(harness.calls[0]?.focusText).toBe(focus);
 	});
@@ -237,21 +362,18 @@ describe("Spotlight panel", () => {
 		mountPanel([bot(1)], focus);
 		clickText("Select all");
 		const textarea = container().querySelector<HTMLTextAreaElement>("textarea")!;
-		const sendButton = [...container().querySelectorAll("button")].find((button) => button.textContent?.includes("Send"))!;
 		expect(textarea.value).toBe(focus);
 		expect(textarea.getAttribute("aria-invalid")).toBe("true");
 		expect(container().textContent).toContain("5001 / 5000 characters");
 		expect(container().querySelector('[role="alert"]')?.textContent).toContain("Shorten it");
-		expect(sendButton.disabled).toBe(true);
-		clickText("Send");
+		expectSendDisabled(true);
+		clickText("React");
+		clickText("Queue");
 		expect(harness.calls).toHaveLength(0);
-		act(() => {
-			Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "Corrected focus");
-			textarea.dispatchEvent(new Event("input", { bubbles: true }));
-		});
-		expect(sendButton.disabled).toBe(false);
+		typeFocus("Corrected focus");
+		expectSendDisabled(false);
 		expect(textarea.getAttribute("aria-invalid")).toBe("false");
-		clickText("Send");
+		clickText("React");
 		await settle();
 		expect(harness.calls[0]?.focusText).toBe("Corrected focus");
 	});
@@ -264,13 +386,13 @@ describe("Spotlight panel", () => {
 		mountPanel(fresh, "Keep this focus", () => fresh);
 		clickText("Select all");
 		fresh = [{ ...first, tick }, second];
-		clickText("Send");
+		clickText("React");
 		await settle();
 		expect(harness.calls).toHaveLength(0);
 		expect(checkboxes().map((box) => box.checked)).toEqual([true, true]);
 		expect(container().textContent).toContain("The available targets changed.");
 		expect(container().querySelector("textarea")?.value).toBe("Keep this focus");
-		clickText("Send");
+		clickText("React");
 		await settle();
 		expect(harness.calls.map((call) => call.botIds)).toEqual([[second.id]]);
 	});
@@ -282,14 +404,14 @@ describe("Spotlight panel", () => {
 		mountPanel(fresh, "", () => fresh);
 		clickText("Select all");
 		fresh = [{ ...first, tick: "paused" }];
-		clickText("Send");
+		clickText("React");
 		await settle();
 		fresh = [first];
 		clickText("Refresh");
 		await settle();
 		expect(harness.calls).toHaveLength(0);
 		expect(checkboxes()[0]?.checked).toBe(true);
-		clickText("Send");
+		clickText("React");
 		await settle();
 		expect(harness.calls[0]?.botIds).toEqual([first.id]);
 	});
@@ -330,7 +452,7 @@ describe("Spotlight panel", () => {
 		mountPanel(bots);
 
 		clickText(`Select all (${bots.length})`);
-		clickText("Send");
+		clickText("React");
 		await settle();
 
 		expect(harness.calls.map((call) => call.botIds.length)).toEqual([maxSpotlightSendBots, 2]);
@@ -348,7 +470,7 @@ describe("Spotlight panel", () => {
 		const harness = stubFetch((call) => ({ spotlightId: "spt_run", deliveries: call.botIds.map(started) }), { hold: true });
 		mountPanel(bots);
 		clickText(`Select all (${bots.length})`);
-		clickText("Send");
+		clickText("React");
 		await settle();
 
 		const progress = container().querySelector("[role='progressbar']");
@@ -383,7 +505,7 @@ describe("Spotlight panel", () => {
 		}));
 		mountPanel(bots);
 		clickText("Select all (2)");
-		clickText("Send");
+		clickText("React");
 		await settle();
 
 		// The panel stays open on a partial failure, holding exactly the retry.
@@ -392,7 +514,7 @@ describe("Spotlight panel", () => {
 		expect(container().querySelector(".spot-failures")?.textContent).toContain("The visit never started.");
 		expect(toasts).toEqual(["Spotlight reached 1 of 2 bots. 1 still selected for retry."]);
 
-		clickText("Retry");
+		clickText("React");
 		await settle();
 
 		expect(harness.calls[1]).toMatchObject({ botIds: ["bot_2"], spotlightId: harness.calls[0]?.spotlightId });
@@ -408,7 +530,7 @@ describe("Spotlight panel", () => {
 		}));
 		mountPanel([bot(1)]);
 		clickText("Select all (1)");
-		clickText("Send");
+		clickText("React");
 		await settle();
 
 		// The runtime owns the next attempt, so there is nothing to resend.
@@ -421,7 +543,7 @@ describe("Spotlight panel", () => {
 		stubFetch(() => "error");
 		mountPanel([bot(1)]);
 		clickText("Select all (1)");
-		clickText("Send");
+		clickText("React");
 		await settle();
 
 		expect(cleared).toBe(0);
@@ -442,9 +564,9 @@ describe("Spotlight panel", () => {
 		}));
 		mountPanel([bot(1)]);
 		clickText("Select all (1)");
-		clickText("Send");
+		clickText("React");
 		await settle();
-		clickText("Retry");
+		clickText("React");
 		await settle();
 
 		// One participant, one current reason — the superseded attempt is gone,
@@ -478,11 +600,11 @@ describe("Spotlight panel", () => {
 		mountPanel([bot(1)]);
 
 		clickText("Select all (1)");
-		clickText("Send");
+		clickText("React");
 		await settle();
 		expect(checkboxes().map((box) => box.checked)).toEqual([true]);
 
-		clickText("Retry");
+		clickText("React");
 		await settle();
 
 		expect(calls).toHaveLength(2);
@@ -505,18 +627,12 @@ describe("Spotlight panel", () => {
 		}));
 		mountPanel([bot(1)]);
 		clickText("Select all (1)");
-		clickText("Send");
+		clickText("React");
 		await settle();
 		expect(checkboxes().map((box) => box.checked)).toEqual([true]);
 
-		const focus = container().querySelector<HTMLTextAreaElement>(".textarea");
-		act(() => {
-			if (focus) {
-				Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(focus, "Look here instead.");
-				focus.dispatchEvent(new Event("input", { bubbles: true }));
-			}
-		});
-		clickText("Retry");
+		typeFocus("Look here instead.");
+		clickText("React");
 		await settle();
 
 		expect(harness.calls).toHaveLength(2);
@@ -528,7 +644,7 @@ describe("Spotlight panel", () => {
 		const harness = stubFetch((call) => ({ spotlightId: "spt_run", deliveries: call.botIds.map(started) }), { hold: true });
 		mountPanel(bots);
 		clickText(`Select all (${bots.length})`);
-		clickText("Send");
+		clickText("React");
 		await settle();
 
 		const close = container().querySelector<HTMLButtonElement>("[aria-label='Close spotlight panel']");

@@ -7912,10 +7912,52 @@ button.avatar-large-preview:not(:disabled),
 	min-width: 0;
 }
 
-.spot-switch {
-	border: 1px solid var(--rule-soft);
-	border-radius: var(--radius);
-	padding: 9px 10px;
+/* The focus text box fits its text in every browser without a script. An
+   invisible copy of the text (the hint when the box is empty) gives the wrapper
+   its height, and the text box fills the wrapper. The browser lays the copy out
+   again when the text, the width or the font size changes. `field-sizing:
+   content` would do the same, but older browsers lack it. */
+.spot-focus {
+	--focus-line: 1.5em;
+	font-size: calc(14px * var(--font-scale));
+	position: relative;
+}
+
+/* Everything that decides where a line wraps and how tall it is must be the
+   same for the copy and the text box, so set it for both here. iOS Safari gives
+   text boxes its own `line-break` and `-webkit-nbsp-mode`. */
+.spot-focus::after,
+.spot-focus .textarea {
+	border-style: solid;
+	border-width: 1px;
+	box-sizing: border-box;
+	font-size: inherit;
+	-webkit-nbsp-mode: normal;
+	line-break: auto;
+	line-height: var(--focus-line);
+	overflow-wrap: break-word;
+	padding: 8px 10px;
+	white-space: pre-wrap;
+}
+
+.spot-focus::after {
+	/* The space gives a line break at the end of the text its empty line. */
+	content: attr(data-sizing-text) " ";
+	display: block;
+	/* The borders, the padding and a little more than three lines, so that three
+	   lines always fit without a scrollbar. Text scrolls under the bottom padding
+	   too, so about half of the fourth line shows. */
+	max-height: calc(18px + 3.2 * var(--focus-line));
+	overflow: hidden;
+	visibility: hidden;
+}
+
+.spot-focus .textarea {
+	height: 100%;
+	inset: 0;
+	min-height: 0;
+	position: absolute;
+	resize: none;
 }
 
 .bot-pick-list {
