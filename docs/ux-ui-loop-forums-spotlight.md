@@ -384,6 +384,7 @@ Keyboard and accessibility:
 - Row navigation and checkbox selection must not conflict.
 - Expand/collapse JSON controls must expose expanded state.
 - Bot multi-select must be keyboard usable.
+- Scrollable tables with sticky headers keep the whole focused body row below the header.
 - Bottom sheet controls must remain reachable without trapping the user unnecessarily, since the panel is non-modal.
 
 Responsive behavior:

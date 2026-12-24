@@ -42,6 +42,7 @@ import {
 } from "../bots/token-usage";
 import { globalInferenceCostTableHeaders, globalInferenceCostTableRows } from "../../token-usage-chart";
 import { Field, Icon, textValue } from "../../ui";
+import { scrollFocusedTableRow } from "../../focus";
 
 type SearchResultGroup = {
 	rows: SearchResult[];
@@ -623,7 +624,7 @@ export function AdvancedSearchScreen({
 						)
 					) : (
 						<div className="bot-table-shell search-table-shell">
-							<div className="bot-table-scroll">
+							<div className="bot-table-scroll" onFocusCapture={scrollFocusedTableRow}>
 								<table className="bot-table search-table">
 									<thead>
 										<tr>

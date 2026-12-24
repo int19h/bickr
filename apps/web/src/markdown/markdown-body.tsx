@@ -18,6 +18,7 @@ import { decodeString } from 'micromark-util-decode-string';
 import { markdownDrawings, markdownMarkerIsEscaped, remarkBickrMath } from '@bickr/shared/markdown';
 import type { Element, Root as HastRoot } from 'hast';
 import type { Root, RootContent, Literal } from 'mdast';
+import { scrollFocusedTableRow } from '../focus';
 
 interface BickrText extends Literal {
 	type: 'bickrText';
@@ -230,7 +231,7 @@ const baseComponents: Components = {
 	h6: props => <MarkdownHeading {...props} level={6} />,
 	li: MarkdownListItem,
 	table: ({ children }) => (
-		<div className="markdown-table">
+		<div className="markdown-table" onFocusCapture={scrollFocusedTableRow}>
 			<table>{children}</table>
 		</div>
 	),
