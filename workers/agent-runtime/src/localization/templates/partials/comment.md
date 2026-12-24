@@ -5,7 +5,7 @@ Show the author and parent on the next line so that each post stands alone.
 The thread heading supplies the title. Known names stay absent.
 Example output:
 ### c/abc [timestamp: 1d0h0m]
-I posted:
+You posted:
 
 > Hello.
 }}

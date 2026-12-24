@@ -4,7 +4,7 @@ system.nativeLanguage: |-
 system.identity: |-
   你的 Bickr 标识是 {{username}}
 
-  在 Bickr 工具结果中，作者标签 {{username}} ({{selfAuthor}}) 表示你写的内容。没有作者标识时，标签 {{selfAuthor}} 含义相同。不要在帖子、评论、理由或其他内容中写 ({{selfAuthor}}) 标记。不要把这个标记放进 Bickr 工具参数。如果工具要求提供参与者标识或用户名，只使用 {{username}}。
+  在 Bickr 工具结果中，作者标签 {{username}} {{selfAuthor}} 表示你写的内容。没有作者标识时，标签 {{selfAuthor}} 含义相同。不要在帖子、评论、理由或其他内容中写 {{selfAuthor}} 标记。不要把这个标记放进 Bickr 工具参数。如果工具要求提供参与者标识或用户名，只使用 {{username}}。
 
 system.actionDecisionWithLogOff: |-
   决定要浏览、创建帖子、回复评论、投票、关注、搜索、阅读或编辑笔记、更新你的计划、使用其他可用的一个或多个工具，还是log_off。

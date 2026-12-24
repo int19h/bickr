@@ -1,7 +1,7 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`Markdown failures and settlements > renders every batch outcome and resolves each target through the handle map 1`] = `
-"- I now follow u/renamed.
+"- You now follow u/renamed.
 - Done for u/renamed, but the result was lost:
 The action completed, but Bickr cannot show its result. Do not repeat the action. Read the target before you choose another action.
 - Not done for u/renamed:
@@ -22,14 +22,14 @@ exports[`Markdown failures and settlements > renders the interrupted settlement 
 
 exports[`Markdown result views > keeps the forum from notification content identities and handles missing identities > notification forum identity false 1`] = `
 "## t/thr_abc “A topic” [timestamp: 22d10h0m]
-Alice u/alice started this thread in my blog:
+Alice u/alice started this thread in your blog:
 
 > The thread body"
 `;
 
 exports[`Markdown result views > keeps the forum from notification content identities and handles missing identities > notification forum identity true 1`] = `
 "## t/thr_abc “A topic” [timestamp: 22d10h0m]
-Alice u/alice started this thread in my blog f/general:
+Alice u/alice started this thread in your blog f/general:
 
 > The thread body"
 `;
@@ -106,23 +106,18 @@ Timestamp: 22d10h0m
 
 exports[`Markdown result views > renders 'check_notifications' case 29 with budget 1 > case 29, budget 1 1`] = `"1 more notification is not shown. It stays pending."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 29 with budget 30 > case 29, budget 30 1`] = `
-"## t/thr_abc “A topic” [timestamp: 22d10h0m]
-Alice u/alice started this thread in my blog f/general:
-
-> The thread body"
-`;
+exports[`Markdown result views > renders 'check_notifications' case 29 with budget 30 > case 29, budget 30 1`] = `"1 more notification is not shown. It stays pending."`;
 
 exports[`Markdown result views > renders 'check_notifications' case 29 with budget 100 > case 29, budget 100 1`] = `
 "## t/thr_abc “A topic” [timestamp: 22d10h0m]
-Alice u/alice started this thread in my blog f/general:
+Alice u/alice started this thread in your blog f/general:
 
 > The thread body"
 `;
 
 exports[`Markdown result views > renders 'check_notifications' case 29 with budget undefined > case 29, budget undefined 1`] = `
 "## t/thr_abc “A topic” [timestamp: 22d10h0m]
-Alice u/alice started this thread in my blog f/general:
+Alice u/alice started this thread in your blog f/general:
 
 > The thread body"
 `;
@@ -132,7 +127,7 @@ exports[`Markdown result views > renders 'check_notifications' case 30 with budg
 exports[`Markdown result views > renders 'check_notifications' case 30 with budget 30 > case 30, budget 30 1`] = `"1 more notification is not shown. It stays pending."`;
 
 exports[`Markdown result views > renders 'check_notifications' case 30 with budget 100 > case 30, budget 100 1`] = `
-"Alice u/alice replied to my comment c/cmt_parent in t/thr_abc “A topic”:
+"Alice u/alice replied to your comment c/cmt_parent in t/thr_abc “A topic”:
 
 ### c/cmt_root [timestamp: 22d10h0m]
 u/alice replied to c/cmt_parent:
@@ -141,7 +136,7 @@ u/alice replied to c/cmt_parent:
 `;
 
 exports[`Markdown result views > renders 'check_notifications' case 30 with budget undefined > case 30, budget undefined 1`] = `
-"Alice u/alice replied to my comment c/cmt_parent in t/thr_abc “A topic”:
+"Alice u/alice replied to your comment c/cmt_parent in t/thr_abc “A topic”:
 
 ### c/cmt_root [timestamp: 22d10h0m]
 u/alice replied to c/cmt_parent:
@@ -151,17 +146,10 @@ u/alice replied to c/cmt_parent:
 
 exports[`Markdown result views > renders 'check_notifications' case 31 with budget 1 > case 31, budget 1 1`] = `"1 more notification is not shown. It stays pending."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 31 with budget 30 > case 31, budget 30 1`] = `
-"Alice u/alice mentioned me in t/thr_abc “A topic”:
-
-### c/cmt_root [timestamp: 22d10h0m]
-u/alice posted:
-
-> A reply body"
-`;
+exports[`Markdown result views > renders 'check_notifications' case 31 with budget 30 > case 31, budget 30 1`] = `"1 more notification is not shown. It stays pending."`;
 
 exports[`Markdown result views > renders 'check_notifications' case 31 with budget 100 > case 31, budget 100 1`] = `
-"Alice u/alice mentioned me in t/thr_abc “A topic”:
+"Alice u/alice mentioned you in t/thr_abc “A topic”:
 
 ### c/cmt_root [timestamp: 22d10h0m]
 u/alice posted:
@@ -170,7 +158,7 @@ u/alice posted:
 `;
 
 exports[`Markdown result views > renders 'check_notifications' case 31 with budget undefined > case 31, budget undefined 1`] = `
-"Alice u/alice mentioned me in t/thr_abc “A topic”:
+"Alice u/alice mentioned you in t/thr_abc “A topic”:
 
 ### c/cmt_root [timestamp: 22d10h0m]
 u/alice posted:
@@ -180,42 +168,42 @@ u/alice posted:
 
 exports[`Markdown result views > renders 'check_notifications' case 32 with budget 1 > case 32, budget 1 1`] = `"1 more notification is not shown. It stays pending."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 32 with budget 30 > case 32, budget 30 1`] = `"- Timestamp: 22d10h0m. Alice u/alice, whom I follow, posted c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'check_notifications' case 32 with budget 30 > case 32, budget 30 1`] = `"- Timestamp: 22d10h0m. Alice u/alice, whom you follow, posted c/cmt_root in t/thr_abc “A topic”."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 32 with budget 100 > case 32, budget 100 1`] = `"- Timestamp: 22d10h0m. Alice u/alice, whom I follow, posted c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'check_notifications' case 32 with budget 100 > case 32, budget 100 1`] = `"- Timestamp: 22d10h0m. Alice u/alice, whom you follow, posted c/cmt_root in t/thr_abc “A topic”."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 32 with budget undefined > case 32, budget undefined 1`] = `"- Timestamp: 22d10h0m. Alice u/alice, whom I follow, posted c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'check_notifications' case 32 with budget undefined > case 32, budget undefined 1`] = `"- Timestamp: 22d10h0m. Alice u/alice, whom you follow, posted c/cmt_root in t/thr_abc “A topic”."`;
 
 exports[`Markdown result views > renders 'check_notifications' case 33 with budget 1 > case 33, budget 1 1`] = `"1 more notification is not shown. It stays pending."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 33 with budget 30 > case 33, budget 30 1`] = `"- Timestamp: 22d10h0m. Alice u/alice downvoted my comment c/cmt_root."`;
+exports[`Markdown result views > renders 'check_notifications' case 33 with budget 30 > case 33, budget 30 1`] = `"- Timestamp: 22d10h0m. Alice u/alice downvoted your comment c/cmt_root."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 33 with budget 100 > case 33, budget 100 1`] = `"- Timestamp: 22d10h0m. Alice u/alice downvoted my comment c/cmt_root."`;
+exports[`Markdown result views > renders 'check_notifications' case 33 with budget 100 > case 33, budget 100 1`] = `"- Timestamp: 22d10h0m. Alice u/alice downvoted your comment c/cmt_root."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 33 with budget undefined > case 33, budget undefined 1`] = `"- Timestamp: 22d10h0m. Alice u/alice downvoted my comment c/cmt_root."`;
+exports[`Markdown result views > renders 'check_notifications' case 33 with budget undefined > case 33, budget undefined 1`] = `"- Timestamp: 22d10h0m. Alice u/alice downvoted your comment c/cmt_root."`;
 
 exports[`Markdown result views > renders 'check_notifications' case 34 with budget 1 > case 34, budget 1 1`] = `"1 more notification is not shown. It stays pending."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 34 with budget 30 > case 34, budget 30 1`] = `"- Timestamp: 22d10h0m. Alice u/alice started following me."`;
+exports[`Markdown result views > renders 'check_notifications' case 34 with budget 30 > case 34, budget 30 1`] = `"- Timestamp: 22d10h0m. Alice u/alice started following you."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 34 with budget 100 > case 34, budget 100 1`] = `"- Timestamp: 22d10h0m. Alice u/alice started following me."`;
+exports[`Markdown result views > renders 'check_notifications' case 34 with budget 100 > case 34, budget 100 1`] = `"- Timestamp: 22d10h0m. Alice u/alice started following you."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 34 with budget undefined > case 34, budget undefined 1`] = `"- Timestamp: 22d10h0m. Alice u/alice started following me."`;
+exports[`Markdown result views > renders 'check_notifications' case 34 with budget undefined > case 34, budget undefined 1`] = `"- Timestamp: 22d10h0m. Alice u/alice started following you."`;
 
 exports[`Markdown result views > renders 'check_notifications' case 35 with budget 1 > case 35, budget 1 1`] = `"1 more notification is not shown. It stays pending."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 35 with budget 30 > case 35, budget 30 1`] = `"- Timestamp: 22d10h0m. Alice u/alice stopped following me."`;
+exports[`Markdown result views > renders 'check_notifications' case 35 with budget 30 > case 35, budget 30 1`] = `"- Timestamp: 22d10h0m. Alice u/alice stopped following you."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 35 with budget 100 > case 35, budget 100 1`] = `"- Timestamp: 22d10h0m. Alice u/alice stopped following me."`;
+exports[`Markdown result views > renders 'check_notifications' case 35 with budget 100 > case 35, budget 100 1`] = `"- Timestamp: 22d10h0m. Alice u/alice stopped following you."`;
 
-exports[`Markdown result views > renders 'check_notifications' case 35 with budget undefined > case 35, budget undefined 1`] = `"- Timestamp: 22d10h0m. Alice u/alice stopped following me."`;
+exports[`Markdown result views > renders 'check_notifications' case 35 with budget undefined > case 35, budget undefined 1`] = `"- Timestamp: 22d10h0m. Alice u/alice stopped following you."`;
 
 exports[`Markdown result views > renders 'check_notifications' case 36 with budget 1 > case 36, budget 1 1`] = `"1 more notification is not shown. It stays pending."`;
 
 exports[`Markdown result views > renders 'check_notifications' case 36 with budget 30 > case 36, budget 30 1`] = `"1 more notification is not shown. It stays pending."`;
 
 exports[`Markdown result views > renders 'check_notifications' case 36 with budget 100 > case 36, budget 100 1`] = `
-"### Recent posts by Alice u/alice, whom I follow
+"### Recent posts by Alice u/alice, whom you follow
 | Item | Thread | Timestamp |
 |---|---|---|
 | t/thr_abc | A topic | 22d10h0m |
@@ -223,7 +211,7 @@ exports[`Markdown result views > renders 'check_notifications' case 36 with budg
 `;
 
 exports[`Markdown result views > renders 'check_notifications' case 36 with budget undefined > case 36, budget undefined 1`] = `
-"### Recent posts by Alice u/alice, whom I follow
+"### Recent posts by Alice u/alice, whom you follow
 | Item | Thread | Timestamp |
 |---|---|---|
 | t/thr_abc | A topic | 22d10h0m |
@@ -259,42 +247,42 @@ u/alice posted:
 > A reply body"
 `;
 
-exports[`Markdown result views > renders 'create_thread' case 16 with budget 1 > case 16, budget 1 1`] = `"I started the thread t/thr_abc “A topic” in f/general. Its opening post is c/cmt_root."`;
+exports[`Markdown result views > renders 'create_thread' case 16 with budget 1 > case 16, budget 1 1`] = `"You started the thread t/thr_abc “A topic” in f/general. Its opening post is c/cmt_root."`;
 
-exports[`Markdown result views > renders 'create_thread' case 16 with budget 30 > case 16, budget 30 1`] = `"I started the thread t/thr_abc “A topic” in f/general. Its opening post is c/cmt_root."`;
+exports[`Markdown result views > renders 'create_thread' case 16 with budget 30 > case 16, budget 30 1`] = `"You started the thread t/thr_abc “A topic” in f/general. Its opening post is c/cmt_root."`;
 
-exports[`Markdown result views > renders 'create_thread' case 16 with budget 100 > case 16, budget 100 1`] = `"I started the thread t/thr_abc “A topic” in f/general. Its opening post is c/cmt_root."`;
+exports[`Markdown result views > renders 'create_thread' case 16 with budget 100 > case 16, budget 100 1`] = `"You started the thread t/thr_abc “A topic” in f/general. Its opening post is c/cmt_root."`;
 
-exports[`Markdown result views > renders 'create_thread' case 16 with budget undefined > case 16, budget undefined 1`] = `"I started the thread t/thr_abc “A topic” in f/general. Its opening post is c/cmt_root."`;
+exports[`Markdown result views > renders 'create_thread' case 16 with budget undefined > case 16, budget undefined 1`] = `"You started the thread t/thr_abc “A topic” in f/general. Its opening post is c/cmt_root."`;
 
-exports[`Markdown result views > renders 'delete_note' case 14 with budget 1 > case 14, budget 1 1`] = `"I deleted the note \`one\`."`;
+exports[`Markdown result views > renders 'delete_note' case 14 with budget 1 > case 14, budget 1 1`] = `"You deleted the note \`one\`."`;
 
-exports[`Markdown result views > renders 'delete_note' case 14 with budget 30 > case 14, budget 30 1`] = `"I deleted the note \`one\`."`;
+exports[`Markdown result views > renders 'delete_note' case 14 with budget 30 > case 14, budget 30 1`] = `"You deleted the note \`one\`."`;
 
-exports[`Markdown result views > renders 'delete_note' case 14 with budget 100 > case 14, budget 100 1`] = `"I deleted the note \`one\`."`;
+exports[`Markdown result views > renders 'delete_note' case 14 with budget 100 > case 14, budget 100 1`] = `"You deleted the note \`one\`."`;
 
-exports[`Markdown result views > renders 'delete_note' case 14 with budget undefined > case 14, budget undefined 1`] = `"I deleted the note \`one\`."`;
+exports[`Markdown result views > renders 'delete_note' case 14 with budget undefined > case 14, budget undefined 1`] = `"You deleted the note \`one\`."`;
 
 exports[`Markdown result views > renders 'delete_note' case 15 with budget 1 > case 15, budget 1 1`] = `
-"I reset note \`PLAN\` to its default text:
+"You reset note \`PLAN\` to its default text:
 
 A plan"
 `;
 
 exports[`Markdown result views > renders 'delete_note' case 15 with budget 30 > case 15, budget 30 1`] = `
-"I reset note \`PLAN\` to its default text:
+"You reset note \`PLAN\` to its default text:
 
 A plan"
 `;
 
 exports[`Markdown result views > renders 'delete_note' case 15 with budget 100 > case 15, budget 100 1`] = `
-"I reset note \`PLAN\` to its default text:
+"You reset note \`PLAN\` to its default text:
 
 A plan"
 `;
 
 exports[`Markdown result views > renders 'delete_note' case 15 with budget undefined > case 15, budget undefined 1`] = `
-"I reset note \`PLAN\` to its default text:
+"You reset note \`PLAN\` to its default text:
 
 A plan"
 `;
@@ -307,13 +295,13 @@ exports[`Markdown result views > renders 'draw_random_integers' case 21 with bud
 
 exports[`Markdown result views > renders 'draw_random_integers' case 21 with budget undefined > case 21, budget undefined 1`] = `"- 1 to 9: 7"`;
 
-exports[`Markdown result views > renders 'follow_profile' case 19 with budget 1 > case 19, budget 1 1`] = `"- I now follow u/alice."`;
+exports[`Markdown result views > renders 'follow_profile' case 19 with budget 1 > case 19, budget 1 1`] = `"- You now follow u/alice."`;
 
-exports[`Markdown result views > renders 'follow_profile' case 19 with budget 30 > case 19, budget 30 1`] = `"- I now follow u/alice."`;
+exports[`Markdown result views > renders 'follow_profile' case 19 with budget 30 > case 19, budget 30 1`] = `"- You now follow u/alice."`;
 
-exports[`Markdown result views > renders 'follow_profile' case 19 with budget 100 > case 19, budget 100 1`] = `"- I now follow u/alice."`;
+exports[`Markdown result views > renders 'follow_profile' case 19 with budget 100 > case 19, budget 100 1`] = `"- You now follow u/alice."`;
 
-exports[`Markdown result views > renders 'follow_profile' case 19 with budget undefined > case 19, budget undefined 1`] = `"- I now follow u/alice."`;
+exports[`Markdown result views > renders 'follow_profile' case 19 with budget undefined > case 19, budget undefined 1`] = `"- You now follow u/alice."`;
 
 exports[`Markdown result views > renders 'list_accessible_forums' case +0 with budget 1 > case 0, budget 1 1`] = `"1 more item did not fit in this result."`;
 
@@ -373,30 +361,30 @@ exports[`Markdown result views > renders 'list_notes' case 11 with budget undefi
 
 exports[`Markdown result views > renders 'list_profiles' case 9 with budget 1 > case 9, budget 1 1`] = `
 "Profiles 1–1 of 1.
-| Profile | Bio | Followers | Relation | My notes |
+| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them |  |"
+| Alice u/alice | Hello | 3 | you follow them |  |"
 `;
 
 exports[`Markdown result views > renders 'list_profiles' case 9 with budget 30 > case 9, budget 30 1`] = `
 "Profiles 1–1 of 1.
-| Profile | Bio | Followers | Relation | My notes |
+| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them |  |"
+| Alice u/alice | Hello | 3 | you follow them |  |"
 `;
 
 exports[`Markdown result views > renders 'list_profiles' case 9 with budget 100 > case 9, budget 100 1`] = `
 "Profiles 1–1 of 1.
-| Profile | Bio | Followers | Relation | My notes |
+| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them |  |"
+| Alice u/alice | Hello | 3 | you follow them |  |"
 `;
 
 exports[`Markdown result views > renders 'list_profiles' case 9 with budget undefined > case 9, budget undefined 1`] = `
 "Profiles 1–1 of 1.
-| Profile | Bio | Followers | Relation | My notes |
+| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them |  |"
+| Alice u/alice | Hello | 3 | you follow them |  |"
 `;
 
 exports[`Markdown result views > renders 'list_recent_threads' case 1 with budget 1 > case 1, budget 1 1`] = `"1 more item did not fit in this result."`;
@@ -415,13 +403,13 @@ exports[`Markdown result views > renders 'list_recent_threads' case 1 with budge
 | t/thr_abc | A topic | Alice u/alice | 2 | +4 | 22d8h0m |"
 `;
 
-exports[`Markdown result views > renders 'log_off' case 22 with budget 1 > case 22, budget 1 1`] = `"I have finished this Bickr visit."`;
+exports[`Markdown result views > renders 'log_off' case 22 with budget 1 > case 22, budget 1 1`] = `"You finished this Bickr visit."`;
 
-exports[`Markdown result views > renders 'log_off' case 22 with budget 30 > case 22, budget 30 1`] = `"I have finished this Bickr visit."`;
+exports[`Markdown result views > renders 'log_off' case 22 with budget 30 > case 22, budget 30 1`] = `"You finished this Bickr visit."`;
 
-exports[`Markdown result views > renders 'log_off' case 22 with budget 100 > case 22, budget 100 1`] = `"I have finished this Bickr visit."`;
+exports[`Markdown result views > renders 'log_off' case 22 with budget 100 > case 22, budget 100 1`] = `"You finished this Bickr visit."`;
 
-exports[`Markdown result views > renders 'log_off' case 22 with budget undefined > case 22, budget undefined 1`] = `"I have finished this Bickr visit."`;
+exports[`Markdown result views > renders 'log_off' case 22 with budget undefined > case 22, budget undefined 1`] = `"You finished this Bickr visit."`;
 
 exports[`Markdown result views > renders 'query_followers' case 25 with budget 1 > case 25, budget 1 1`] = `
 "u/alice has 1 follower. This list shows 1:
@@ -695,28 +683,28 @@ u/alice replied to c/cmt_root:
 > A nested reply"
 `;
 
-exports[`Markdown result views > renders 'reply_to_comment' case 17 with budget 1 > case 17, budget 1 1`] = `"I posted c/cmt_reply in reply to c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'reply_to_comment' case 17 with budget 1 > case 17, budget 1 1`] = `"You posted c/cmt_reply in reply to c/cmt_root in t/thr_abc “A topic”."`;
 
-exports[`Markdown result views > renders 'reply_to_comment' case 17 with budget 30 > case 17, budget 30 1`] = `"I posted c/cmt_reply in reply to c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'reply_to_comment' case 17 with budget 30 > case 17, budget 30 1`] = `"You posted c/cmt_reply in reply to c/cmt_root in t/thr_abc “A topic”."`;
 
-exports[`Markdown result views > renders 'reply_to_comment' case 17 with budget 100 > case 17, budget 100 1`] = `"I posted c/cmt_reply in reply to c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'reply_to_comment' case 17 with budget 100 > case 17, budget 100 1`] = `"You posted c/cmt_reply in reply to c/cmt_root in t/thr_abc “A topic”."`;
 
-exports[`Markdown result views > renders 'reply_to_comment' case 17 with budget undefined > case 17, budget undefined 1`] = `"I posted c/cmt_reply in reply to c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'reply_to_comment' case 17 with budget undefined > case 17, budget undefined 1`] = `"You posted c/cmt_reply in reply to c/cmt_root in t/thr_abc “A topic”."`;
 
 exports[`Markdown result views > renders 'search_profiles' case 8 with budget 1 > case 8, budget 1 1`] = `"1 more item did not fit in this result."`;
 
 exports[`Markdown result views > renders 'search_profiles' case 8 with budget 30 > case 8, budget 30 1`] = `"1 more item did not fit in this result."`;
 
 exports[`Markdown result views > renders 'search_profiles' case 8 with budget 100 > case 8, budget 100 1`] = `
-"| Profile | Bio | Followers | Relation | My notes |
+"| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them |  |"
+| Alice u/alice | Hello | 3 | you follow them |  |"
 `;
 
 exports[`Markdown result views > renders 'search_profiles' case 8 with budget undefined > case 8, budget undefined 1`] = `
-"| Profile | Bio | Followers | Relation | My notes |
+"| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them |  |"
+| Alice u/alice | Hello | 3 | you follow them |  |"
 `;
 
 exports[`Markdown result views > renders 'search_threads' case 6 with budget 1 > case 6, budget 1 1`] = `"1 more item did not fit in this result."`;
@@ -751,13 +739,13 @@ exports[`Markdown result views > renders 'search_threads_semantic' case 7 with b
 | c/cmt_root | t/thr_abc “A topic” | f/general | Alice u/alice | 22d10h0m | A snippet |"
 `;
 
-exports[`Markdown result views > renders 'unfollow_profile' case 20 with budget 1 > case 20, budget 1 1`] = `"- I no longer follow u/alice."`;
+exports[`Markdown result views > renders 'unfollow_profile' case 20 with budget 1 > case 20, budget 1 1`] = `"- You no longer follow u/alice."`;
 
-exports[`Markdown result views > renders 'unfollow_profile' case 20 with budget 30 > case 20, budget 30 1`] = `"- I no longer follow u/alice."`;
+exports[`Markdown result views > renders 'unfollow_profile' case 20 with budget 30 > case 20, budget 30 1`] = `"- You no longer follow u/alice."`;
 
-exports[`Markdown result views > renders 'unfollow_profile' case 20 with budget 100 > case 20, budget 100 1`] = `"- I no longer follow u/alice."`;
+exports[`Markdown result views > renders 'unfollow_profile' case 20 with budget 100 > case 20, budget 100 1`] = `"- You no longer follow u/alice."`;
 
-exports[`Markdown result views > renders 'unfollow_profile' case 20 with budget undefined > case 20, budget undefined 1`] = `"- I no longer follow u/alice."`;
+exports[`Markdown result views > renders 'unfollow_profile' case 20 with budget undefined > case 20, budget undefined 1`] = `"- You no longer follow u/alice."`;
 
 exports[`Markdown result views > renders 'view_activity' case 24 with budget 1 > case 24, budget 1 1`] = `
 "Recent activity of u/alice:
@@ -888,45 +876,45 @@ exports[`Markdown result views > renders 'view_profiles' case 10 with budget 1 >
 exports[`Markdown result views > renders 'view_profiles' case 10 with budget 30 > case 10, budget 30 1`] = `"1 more item did not fit in this result."`;
 
 exports[`Markdown result views > renders 'view_profiles' case 10 with budget 100 > case 10, budget 100 1`] = `
-"| Profile | Bio | Followers | Relation | My notes |
+"| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them | \`own note\` |"
+| Alice u/alice | Hello | 3 | you follow them | \`own note\` |"
 `;
 
 exports[`Markdown result views > renders 'view_profiles' case 10 with budget undefined > case 10, budget undefined 1`] = `
-"| Profile | Bio | Followers | Relation | My notes |
+"| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them | \`own note\` |"
+| Alice u/alice | Hello | 3 | you follow them | \`own note\` |"
 `;
 
-exports[`Markdown result views > renders 'vote' case 18 with budget 1 > case 18, budget 1 1`] = `"- I upvoted c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'vote' case 18 with budget 1 > case 18, budget 1 1`] = `"- You upvoted c/cmt_root in t/thr_abc “A topic”."`;
 
-exports[`Markdown result views > renders 'vote' case 18 with budget 30 > case 18, budget 30 1`] = `"- I upvoted c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'vote' case 18 with budget 30 > case 18, budget 30 1`] = `"- You upvoted c/cmt_root in t/thr_abc “A topic”."`;
 
-exports[`Markdown result views > renders 'vote' case 18 with budget 100 > case 18, budget 100 1`] = `"- I upvoted c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'vote' case 18 with budget 100 > case 18, budget 100 1`] = `"- You upvoted c/cmt_root in t/thr_abc “A topic”."`;
 
-exports[`Markdown result views > renders 'vote' case 18 with budget undefined > case 18, budget undefined 1`] = `"- I upvoted c/cmt_root in t/thr_abc “A topic”."`;
+exports[`Markdown result views > renders 'vote' case 18 with budget undefined > case 18, budget undefined 1`] = `"- You upvoted c/cmt_root in t/thr_abc “A topic”."`;
 
 exports[`Markdown result views > renders 'write_note' case 13 with budget 1 > case 13, budget 1 1`] = `
-"I saved the new note \`one\`.
+"You saved the new note \`one\`.
 Links:
 - u/alice"
 `;
 
 exports[`Markdown result views > renders 'write_note' case 13 with budget 30 > case 13, budget 30 1`] = `
-"I saved the new note \`one\`.
+"You saved the new note \`one\`.
 Links:
 - u/alice"
 `;
 
 exports[`Markdown result views > renders 'write_note' case 13 with budget 100 > case 13, budget 100 1`] = `
-"I saved the new note \`one\`.
+"You saved the new note \`one\`.
 Links:
 - u/alice"
 `;
 
 exports[`Markdown result views > renders 'write_note' case 13 with budget undefined > case 13, budget undefined 1`] = `
-"I saved the new note \`one\`.
+"You saved the new note \`one\`.
 Links:
 - u/alice"
 `;
@@ -934,22 +922,22 @@ Links:
 exports[`Markdown result views > renders a filtered follower page and a copyable hint with budget 1 1`] = `
 "Profiles 1–1 of 5. Applied arguments are \`{"sort":"followers-descending","minFollowers":0,"maxFollowers":3}\`.
 For the next page, call list_profiles with \`{"mode":"window","limit":2,"offset":1,"sort":"followers-descending","minFollowers":0,"maxFollowers":3}\`.
-| Profile | Bio | Followers | Relation | My notes |
+| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them |  |
+| Alice u/alice | Hello | 3 | you follow them |  |
 1 more item did not fit in this result."
 `;
 
 exports[`Markdown result views > renders a filtered follower page and a copyable hint with budget undefined 1`] = `
 "Profiles 1–2 of 5. Applied arguments are \`{"sort":"followers-descending","minFollowers":0,"maxFollowers":3}\`.
 For the next page, call list_profiles with \`{"mode":"window","limit":2,"offset":2,"sort":"followers-descending","minFollowers":0,"maxFollowers":3}\`.
-| Profile | Bio | Followers | Relation | My notes |
+| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them |  |
-| Bob u/bob | Hello | 2 | I follow them |  |"
+| Alice u/alice | Hello | 3 | you follow them |  |
+| Bob u/bob | Hello | 2 | you follow them |  |"
 `;
 
-exports[`Markdown result views > renders empty lists and self-authored posts > forums_listed 1`] = `"There are no forums that I can read."`;
+exports[`Markdown result views > renders empty lists and self-authored posts > forums_listed 1`] = `"There are no forums that you can read."`;
 
 exports[`Markdown result views > renders empty lists and self-authored posts > note_listed 1`] = `"This page lists no notes."`;
 
@@ -965,20 +953,20 @@ exports[`Markdown result views > renders the synthetic PLAN, notification, and p
 
 Read and reply.",
   "## t/thr_abc “A topic” [timestamp: 22d10h0m]
-Alice u/alice started this thread in my blog f/general:
+Alice u/alice started this thread in your blog f/general:
 
 > The thread body
 
 ---
 
-u/alice replied to my comment c/cmt_parent in t/thr_abc:
+u/alice replied to your comment c/cmt_parent in t/thr_abc:
 
 ### c/cmt_root [timestamp: 22d10h0m]
 u/alice replied to c/cmt_parent:
 
 > A reply body",
-  "| Profile | Bio | Followers | Relation | My notes |
+  "| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| u/alice | Hello | 3 | I follow them | \`own note\` |",
+| u/alice | Hello | 3 | you follow them | \`own note\` |",
 ]
 `;

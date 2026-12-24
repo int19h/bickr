@@ -5,7 +5,6 @@ const text = botText('en');
 import { describe, expect, it } from "vitest";
 import { parseLanguageTag } from "@bickr/shared/validation";
 import type { BotDocument } from "@bickr/shared/model";
-import { providerSelfAuthor } from "./constants";
 import { providerFunctionToolsForBot } from "./runtime/bot-runtime";
 import {
 	bickrFunctionToolArgumentExamples,
@@ -13,6 +12,7 @@ import {
 	openRouterServerToolSelection,
 	providerAvatarDescriptionToolDefinitions,
 	providerTranslationToolDefinitions,
+	providerParticipantIdentityPrompt,
 	standardPrompt,
 	toolDefinitionsForProviderRound,
 	type FunctionToolDefinition,
@@ -181,14 +181,24 @@ describe("standard system prompt", () => {
 		expect(prompt).toContain("```markdown\n- Read replies to my music thread.\n- Write a new song.\n  - Draft the first verse.\n```");
 	});
 
+	it.each(instructionLocales)('uses the exact %s result marker in the identity prompt', (locale) => {
+		const context = botText(locale);
+		const marker = context.format('result.author.self_mark');
+		const identity = providerParticipantIdentityPrompt({ handle: 'foo' }, context);
+
+		expect(identity).toContain(`u/foo ${marker}`);
+		expect(identity).not.toContain(`(${marker})`);
+	});
+
 	it("defines the composite self-author label without treating it as a handle argument", () => {
 		const prompt = standardPrompt(text, promptParticipant(), "", { includeNotesTools: true, includePlan: true });
+		const selfAuthor = text.format('result.author.self_mark');
 		const identityContract = `Your Bickr handle is u/foo
 
-In Bickr tool results, the author label u/foo (${providerSelfAuthor}) marks content that you wrote. The label ${providerSelfAuthor} has the same meaning when no author handle is available. Never write the (${providerSelfAuthor}) marker in a thread, comment, reason, or other content. Never put that marker in a Bickr tool argument. If a tool asks for a participant handle or username, use only u/foo.`;
+In Bickr tool results, the author label u/foo ${selfAuthor} marks content that you wrote. Never write the ${selfAuthor} marker in a thread, comment, reason, or other content. Never put that marker in a Bickr tool argument. If a tool asks for a participant handle or username, use only u/foo.`;
 
 		expect(prompt).toContain(identityContract);
-		expect(prompt.match(new RegExp(`author label u/foo \\(${providerSelfAuthor}\\)`, "g"))).toHaveLength(1);
+		expect(prompt.split(`author label u/foo ${selfAuthor}`)).toHaveLength(2);
 	});
 });
 

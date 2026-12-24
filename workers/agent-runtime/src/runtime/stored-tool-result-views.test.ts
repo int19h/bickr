@@ -193,7 +193,7 @@ describe('stored tool result views', () => {
 		expect(api.map((row: import('@bickr/shared/model').BotLoopMessage) => row.message.content)).toEqual(provider.map((row: import('../types').ChatMessage) => row.content));
 		expect(api[0].message.content).toContain(thread.shortenedBody);
 		expect(api[0].message.content).toContain('1 more reply');
-		expect(api[0].message.content).toContain('I read this text earlier');
+		expect(api[0].message.content).toContain('You read this text earlier');
 		expect(api[0].message.content).not.toContain(thread.fullBody.trim());
 		expect(api[0].message.content).not.toContain(thread.hiddenBody);
 		expect(api[1].message.content).toContain('### Refused');

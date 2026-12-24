@@ -367,7 +367,7 @@ describe('comment reads with reply context', () => {
 		const notice = 'This text is shortened. To read all of it, call read_comment_by_id with c/cmt_0.';
 		expect(markdown.split(notice)).toHaveLength(3);
 		expect(markdown.split('> X…')).toHaveLength(3);
-		expect(markdown).not.toContain('I read this text earlier.');
+		expect(markdown).not.toContain('You read this text earlier.');
 		expect(textTokenEstimate.approximateTextTokens(markdown)).toBeLessThanOrEqual(budget);
 
 		const json = providerToolResultPayload('read_comment_by_id', {}, {}, providerSerializationContext(bot.text, { botId: self }),
@@ -383,7 +383,7 @@ describe('comment reads with reply context', () => {
 			decodeCommentReadProviderArgs({ commentRefs: ['c/cmt_1', 'c/cmt_2'], includeParentComments: 1 }), 1000);
 		const full = render((await buildToolResultView(control, viewContext(), 1000))!);
 		expect(full.split('> A full parent body.')).toHaveLength(2);
-		expect(full.split('I read this text earlier.')).toHaveLength(2);
+		expect(full.split('You read this text earlier.')).toHaveLength(2);
 	});
 
 	it.each(['a'.repeat(40_000), '\u0001'.repeat(6800)].map((suffix, index) => ({
@@ -807,7 +807,7 @@ describe('reply notifications', () => {
 			expect(rowBytes).toBeLessThanOrEqual(storedReadViewByteLimit);
 			expect(rowBytes).toBeGreaterThan(storedReadViewByteLimit - 47_900);
 			expect(render(first)).toContain(primary.body.text);
-			expect(render(list)).toContain('I read this text earlier.');
+			expect(render(list)).toContain('You read this text earlier.');
 			const candidates = store.activeLoopMessageRows().filter(row => row.seq <= source[1]!.seq);
 			const retired = await runtime.compactLoopMessageRowsForSession(context, bot, { text: bot.text, apiKey: 'local-fixture', model: 'fixture' },
 				'compact', new AbortController().signal, candidates, 'auto', {});
@@ -824,7 +824,7 @@ describe('reply notifications', () => {
 			expect(provider.map(message => message.tool_call_id ?? '')).toEqual(['first', 'list']);
 			if (sourceFormat === 'typed') expect(provider[0].content).toContain(primary.body.text);
 			else expect(JSON.parse(provider[0].content as string).content[0].body).toBe(primary.body.text);
-			if (targetFormat === 'typed') expect(provider[1].content).toContain('I read this text earlier.');
+			if (targetFormat === 'typed') expect(provider[1].content).toContain('You read this text earlier.');
 			else expect(JSON.parse(provider[1].content as string).sections[0].read.content[0]).not.toHaveProperty('body');
 			const retained = reopened.filter(row => source.some(message => message.seq === row.seq));
 			const settings = { text: bot.text, apiKey: 'local-fixture', model: 'fixture' };
@@ -1094,7 +1094,7 @@ describe('reply notifications', () => {
 		const view = output.entries.map(({ message }) => toolResultViewForMessage(message)).find(view => view?.kind === 'comments_read');
 		expect(view?.sections.map(section => [section.kind, section.commentId])).toEqual([['read', ids(1)], ['unavailable', ids(2)], ['read', ids(3)]]);
 		expect(output.delivered).toEqual(replies.map(reply => reply.id));
-		expect(output.results[0]).toContain('replied to my comment c/cmt_2');
+		expect(output.results[0]).toContain('replied to your comment c/cmt_2');
 		expect(output.results[1]).toContain('c/cmt_2 is not available');
 		const legacy = { ...replies[1]!, kind: 'legacy' as const };
 		expect((await notify([legacy], [thread])).calls.map(call => call.name)).toEqual(['check_notifications']);
@@ -1184,11 +1184,11 @@ describe('reply notifications', () => {
 		const oldReply = { ...base, kind: 'legacy' as const, replyTo: { id: ids(1), text: authored('Recorded parent') } };
 		const output = await notify([oldReply], [thread]);
 		expect(output.calls[1]?.args).toEqual({ commentRefs: ['c/cmt_1'] });
-		expect(output.results[0]).toContain('replied to my comment c/cmt_1');
+		expect(output.results[0]).toContain('replied to your comment c/cmt_1');
 		const eventless = { ...oldReply, replyTo: undefined };
 		const reconstructed = await notify([eventless], [thread]);
 		expect(reconstructed.calls).toHaveLength(1);
-		expect(reconstructed.results[0]).not.toContain('replied to my comment');
+		expect(reconstructed.results[0]).not.toContain('replied to your comment');
 	});
 
 	it('restores the known full slot before a later search excerpt, then can restore the excerpt alone', async () => {

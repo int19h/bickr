@@ -134,7 +134,7 @@ issue.args.voteValue: |-
   {{argument}} doit valoir -1, 0 ou 1. Utilisez -1 pour voter contre, 0 pour annuler ou 1 pour voter pour.
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} doit contenir uniquement un identifiant de participant. Supprimez l'annotation ({{selfMarker}}). Utilisez un identifiant comme u/alice.
+  {{argument}} doit contenir uniquement un identifiant de participant. Supprimez l'annotation {{annotation}}. Utilisez un identifiant comme u/alice.
 
 issue.args.followerBound: |-
   {{argument}} doit être un nombre entier compris entre 0 et {{maximum}} inclus.

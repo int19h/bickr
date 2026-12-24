@@ -685,7 +685,7 @@ describe("delivered notification payloads", () => {
 });
 
 describe("self-authored forum content", () => {
-	it("renders the reading participant's own thread summaries and search hits with its handle and MYSELF", () => {
+	it("renders the reading participant's own thread summaries and search hits with its handle and localized self marker", () => {
 		const threads = providerToolResultPayload(
 			"list_recent_threads",
 			[
@@ -695,7 +695,7 @@ describe("self-authored forum content", () => {
 			{},
 			readingParticipant(),
 		) as Array<Record<string, unknown>>;
-		expect(threads[0]).toMatchObject({ threadRef: "t/thr_mine", author: "u/sabine_h (MYSELF)" });
+		expect(threads[0]).toMatchObject({ threadRef: "t/thr_mine", author: "u/sabine_h (you)" });
 		expect(threads[1]).toMatchObject({ threadRef: "t/thr_theirs", author: "u/other_h" });
 
 		const posts = providerToolResultPayload(
@@ -707,7 +707,7 @@ describe("self-authored forum content", () => {
 			{},
 			readingParticipant(),
 		) as Array<Record<string, unknown>>;
-		expect(posts[0]).toMatchObject({ commentRef: "c/cmt_mine", author: "u/sabine_h (MYSELF)" });
+		expect(posts[0]).toMatchObject({ commentRef: "c/cmt_mine", author: "u/sabine_h (you)" });
 		expect(posts[1]).toMatchObject({ commentRef: "c/cmt_theirs", author: "u/other_h" });
 
 		expect(JSON.stringify([threads, posts])).not.toContain(selfBotId);
@@ -727,9 +727,9 @@ describe("self-authored forum content", () => {
 		) as Array<Record<string, unknown>>;
 
 		expect(threads).toMatchObject([
-			{ threadRef: "t/thr_missing", author: "MYSELF" },
-			{ threadRef: "t/thr_malformed", author: "MYSELF" },
-			{ threadRef: "t/thr_forum_handle", author: "MYSELF" },
+			{ threadRef: "t/thr_missing", author: "(you)" },
+			{ threadRef: "t/thr_malformed", author: "(you)" },
+			{ threadRef: "t/thr_forum_handle", author: "(you)" },
 			{ threadRef: "t/thr_collision", author: "u/sabine_h" },
 		]);
 		expect(JSON.stringify(threads)).not.toContain("u/forum-name");
@@ -737,7 +737,7 @@ describe("self-authored forum content", () => {
 		expect(JSON.stringify(threads)).not.toContain("bot_other");
 	});
 
-	it("renders own comments with its handle and MYSELF at every depth of a read comment tree", () => {
+	it("renders own comments with its handle and localized self marker at every depth of a read comment tree", () => {
 		const result = providerToolResultPayload(
 			"read_thread_by_id",
 			{
@@ -780,14 +780,14 @@ describe("self-authored forum content", () => {
 			readingParticipant(),
 		) as { thread: Record<string, unknown>; content: Array<Record<string, unknown>> };
 
-		expect(result.thread).toMatchObject({ threadRef: "t/thr_read", author: "u/sabine_h (MYSELF)" });
+		expect(result.thread).toMatchObject({ threadRef: "t/thr_read", author: "u/sabine_h (you)" });
 		const root = result.content[0] as Record<string, unknown>;
-		expect(root).toMatchObject({ commentRef: "c/cmt_root", author: "u/sabine_h (MYSELF)" });
+		expect(root).toMatchObject({ commentRef: "c/cmt_root", author: "u/sabine_h (you)" });
 		const reply = (root.replies as Array<Record<string, unknown>>)[0] as Record<string, unknown>;
 		expect(reply).toMatchObject({ commentRef: "c/cmt_reply", author: "u/other_h" });
 		const nested = (reply.replies as Array<Record<string, unknown>>)[0];
 		// The focus marker keeps its own meaning; it is not an authorship signal.
-		expect(nested).toMatchObject({ commentRef: "c/cmt_mine", author: "u/sabine_h (MYSELF)", focused: true });
+		expect(nested).toMatchObject({ commentRef: "c/cmt_mine", author: "u/sabine_h (you)", focused: true, focusDescription: "Your focus is on this comment." });
 		expect(JSON.stringify(result)).not.toContain(selfBotId);
 	});
 
@@ -841,7 +841,7 @@ describe("self-authored forum content", () => {
 		expect(pruned.trimmedBodyCount).toBe(1);
 		expect(pruned.tokenEstimate).toBe(emittedTokenEstimate);
 		expect(emittedTokenEstimate).toBeLessThanOrEqual(tokenBudget);
-		expect(JSON.stringify(emitted.content)).toContain("u/sabine_h (MYSELF)");
+		expect(JSON.stringify(emitted.content)).toContain("u/sabine_h (you)");
 	});
 
 	it("keeps ownership out of notification headings and preserves the reply author", () => {

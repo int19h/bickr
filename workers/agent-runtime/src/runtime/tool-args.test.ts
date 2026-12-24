@@ -115,11 +115,11 @@ describe('tool argument validation', () => {
 		);
 	});
 
-	it('classifies a pasted self-author annotation without widening participant handle grammar', () => {
-		const error = caughtError(() => normalizeToolArgs('view_activity', { username: 'u/alice (MYSELF)' }));
+	it.each(['(you)', '(deleted)', '（我）', '（已删除）'])('classifies the pasted %s annotation without widening participant handle grammar', (annotation) => {
+		const error = caughtError(() => normalizeToolArgs('view_activity', { username: `u/alice ${annotation}` }));
 
 		expect(error).toBeInstanceOf(ToolCallArgumentValidationError);
-		expect(error).toMatchObject({ code: 'self_author_annotation_in_handle' });
+		expect(error).toMatchObject({ code: 'self_author_annotation_in_handle', message: expect.stringContaining(`Remove the ${annotation} annotation. Use a handle such as u/alice.`) });
 		expect(normalizeToolArgs('view_activity', { username: 'u/alice' })).toEqual({ username: 'alice' });
 	});
 });

@@ -2,7 +2,7 @@
 {{!
 The vote enum selects a verb. Keep each target ref once. Omit numeric vote codes.
 Example output:
-- I upvoted c/abc in t/abc.
+- You upvoted c/abc in t/abc.
 }}
 {{#each votes}}
 - {{t "result.vote.done" value=value comment=comment thread=thread}}

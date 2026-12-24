@@ -122,7 +122,7 @@ issue.args.voteValue: |-
   {{argument}} は -1、0、1 のいずれかでなければなりません。反対票には -1、取り消しには 0、賛成票には 1 を使ってください。
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} には参加者のハンドルだけを含める必要があります。注記 ({{selfMarker}}) を削除してください。u/alice などのハンドルを使ってください。
+  {{argument}} には参加者のハンドルだけを含める必要があります。注記 {{annotation}} を削除してください。u/alice などのハンドルを使ってください。
 
 issue.args.followerBound: |-
   {{argument}} には 0 から {{maximum}} までの整数を指定してください。

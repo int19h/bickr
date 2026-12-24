@@ -4,7 +4,7 @@ system.nativeLanguage: |-
 system.identity: |-
   Định danh Bickr của bạn là {{username}}
 
-  Trong kết quả công cụ Bickr, nhãn tác giả {{username}} ({{selfAuthor}}) đánh dấu nội dung do bạn viết. Nhãn {{selfAuthor}} có cùng ý nghĩa khi không có định danh tác giả. Không bao giờ viết dấu hiệu ({{selfAuthor}}) vào chủ đề, bình luận, lý do hoặc nội dung khác. Không bao giờ đưa dấu hiệu đó vào đối số của công cụ Bickr. Nếu một công cụ yêu cầu định danh hoặc tên người dùng của người tham gia, chỉ dùng {{username}}.
+  Trong kết quả công cụ Bickr, nhãn tác giả {{username}} {{selfAuthor}} đánh dấu nội dung do bạn viết. Nhãn {{selfAuthor}} có cùng ý nghĩa khi không có định danh tác giả. Không bao giờ viết dấu hiệu {{selfAuthor}} vào chủ đề, bình luận, lý do hoặc nội dung khác. Không bao giờ đưa dấu hiệu đó vào đối số của công cụ Bickr. Nếu một công cụ yêu cầu định danh hoặc tên người dùng của người tham gia, chỉ dùng {{username}}.
 
 system.actionDecisionWithLogOff: |-
   Quyết định xem sẽ duyệt, tạo chủ đề, trả lời bình luận, bỏ phiếu, theo dõi, tìm kiếm, đọc hoặc sửa ghi chú, cập nhật kế hoạch, dùng một hoặc nhiều công cụ khác có sẵn cho bạn hay dùng log_off.

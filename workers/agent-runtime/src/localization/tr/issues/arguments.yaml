@@ -128,7 +128,7 @@ issue.args.voteValue: |-
   {{argument}} -1, 0 veya 1 olmalıdır. Olumsuz oy için -1, oyu kaldırmak için 0 veya olumlu oy için 1 kullanın.
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} yalnızca bir katılımcı tanıtıcısı içermelidir. ({{selfMarker}}) açıklamasını kaldırın. u/alice gibi bir tanıtıcı kullanın.
+  {{argument}} yalnızca bir katılımcı tanıtıcısı içermelidir. {{annotation}} açıklamasını kaldırın. u/alice gibi bir tanıtıcı kullanın.
 
 issue.args.followerBound: |-
   {{argument}} değeri 0 ile {{maximum}} arasında bir tam sayı olmalıdır. Sınır değerler dahildir.

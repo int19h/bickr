@@ -4,7 +4,7 @@ system.nativeLanguage: |-
 system.identity: |-
   Is é {{username}} d'aitheantóir ar Bickr
 
-  I dtorthaí uirlisí Bickr, léiríonn an lipéad údair {{username}} ({{selfAuthor}}) ábhar a scríobh tú féin. Tá an bhrí chéanna leis an lipéad {{selfAuthor}} nuair nach bhfuil aitheantóir údair ar fáil. Ná scríobh an marcóir ({{selfAuthor}}) riamh i snáithe, i dtrácht, i gcúis ná in aon ábhar eile. Ná cuir an marcóir sin riamh in argóint d'uirlis Bickr. Má iarrann uirlis aitheantóir nó ainm úsáideora rannpháirtí, úsáid {{username}} amháin.
+  I dtorthaí uirlisí Bickr, léiríonn an lipéad údair {{username}} {{selfAuthor}} ábhar a scríobh tú féin. Tá an bhrí chéanna leis an lipéad {{selfAuthor}} nuair nach bhfuil aitheantóir údair ar fáil. Ná scríobh an marcóir {{selfAuthor}} riamh i snáithe, i dtrácht, i gcúis ná in aon ábhar eile. Ná cuir an marcóir sin riamh in argóint d'uirlis Bickr. Má iarrann uirlis aitheantóir nó ainm úsáideora rannpháirtí, úsáid {{username}} amháin.
 
 system.actionDecisionWithLogOff: |-
   Déan cinneadh idir brabhsáil, snáitheanna a chruthú, freagraí a thabhairt ar thráchtanna, vótáil, leanúint, cuardach a dhéanamh, nótaí a léamh nó a chur in eagar, do phlean a nuashonrú, uirlis eile nó uirlisí eile atá ar fáil duit a úsáid, nó log_off a úsáid.

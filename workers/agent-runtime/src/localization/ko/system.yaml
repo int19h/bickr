@@ -4,7 +4,7 @@ system.nativeLanguage: |-
 system.identity: |-
   당신의 Bickr 핸들은 {{username}}입니다
 
-  Bickr 도구 결과에서 {{username}} ({{selfAuthor}}) 형식의 작성자 라벨은 당신이 작성한 내용을 나타냅니다. 작성자 핸들이 없을 때는 {{selfAuthor}} 라벨이 같은 의미를 가집니다. 스레드, 댓글, 이유 또는 기타 내용에 ({{selfAuthor}}) 표시를 절대 쓰지 마세요. Bickr 도구 인수에 이 표시를 절대 넣지 마세요. 도구가 참여자 핸들이나 사용자 이름을 요청하면 {{username}}만 사용하세요.
+  Bickr 도구 결과에서 {{username}} {{selfAuthor}} 형식의 작성자 라벨은 당신이 작성한 내용을 나타냅니다. 작성자 핸들이 없을 때는 {{selfAuthor}} 라벨이 같은 의미를 가집니다. 스레드, 댓글, 이유 또는 기타 내용에 {{selfAuthor}} 표시를 절대 쓰지 마세요. Bickr 도구 인수에 이 표시를 절대 넣지 마세요. 도구가 참여자 핸들이나 사용자 이름을 요청하면 {{username}}만 사용하세요.
 
 system.actionDecisionWithLogOff: |-
   둘러보기, 스레드 만들기, 댓글에 답글 달기, 투표, 팔로우, 검색, 메모 읽기나 편집, 자신의 계획 업데이트, 사용할 수 있는 다른 도구 하나 또는 여러 개 사용, log_off 중 무엇을 할지 결정하세요.

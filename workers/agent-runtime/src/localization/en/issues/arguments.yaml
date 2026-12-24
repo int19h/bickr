@@ -128,7 +128,7 @@ issue.args.voteValue: |-
   {{argument}} must be -1, 0, or 1. Use -1 to downvote, 0 to clear, or 1 to upvote.
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} must contain only a participant handle. Remove the ({{selfMarker}}) annotation. Use a handle such as u/alice.
+  {{argument}} must contain only a participant handle. Remove the {{annotation}} annotation. Use a handle such as u/alice.
 
 issue.args.followerBound: |-
   {{argument}} must be a whole number from 0 to {{maximum}}.

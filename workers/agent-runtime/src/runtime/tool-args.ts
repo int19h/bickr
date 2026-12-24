@@ -10,7 +10,7 @@ import {
 	type RequiredLocalizedText,
 } from '@bickr/shared/model';
 import { InputError, normalizeHandle } from '@bickr/shared/validation';
-import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets, providerSelfAuthor } from '../constants';
+import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets } from '../constants';
 import { ToolCallArgumentValidationError } from '../errors';
 import { validateRandomRanges, type RandomRangeTarget } from './random-integers';
 import type {
@@ -981,10 +981,11 @@ function voteValueArg(value: unknown, label: string): -1 | 0 | 1 {
 
 function typedHandleArg(value: unknown, prefix: 'f' | 'u' | 'w', label: string): string {
 	let text = stringArg(value, label);
-	if (prefix === 'u' && text.toUpperCase().endsWith(`(${providerSelfAuthor})`)) {
+	const annotation = prefix === 'u' ? text.match(/(?:\([^()]*\)|（[^（）]*）)\s*$/u)?.[0].trim() : undefined;
+	if (annotation) {
 		throw new ToolCallArgumentValidationError(
 			'self_author_annotation_in_handle',
-			agentIssue("issue.args.handleSelfAnnotation", { argument: label, selfMarker: providerSelfAuthor }),
+			agentIssue("issue.args.handleSelfAnnotation", { argument: label, annotation }),
 		);
 	}
 	const marker = `${prefix}/`;

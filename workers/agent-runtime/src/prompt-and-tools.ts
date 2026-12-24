@@ -6,7 +6,7 @@ import { isOpenRouterProviderBaseUrl } from "@bickr/shared/inference-settings";
 import { botProfileListSorts, localizedTextString, type BotDocument, type BotEffectivePostingSettings, type BotProfileFollowerFilter, type BotProfileListSort, type BotToolSettings } from "@bickr/shared/model";
 import { defaultPostingSettings } from "@bickr/shared/posting";
 import { effectiveTickSettings } from "@bickr/shared/repository";
-import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets, providerSelfAuthor, providerTranslationToolName } from "./constants";
+import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets, providerTranslationToolName } from "./constants";
 
 export function nativeLanguageSystemPromptLine(
 	bot: Pick<BotDocument, "includeLanguageInSystemPrompt" | "language">,
@@ -20,7 +20,7 @@ export function nativeLanguageSystemPromptLine(
 
 export function providerParticipantIdentityPrompt(bot: Pick<BotDocument, "handle">, text: BotText): string {
 	const username = `u/${bot.handle}`;
-	return text.format("system.identity", { username, selfAuthor: providerSelfAuthor });
+	return text.format("system.identity", { username, selfAuthor: text.format("result.author.self_mark") });
 }
 
 export function standardPrompt(text: BotText, bot: BotDocument, worldPrompt: string, options: { includeNotesTools: boolean; includePlan: boolean }): string {
