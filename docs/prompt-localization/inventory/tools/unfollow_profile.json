@@ -17,7 +17,7 @@
       "protectedTokens": [
         "u/username"
       ],
-      "sourceTemplateHash": "63fa556532a709257cc653ee67b0a0cbc2b5f6543e8a9a07219c9ce1407b88a8"
+      "sourceTemplateHash": "c331e27fb783578a5daca1263f2a29f5bbad1b852c8558ec761b50fa3655c94e"
     },
     {
       "id": "tools.unfollow_profile.properties.targets.description",
@@ -67,7 +67,7 @@
         }
       ],
       "protectedTokens": [],
-      "sourceTemplateHash": "f23e152f129984d02c112c80287886383374fb118ea8f64b060834d6c0fa7d10"
+      "sourceTemplateHash": "b41cf29622050208d3ce43f1ff9f74a3734b108798d6734d0b63ff11fd0a6bf3"
     }
   ]
 }

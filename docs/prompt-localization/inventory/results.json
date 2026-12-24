@@ -55,7 +55,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "f3ac8dc36ba907afbc47212c52eb8983143ac65e51a841d43ba4233daae8b1f2"
+      "sourceTemplateHash": "fdeb0e43b0948ace6d378244755cb66b974f24f29881af87a7c2eaf71d7adac1"
     },
     {
       "id": "result.comment.opening",
@@ -71,7 +71,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "53f2c43403b633921ba98bca7f57707d8ccd877445a649bca0e69d42a5cb0952"
+      "sourceTemplateHash": "e02811f98a2117ba658c7710ddc76a712613952bb67518e6bbddcad08991abcc"
     },
     {
       "id": "result.comment.focus_marker",
@@ -129,7 +129,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "2ac302c5cd6a9893a06e1258d9ea32bd014b9fa5cca00e4c457843ae07d4dcff"
+      "sourceTemplateHash": "e0490ecc717e91b311302c832a8dcf534411ddfa258beb7f8cab56f85894954e"
     },
     {
       "id": "result.comment.hidden_replies",
@@ -572,7 +572,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "9367ffd6cd76a65a367889c694ba44796c41fb0e42ece75cc3d348da0d6e37c6"
+      "sourceTemplateHash": "fd32e62dad3cd7df48f2ac9fda77d0767fd776460bc3760249603b61bf01b21f"
     },
     {
       "id": "result.author.self_mark",
@@ -588,7 +588,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "b78084d186aa801eaf983327e72225a1e384e17628abc58272c05195397b327a"
+      "sourceTemplateHash": "2d65926cef092b807411e6cb39ed6871d27d9b02573901401d68d04d8faa4331"
     },
     {
       "id": "result.forums.none",
@@ -604,7 +604,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "4288fe2095ae724fe31e97318b5e0cc37daa656e02580a209eb95b97b49c8fe2"
+      "sourceTemplateHash": "81ae14184e354e5f2d4ced9bb1963ef4377a4aea01c935a965c3a6a2d831cf78"
     },
     {
       "id": "result.forums.read_only",
@@ -787,7 +787,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "f554fcb0b0c89152ea9d86b9f48db29fd76909cac43583f34382acdc768da5b4"
+      "sourceTemplateHash": "a79a876996bf062870007c3f8746ffc0390d8d34d103f4580db2ea7b7a0730d3"
     },
     {
       "id": "result.profiles.relation.i_follow",
@@ -803,7 +803,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "b1668cc1de91c18858c12a19f8f8406018a259801377c5f6a19ec2816a7e0bfe"
+      "sourceTemplateHash": "5e302ea4f68b797440d7b0967875cb908c5c0e9529167e070496a8d07c04d060"
     },
     {
       "id": "result.profiles.relation.follows_me",
@@ -819,7 +819,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "cee62510a91a5fd9600c33b0b00d51d6a2fda00798a83eed0d218f9f3fa655f3"
+      "sourceTemplateHash": "a728a920205c5392728c1ae29d58fb08ed55611cb04306df95457833f9e3c21b"
     },
     {
       "id": "result.profiles.more_notes",
@@ -899,7 +899,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "e6f3b514596f14e714e52a54a13858089d6f07f7df19654268b9153f832b0455"
+      "sourceTemplateHash": "cfc1bef979088a0708aa079ee13af4a10abf92b30167b1dbf407fb89220bf0ec"
     },
     {
       "id": "result.notifications.mention",
@@ -915,7 +915,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "04a6f7e978e413e913048871e418df88b46278e47870d1bd6003262e28a9f401"
+      "sourceTemplateHash": "cde93fe63044b6085bf8378a06623ce055c9ec5604960e05cb7b20152a2e2e7c"
     },
     {
       "id": "result.notifications.thread_post.personal_forum",
@@ -931,7 +931,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "33909e38f9333c1f134c2df103c9c1a132390efc9f0487ffda087db00d115347"
+      "sourceTemplateHash": "319872656862b03c14cdac6e08dc46e4d80b8ea9dcf84621a8cee538543a04e3"
     },
     {
       "id": "result.notifications.thread_post.followed",
@@ -947,7 +947,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "9231cb89ef48bb295149c64513642ef0d15b565a78781876ac6b569f32730715"
+      "sourceTemplateHash": "d317aad1b59b4e5f63fa4361ec96c6ea13aee22a35d0c33ea801bc9d14bda718"
     },
     {
       "id": "result.notifications.notice.comment",
@@ -968,7 +968,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "d36bfd831af0a094bcb64038d56321f116534e4b8329c4ef392da0e4ac3854d4"
+      "sourceTemplateHash": "6de5b623090e92b8f5e66afb2e47cdedd1d237abeb97ca1885e7dd9dc15d20e4"
     },
     {
       "id": "result.notifications.notice.vote",
@@ -984,7 +984,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "4cd6775737e17134b043f191747e4dfbe3fa8a93872e63f4a98bedd2bbd2ca98"
+      "sourceTemplateHash": "362804b6e67ca8cc409dfcd50394e018aa457ca1f7d3ea7a237aff1842472a6b"
     },
     {
       "id": "result.notifications.notice.follow",
@@ -1000,7 +1000,7 @@
           "kind": "typed_dynamic"
         }
       ],
-      "sourceTemplateHash": "1371478080d776979e8aadc560af14417e7b08f24a978b165cada393bdc34d2d"
+      "sourceTemplateHash": "09462541226ccf2b93a248f4b254bd11640247e52c61ae41816074bd02bab93d"
     },
     {
       "id": "result.notifications.notice.unfollow",
@@ -1016,7 +1016,7 @@
           "kind": "typed_dynamic"
         }
       ],
-      "sourceTemplateHash": "be203c3b75600ea841dd4fc24749f2c16d95619cd60736635cfd5d3cc1d8d5ef"
+      "sourceTemplateHash": "504902706a4a60c248b0673014f39ec861ba332514a8ca018d8329c25cf278bb"
     },
     {
       "id": "result.notifications.digest.heading",
@@ -1032,7 +1032,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "c0f29d43400434842a43cf660a75a660f55d6a78812f3853350a8c34a22ee92e"
+      "sourceTemplateHash": "bfa12f4aabc21a844bdb7fa946337e45092bf7d6a24a90980cb650731a19a0ea"
     },
     {
       "id": "result.notifications.digest.older_omitted",
@@ -1288,7 +1288,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "01c306db8fd347ff6ed9b37c86674686936b1ad297ef8e596f0166355bf3973c"
+      "sourceTemplateHash": "2901ae1f75a5d8d4af5148aba12b98b27ec666e54aea6c1ce6b62167819b89dd"
     },
     {
       "id": "result.follow.no_longer_following",
@@ -1304,7 +1304,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "7bae83c72860b4a53a08d5141deb514387119c1b395e4936c4f959a2e31b03f6"
+      "sourceTemplateHash": "e483e37c95fb43fa685022bac12e73a611a58d7a30116b95ada699ce5ef54f97"
     },
     {
       "id": "result.vote.done",
@@ -1320,7 +1320,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "16467f404a99888a0c35e3ab5b2bcb5713ac67d8cf0ea8cb5e88903d60ebfb9d"
+      "sourceTemplateHash": "11e1e46c9bf285251ff38ec56c2c6dee76156d93669ef2760ee7ce0601bf1bf5"
     },
     {
       "id": "result.create_thread.done",
@@ -1336,7 +1336,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "9a9fe873b8258d21b3cc1223f1ff575b24359f3af67ab0b8c276c5c313cd6cd1"
+      "sourceTemplateHash": "0da5f5dea498bc935282771599a31773d7f17a26da8aaf9729a78a3a15af7005"
     },
     {
       "id": "result.reply.done",
@@ -1352,7 +1352,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "aa0aaeb4cf2349dbc8bbd4b86757e4719c54edc703a47bb1ed165bf94cb43260"
+      "sourceTemplateHash": "5e22d98bc85a203ae60ee484ac0356dc75dd32a931a139158d443dbc53c006a9"
     },
     {
       "id": "result.random.draw",
@@ -1464,7 +1464,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "fdc5ef9e3317c0e093391f050af3094e20df01922b6183cd182a7e74f1465461"
+      "sourceTemplateHash": "c23f2fbf899e880ae54e3bb40eaebade68742259e70f751440a518446aa8f40e"
     },
     {
       "id": "result.note.replaced",
@@ -1480,7 +1480,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "b899d0d5c754a52f98c3fc1bed2f28448676392d089efd549c864106d06c53df"
+      "sourceTemplateHash": "a613351d7317a4207d4f2b339ffdf13542996d5b43614c0b64edc5286c23aef4"
     },
     {
       "id": "result.note.unknown_references",
@@ -1512,7 +1512,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "d1e2287146eb6479b3e8961f1c50efe41d7080d5295a3ec60910244e54d71f4a"
+      "sourceTemplateHash": "209ad6630f0d930f2b5f13dfcafcecab69e69d5cee4f466107ceab185c2c7f8e"
     },
     {
       "id": "result.note.reset",
@@ -1528,7 +1528,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "dab22b86d8d717af96ae08a9a79ac5d2ec62f7b9244cbeec6fc1e40c210bcdbe"
+      "sourceTemplateHash": "2322556b99c7eab2d4d61022ff05adb3073f381e76a6963aed392f11f25f666c"
     },
     {
       "id": "result.failure.existing_thread",
@@ -1772,7 +1772,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "dc90b3d63c8d3c7950847accf89c6c0fea7a93859e6ce1f97c188f8ca6dab92d"
+      "sourceTemplateHash": "9199807adf335e3089e508d5e2f85e0f115a7811595f0f9e0274c49abcb721ab"
     },
     {
       "id": "result.create_thread.without_post",
@@ -1788,7 +1788,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "c0a3cdf6de100aacc0ccd80d67c781a4a9f562a694fd5f4368b5f938edf7a15e"
+      "sourceTemplateHash": "4d39bc9da3a0551140bd511a218940c923a8933959922aef706364ce9efb598e"
     },
     {
       "id": "result.notifications.thread_post.personal_forum.without_forum",
@@ -1804,7 +1804,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "bba030bc2305d43a25f40c18f56c419f4f09eb3216aa6a60f29621c03501600d"
+      "sourceTemplateHash": "592dccd9a5d32d45f2857f36915880a7a51ca9a205e1217f1690a17b85601f2d"
     },
     {
       "id": "result.notifications.thread_post.followed.without_forum",
@@ -1820,7 +1820,7 @@
           "kind": "direct"
         }
       ],
-      "sourceTemplateHash": "4b90d16681730ba9d46d65d84be422ae4ed5c0e8ba744f201a3065bd231f4b7a"
+      "sourceTemplateHash": "64ce9f10a63b5a79ae9a3cd28e64f42660ef7b9c33d474549ba493fad027755f"
     },
     {
       "id": "result.activity.thread.without_forum",
@@ -2130,7 +2130,7 @@
         "includeParentComments",
         "read_comment_by_id"
       ],
-      "sourceTemplateHash": "457b3b3a84d8ed779e9fa7ffc167f54e545d6e7e19f613cd9250bee490cc40a8"
+      "sourceTemplateHash": "1f8371d5fc78d876ac0f173a63f2d76818fece40185c476220a707ffe06cf947"
     },
     {
       "id": "result.comment.upthread.none",
@@ -2149,7 +2149,7 @@
         "includeParentComments",
         "read_comment_by_id"
       ],
-      "sourceTemplateHash": "516bceb7300b5f60210b197812d9e40b18cd570067a77cff45fcc65319859520"
+      "sourceTemplateHash": "1fef627f272de080b062e918b6b69c4d2d9c6b4d94be4f2f84b0e3da72e3a6f0"
     },
     {
       "id": "result.comment.upthread.all",
@@ -2168,7 +2168,7 @@
         "includeParentComments",
         "read_comment_by_id"
       ],
-      "sourceTemplateHash": "e5666d2e4a91132f63e4f03413a7c501768ec6474f82333d6d6967f608870166"
+      "sourceTemplateHash": "d29010b2150fba18a992aa74835fe58fcd8acfb377f4746d8392589f0b4b49e9"
     },
     {
       "id": "result.comment.upthread.some",
@@ -2187,7 +2187,7 @@
         "includeParentComments",
         "read_comment_by_id"
       ],
-      "sourceTemplateHash": "2af7af14947b4373cea52e3a03b407e843bfd2316b81cf497cea66cfcd055b1e"
+      "sourceTemplateHash": "b1e0f32b784c5bdfe6df647db9526200775d18b0d5cd49e667380c21b713db3d"
     }
   ]
 }

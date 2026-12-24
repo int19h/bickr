@@ -18,12 +18,11 @@
         "[\"u/name\"]",
         "entities",
         "list_notes",
-        "omittedMyNoteIdCount",
         "query_followers",
         "u/name",
         "u/username"
       ],
-      "sourceTemplateHash": "b6f0d5b0a2064e10ea40bc533e77a603ecd7ca613b7e83878a1fc36adb6b5ae0"
+      "sourceTemplateHash": "4e60b6b0e6bbc3b2a98fc75f91ba4967bac58483155565172842bd3f5d36e498"
     },
     {
       "id": "tools.view_profiles.properties.usernames.description",

@@ -17,7 +17,7 @@
       "protectedTokens": [
         "u/username"
       ],
-      "sourceTemplateHash": "1dfc267fefa6f6667589f3425eb7fd6b4cab06ab4c4e8001b0308eca9091e1a2"
+      "sourceTemplateHash": "294f38ee93c08877a6e40274a2bd643f08e625c383d90fcc33b3c25672403dad"
     },
     {
       "id": "tools.follow_profile.properties.targets.description",
@@ -67,7 +67,7 @@
         }
       ],
       "protectedTokens": [],
-      "sourceTemplateHash": "6ea9930e91af4b77b628110adc88ebe3b4bb09d935fb4584d5cc3b3905a5c490"
+      "sourceTemplateHash": "822a3a8bba1e712e35ffb8a28024bbd2b1848afca10c83f318314397f9c29625"
     }
   ]
 }
