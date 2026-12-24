@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { StrictMode, act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	localizedText,
 	maxSpotlightSendBots,
@@ -149,6 +149,8 @@ afterEach(() => {
 		container.remove();
 		mounted = null;
 	}
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
 /** These replace a prop of the mounted panel, as its page does. */
@@ -360,6 +362,62 @@ describe("Spotlight panel", () => {
 		expect(sizingText()).toBe("Short");
 		typeFocus("");
 		expect(sizingText()).toBe(textarea.placeholder);
+	});
+
+	/**
+	 * A text box with a 10 px scrollbar, as a browser lays it out: the scrollbar
+	 * goes only when the text is laid out without it. The copy of the text gives
+	 * the wrapper its height, up to a maximum of 85.2 px.
+	 */
+	function layOutWithScrollbar(textarea: HTMLTextAreaElement, copyHeight: number): { scrollbar: boolean } {
+		const layout = { scrollbar: true };
+		Object.defineProperties(textarea, {
+			offsetWidth: { get: () => 350 },
+			clientLeft: { get: () => 1 },
+			clientWidth: { get: () => (layout.scrollbar ? 338 : 348) },
+			scrollHeight: {
+				get: () => {
+					if (textarea.style.overflowY === "hidden") layout.scrollbar = false;
+					return 100;
+				},
+			},
+		});
+		vi.spyOn(textarea.parentElement!, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 350, copyHeight));
+		vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+			expect([element, pseudo]).toEqual([textarea.parentElement, "::after"]);
+			return { maxHeight: "85.2px" } as CSSStyleDeclaration;
+		});
+		return layout;
+	}
+
+	it("removes a scrollbar that the focus text no longer needs", () => {
+		mountPanel([bot(1)], "A longer text");
+		const textarea = container().querySelector("textarea")!;
+		const layout = layOutWithScrollbar(textarea, 81);
+		typeFocus("Three lines");
+		expect(layout.scrollbar).toBe(false);
+		expect(textarea.style.overflowY).toBe("");
+	});
+
+	it("does not touch a scrollbar that the focus text needs", () => {
+		mountPanel([bot(1)], "A longer text");
+		const layout = layOutWithScrollbar(container().querySelector("textarea")!, 85.1875);
+		typeFocus("A longer text.");
+		expect(layout.scrollbar).toBe(true);
+	});
+
+	it("removes an unneeded scrollbar after the size changes without a text change", () => {
+		const observed = new Map<Element, () => void>();
+		vi.stubGlobal("ResizeObserver", class {
+			readonly callback: () => void;
+			constructor(callback: () => void) { this.callback = callback; }
+			observe(element: Element) { observed.set(element, this.callback); }
+			disconnect() {}
+		});
+		mountPanel([bot(1)], "A longer text");
+		const layout = layOutWithScrollbar(container().querySelector("textarea")!, 81);
+		observed.get(container().querySelector(".spot-focus")!)!();
+		expect(layout.scrollbar).toBe(false);
 	});
 
 	it("shows the focus limit and sends all 5000 characters without trimming", async () => {

@@ -119,14 +119,24 @@ export function SpotlightPanel({
 		setFocusText((current) => current.trim() ? current : initialFocusText);
 	}, [initialFocusText]);
 
-	// After a deletion, WebKit can leave the shortened last word on its own line
-	// although it fits on the line before. The box then has one line fewer than
-	// the text. A changed style makes WebKit break all the lines again. The two
-	// values wrap text the same way, so nothing else changes.
 	useLayoutEffect(() => {
-		const style = focusRef.current?.style;
-		if (style) style.overflowWrap = style.overflowWrap === "anywhere" ? "break-word" : "anywhere";
+		const box = focusRef.current;
+		if (!box?.parentElement) return;
+		breakLinesAgain(box);
+		dropLeftoverScrollbar(box, box.parentElement);
 	}, [focusText]);
+
+	// The panel width and the font size also change how many lines the text
+	// needs. The wrapper has the height that the text needs without a scrollbar,
+	// so it changes size whenever a scrollbar can become unnecessary.
+	useEffect(() => {
+		const box = focusRef.current;
+		const wrapper = box?.parentElement;
+		if (!wrapper || typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(() => dropLeftoverScrollbar(box, wrapper));
+		observer.observe(wrapper);
+		return () => observer.disconnect();
+	}, []);
 
 	// A run outlives the panel only as far as the batch already in flight; the
 	// rest is cancelled so closing really does stop the delivery.
@@ -395,6 +405,39 @@ export function SpotlightPanel({
 			</div>
 		</aside>
 	);
+}
+
+/**
+ * WebKit can keep old line breaks in a text box. After a deletion, a shortened
+ * last word can stay on its own line although it fits on the line before. After
+ * a scrollbar goes, the text can stay as narrow as it was beside it. A changed
+ * style makes WebKit break all the lines again. The two values wrap text the
+ * same way, so nothing else changes.
+ */
+function breakLinesAgain(box: HTMLTextAreaElement): void {
+	box.style.overflowWrap = box.style.overflowWrap === "anywhere" ? "break-word" : "anywhere";
+}
+
+/**
+ * Remove the scrollbar of a text box whose text fits without one. A scrollbar
+ * that takes up width can cause its own need: the text wraps into more lines
+ * beside it, so the browser keeps it. That happens after a longer text gets
+ * shorter, and after a paste, which arrives before the box grows. A scrollbar
+ * that takes no width cannot do that.
+ */
+function dropLeftoverScrollbar(box: HTMLTextAreaElement, wrapper: HTMLElement): void {
+	if (box.offsetWidth - 2 * box.clientLeft === box.clientWidth) return;
+	// The wrapper is as tall as the invisible copy of the text. A copy below its
+	// maximum height fits. The margin allows for rounded layout sizes: the
+	// maximum is a fifth of a line above three lines.
+	const maxHeight = Number.parseFloat(getComputedStyle(wrapper, "::after").maxHeight);
+	if (!(wrapper.getBoundingClientRect().height < maxHeight - 1)) return;
+	box.style.overflowY = "hidden";
+	breakLinesAgain(box);
+	// This read makes the browser lay out the text without the scrollbar. After
+	// that, it adds one again only if the text does not fit.
+	void box.scrollHeight;
+	box.style.overflowY = "";
 }
 
 function failuresByBotId(failures: SpotlightDeliveryFailure[]): Record<string, string> {

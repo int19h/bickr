@@ -295,9 +295,10 @@ Focus text:
 - Hint text: `Injected thought in first person.`
 - Keep it short visually. This is not a long-form post composer.
 - Fit the box to its text, or to the hint when it is empty. The box grows up to
-  three lines and then scrolls. Part of the fourth line shows, which tells people
-  that the box scrolls. The box has no scrollbar, because a scrollbar that takes
-  up width would change where the lines wrap.
+  three lines. If the text needs more lines, the box stops growing and has a
+  scrollbar. Part of the fourth line shows, so people can see that the box scrolls
+  where the platform hides scrollbars. Text that fits in three lines never has a
+  scrollbar.
 
 Selection prefill:
 

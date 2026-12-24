@@ -7912,11 +7912,13 @@ button.avatar-large-preview:not(:disabled),
 	min-width: 0;
 }
 
-/* The focus text box fits its text in every browser without a script. An
-   invisible copy of the text (the hint when the box is empty) gives the wrapper
-   its height, and the text box fills the wrapper. The browser lays the copy out
-   again when the text, the width or the font size changes. `field-sizing:
-   content` would do the same, but older browsers lack it. */
+/* The focus text box fits its text. An invisible copy of the text (the hint when
+   the box is empty) gives the wrapper its height, and the text box fills the
+   wrapper. The browser lays the copy out again when the text, the width or the
+   font size changes. The copy never has a scrollbar, so its height is what the
+   text needs without one. `dropLeftoverScrollbar` in the panel removes a
+   scrollbar that the text box keeps although its text fits. `field-sizing:
+   content` would replace the copy, but older browsers lack it. */
 .spot-focus {
 	--focus-line: 1.5em;
 	font-size: calc(14px * var(--font-scale));
@@ -7946,7 +7948,7 @@ button.avatar-large-preview:not(:disabled),
 	display: block;
 	/* The borders, the padding and a little more than three lines, so that three
 	   lines always fit. Text scrolls under the bottom padding too, so about half
-	   of the fourth line shows, which tells people that the box scrolls. */
+	   of the fourth line shows, also where scrollbars appear only on scrolling. */
 	max-height: calc(18px + 3.2 * var(--focus-line));
 	overflow: hidden;
 	visibility: hidden;
@@ -7958,15 +7960,6 @@ button.avatar-large-preview:not(:disabled),
 	min-height: 0;
 	position: absolute;
 	resize: none;
-	/* A scrollbar that takes up width would wrap the text at a narrower width
-	   than the copy. The text would then need more lines than the copy has, and
-	   that would keep the scrollbar. Without one, both always have one width. */
-	scrollbar-width: none;
-}
-
-/* For browsers without `scrollbar-width`, such as Safari before 18.2. */
-.spot-focus .textarea::-webkit-scrollbar {
-	display: none;
 }
 
 .bot-pick-list {
