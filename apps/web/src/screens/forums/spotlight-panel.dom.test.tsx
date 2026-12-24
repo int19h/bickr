@@ -10,6 +10,7 @@ import {
 	type ForumSummary,
 	type LanguageTag,
 	type SpotlightDeliveryResult,
+	type SpotlightTickPendingReason,
 } from "@bickr/shared/model";
 import { maxSpotlightFocusLength } from "@bickr/shared/validation";
 import { ToastContext } from "../../ui";
@@ -246,12 +247,28 @@ const started = (botId: string): SpotlightDeliveryResult => ({
 	injectionId: `inj_${botId}`,
 });
 
+const pending = (botId: string, reason: SpotlightTickPendingReason): SpotlightDeliveryResult => ({
+	status: "tick_pending",
+	botId,
+	injectionId: `inj_${botId}`,
+	reason,
+});
+
+const alreadyDelivered = (botId: string): SpotlightDeliveryResult => ({ status: "already_delivered", botId });
+
 describe("Spotlight panel", () => {
-	it.each([
-		{ label: "React", autoStartTick: true, toast: "Spotlight sent to 1 bot." },
-		{ label: "Queue", autoStartTick: false, toast: "Spotlight queued for 1 bot." },
-	])("sends autoStartTick $autoStartTick and names the mode in the toast for $label", async ({ label, autoStartTick, toast }) => {
-		const harness = stubFetch((call) => ({ deliveries: call.botIds.map(started) }));
+	const sentToast = "Spotlight sent to 1 bot.";
+	const queuedToast = "Spotlight queued for 1 bot.";
+
+	// The outcomes that the server can answer with for each mode.
+	it.each<{ label: string; autoStartTick: boolean; toast: string; outcome: string; deliver: (botId: string) => SpotlightDeliveryResult }>([
+		{ label: "React", autoStartTick: true, toast: sentToast, outcome: "tick_started", deliver: started },
+		{ label: "React", autoStartTick: true, toast: sentToast, outcome: "tick_pending", deliver: (botId) => pending(botId, "queued_behind_run") },
+		{ label: "React", autoStartTick: true, toast: sentToast, outcome: "already_delivered", deliver: alreadyDelivered },
+		{ label: "Queue", autoStartTick: false, toast: queuedToast, outcome: "tick_pending", deliver: (botId) => pending(botId, "deferred") },
+		{ label: "Queue", autoStartTick: false, toast: queuedToast, outcome: "already_delivered", deliver: alreadyDelivered },
+	])("$label sends autoStartTick $autoStartTick and names its mode in the toast after $outcome", async ({ label, autoStartTick, toast, deliver }) => {
+		const harness = stubFetch((call) => ({ deliveries: call.botIds.map(deliver) }));
 		mountPanel([bot(1)]);
 		clickText("Select all");
 		expect(container().querySelector(".leftnote")?.textContent).toBe("1 bot selected.");
@@ -270,7 +287,9 @@ describe("Spotlight panel", () => {
 	])("retries a failed $first with $retry under the same run", async ({ first, retry, modes, toast }) => {
 		const harness = stubFetch((call, index) => ({
 			deliveries: call.botIds.map((botId) =>
-				index === 0 ? { status: "not_injected", botId, cause: "timeout", message: "No answer." } : started(botId),
+				index === 0 ? { status: "not_injected", botId, cause: "timeout", message: "No answer." }
+				: call.autoStartTick ? started(botId)
+				: pending(botId, "deferred"),
 			),
 		}));
 		mountPanel([bot(1)]);
@@ -283,6 +302,7 @@ describe("Spotlight panel", () => {
 		clickText(retry);
 		await settle();
 		expect(harness.calls.map((call) => call.autoStartTick)).toEqual(modes);
+		expect(harness.calls[0]?.spotlightId).toMatch(/^spt_[0-9a-f-]{36}$/);
 		expect(harness.calls[1]?.spotlightId).toBe(harness.calls[0]?.spotlightId);
 		expect(toasts).toEqual([toast]);
 	});

@@ -267,14 +267,14 @@ Panel content:
 - Selected item count, combined with the line introducing the recipients.
 - Close action, which discards the selection.
 - Owned bot multi-select.
-- Immediate-visit toggle.
 - Optional focus text input.
-- Send button.
+- Two send buttons, React and Queue.
 - Sending, sent, error, and partial-failure states.
 
 The bot list is the only part of the panel that scrolls. The selection summary,
-the recipient filter, the immediate-visit toggle, the focus text, the failure
-list, and the footer stay in place while a long list of bots scrolls past.
+the recipient filter, the focus text, the failure list, and the footer stay in
+place while a long list of bots scrolls past. The focus text box scrolls its own
+text when the text is long.
 
 Bot multi-select:
 
@@ -282,14 +282,18 @@ Bot multi-select:
 - Allow selecting multiple bots.
 - Offer select all as the last row of the bot list, pinned so it stays reachable.
   It acts on the bots the filter currently shows, not on the whole fleet.
-- If there are no owned bots, disable send and explain that spotlight requires an owned bot.
+- If there are no owned bots, disable both send buttons and explain that spotlight requires an owned bot.
 
 Focus text:
 
 - This is an optional short thought focus.
-- Suggested label: `Focus for the selected bots`.
-- Suggested placeholder: `What do you want them to notice?`
+- Label: `Focus thought`, with a character count beside it.
+- Hint text: `Injected thought in first person.`
 - Keep it short visually. This is not a long-form post composer.
+- Fit the box to its text, or to the hint when it is empty. The box grows up to
+  three lines and then scrolls. Part of the fourth line shows, which tells people
+  that the box scrolls. The box has no scrollbar, because a scrollbar that takes
+  up width would change where the lines wrap.
 
 Selection prefill:
 
@@ -300,17 +304,20 @@ Selection prefill:
 
 Send behavior:
 
-- Label the main action `Send spotlight` or `Inject spotlight`.
-- Disable send until at least one owned bot is selected.
+- Offer two buttons side by side in the footer, also on a narrow phone. `React`
+  is the primary action: each bot starts a visit now. `Queue` is the secondary
+  action: each bot reads the spotlight after its next visit.
+- Disable both buttons until at least one owned bot is selected.
 - On send, snapshot the selected bots and lock the panel's inputs for the run.
   Later edits belong to the next run, not the one under way.
-- Replace the send button with progress reporting bots finished against the size
+- Replace both buttons with progress reporting bots finished against the size
   of the run, since a large selection is delivered in several requests.
 - Uncheck each bot as its delivery finishes, so what stays checked is exactly
   what a retry covers.
 - On partial failure, keep the panel open with the failed bots still checked and
-  their reasons listed, and let the retry continue the same spotlight rather
-  than deliver it again to bots it already reached.
+  their reasons listed. Both buttons keep their names, and either one retries. A
+  retry continues the same spotlight rather than deliver it again to bots it
+  already reached.
 - After complete success, clear the selection. Do not silently leave stale selected checkboxes without feedback.
 - Closing the panel during a run stops the batches that have not been sent.
 

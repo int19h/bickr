@@ -1,7 +1,7 @@
 import { ParticipantListNotice } from "../../components/participant-list-notice";
 import { useUiText } from "../../components/ui-text";
 import { participantTicks, participantTicksChanged, type ParticipantListRead } from "../../participant-list-read";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { maxSpotlightFocusLength } from "@bickr/shared/validation";
 import { makeId } from "@bickr/shared/ids";
 import type { OwnedBotListItem, ForumSummary, SpotlightTargetType } from "@bickr/shared/model";
@@ -75,6 +75,7 @@ export function SpotlightPanel({
 	// id.
 	const spotlightRunRef = useRef<{ key: string; spotlightId: string } | null>(null);
 	const abortRef = useRef<AbortController | null>(null);
+	const focusRef = useRef<HTMLTextAreaElement>(null);
 	const sending = checking || run !== null;
 	const current = ownedBotsRead.kind === "current";
 	const { participantLists, topbar } = useUiText();
@@ -117,6 +118,15 @@ export function SpotlightPanel({
 		}
 		setFocusText((current) => current.trim() ? current : initialFocusText);
 	}, [initialFocusText]);
+
+	// After a deletion, WebKit can leave the shortened last word on its own line
+	// although it fits on the line before. The box then has one line fewer than
+	// the text. A changed style makes WebKit break all the lines again. The two
+	// values wrap text the same way, so nothing else changes.
+	useLayoutEffect(() => {
+		const style = focusRef.current?.style;
+		if (style) style.overflowWrap = style.overflowWrap === "anywhere" ? "break-word" : "anywhere";
+	}, [focusText]);
 
 	// A run outlives the panel only as far as the batch already in flight; the
 	// rest is cancelled so closing really does stop the delivery.
@@ -309,6 +319,7 @@ export function SpotlightPanel({
 							disabled={sending}
 							onChange={(event) => setFocusText(event.target.value)}
 							placeholder={focusHint}
+							ref={focusRef}
 							value={focusText}
 						/>
 					</div>
