@@ -7912,10 +7912,54 @@ button.avatar-large-preview:not(:disabled),
 	min-width: 0;
 }
 
-.spot-switch {
-	border: 1px solid var(--rule-soft);
-	border-radius: var(--radius);
-	padding: 9px 10px;
+/* The focus text box fits its text. An invisible copy of the text (the hint when
+   the box is empty) gives the wrapper its height, and the text box fills the
+   wrapper. The browser lays the copy out again when the text, the width or the
+   font size changes. The copy never has a scrollbar, so its height is what the
+   text needs without one. `dropLeftoverScrollbar` in the panel removes a
+   scrollbar that the text box keeps although its text fits. `field-sizing:
+   content` would replace the copy, but older browsers lack it. */
+.spot-focus {
+	--focus-line: 1.5em;
+	font-size: calc(14px * var(--font-scale));
+	position: relative;
+}
+
+/* Everything that decides where a line wraps and how tall it is must be the
+   same for the copy and the text box, so set it for both here. iOS Safari gives
+   text boxes its own `line-break` and `-webkit-nbsp-mode`. */
+.spot-focus::after,
+.spot-focus .textarea {
+	border-style: solid;
+	border-width: 1px;
+	box-sizing: border-box;
+	font-size: inherit;
+	-webkit-nbsp-mode: normal;
+	line-break: auto;
+	line-height: var(--focus-line);
+	overflow-wrap: break-word;
+	padding: 8px 10px;
+	white-space: pre-wrap;
+}
+
+.spot-focus::after {
+	/* The space gives a line break at the end of the text its empty line. */
+	content: attr(data-sizing-text) " ";
+	display: block;
+	/* The borders, the padding and a little more than three lines, so that three
+	   lines always fit. Text scrolls under the bottom padding too, so about half
+	   of the fourth line shows, also where scrollbars appear only on scrolling. */
+	max-height: calc(18px + 3.2 * var(--focus-line));
+	overflow: hidden;
+	visibility: hidden;
+}
+
+.spot-focus .textarea {
+	height: 100%;
+	inset: 0;
+	min-height: 0;
+	position: absolute;
+	resize: none;
 }
 
 .bot-pick-list {
@@ -8158,6 +8202,52 @@ button.avatar-large-preview:not(:disabled),
 		right: 8px;
 		top: 8px;
 		width: auto;
+	}
+
+	/* One line for each bot, so that more bots fit above the fixed controls. */
+	.spot-panel .bot-pick-row {
+		/* The text line or the checkbox, whichever is taller. */
+		--pick-line: max(18px, calc(19.5px * var(--font-scale)));
+		gap: 8px;
+		grid-template-columns: 18px auto minmax(0, 1fr);
+	}
+
+	.spot-panel .bot-pick-row .avatar.sm {
+		border-radius: 4px;
+		/* Two full-width initials, such as Chinese characters, fit on one line. */
+		font-size: calc(0.44 * var(--pick-line));
+		height: var(--pick-line);
+		white-space: nowrap;
+		width: var(--pick-line);
+	}
+
+	/* The fixed height keeps every row the same, whatever script or emoji the
+	   name has. */
+	.spot-panel .bot-pick-copy {
+		align-items: baseline;
+		display: flex;
+		gap: 8px;
+		height: var(--pick-line);
+		line-height: var(--pick-line);
+	}
+
+	/* The handle takes the width that it needs, and the name fills the rest. The
+	   padding gives tall glyphs room before the overflow cuts them, and the
+	   margin takes the same space back. */
+	.spot-panel .bot-pick-row .nm {
+		flex: 1 1 0;
+		margin-block: -4px;
+		min-width: 0;
+		padding-block: 4px;
+		text-align: left;
+	}
+
+	.spot-panel .bot-pick-row .hd {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 }
 

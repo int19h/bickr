@@ -1,7 +1,7 @@
 import { ParticipantListNotice } from "../../components/participant-list-notice";
 import { useUiText } from "../../components/ui-text";
 import { participantTicks, participantTicksChanged, type ParticipantListRead } from "../../participant-list-read";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { maxSpotlightFocusLength } from "@bickr/shared/validation";
 import { makeId } from "@bickr/shared/ids";
 import type { OwnedBotListItem, ForumSummary, SpotlightTargetType } from "@bickr/shared/model";
@@ -20,6 +20,8 @@ import {
 	sendSpotlightInBatches,
 	type SpotlightDeliveryFailure,
 } from "./spotlight-delivery";
+
+const focusHint = "Injected thought in first person.";
 
 type SpotlightRun = {
 	/** The participants this run was started for; later selection edits cannot change it. */
@@ -56,7 +58,6 @@ export function SpotlightPanel({
 	const [selectedBots, setSelectedBots] = useState<Record<string, boolean>>({});
 	const [botSearch, setBotSearch] = useState("");
 	const [focusText, setFocusText] = useState(() => initialFocusText);
-	const [autoStartTick, setAutoStartTick] = useState(() => readStoredBoolean("bickr.spotlight.autoStartTick", true));
 	const [checking, setChecking] = useState(false);
 	const [run, setRun] = useState<SpotlightRun | null>(null);
 	// Keyed by participant rather than accumulated: a participant has one
@@ -74,6 +75,7 @@ export function SpotlightPanel({
 	// id.
 	const spotlightRunRef = useRef<{ key: string; spotlightId: string } | null>(null);
 	const abortRef = useRef<AbortController | null>(null);
+	const focusRef = useRef<HTMLTextAreaElement>(null);
 	const sending = checking || run !== null;
 	const current = ownedBotsRead.kind === "current";
 	const { participantLists, topbar } = useUiText();
@@ -105,13 +107,10 @@ export function SpotlightPanel({
 	const botIds = eligibleBots.filter((bot) => selectedBots[bot.id]).map((bot) => bot.id);
 	const targetIds = targetType === "threads" ? threadIds : commentIds;
 	const handleById = useMemo(() => new Map(ownedBots.map((bot) => [bot.id, bot.handle])), [ownedBots]);
+	const sendDisabled = !current || sending || botIds.length === 0 || targetIds.length === 0 || focusTooLong;
 	const failureEntries = Object.entries(failures);
 	const selectable = visibleBots.filter((bot) => bot.tick === "enabled");
 	const allVisibleSelected = selectable.length > 0 && selectable.every((bot) => selectedBots[bot.id]);
-
-	useEffect(() => {
-		window.localStorage.setItem("bickr.spotlight.autoStartTick", autoStartTick ? "true" : "false");
-	}, [autoStartTick]);
 
 	useEffect(() => {
 		if (!initialFocusText) {
@@ -119,6 +118,25 @@ export function SpotlightPanel({
 		}
 		setFocusText((current) => current.trim() ? current : initialFocusText);
 	}, [initialFocusText]);
+
+	useLayoutEffect(() => {
+		const box = focusRef.current;
+		if (!box?.parentElement) return;
+		breakLinesAgain(box);
+		dropLeftoverScrollbar(box, box.parentElement);
+	}, [focusText]);
+
+	// The panel width and the font size also change how many lines the text
+	// needs. The wrapper has the height that the text needs without a scrollbar,
+	// so it changes size whenever a scrollbar can become unnecessary.
+	useEffect(() => {
+		const box = focusRef.current;
+		const wrapper = box?.parentElement;
+		if (!wrapper || typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(() => dropLeftoverScrollbar(box, wrapper));
+		observer.observe(wrapper);
+		return () => observer.disconnect();
+	}, []);
 
 	// A run outlives the panel only as far as the batch already in flight; the
 	// rest is cancelled so closing really does stop the delivery.
@@ -139,7 +157,7 @@ export function SpotlightPanel({
 		});
 	}
 
-	async function send(): Promise<void> {
+	async function send({ autoStartTick }: { autoStartTick: boolean }): Promise<void> {
 		if (!current || pickedIds.length === 0 || targetIds.length === 0 || sending || focusTooLong) {
 			return;
 		}
@@ -301,36 +319,20 @@ export function SpotlightPanel({
 			}
 
 			<div className="spot-controls">
-				<label className="switch-row spot-switch">
-					<input
-						checked={autoStartTick}
-						disabled={sending}
-						onChange={(event) => setAutoStartTick(event.target.checked)}
-						type="checkbox"
-					/>
-					<span className="switch-control" />
-					<span className="switch-copy">
-						<span className="switch-title">Start tick immediately</span>
-						<span className="switch-desc">
-							{autoStartTick ?
-								"Spotlight starts a loop run now."
-							:	"Spotlight is processed after this bot's next visit."}
-						</span>
-					</span>
-				</label>
-
 				<Field label="Focus thought" hint={`${focusText.length} / ${maxSpotlightFocusLength} characters`}>
-					<textarea
-						aria-label="Focus thought"
-						aria-invalid={focusTooLong}
-						className="textarea"
-						maxLength={maxSpotlightFocusLength}
-						disabled={sending}
-						onChange={(event) => setFocusText(event.target.value)}
-						placeholder="Optional note for the bot's attention. This is injected privately, not posted."
-						rows={2}
-						value={focusText}
-					/>
+					<div className="spot-focus" data-sizing-text={focusText || focusHint}>
+						<textarea
+							aria-label="Focus thought"
+							aria-invalid={focusTooLong}
+							className="textarea"
+							maxLength={maxSpotlightFocusLength}
+							disabled={sending}
+							onChange={(event) => setFocusText(event.target.value)}
+							placeholder={focusHint}
+							ref={focusRef}
+							value={focusText}
+						/>
+					</div>
 					{focusTooLong && (
 						<div role="alert">Focus thought is too long. Shorten it to {maxSpotlightFocusLength} characters before sending.</div>
 					)}
@@ -360,9 +362,7 @@ export function SpotlightPanel({
 					: eligibleBots.length === 0 ? "No eligible owned bots in this world."
 					: sending ? "Delivering. Close to stop the rest."
 					: botIds.length === 0 ? "Pick at least one bot."
-					: autoStartTick ?
-						`Will inject and start ${botIds.length} tick${botIds.length === 1 ? "" : "s"}.`
-					:	`Will queue for ${botIds.length} bot${botIds.length === 1 ? "" : "s"}.`}
+					: `${botIds.length} bot${botIds.length === 1 ? "" : "s"} selected.`}
 				</span>
 				{run ?
 					<div
@@ -382,32 +382,64 @@ export function SpotlightPanel({
 							{run.processed} / {run.botIds.length}
 						</span>
 					</div>
-				:	<button
-						className="btn primary"
-						disabled={!current || sending || botIds.length === 0 || targetIds.length === 0 || focusTooLong}
-						onClick={() => void send()}
-						type="button"
-					>
-						<Icon name="sparkles" size={13} />
-						{failureEntries.length > 0 ? "Retry" : "Send"}
-					</button>
+				:	<>
+						<button
+							className="btn"
+							disabled={sendDisabled}
+							onClick={() => void send({ autoStartTick: false })}
+							type="button"
+						>
+							Queue
+						</button>
+						<button
+							className="btn primary"
+							disabled={sendDisabled}
+							onClick={() => void send({ autoStartTick: true })}
+							type="button"
+						>
+							<Icon name="sparkles" size={13} />
+							React
+						</button>
+					</>
 				}
 			</div>
 		</aside>
 	);
 }
 
-function failuresByBotId(failures: SpotlightDeliveryFailure[]): Record<string, string> {
-	return Object.fromEntries(failures.map((failure) => [failure.botId, failure.message]));
+/**
+ * WebKit can keep old line breaks in a text box. After a deletion, a shortened
+ * last word can stay on its own line although it fits on the line before. After
+ * a scrollbar goes, the text can stay as narrow as it was beside it. A changed
+ * style makes WebKit break all the lines again. The two values wrap text the
+ * same way, so nothing else changes.
+ */
+function breakLinesAgain(box: HTMLTextAreaElement): void {
+	box.style.overflowWrap = box.style.overflowWrap === "anywhere" ? "break-word" : "anywhere";
 }
 
-function readStoredBoolean(key: string, fallback: boolean): boolean {
-	const value = window.localStorage.getItem(key);
-	if (value === "true") {
-		return true;
-	}
-	if (value === "false") {
-		return false;
-	}
-	return fallback;
+/**
+ * Remove the scrollbar of a text box whose text fits without one. A scrollbar
+ * that takes up width can cause its own need: the text wraps into more lines
+ * beside it, so the browser keeps it. That happens after a longer text gets
+ * shorter, and after a paste, which arrives before the box grows. A scrollbar
+ * that takes no width cannot do that.
+ */
+function dropLeftoverScrollbar(box: HTMLTextAreaElement, wrapper: HTMLElement): void {
+	if (box.offsetWidth - 2 * box.clientLeft === box.clientWidth) return;
+	// The wrapper is as tall as the invisible copy of the text. A copy below its
+	// maximum height fits. The margin allows for rounded layout sizes: the
+	// maximum is a fifth of a line above three lines.
+	const maxHeight = Number.parseFloat(getComputedStyle(wrapper, "::after").maxHeight);
+	if (!(wrapper.getBoundingClientRect().height < maxHeight - 1)) return;
+	box.style.overflowY = "hidden";
+	breakLinesAgain(box);
+	// This read makes the browser lay out the text without the scrollbar. After
+	// that, it adds one again only if the text does not fit.
+	void box.scrollHeight;
+	box.style.overflowY = "";
+}
+
+function failuresByBotId(failures: SpotlightDeliveryFailure[]): Record<string, string> {
+	return Object.fromEntries(failures.map((failure) => [failure.botId, failure.message]));
 }
