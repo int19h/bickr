@@ -21,7 +21,7 @@ import {
 	type SpotlightDeliveryFailure,
 } from "./spotlight-delivery";
 
-const focusHint = "Injected thought in first person";
+const focusHint = "Injected thought in first person.";
 
 type SpotlightRun = {
 	/** The participants this run was started for; later selection edits cannot change it. */

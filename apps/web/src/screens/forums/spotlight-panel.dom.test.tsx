@@ -331,7 +331,7 @@ describe("Spotlight panel", () => {
 		mountPanel([bot(1)]);
 		const textarea = container().querySelector("textarea")!;
 		const sizingText = () => container().querySelector(".spot-focus")?.getAttribute("data-sizing-text");
-		expect(textarea.placeholder).toBe("Injected thought in first person");
+		expect(textarea.placeholder).toBe("Injected thought in first person.");
 		expect(sizingText()).toBe(textarea.placeholder);
 		act(() => setInitialFocusText("A quote\nselected later"));
 		expect(textarea.value).toBe("A quote\nselected later");
