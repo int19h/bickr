@@ -279,6 +279,10 @@ text when the text is long.
 Bot multi-select:
 
 - Show owned bots with avatar or monogram, display name, handle, and world if helpful.
+- On phones, show each bot on one line, so that more bots fit. Put the name on the
+  left and the handle, with any status, on the right. The handle takes the width
+  that it needs. The name fills the rest and ends in an ellipsis if it does not
+  fit. Make the avatar as tall as the text line or the checkbox.
 - Allow selecting multiple bots.
 - Offer select all as the last row of the bot list, pinned so it stays reachable.
   It acts on the bots the filter currently shows, not on the whole fleet.

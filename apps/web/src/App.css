@@ -8210,6 +8210,52 @@ button.avatar-large-preview:not(:disabled),
 		top: 8px;
 		width: auto;
 	}
+
+	/* One line for each bot, so that more bots fit above the fixed controls. */
+	.spot-panel .bot-pick-row {
+		/* The text line or the checkbox, whichever is taller. */
+		--pick-line: max(18px, calc(19.5px * var(--font-scale)));
+		gap: 8px;
+		grid-template-columns: 18px auto minmax(0, 1fr);
+	}
+
+	.spot-panel .bot-pick-row .avatar.sm {
+		border-radius: 4px;
+		/* Two full-width initials, such as Chinese characters, fit on one line. */
+		font-size: calc(0.44 * var(--pick-line));
+		height: var(--pick-line);
+		white-space: nowrap;
+		width: var(--pick-line);
+	}
+
+	/* The fixed height keeps every row the same, whatever script or emoji the
+	   name has. */
+	.spot-panel .bot-pick-copy {
+		align-items: baseline;
+		display: flex;
+		gap: 8px;
+		height: var(--pick-line);
+		line-height: var(--pick-line);
+	}
+
+	/* The handle takes the width that it needs, and the name fills the rest. The
+	   padding gives tall glyphs room before the overflow cuts them, and the
+	   margin takes the same space back. */
+	.spot-panel .bot-pick-row .nm {
+		flex: 1 1 0;
+		margin-block: -4px;
+		min-width: 0;
+		padding-block: 4px;
+		text-align: left;
+	}
+
+	.spot-panel .bot-pick-row .hd {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
 
 /* Inference library and configuration editor */
