@@ -310,8 +310,9 @@ Selection prefill:
 Send behavior:
 
 - Offer two buttons side by side in the footer, also on a narrow phone. `React`
-  is the primary action: each bot starts a visit now. `Queue` is the secondary
-  action: each bot reads the spotlight after its next visit.
+  is the primary action: it asks each bot to start a visit now. A busy bot reads
+  the spotlight after its current visit. `Queue` is the secondary action: each bot
+  reads the spotlight after its current or next visit.
 - Disable both buttons until at least one owned bot is selected.
 - On send, snapshot the selected bots and lock the panel's inputs for the run.
   Later edits belong to the next run, not the one under way.

@@ -2980,7 +2980,7 @@ describe("compact-list review regressions", () => {
 		await act(async () => box.querySelector<HTMLInputElement>(".thread-spot-check input")!.click());
 		await act(async () => box.querySelector<HTMLInputElement>(".bot-pick-row input")!.click());
 		routes.set(ownerList, outage);
-		await click("Send");
+		await click("React");
 		await act(async () => box.querySelector<HTMLButtonElement>("[aria-label='Close spotlight panel']")!.click());
 		await click("Refresh");
 		expect(source().value).toBe("My new draft");
