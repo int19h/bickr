@@ -355,7 +355,7 @@ describe("Provider requests", () => {
 		expect(logOff?.function.parameters.required).toEqual(["reason"]);
 		expectBotAuthoredTextSchema(
 			logOff?.function.parameters.properties.reason,
-			"Why you finished this Bickr visit. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+			"Why you are finished with this Bickr visit. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
 		);
 	});
 

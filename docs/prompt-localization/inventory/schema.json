@@ -61,7 +61,7 @@
         "{\"min\":0,\"max\":1}",
         "{\"min\":1,\"max\":6}"
       ],
-      "sourceTemplateHash": "37a22d9070b0a47a86c7790cedd8da2d6cc506ebea4c81d5eac275d41cb8eeb0"
+      "sourceTemplateHash": "9de4ea774a034441fd25b0346b84aca31deef3c819bda4a40876a44c6fb4ca8b"
     },
     {
       "id": "schema.authored_text.reply_body",
@@ -379,7 +379,7 @@
         "{\"lang\":\"en\",\"text\":\"my text\"}",
         "{\"lang\":\"ja\",\"text\":\"将軍家\"}"
       ],
-      "sourceTemplateHash": "d02b52560dd0839c5d0d83126bfad39c6a9cdfc3bcb6a2b33a2f43c4452e8f1d"
+      "sourceTemplateHash": "36d9e8d9fe8d214d7fa56e525496eedb5c2302c5475f4a927b53899cfae8f4aa"
     },
     {
       "id": "schema.authored.replyBody",

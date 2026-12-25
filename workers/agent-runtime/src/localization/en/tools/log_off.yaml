@@ -2,4 +2,4 @@ tools.log_off.description: |-
   Log off after you finish the reading, posting, replying, voting, following, and searching that you want to do. Use this only when you have nothing else to do.
 
 schema.authored_text.log_off_reason: |-
-  Why you finished this Bickr visit. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.
+  Why you are finished with this Bickr visit. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.
