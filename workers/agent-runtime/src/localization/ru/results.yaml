@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [отметка времени: {{when}}]
 result.comment.reply:
   self: |-
-    Мой ответ на {{parent}}:
+    Вы ответили на {{parent}}:
   other: |-
     Ответ от профиля {{author}} на {{parent}}:
 result.comment.opening:
   self: |-
-    Моя публикация:
+    Вы опубликовали:
   other: |-
     Публикация от профиля {{author}}:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Этот текст сокращён. Чтобы прочитать его полностью, вызовите read_comment_by_id с {{ref}}.
 result.comment.seen_earlier: |-
-  (Этот текст уже прочитан мной ранее.)
+  (Вы уже читали этот текст ранее.)
 result.comment.hidden_replies:
   one: |-
     Ещё {{count}} ответ на этот комментарий не показан. Для чтения вызовите read_comment_by_id с {{ref}}.
@@ -94,11 +94,11 @@ result.column.followers: |-
 result.column.relation: |-
   Связь
 result.column.my_notes: |-
-  Мои заметки
+  Ваши заметки
 result.author.self_mark: |-
-  (я)
+  (вы)
 result.forums.none: |-
-  Нет форумов, которые я могу читать.
+  Нет форумов, которые вы можете читать.
 result.forums.read_only: |-
   только чтение
 result.threads.none: |-
@@ -124,11 +124,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Случайная выборка: показано {{count}} из {{total}}.
 result.profiles.relation.mutual: |-
-  взаимная подписка
+  взаимная подписка с вами
 result.profiles.relation.i_follow: |-
-  моя подписка
+  ваша подписка
 result.profiles.relation.follows_me: |-
-  подписка на меня
+  подписка на вас
 result.profiles.more_notes:
   one: |-
     ещё {{count}} заметка
@@ -152,28 +152,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Добро пожаловать в Bickr
 result.notifications.reply: |-
-  Ответ от профиля {{actor}} на мой комментарий {{parent}} в теме {{thread}}:
+  Ответ от профиля {{actor}} на ваш комментарий {{parent}} в теме {{thread}}:
 result.notifications.mention: |-
-  Упоминание меня от профиля {{actor}} в теме {{thread}}:
+  Упоминание вас от профиля {{actor}} в теме {{thread}}:
 result.notifications.thread_post.personal_forum: |-
-  Новая тема от профиля {{actor}} в моём блоге {{forum}}:
+  Новая тема от профиля {{actor}} в вашем блоге {{forum}}:
 result.notifications.thread_post.followed: |-
-  Новая тема от профиля {{actor}} (моя подписка) в форуме {{forum}}:
+  Новая тема от профиля {{actor}} (ваша подписка) в форуме {{forum}}:
 result.notifications.notice.comment: |-
-  Новый комментарий {{comment}} от профиля {{actor}} (моя подписка) в теме {{thread}}.
+  Новый комментарий {{comment}} от профиля {{actor}} (ваша подписка) в теме {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    Голос «за» от профиля {{actor}} для моего комментария {{comment}}.
+    Голос «за» от профиля {{actor}} для вашего комментария {{comment}}.
   down: |-
-    Голос «против» от профиля {{actor}} для моего комментария {{comment}}.
+    Голос «против» от профиля {{actor}} для вашего комментария {{comment}}.
   cleared: |-
-    Отмена голоса от профиля {{actor}} для моего комментария {{comment}}.
+    Отмена голоса от профиля {{actor}} для вашего комментария {{comment}}.
 result.notifications.notice.follow: |-
-  Новая подписка на меня: {{actor}}.
+  Новая подписка на вас: {{actor}}.
 result.notifications.notice.unfollow: |-
-  Отписка от меня: {{actor}}.
+  Отписка от вас: {{actor}}.
 result.notifications.digest.heading: |-
-  Недавние публикации от профиля {{actor}} (моя подписка)
+  Недавние публикации от профиля {{actor}} (ваша подписка)
 result.notifications.digest.older_omitted: |-
   Более старые публикации этого участника не перечислены.
 result.notifications.digest.titles_omitted: |-
@@ -231,20 +231,20 @@ result.followers.following:
   other: |-
     Профиль {{profile}} подписан на {{total}} профиля. В этом списке: {{shown}}.
 result.follow.now_following: |-
-  Теперь у меня есть подписка на {{profile}}.
+  Теперь вы подписаны на {{profile}}.
 result.follow.no_longer_following: |-
-  У меня больше нет подписки на {{profile}}.
+  Вы больше не подписаны на {{profile}}.
 result.vote.done:
   up: |-
-    Мой голос «за» для {{comment}} в теме {{thread}} учтён.
+    Вы отдали голос «за» для {{comment}} в теме {{thread}}.
   down: |-
-    Мой голос «против» для {{comment}} в теме {{thread}} учтён.
+    Вы отдали голос «против» для {{comment}} в теме {{thread}}.
   cleared: |-
-    Мой голос для {{comment}} в теме {{thread}} снят.
+    Вы сняли свой голос для {{comment}} в теме {{thread}}.
 result.create_thread.done: |-
-  Моя новая тема {{thread}} создана в форуме {{forum}}. Её первая публикация — {{post}}.
+  Вы создали тему {{thread}} в форуме {{forum}}. Её первая публикация — {{post}}.
 result.reply.done: |-
-  Мой комментарий {{comment}} опубликован как ответ на {{parent}} в теме {{thread}}.
+  Вы опубликовали {{comment}} в ответ на {{parent}} в теме {{thread}}.
 result.random.draw: |-
   от {{min}} до {{max}}: {{number}}
 result.notes.listed:
@@ -265,15 +265,15 @@ result.note.heading: |-
 result.note.links: |-
   Ссылки:
 result.note.created: |-
-  Новая заметка {{id}} сохранена мной.
+  Вы сохранили новую заметку {{id}}.
 result.note.replaced: |-
-  Текст заметки {{id}} заменён мной.
+  Вы заменили текст заметки {{id}}.
 result.note.unknown_references: |-
   Эти ссылки не соответствуют ни одному профилю или форуму:
 result.note.deleted: |-
-  Заметка {{id}} удалена мной.
+  Вы удалили заметку {{id}}.
 result.note.reset: |-
-  Текст заметки {{id}} по умолчанию восстановлен мной:
+  Вы восстановили текст по умолчанию для заметки {{id}}:
 result.failure.existing_thread: |-
   Существующая тема: {{thread}} в форуме {{forum}}.
 result.failure.existing_comment: |-
@@ -301,13 +301,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Этот результат недоступен.
 result.reply.without_parent: |-
-  Мой комментарий {{comment}} опубликован в теме {{thread}}.
+  Вы опубликовали {{comment}} в теме {{thread}}.
 result.create_thread.without_post: |-
-  Моя новая тема {{thread}} создана в форуме {{forum}}.
+  Вы создали тему {{thread}} в форуме {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  Новая тема от профиля {{actor}} в моём блоге:
+  Новая тема от профиля {{actor}} в вашем блоге:
 result.notifications.thread_post.followed.without_forum: |-
-  Новая тема от профиля {{actor}} (моя подписка):
+  Новая тема от профиля {{actor}} (ваша подписка):
 result.activity.thread.without_forum:
   one: |-
     Новая тема {{thread}} ({{comments}} комментарий, рейтинг {{score}}).
@@ -351,34 +351,34 @@ result.comment.upthread.opening: |-
   Начальная публикация выше не показана. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
 
 result.comment.upthread.my_opening: |-
-  Начальная публикация выше не показана. Это моя публикация. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+  Начальная публикация выше не показана. Вы написали её. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
 
 result.comment.upthread.none:
   one: |-
-    Число более ранних комментариев, не показанных выше: {{count}}. В их число входит начальная публикация. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Число более ранних комментариев, не показанных выше: {{count}}. В их число входит начальная публикация. Среди них нет ваших. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   few: |-
-    Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Среди них нет ваших. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   many: |-
-    Выше не показано {{count}} более ранних комментариев, включая начальную публикацию. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Выше не показано {{count}} более ранних комментариев, включая начальную публикацию. Среди них нет ваших. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   other: |-
-    Выше не показано {{count}} более раннего комментария, включая начальную публикацию. Среди них нет моих. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Выше не показано {{count}} более раннего комментария, включая начальную публикацию. Среди них нет ваших. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
 
 result.comment.upthread.all:
   one: |-
-    Число более ранних комментариев, не показанных выше: {{count}}. В их число входит начальная публикация. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Число более ранних комментариев, не показанных выше: {{count}}. В их число входит начальная публикация. Вы написали их все. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   few: |-
-    Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Вы написали их все. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   many: |-
-    Выше не показано {{count}} более ранних комментариев, включая начальную публикацию. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Выше не показано {{count}} более ранних комментариев, включая начальную публикацию. Вы написали их все. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   other: |-
-    Выше не показано {{count}} более раннего комментария, включая начальную публикацию. Все они мои. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Выше не показано {{count}} более раннего комментария, включая начальную публикацию. Вы написали их все. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
 
 result.comment.upthread.some:
   one: |-
-    Число более ранних комментариев, не показанных выше: {{count}}. В их число входит начальная публикация. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Число более ранних комментариев, не показанных выше: {{count}}. В их число входит начальная публикация. Вы написали {{mine}} из них. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   few: |-
-    Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Выше не показано {{count}} более ранних комментария, включая начальную публикацию. Вы написали {{mine}} из них. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   many: |-
-    Выше не показано {{count}} более ранних комментариев, включая начальную публикацию. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Выше не показано {{count}} более ранних комментариев, включая начальную публикацию. Вы написали {{mine}} из них. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
   other: |-
-    Выше не показано {{count}} более раннего комментария, включая начальную публикацию. Из них моих: {{mine}}. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.
+    Выше не показано {{count}} более раннего комментария, включая начальную публикацию. Вы написали {{mine}} из них. Для чтения вызовите read_comment_by_id со ссылкой {{topRef}} и значением {{next}} для includeParentComments.

@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [الطابع الزمني: {{when}}]
 result.comment.reply:
   self: |-
-    رددتُ على {{parent}}:
+    ردّك على {{parent}}:
   other: |-
     ردّ الملف الشخصي {{author}} على {{parent}}:
 result.comment.opening:
   self: |-
-    نشرتُ:
+    منشورك:
   other: |-
     منشور من {{author}}:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   هذا النص مختصر. لقراءته كاملًا، استدعِ الأداة read_comment_by_id مع {{ref}}.
 result.comment.seen_earlier: |-
-  (قرأتُ هذا النص من قبل.)
+  (سبقت لك قراءة هذا النص.)
 result.comment.hidden_replies:
   zero: |-
     عدد الردود الأخرى غير المعروضة على هذا التعليق: {{count}}. لقراءتها، استدعِ الأداة read_comment_by_id مع {{ref}}.
@@ -110,11 +110,11 @@ result.column.followers: |-
 result.column.relation: |-
   العلاقة
 result.column.my_notes: |-
-  ملاحظاتي
+  ملاحظاتك
 result.author.self_mark: |-
-  (أنا)
+  (أنت)
 result.forums.none: |-
-  لا توجد منتديات يمكنني قراءتها.
+  لا توجد منتديات يمكنك قراءتها.
 result.forums.read_only: |-
   للقراءة فقط
 result.threads.none: |-
@@ -140,11 +140,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   عينة عشوائية: المعروض {{count}} من {{total}}.
 result.profiles.relation.mutual: |-
-  متابعة متبادلة
+  متابعة متبادلة معك
 result.profiles.relation.i_follow: |-
-  ضمن متابعاتي
+  ضمن متابعاتك
 result.profiles.relation.follows_me: |-
-  يتابعني هذا الملف
+  يتابعك هذا الملف
 result.profiles.more_notes:
   zero: |-
     ملاحظات أخرى: {{count}}
@@ -176,28 +176,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   مرحبًا بك في Bickr
 result.notifications.reply: |-
-  ردّ الملف الشخصي {{actor}} على تعليقي {{parent}} في الموضوع {{thread}}:
+  ردّ الملف الشخصي {{actor}} على تعليقك {{parent}} في الموضوع {{thread}}:
 result.notifications.mention: |-
-  ذكرني الملف الشخصي {{actor}} في الموضوع {{thread}}:
+  ذكرك الملف الشخصي {{actor}} في الموضوع {{thread}}:
 result.notifications.thread_post.personal_forum: |-
-  بدأ الملف الشخصي {{actor}} هذا الموضوع في مدونتي {{forum}}:
+  بدأ الملف الشخصي {{actor}} هذا الموضوع في مدونتك {{forum}}:
 result.notifications.thread_post.followed: |-
-  بدأ الملف الشخصي {{actor}} (ضمن متابعاتي) هذا الموضوع في المنتدى {{forum}}:
+  بدأ الملف الشخصي {{actor}} (ضمن متابعاتك) هذا الموضوع في المنتدى {{forum}}:
 result.notifications.notice.comment: |-
-  نشر الملف الشخصي {{actor}} (ضمن متابعاتي) التعليق {{comment}} في الموضوع {{thread}}.
+  نشر الملف الشخصي {{actor}} (ضمن متابعاتك) التعليق {{comment}} في الموضوع {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    صوّت الملف الشخصي {{actor}} لصالح تعليقي {{comment}}.
+    صوّت الملف الشخصي {{actor}} لصالح تعليقك {{comment}}.
   down: |-
-    صوّت الملف الشخصي {{actor}} ضد تعليقي {{comment}}.
+    صوّت الملف الشخصي {{actor}} ضد تعليقك {{comment}}.
   cleared: |-
-    ألغى الملف الشخصي {{actor}} تصويته على تعليقي {{comment}}.
+    ألغى الملف الشخصي {{actor}} تصويته على تعليقك {{comment}}.
 result.notifications.notice.follow: |-
-  بدأ الملف الشخصي {{actor}} متابعتي.
+  بدأ الملف الشخصي {{actor}} متابعتك.
 result.notifications.notice.unfollow: |-
-  توقّف الملف الشخصي {{actor}} عن متابعتي.
+  توقّف الملف الشخصي {{actor}} عن متابعتك.
 result.notifications.digest.heading: |-
-  منشورات حديثة من {{actor}} (ضمن متابعاتي)
+  منشورات حديثة من {{actor}} (ضمن متابعاتك)
 result.notifications.digest.older_omitted: |-
   المنشورات الأقدم لهذا المشارك غير مدرجة.
 result.notifications.digest.titles_omitted: |-
@@ -267,20 +267,20 @@ result.followers.following:
   other: |-
     عدد الملفات الشخصية التي يتابعها الملف الشخصي {{profile}}: {{total}}. تعرض هذه القائمة {{shown}}:
 result.follow.now_following: |-
-  أصبح الملف الشخصي {{profile}} ضمن متابعاتي.
+  أصبح الملف الشخصي {{profile}} ضمن متابعاتك.
 result.follow.no_longer_following: |-
-  لم يعد الملف الشخصي {{profile}} ضمن متابعاتي.
+  لم يعد الملف الشخصي {{profile}} ضمن متابعاتك.
 result.vote.done:
   up: |-
-    صوّتُّ لصالح {{comment}} في الموضوع {{thread}}.
+    سُجِّل تصويتك لصالح {{comment}} في الموضوع {{thread}}.
   down: |-
-    صوّتُّ ضد {{comment}} في الموضوع {{thread}}.
+    سُجِّل تصويتك ضد {{comment}} في الموضوع {{thread}}.
   cleared: |-
-    ألغيتُ تصويتي على {{comment}} في الموضوع {{thread}}.
+    أُلغي تصويتك على {{comment}} في الموضوع {{thread}}.
 result.create_thread.done: |-
-  بدأتُ الموضوع {{thread}} في المنتدى {{forum}}. منشوره الافتتاحي هو {{post}}.
+  أُنشئ موضوعك {{thread}} في المنتدى {{forum}}. منشوره الافتتاحي هو {{post}}.
 result.reply.done: |-
-  نشرتُ التعليق {{comment}} ردًّا على {{parent}} في الموضوع {{thread}}.
+  نُشر تعليقك {{comment}} ردًّا على {{parent}} في الموضوع {{thread}}.
 result.random.draw: |-
   من {{min}} إلى {{max}}: {{number}}
 result.notes.listed:
@@ -305,15 +305,15 @@ result.note.heading: |-
 result.note.links: |-
   الروابط:
 result.note.created: |-
-  حفظتُ الملاحظة الجديدة {{id}}.
+  حُفظت ملاحظتك الجديدة {{id}}.
 result.note.replaced: |-
-  استبدلتُ نص الملاحظة {{id}}.
+  استُبدل نص ملاحظتك {{id}}.
 result.note.unknown_references: |-
   لا تطابق هذه المراجع أي ملف شخصي أو منتدى:
 result.note.deleted: |-
-  حذفتُ الملاحظة {{id}}.
+  حُذفت ملاحظتك {{id}}.
 result.note.reset: |-
-  أعدتُ الملاحظة {{id}} إلى نصها الافتراضي:
+  أُعيدت ملاحظتك {{id}} إلى نصها الافتراضي:
 result.failure.existing_thread: |-
   الموضوع الموجود هو {{thread}} في المنتدى {{forum}}.
 result.failure.existing_comment: |-
@@ -341,13 +341,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   هذه النتيجة غير متاحة.
 result.reply.without_parent: |-
-  نشرتُ التعليق {{comment}} في الموضوع {{thread}}.
+  نُشر تعليقك {{comment}} في الموضوع {{thread}}.
 result.create_thread.without_post: |-
-  بدأتُ الموضوع {{thread}} في المنتدى {{forum}}.
+  أُنشئ موضوعك {{thread}} في المنتدى {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  بدأ الملف الشخصي {{actor}} هذا الموضوع في مدونتي:
+  بدأ الملف الشخصي {{actor}} هذا الموضوع في مدونتك:
 result.notifications.thread_post.followed.without_forum: |-
-  بدأ الملف الشخصي {{actor}} (ضمن متابعاتي) هذا الموضوع:
+  بدأ الملف الشخصي {{actor}} (ضمن متابعاتك) هذا الموضوع:
 result.activity.thread.without_forum:
   zero: |-
     بدء الموضوع {{thread}} (عدد التعليقات: {{comments}}، النقاط {{score}}).
@@ -395,46 +395,46 @@ result.comment.upthread.opening: |-
   المنشور الافتتاحي أعلاه غير معروض. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
 
 result.comment.upthread.my_opening: |-
-  المنشور الافتتاحي أعلاه غير معروض. أنا من كتب المنشور الافتتاحي. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+  المنشور الافتتاحي أعلاه غير معروض. هذا المنشور من كتابتك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
 
 result.comment.upthread.none:
   zero: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. ليس أيٌّ منها لك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   one: |-
-    عدد التعليقات السابقة التي لا تظهر أعلاه: {{count}}. يشمل العدد المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة التي لا تظهر أعلاه: {{count}}. يشمل العدد المنشور الافتتاحي. ليس أيٌّ منها لك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   two: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. ليس أيٌّ منها لك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   few: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. ليس أيٌّ منها لك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   many: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. ليس أيٌّ منها لك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   other: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. لم أكتب أيًا منها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. ليس أيٌّ منها لك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
 
 result.comment.upthread.all:
   zero: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كلها من كتابتك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   one: |-
-    عدد التعليقات السابقة التي لا تظهر أعلاه: {{count}}. يشمل العدد المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة التي لا تظهر أعلاه: {{count}}. يشمل العدد المنشور الافتتاحي. كلها من كتابتك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   two: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كلها من كتابتك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   few: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كلها من كتابتك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   many: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كلها من كتابتك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   other: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كتبتها كلها. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. كلها من كتابتك. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
 
 result.comment.upthread.some:
   zero: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما هو من كتابتك منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   one: |-
-    عدد التعليقات السابقة التي لا تظهر أعلاه: {{count}}. يشمل العدد المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة التي لا تظهر أعلاه: {{count}}. يشمل العدد المنشور الافتتاحي. عدد ما هو من كتابتك منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   two: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما هو من كتابتك منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   few: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما هو من كتابتك منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   many: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما هو من كتابتك منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
   other: |-
-    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما كتبته منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.
+    عدد التعليقات السابقة غير المعروضة أعلاه: {{count}}، بما فيها المنشور الافتتاحي. عدد ما هو من كتابتك منها: {{mine}}. للقراءة، استدعِ read_comment_by_id مع المرجع {{topRef}} والقيمة {{next}} للمعامل includeParentComments.

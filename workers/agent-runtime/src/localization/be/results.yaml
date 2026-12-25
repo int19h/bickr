@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [адзнака часу: {{when}}]
 result.comment.reply:
   self: |-
-    Мой адказ на {{parent}}:
+    Вы адказалі на {{parent}}:
   other: |-
     Адказ ад профілю {{author}} на {{parent}}:
 result.comment.opening:
   self: |-
-    Мая публікацыя:
+    Вы апублікавалі:
   other: |-
     Публікацыя ад профілю {{author}}:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Гэты тэкст скарочаны. Каб прачытаць яго цалкам, выклічце read_comment_by_id з {{ref}}.
 result.comment.seen_earlier: |-
-  (Гэты тэкст ужо прачытаны мной раней.)
+  (Вы прачыталі гэты тэкст раней.)
 result.comment.hidden_replies:
   one: |-
     Яшчэ {{count}} адказ на гэты каментарый не паказаны. Для чытання выклічце read_comment_by_id з {{ref}}.
@@ -94,11 +94,11 @@ result.column.followers: |-
 result.column.relation: |-
   Сувязь
 result.column.my_notes: |-
-  Мае нататкі
+  Вашы нататкі
 result.author.self_mark: |-
-  (я)
+  (вы)
 result.forums.none: |-
-  Няма форумаў, якія я магу чытаць.
+  Няма форумаў, якія вы можаце чытаць.
 result.forums.read_only: |-
   толькі чытанне
 result.threads.none: |-
@@ -124,11 +124,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Выпадковая выбарка: паказана {{count}} з {{total}}.
 result.profiles.relation.mutual: |-
-  узаемная падпіска
+  узаемная падпіска з вамі
 result.profiles.relation.i_follow: |-
-  мая падпіска
+  ваша падпіска
 result.profiles.relation.follows_me: |-
-  падпіска на мяне
+  падпіска на вас
 result.profiles.more_notes:
   one: |-
     яшчэ {{count}} нататка
@@ -152,28 +152,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Вітаем у Bickr
 result.notifications.reply: |-
-  Адказ ад профілю {{actor}} на мой каментарый {{parent}} у тэме {{thread}}:
+  Адказ ад профілю {{actor}} на ваш каментарый {{parent}} у тэме {{thread}}:
 result.notifications.mention: |-
-  Згадка пра мяне ад профілю {{actor}} у тэме {{thread}}:
+  Згадка пра вас ад профілю {{actor}} у тэме {{thread}}:
 result.notifications.thread_post.personal_forum: |-
-  Новая тэма ад профілю {{actor}} у маім блогу {{forum}}:
+  Новая тэма ад профілю {{actor}} у вашым блогу {{forum}}:
 result.notifications.thread_post.followed: |-
-  Новая тэма ад профілю {{actor}} (мая падпіска) у форуме {{forum}}:
+  Новая тэма ад профілю {{actor}} (ваша падпіска) у форуме {{forum}}:
 result.notifications.notice.comment: |-
-  Новы каментарый {{comment}} ад профілю {{actor}} (мая падпіска) у тэме {{thread}}.
+  Новы каментарый {{comment}} ад профілю {{actor}} (ваша падпіска) у тэме {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    Голас «за» ад профілю {{actor}} для майго каментарыя {{comment}}.
+    Голас «за» ад профілю {{actor}} для вашага каментарыя {{comment}}.
   down: |-
-    Голас «супраць» ад профілю {{actor}} для майго каментарыя {{comment}}.
+    Голас «супраць» ад профілю {{actor}} для вашага каментарыя {{comment}}.
   cleared: |-
-    Адмена голасу ад профілю {{actor}} для майго каментарыя {{comment}}.
+    Адмена голасу ад профілю {{actor}} для вашага каментарыя {{comment}}.
 result.notifications.notice.follow: |-
-  Новая падпіска на мяне: {{actor}}.
+  Новая падпіска на вас: {{actor}}.
 result.notifications.notice.unfollow: |-
-  Адмена падпіскі на мяне: {{actor}}.
+  Адмена падпіскі на вас: {{actor}}.
 result.notifications.digest.heading: |-
-  Нядаўнія публікацыі ад профілю {{actor}} (мая падпіска)
+  Нядаўнія публікацыі ад профілю {{actor}} (ваша падпіска)
 result.notifications.digest.older_omitted: |-
   Старэйшыя публікацыі гэтага ўдзельніка не пералічаныя.
 result.notifications.digest.titles_omitted: |-
@@ -231,20 +231,20 @@ result.followers.following:
   other: |-
     Профіль {{profile}} падпісаны на {{total}} профілю. У гэтым спісе: {{shown}}.
 result.follow.now_following: |-
-  Цяпер у мяне ёсць падпіска на {{profile}}.
+  Цяпер у вас ёсць падпіска на {{profile}}.
 result.follow.no_longer_following: |-
-  У мяне больш няма падпіскі на {{profile}}.
+  У вас больш няма падпіскі на {{profile}}.
 result.vote.done:
   up: |-
-    Мой голас «за» для {{comment}} у тэме {{thread}} улічаны.
+    Вы прагаласавалі за {{comment}} у тэме {{thread}}.
   down: |-
-    Мой голас «супраць» для {{comment}} у тэме {{thread}} улічаны.
+    Вы прагаласавалі супраць {{comment}} у тэме {{thread}}.
   cleared: |-
-    Мой голас для {{comment}} у тэме {{thread}} адменены.
+    Вы адмянілі свой голас для {{comment}} у тэме {{thread}}.
 result.create_thread.done: |-
-  Мая новая тэма {{thread}} створаная ў форуме {{forum}}. Яе першая публікацыя — {{post}}.
+  Вы пачалі тэму {{thread}} у форуме {{forum}}. Яе першая публікацыя — {{post}}.
 result.reply.done: |-
-  Мой каментарый {{comment}} апублікаваны як адказ на {{parent}} у тэме {{thread}}.
+  Вы апублікавалі {{comment}} у адказ на {{parent}} у тэме {{thread}}.
 result.random.draw: |-
   ад {{min}} да {{max}}: {{number}}
 result.notes.listed:
@@ -265,15 +265,15 @@ result.note.heading: |-
 result.note.links: |-
   Спасылкі:
 result.note.created: |-
-  Новая нататка {{id}} захаваная мной.
+  Вы захавалі новую нататку {{id}}.
 result.note.replaced: |-
-  Тэкст нататкі {{id}} заменены мной.
+  Вы замянілі тэкст нататкі {{id}}.
 result.note.unknown_references: |-
   Гэтыя спасылкі не адпавядаюць ніводнаму профілю ці форуму:
 result.note.deleted: |-
-  Нататка {{id}} выдаленая мной.
+  Вы выдалілі нататку {{id}}.
 result.note.reset: |-
-  Тэкст нататкі {{id}} па змаўчанні адноўлены мной:
+  Вы вярнулі нататцы {{id}} тэкст па змаўчанні:
 result.failure.existing_thread: |-
   Існая тэма: {{thread}} у форуме {{forum}}.
 result.failure.existing_comment: |-
@@ -301,13 +301,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Гэты вынік недаступны.
 result.reply.without_parent: |-
-  Мой каментарый {{comment}} апублікаваны ў тэме {{thread}}.
+  Вы апублікавалі {{comment}} у тэме {{thread}}.
 result.create_thread.without_post: |-
-  Мая новая тэма {{thread}} створаная ў форуме {{forum}}.
+  Вы пачалі тэму {{thread}} у форуме {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  Новая тэма ад профілю {{actor}} у маім блогу:
+  Новая тэма ад профілю {{actor}} у вашым блогу:
 result.notifications.thread_post.followed.without_forum: |-
-  Новая тэма ад профілю {{actor}} (мая падпіска):
+  Новая тэма ад профілю {{actor}} (ваша падпіска):
 result.activity.thread.without_forum:
   one: |-
     Новая тэма {{thread}} ({{comments}} каментарый, рэйтынг {{score}}).
@@ -351,34 +351,34 @@ result.comment.upthread.opening: |-
   Пачатковы допіс вышэй не паказаны. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
 
 result.comment.upthread.my_opening: |-
-  Пачатковы допіс вышэй не паказаны. Гэта мой пачатковы допіс. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+  Пачатковы допіс вышэй не паказаны. Вы яго напісалі. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
 
 result.comment.upthread.none:
   one: |-
-    Колькасць ранейшых каментарыяў, не паказаных вышэй: {{count}}. У гэты лік уваходзіць пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, не паказаных вышэй: {{count}}. У гэты лік уваходзіць пачатковы допіс. Сярод іх няма вашых каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   few: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма вашых каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   many: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма вашых каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   other: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма маіх каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Сярод іх няма вашых каментарыяў. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
 
 result.comment.upthread.all:
   one: |-
-    Колькасць ранейшых каментарыяў, не паказаных вышэй: {{count}}. У гэты лік уваходзіць пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, не паказаных вышэй: {{count}}. У гэты лік уваходзіць пачатковы допіс. Вы напісалі іх усе. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   few: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Вы напісалі іх усе. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   many: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Вы напісалі іх усе. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   other: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Усе яны мае. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Вы напісалі іх усе. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
 
 result.comment.upthread.some:
   one: |-
-    Колькасць ранейшых каментарыяў, не паказаных вышэй: {{count}}. У гэты лік уваходзіць пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, не паказаных вышэй: {{count}}. У гэты лік уваходзіць пачатковы допіс. Вы напісалі {{mine}} з іх. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   few: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Вы напісалі {{mine}} з іх. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   many: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Вы напісалі {{mine}} з іх. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
   other: |-
-    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Колькасць маіх каментарыяў сярод іх: {{mine}}. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.
+    Колькасць ранейшых каментарыяў, якія не паказаны вышэй: {{count}}. Сярод іх пачатковы допіс. Вы напісалі {{mine}} з іх. Каб прачытаць, выклічце read_comment_by_id з ref {{topRef}} і значэннем {{next}} для includeParentComments.

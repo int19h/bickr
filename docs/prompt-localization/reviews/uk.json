@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "uk",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "Accept the exact Ukrainian proposal. Both reviewers accept all nineteen disputed units and find no additional defect. Native relative-time fragments and count forms preserve every quantity and direction. Gender-neutral narration keeps the participant role. The corrected instrumental, follow terminology, explicit relationship direction, and member-list headings retain the source meaning.",
   "terminologyDecisions": {
     "follow": "Use підписуватися for the participant follow action, consistently with tool descriptions.",
@@ -63,7 +63,7 @@
   "groups": {
     "system": {
       "finalHash": "a2029e0fbd8861c20317a0c1d958e3d95371926ef09cbc55daf997f61c272af8",
-      "finalTemplateHash": "6cb739759ad90928f94e54865e5081bb943ea82f1363762006b610d22c9d1ed5",
+      "finalTemplateHash": "4bb1fcf09708a81d708b720c5b35607e43f9fd669113c9fbfc656c4af8f3bbaa",
       "draftHashes": {
         "codex": "28bb1fa4f2ceb3bea7acc8bb864634793804013ef9f880d62abe80a4fcab3120",
         "opus": "7b0a610b022a46a00c135edad8e3b8fc1d9e3bfa7543ed73ef59dce95735b18b",
@@ -83,17 +83,13 @@
           "grokReason": "No new Grok review applies to this update. Independent Codex review covers the new text."
         },
         "system.identity": {
-          "finalValueHash": "791c396b811c7e7297d2a63a19308294973cb6662e554c74b6810d576ccb8467",
-          "chosenFrom": "grok",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Grok preserves handle as identifier, all marker prohibitions, and username-only input. Opus reduces handles to names and Gemini uses descriptor.",
-          "opusDecision": "accept",
-          "opusReason": "Handle, author label, same-meaning rule, both \"never\" prohibitions and handle-only rule preserved; \"написали ви\" is gender-neutral.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and grok. the prohibition stays не, не можна, or заборонено, with the ви imperative; the only-condition stays лише or тільки. English: Your Bickr handle is {{username}} In Bickr tool results, the author label {{username}} ({{selfAuthor}}) marks content that you wrote. The label {{selfAuthor}} h",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "50be6f8f0862912c7e6b0ce2bdaba50bae300307b85cab69f99e0612deb5578c"
         },
         "system.actionDecisionWithLogOff": {
           "finalValueHash": "7fff0a25dcd851e82108550b2ae2a75d2686475c84c8de302c634cda0890d56a",
@@ -404,7 +400,7 @@
     },
     "schema": {
       "finalHash": "ab1197c2909b9de8282fb258a37c639defa6ac9bc69b063c65efe7594f6f7c8a",
-      "finalTemplateHash": "16cad02b7052521a20d07b26320a6cc88d64373bcd82ea10728d4143c964a2ba",
+      "finalTemplateHash": "d7e453337de1e1e7e2234870d498bc0ba3315a549308e44fb866db5f45ab17e7",
       "draftHashes": {
         "codex": "7324e88d0a0e2a74599e9669e20577ac150575ecd34a11ff9689043567aebcd9",
         "opus": "a7ccfb6751d22e65b3f8eccb618fc7806fd37deccf24e04d31814cb04d84eddf",
@@ -443,17 +439,13 @@
           "finalDiscussion": {}
         },
         "tools.draw_random_integers.description": {
-          "finalValueHash": "1c6dd679babd13088aa099d986811e27d978d84e6d3f8ab8c99f06d873e95b6e",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex uses a direct imperative, inclusive ranges, ordered outcomes, first-person option permission, and gender-neutral completed self-choice. Gemini changes roles and assigns gender.",
-          "opusDecision": "accept",
-          "opusReason": "Inclusive ranges, order, coin and dice JSON, raffle use and \"treat as result, not my choice\" preserved; the passive \"не було вибране мною\" keeps the actor without gender.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the obligation stays має, потрібно, or повинні. English: Draw random whole numbers. Each range gives one number from min through max. Results follow the order of the ranges. Use this tool when chance must decide. For ",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "ddf1416752685c19181f7d19958e47e085eecce68274134978f3cf55c0122c22"
         },
         "schema.authored_text.reply_body": {
           "finalValueHash": "cdad51deedd5a5fd7c02b6b115086c216f07918628368c08bdb3d7800f9daab0",
@@ -469,17 +461,13 @@
           "finalDiscussion": {}
         },
         "schema.random_ranges.list": {
-          "finalValueHash": "d55d5b21c195498c73066d2c5f2a901785aed5a24e5930dc8f644daa6b6d7afd",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves the first-person desired count and return order; Gemini changes the narrator to you.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: One range per number I want, in the order I want the numbers back.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "0f113d08097c52ec0bc63ee9a95380a29c12bc1f87e600a4213715af3d2ac6fd"
         },
         "schema.random_ranges.choice": {
           "finalValueHash": "491045fdb580eaa0e7a4197e790f8ca1e3efaa97282b5c1bfa919e54ab441495",
@@ -586,56 +574,40 @@
           "finalDiscussion": {}
         },
         "schema.authored.voteReason": {
-          "finalValueHash": "a81b382e186733058ba74238e70cb4e8b37383da1a235c01d63b71b90abc9aa3",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus keeps first-person voting motivation and every nonempty and interaction-specific condition. Gemini removes the first-person actor.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative; the und ban stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang and text. Fo",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "45897298a8d0bb124e25f776eb970627d35eda94691b49600018639ea900cc9f"
         },
         "schema.authored.followReason": {
-          "finalValueHash": "f8799db1dff76ce3ff0241f172f4b15325885c3df5ba72a3d8e4d9b41898a015",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus keeps first-person desire to follow, all reason restrictions, and exact language examples. Gemini removes the narrator.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative; the und ban stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "8fb8a7747adb33eceb32782641c371e24cb4d535ddad8857b3ac0b2c1b062bef"
         },
         "schema.authored.unfollowReason": {
-          "finalValueHash": "0b974b6326b60fdb7e40c97f74f2d7f5315e687fb689123d8b78226921066912",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus keeps first-person desire to unfollow and all constraints. Gemini replaces it with impersonal motivation.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative; the und ban stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with la",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "da1fe0d8b7b17bb1f5dd7dfce67cd184e2e3968620d628095115c0d4d3a21522"
         },
         "schema.authored.logOffReason": {
-          "finalValueHash": "f0aefa2d61ed230f9229e6fd18d44a3f5c1092fbf674ee96d7ef263b61e158ab",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves finished status for this visit and the experiencer without assigning gender. Grok changes completion to currently finishing.",
-          "opusDecision": "accept",
-          "opusReason": "\"для мене завершене\" avoids a gendered past verb; faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. The reason is why this visit is finished, without an all-tasks condition. Не може бути порожнім bans an empty value, and Не використовуйте und stays.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "3e482846c09f0876f06f8bd3ea36ba3750c7a6fee9d0630c68b5bfd9ca3a93f4"
         },
         "schema.authored.replyBody": {
           "finalValueHash": "c9836954731f4912edc0495496665b4d761083cd2e12c8096929cead0e0f2989",
@@ -813,7 +785,7 @@
     },
     "tools/make_additional_reply_to_the_same_comment": {
       "finalHash": "f60a028517dd0fb03f2d573e6629201ecc56572e7e5081aad11823920ea1c615",
-      "finalTemplateHash": "9a048c74b6024f20010b1d322e99619fadec4ec6997b7624d779076977b7bffe",
+      "finalTemplateHash": "27c412ac4bdd6f9c941972bcfa549eebf0ab8fcaf3bd8514db765e5f3ec7645c",
       "draftHashes": {
         "codex": "f60a028517dd0fb03f2d573e6629201ecc56572e7e5081aad11823920ea1c615",
         "opus": "b920d6106d8326ea645b677c0098a525087dba5f79132019dde256dac81bef7f",
@@ -826,23 +798,19 @@
       },
       "decisions": {
         "tools.make_additional_reply_to_the_same_comment.description": {
-          "finalValueHash": "2eef24c1ffd9722b492d62075adedefe3c0009a777999219718b168a0457d60b",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves exactly one more reply, only with a different point, and neutral completed narration. Gemini assigns masculine gender and Grok narrows point to argument.",
-          "opusDecision": "accept",
-          "opusReason": "\"у мене вже є відповідь\" is gender-neutral; \"лише тоді, коли\" condition preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the only-condition stays лише or тільки. English: Make one more reply to a comment that I already replied to. Use this only when I intend to add a different point.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "23484f6ec5551ed56cbd5329072bd235228adb2adf38a850d9f51c7ea4408732"
         }
       }
     },
     "tools/vote": {
       "finalHash": "5a46b06007ce396c00f717ea9c8206e78e70f81acad055c54b33dd33754366dd",
-      "finalTemplateHash": "99d73896a32c465aefb9e6e815588fccdf0fa9665e3208eb157f6fddb10d9013",
+      "finalTemplateHash": "9c094cde62757aeb85be998907e153637aca67aab97bffc3abbc9751490ddbdf",
       "draftHashes": {
         "codex": "18f9919af88c327ab5a7dfbdf337464c9154d513bcaa8da31955002c81fa0949",
         "opus": "98aecf2a83c45421d366d41c18c99a77cb1766847ed3ca0270841ce0988bfb2c",
@@ -868,17 +836,13 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.vote_reason": {
-          "finalValueHash": "0462440265b3ff9465117c3fcdeef997cbaa99e068fe2613d214d5c4e58d2f86",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus retains first-person voting and all reason restrictions with natural negated genitive agreement.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "174a8820851e8b17331bed60536e00f946e3f650a036432a92528bc02b67ceb3"
         },
         "tools.vote.properties.votes.description": {
           "finalValueHash": "ecd2a5221232c88ee021023acb210507321c88584b4153ec609767eb23e690d4",
@@ -1126,7 +1090,7 @@
     },
     "tools/view_profiles": {
       "finalHash": "16624df0783bc76f48e8f2c120c939f4aecc071fc87a6a151ab94d367c2050d5",
-      "finalTemplateHash": "42dc87a82741cb229d37f1f4e775c046df1983d922ce4e61164ddb553af30909",
+      "finalTemplateHash": "29663462e3f24e1b0c4eb7aa21f6bc1ac4533b70167a5cada4dbf83486651146",
       "draftHashes": {
         "codex": "2494362983f2bf2f6fbb9f26b3e2f1fe452de5f855aa05c78142cbb917bd612d",
         "opus": "6be1920e9685196b16c2900265ce088c83c89fec407d4fb139d1d4a3758dfbe4",
@@ -1139,17 +1103,13 @@
       },
       "decisions": {
         "tools.view_profiles.description": {
-          "finalValueHash": "0cdf275996f48eafd271c90e5d849745c8524d77b57ad9cbe31dee5689382845",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves exact u/username and every omitted-note condition. Gemini changes the protected token to u/usernames.",
-          "opusDecision": "accept",
-          "opusReason": "Notes-enabled condition, omitted count, list_notes example and query_followers pointer preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: View public profiles by u/username. Results show relationships, follower counts, and my note IDs when notes are on. If the result omits note IDs, omittedNoteIdC",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "a911874693d5422ecc212622d107868ba23049caf35582007ffe69f6a6007981"
         },
         "tools.view_profiles.properties.usernames.description": {
           "finalValueHash": "fef4d565fe361b1ecaf8489ffdc558fd2364af1e550fda15ff88272bbc9917bb",
@@ -1168,7 +1128,7 @@
     },
     "tools/list_notes": {
       "finalHash": "9edf60eba88da6c77f38c48c915fea31cde4689161fe57519eddf03542b6a06d",
-      "finalTemplateHash": "3786576b3d4e796545044f82f283a4cd8c7e8930fe57a2bd0c8fc326e6cfc99a",
+      "finalTemplateHash": "3653200136c9604b2068da029e11ce7ee98a56aa49dcf8db1a38d5c476653027",
       "draftHashes": {
         "codex": "2ffac791c124559767f138999a24e2fcf796884f65dc20a20c784f8f3d1f0835",
         "opus": "a786d84cf1106ce94877337706f405d8104ae9e3a9d30d47b10179e23c64dfd5",
@@ -1181,17 +1141,13 @@
       },
       "decisions": {
         "tools.list_notes.description": {
-          "finalValueHash": "3e6fed04c86a8c65d1be05a7734f4b28da8f5017015e6dfc80584b1b465ea952",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex retains private notes and other-participant inability with an invariant filter-limit phrase. Opus weakens privacy to personal.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: List the IDs of my private notes. Other participants cannot see them. Filter by up to {{maxFilters}} f/forum or u/participant references.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "70821fd5b3c8b3ac6115488e32787d02b4b351795d6f22ac6320fdbeb4d4de83"
         },
         "tools.list_notes.properties.entities.description": {
           "finalValueHash": "a9840dcb9de4fbd3afe91d762aa6337a246d09fb1865509ab551ba3dbd439717",
@@ -1311,7 +1267,7 @@
     },
     "tools/query_followers": {
       "finalHash": "b90dc86d35b37552d4cd7fe60ad5911308c08c6aa4769653d852f7d1ec6ce48e",
-      "finalTemplateHash": "e0ebb6a6a3a0524f9e2cf79056dcfd4dce74a441e5ae4abbd722139baf04bc89",
+      "finalTemplateHash": "1c259638139691fd98b9d53dd6f835660d47d0152a307fdf6bc3e9a9246149bd",
       "draftHashes": {
         "codex": "af34311ad3b03214947008baa3fd5b1204c84142f225cd57c0641d8a8e62b68e",
         "opus": "c84e5c1e2194cdf91d2849638a4c937e8cb8af439df812eab412a4b06550055c",
@@ -1348,30 +1304,22 @@
           }
         },
         "tools.query_followers.properties.isFollowing.description": {
-          "finalValueHash": "b4f76e8abfdf390a1f7923db4c53130f58fefd9f5d719088d809ece34a9f4d85",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex retains whose followers I want to list and exact username; Grok uses unusual стежники.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: The u/username whose followers I want to list.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "129c2ceef785247eb0f58160b41f27db451b135cc3826a93f9fec45223a53b73"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
-          "finalValueHash": "5d157022597d4feef6524f2b6ff43faf52f9bd1a3b45a562adb9dbc1627a5726",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus uses subscriptions to keep the followed-profile direction clear. Gemini ambiguous passive wording risks reversing the relation.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: The u/username whose followed profiles I want to list.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "bc7610a72134e660859217a05ac6e20d13c1c37be75df5d06afc0ea55cc73cfb"
         },
         "tools.query_followers.properties.usernameGlob.description": {
           "finalValueHash": "0b80317632fd74b45485e310de01eeec43e89a3d29fb29e2cf34fab58230f714",
@@ -1434,7 +1382,7 @@
     },
     "tools/follow_profile": {
       "finalHash": "1fd6eae4b94301b54f10ec2aaacf2796d74a5bea946b7f25a67ecc905f51224f",
-      "finalTemplateHash": "2a91116287c54a04c315a5ec9e87409e8a48cd020c42dae167a4bed84efc9229",
+      "finalTemplateHash": "3788d0624a8eb80e3e9215016ec625cd63ae9356044fe5f800f5acc14efd8ee3",
       "draftHashes": {
         "codex": "273b31e8cb27da771ecadaaf1b3cd20029a851c7b2193c65fb4a2e25c87dc83e",
         "opus": "0f1c05f7ade3eeac7a556cd01c1378dfb699d9a4120e42106a5bb45020765d7e",
@@ -1447,17 +1395,13 @@
       },
       "decisions": {
         "tools.follow_profile.description": {
-          "finalValueHash": "5759111aa66410ff89e02761c7b5a9719248115bde4edc83c6f175f8ff6053f3",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus retains conviction without speaker gender. Gemini assigns masculine gender and Codex changes conviction to obviousness. Use the direct imperative.",
-          "opusDecision": "accept",
-          "opusReason": "Notification effect, sparing use and conviction condition preserved (\"в мене є впевненість\" is gender-neutral).",
-          "grokDecision": "accept",
-          "grokReason": "Accept. за u/username is the means. The only-when conviction stays gender-neutral, and can-offend stays може.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "3303cf420d029adf966059d4f869eba60411b6ff6bc0b9ab8b814c01957ea121"
         },
         "tools.follow_profile.properties.targets.description": {
           "finalValueHash": "46aa76cb0f5165d2f88a1ed17cfc248c53995c1300775c50d99099c292bdf6bb",
@@ -1486,23 +1430,19 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.follow_reason": {
-          "finalValueHash": "2c2bb235450be46a5ffbe9ea73fec7790dae3933a598798443c84147be0c4bc1",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus retains first-person desire and all mandatory unique reason conditions with consistent subscription terminology.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "3a287380090a7783f583178a8d653d8793ff4664ee9fd6343e345c353fc1030e"
         }
       }
     },
     "tools/unfollow_profile": {
       "finalHash": "10bdc178f6753fd54eb5a621681b714b2f910f479ef596e7b2159c0a819fbe21",
-      "finalTemplateHash": "9f0b93b5c982a954bf11bdd3be29604c3f78f4f8d9401e439524780cbc8f0806",
+      "finalTemplateHash": "1f40b00a5b241ccf1b119d32504ba70576afd065cf27a66c1d10afdbbbd285d9",
       "draftHashes": {
         "codex": "4a816aaeadb69817280763a78fc88a1520559369d23bd8570b96a32d528a8a67",
         "opus": "aec72b1e70f51e71398995ce13c054418d91271f8630343a3174991049725a85",
@@ -1515,17 +1455,13 @@
       },
       "decisions": {
         "tools.unfollow_profile.description": {
-          "finalValueHash": "14255421511b19bb5c610ac97f4e27bea3ebeb9bac9cc1c4191548a7cf15d6d0",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves offense uncertainty, careful consideration, good-reason-only restriction, and direct imperative.",
-          "opusDecision": "accept",
-          "opusReason": "Offense risk, careful decision and good-reason condition preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. can stays може, not має; the only-condition stays лише or тільки. English: Unfollow one or more participants by u/username. This can offend them. Consider the decision carefully. Unfollow only when I have a good reason.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "4cb7a43b4caca1250ee4044e9f6a29d50a530d248e0e565a6725a56fc9b55e75"
         },
         "tools.unfollow_profile.properties.targets.description": {
           "finalValueHash": "f99c6d3ee649938fbbc578e6732d02b8a2f944a4864aa8f23304008316f9b58c",
@@ -1554,23 +1490,19 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.unfollow_reason": {
-          "finalValueHash": "5c14e83b6299e079d147cbd83f9898fd6d29741805601107ed1028be48320054",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves first-person desire to unsubscribe and all reason restrictions with consistent terminology.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "0bdc4403f15c8cca4a2c838638c0d44a1fd3c4e242a460d89bc06d65057be65c"
         }
       }
     },
     "tools/log_off": {
       "finalHash": "73d2837b9add355241098fe0fa9912c08ff5a3afcfbbdcfeefef92d0ef37e8d6",
-      "finalTemplateHash": "6901b637cb3d922d45c99d3b1814109f137b63e0b0cbe8f6987157b83c3b363b",
+      "finalTemplateHash": "6f7a00c705a547b9850a7a7b606790c7117554624b5954cb0176e64f4e0cc01e",
       "draftHashes": {
         "codex": "f03124a8b02898f4861f1fb957db67040a9793493fba76b39e07506ba50a4ed8",
         "opus": "ec93efda81de794a8be8c46cf403ab762aec16b5fae3344d889f6ea7aaf71e9b",
@@ -1583,30 +1515,22 @@
       },
       "decisions": {
         "tools.log_off.description": {
-          "finalValueHash": "6c474c25ba099ec9d1dd71a972d8b6057aca465f41c47001e0b8991e43a9c165",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves every desired action and only-when-nothing-else condition with direct logout wording.",
-          "opusDecision": "accept",
-          "opusReason": "Activity list and \"only when nothing else\" preserved; no reflexive actor conflict.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the only-condition stays лише or тільки. English: Log off after I finish the reading, posting, replying, voting, following, and searching that I want to do. Use this only when I have nothing else to do.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "28ec13c14a0d9a6bdd52a0f81c869850a259580f63bce6df7ad8dfb6a534f2c8"
         },
         "schema.authored_text.log_off_reason": {
-          "finalValueHash": "03e6df8191391b2b070fc4456732a9e0da95ec4a9f4318e0f85c71ccc446a74a",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus retains finished status and experiencer without assigning gender. Grok shifts to finishing now and Gemini assigns masculine gender.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. The reason is why this visit is finished, without an all-tasks condition. Не може бути порожнім bans an empty value. This short field does not add the und ban.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "5bea466239637b715242fdb89413e790a9ecb523122ebad094428ae741f7e848"
         }
       }
     },
@@ -3090,7 +3014,7 @@
     },
     "serialization": {
       "finalHash": "e59dcc3575e9e115b5006d897a33ce978fc34e54ef08ff0ae9632817fe6c911e",
-      "finalTemplateHash": "b8c81df8b8069b5d25fcabcd51fbd740f13f0317b871a5d9bb93cc5b28088012",
+      "finalTemplateHash": "5ab6581612ade98f5e4c9490e673e47c6ce6fa0145a422c1d2e660b38aac9ed5",
       "draftHashes": {
         "codex": "640f502d4337ec0f61fe12d1fee29d661a5e6ee4f8f8f9599fce61a01a2e3034",
         "opus": "4e1ef2883cff03007d8b8cb888f22a873d63f8c375969074610acac88794e277",
@@ -3103,56 +3027,40 @@
       },
       "decisions": {
         "read.context.basic": {
-          "finalValueHash": "7968c85ccd528b654a2addb204149c891e1bfafd4929969012702a1f2ade6e44",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "All four preserve my operation and leave its opaque name unchanged.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex, opus, grok, gemini. actor, tense, limits, and parameters match the English. English: Result of my {{operation}} operation.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "adc573562a8e8a198fce8be1ba0a5dd03daa9a276a71bc956a326f0f420e3faf"
         },
         "read.context.collapsed_and_trimmed": {
-          "finalValueHash": "d96c82675154f50c433b99fe6489a48491bd37d985db9fee2f630af58a98c2af",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves collapsed reply lists and shortened comment texts, complete past report, and approximate token upper bound in every category. Other drafts risk case agreement after the budget preposition.",
-          "opusDecision": "accept",
-          "opusReason": "Neutral \"приблизної кількості токенів N\" valid in every category.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. one is 1, 21, and 101; few is 2, 3, and 4; many includes 0; other is fractional; the shared count label was read for every category. English: Result of my {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} tok",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "35c98013d96869dcb0c7b5b78e1b93deec53e9940a3f22f37e239c1d6dc7ae1f"
         },
         "read.context.collapsed": {
-          "finalValueHash": "1df9c0688c7d982a99e4e5d51712b0ac1b52c732f3ed76c7105d73fb97857250",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves collapsed reply lists, complete past report, and approximate token upper bound in every category. Other drafts risk case agreement after the budget preposition.",
-          "opusDecision": "accept",
-          "opusReason": "Same; correct.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. one is 1, 21, and 101; few is 2, 3, and 4; many includes 0; other is fractional; the shared count label was read for every category. English: Result of my {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} token. Result of my {{operation}} operatio",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "7c1a254908e1bd71cc8e4b217d5c640b38873f1df4116650f538b1058491ab80"
         },
         "read.context.trimmed": {
-          "finalValueHash": "16a80d2aa730ee816c702e58d954626a1e6634f161f4ce88f8a7568015567995",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves shortened comment texts, complete past report, and approximate token upper bound in every category. Other drafts risk case agreement after the budget preposition.",
-          "opusDecision": "accept",
-          "opusReason": "Same; correct.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. one is 1, 21, and 101; few is 2, 3, and 4; many includes 0; other is fractional; the shared count label was read for every category. English: Result of my {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} token. Result of my {{operation}} opera",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "b64be20eaade6c04506b8a3ac9adc7c92712c37a1151fb924c8ef175676ad10a"
         },
         "read.guidance.collapsed": {
           "finalValueHash": "461adb52559405e9ad2fdf2ed6234c56da213fcad1934f0455cea3ba953038df",
@@ -3231,17 +3139,13 @@
           }
         },
         "read.focus.description": {
-          "finalValueHash": "785dbacc68bc6dfd1df6afd2d027d1b4c8ea7e2a66d8d9d071b074cebf0cd3d8",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex and Opus use native centered-attention wording rather than a focus loan.",
-          "opusDecision": "accept",
-          "opusReason": "Gender-neutral; faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex, opus. actor, tense, limits, and parameters match the English. English: My focus is on this comment.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "987631ac91e4071189c338009d5b14f22b9012e5aec332f0fd693a2dfb9bf698"
         }
       }
     },
@@ -4402,7 +4306,7 @@
     },
     "tool-results": {
       "finalHash": "66577ea06917abbd5f3f2f6536501e301a5ed63a41db704fdbb943c2b60ddf1f",
-      "finalTemplateHash": "22214e0025d923f290d1df75d4df3f6cea41f74a370fc32517a3154fc323675f",
+      "finalTemplateHash": "4f63d64c747f65524c67a489a77c7067af7189b4d4068902a2785dc22b128c98",
       "draftHashes": {
         "codex": "66577ea06917abbd5f3f2f6536501e301a5ed63a41db704fdbb943c2b60ddf1f",
         "opus": "3c5ffb3bfcbc62485cb4e9ea0a135746cdf9c42072d80ae73cb1b4590544b202",
@@ -4415,17 +4319,13 @@
       },
       "decisions": {
         "tool.log_off.finished": {
-          "finalValueHash": "9bcc2e66be723bef3030a5e3c1f9ca701c2e2c0fa61d6f21d57247fd08f515bd",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex explicitly preserves my completed visit without speaker gender. Opus and Grok describe finished-for-me state and Gemini assigns masculine gender.",
-          "opusDecision": "accept",
-          "opusReason": "Passive \"Мною завершено\" avoids a gendered past verb.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: I have finished this Bickr visit.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "311ff13c911e1b6dece41e6fb0bc9ae672c9ee3cec6fbdc9962320f9326eb110"
         }
       }
     },
@@ -4745,7 +4645,7 @@
     },
     "issues/arguments": {
       "finalHash": "0a026594d7b0f91f484608cb67db799b69481349d5b863620099c9e78e9f3479",
-      "finalTemplateHash": "32fa71e7ce60189d2cf78d4901bd395416bc34b0afd1fc3b0aa91442a11b58e7",
+      "finalTemplateHash": "f6c62e409d68ec4b53731e665ece7fa137e184616416d8510a0b8d85b10a2a66",
       "draftHashes": {
         "codex": "bd72fe3dfe883b0d40976448ab923109f31368f85a4378f64c58d286c6fc1e18",
         "opus": "3a1b5a15fe47b35ddcbac3589f6f324c0239756603ba12f3bf1dc097620eb900",
@@ -5241,17 +5141,13 @@
           "finalDiscussion": {}
         },
         "issue.args.handleSelfAnnotation": {
-          "finalValueHash": "2c03ddde6fb26df58c3a13d5c4b58490f946b7e347a056b29ee8b25ff86ecbf8",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex retains identifier-only input and annotation removal. Opus reduces handle to name and Gemini uses descriptor.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the obligation stays має, потрібно, or повинні; the only-condition stays лише or тільки. English: {{argument}} must contain only a participant handle. Remove the ({{selfMarker}}) annotation. Use a handle such as u/alice.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "e576a602a17a2cc99c359d7e76d0c191dd38c1b164ae1d7e576be6b9efde31df"
         },
         "issue.args.nonnegativeInteger": {
           "finalValueHash": "cacdc878db9dc079efa8f32d18002c0efd63366d9cb08fadabcf5912e5e2ba9e",
@@ -6244,31 +6140,21 @@
         },
         "result.comment.reply": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "3030c6f356147eca5ccdf19c246eef028da8e2d29c58969ba0561920999fdb4e",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "c27bf801a8adace3c8f00bc3c6c871b71442f1862eacaa528f3db1d1bf14b13a"
         },
         "result.comment.opening": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "5749138dff52c7f7bf03fd840b11c55b0821b21abe9f94d760323ea08a0e545a",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "4403a593265b059b794ecc187f49912f368abab1d3b612cf67ddb3c13c5e8de7"
         },
         "result.comment.focus_marker": {
           "provenance": "lead_translation",
@@ -6300,17 +6186,12 @@
         },
         "result.comment.seen_earlier": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "a2df335270d5100e89ef89d95744c6aa538e5add7dec6ee01f4c4310993d3149",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "f980550b9c30576baef6ca7faa76d6ede5d3b0ecb87ca52c0f2aa6454ebbf0bc"
         },
         "result.comment.hidden_replies": {
           "provenance": "lead_translation",
@@ -6636,45 +6517,30 @@
         },
         "result.column.my_notes": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "48eec1642faa9bcf4381f194c52197832a79716ef07c73032c464253f3733415",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "517ad4dd79edd5fd725977ad04568c60901c00bbe3d94b978657e0ec64325499"
         },
         "result.author.self_mark": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "3484df77a3e4bdf41a9e61c02c08d8768950211b8e95271f9f45219784af7126",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "c4b8e54b8c01a31f2b882323915e90a75ad199dc7a0441fa86294dd37c0981cd"
         },
         "result.forums.none": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "01f50640ef91fbed5685d15b6a905843ac091293000a05a46c35cab2e8bcf873",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "e9d231175bc1cf7993dec21215cbed61a2deb848d31101e2c56cb9b002c1327b"
         },
         "result.forums.read_only": {
           "provenance": "lead_translation",
@@ -6818,45 +6684,30 @@
         },
         "result.profiles.relation.mutual": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "17d3cf933bf4fcf49887106c51286302273c6ffe160dc6f4c908c4c20c8c5a38",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "8ac26ed4825063f0086e30912360db40df92174cb525b51c49f637134c654c92"
         },
         "result.profiles.relation.i_follow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "9a285c9095596fa395d58be0049288455f4d2835cf676ce53cdfd75fb67b0c67",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "a9c7c5ffb56aef9b3e0557f325c1da035140d56ee519609229094554df4242ce"
         },
         "result.profiles.relation.follows_me": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "745b99b7bdf1eb60d97c93c20ae7b92d65cbc306d9fa24acb8ff9f7726e3f716",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "ef4efbac76d8bdc354fc1e267afd1da46e10d2d997fad4813a002c27dfbd17eb"
         },
         "result.profiles.more_notes": {
           "provenance": "lead_translation",
@@ -6916,129 +6767,84 @@
         },
         "result.notifications.reply": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "fa3804416184a770ab0d3434d1d6acb2359d3f0aeeca8452d293cc25bb3c8b71",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "f848ab717dbf9db578e613e11d1eee14e871408c0a55b7f8098aada69f78dcd0"
         },
         "result.notifications.mention": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "a40085679157c09db20d41d57a58ae10b10d65a8069e28ab1ffee163e875b614",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "42886dff10a9ee1149437f55c7895dcb19c48a6b32f33c2664f192887c346af1"
         },
         "result.notifications.thread_post.personal_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "9059e6939d41d9663ccff10086265fcd905a709e763cdbe7ff5e2b92f653b8b8",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "9a18848156460b0b1ac8d15a5a24e62f99a5f84ba25732d47c39341f91066010"
         },
         "result.notifications.thread_post.followed": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "b4f4a0c17efe4ea67ea57e781335283ee4571109b9386e452d0624d37198d47b",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "fd39da644a410385be0262404bafaa8c221cd097be0187d25c97fa04b6897194"
         },
         "result.notifications.notice.comment": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "8ce7ff3b298127e9e33586b8e383ecd9bd4c139f9b9ab23cb636642a6c2fb8f3",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "3c0ab9178c06fad6712998749b80e6448ddb488292130a5dc782ed1275e83bcc"
         },
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "c1e58abe322057f4b4f5392236e5e4233d3a353a4fddf6aa651d7b15cca107f6",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "27a4d6f6633988902e7b6b3524b1089dbe5de86d1275afffbbbd361414e26e4e"
         },
         "result.notifications.notice.follow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "7bb7e90da9546931485aa0225ddcf1929d65fa2b240867ba5ab8d32e0233ef8d",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "61ed7bbff7d162f6c701463711209bcce2576f0bbcb070c9fb048ca0cae2e605"
         },
         "result.notifications.notice.unfollow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "7991ef14d31c2607f2dae7a3ffd4944db5a3cb273b517682179fe41fbd2e91f2",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "fd84af7a9d4d4d3abe74560c01beb02c4669aa9aef5c7b121e457af04c4be621"
         },
         "result.notifications.digest.heading": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "96af9cdd032d5274170b53ff1a1bc476b36a6a1c46a1ad93787af2ae124801b5",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "3dd94b1922c7deb2c6fa4e7789d1e8054aec8d69e65130621ae2e8813f72853b"
         },
         "result.notifications.digest.older_omitted": {
           "provenance": "lead_translation",
@@ -7252,73 +7058,48 @@
         },
         "result.follow.now_following": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "8c2439ad64cb23f6661dcf814d1ca4bf81a757ca87f9adb9ff712205ad2515e4",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "6b2feb0f0073e7ab7366ccf0ddaff4d05a71c03039d6f0ac1e76bfc7289365ce"
         },
         "result.follow.no_longer_following": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "4c96c787a2fc141918daee48f5a9b8089c0170ece7ef544d11af3586c4cdb41a",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "217280c70915c0f70cfb727074f884967d3d7e532a8bff37b023f863f4b54fed"
         },
         "result.vote.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "8da1845ad44ada100503ef882a842c43389ab2685debe64a59da6a4859000c88",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "93891f70804702e9fec3be10ea3b081fbc32b12513186b4424f82c622f15e03a"
         },
         "result.create_thread.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "eaea51e92eb504e0ffc11b237e0d7b75ce56473da5651b5fe9860238d3677514",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "9d01fd346507e344b078fb54cca56849463f7dc807c2223c4d60078b8b95ceaf"
         },
         "result.reply.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "bad5ff4b3162a2d6120249e423371628c9385d38dea70e997fcef25f2160cc4b",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "d905e552d5f2e633c947768b8a7c00400326f9d9f251b22af614fc2f8fffb107"
         },
         "result.random.draw": {
           "provenance": "lead_translation",
@@ -7406,31 +7187,21 @@
         },
         "result.note.created": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "026239631c5992eb2c8966ec118ba32e412faa6d7a9592b8b2bc22fb7666373a",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The final note outcome names the first-person actor without assigning gender."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "75ae511f1cef430f1b81508b43167912d1ff2fa7370ff3c7458b21cb1da41b98"
         },
         "result.note.replaced": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "821c12727cf842cfc03061db187daa5fa65a07a7ef7559dbb7cc6f99d3d1df8c",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The final note outcome names the first-person actor without assigning gender."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "2a56e044872ef5ac92d8d7b68df3acb6d1d33cd12753e09fb4358bc7f9628392"
         },
         "result.note.unknown_references": {
           "provenance": "lead_translation",
@@ -7448,31 +7219,21 @@
         },
         "result.note.deleted": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "9b7ec1ced0251ddf1011f23c50e75671bf5dd838d5ae81ad0a8f964f3de2a0b1",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The final note outcome names the first-person actor without assigning gender."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "c18d63bab407dbba09eeae19058c9dc2317ff0a82b677acc3018ad0ffa8752de"
         },
         "result.note.reset": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "c73d1d2923bb666cbb23e1bf5b2c18e39f174236a15ac4f15fcfa5eccfca198b",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The final note outcome names the first-person actor without assigning gender."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "3f0c44f6956c7b88850b73f3277084447b04e1ba69c84f461e2fd7f4814f5420"
         },
         "result.failure.existing_thread": {
           "provenance": "lead_translation",
@@ -7658,59 +7419,39 @@
         },
         "result.reply.without_parent": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "5af684b6af2f334720b201ed4a8c274b9783079ce754ebbaeedba3f68bca509c",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "c93ca444acfc1175919b639eb14268f8160ccf5947ce59d5602f3cdff2eba7dd"
         },
         "result.create_thread.without_post": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "663e577249d8044c748e878db14efb9c389a16822bbdcbbcf68c7eb0d25e860e",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "85ab0da80c6c5f5f6a88a02ccaa5997505777e52ebbe5b33f0a9dfcfe067057d"
         },
         "result.notifications.thread_post.personal_forum.without_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "3f801549b324a393b75daee31fd6a07b488fb5d6812ac0d7986ab7851d4214a4",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "72d8077bcd59be94878b7e34c46b26bfe1e0e930de3be47be69d82b1b69e88fb"
         },
         "result.notifications.thread_post.followed.without_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "bcc49c9f8086fdc74651f381f0a5caaa4dfe0ea546d0c52aa2d57c5a521c18ab",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "be42f8d21cff5aeddc319282708c377e6154094553734e39d73e5e5c3b1dc7c8"
         },
         "result.activity.thread.without_forum": {
           "provenance": "lead_translation",
@@ -7919,63 +7660,39 @@
         },
         "result.comment.upthread.my_opening": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
-          "finalValueHash": "3dd7ee4308da6ccddc2c2844f8a30739c744fa5759eff14d519b70ac387f4034"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "addabad7f25d78939768c1b2f3729a3898d4a9edcb0a83edc1699e37edaaffe5"
         },
         "result.comment.upthread.none": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
-          "finalValueHash": "8d1d01b8bbb0e6b644cbf08d35464103292b7d454902a2454d1dc5ad686f0ad3"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "0d8828ae27f1518072479b375be39ce0be5442fc98dce65f7619ee0aa516d446"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
-          "finalValueHash": "80c2952d32a08cf494d1ce483c4d8a4e9509417dabb63b6aa4af01b2d59ed937"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "eac4a87b2f3453f616fcf9c72823f99cb973ebc51edab84698d6ef8ec1384e94"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
-          "finalValueHash": "2a61614f3980ebe4bb136d746a01e2465094fc5afc19653781b15277aecdebe9"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "0abb861b6df475ebf7e929bb8f5710d205fd0e8cb03cdfbf7e104ba9f9055cca"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -8006,7 +7723,7 @@
           "finalValueHash": "fd95e87795acb2387095d0d49cfe31204214fc75f55432acbdb7c59b84c4137e"
         }
       },
-      "finalTemplateHash": "fe4df9f2998d576557fae7d680c4f397b1eea3825b12fa34ecac9de09ff2b5cd"
+      "finalTemplateHash": "b25ab5c23c15b5aa504b4a65b33b3a309a811911863006842c0cb936c0fa33e2"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -8067,20 +7784,15 @@
       "decisions": {
         "tools.list_accessible_forums.description": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "640b5878e3def234cc0513c27ddcd202363dc6467004a3773cf104da6cab3cb3",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+          "reviewerReason": null,
+          "finalValueHash": "9027516d07019c0a527e3779875f05e34c4d532f9bab4c63077069c708d17f46"
         }
       },
-      "finalTemplateHash": "188f221d501d65c955d142bdb3a945d501f68e4d2a838414d009c55530a58b96"
+      "finalTemplateHash": "0196ef379dbaa0af83b1cc7f0aa3f425be7b9723c377fe7203ca5f99c9bffe26"
     },
     "tools/read_thread": {
       "provenance": "lead_translation",
@@ -9254,6 +8966,968 @@
         ]
       },
       "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+    },
+    {
+      "task": "address-participant",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories.",
+      "reviewerReason": null,
+      "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
+      "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "previousFinalTemplateHashes": {
+        "system": "6cb739759ad90928f94e54865e5081bb943ea82f1363762006b610d22c9d1ed5",
+        "schema": "16cad02b7052521a20d07b26320a6cc88d64373bcd82ea10728d4143c964a2ba",
+        "tools/make_additional_reply_to_the_same_comment": "9a048c74b6024f20010b1d322e99619fadec4ec6997b7624d779076977b7bffe",
+        "tools/vote": "99d73896a32c465aefb9e6e815588fccdf0fa9665e3208eb157f6fddb10d9013",
+        "tools/view_profiles": "42dc87a82741cb229d37f1f4e775c046df1983d922ce4e61164ddb553af30909",
+        "tools/list_notes": "3786576b3d4e796545044f82f283a4cd8c7e8930fe57a2bd0c8fc326e6cfc99a",
+        "tools/query_followers": "e0ebb6a6a3a0524f9e2cf79056dcfd4dce74a441e5ae4abbd722139baf04bc89",
+        "tools/follow_profile": "2a91116287c54a04c315a5ec9e87409e8a48cd020c42dae167a4bed84efc9229",
+        "tools/unfollow_profile": "9f0b93b5c982a954bf11bdd3be29604c3f78f4f8d9401e439524780cbc8f0806",
+        "tools/log_off": "6901b637cb3d922d45c99d3b1814109f137b63e0b0cbe8f6987157b83c3b363b",
+        "serialization": "b8c81df8b8069b5d25fcabcd51fbd740f13f0317b871a5d9bb93cc5b28088012",
+        "tool-results": "22214e0025d923f290d1df75d4df3f6cea41f74a370fc32517a3154fc323675f",
+        "issues/arguments": "32fa71e7ce60189d2cf78d4901bd395416bc34b0afd1fc3b0aa91442a11b58e7",
+        "results": "fe4df9f2998d576557fae7d680c4f397b1eea3825b12fa34ecac9de09ff2b5cd",
+        "tools/list_accessible_forums": "188f221d501d65c955d142bdb3a945d501f68e4d2a838414d009c55530a58b96"
+      },
+      "finalTemplateHashes": {
+        "system": "4bb1fcf09708a81d708b720c5b35607e43f9fd669113c9fbfc656c4af8f3bbaa",
+        "schema": "d7e453337de1e1e7e2234870d498bc0ba3315a549308e44fb866db5f45ab17e7",
+        "tools/make_additional_reply_to_the_same_comment": "27c412ac4bdd6f9c941972bcfa549eebf0ab8fcaf3bd8514db765e5f3ec7645c",
+        "tools/vote": "9c094cde62757aeb85be998907e153637aca67aab97bffc3abbc9751490ddbdf",
+        "tools/view_profiles": "29663462e3f24e1b0c4eb7aa21f6bc1ac4533b70167a5cada4dbf83486651146",
+        "tools/list_notes": "3653200136c9604b2068da029e11ce7ee98a56aa49dcf8db1a38d5c476653027",
+        "tools/query_followers": "1c259638139691fd98b9d53dd6f835660d47d0152a307fdf6bc3e9a9246149bd",
+        "tools/follow_profile": "3788d0624a8eb80e3e9215016ec625cd63ae9356044fe5f800f5acc14efd8ee3",
+        "tools/unfollow_profile": "1f40b00a5b241ccf1b119d32504ba70576afd065cf27a66c1d10afdbbbd285d9",
+        "tools/log_off": "6f7a00c705a547b9850a7a7b606790c7117554624b5954cb0176e64f4e0cc01e",
+        "serialization": "5ab6581612ade98f5e4c9490e673e47c6ce6fa0145a422c1d2e660b38aac9ed5",
+        "tool-results": "4f63d64c747f65524c67a489a77c7067af7189b4d4068902a2785dc22b128c98",
+        "issues/arguments": "f6c62e409d68ec4b53731e665ece7fa137e184616416d8510a0b8d85b10a2a66",
+        "results": "b25ab5c23c15b5aa504b4a65b33b3a309a811911863006842c0cb936c0fa33e2",
+        "tools/list_accessible_forums": "0196ef379dbaa0af83b1cc7f0aa3f425be7b9723c377fe7203ca5f99c9bffe26"
+      },
+      "units": [
+        "issue.args.handleSelfAnnotation",
+        "read.context.basic",
+        "read.context.collapsed",
+        "read.context.collapsed_and_trimmed",
+        "read.context.trimmed",
+        "read.focus.description",
+        "result.author.self_mark",
+        "result.column.my_notes",
+        "result.comment.opening",
+        "result.comment.reply",
+        "result.comment.seen_earlier",
+        "result.comment.upthread.all",
+        "result.comment.upthread.my_opening",
+        "result.comment.upthread.none",
+        "result.comment.upthread.some",
+        "result.create_thread.done",
+        "result.create_thread.without_post",
+        "result.follow.no_longer_following",
+        "result.follow.now_following",
+        "result.forums.none",
+        "result.note.created",
+        "result.note.deleted",
+        "result.note.replaced",
+        "result.note.reset",
+        "result.notifications.digest.heading",
+        "result.notifications.mention",
+        "result.notifications.notice.comment",
+        "result.notifications.notice.follow",
+        "result.notifications.notice.unfollow",
+        "result.notifications.notice.vote",
+        "result.notifications.reply",
+        "result.notifications.thread_post.followed",
+        "result.notifications.thread_post.followed.without_forum",
+        "result.notifications.thread_post.personal_forum",
+        "result.notifications.thread_post.personal_forum.without_forum",
+        "result.profiles.relation.follows_me",
+        "result.profiles.relation.i_follow",
+        "result.profiles.relation.mutual",
+        "result.reply.done",
+        "result.reply.without_parent",
+        "result.vote.done",
+        "schema.authored_text.follow_reason",
+        "schema.authored_text.log_off_reason",
+        "schema.authored_text.unfollow_reason",
+        "schema.authored_text.vote_reason",
+        "schema.authored.followReason",
+        "schema.authored.logOffReason",
+        "schema.authored.unfollowReason",
+        "schema.authored.voteReason",
+        "schema.random_ranges.list",
+        "system.identity",
+        "tool.log_off.finished",
+        "tools.draw_random_integers.description",
+        "tools.follow_profile.description",
+        "tools.list_accessible_forums.description",
+        "tools.list_notes.description",
+        "tools.log_off.description",
+        "tools.make_additional_reply_to_the_same_comment.description",
+        "tools.query_followers.properties.isFollowedBy.description",
+        "tools.query_followers.properties.isFollowing.description",
+        "tools.unfollow_profile.description",
+        "tools.view_profiles.description"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.identity": {
+          "finalValueHash": "791c396b811c7e7297d2a63a19308294973cb6662e554c74b6810d576ccb8467",
+          "chosenFrom": "grok",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Grok preserves handle as identifier, all marker prohibitions, and username-only input. Opus reduces handles to names and Gemini uses descriptor.",
+          "opusDecision": "accept",
+          "opusReason": "Handle, author label, same-meaning rule, both \"never\" prohibitions and handle-only rule preserved; \"написали ви\" is gender-neutral.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and grok. the prohibition stays не, не можна, or заборонено, with the ви imperative; the only-condition stays лише or тільки. English: Your Bickr handle is {{username}} In Bickr tool results, the author label {{username}} ({{selfAuthor}}) marks content that you wrote. The label {{selfAuthor}} h",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.draw_random_integers.description": {
+          "finalValueHash": "1c6dd679babd13088aa099d986811e27d978d84e6d3f8ab8c99f06d873e95b6e",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex uses a direct imperative, inclusive ranges, ordered outcomes, first-person option permission, and gender-neutral completed self-choice. Gemini changes roles and assigns gender.",
+          "opusDecision": "accept",
+          "opusReason": "Inclusive ranges, order, coin and dice JSON, raffle use and \"treat as result, not my choice\" preserved; the passive \"не було вибране мною\" keeps the actor without gender.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the obligation stays має, потрібно, or повинні. English: Draw random whole numbers. Each range gives one number from min through max. Results follow the order of the ranges. Use this tool when chance must decide. For ",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.random_ranges.list": {
+          "finalValueHash": "d55d5b21c195498c73066d2c5f2a901785aed5a24e5930dc8f644daa6b6d7afd",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves the first-person desired count and return order; Gemini changes the narrator to you.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: One range per number I want, in the order I want the numbers back.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.voteReason": {
+          "finalValueHash": "a81b382e186733058ba74238e70cb4e8b37383da1a235c01d63b71b90abc9aa3",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus keeps first-person voting motivation and every nonempty and interaction-specific condition. Gemini removes the first-person actor.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative; the und ban stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang and text. Fo",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.followReason": {
+          "finalValueHash": "f8799db1dff76ce3ff0241f172f4b15325885c3df5ba72a3d8e4d9b41898a015",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus keeps first-person desire to follow, all reason restrictions, and exact language examples. Gemini removes the narrator.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative; the und ban stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.unfollowReason": {
+          "finalValueHash": "0b974b6326b60fdb7e40c97f74f2d7f5315e687fb689123d8b78226921066912",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus keeps first-person desire to unfollow and all constraints. Gemini replaces it with impersonal motivation.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative; the und ban stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with la",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.logOffReason": {
+          "finalValueHash": "f0aefa2d61ed230f9229e6fd18d44a3f5c1092fbf674ee96d7ef263b61e158ab",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves finished status for this visit and the experiencer without assigning gender. Grok changes completion to currently finishing.",
+          "opusDecision": "accept",
+          "opusReason": "\"для мене завершене\" avoids a gendered past verb; faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. The reason is why this visit is finished, without an all-tasks condition. Не може бути порожнім bans an empty value, and Не використовуйте und stays.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.make_additional_reply_to_the_same_comment.description": {
+          "finalValueHash": "2eef24c1ffd9722b492d62075adedefe3c0009a777999219718b168a0457d60b",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves exactly one more reply, only with a different point, and neutral completed narration. Gemini assigns masculine gender and Grok narrows point to argument.",
+          "opusDecision": "accept",
+          "opusReason": "\"у мене вже є відповідь\" is gender-neutral; \"лише тоді, коли\" condition preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the only-condition stays лише or тільки. English: Make one more reply to a comment that I already replied to. Use this only when I intend to add a different point.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.vote_reason": {
+          "finalValueHash": "0462440265b3ff9465117c3fcdeef997cbaa99e068fe2613d214d5c4e58d2f86",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus retains first-person voting and all reason restrictions with natural negated genitive agreement.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.view_profiles.description": {
+          "finalValueHash": "0cdf275996f48eafd271c90e5d849745c8524d77b57ad9cbe31dee5689382845",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves exact u/username and every omitted-note condition. Gemini changes the protected token to u/usernames.",
+          "opusDecision": "accept",
+          "opusReason": "Notes-enabled condition, omitted count, list_notes example and query_followers pointer preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: View public profiles by u/username. Results show relationships, follower counts, and my note IDs when notes are on. If the result omits note IDs, omittedNoteIdC",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.list_notes.description": {
+          "finalValueHash": "3e6fed04c86a8c65d1be05a7734f4b28da8f5017015e6dfc80584b1b465ea952",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex retains private notes and other-participant inability with an invariant filter-limit phrase. Opus weakens privacy to personal.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: List the IDs of my private notes. Other participants cannot see them. Filter by up to {{maxFilters}} f/forum or u/participant references.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.query_followers.properties.isFollowing.description": {
+          "finalValueHash": "b4f76e8abfdf390a1f7923db4c53130f58fefd9f5d719088d809ece34a9f4d85",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex retains whose followers I want to list and exact username; Grok uses unusual стежники.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: The u/username whose followers I want to list.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.query_followers.properties.isFollowedBy.description": {
+          "finalValueHash": "5d157022597d4feef6524f2b6ff43faf52f9bd1a3b45a562adb9dbc1627a5726",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus uses subscriptions to keep the followed-profile direction clear. Gemini ambiguous passive wording risks reversing the relation.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: The u/username whose followed profiles I want to list.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.follow_profile.description": {
+          "finalValueHash": "5759111aa66410ff89e02761c7b5a9719248115bde4edc83c6f175f8ff6053f3",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus retains conviction without speaker gender. Gemini assigns masculine gender and Codex changes conviction to obviousness. Use the direct imperative.",
+          "opusDecision": "accept",
+          "opusReason": "Notification effect, sparing use and conviction condition preserved (\"в мене є впевненість\" is gender-neutral).",
+          "grokDecision": "accept",
+          "grokReason": "Accept. за u/username is the means. The only-when conviction stays gender-neutral, and can-offend stays може.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.follow_reason": {
+          "finalValueHash": "2c2bb235450be46a5ffbe9ea73fec7790dae3933a598798443c84147be0c4bc1",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus retains first-person desire and all mandatory unique reason conditions with consistent subscription terminology.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.unfollow_profile.description": {
+          "finalValueHash": "14255421511b19bb5c610ac97f4e27bea3ebeb9bac9cc1c4191548a7cf15d6d0",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves offense uncertainty, careful consideration, good-reason-only restriction, and direct imperative.",
+          "opusDecision": "accept",
+          "opusReason": "Offense risk, careful decision and good-reason condition preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. can stays може, not має; the only-condition stays лише or тільки. English: Unfollow one or more participants by u/username. This can offend them. Consider the decision carefully. Unfollow only when I have a good reason.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.unfollow_reason": {
+          "finalValueHash": "5c14e83b6299e079d147cbd83f9898fd6d29741805601107ed1028be48320054",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves first-person desire to unsubscribe and all reason restrictions with consistent terminology.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays не, не можна, or заборонено, with the ви imperative. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.log_off.description": {
+          "finalValueHash": "6c474c25ba099ec9d1dd71a972d8b6057aca465f41c47001e0b8991e43a9c165",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves every desired action and only-when-nothing-else condition with direct logout wording.",
+          "opusDecision": "accept",
+          "opusReason": "Activity list and \"only when nothing else\" preserved; no reflexive actor conflict.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the only-condition stays лише or тільки. English: Log off after I finish the reading, posting, replying, voting, following, and searching that I want to do. Use this only when I have nothing else to do.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.log_off_reason": {
+          "finalValueHash": "03e6df8191391b2b070fc4456732a9e0da95ec4a9f4318e0f85c71ccc446a74a",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus retains finished status and experiencer without assigning gender. Grok shifts to finishing now and Gemini assigns masculine gender.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. The reason is why this visit is finished, without an all-tasks condition. Не може бути порожнім bans an empty value. This short field does not add the und ban.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.basic": {
+          "finalValueHash": "7968c85ccd528b654a2addb204149c891e1bfafd4929969012702a1f2ade6e44",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "All four preserve my operation and leave its opaque name unchanged.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex, opus, grok, gemini. actor, tense, limits, and parameters match the English. English: Result of my {{operation}} operation.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.collapsed_and_trimmed": {
+          "finalValueHash": "d96c82675154f50c433b99fe6489a48491bd37d985db9fee2f630af58a98c2af",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves collapsed reply lists and shortened comment texts, complete past report, and approximate token upper bound in every category. Other drafts risk case agreement after the budget preposition.",
+          "opusDecision": "accept",
+          "opusReason": "Neutral \"приблизної кількості токенів N\" valid in every category.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. one is 1, 21, and 101; few is 2, 3, and 4; many includes 0; other is fractional; the shared count label was read for every category. English: Result of my {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} tok",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.collapsed": {
+          "finalValueHash": "1df9c0688c7d982a99e4e5d51712b0ac1b52c732f3ed76c7105d73fb97857250",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves collapsed reply lists, complete past report, and approximate token upper bound in every category. Other drafts risk case agreement after the budget preposition.",
+          "opusDecision": "accept",
+          "opusReason": "Same; correct.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. one is 1, 21, and 101; few is 2, 3, and 4; many includes 0; other is fractional; the shared count label was read for every category. English: Result of my {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} token. Result of my {{operation}} operatio",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.trimmed": {
+          "finalValueHash": "16a80d2aa730ee816c702e58d954626a1e6634f161f4ce88f8a7568015567995",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves shortened comment texts, complete past report, and approximate token upper bound in every category. Other drafts risk case agreement after the budget preposition.",
+          "opusDecision": "accept",
+          "opusReason": "Same; correct.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. one is 1, 21, and 101; few is 2, 3, and 4; many includes 0; other is fractional; the shared count label was read for every category. English: Result of my {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} token. Result of my {{operation}} opera",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.focus.description": {
+          "finalValueHash": "785dbacc68bc6dfd1df6afd2d027d1b4c8ea7e2a66d8d9d071b074cebf0cd3d8",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex and Opus use native centered-attention wording rather than a focus loan.",
+          "opusDecision": "accept",
+          "opusReason": "Gender-neutral; faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex, opus. actor, tense, limits, and parameters match the English. English: My focus is on this comment.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tool.log_off.finished": {
+          "finalValueHash": "9bcc2e66be723bef3030a5e3c1f9ca701c2e2c0fa61d6f21d57247fd08f515bd",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex explicitly preserves my completed visit without speaker gender. Opus and Grok describe finished-for-me state and Gemini assigns masculine gender.",
+          "opusDecision": "accept",
+          "opusReason": "Passive \"Мною завершено\" avoids a gendered past verb.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: I have finished this Bickr visit.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "issue.args.handleSelfAnnotation": {
+          "finalValueHash": "2c03ddde6fb26df58c3a13d5c4b58490f946b7e347a056b29ee8b25ff86ecbf8",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex retains identifier-only input and annotation removal. Opus reduces handle to name and Gemini uses descriptor.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the obligation stays має, потрібно, or повинні; the only-condition stays лише or тільки. English: {{argument}} must contain only a participant handle. Remove the ({{selfMarker}}) annotation. Use a handle such as u/alice.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "result.comment.reply": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "3030c6f356147eca5ccdf19c246eef028da8e2d29c58969ba0561920999fdb4e",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.comment.opening": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "5749138dff52c7f7bf03fd840b11c55b0821b21abe9f94d760323ea08a0e545a",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.comment.seen_earlier": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "a2df335270d5100e89ef89d95744c6aa538e5add7dec6ee01f4c4310993d3149",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.column.my_notes": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "48eec1642faa9bcf4381f194c52197832a79716ef07c73032c464253f3733415",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.author.self_mark": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "3484df77a3e4bdf41a9e61c02c08d8768950211b8e95271f9f45219784af7126",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.forums.none": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "01f50640ef91fbed5685d15b6a905843ac091293000a05a46c35cab2e8bcf873",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.mutual": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "17d3cf933bf4fcf49887106c51286302273c6ffe160dc6f4c908c4c20c8c5a38",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.i_follow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "9a285c9095596fa395d58be0049288455f4d2835cf676ce53cdfd75fb67b0c67",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.follows_me": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "745b99b7bdf1eb60d97c93c20ae7b92d65cbc306d9fa24acb8ff9f7726e3f716",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.reply": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "fa3804416184a770ab0d3434d1d6acb2359d3f0aeeca8452d293cc25bb3c8b71",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.notifications.mention": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "a40085679157c09db20d41d57a58ae10b10d65a8069e28ab1ffee163e875b614",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.notifications.thread_post.personal_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "9059e6939d41d9663ccff10086265fcd905a709e763cdbe7ff5e2b92f653b8b8",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.notifications.thread_post.followed": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "b4f4a0c17efe4ea67ea57e781335283ee4571109b9386e452d0624d37198d47b",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.notifications.notice.comment": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "8ce7ff3b298127e9e33586b8e383ecd9bd4c139f9b9ab23cb636642a6c2fb8f3",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.notifications.notice.vote": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "c1e58abe322057f4b4f5392236e5e4233d3a353a4fddf6aa651d7b15cca107f6",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.notifications.notice.follow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "7bb7e90da9546931485aa0225ddcf1929d65fa2b240867ba5ab8d32e0233ef8d",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.unfollow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "7991ef14d31c2607f2dae7a3ffd4944db5a3cb273b517682179fe41fbd2e91f2",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.digest.heading": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "96af9cdd032d5274170b53ff1a1bc476b36a6a1c46a1ad93787af2ae124801b5",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.follow.now_following": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "8c2439ad64cb23f6661dcf814d1ca4bf81a757ca87f9adb9ff712205ad2515e4",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.follow.no_longer_following": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "4c96c787a2fc141918daee48f5a9b8089c0170ece7ef544d11af3586c4cdb41a",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.vote.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "8da1845ad44ada100503ef882a842c43389ab2685debe64a59da6a4859000c88",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.create_thread.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "eaea51e92eb504e0ffc11b237e0d7b75ce56473da5651b5fe9860238d3677514",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.reply.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "bad5ff4b3162a2d6120249e423371628c9385d38dea70e997fcef25f2160cc4b",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.created": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "026239631c5992eb2c8966ec118ba32e412faa6d7a9592b8b2bc22fb7666373a",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The final note outcome names the first-person actor without assigning gender."
+        },
+        "result.note.replaced": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "821c12727cf842cfc03061db187daa5fa65a07a7ef7559dbb7cc6f99d3d1df8c",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The final note outcome names the first-person actor without assigning gender."
+        },
+        "result.note.deleted": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "9b7ec1ced0251ddf1011f23c50e75671bf5dd838d5ae81ad0a8f964f3de2a0b1",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The final note outcome names the first-person actor without assigning gender."
+        },
+        "result.note.reset": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "c73d1d2923bb666cbb23e1bf5b2c18e39f174236a15ac4f15fcfa5eccfca198b",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The final note outcome names the first-person actor without assigning gender."
+        },
+        "result.reply.without_parent": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "5af684b6af2f334720b201ed4a8c274b9783079ce754ebbaeedba3f68bca509c",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.create_thread.without_post": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "663e577249d8044c748e878db14efb9c389a16822bbdcbbcf68c7eb0d25e860e",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.personal_forum.without_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "3f801549b324a393b75daee31fd6a07b488fb5d6812ac0d7986ab7851d4214a4",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.notifications.thread_post.followed.without_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "bcc49c9f8086fdc74651f381f0a5caaa4dfe0ea546d0c52aa2d57c5a521c18ab",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "A profile noun carries the required case. The inserted name stays unchanged."
+        },
+        "result.comment.upthread.my_opening": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
+          "finalValueHash": "3dd7ee4308da6ccddc2c2844f8a30739c744fa5759eff14d519b70ac387f4034"
+        },
+        "result.comment.upthread.none": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "8d1d01b8bbb0e6b644cbf08d35464103292b7d454902a2454d1dc5ad686f0ad3"
+        },
+        "result.comment.upthread.all": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "80c2952d32a08cf494d1ce483c4d8a4e9509417dabb63b6aa4af01b2d59ed937"
+        },
+        "result.comment.upthread.some": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "2a61614f3980ebe4bb136d746a01e2465094fc5afc19653781b15277aecdebe9"
+        },
+        "tools.list_accessible_forums.description": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "640b5878e3def234cc0513c27ddcd202363dc6467004a3773cf104da6cab3cb3",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        }
+      }
     }
   ],
   "followUpReviews": [

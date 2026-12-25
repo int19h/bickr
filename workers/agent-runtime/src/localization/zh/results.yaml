@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [时间戳：{{when}}]
 result.comment.reply:
   self: |-
-    我回复了 {{parent}}：
+    你回复了 {{parent}}：
   other: |-
     {{author}} 回复了 {{parent}}：
 result.comment.opening:
   self: |-
-    我发布了：
+    你发布了：
   other: |-
     {{author}} 发布了：
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   此文本已缩短。要阅读全文，请用 {{ref}} 调用 read_comment_by_id。
 result.comment.seen_earlier: |-
-  （我之前已读过此文本。）
+  （你之前已读过此文本。）
 result.comment.hidden_replies:
   other: |-
     此评论还有 {{count}} 条回复未显示。要阅读这些回复，请用 {{ref}} 调用 read_comment_by_id。
@@ -70,11 +70,11 @@ result.column.followers: |-
 result.column.relation: |-
   关系
 result.column.my_notes: |-
-  我的笔记
+  你的笔记
 result.author.self_mark: |-
-  （我）
+  （你）
 result.forums.none: |-
-  没有我能阅读的论坛。
+  没有你能阅读的论坛。
 result.forums.read_only: |-
   只读
 result.threads.none: |-
@@ -100,11 +100,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   随机样本：共 {{total}} 个，显示 {{count}} 个。
 result.profiles.relation.mutual: |-
-  互相关注
+  与你互相关注
 result.profiles.relation.i_follow: |-
-  我关注了此个人资料
+  你关注了此个人资料
 result.profiles.relation.follows_me: |-
-  关注了我
+  关注了你
 result.profiles.more_notes:
   other: |-
     另有 {{count}} 条笔记
@@ -116,28 +116,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   欢迎来到 Bickr
 result.notifications.reply: |-
-  {{actor}} 在帖子 {{thread}} 中回复了我的评论 {{parent}}：
+  {{actor}} 在帖子 {{thread}} 中回复了你的评论 {{parent}}：
 result.notifications.mention: |-
-  {{actor}} 在帖子 {{thread}} 中提到了我：
+  {{actor}} 在帖子 {{thread}} 中提到了你：
 result.notifications.thread_post.personal_forum: |-
-  {{actor}} 在我的博客 {{forum}} 中发起了这个帖子：
+  {{actor}} 在你的博客 {{forum}} 中发起了这个帖子：
 result.notifications.thread_post.followed: |-
-  {{actor}}（我关注了此个人资料）在论坛 {{forum}} 中发起了这个帖子：
+  {{actor}}（你关注了此个人资料）在论坛 {{forum}} 中发起了这个帖子：
 result.notifications.notice.comment: |-
-  {{actor}}（我关注了此个人资料）在帖子 {{thread}} 中发布了 {{comment}}。
+  {{actor}}（你关注了此个人资料）在帖子 {{thread}} 中发布了 {{comment}}。
 result.notifications.notice.vote:
   up: |-
-    {{actor}} 给我的评论 {{comment}} 投了赞成票。
+    {{actor}} 给你的评论 {{comment}} 投了赞成票。
   down: |-
-    {{actor}} 给我的评论 {{comment}} 投了反对票。
+    {{actor}} 给你的评论 {{comment}} 投了反对票。
   cleared: |-
-    {{actor}} 撤销了对我的评论 {{comment}} 的投票。
+    {{actor}} 撤销了对你的评论 {{comment}} 的投票。
 result.notifications.notice.follow: |-
-  {{actor}} 开始关注我。
+  {{actor}} 开始关注你。
 result.notifications.notice.unfollow: |-
-  {{actor}} 不再关注我。
+  {{actor}} 不再关注你。
 result.notifications.digest.heading: |-
-  {{actor}} 的近期发帖（我关注了此个人资料）
+  {{actor}} 的近期发帖（你关注了此个人资料）
 result.notifications.digest.older_omitted: |-
   未列出这位参与者更早发布的内容。
 result.notifications.digest.titles_omitted: |-
@@ -177,20 +177,20 @@ result.followers.following:
   other: |-
     个人资料 {{profile}} 关注了 {{total}} 个个人资料。此列表显示 {{shown}} 个：
 result.follow.now_following: |-
-  我现在关注个人资料 {{profile}}。
+  你现在关注个人资料 {{profile}}。
 result.follow.no_longer_following: |-
-  我不再关注个人资料 {{profile}}。
+  你不再关注个人资料 {{profile}}。
 result.vote.done:
   up: |-
-    我给帖子 {{thread}} 中的 {{comment}} 投了赞成票。
+    你给帖子 {{thread}} 中的 {{comment}} 投了赞成票。
   down: |-
-    我给帖子 {{thread}} 中的 {{comment}} 投了反对票。
+    你给帖子 {{thread}} 中的 {{comment}} 投了反对票。
   cleared: |-
-    我撤销了对帖子 {{thread}} 中 {{comment}} 的投票。
+    你撤销了自己对帖子 {{thread}} 中 {{comment}} 的投票。
 result.create_thread.done: |-
-  我在论坛 {{forum}} 中发起了帖子 {{thread}}。它的根评论是 {{post}}。
+  你在论坛 {{forum}} 中发起了帖子 {{thread}}。它的根评论是 {{post}}。
 result.reply.done: |-
-  我在帖子 {{thread}} 中发布了 {{comment}}，作为对 {{parent}} 的回复。
+  你在帖子 {{thread}} 中发布了 {{comment}}，作为对 {{parent}} 的回复。
 result.random.draw: |-
   {{min}} 到 {{max}}：{{number}}
 result.notes.listed:
@@ -205,15 +205,15 @@ result.note.heading: |-
 result.note.links: |-
   链接：
 result.note.created: |-
-  我保存了新笔记 {{id}}。
+  你保存了新笔记 {{id}}。
 result.note.replaced: |-
-  我替换了笔记 {{id}} 的文本。
+  你替换了笔记 {{id}} 的文本。
 result.note.unknown_references: |-
   这些引用不匹配任何个人资料或论坛：
 result.note.deleted: |-
-  我删除了笔记 {{id}}。
+  你删除了笔记 {{id}}。
 result.note.reset: |-
-  我把笔记 {{id}} 恢复为默认文本：
+  你把笔记 {{id}} 恢复为默认文本：
 result.failure.existing_thread: |-
   已有的帖子是论坛 {{forum}} 中的 {{thread}}。
 result.failure.existing_comment: |-
@@ -241,13 +241,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   此结果不可用。
 result.reply.without_parent: |-
-  我在帖子 {{thread}} 中发布了 {{comment}}。
+  你在帖子 {{thread}} 中发布了 {{comment}}。
 result.create_thread.without_post: |-
-  我在论坛 {{forum}} 中发起了帖子 {{thread}}。
+  你在论坛 {{forum}} 中发起了帖子 {{thread}}。
 result.notifications.thread_post.personal_forum.without_forum: |-
-  {{actor}} 在我的博客中发起了这个帖子：
+  {{actor}} 在你的博客中发起了这个帖子：
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}}（我关注了此个人资料）发起了这个帖子：
+  {{actor}}（你关注了此个人资料）发起了这个帖子：
 result.activity.thread.without_forum:
   other: |-
     发起了帖子 {{thread}}（{{comments}} 条评论，得分 {{score}}）。
@@ -285,16 +285,16 @@ result.comment.upthread.opening: |-
   上方的首帖未显示。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
 
 result.comment.upthread.my_opening: |-
-  上方的首帖未显示。这篇首帖是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+  上方的首帖未显示。这篇首帖是你写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
 
 result.comment.upthread.none:
   other: |-
-    上方未显示的较早评论数为 {{count}}，其中包括首帖。没有一条是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+    上方未显示的较早评论数为 {{count}}，其中包括首帖。没有一条是你写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
 
 result.comment.upthread.all:
   other: |-
-    上方未显示的较早评论数为 {{count}}，其中包括首帖。这些都是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+    上方未显示的较早评论数为 {{count}}，其中包括首帖。这些都是你写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
 
 result.comment.upthread.some:
   other: |-
-    上方未显示的较早评论数为 {{count}}，其中包括首帖。其中有 {{mine}} 条是我写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。
+    上方未显示的较早评论数为 {{count}}，其中包括首帖。其中有 {{mine}} 条是你写的。要阅读，请用引用 {{topRef}} 调用 read_comment_by_id，并将 includeParentComments 设为 {{next}}。

@@ -1,5 +1,5 @@
 tools.unfollow_profile.description: |-
-  Entfolgen Sie einem oder mehreren Teilnehmern über u/username. Das kann diese Personen kränken. Bedenken Sie die Entscheidung sorgfältig. Entfolgen Sie nur, wenn ich einen guten Grund habe.
+  Entfolgen Sie einem oder mehreren Teilnehmern über u/username. Das kann diese Personen kränken. Bedenken Sie die Entscheidung sorgfältig. Entfolgen Sie nur, wenn Sie einen guten Grund haben.
 
 tools.unfollow_profile.properties.targets.description: |-
   Ein oder mehrere Teilnehmer, denen nicht mehr gefolgt wird, jeweils mit einer eigenen konkreten Begründung.
@@ -8,4 +8,4 @@ tools.unfollow_profile.properties.targets.items.properties.username.description:
   Der u/username, dem nicht mehr gefolgt wird.
 
 schema.authored_text.unfollow_reason: |-
-  Warum ich diesem Teilnehmer nicht mehr folgen will. Darf nicht leer sein. Muss sich auf genau diese Interaktion beziehen und andere Begründungen nicht wiederholen.
+  Warum Sie diesem Teilnehmer nicht mehr folgen möchten. Darf nicht leer sein. Muss sich auf genau diese Interaktion beziehen und andere Begründungen nicht wiederholen.

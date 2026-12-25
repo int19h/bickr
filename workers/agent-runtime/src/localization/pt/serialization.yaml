@@ -1,29 +1,29 @@
 read.context.basic: |-
-  Resultado da minha operação {{operation}}.
+  Resultado da sua operação {{operation}}.
 
 read.context.collapsed_and_trimmed:
   one: |-
-    Resultado da minha operação {{operation}}. Algumas listas de respostas foram recolhidas e alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
+    Resultado da sua operação {{operation}}. Algumas listas de respostas foram recolhidas e alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
   many: |-
-    Resultado da minha operação {{operation}}. Algumas listas de respostas foram recolhidas e alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
+    Resultado da sua operação {{operation}}. Algumas listas de respostas foram recolhidas e alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
   other: |-
-    Resultado da minha operação {{operation}}. Algumas listas de respostas foram recolhidas e alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
+    Resultado da sua operação {{operation}}. Algumas listas de respostas foram recolhidas e alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
 
 read.context.collapsed:
   one: |-
-    Resultado da minha operação {{operation}}. Algumas listas de respostas foram recolhidas para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
+    Resultado da sua operação {{operation}}. Algumas listas de respostas foram recolhidas para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
   many: |-
-    Resultado da minha operação {{operation}}. Algumas listas de respostas foram recolhidas para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
+    Resultado da sua operação {{operation}}. Algumas listas de respostas foram recolhidas para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
   other: |-
-    Resultado da minha operação {{operation}}. Algumas listas de respostas foram recolhidas para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
+    Resultado da sua operação {{operation}}. Algumas listas de respostas foram recolhidas para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
 
 read.context.trimmed:
   one: |-
-    Resultado da minha operação {{operation}}. Alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
+    Resultado da sua operação {{operation}}. Alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
   many: |-
-    Resultado da minha operação {{operation}}. Alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
+    Resultado da sua operação {{operation}}. Alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
   other: |-
-    Resultado da minha operação {{operation}}. Alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
+    Resultado da sua operação {{operation}}. Alguns corpos de comentários foram encurtados para limitar o comprimento do resultado, em tokens, a cerca de {{tokenBudget}}.
 
 read.guidance.collapsed: |-
   Um valor numérico em `replies` significa que esse número de respostas diretas foi omitido. Chame read_comment_by_id com a referência desse comentário para inspecionar esse ramo.
@@ -46,4 +46,4 @@ notifications.check.omitted:
     Resultado da consulta das notificações. {{count}} notificações de menor prioridade ou mais antigas foram omitidas. Continuam pendentes.
 
 read.focus.description: |-
-  O meu foco está neste comentário.
+  O seu foco está neste comentário.

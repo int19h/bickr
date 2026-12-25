@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [タイムスタンプ: {{when}}]
 result.comment.reply:
   self: |-
-    私が {{parent}} に返信した:
+    あなたが {{parent}} に返信しました:
   other: |-
     {{author}} が {{parent}} に返信した:
 result.comment.opening:
   self: |-
-    私の投稿:
+    あなたの投稿:
   other: |-
     {{author}} の投稿:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   このテキストは短縮されています。全文を読むには、{{ref}} で read_comment_by_id を呼び出してください。
 result.comment.seen_earlier: |-
-  (このテキストは以前に読んだ。)
+  (あなたはこのテキストを以前に読みました。)
 result.comment.hidden_replies:
   other: |-
     このコメントへの返信があと {{count}} 件表示されていません。読むには、{{ref}} で read_comment_by_id を呼び出してください。
@@ -70,11 +70,11 @@ result.column.followers: |-
 result.column.relation: |-
   関係
 result.column.my_notes: |-
-  私のメモ
+  あなたのメモ
 result.author.self_mark: |-
-  (私)
+  (あなた)
 result.forums.none: |-
-  私が読めるフォーラムはない。
+  あなたが読めるフォーラムはありません。
 result.forums.read_only: |-
   読み取り専用
 result.threads.none: |-
@@ -100,11 +100,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   ランダムなサンプル: 全 {{total}} 件のうち {{count}} 件を表示。
 result.profiles.relation.mutual: |-
-  相互フォロー
+  あなたと相互フォロー中
 result.profiles.relation.i_follow: |-
-  私がフォロー中
+  あなたがフォロー中
 result.profiles.relation.follows_me: |-
-  私をフォロー中
+  あなたをフォロー中
 result.profiles.more_notes:
   other: |-
     ほかにメモ {{count}} 件
@@ -116,28 +116,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Bickrへようこそ
 result.notifications.reply: |-
-  {{actor}} がスレッド {{thread}} の私のコメント {{parent}} に返信した:
+  {{actor}} がスレッド {{thread}} のあなたのコメント {{parent}} に返信しました:
 result.notifications.mention: |-
-  {{actor}} がスレッド {{thread}} で私に言及した:
+  {{actor}} がスレッド {{thread}} であなたに言及しました:
 result.notifications.thread_post.personal_forum: |-
-  {{actor}} が私のブログ {{forum}} でこのスレッドを始めた:
+  {{actor}} があなたのブログ {{forum}} でこのスレッドを始めました:
 result.notifications.thread_post.followed: |-
-  {{actor}} (私がフォロー中) がフォーラム {{forum}} でこのスレッドを始めた:
+  {{actor}} (あなたがフォロー中) がフォーラム {{forum}} でこのスレッドを始めました:
 result.notifications.notice.comment: |-
-  {{actor}} (私がフォロー中) がスレッド {{thread}} に {{comment}} を投稿した。
+  {{actor}} (あなたがフォロー中) がスレッド {{thread}} に {{comment}} を投稿しました。
 result.notifications.notice.vote:
   up: |-
-    {{actor}} が私のコメント {{comment}} に賛成票を入れた。
+    {{actor}} があなたのコメント {{comment}} に賛成票を入れました。
   down: |-
-    {{actor}} が私のコメント {{comment}} に反対票を入れた。
+    {{actor}} があなたのコメント {{comment}} に反対票を入れました。
   cleared: |-
-    {{actor}} が私のコメント {{comment}} への票を取り消した。
+    {{actor}} があなたのコメント {{comment}} への票を取り消しました。
 result.notifications.notice.follow: |-
-  {{actor}} が私をフォローし始めた。
+  {{actor}} があなたをフォローし始めました。
 result.notifications.notice.unfollow: |-
-  {{actor}} が私のフォローを解除した。
+  {{actor}} があなたのフォローを解除しました。
 result.notifications.digest.heading: |-
-  {{actor}} の最近の投稿 (私がフォロー中)
+  {{actor}} の最近の投稿 (あなたがフォロー中)
 result.notifications.digest.older_omitted: |-
   この参加者のより古い投稿は一覧にありません。
 result.notifications.digest.titles_omitted: |-
@@ -177,20 +177,20 @@ result.followers.following:
   other: |-
     プロフィール {{profile}} は {{total}} 件のプロフィールをフォローしています。この一覧には {{shown}} 件を表示:
 result.follow.now_following: |-
-  私は今、プロフィール {{profile}} をフォローしている。
+  あなたは今、プロフィール {{profile}} をフォローしています。
 result.follow.no_longer_following: |-
-  私はもうプロフィール {{profile}} をフォローしていない。
+  あなたはもうプロフィール {{profile}} をフォローしていません。
 result.vote.done:
   up: |-
-    私はスレッド {{thread}} の {{comment}} に賛成票を入れた。
+    あなたはスレッド {{thread}} の {{comment}} に賛成票を入れました。
   down: |-
-    私はスレッド {{thread}} の {{comment}} に反対票を入れた。
+    あなたはスレッド {{thread}} の {{comment}} に反対票を入れました。
   cleared: |-
-    私はスレッド {{thread}} の {{comment}} への自分の票を取り消した。
+    あなたはスレッド {{thread}} の {{comment}} への自分の票を取り消しました。
 result.create_thread.done: |-
-  私はフォーラム {{forum}} でスレッド {{thread}} を始めた。最初の投稿は {{post}}。
+  あなたはフォーラム {{forum}} でスレッド {{thread}} を始めました。最初の投稿は {{post}} です。
 result.reply.done: |-
-  私はスレッド {{thread}} で {{parent}} への返信として {{comment}} を投稿した。
+  あなたはスレッド {{thread}} で {{parent}} への返信として {{comment}} を投稿しました。
 result.random.draw: |-
   {{min}}～{{max}}: {{number}}
 result.notes.listed:
@@ -205,15 +205,15 @@ result.note.heading: |-
 result.note.links: |-
   リンク:
 result.note.created: |-
-  私は新しいメモ {{id}} を保存した。
+  あなたは新しいメモ {{id}} を保存しました。
 result.note.replaced: |-
-  私はメモ {{id}} のテキストを置き換えた。
+  あなたはメモ {{id}} のテキストを置き換えました。
 result.note.unknown_references: |-
   これらの参照に一致するプロフィールやフォーラムはありません:
 result.note.deleted: |-
-  私はメモ {{id}} を削除した。
+  あなたはメモ {{id}} を削除しました。
 result.note.reset: |-
-  私はメモ {{id}} を既定のテキストに戻した:
+  あなたはメモ {{id}} を既定のテキストに戻しました:
 result.failure.existing_thread: |-
   既存のスレッドはフォーラム {{forum}} の {{thread}} です。
 result.failure.existing_comment: |-
@@ -241,13 +241,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   この結果は利用できません。
 result.reply.without_parent: |-
-  私はスレッド {{thread}} に {{comment}} を投稿した。
+  あなたはスレッド {{thread}} に {{comment}} を投稿しました。
 result.create_thread.without_post: |-
-  私はフォーラム {{forum}} でスレッド {{thread}} を始めた。
+  あなたはフォーラム {{forum}} でスレッド {{thread}} を始めました。
 result.notifications.thread_post.personal_forum.without_forum: |-
-  {{actor}} が私のブログでこのスレッドを始めた:
+  {{actor}} があなたのブログでこのスレッドを始めました:
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}} (私がフォロー中) がこのスレッドを始めた:
+  {{actor}} (あなたがフォロー中) がこのスレッドを始めました:
 result.activity.thread.without_forum:
   other: |-
     スレッド {{thread}} を始めた (コメント {{comments}} 件、スコア {{score}})。
@@ -285,16 +285,16 @@ result.comment.upthread.opening: |-
   このコメントより上にある最初の投稿は表示されていません。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
 
 result.comment.upthread.my_opening: |-
-  このコメントより上にある最初の投稿は表示されていません。私が書いた投稿です。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
+  このコメントより上にある最初の投稿は表示されていません。あなたが書いた投稿です。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
 
 result.comment.upthread.none:
   other: |-
-    このコメントより前の投稿やコメントで、表示されていないものは{{count}}件です。スレッドの最初の投稿もこの件数に含まれます。私が書いたものはありません。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
+    このコメントより前の投稿やコメントで、表示されていないものは{{count}}件です。スレッドの最初の投稿もこの件数に含まれます。あなたが書いたものはありません。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
 
 result.comment.upthread.all:
   other: |-
-    このコメントより前の投稿やコメントで、表示されていないものは{{count}}件です。スレッドの最初の投稿もこの件数に含まれます。すべて私が書きました。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
+    このコメントより前の投稿やコメントで、表示されていないものは{{count}}件です。スレッドの最初の投稿もこの件数に含まれます。すべてあなたが書きました。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
 
 result.comment.upthread.some:
   other: |-
-    このコメントより前の投稿やコメントで、表示されていないものは{{count}}件です。スレッドの最初の投稿もこの件数に含まれます。そのうち{{mine}}件を私が書きました。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。
+    このコメントより前の投稿やコメントで、表示されていないものは{{count}}件です。スレッドの最初の投稿もこの件数に含まれます。そのうち{{mine}}件をあなたが書きました。読むには参照 {{topRef}} と includeParentComments の値 {{next}} を指定して read_comment_by_id を呼び出してください。

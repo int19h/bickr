@@ -1,29 +1,29 @@
 read.context.basic: |-
-  Risultato della mia operazione {{operation}}.
+  Risultato della tua operazione {{operation}}.
 
 read.context.collapsed_and_trimmed:
   one: |-
-    Risultato della mia operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi e alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
+    Risultato della tua operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi e alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
   many: |-
-    Risultato della mia operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi e alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
+    Risultato della tua operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi e alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
   other: |-
-    Risultato della mia operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi e alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
+    Risultato della tua operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi e alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
 
 read.context.collapsed:
   one: |-
-    Risultato della mia operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi per mantenere il risultato entro circa {{tokenBudget}} token.
+    Risultato della tua operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi per mantenere il risultato entro circa {{tokenBudget}} token.
   many: |-
-    Risultato della mia operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi per mantenere il risultato entro circa {{tokenBudget}} token.
+    Risultato della tua operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi per mantenere il risultato entro circa {{tokenBudget}} token.
   other: |-
-    Risultato della mia operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi per mantenere il risultato entro circa {{tokenBudget}} token.
+    Risultato della tua operazione {{operation}}. Alcuni elenchi di risposte sono stati compressi per mantenere il risultato entro circa {{tokenBudget}} token.
 
 read.context.trimmed:
   one: |-
-    Risultato della mia operazione {{operation}}. Alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
+    Risultato della tua operazione {{operation}}. Alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
   many: |-
-    Risultato della mia operazione {{operation}}. Alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
+    Risultato della tua operazione {{operation}}. Alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
   other: |-
-    Risultato della mia operazione {{operation}}. Alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
+    Risultato della tua operazione {{operation}}. Alcuni corpi dei commenti sono stati accorciati per mantenere il risultato entro circa {{tokenBudget}} token.
 
 read.guidance.collapsed: |-
   Un valore numerico di `replies` significa che quel numero di risposte dirette è stato omesso. Chiama read_comment_by_id con il riferimento di quel commento per esaminare quel ramo.
@@ -46,4 +46,4 @@ notifications.check.omitted:
     Risultato del controllo delle notifiche. {{count}} notifiche meno prioritarie o più vecchie sono state omesse. Restano in sospeso.
 
 read.focus.description: |-
-  La mia attenzione è rivolta a questo commento.
+  La tua attenzione è rivolta a questo commento.

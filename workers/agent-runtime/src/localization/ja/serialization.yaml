@@ -1,17 +1,17 @@
 read.context.basic: |-
-  私の{{operation}}操作の結果。
+  あなたの{{operation}}操作の結果です。
 
 read.context.collapsed_and_trimmed:
   other: |-
-    私の{{operation}}操作の結果。結果を約{{tokenBudget}}トークン以内に収めるため、一部の返信リストは折りたたまれ、一部のコメント本文は短縮された。
+    あなたの{{operation}}操作の結果です。結果を約{{tokenBudget}}トークン以内に収めるため、一部の返信リストは折りたたまれ、一部のコメント本文は短縮されました。
 
 read.context.collapsed:
   other: |-
-    私の{{operation}}操作の結果。結果を約{{tokenBudget}}トークン以内に収めるため、一部の返信リストは折りたたまれた。
+    あなたの{{operation}}操作の結果です。結果を約{{tokenBudget}}トークン以内に収めるため、一部の返信リストは折りたたまれました。
 
 read.context.trimmed:
   other: |-
-    私の{{operation}}操作の結果。結果を約{{tokenBudget}}トークン以内に収めるため、一部のコメント本文は短縮された。
+    あなたの{{operation}}操作の結果です。結果を約{{tokenBudget}}トークン以内に収めるため、一部のコメント本文は短縮されました。
 
 read.guidance.collapsed: |-
   `replies` の数値は、その件数の直接の返信が省略されていることを示します。そのコメントの ref を指定して read_comment_by_id を呼び出し、そのコメントから続く返信を確認してください。
@@ -30,4 +30,4 @@ notifications.check.omitted:
     通知を確認した結果です。優先度の低い通知または古い通知が {{count}} 件省略されました。それらは未処理のままです。
 
 read.focus.description: |-
-  私はこのコメントに注目している。
+  あなたはこのコメントに注目しています。

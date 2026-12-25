@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "pt",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "The lead accepts the exact Portuguese proposal. Both reviewers accept every disputed unit and report no additional finding. The catalog uses broad standard Portuguese, as the guideline and the requested baseline-language scope allow. The remaining regional vocabulary and grammatical-gender observations do not change meaning or assign a gender to the participant. The reviewed native time phrases and count forms preserve every bound and direction.",
   "terminologyDecisions": {
     "numericMany": "The formatter inserts ordinary digits, not milhão or milhões. Keep the many category but do not add de solely from its category label. Native Intl.RelativeTimeFormat numeric labels use the direct plural.",
@@ -84,7 +84,7 @@
   "groups": {
     "system": {
       "finalHash": "894b2fd73db335c2a051485551a1812cd8b175b71b6ebddb8dd7da695c98b3b8",
-      "finalTemplateHash": "fb7766fe9145d309dff1537ce9de41f3cee2ecffdee9a6d1b2865b28f5ac8ed5",
+      "finalTemplateHash": "8692dc3b99a2a94f5678a8d4ed5ede1c3de340868f7318ac92369a34bea912ad",
       "draftHashes": {
         "codex": "66556c540d7bd084805870ef33cddaabbad03d55b1abd4a437cfe2fefb19fcbf",
         "opus": "5df4992adf1b2b9411c2d5aaa9c9563f4db3645a6bceed26aa108c5dc1fc81b1",
@@ -104,17 +104,13 @@
           "grokReason": "No new Grok review applies to this update. Independent Codex review covers the new text."
         },
         "system.identity": {
-          "finalValueHash": "732a9963c63427c28e4349961d21ff9e57ae07a917910d34690021c75d65cf81",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves handle and username alternatives, authorship and every never prohibition. Codex initial handle becomes username, Grok drops never emphasis and Gemini changes thread to publication. Omit unnecessary direct pronoun.",
-          "opusDecision": "accept",
-          "opusReason": "Handle, author label, same-meaning rule, both \"never\" prohibitions and handle-only rule preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Seu agrees with identificador. Both never-write bans stay, and only {{username}} is used when a handle or username is requested.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "72e284e8c0f33e282eb71caa8b5939007e8c428c2834c436fe872cfb07d893fe"
         },
         "system.actionDecisionWithLogOff": {
           "finalValueHash": "902674d348497583dfaddd8d64b8702afb6e366bb0d73e7a7152205371cde4f1",
@@ -425,7 +421,7 @@
     },
     "schema": {
       "finalHash": "56fa790cdcf7a300f2734c89797076060d670d916cfece4581683cdc74c8ad74",
-      "finalTemplateHash": "343c15e4016b6eb76737fc86c4616c5c3947501ca343658603f140f9a12932a3",
+      "finalTemplateHash": "fb419b8032184b1f2f7e48c6ea7e92e53d194469e92c7c5e9cba3b4f5b458e84",
       "draftHashes": {
         "codex": "6b8608b5b5c33574c754f1c9471b616c6bb41b374dc4eb26f28e2109ad938047",
         "opus": "d03e81f71d5671c745efdf6b69af921193699d30f0f0b16dd555cd953a7a95af",
@@ -464,17 +460,13 @@
           "finalDiscussion": {}
         },
         "tools.draw_random_integers.description": {
-          "finalValueHash": "150a38aca0718d8cd2928ba55f90f5b63cb2e567b1fb4e0168e9305efeb34bd6",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus keeps inclusive bounds, ordered ranges, exact dice examples and every first-person chance statement. Gemini changes I to commands and omits inclusive; use direct imperative and broad coin-flip wording.",
-          "opusDecision": "accept",
-          "opusReason": "Inclusive ranges, order, coin and dice JSON, raffle use and \"treat as result, not my choice\" preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. English through is inclusive. quando o acaso tiver de decidir keeps the condition that chance must decide. The coin and dice JSON samples stay byte-exact.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "2339e918fdb039a4cd6d5e5ba683876429160b0bb72ba7c994162ee1e6a936a3"
         },
         "schema.authored_text.reply_body": {
           "finalValueHash": "c7f5935dbb9e2c5c7d3c8b8db63e046fd6f03b1bdbd977e010a7b3f399de36af",
@@ -490,17 +482,13 @@
           "finalDiscussion": {}
         },
         "schema.random_ranges.list": {
-          "finalValueHash": "5947800010dc9ee589ab288128ea3e219dd14b1265a0e3d6ddf3d63a97655435",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex agrees exactly on one range per wanted number and my wanted order. Gemini changes the narrator to you; Grok is wordier.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex, opus. actor, tense, limits, and parameters match the English. English: One range per number I want, in the order I want the numbers back.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "3bbbc5427dc91d5a0cd030e63d5072e241a4be7f57118169632dac3f253dacc7"
         },
         "schema.random_ranges.choice": {
           "finalValueHash": "c117e3366141f31aa180f87dea3fa7c2ff7e19d8c28a63dd336d83acdddf0fab",
@@ -618,56 +606,40 @@
           "finalDiscussion": {}
         },
         "schema.authored.voteReason": {
-          "finalValueHash": "a9b928918201b2b97b1543ac988f22ba6e74e39cac8c9a6177885ba67cf21e4e",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Retains why I vote and strong nonempty, this-interaction/no-repeat constraints with exact samples. Gemini drops I and Grok nao deve can be advisory; Codex Porque can read because.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays; the und ban stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang and text. Fo",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "af81125a8177de08858e87265ade8b0bb9d744257edca10fd54b9ba7227596cd"
         },
         "schema.authored.followReason": {
-          "finalValueHash": "8e4fb03d547327422b14d6114d934fa863adf411a22718ee5ad85f89effd4917",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Keeps why I want to follow this participant and all reason constraints. Gemini drops I, Grok uses potentially advisory nonempty and Codex Porque is ambiguous across varieties.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays; the und ban stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "43615e22949317351607a0790fabd94d37724407cabc3e8eaf59e2b76560eec9"
         },
         "schema.authored.unfollowReason": {
-          "finalValueHash": "ddcb2999b3e93397a8af2988d1b6843e4256b487d026dbc44b4aa7110eb281a2",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Keeps why I want to stop following, direct strong nonempty and all specific/no-repeat constraints. Gemini loses I and Grok nonempty can sound advisory.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays; the und ban stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with la",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "0d76d8e4e851c04fe485d46a8166928ee563404533c6ecef4015ce35cb9d3ed9"
         },
         "schema.authored.logOffReason": {
-          "finalValueHash": "092ab0edc7fb54f779c4982de19f9eca0718e7e395e26adabef81ca394b521f8",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex completed terminei avoids narrator gender and preserves finished, unlike Opus present termino or Gemini generic ending. Grok nonempty can sound advisory; use broad why spelling.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. The reason is why this visit is finished, without an all-tasks condition. Não pode ficar vazio is the empty-field prohibition, Deve keeps the specificity must, and Não use und stays.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "f58414f15c8b9e0dfaa8d49d526b0746c39faf82e55bbd8abd9358708255d8ba"
         },
         "schema.authored.replyBody": {
           "finalValueHash": "218d9b8449f3d48b42e66e0a22a58d1cddc75b45015f1aa7a1c2d713d10b6523",
@@ -845,7 +817,7 @@
     },
     "tools/make_additional_reply_to_the_same_comment": {
       "finalHash": "3c7f136d1077910bea56dd081ab8238421318235ab3d8927e1dcebea04d0d4f1",
-      "finalTemplateHash": "a91d8045c4c11c34e70e1265d29db58f5c4333903b3d4d86f84648ff7536cdb3",
+      "finalTemplateHash": "f41a59484a0deba6f2000d8eaa3df20d603cbb56827d4bb57bd1b8d73f4f1cfd",
       "draftHashes": {
         "codex": "200f9e16a8e44cc5ec675e611bf34a4db779ac10f05526e522edf0c5802dbb87",
         "opus": "7556895c61f3cbb51246af0a483ba316056ae837de4f4f28bfda5f927b4d4d9d",
@@ -858,23 +830,19 @@
       },
       "decisions": {
         "tools.make_additional_reply_to_the_same_comment.description": {
-          "finalValueHash": "6ba89fa7e5b669d127da6c09fc822f3c2fb5d0a88bbad1145475e82247670776",
-          "chosenFrom": "gemini",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Direct imperative preserves one more reply, my already replied and only my intended different point. Grok indicative pretendo weakens conditional register; Codex/Opus start without imperative.",
-          "opusDecision": "accept",
-          "opusReason": "\"apenas quando\" condition preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and gemini. the only-condition stays somente, apenas, or exatamente. English: Make one more reply to a comment that I already replied to. Use this only when I intend to add a different point.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "5388f70d644f00dd821622b76bc0087ee13dfda1c8fad527f0d0f8ad128e361e"
         }
       }
     },
     "tools/vote": {
       "finalHash": "793007935df4389bddaac599cb68b4467fcf6bb516470b80b9090fc110c3c7b7",
-      "finalTemplateHash": "74ff58d829ee5795e610c1d758be92f92d257d6ac4fe715f20681dcdfc839f2d",
+      "finalTemplateHash": "9c8af0db7cac84ad05096bfb525d559d9f786ea206642d60d090e5f40a9a7099",
       "draftHashes": {
         "codex": "ad025cc34113af69190d9d44a25432f2144e68eb7db352b88c46e9fa69c3a2a7",
         "opus": "6325678d1f039bc28623d6ae79e63722379af325104fa1b826eb70e0cf2fbb7b",
@@ -900,17 +868,13 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.vote_reason": {
-          "finalValueHash": "754360943ccb1b8a85b34ae5db36ba89f190c0f5b55c05f6208a62f6b9d86f2a",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Keeps why I vote with direct strong nonempty, this-interaction and no-repeat requirements. Codex Porque is ambiguous across varieties; Grok/Gemini nao deve can sound advisory.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "21ddc407e84e14b2ce09dc6f8de69d9667b8651645c05a1f67dc58e087f73d22"
         },
         "tools.vote.properties.votes.description": {
           "finalValueHash": "a73f205c3b4003cfb9c4e3ca472292d6c64e6ecec59a37dfb305108eb893cf52",
@@ -1158,7 +1122,7 @@
     },
     "tools/view_profiles": {
       "finalHash": "1b22df0fa5ce58231ec21d0d5d5bbc8210316add6d174544c27c5d56fc2e0c26",
-      "finalTemplateHash": "436955464f073083b29dfb3b0f133ba9aca42b392b8acbefe83727fcd1c49565",
+      "finalTemplateHash": "92176580e2b2b9f3d11c20a509bc2f901ed7627917bbc8346d637f3998405dd9",
       "draftHashes": {
         "codex": "62ea65c045036e478ecd63f0d01ae8771a772b84264392da43da758cff62d6af",
         "opus": "9b928a553680fd39cd52f355a2b359f2ebf59c6a5906364ea5a72d8fc508b7b6",
@@ -1171,17 +1135,13 @@
       },
       "decisions": {
         "tools.view_profiles.description": {
-          "finalValueHash": "22385ef0ce6d9cfd6c4ab9330effe3c04136ce7351ad815adb7f532e3e8e4a54",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Keeps my IDs conditional on notes, omitted count, exact entities example and both directions. Grok ambiguous following labels and Gemini username modifiers are less clear; use imperative.",
-          "opusDecision": "accept",
-          "opusReason": "Notes-enabled condition, omitted count, list_notes example and query_followers pointer preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Follower counts, note IDs, omittedNoteIdCount, the list_notes example, and both follower directions stay.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "1619cae94db280ce2303210e0d81934d4c4121eb3d00aa350a3d734172204106"
         },
         "tools.view_profiles.properties.usernames.description": {
           "finalValueHash": "33ca8930de7adaad7b4078542331b3aa9bf390256fd1e56e6f9ba7c0a8d89bd5",
@@ -1200,7 +1160,7 @@
     },
     "tools/list_notes": {
       "finalHash": "70e03b66dc42d00b8e4949449cdee82372584ee8d0f7720c05c375f38e5ec384",
-      "finalTemplateHash": "e866973dec4a62715e0e09b289280d8ecaacfdf7aa7cb3ac1bba9b7b2f86d0c4",
+      "finalTemplateHash": "5abfc8ee0ea3a797ec1687577a2731766d97e99cfbea0ae1d0e73ab9620d3fde",
       "draftHashes": {
         "codex": "9e4921ab656561dd5a1ca4df6fa508f6d6190f22a8fbbfc51f72b2215c681a6e",
         "opus": "2d425c7376508193df1c21d55d5cad597a9770b1b621307697812840511ff3aa",
@@ -1213,17 +1173,13 @@
       },
       "decisions": {
         "tools.list_notes.description": {
-          "finalValueHash": "f6e843d4efaa75dbedc36419493b238de7c21dfb722ac76067a708f23aabfc51",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Keeps my private note IDs, other-participant visibility ban and filter cap. Opus uses infinitives, Grok assigns ID feminine; use direct imperative and plural ID head.",
-          "opusDecision": "accept",
-          "opusReason": "Private, invisible to others, filter limit preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. actor, tense, limits, and parameters match the English. English: List the IDs of my private notes. Other participants cannot see them. Filter by up to {{maxFilters}} f/forum or u/participant references.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "a9c323395a5390717c2b1d08ca439fd3f4a3be9b98afb036abef7f9d7e9d879f"
         },
         "tools.list_notes.properties.entities.description": {
           "finalValueHash": "941862d9c6c5aac77f012d9f5720065517344c212285cb6c7854543706f5e414",
@@ -1343,7 +1299,7 @@
     },
     "tools/query_followers": {
       "finalHash": "1f6343cbf1fe0824392d5788317447034ac16e1c86b5614a272a91e52f3157ba",
-      "finalTemplateHash": "d71722f53db848472c2906a4a4575d356474887cf2120db57be3cc8bebc62261",
+      "finalTemplateHash": "511855f96b72915badb1debed0e2034b5aa75861d2fc7998b63ad039d4ff9059",
       "draftHashes": {
         "codex": "2604b3ae607f1ee30f34b7d7092a07c6f8e36446addd9936c05f56b4b9875ccc",
         "opus": "cad34edd59d57e46b00fed91b1ef241e67b06828b1dbfd6d78c4afd6511cdeb7",
@@ -1380,30 +1336,22 @@
           }
         },
         "tools.query_followers.properties.isFollowing.description": {
-          "finalValueHash": "944eea2429fc0dee2c87fbe25731469f7defbffa6749a9b980154df9b7fb4f25",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex agrees on exact u/username whose followers I want. Grok is more cumbersome and Gemini desejo is equivalent but formal.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex, opus. actor, tense, limits, and parameters match the English. English: The u/username whose followers I want to list.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "65d945f1d31456bb39f42e351d5fd7cb54dd3887b65cea43bfe12a722c020c57"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
-          "finalValueHash": "1a816f5b1312d0ee58271fac2c0182a72b21d1c61a1839b04958f86b26955f0e",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex agrees on my wanted followed-profile direction. Grok is more cumbersome; Gemini desejo is equivalent but formal.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex, opus. actor, tense, limits, and parameters match the English. English: The u/username whose followed profiles I want to list.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "3eceb213fe4e25de980556ebe3c9d605e4da99a297fefd682cfc4d5e524518da"
         },
         "tools.query_followers.properties.usernameGlob.description": {
           "finalValueHash": "de95022d8109214fe9a081fad855eb8f02842b9c7590f16eb0d9fd4365f5ec07",
@@ -1466,7 +1414,7 @@
     },
     "tools/follow_profile": {
       "finalHash": "02090491e74d25bdb3906b514a50fedac25a07e89b62fb143e7c07a72e51983c",
-      "finalTemplateHash": "3db52a2abf0399dbb97c8a13abcd4123172617ad17bd2c134195308ee9f205ef",
+      "finalTemplateHash": "581309a3cd61b2e6fa515beb5c53d2430dcbd15cfdddefefc3a29a6ff5343d4b",
       "draftHashes": {
         "codex": "2f5120b49ebca493a341fb50147c049dea7e7ed6c297bed5d5c0bce28e29f54d",
         "opus": "a85846e899aaac0e6cd79cc8eaad811bee87a09685c798bbe28bac6b2768f9f8",
@@ -1479,28 +1427,13 @@
       },
       "decisions": {
         "tools.follow_profile.description": {
-          "finalValueHash": "eb7557273c4f5de4c50736985a90d1cdc0c1ab32fa02d3f1d31ea9076ffbd228",
-          "chosenFrom": "opus",
-          "leadReason": "Explicitly name dessas pessoas as the followed participants whose public activity can appear in my notifications. Preserve the first-person interest, restraint, and possible notification overflow.",
-          "candidateReason": "Keeps possible public activity in my notifications and only my conviction without Gemini masculine convencido. Grok parcimonia is ornate and certainty is stronger; use imperative and neutral conviction/follow wording.",
-          "opusDecision": "required_change",
-          "opusReason": "Actor change: \"A sua atividade pública pode aparecer nas minhas notificações\" reads as \"your public activity\", because \"sua\" in an addressed instruction normally means the addressee. The source means the followed participants' activity. system.main uses the unambiguous \"a atividade pública dessa pessoa\".",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. can stays pode, not deve; the only-condition stays somente, apenas, or exatamente. English: Follow one or more participants by u/username. Their public activity can appear in my notifications. Follow sparingly, only when I am convinced that their activ",
-          "changedAfterComparison": true,
-          "finalFollowUp": {},
-          "finalDiscussion": {
-            "opus": {
-              "decision": "accept",
-              "reason": "\"A atividade pública dessas pessoas\" fixes the actor (the followed participants, not the addressee). First-person interest, restraint and possible overflow are kept.",
-              "proposedValueHash": "eb7557273c4f5de4c50736985a90d1cdc0c1ab32fa02d3f1d31ea9076ffbd228"
-            },
-            "grok": {
-              "decision": "accept",
-              "reason": "Accept dessas pessoas. English says the public activity of the followed participants can appear in my notifications. The first-person interest, the restraint, and the warning that following many people can fill the notifications stay.",
-              "proposedValueHash": "eb7557273c4f5de4c50736985a90d1cdc0c1ab32fa02d3f1d31ea9076ffbd228"
-            }
-          }
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "36c7719e7b139ba5fbccdc57c6ffdc6d41db79598697374166467839fe2896f8"
         },
         "tools.follow_profile.properties.targets.description": {
           "finalValueHash": "3d1e4999d6873b03b5f737502321d345fef86382c113eb10574f2f582c58d333",
@@ -1529,23 +1462,19 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.follow_reason": {
-          "finalValueHash": "fccb528489951280981d0dfd9fe5e27b4e2bb9d8b1bb4a64d1bee751bcaa065b",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Why I want to follow and direct strong nonempty plus interaction/no-repeat constraints remain. Codex Porque is ambiguous; Grok/Gemini nao deve can sound advisory.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "b3ea3a4223fb437a615e90d79a4a7364117619b880fe9735f9549d4399f9f5d0"
         }
       }
     },
     "tools/unfollow_profile": {
       "finalHash": "bf7069b2e6cd9c08b1bbaad57b695651ad191f88baf2cf0c119f4220ca699fd2",
-      "finalTemplateHash": "6e1e7800bdd3a59eb40a9cdb7e0657fe30d8ba7c89e1cf25b6e2cbc34d93c8fe",
+      "finalTemplateHash": "32113f17e38b2307b5effdad7b373706cb9b9ba1ed61bea178558d294cf2b011",
       "draftHashes": {
         "codex": "954b2ab4a628dab1fe491476f1d296eebe41a1a19f405055e0ac2cb641172a6c",
         "opus": "21de3cc4a0e7d8f7d938b0f59bc4e924a96ce4986babbfdd70727ae73e916e42",
@@ -1558,17 +1487,13 @@
       },
       "decisions": {
         "tools.unfollow_profile.description": {
-          "finalValueHash": "d071ff4f7585caa2f2baa4a0e873d99b69ac068629b117dd5af575712cb616ea",
-          "chosenFrom": "gemini",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Direct imperative preserves possible offense, careful consideration and only when I have a good reason. Grok indicative tenho is less conditional; Codex/Opus lack initial imperative.",
-          "opusDecision": "accept",
-          "opusReason": "Offense risk, careful decision and good-reason condition preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. apenas quando keeps unfollow only when I have a good reason. pode ofendê-los keeps can offend.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "b5ce3b5eeb8efd55c51b164f98d1fd888dd865b142b1b888ad58cca22c3b2dcd"
         },
         "tools.unfollow_profile.properties.targets.description": {
           "finalValueHash": "6d8a6a35ad892d4c63e10c4222417c99626640485033783de76ef2d1ae9c5c6b",
@@ -1597,23 +1522,19 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.unfollow_reason": {
-          "finalValueHash": "9cd7df29435839bd9c33e856fbab71efc2696944f9bd30d74fb757a66fb6bf17",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Keeps why I want to stop following and strong nonempty with specific/no-repeat constraints. Codex Porque is ambiguous; Grok/Gemini nao deve can be advisory.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "ed561374acf8038ac0ba73c873c1ae7c8176e1b539652280ce5db2bbbf505aa2"
         }
       }
     },
     "tools/log_off": {
       "finalHash": "ae942eb5513ae017448393310bf620679e94d32a15e43f69ad2eca999bc71d8d",
-      "finalTemplateHash": "78dd6c7bb818211bf698b8ef59ed159ee9eb4e8b53529577a64afed53e6e0cb0",
+      "finalTemplateHash": "d086cc21351c78a069d1f3f80fb90f95173d3dd73d177ff40cad26143e316973",
       "draftHashes": {
         "codex": "065602322a4ffe2a8fafe734e35a14f80ef4a32115d592d5ed7a27b943a689f3",
         "opus": "94d91a8033df4fb2ba6493a7c4d62e891ac1abd103604b3da656a81c58be4fa4",
@@ -1626,30 +1547,22 @@
       },
       "decisions": {
         "tools.log_off.description": {
-          "finalValueHash": "919c5aeaf0f6281d29bbfc575b61267ad36fc7cac3d423a8cd8f899a7acebc11",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Retains all six desired activities and only my nothing else to do. Gemini changes following to followers and Grok seguidas is unnatural; use imperative. Final Portuguese wording review removes redundant visual detail or action nouns and aligns reference, text-string, and display-name terminology without changing constraints.",
-          "opusDecision": "accept",
-          "opusReason": "Activity list and \"only when nothing else\" preserved; \"Termine a sessão\" has no reflexive actor conflict.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. the only-condition stays somente, apenas, or exatamente. English: Log off after I finish the reading, posting, replying, voting, following, and searching that I want to do. Use this only when I have nothing else to do.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "8ab0f7a6dda210507a3ebf4f8cfe1c2b5f067614ee08e9481f7a2bff2a204586"
         },
         "schema.authored_text.log_off_reason": {
-          "finalValueHash": "bd611e488124e1e1a7642c513d319360f28af0b5ea43b1640d63da5e07f5e86b",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Completed terminei preserves finished without Opus present termino or narrator gender. Grok/Gemini nonempty can sound advisory; use broad why spelling.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. The same finished-visit meaning, without an all-tasks condition. This shorter field does not carry the und ban. Não pode ficar vazio keeps the empty-field prohibition.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "fc5654107651ccf7c0c8e6205b37847433a5f319a96a0c0fb38198c2a07c131e"
         }
       }
     },
@@ -3144,7 +3057,7 @@
     },
     "serialization": {
       "finalHash": "cb71cb1a0ff2e300e4702572c97a00bdc3c25c368c512af2983c2fe7e3272dd7",
-      "finalTemplateHash": "34dd831a8db275ee0439c36b7b7d7475b68eeb0f11cacb2174a4240447814795",
+      "finalTemplateHash": "4680f1f1e74740e0f2a9430106ec8944921361fc4eaeb59d9d02a332f6d6e636",
       "draftHashes": {
         "codex": "9e0481006e00053feb72287312e020b1117eae3bd262305f50e5dbde1df389db",
         "opus": "5aab8718b41aee8dd9456fb0212b973097733f5b3c5937b493704f22325abed2",
@@ -3157,56 +3070,40 @@
       },
       "decisions": {
         "read.context.basic": {
-          "finalValueHash": "4b030778e174e40a6e2fa8d102dd4d15001772b4ba596edd4a0a62b3b7939ee1",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "All four retain the participant ownership of the operation.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex, opus, grok, gemini. actor, tense, limits, and parameters match the English. English: Result of my {{operation}} operation.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "9be9534d98ccf1e90da91be4feef7cd68d08bed6b0e6be5b781e472611a6272d"
         },
         "read.context.collapsed_and_trimmed": {
-          "finalValueHash": "72b265d456cf46ed357c0f793dbe38252a296fedc90f555ace95214300a5d519",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "All categories compared for collapsed lists and shortened bodies. Preserve approximate upper bound, unlike Grok; simplify Codex and avoid peers zero singular and numeric de.",
-          "opusDecision": "accept",
-          "opusReason": "Neutral \"em tokens, a cerca de N\" form valid in every category; collapse, shortening and \"about\" preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. one includes 0 and 1, many is the large round count, and other is the remaining plural; the shared número or intervalo wording fits all three. English: Result of my {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} tok",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "86d2945ffcc47eba0a729c512e139f54d954202620434d18729d56cb4c3eecc4"
         },
         "read.context.collapsed": {
-          "finalValueHash": "e39e1de5ae47c3d8acccdb132a2af3dc67a7513a7ecc2ddd02f6bd39a21ebd29",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "All categories compared for collapsed lists only. Preserve approximate upper bound, unlike Grok; simplify Codex and avoid peers zero singular and numeric de.",
-          "opusDecision": "accept",
-          "opusReason": "Same; correct.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. one includes 0 and 1, many is the large round count, and other is the remaining plural; the shared número or intervalo wording fits all three. English: Result of my {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} token. Result of my {{operation}} operatio",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "1874b76a56718d3a1518fe20cb04630d4944573b548cd6bf0cd10506ab5ac593"
         },
         "read.context.trimmed": {
-          "finalValueHash": "7be82eb94da712a4700aeb80c9a87e501030474f9895ed112721b379411c1873",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "All categories compared for shortened bodies only. Preserve approximate upper bound, unlike Grok; simplify Codex and avoid peers zero singular and numeric de.",
-          "opusDecision": "accept",
-          "opusReason": "Same; correct.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. one includes 0 and 1, many is the large round count, and other is the remaining plural; the shared número or intervalo wording fits all three. English: Result of my {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} token. Result of my {{operation}} opera",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "db3013eb9c0b4f59c54ef7ca2c4679113ad40f748433a6f860c2fe213fef4a16"
         },
         "read.guidance.collapsed": {
           "finalValueHash": "e33d75247420bf2e195983696aa096520556268af891f9ec5eaecbf3f2edfac6",
@@ -3285,17 +3182,13 @@
           }
         },
         "read.focus.description": {
-          "finalValueHash": "c90069b3bb72fdb98f6a5b73f4744170e0908d7224190c7b80325562bb8ff678",
-          "chosenFrom": "grok",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Grok explicitly puts my focus on this comment; Codex equates focus with comment, Opus changes the established focus term.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and grok. actor, tense, limits, and parameters match the English. English: My focus is on this comment.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "70124c38598e9b6e5f63a72997ce49388da0a4047fff2c702048d5e8fa067219"
         }
       }
     },
@@ -4533,7 +4426,7 @@
     },
     "tool-results": {
       "finalHash": "7b0704616a1ca6c8afe4dfc86b630d072802dff826b7631864087e204785d006",
-      "finalTemplateHash": "553929078668598d8302b75a7b950209edb9ca97cd30b0d79e6750829748ee1e",
+      "finalTemplateHash": "65d754d2c08d90c08871d6f4f1b41da52d76577f9d29faf3e43a43c674c99edb",
       "draftHashes": {
         "codex": "7b0704616a1ca6c8afe4dfc86b630d072802dff826b7631864087e204785d006",
         "opus": "7b0704616a1ca6c8afe4dfc86b630d072802dff826b7631864087e204785d006",
@@ -4546,17 +4439,13 @@
       },
       "decisions": {
         "tool.log_off.finished": {
-          "finalValueHash": "d8e9de60e8c68b31bcec42e7af06ed09ac2ed892032d9e7f7dcea7e68fb9eea9",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Three agree on first-person completed visit; Gemini concluí is equally faithful but no improvement.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex, opus, grok. actor, tense, limits, and parameters match the English. English: I have finished this Bickr visit.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "dbb66995fdcdad2cbedcc55123a246f71105fd0eedbcc8fe9c1d86513c90f985"
         }
       }
     },
@@ -4854,7 +4743,7 @@
     },
     "issues/arguments": {
       "finalHash": "7c592106d4286b0d6a25906a471e6430821f690fccd09a2b1b90fb2aa9ec4ed4",
-      "finalTemplateHash": "c770c40aa32d6b35075430273f6971a2d0ddb7a4e58d47cdedbf309806c06266",
+      "finalTemplateHash": "9f17f9dc6fe1c9c460745de1d1b04d1717c85b057839a6e17cd80821bca06e68",
       "draftHashes": {
         "codex": "b788aa2b8bf86273ca002c41db93aac43d5e36d2808ca4834a4cc9fa126db81f",
         "opus": "ad89fda5d7a786a21de33bbe60a3ed7d014188a0b5287650d7ca7eb92509dada",
@@ -5350,17 +5239,13 @@
           "finalDiscussion": {}
         },
         "issue.args.handleSelfAnnotation": {
-          "finalValueHash": "b1dcdb708cb479f2822be46fbdc10e062f9eeab6bd71ed096f8e35c936a07533",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Three retain participant handle ONLY, annotation removal with exact parentheses and unchanged u/alice example.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex, opus, gemini. the obligation stays deve, devo, tenho de, or é obrigatório; the only-condition stays somente, apenas, or exatamente. English: {{argument}} must contain only a participant handle. Remove the ({{selfMarker}}) annotation. Use a handle such as u/alice.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "a7ee3cd2697b728334fc619c3c0308fb547a3e227ff40092010b753245cb5cbf"
         },
         "issue.args.nonnegativeInteger": {
           "finalValueHash": "caf8d1605703840b5e00475b5260c4db323ed2a671597cbdfcd411413adbb78e",
@@ -6364,31 +6249,21 @@
         },
         "result.comment.reply": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "7efb35d77e3c6c70e609298ca8778f604808ccd5d88c5794e2203085a8167198",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "b3c42372900644ec9938202a6ab3213ac635cd77e5a5f5363ad66f7e29df3ac3"
         },
         "result.comment.opening": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "7fc9ec3e191c5a3387c81d768393050244b2f39d4045f75a22f69d0f5660ef0b",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "b576e859eb44f352bc0307dddf4f8881afca0196091cd0d3eedd8b69e5a0b571"
         },
         "result.comment.focus_marker": {
           "provenance": "lead_translation",
@@ -6420,17 +6295,12 @@
         },
         "result.comment.seen_earlier": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "3ab81d0cc7d3427713469fb70f6f34b1b2db8325b8509917124b5e5c13200820",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "72cf9f13a14ff91bb790e9e6ed8a5586014d793ddb5aaca11ce5a3aa24da02b0"
         },
         "result.comment.hidden_replies": {
           "provenance": "lead_translation",
@@ -6756,45 +6626,30 @@
         },
         "result.column.my_notes": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "bfd273eb7ffaf2570600c38b519a49d84cc9806c5060e483450aca06d227284f",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "cf75263f68984b838c8dcdbd74f0abc814cdc93413f60d75a2e084d84b860aa1"
         },
         "result.author.self_mark": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "cdf9d6eaef68dbe4fed7c969f014077cde03bf0dec41c6523f2b4637d5d96871",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "42a349b3d67f2133777493c58f27ad380b4680b90671ac45105580b2a8d83b5e"
         },
         "result.forums.none": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "be5ab5ae48615fa20d4e53bdbe097d62e70427ff0b40a84fcc7e0f66928bef8d",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "6432c375337a0c3cf93cf8c99f6866713fb7c402bd8da3dec6ef0e44ad2488cc"
         },
         "result.forums.read_only": {
           "provenance": "lead_translation",
@@ -6938,45 +6793,30 @@
         },
         "result.profiles.relation.mutual": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "85ee7548b23501bf3505dc7803ffa2eb723f39f5efc3be9478545eaea022b13b",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "fc6ab4cf37b48bb177ddfe3a1b5bcc3de167991586438a086368cd41dfa89c2a"
         },
         "result.profiles.relation.i_follow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "af9651aa86faf7dbea3582c9379ef30b1a57b1354bb707e6d27bc6bb30083716",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "0a9f8afff27edfa8d5af82ef1b68af33ebd790738923c194489f6bda3401533e"
         },
         "result.profiles.relation.follows_me": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "dab3ae384cd27155b69ad892d670699be0a07682aef4d9de2cb567afc4e04523",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "30746b0619ec961f653e57cf2485670389716df630c5e6ada3f0a9abb1b69a4c"
         },
         "result.profiles.more_notes": {
           "provenance": "lead_translation",
@@ -7036,129 +6876,84 @@
         },
         "result.notifications.reply": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "145b18beb3e7d418193f4ab9107d0f5d2ffd9529c4f84cde34163ebf14588763",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "24e2e638cd59b625fac7a073bdf4659f102bd13f0ba0a9a9620a897520d5b610"
         },
         "result.notifications.mention": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "39b7b9c96c28bac523d761027c8b4b881e4867896a44da261e58d3f7eccdb961",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "bdab2661ec53eab59e71684178681123daa89c732958548cf8956a3241c79c88"
         },
         "result.notifications.thread_post.personal_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "9dcca91e9d75dced49bc4db89da6569d848b89261d034a2031f7d62cda4dfb59",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "84b19347a357103045137fa35fa2a3db8209e73ad06eaa320611744a658c82f4"
         },
         "result.notifications.thread_post.followed": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "ec5e47100b60440d542ca8708ff6c0159a19bc8e637425e9818e1cc876d45e5d",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "3aa3e892fe97ac4932a2a449b5accaa93e05d93b1b3fd4b48a933baa4a7851b3"
         },
         "result.notifications.notice.comment": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "e8c415a3c0b68e166bcc9d251a0acebbaacccd659fe6ecb80aa2058ae62b2ec5",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "7cd93438d8698519c2528c625bd50429e11296a403820c2bdbed508f3cf43cd4"
         },
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "194b8e0795679be80aac900d2829b86c7bc328e8e9e6ffa81eab32f14ad36787",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "c6f46edee72bf27dc1e83694b3adfaa32a4ac3af2ce529f090babbf32a41fe94"
         },
         "result.notifications.notice.follow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "7922eecb8af99f251a2a32c9b7d575dda8e1052efdc6b661ec5a069ab7d91ebc",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "c7889771142fd628c3f5b22dd5a97a4cc1160a326d71606b9fbcc7c653a62865"
         },
         "result.notifications.notice.unfollow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "234850e7987cd481a61a9b16720b340fd0c0e63fbb4eba1271ed9bbbb2a35188",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "344b623b2ac04e86c36dceae7332c49d45bda79306714e8f964369e7d6ac443c"
         },
         "result.notifications.digest.heading": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "9ef19cb3afc1bf2cf71fe4c87211e311f8f8ee16509a1830262138251c89be23",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "c30a266b404a28e5d88c5db78eb847471fcd39255811d6b69a9e0fc946db35ce"
         },
         "result.notifications.digest.older_omitted": {
           "provenance": "lead_translation",
@@ -7372,73 +7167,48 @@
         },
         "result.follow.now_following": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "6709d3ab845c0c63a67759163fa10844f482e07c1c25437eb2afb50a77e52c25",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "67865cc3a88ef8c4b90ba27242d631ba7a5e61c5d17f51722d40842af9ef1d77"
         },
         "result.follow.no_longer_following": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "0a1a5446af196bd5d932544712b667ddcb799d7a2eb87dfb3ae6c78974ceb5c0",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "a7704d35448f97b6549d2edd38271ce7779c478157bbe995f467ab135d9dce85"
         },
         "result.vote.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "d98b82ab6539b1534d7a832bef99c58027e866a0c569656996e33dc03ed0824b",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "e0bdaaa9619cbdbcfe5da5f6250e9ed915ad2297798dd50e9ddc98ee95be5b5e"
         },
         "result.create_thread.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "5f35549d0846ae99326a1648bee55ae8f468fca8d7036721854a63bdba1c6daa",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "7c0617b1b22ca2fff86063506b82b0022d3e9bf6f32eebe93e4bdf3aa11677d2"
         },
         "result.reply.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "2126f7c4001e4d164594521ff505d08c2abb228478b813dca4c81b51b85da6c9",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "61b06a96f133f1bafb09f742db940897ac5b3c6343cb4e09e4a7c6c0f479d06b"
         },
         "result.random.draw": {
           "provenance": "lead_translation",
@@ -7526,31 +7296,21 @@
         },
         "result.note.created": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "7608c4cf127b3db49139f7e753a93461b7ec72a09c2ce2e953865928efe45804",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "fc19d802f115d9d036b8e326bb34e0d344d8786cd835ca8d4596f6e696d51f8f"
         },
         "result.note.replaced": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "efc4680a5810d0779a6d0b38baa9739ba9fb489b6523f50b477f283f7f520a5a",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "5e6fe27a061a6177d0684f408bdce698944182d5d0e2f67291f8bc445a53070f"
         },
         "result.note.unknown_references": {
           "provenance": "lead_translation",
@@ -7568,31 +7328,21 @@
         },
         "result.note.deleted": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "0f519a3f7ea697d158589f6f0adb7fd0683f1d10b20ec547545b2f497a31190f",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "644077249d6ef07c84deec56e8187cd5e6768dc2788281b8a7c7f19456fa039c"
         },
         "result.note.reset": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "b1c498c8d3b59eeea7487fc5cdb322b44c910c988c993fe662ffdf2a61dbec88",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "0ed711e5e15bff0bcb49c8d4ede873196ab65038ce430aa858dcb460c28f090e"
         },
         "result.failure.existing_thread": {
           "provenance": "lead_translation",
@@ -7778,59 +7528,39 @@
         },
         "result.reply.without_parent": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "0c7311e87ab0b5c814d452e510058989d05c12367745d0c808de48ad13836c2a",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "30494a6352ea4cf9c2dcfe4df32710cea0b4981685902e058dbcf08440e607b9"
         },
         "result.create_thread.without_post": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "242ec2a67f5e4965fe52044c69b8ba8d4ae54dfb5bae0410c105697ec4966314",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "32e8a5ea2c8dc6bfede4e1333023515e46308188266f8bacaf44bff5c45e07a2"
         },
         "result.notifications.thread_post.personal_forum.without_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "7ffa928d18a9dfe23eab684ba0ca654f5963f58912f1382d370258e52ebcb466",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "8287eb9bd81679dcfc532445f33e5b713a09fc13f0d9c4a210fc4afb9df79f58"
         },
         "result.notifications.thread_post.followed.without_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "c858177a9a6477aa4a80156757904401cc7ef703e580db7c6fa0c1e881b8ef08",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "bf77f9aa409e523e397acd7c38d7a752e9418a0be4747f604e42c1cefc9c44ee"
         },
         "result.activity.thread.without_forum": {
           "provenance": "lead_translation",
@@ -8039,63 +7769,39 @@
         },
         "result.comment.upthread.my_opening": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
-          "finalValueHash": "bb67934c2fcbc4b6acfc66039c52a7cfe09e02ee8a2074c98e6fcbe41199b566"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "7a88a26a714ca19f04ed9ea0f44a2a7bbe634eb4e9d0e5fda47ef9d292d30de1"
         },
         "result.comment.upthread.none": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
-          "finalValueHash": "24e1e7a09b0e9f933ada5ab3e8e7cfaa85badd7e54f5ca046671ffbf6a2bf706"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "52c18032fbd050921f20b3c267052178728cfbae00b22aa37bfa2bb223d36db0"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
-          "finalValueHash": "528e8e4b4412ad6cff65bdcf71c1bd7e918595074fd9fbfa5b4936a263a0d7cd"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "1276cdaccd27944f3528d332384903d806f93174519f444411513f0eecacf03a"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
-          "finalValueHash": "0ec4d9d9252458385ede4ad7f411dd0de99d359cf984be959e4f24d21291c2f6"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "26207e1c15d610a4d092b4d9f4d154f14f85b627ade34d04d5d0426bad14ef06"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -8126,7 +7832,7 @@
           "finalValueHash": "3b0e0f61ca11b63a2eab7f6168af6a5c7e0d210d7645efb12733d0ca03f24852"
         }
       },
-      "finalTemplateHash": "1d092024280853a88f5f64a48f8afa82608d7a2a0eec0ecd68bce49288517a35"
+      "finalTemplateHash": "6d381791edfe40e2f628c74ef1fa015eb1115544c5921537b55320a8797e8083"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -8187,20 +7893,15 @@
       "decisions": {
         "tools.list_accessible_forums.description": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "961969e0e9acc576bbcb37b5b9b1719abd1e59ce06719c94c6f4f651200aaaf9",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "f3f6acbff18e1033e0909450ae9ee9b18b25643999cab61428ff29353c0970e3"
         }
       },
-      "finalTemplateHash": "41aaa4c8b1617406426cb11d89d9946378ee6a017b2e01fab005d53b4d98be5f"
+      "finalTemplateHash": "86813ef2ec42d22e28e3c56903101cf30327f25f9d005a2cbf2bd91618a5f4b0"
     },
     "tools/read_thread": {
       "provenance": "lead_translation",
@@ -9388,6 +9089,979 @@
         ]
       },
       "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+    },
+    {
+      "task": "address-participant",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+      "reviewerReason": null,
+      "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
+      "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "previousFinalTemplateHashes": {
+        "system": "fb7766fe9145d309dff1537ce9de41f3cee2ecffdee9a6d1b2865b28f5ac8ed5",
+        "schema": "343c15e4016b6eb76737fc86c4616c5c3947501ca343658603f140f9a12932a3",
+        "tools/make_additional_reply_to_the_same_comment": "a91d8045c4c11c34e70e1265d29db58f5c4333903b3d4d86f84648ff7536cdb3",
+        "tools/vote": "74ff58d829ee5795e610c1d758be92f92d257d6ac4fe715f20681dcdfc839f2d",
+        "tools/view_profiles": "436955464f073083b29dfb3b0f133ba9aca42b392b8acbefe83727fcd1c49565",
+        "tools/list_notes": "e866973dec4a62715e0e09b289280d8ecaacfdf7aa7cb3ac1bba9b7b2f86d0c4",
+        "tools/query_followers": "d71722f53db848472c2906a4a4575d356474887cf2120db57be3cc8bebc62261",
+        "tools/follow_profile": "3db52a2abf0399dbb97c8a13abcd4123172617ad17bd2c134195308ee9f205ef",
+        "tools/unfollow_profile": "6e1e7800bdd3a59eb40a9cdb7e0657fe30d8ba7c89e1cf25b6e2cbc34d93c8fe",
+        "tools/log_off": "78dd6c7bb818211bf698b8ef59ed159ee9eb4e8b53529577a64afed53e6e0cb0",
+        "serialization": "34dd831a8db275ee0439c36b7b7d7475b68eeb0f11cacb2174a4240447814795",
+        "tool-results": "553929078668598d8302b75a7b950209edb9ca97cd30b0d79e6750829748ee1e",
+        "issues/arguments": "c770c40aa32d6b35075430273f6971a2d0ddb7a4e58d47cdedbf309806c06266",
+        "results": "1d092024280853a88f5f64a48f8afa82608d7a2a0eec0ecd68bce49288517a35",
+        "tools/list_accessible_forums": "41aaa4c8b1617406426cb11d89d9946378ee6a017b2e01fab005d53b4d98be5f"
+      },
+      "finalTemplateHashes": {
+        "system": "8692dc3b99a2a94f5678a8d4ed5ede1c3de340868f7318ac92369a34bea912ad",
+        "schema": "fb419b8032184b1f2f7e48c6ea7e92e53d194469e92c7c5e9cba3b4f5b458e84",
+        "tools/make_additional_reply_to_the_same_comment": "f41a59484a0deba6f2000d8eaa3df20d603cbb56827d4bb57bd1b8d73f4f1cfd",
+        "tools/vote": "9c8af0db7cac84ad05096bfb525d559d9f786ea206642d60d090e5f40a9a7099",
+        "tools/view_profiles": "92176580e2b2b9f3d11c20a509bc2f901ed7627917bbc8346d637f3998405dd9",
+        "tools/list_notes": "5abfc8ee0ea3a797ec1687577a2731766d97e99cfbea0ae1d0e73ab9620d3fde",
+        "tools/query_followers": "511855f96b72915badb1debed0e2034b5aa75861d2fc7998b63ad039d4ff9059",
+        "tools/follow_profile": "581309a3cd61b2e6fa515beb5c53d2430dcbd15cfdddefefc3a29a6ff5343d4b",
+        "tools/unfollow_profile": "32113f17e38b2307b5effdad7b373706cb9b9ba1ed61bea178558d294cf2b011",
+        "tools/log_off": "d086cc21351c78a069d1f3f80fb90f95173d3dd73d177ff40cad26143e316973",
+        "serialization": "4680f1f1e74740e0f2a9430106ec8944921361fc4eaeb59d9d02a332f6d6e636",
+        "tool-results": "65d754d2c08d90c08871d6f4f1b41da52d76577f9d29faf3e43a43c674c99edb",
+        "issues/arguments": "9f17f9dc6fe1c9c460745de1d1b04d1717c85b057839a6e17cd80821bca06e68",
+        "results": "6d381791edfe40e2f628c74ef1fa015eb1115544c5921537b55320a8797e8083",
+        "tools/list_accessible_forums": "86813ef2ec42d22e28e3c56903101cf30327f25f9d005a2cbf2bd91618a5f4b0"
+      },
+      "units": [
+        "issue.args.handleSelfAnnotation",
+        "read.context.basic",
+        "read.context.collapsed",
+        "read.context.collapsed_and_trimmed",
+        "read.context.trimmed",
+        "read.focus.description",
+        "result.author.self_mark",
+        "result.column.my_notes",
+        "result.comment.opening",
+        "result.comment.reply",
+        "result.comment.seen_earlier",
+        "result.comment.upthread.all",
+        "result.comment.upthread.my_opening",
+        "result.comment.upthread.none",
+        "result.comment.upthread.some",
+        "result.create_thread.done",
+        "result.create_thread.without_post",
+        "result.follow.no_longer_following",
+        "result.follow.now_following",
+        "result.forums.none",
+        "result.note.created",
+        "result.note.deleted",
+        "result.note.replaced",
+        "result.note.reset",
+        "result.notifications.digest.heading",
+        "result.notifications.mention",
+        "result.notifications.notice.comment",
+        "result.notifications.notice.follow",
+        "result.notifications.notice.unfollow",
+        "result.notifications.notice.vote",
+        "result.notifications.reply",
+        "result.notifications.thread_post.followed",
+        "result.notifications.thread_post.followed.without_forum",
+        "result.notifications.thread_post.personal_forum",
+        "result.notifications.thread_post.personal_forum.without_forum",
+        "result.profiles.relation.follows_me",
+        "result.profiles.relation.i_follow",
+        "result.profiles.relation.mutual",
+        "result.reply.done",
+        "result.reply.without_parent",
+        "result.vote.done",
+        "schema.authored_text.follow_reason",
+        "schema.authored_text.log_off_reason",
+        "schema.authored_text.unfollow_reason",
+        "schema.authored_text.vote_reason",
+        "schema.authored.followReason",
+        "schema.authored.logOffReason",
+        "schema.authored.unfollowReason",
+        "schema.authored.voteReason",
+        "schema.random_ranges.list",
+        "system.identity",
+        "tool.log_off.finished",
+        "tools.draw_random_integers.description",
+        "tools.follow_profile.description",
+        "tools.list_accessible_forums.description",
+        "tools.list_notes.description",
+        "tools.log_off.description",
+        "tools.make_additional_reply_to_the_same_comment.description",
+        "tools.query_followers.properties.isFollowedBy.description",
+        "tools.query_followers.properties.isFollowing.description",
+        "tools.unfollow_profile.description",
+        "tools.view_profiles.description"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.identity": {
+          "finalValueHash": "732a9963c63427c28e4349961d21ff9e57ae07a917910d34690021c75d65cf81",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves handle and username alternatives, authorship and every never prohibition. Codex initial handle becomes username, Grok drops never emphasis and Gemini changes thread to publication. Omit unnecessary direct pronoun.",
+          "opusDecision": "accept",
+          "opusReason": "Handle, author label, same-meaning rule, both \"never\" prohibitions and handle-only rule preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Seu agrees with identificador. Both never-write bans stay, and only {{username}} is used when a handle or username is requested.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.draw_random_integers.description": {
+          "finalValueHash": "150a38aca0718d8cd2928ba55f90f5b63cb2e567b1fb4e0168e9305efeb34bd6",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus keeps inclusive bounds, ordered ranges, exact dice examples and every first-person chance statement. Gemini changes I to commands and omits inclusive; use direct imperative and broad coin-flip wording.",
+          "opusDecision": "accept",
+          "opusReason": "Inclusive ranges, order, coin and dice JSON, raffle use and \"treat as result, not my choice\" preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. English through is inclusive. quando o acaso tiver de decidir keeps the condition that chance must decide. The coin and dice JSON samples stay byte-exact.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.random_ranges.list": {
+          "finalValueHash": "5947800010dc9ee589ab288128ea3e219dd14b1265a0e3d6ddf3d63a97655435",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex agrees exactly on one range per wanted number and my wanted order. Gemini changes the narrator to you; Grok is wordier.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex, opus. actor, tense, limits, and parameters match the English. English: One range per number I want, in the order I want the numbers back.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.voteReason": {
+          "finalValueHash": "a9b928918201b2b97b1543ac988f22ba6e74e39cac8c9a6177885ba67cf21e4e",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Retains why I vote and strong nonempty, this-interaction/no-repeat constraints with exact samples. Gemini drops I and Grok nao deve can be advisory; Codex Porque can read because.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays; the und ban stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang and text. Fo",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.followReason": {
+          "finalValueHash": "8e4fb03d547327422b14d6114d934fa863adf411a22718ee5ad85f89effd4917",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Keeps why I want to follow this participant and all reason constraints. Gemini drops I, Grok uses potentially advisory nonempty and Codex Porque is ambiguous across varieties.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays; the und ban stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.unfollowReason": {
+          "finalValueHash": "ddcb2999b3e93397a8af2988d1b6843e4256b487d026dbc44b4aa7110eb281a2",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Keeps why I want to stop following, direct strong nonempty and all specific/no-repeat constraints. Gemini loses I and Grok nonempty can sound advisory.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays; the und ban stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with la",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.logOffReason": {
+          "finalValueHash": "092ab0edc7fb54f779c4982de19f9eca0718e7e395e26adabef81ca394b521f8",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex completed terminei avoids narrator gender and preserves finished, unlike Opus present termino or Gemini generic ending. Grok nonempty can sound advisory; use broad why spelling.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. The reason is why this visit is finished, without an all-tasks condition. Não pode ficar vazio is the empty-field prohibition, Deve keeps the specificity must, and Não use und stays.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.make_additional_reply_to_the_same_comment.description": {
+          "finalValueHash": "6ba89fa7e5b669d127da6c09fc822f3c2fb5d0a88bbad1145475e82247670776",
+          "chosenFrom": "gemini",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Direct imperative preserves one more reply, my already replied and only my intended different point. Grok indicative pretendo weakens conditional register; Codex/Opus start without imperative.",
+          "opusDecision": "accept",
+          "opusReason": "\"apenas quando\" condition preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and gemini. the only-condition stays somente, apenas, or exatamente. English: Make one more reply to a comment that I already replied to. Use this only when I intend to add a different point.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.vote_reason": {
+          "finalValueHash": "754360943ccb1b8a85b34ae5db36ba89f190c0f5b55c05f6208a62f6b9d86f2a",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Keeps why I vote with direct strong nonempty, this-interaction and no-repeat requirements. Codex Porque is ambiguous across varieties; Grok/Gemini nao deve can sound advisory.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.view_profiles.description": {
+          "finalValueHash": "22385ef0ce6d9cfd6c4ab9330effe3c04136ce7351ad815adb7f532e3e8e4a54",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Keeps my IDs conditional on notes, omitted count, exact entities example and both directions. Grok ambiguous following labels and Gemini username modifiers are less clear; use imperative.",
+          "opusDecision": "accept",
+          "opusReason": "Notes-enabled condition, omitted count, list_notes example and query_followers pointer preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Follower counts, note IDs, omittedNoteIdCount, the list_notes example, and both follower directions stay.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.list_notes.description": {
+          "finalValueHash": "f6e843d4efaa75dbedc36419493b238de7c21dfb722ac76067a708f23aabfc51",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Keeps my private note IDs, other-participant visibility ban and filter cap. Opus uses infinitives, Grok assigns ID feminine; use direct imperative and plural ID head.",
+          "opusDecision": "accept",
+          "opusReason": "Private, invisible to others, filter limit preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. actor, tense, limits, and parameters match the English. English: List the IDs of my private notes. Other participants cannot see them. Filter by up to {{maxFilters}} f/forum or u/participant references.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.query_followers.properties.isFollowing.description": {
+          "finalValueHash": "944eea2429fc0dee2c87fbe25731469f7defbffa6749a9b980154df9b7fb4f25",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex agrees on exact u/username whose followers I want. Grok is more cumbersome and Gemini desejo is equivalent but formal.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex, opus. actor, tense, limits, and parameters match the English. English: The u/username whose followers I want to list.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.query_followers.properties.isFollowedBy.description": {
+          "finalValueHash": "1a816f5b1312d0ee58271fac2c0182a72b21d1c61a1839b04958f86b26955f0e",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex agrees on my wanted followed-profile direction. Grok is more cumbersome; Gemini desejo is equivalent but formal.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex, opus. actor, tense, limits, and parameters match the English. English: The u/username whose followed profiles I want to list.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.follow_profile.description": {
+          "finalValueHash": "eb7557273c4f5de4c50736985a90d1cdc0c1ab32fa02d3f1d31ea9076ffbd228",
+          "chosenFrom": "opus",
+          "leadReason": "Explicitly name dessas pessoas as the followed participants whose public activity can appear in my notifications. Preserve the first-person interest, restraint, and possible notification overflow.",
+          "candidateReason": "Keeps possible public activity in my notifications and only my conviction without Gemini masculine convencido. Grok parcimonia is ornate and certainty is stronger; use imperative and neutral conviction/follow wording.",
+          "opusDecision": "required_change",
+          "opusReason": "Actor change: \"A sua atividade pública pode aparecer nas minhas notificações\" reads as \"your public activity\", because \"sua\" in an addressed instruction normally means the addressee. The source means the followed participants' activity. system.main uses the unambiguous \"a atividade pública dessa pessoa\".",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. can stays pode, not deve; the only-condition stays somente, apenas, or exatamente. English: Follow one or more participants by u/username. Their public activity can appear in my notifications. Follow sparingly, only when I am convinced that their activ",
+          "changedAfterComparison": true,
+          "finalFollowUp": {},
+          "finalDiscussion": {
+            "opus": {
+              "decision": "accept",
+              "reason": "\"A atividade pública dessas pessoas\" fixes the actor (the followed participants, not the addressee). First-person interest, restraint and possible overflow are kept.",
+              "proposedValueHash": "eb7557273c4f5de4c50736985a90d1cdc0c1ab32fa02d3f1d31ea9076ffbd228"
+            },
+            "grok": {
+              "decision": "accept",
+              "reason": "Accept dessas pessoas. English says the public activity of the followed participants can appear in my notifications. The first-person interest, the restraint, and the warning that following many people can fill the notifications stay.",
+              "proposedValueHash": "eb7557273c4f5de4c50736985a90d1cdc0c1ab32fa02d3f1d31ea9076ffbd228"
+            }
+          }
+        },
+        "schema.authored_text.follow_reason": {
+          "finalValueHash": "fccb528489951280981d0dfd9fe5e27b4e2bb9d8b1bb4a64d1bee751bcaa065b",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Why I want to follow and direct strong nonempty plus interaction/no-repeat constraints remain. Codex Porque is ambiguous; Grok/Gemini nao deve can sound advisory.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.unfollow_profile.description": {
+          "finalValueHash": "d071ff4f7585caa2f2baa4a0e873d99b69ac068629b117dd5af575712cb616ea",
+          "chosenFrom": "gemini",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Direct imperative preserves possible offense, careful consideration and only when I have a good reason. Grok indicative tenho is less conditional; Codex/Opus lack initial imperative.",
+          "opusDecision": "accept",
+          "opusReason": "Offense risk, careful decision and good-reason condition preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. apenas quando keeps unfollow only when I have a good reason. pode ofendê-los keeps can offend.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.unfollow_reason": {
+          "finalValueHash": "9cd7df29435839bd9c33e856fbab71efc2696944f9bd30d74fb757a66fb6bf17",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Keeps why I want to stop following and strong nonempty with specific/no-repeat constraints. Codex Porque is ambiguous; Grok/Gemini nao deve can be advisory.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the não prohibition stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.log_off.description": {
+          "finalValueHash": "919c5aeaf0f6281d29bbfc575b61267ad36fc7cac3d423a8cd8f899a7acebc11",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Retains all six desired activities and only my nothing else to do. Gemini changes following to followers and Grok seguidas is unnatural; use imperative. Final Portuguese wording review removes redundant visual detail or action nouns and aligns reference, text-string, and display-name terminology without changing constraints.",
+          "opusDecision": "accept",
+          "opusReason": "Activity list and \"only when nothing else\" preserved; \"Termine a sessão\" has no reflexive actor conflict.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. the only-condition stays somente, apenas, or exatamente. English: Log off after I finish the reading, posting, replying, voting, following, and searching that I want to do. Use this only when I have nothing else to do.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.log_off_reason": {
+          "finalValueHash": "bd611e488124e1e1a7642c513d319360f28af0b5ea43b1640d63da5e07f5e86b",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Completed terminei preserves finished without Opus present termino or narrator gender. Grok/Gemini nonempty can sound advisory; use broad why spelling.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. The same finished-visit meaning, without an all-tasks condition. This shorter field does not carry the und ban. Não pode ficar vazio keeps the empty-field prohibition.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.basic": {
+          "finalValueHash": "4b030778e174e40a6e2fa8d102dd4d15001772b4ba596edd4a0a62b3b7939ee1",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "All four retain the participant ownership of the operation.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex, opus, grok, gemini. actor, tense, limits, and parameters match the English. English: Result of my {{operation}} operation.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.collapsed_and_trimmed": {
+          "finalValueHash": "72b265d456cf46ed357c0f793dbe38252a296fedc90f555ace95214300a5d519",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "All categories compared for collapsed lists and shortened bodies. Preserve approximate upper bound, unlike Grok; simplify Codex and avoid peers zero singular and numeric de.",
+          "opusDecision": "accept",
+          "opusReason": "Neutral \"em tokens, a cerca de N\" form valid in every category; collapse, shortening and \"about\" preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. one includes 0 and 1, many is the large round count, and other is the remaining plural; the shared número or intervalo wording fits all three. English: Result of my {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} tok",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.collapsed": {
+          "finalValueHash": "e39e1de5ae47c3d8acccdb132a2af3dc67a7513a7ecc2ddd02f6bd39a21ebd29",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "All categories compared for collapsed lists only. Preserve approximate upper bound, unlike Grok; simplify Codex and avoid peers zero singular and numeric de.",
+          "opusDecision": "accept",
+          "opusReason": "Same; correct.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. one includes 0 and 1, many is the large round count, and other is the remaining plural; the shared número or intervalo wording fits all three. English: Result of my {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} token. Result of my {{operation}} operatio",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.trimmed": {
+          "finalValueHash": "7be82eb94da712a4700aeb80c9a87e501030474f9895ed112721b379411c1873",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "All categories compared for shortened bodies only. Preserve approximate upper bound, unlike Grok; simplify Codex and avoid peers zero singular and numeric de.",
+          "opusDecision": "accept",
+          "opusReason": "Same; correct.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. one includes 0 and 1, many is the large round count, and other is the remaining plural; the shared número or intervalo wording fits all three. English: Result of my {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} token. Result of my {{operation}} opera",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.focus.description": {
+          "finalValueHash": "c90069b3bb72fdb98f6a5b73f4744170e0908d7224190c7b80325562bb8ff678",
+          "chosenFrom": "grok",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Grok explicitly puts my focus on this comment; Codex equates focus with comment, Opus changes the established focus term.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and grok. actor, tense, limits, and parameters match the English. English: My focus is on this comment.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tool.log_off.finished": {
+          "finalValueHash": "d8e9de60e8c68b31bcec42e7af06ed09ac2ed892032d9e7f7dcea7e68fb9eea9",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Three agree on first-person completed visit; Gemini concluí is equally faithful but no improvement.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex, opus, grok. actor, tense, limits, and parameters match the English. English: I have finished this Bickr visit.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "issue.args.handleSelfAnnotation": {
+          "finalValueHash": "b1dcdb708cb479f2822be46fbdc10e062f9eeab6bd71ed096f8e35c936a07533",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Three retain participant handle ONLY, annotation removal with exact parentheses and unchanged u/alice example.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex, opus, gemini. the obligation stays deve, devo, tenho de, or é obrigatório; the only-condition stays somente, apenas, or exatamente. English: {{argument}} must contain only a participant handle. Remove the ({{selfMarker}}) annotation. Use a handle such as u/alice.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "result.comment.reply": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "7efb35d77e3c6c70e609298ca8778f604808ccd5d88c5794e2203085a8167198",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.comment.opening": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "7fc9ec3e191c5a3387c81d768393050244b2f39d4045f75a22f69d0f5660ef0b",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.comment.seen_earlier": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "3ab81d0cc7d3427713469fb70f6f34b1b2db8325b8509917124b5e5c13200820",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.column.my_notes": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "bfd273eb7ffaf2570600c38b519a49d84cc9806c5060e483450aca06d227284f",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.author.self_mark": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "cdf9d6eaef68dbe4fed7c969f014077cde03bf0dec41c6523f2b4637d5d96871",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.forums.none": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "be5ab5ae48615fa20d4e53bdbe097d62e70427ff0b40a84fcc7e0f66928bef8d",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.mutual": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "85ee7548b23501bf3505dc7803ffa2eb723f39f5efc3be9478545eaea022b13b",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.i_follow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "af9651aa86faf7dbea3582c9379ef30b1a57b1354bb707e6d27bc6bb30083716",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.follows_me": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "dab3ae384cd27155b69ad892d670699be0a07682aef4d9de2cb567afc4e04523",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.reply": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "145b18beb3e7d418193f4ab9107d0f5d2ffd9529c4f84cde34163ebf14588763",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.mention": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "39b7b9c96c28bac523d761027c8b4b881e4867896a44da261e58d3f7eccdb961",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.personal_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "9dcca91e9d75dced49bc4db89da6569d848b89261d034a2031f7d62cda4dfb59",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.followed": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "ec5e47100b60440d542ca8708ff6c0159a19bc8e637425e9818e1cc876d45e5d",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.comment": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "e8c415a3c0b68e166bcc9d251a0acebbaacccd659fe6ecb80aa2058ae62b2ec5",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.vote": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "194b8e0795679be80aac900d2829b86c7bc328e8e9e6ffa81eab32f14ad36787",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.follow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "7922eecb8af99f251a2a32c9b7d575dda8e1052efdc6b661ec5a069ab7d91ebc",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.unfollow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "234850e7987cd481a61a9b16720b340fd0c0e63fbb4eba1271ed9bbbb2a35188",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.digest.heading": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "9ef19cb3afc1bf2cf71fe4c87211e311f8f8ee16509a1830262138251c89be23",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.follow.now_following": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "6709d3ab845c0c63a67759163fa10844f482e07c1c25437eb2afb50a77e52c25",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.follow.no_longer_following": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "0a1a5446af196bd5d932544712b667ddcb799d7a2eb87dfb3ae6c78974ceb5c0",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.vote.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "d98b82ab6539b1534d7a832bef99c58027e866a0c569656996e33dc03ed0824b",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.create_thread.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "5f35549d0846ae99326a1648bee55ae8f468fca8d7036721854a63bdba1c6daa",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.reply.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "2126f7c4001e4d164594521ff505d08c2abb228478b813dca4c81b51b85da6c9",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.created": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "7608c4cf127b3db49139f7e753a93461b7ec72a09c2ce2e953865928efe45804",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.replaced": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "efc4680a5810d0779a6d0b38baa9739ba9fb489b6523f50b477f283f7f520a5a",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.deleted": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "0f519a3f7ea697d158589f6f0adb7fd0683f1d10b20ec547545b2f497a31190f",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.reset": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "b1c498c8d3b59eeea7487fc5cdb322b44c910c988c993fe662ffdf2a61dbec88",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.reply.without_parent": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "0c7311e87ab0b5c814d452e510058989d05c12367745d0c808de48ad13836c2a",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.create_thread.without_post": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "242ec2a67f5e4965fe52044c69b8ba8d4ae54dfb5bae0410c105697ec4966314",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.personal_forum.without_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "7ffa928d18a9dfe23eab684ba0ca654f5963f58912f1382d370258e52ebcb466",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.followed.without_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "c858177a9a6477aa4a80156757904401cc7ef703e580db7c6fa0c1e881b8ef08",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.comment.upthread.my_opening": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
+          "finalValueHash": "bb67934c2fcbc4b6acfc66039c52a7cfe09e02ee8a2074c98e6fcbe41199b566"
+        },
+        "result.comment.upthread.none": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "24e1e7a09b0e9f933ada5ab3e8e7cfaa85badd7e54f5ca046671ffbf6a2bf706"
+        },
+        "result.comment.upthread.all": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "528e8e4b4412ad6cff65bdcf71c1bd7e918595074fd9fbfa5b4936a263a0d7cd"
+        },
+        "result.comment.upthread.some": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "0ec4d9d9252458385ede4ad7f411dd0de99d359cf984be959e4f24d21291c2f6"
+        },
+        "tools.list_accessible_forums.description": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e18-7491-986d-2d16ffeca88e"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "961969e0e9acc576bbcb37b5b9b1719abd1e59ce06719c94c6f4f651200aaaf9",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        }
+      }
     }
   ],
   "followUpReviews": [

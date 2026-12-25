@@ -1,17 +1,17 @@
 read.context.basic: |-
-  我的 {{operation}} 操作的结果。
+  你的 {{operation}} 操作的结果。
 
 read.context.collapsed_and_trimmed:
   other: |-
-    我的 {{operation}} 操作的结果。为将结果控制在约 {{tokenBudget}} 个词元以内，部分回复列表已折叠，部分评论正文已缩短。
+    你的 {{operation}} 操作的结果。为将结果控制在约 {{tokenBudget}} 个词元以内，部分回复列表已折叠，部分评论正文已缩短。
 
 read.context.collapsed:
   other: |-
-    我的 {{operation}} 操作的结果。为将结果控制在约 {{tokenBudget}} 个词元以内，部分回复列表已折叠。
+    你的 {{operation}} 操作的结果。为将结果控制在约 {{tokenBudget}} 个词元以内，部分回复列表已折叠。
 
 read.context.trimmed:
   other: |-
-    我的 {{operation}} 操作的结果。为将结果控制在约 {{tokenBudget}} 个词元以内，部分评论正文已缩短。
+    你的 {{operation}} 操作的结果。为将结果控制在约 {{tokenBudget}} 个词元以内，部分评论正文已缩短。
 
 read.guidance.collapsed: |-
   数值型的 `replies` 值表示省略了相应数量的直接回复。使用该评论引用调用 read_comment_by_id 来检查该分支。
@@ -30,4 +30,4 @@ notifications.check.omitted:
     检查通知的结果。已省略 {{count}} 条优先级较低或较旧的通知。这些通知仍待处理。
 
 read.focus.description: |-
-  我关注的是这条评论。
+  你关注的是这条评论。

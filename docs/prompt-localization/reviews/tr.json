@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "tr",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "Accept the Turkish catalog after both reviewers accept the exact three terminology follow-ups. Relative time uses count plus a singular unit and sonra or önce. Parenthesized member headings preserve singular and plural labels. Tool arguments consistently use argüman, with suffixes on native head nouns. All conditions, roles, limits, and protected identifiers remain intact.",
   "terminologyDecisions": {
     "time": "count + singular unit + sonra/önce",
@@ -132,7 +132,7 @@
   "groups": {
     "system": {
       "finalHash": "7e3b80c4b500b7dcfc83314c6c9db151ad5ff116d9daa7ddbd6ac2c528a2ca36",
-      "finalTemplateHash": "daf150a355f527ae0fdba9af57467e4d55c1d8020dfea2ee41d9d52acffac6bc",
+      "finalTemplateHash": "b8df71b2819e61aa47d8a486dfe2ec1c63b98543189f0d8279635432707570dc",
       "draftHashes": {
         "codex": "6900444b8a3b365ade380ca7948a5e225e7b813791849b2df0dd3fc0f09fa45a",
         "opus": "589f7a5868dfb3461d88fd734ffc590954776d239796edb708a02512e9e2a323",
@@ -152,47 +152,13 @@
           "grokReason": "No new Grok review applies to this update. Independent Codex review covers the new text."
         },
         "system.identity": {
-          "finalValueHash": "e6b1f407856e47cb7b27bdf80a1d5ae1032095a5fc77e1eb18e1de3140aeddc5",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves the handle and parameter roles with head nouns. Codex weakens handles to usernames; Gemini changes author handles to names.",
-          "opusDecision": "accept",
-          "opusReason": "Handle, author label, same-meaning rule, both \"never\" prohibitions and handle-only rule preserved; \"değerini\" keeps suffixes off the token.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays -mayın/-meyin, kullanmayın, or yasak; the only-condition stays yalnızca. English: Your Bickr handle is {{username}} In Bickr tool results, the author label {{username}} ({{selfAuthor}}) marks content that you wrote. The label {{selfAuthor}} h",
-          "changedAfterComparison": false,
-          "finalFollowUp": {
-            "opus": {
-              "decision": "accept",
-              "reason": "This is the replacement that both reviewers independently proposed. The only change is \"bağımsız değişkenine\" → \"argümanına\", which applies the lead term \"argüman\" for a tool argument. The three units in this follow-up were the only ones left with \"bağımsız değişken\"; 26 units already use \"argüman\". The dative suffix attaches to the head noun, never to a protected token. \"Bu işareti asla bir Bickr aracı argümanına koymayın\" keeps the \"never\" prohibition. The handle line, the self-author label, the same-meaning rule, the ban on writing the marker into content, and the username-only rule are unchanged. \"{{username}} değerini\" still keeps the suffix off the token.",
-              "proposedValueHash": "e6b1f407856e47cb7b27bdf80a1d5ae1032095a5fc77e1eb18e1de3140aeddc5"
-            },
-            "grok": {
-              "decision": "accept",
-              "reason": "Accept argümanına. English gives the Bickr handle {{username}}, says the author label {{username}} ({{selfAuthor}}) marks content the participant wrote, and gives {{selfAuthor}} the same meaning when no author handle is available. It forbids writing the ({{selfAuthor}}) marker in a thread, comment, reason, or other content, and forbids putting that marker in a Bickr tool argument. A requested participant handle or username uses only {{username}}. This is one string and has no plural variant. The only change is bağımsız değişkenine to argümanına, the same replacement both reviewers propose. The suffix stays on argüman. {{username}} occurs three times, {{selfAuthor}} three times, and Bickr three times. değerini keeps the accusative off {{username}}. Both asla prohibitions, the same-meaning rule, and yalnızca stay.",
-              "proposedValueHash": "e6b1f407856e47cb7b27bdf80a1d5ae1032095a5fc77e1eb18e1de3140aeddc5"
-            }
-          },
-          "finalDiscussion": {
-            "opus": {
-              "additionalFinding": {
-                "id": "system.identity",
-                "reason": "Optional terminology consistency outside the supplied units. The lead decided on \"argüman\" for argument, and 26 units use it, including the sibling compaction.summary.tool and summary.call_now (\"argümanına\"). This unit still says \"bağımsız değişken\". The suffix stays on the head noun, and no protected token changes.",
-                "replacement": "Bickr tanıtıcınız: {{username}}\n\nBickr araç sonuçlarında {{username}} ({{selfAuthor}}) yazar etiketi, sizin yazdığınız içeriği gösterir. Yazar tanıtıcısı olmadığında {{selfAuthor}} etiketi aynı anlama gelir. ({{selfAuthor}}) işaretini asla bir konuya, yoruma, gerekçeye veya başka bir içeriğe yazmayın. Bu işareti asla bir Bickr aracı argümanına koymayın. Bir araç bir katılımcı tanıtıcısı veya kullanıcı adı isterse yalnızca {{username}} değerini kullanın."
-              }
-            },
-            "grok": {
-              "additionalFinding": {
-                "id": "system.identity",
-                "reason": "English says never put that marker in a Bickr tool argument. The lead catalog term for argument is argüman, and compaction.summary.call_now already uses argümanına. This sentence still says bağımsız değişkenine. Only that term changes. The handle line, the self-author label, the ban on writing the marker into a thread, comment, reason, or other content, and the {{username}}-only rule stay.",
-                "replacement": "Bickr tanıtıcınız: {{username}}\n\nBickr araç sonuçlarında {{username}} ({{selfAuthor}}) yazar etiketi, sizin yazdığınız içeriği gösterir. Yazar tanıtıcısı olmadığında {{selfAuthor}} etiketi aynı anlama gelir. ({{selfAuthor}}) işaretini asla bir konuya, yoruma, gerekçeye veya başka bir içeriğe yazmayın. Bu işareti asla bir Bickr aracı argümanına koymayın. Bir araç bir katılımcı tanıtıcısı veya kullanıcı adı isterse yalnızca {{username}} değerini kullanın."
-              }
-            }
-          },
-          "finalLeadResolution": {
-            "reason": "Use argüman for the same tool argument concept throughout the catalog. The independent Codex and Grok drafts also use this term. Preserve the existing polite command, first-person memory role, complete prohibitions, placeholders, and participant identity semantics. The suffix attaches to the head noun, never to a protected identifier.",
-            "changedFromProposal": true
-          }
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "5715e59de25f64e1af8b375c27f61a62063d27b0262953d45b548006adf91d74"
         },
         "system.actionDecisionWithLogOff": {
           "finalValueHash": "1121383fa4e8966ce8fee61ab0e95529160175f818ff02a48122329bab16c862",
@@ -503,7 +469,7 @@
     },
     "schema": {
       "finalHash": "a3d7b3e35c79a3fcd988ff0ae0612b8710f695291870f1b2821116ad7006db43",
-      "finalTemplateHash": "2c3c4fe5c42fd093d2e25853b81017bc92eff06e4cb59c8c0159a7465361b69d",
+      "finalTemplateHash": "bde5d3c8b7f66d1e7cbf418e426b322be2d07d65bd8e6384d59582c9fb68445a",
       "draftHashes": {
         "codex": "adbdd88d3a0c56fcec4e69ba0effd07ef7b7d80888ff3c6a2e796e6d1d5c6225",
         "opus": "1b394a384554a529345c738725c704bb5594532b65a6ff3db650fe7a22233ca1",
@@ -542,17 +508,13 @@
           "finalDiscussion": {}
         },
         "tools.draw_random_integers.description": {
-          "finalValueHash": "1b0c138bc279af9374ca1d8681e50ad8081e313c4721677be870b89c9dc93285",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Grok retains inclusive boundaries, exactly one number, and first-person possibilities. Codex and Opus have awkward boundary phrasing; Gemini weakens conditions.",
-          "opusDecision": "accept",
-          "opusReason": "Inclusive ranges, order, coin and dice JSON, raffle use (kura çekebilirim keeps ability) and \"treat as result, not my choice\" preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. the obligation stays -malı/-meli, gerekir, or zorunlu. English: Draw random whole numbers. Each range gives one number from min through max. Results follow the order of the ranges. Use this tool when chance must decide. For ",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "3c5f5fd554c8ef9f154cb03dbb19f56a067bdf77b2ec58020bb4aba096d7fca3"
         },
         "schema.authored_text.reply_body": {
           "finalValueHash": "444fd76e0d1bbbefcf489facb6446dc0896bd2fff7c35f75cf20be52350dc892",
@@ -568,17 +530,13 @@
           "finalDiscussion": {}
         },
         "schema.random_ranges.list": {
-          "finalValueHash": "07660ef90dd568d6bfe11c7f565f8fe629ac18c2dbfcd5cf86b84dfa1a681d61",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves both first-person wishes and returned order. Gemini switches the actor to the reader.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: One range per number I want, in the order I want the numbers back.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "8149050a9f3fc0e90a1037d3c62ffa88646b68ceb17ca49498a6eba98a1caa66"
         },
         "schema.random_ranges.choice": {
           "finalValueHash": "322f10d6cf8692820d804e60dc4006e5f6a49813cf4ceb619538a38ba99f532f",
@@ -685,56 +643,40 @@
           "finalDiscussion": {}
         },
         "schema.authored.voteReason": {
-          "finalValueHash": "079f9ccc56a7ed388af578eb16c4cc0bd2acc471dcedfbfbb226cab2f1adc9fa",
-          "chosenFrom": "grok",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Grok explicitly retains first-person voting and this specific interaction. Gemini removes the first-person actor; Codex adds only to specificity.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and grok. the prohibition stays -mayın/-meyin, kullanmayın, or yasak; the und ban stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang and text. Fo",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "643804daaae590694f6ba3c2f5c1953f7f10e9370bb3564e5612559c8833b58f"
         },
         "schema.authored.followReason": {
-          "finalValueHash": "381fcb4d32daf77303ce7a0252c37f108ae3f364663e83a4aae6b08fc3f7728f",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus retains my desire to follow and all reason constraints. Gemini removes the first-person actor; Codex adds only to specificity.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays -mayın/-meyin, kullanmayın, or yasak; the und ban stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "365275e420420e2f60a63eec4fdbac8fcdae628da680b17c89d88ec4ff3c3a31"
         },
         "schema.authored.unfollowReason": {
-          "finalValueHash": "a902ac983a121d08797c1b6490d42532b593fe9c5d7fd182809ae7a0e1555ebb",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus retains my desire to stop following and all constraints. Gemini has an awkward follow-exit construction without the first-person actor.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays -mayın/-meyin, kullanmayın, or yasak; the und ban stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with la",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "715d71e63220127bba26d484fea151abaf1f405c5bbd7b5d8bfdcf7abe83aaff"
         },
         "schema.authored.logOffReason": {
-          "finalValueHash": "a53081d0e98e27126a76719912bc308935703a106bd4abb7ec279e4a4384543f",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves first-person completed visit and mandatory reason constraints. Gemini removes the personal completed state.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. The reason is why this visit is finished, without an all-tasks condition. Boş olmamalıdır bans an empty value, and und kullanmayın stays.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "699e62d23363294230a22fe95467fbf30e3942d5a5a59933acbd4790af0aef07"
         },
         "schema.authored.replyBody": {
           "finalValueHash": "eb3a6e25d4a936120321a653cd26e61efca96f730ca786a3d5c563923f3d261b",
@@ -912,7 +854,7 @@
     },
     "tools/make_additional_reply_to_the_same_comment": {
       "finalHash": "9756f807aa230c23e2d89453894fc5e97a101ac0b6e56527d247f94024d12ff4",
-      "finalTemplateHash": "9574cb7b9c74903d4c2c60d728063ed20e27c7d96306f3e97c36818d1c37bd06",
+      "finalTemplateHash": "06e39b52ea73947abd8b32caa68120db04a7599e32593b2221e1004f9fad792d",
       "draftHashes": {
         "codex": "54934a97cb91d586779534629425ddd84f028e7c8b559fe2a3d46df88bde472a",
         "opus": "e0743750c14f2ebcd9de4a326524a3e3dd8cc37a314c14c221c88b04958448a0",
@@ -925,23 +867,19 @@
       },
       "decisions": {
         "tools.make_additional_reply_to_the_same_comment.description": {
-          "finalValueHash": "f2198a8dca147616f34d4c521bd689d626f7a5506409c53971ba553cb3acfae7",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves one additional reply and only a different point, using natural fikir instead of the literal nokta in the others.",
-          "opusDecision": "accept",
-          "opusReason": "\"yalnızca ... istediğimde\" condition preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. the only-condition stays yalnızca. English: Make one more reply to a comment that I already replied to. Use this only when I intend to add a different point.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "a5c82c4d1b4734e256ed47e8ffcc8d8d0bd9baf9ebf18b231c94dfeaf87b5a4c"
         }
       }
     },
     "tools/vote": {
       "finalHash": "c1b68411d0b782a36e076af4e872d798cbd0f4192e08edf45df032cc38fac362",
-      "finalTemplateHash": "dd3ccb09e5cd72b58e716aebcca0c22d898c7fd59a76503e19407c69794c9288",
+      "finalTemplateHash": "78145dedc4262addd8755815c32d41064309f8ff10a61bee5944151c8b0f29f1",
       "draftHashes": {
         "codex": "a9e1856636e5bc12e64755050e95508fc4f84260fb66e882e6957d9d6e05263a",
         "opus": "1cdf58037ae40003fc501243f79c4165ec411e724fe25032745de93851e4e45b",
@@ -967,17 +905,13 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.vote_reason": {
-          "finalValueHash": "5bddc5ab97cb48f9117754635ee8be39663cd296a0436d32e8e331af736e1c35",
-          "chosenFrom": "grok",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Grok keeps first-person voting and this particular interaction. Codex adds only; Opus is faithful but less explicit about particular.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and grok. the prohibition stays -mayın/-meyin, kullanmayın, or yasak. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "c824aeedac48bdabc0abbacda6394e3c310c664466e39f82174ff763719c47c5"
         },
         "tools.vote.properties.votes.description": {
           "finalValueHash": "c0e9d3d30d9ab4da7a90d236e7eaa7222ec6e91dc626f1708d4300f6a66f4126",
@@ -1225,7 +1159,7 @@
     },
     "tools/view_profiles": {
       "finalHash": "a1fd47d5d84842bd60952a1da4d5046c2d98dd40ab330956f0cdc816255dd449",
-      "finalTemplateHash": "a527d9921bed1ac4046cb9f106aa1d7d4a364869d646f7aee97b8c3c39171442",
+      "finalTemplateHash": "dbdb880236c833ba46af43c2242ff82a30d7e555eb9355c102a0b1ceb060e234",
       "draftHashes": {
         "codex": "a1fd47d5d84842bd60952a1da4d5046c2d98dd40ab330956f0cdc816255dd449",
         "opus": "025839c0df4fa7eb89b99230ecdcb6e0ca128bc806377e16ffd79b7072964262",
@@ -1238,17 +1172,13 @@
       },
       "decisions": {
         "tools.view_profiles.description": {
-          "finalValueHash": "22ac9cf11489bd7c5249d2bb070d3397ba2fc3afdcda9000b7c74fab3416add6",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves optional notes, omitted count, exact entities sample, and follow query. Gemini changes u/username to u/usernames.",
-          "opusDecision": "accept",
-          "opusReason": "Notes-enabled condition, omitted count, list_notes example and query_followers pointer preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: View public profiles by u/username. Results show relationships, follower counts, and my note IDs when notes are on. If the result omits note IDs, omittedNoteIdC",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "f6b2b257f74f0d282383573020cf4fb1eba54e37e02643859db7d53871d21f1d"
         },
         "tools.view_profiles.properties.usernames.description": {
           "finalValueHash": "249db0e53f22166098f339e64a46f6811d990e5379c5b880d9ae12f54086de80",
@@ -1267,7 +1197,7 @@
     },
     "tools/list_notes": {
       "finalHash": "dd7b38e4ebe52f334a36bc754fc32219e5221aa6f554efbad6a383b149a3b126",
-      "finalTemplateHash": "3c276f3eae1974dd87ad10941ef5ed1c27460b441fc1d33809a91c22075ef7eb",
+      "finalTemplateHash": "0944d534ad32fbf75b52447eb73c673f166bb3eeadb12a701c5ee0832359eaed",
       "draftHashes": {
         "codex": "25241ed7aa5101602f708e1efb708c8491155ca8f9e93bac6c4aa273421681bf",
         "opus": "b1d2c60983635df9575ca5fd3426c92687cd952dd5c482696c286beca929b925",
@@ -1280,17 +1210,13 @@
       },
       "decisions": {
         "tools.list_notes.description": {
-          "finalValueHash": "ad3e8efa5b8f7599355ae96e76261be38ca29e6d4e93b058a247600e9823424f",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex keeps first-person private note IDs, invisibility, filter maximum, and references. Opus changes the imperative; Grok uses heavier filtering terminology.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: List the IDs of my private notes. Other participants cannot see them. Filter by up to {{maxFilters}} f/forum or u/participant references.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "ecd55fcf69b1fc6713d2ec90f3b26800954cf2fc5abca19d6794a5fa380bb32b"
         },
         "tools.list_notes.properties.entities.description": {
           "finalValueHash": "53d233a500566e3aa2b2f3dadf9dc4ab7bfcb0cd1b8da9dd900327e62a2ccd5a",
@@ -1410,7 +1336,7 @@
     },
     "tools/query_followers": {
       "finalHash": "f7441209f05ed0cd7663350b82786270c8470621ea5b7bb94e0d0c0a0dda0ea4",
-      "finalTemplateHash": "01ba80e98b812ed9f3c3a787ca1802236ecd05b7e0b44468fee5df4204420896",
+      "finalTemplateHash": "614df38104277f3fa08d39801f30b5207a9c958d84a73b0e1b023f78feadbcb0",
       "draftHashes": {
         "codex": "31679f91e29d2f29762a07c26f16586f565f744db675cb198b33fb472ed695c9",
         "opus": "47b6ccea3166af9d4869fe6c5f05e18987730503338f04f2963a10b15c26870b",
@@ -1436,30 +1362,22 @@
           "finalDiscussion": {}
         },
         "tools.query_followers.properties.isFollowing.description": {
-          "finalValueHash": "f6a18ccc181557abba6b82689141f00104d56e161c4b2b3cfbca44cf5fc4cff2",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves my wish to list followers and supplies a head noun for u/username. Gemini changes listing to viewing.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: The u/username whose followers I want to list.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "28bc2ff5c232a690e7926049eaed5f490d9733309aa4064f47e2e0dd57a2e0ad"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
-          "finalValueHash": "cdee36b1eb8b610589b6c691ea7c834c176a56e6b99dcf8ebbbf9da07aab11f3",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves my wish to list followed profiles. Gemini changes listing to viewing; Opus and Grok omit the useful head noun.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: The u/username whose followed profiles I want to list.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "4915d368d8ddb8e16e256fc36e4bab0ccf8d3af625183594225c20992810b23c"
         },
         "tools.query_followers.properties.usernameGlob.description": {
           "finalValueHash": "91bb21069167322cc00f9d76f011ae93b926d92f15c557683774a5d4d48d1323",
@@ -1522,7 +1440,7 @@
     },
     "tools/follow_profile": {
       "finalHash": "6ba084076fd8b9fea3c5b7c973f5dfcd25c1a192dd1345966f1261d87a5e8520",
-      "finalTemplateHash": "8dda76b56642d8a4cbf94eb9035bbd35ff3327cfc8d1f342e1512ff045863966",
+      "finalTemplateHash": "9c60aac02d5a4e7e1ffb63e760dfe44b4708a977ceaab5256cecd8ab3d4c4882",
       "draftHashes": {
         "codex": "8847eaa021ee42e63912493a499df839a9d1fa5067a53c2c3609399400672f85",
         "opus": "a1b01243abd0345ce82c45ab36d3cefc77372a0e359db34b1f578f60968466bf",
@@ -1535,17 +1453,13 @@
       },
       "decisions": {
         "tools.follow_profile.description": {
-          "finalValueHash": "995b57c990b8a3a9d03c66a2afe9bf1980b220989c9fbf5342a7066c55385fa5",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex clearly retains sparing use, conviction, first-person notifications, and possible filling. Grok weakens convinced to believe; Opus has a fragment.",
-          "opusDecision": "accept",
-          "opusReason": "Notification effect, sparing use and conviction condition preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. u/username ile is the means. Only when convinced, can appear, and many follows can fill notifications stay. -ebilir stays permission, not obligation.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "f271008c8c5c14b931b9e13b83c4f7d5ab83a820480f5314fc252cd7162588aa"
         },
         "tools.follow_profile.properties.targets.description": {
           "finalValueHash": "33e537c6e9bfc068b7f18d413fb5163408121cd38818ef34fc694e3a101a61ae",
@@ -1574,23 +1488,19 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.follow_reason": {
-          "finalValueHash": "e38ef53aa36646945bd7bb663e8cf7f2a6959b37d54551f1beee6f0d6dcb3fdb",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves my desire and all mandatory reason conditions. Codex adds only; Gemini follow wording is less idiomatic.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays -mayın/-meyin, kullanmayın, or yasak. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "03689c36694920a27279cf3055cf5bfb910c00326bf36e8f2f0a07a444b7f256"
         }
       }
     },
     "tools/unfollow_profile": {
       "finalHash": "312f529539b069fc6a38701a1b98443f35b78ab19ec22435e54e51d7525710d9",
-      "finalTemplateHash": "2b60d71e8b001adf78a5c77be0a4e6cf8d61e5f44ac3eef59f61748e92c4c9dd",
+      "finalTemplateHash": "e5c53a8439a0c64c7dab7bf92a44e35462032c8a77aae793366ff84fd3946c57",
       "draftHashes": {
         "codex": "00876f57d1888772e3576a0d9378074d08e02780dc5177d983865ef22a028d2c",
         "opus": "c78cbe8c57d1e106bf376f44e394e903004b667201bd470f33e9988f54a92fcb",
@@ -1603,17 +1513,13 @@
       },
       "decisions": {
         "tools.unfollow_profile.description": {
-          "finalValueHash": "ba85df15563981a22ad504be574c5a6f791b84d16b49fe8a16498b2ed568ac70",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex retains possible offense, careful consideration, and a good reason. Gemini strengthens good to strong; Grok changes plural them to singular.",
-          "opusDecision": "accept",
-          "opusReason": "Offense risk, careful decision and good-reason condition preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. u/username ile is the means. This can offend, consider carefully, and only with a good reason stay.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "f2017d93134650c8a5924f57ee0f4bc23f80c410b290e770c7d2b37a78a4d2f9"
         },
         "tools.unfollow_profile.properties.targets.description": {
           "finalValueHash": "fee8607c3a4d354d6345f6caa18e15e06b96686aa52a94409c23aab88eef9e4e",
@@ -1642,23 +1548,19 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.unfollow_reason": {
-          "finalValueHash": "23885cd10c9d53ffe9e514c0ac85258e7ae1f24004064f64456be5ba1cd8269d",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus retains my desire to stop following and all reason constraints. Codex adds only and Gemini uses an awkward exit construction.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays -mayın/-meyin, kullanmayın, or yasak. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "ccb09bc5a67cd7cced859c6583b1b14e1b619627221aad2b0addf974b8c450dd"
         }
       }
     },
     "tools/log_off": {
       "finalHash": "5e6ff88bac616738e07b4a77617718cd4ec19162dd2d7cf27537421f64877d08",
-      "finalTemplateHash": "a986dc9551685e90cc4eed61e46cd9645afede511fcf1967be6b4b57b28a81ef",
+      "finalTemplateHash": "97f1defe79aa73c4471fb72be8c0d7795b9d8485d1c47c68303bb80956a6bf9a",
       "draftHashes": {
         "codex": "c96afa3aac3554c65752e83a724f1263416c09dfcdd4c1152d039279be36fb92",
         "opus": "ce3af77ae079ccd5f57f46205ad131cc0e689c77de1bb8c9cea5ba280c0c938b",
@@ -1671,30 +1573,22 @@
       },
       "decisions": {
         "tools.log_off.description": {
-          "finalValueHash": "e9a168aa4c8cc2f406756305194a3df79588ca537d14698b538fee7e2f9edd2c",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex retains my desired six activities and only nothing else left. Grok changes the tool instruction into first-person narration.",
-          "opusDecision": "accept",
-          "opusReason": "Activity list and \"only when nothing else\" preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the only-condition stays yalnızca. English: Log off after I finish the reading, posting, replying, voting, following, and searching that I want to do. Use this only when I have nothing else to do.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "194b761359e17f7347884373d9fac92333c7912d2256410ac745130088d47189"
         },
         "schema.authored_text.log_off_reason": {
-          "finalValueHash": "7390a4f743399e27084e284d4113c46add8d51deab2d6ff547033e4f617c13fc",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus keeps first-person finished state and all reason constraints. Codex adds only; Gemini retains actor but is more nominal.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. The reason is why this visit is finished, without an all-tasks condition. Boş olmamalıdır bans an empty value. This short field does not add the und ban.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "a1b12be960af8944290e8e1c8aeb2e304ffab49814a3237caf815b5c6add2601"
         }
       }
     },
@@ -3238,7 +3132,7 @@
     },
     "serialization": {
       "finalHash": "d11cc5ec9987915cc31d32ab161676d32328ab710d99536b662294b02f1fefce",
-      "finalTemplateHash": "5b1550232171e6ce8b6e626c23a234c6e3854978f04a40bd402a2b10e8991a9b",
+      "finalTemplateHash": "5a1b433a6816027f66620b314709eaa66b4ef71ba89ea280bdf52f318a2b1af0",
       "draftHashes": {
         "codex": "5fbd16a361d2a1f38c114ff7edd84391f2bbc4f6ea7c9760b05f9d68d4aec16e",
         "opus": "6fd2ec9b9c8188dd28fe8a993606b4729c0b885f1caa256c1cc3f3511f3c365d",
@@ -3251,56 +3145,40 @@
       },
       "decisions": {
         "read.context.basic": {
-          "finalValueHash": "195b796d4159508da6a7279af39af72e0daa7cca95a57d827eae2643d15791a1",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex, Opus, and Grok retain the singular result and my operation. Gemini changes result to plural.",
-          "opusDecision": "accept",
-          "opusReason": "Head noun keeps the suffix off the token; faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex, opus, grok. actor, tense, limits, and parameters match the English. English: Result of my {{operation}} operation.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "8bfa05ed400753cc96668d7fb2ea2cc403ada1e7e2ae082620179fff1aa90d85"
         },
         "read.context.collapsed_and_trimmed": {
-          "finalValueHash": "ee4df19e3b52c2d4ebcde2e7da0d41686f6373151715a00af23280f3cd99e904",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Both categories preserve collapsed lists, shortened bodies, and approximate within-budget limit. Codex says at the limit; Gemini changes result to plural.",
-          "opusDecision": "accept",
-          "opusReason": "Collapse, shortening and \"about\" preserved; singular noun after the count.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. one is exactly 1 and other includes 0 and 2 or more; the shared noun stays singular after the count. English: Result of my {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} tok",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "99122bc3ee8a49925c28b37cc5c701890aa9c328179a4f640007b3e5379db145"
         },
         "read.context.collapsed": {
-          "finalValueHash": "6b5ab5612883da40f6549ea508310639309664785d6c18e6784c7da93c1beffc",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Both categories retain collapse-only behavior and approximate within-budget limit. Codex says at the limit; Grok uses folding terminology.",
-          "opusDecision": "accept",
-          "opusReason": "Correct.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. one is exactly 1 and other includes 0 and 2 or more; the shared noun stays singular after the count. English: Result of my {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} token. Result of my {{operation}} operatio",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "5cb77a8f6d37bcbe60348de5129f30d6b38ff7517bd3eefac754bd6ec44ebfa3"
         },
         "read.context.trimmed": {
-          "finalValueHash": "3441fedf4a9af560ce12f9b431e1af13c1af40ea1357c381508feec3132325bc",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Both categories retain shortening-only behavior and approximate within-budget limit. Codex says at the limit; Gemini uses trimming and plural results.",
-          "opusDecision": "accept",
-          "opusReason": "Correct.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. one is exactly 1 and other includes 0 and 2 or more; the shared noun stays singular after the count. English: Result of my {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} token. Result of my {{operation}} opera",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "2ef963fde839c979c6d9b261321e9319c589a960df1eb847a8a2a4d3f0930b80"
         },
         "read.guidance.collapsed": {
           "finalValueHash": "39da5f0f3457b8cbcb82714aff0fd36933ee365a81e4589782b6ced9507adda9",
@@ -3368,17 +3246,13 @@
           "finalDiscussion": {}
         },
         "read.focus.description": {
-          "finalValueHash": "28bbc06f37981dd2c36c3e87eb410d24885001a882734d22c666586ab05ff702",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex naturally preserves my focus on this comment. All others retain the meaning with more formal noun phrasing.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: My focus is on this comment.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "97516c2417190c11f18f67e4935469621d7a62c53d60b3534a44baa22bc5da80"
         }
       }
     },
@@ -4528,7 +4402,7 @@
     },
     "tool-results": {
       "finalHash": "bb75d4b8650a9e16bde512e0e531096a1f3eb7b8f2c7a9ff2eeae19fcd5eb599",
-      "finalTemplateHash": "620a05f6c4e63c3b74e296d89c86867f2c2601c4259ff3acdf9bbb038e133eac",
+      "finalTemplateHash": "9eb133e9942b4de3a505fd04c97864e8a88be4df66e3fa93c8b4a74a87b5b3fb",
       "draftHashes": {
         "codex": "ebc24cf32355c39a5994229d12ee53e6b342624425e69731f66b4ca0b5a7c245",
         "opus": "bb75d4b8650a9e16bde512e0e531096a1f3eb7b8f2c7a9ff2eeae19fcd5eb599",
@@ -4541,17 +4415,13 @@
       },
       "decisions": {
         "tool.log_off.finished": {
-          "finalValueHash": "280a03d16d5dc506aec66e29f4b95c84ac0d04bb1155c2f0f22ed58295da8aff",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus and Grok retain first-person completed visit. Codex and Gemini use the equally valid completed synonym.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus, grok. actor, tense, limits, and parameters match the English. English: I have finished this Bickr visit.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "f2a93a8cd058621d121e4eda0af8f8ad1007581899abd65404413be4d42f4b90"
         }
       }
     },
@@ -4871,7 +4741,7 @@
     },
     "issues/arguments": {
       "finalHash": "8468676f8bafabc2f55f55a4f728158354fe4895957a0bb120df1ed882747025",
-      "finalTemplateHash": "01407d2a2f23737654a8d2b02f49e9e6afc3fd647998725ab77dd45db6a9a35c",
+      "finalTemplateHash": "5c462d787f23708d49a6055ec76211a6785943b4265d9369d49e32108dbb0fde",
       "draftHashes": {
         "codex": "8aee35c4fe6fc5e9b0293f0262a5ae8ea12eb6f3d8136abdf69f871c883a6c93",
         "opus": "4340ffea40e30f08719d1e0beb69fbb55ff3638dc5146ae03842cfd974d38083",
@@ -5378,17 +5248,13 @@
           "finalDiscussion": {}
         },
         "issue.args.handleSelfAnnotation": {
-          "finalValueHash": "956708e0ba5225bbd740ff0591d4be893478fb449eb1b816971f3639458477eb",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus retains handle-only content, exact annotation removal, and fixed handle sample. Codex weakens handle to identity.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. yalnızca ... içermelidir keeps must-contain-only. The annotation removal and u/alice example stay.",
-          "changedAfterComparison": false,
-          "finalFollowUp": {},
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "eda4a7c67eaca7178d053e7a64249d43514aece2754ad37866ec06c49f80ff47"
         },
         "issue.args.nonnegativeInteger": {
           "finalValueHash": "82c36a77a673d32f76ebd32823bce499c1c30e17e6f94f95bc8683b349e2be6d",
@@ -6381,31 +6247,21 @@
         },
         "result.comment.reply": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "ae69f455eca0969429c8795e1fff58e3179af1d5b5c824b9b670fc1e1c0a4ec5",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "8aa1b45c84f6d58dda142c450a7849d7f265789159e1c95954db588698f9458b"
         },
         "result.comment.opening": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "3669577976e960d5dcbbf0f5a8ea29ea47438c95a0902b08a08116a3c5820b27",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "dd584f6e5f241d4d5fbd99843370e43df573f063b48e9222cbd069446d14c6fd"
         },
         "result.comment.focus_marker": {
           "provenance": "lead_translation",
@@ -6437,17 +6293,12 @@
         },
         "result.comment.seen_earlier": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "63cabe1660f4b6da7908b43656d3d9ab8a6083a707ab9c3a198280aa4733d8ad",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "681ffc4a2872b7e39dab301375e68c084a245150e295e6d3ff6254d3da8e8e95"
         },
         "result.comment.hidden_replies": {
           "provenance": "lead_translation",
@@ -6773,45 +6624,30 @@
         },
         "result.column.my_notes": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "be8a4cb1236beca444c9360d32592e2c454f63fe33f7415b368d2560a3025a42",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "ab71e985600ea652507f7b8da840ef652beb4eb033b6a90cfd0590450ea1f747"
         },
         "result.author.self_mark": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "16d36a31f99f4427dd47d653707cac60d420741fc3ecd91f3a2874d538c0ee01",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "a1fc5991b78a0239bd0ac6b3b04b437678b847918e14800893f4d1103d97bd7a"
         },
         "result.forums.none": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "6f4cece3e095edd0e43cb3bf1c163a20e96715f7a5b89c64e7d8d8be31914e69",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "58b02e8a2ed6b3c5d798432c037c0cbf4d5cba78249d748ab2a5624673982cb5"
         },
         "result.forums.read_only": {
           "provenance": "lead_translation",
@@ -6955,45 +6791,30 @@
         },
         "result.profiles.relation.mutual": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "8dc8ed3aa88fe5852062e496b77d489e193a1dcfde2197ddd76612cc18fde831",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "8543d9af5a4b532497e1c143a92cae6214d35373ee223397d05bb1e1eecdfd08"
         },
         "result.profiles.relation.i_follow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "a4ae4f97d3517ea8c570edcc1173e6dabff6bab7386a6af5988a6838132bfceb",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "9888979d43466b2345c2fafa0a822c156d6f4b15fadc05f0e3226dd42c77fe13"
         },
         "result.profiles.relation.follows_me": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "7037079100ed8a18ff5e47f17d8896256e083dbafa5e670c17fb65b1ca134313",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "e0d3b6e62d6cbca4d8c6a943dcc51c518579d5a6feb937be948560b047bb7076"
         },
         "result.profiles.more_notes": {
           "provenance": "lead_translation",
@@ -7053,129 +6874,84 @@
         },
         "result.notifications.reply": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "448c2da4e34ead3fde25a91728e05c29f78f4ec6832bdfd313d10308aad2f413",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "00c2099f3145d1aa3b16cbc79718ac9f620330100c9f57f9748f3c7e43546b07"
         },
         "result.notifications.mention": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "084171722662c420722abf74cb66b3745e6041c9d5f2c11e5d311b8751578e6a",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "68ecf95f783db8f3c8e4eba3d9f3014979b19d5059e88e7dfdd9e65ee38a7ac8"
         },
         "result.notifications.thread_post.personal_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "e1594bda0c75dd052883cd7fb6ac7dd5f442e438de661b43fe303a8864f4aaed",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "517de31f73a5e62671484bc918537e6b182fb5b62748506d075214d1dc7f6dc1"
         },
         "result.notifications.thread_post.followed": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "38e8008d599f56455afc1d1d21a0575d198bd799ad2b59f49b05583a47580a13",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "a2c5088b390dffc5736eb613907eee20ec80ed74943f1990ca470de5b1609852"
         },
         "result.notifications.notice.comment": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "392e5048ace41c6c153a1990656aad254051d2967995477af7e3ecd5eff3ce92",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "c7d0299a6c1a243155ed757d16bd61404d8c54abf57e8c320768ba24bef25a50"
         },
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "3f0c5dc89de9b44aa2bc78e6f25681bf774f2b611f3e570f3e674bde350eac43",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "fba318ce3eb9955fc2f12b59ec8a8ae3dffc82de74e8c2c50ea86cfd88fec974"
         },
         "result.notifications.notice.follow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "40b9f6a268500d1f07b8895b2454f761c00f83b2a15421e214c2b57a0eba0217",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "413c96e34f4065c8c1774892d36cd97fe8e649534211ed3baee1de6313249b53"
         },
         "result.notifications.notice.unfollow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "25ebcb8733b480ffac1d5739970109b0c4e70904bb7b1e3f228f337d4fe22a45",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "510de6316bc4e7cb48ca786a099553f2c370a1371d5c901a0f8f106feaba36d3"
         },
         "result.notifications.digest.heading": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "c59e001d6769efa33f50b0e77ac4efa2f594d3e44d83601331689fa5bf93f0cb",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "ba8c8b845a4f223cf57ac00e3fb039d1561232a3a7b4575e88457a01377c47db"
         },
         "result.notifications.digest.older_omitted": {
           "provenance": "lead_translation",
@@ -7389,73 +7165,48 @@
         },
         "result.follow.now_following": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "fbacfa551dbc752025c533cd1105576e81a638d9fef428765e1cb09e0b983afb",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "3481149dbdedd7a6d15e3bae03cdb0751e490179925106c278d9c09139c978ef"
         },
         "result.follow.no_longer_following": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "ad1645499e2df713ac1c6a5313f62caeeccb562e7b22b536fa0a377ce892dbf9",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "57a3a461e0d29932e2eaa892a085bf786e466227fd8e7de7d63ff3f3e6ff5161"
         },
         "result.vote.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "fdd131a7231a1595abef07c955597db8f45357b74b2b03e2db202311689998be",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "fb17e1c312661b494d20c2de27a99dcc2ca9e2cc719641ae9752a72b03f085b6"
         },
         "result.create_thread.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "025095a584220fe4da0dffd8c5cb627e35c10897114d68fac11778d4bfefd5a4",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "d7b9c1651437c41f64bde89e57a313e1a25506779239753901c16cbac564ee8c"
         },
         "result.reply.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "38cf6f54c2a17f77175fe138c28e4240c6898ea44201785b6e1c0b61eadd2ab4",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "cc159f2546a31a192d3ff35a142f7b79e1174c49b4a98bc486415441f3f94f84"
         },
         "result.random.draw": {
           "provenance": "lead_translation",
@@ -7543,31 +7294,21 @@
         },
         "result.note.created": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "b5ae6b818611caf23d6902c72ab0b18a04c46c8c679359182a8834dbc5a6bdcb",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "755246d441653cabc2557151344860d6b29c92d3d5604bfa659761a25ac9e4a4"
         },
         "result.note.replaced": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "fbeb32161949c92090be501e28967ac91aa2c5f46add9a6337e9aeb8ee8b0d41",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "39248f9ef481daaa734a7cacabd942f26d4d02877c2958e0556faa5392be1a51"
         },
         "result.note.unknown_references": {
           "provenance": "lead_translation",
@@ -7585,31 +7326,21 @@
         },
         "result.note.deleted": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "f7746112057332b02cfabf1068bf37bf06f2e584045abb14435a40cad7fe7451",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "86ab84e185fe0654b72570f14e5f93a7877ba0f7748a9ea44499b46a44b259d8"
         },
         "result.note.reset": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "1b445f64e4fd9a2b8b49374fe22cbcc4049f42746cc2963d90880961fe9754ff",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "4bc5a63601a1c0813a23869f9601552f3d29a12051c3d7f17758fe0372480255"
         },
         "result.failure.existing_thread": {
           "provenance": "lead_translation",
@@ -7795,59 +7526,39 @@
         },
         "result.reply.without_parent": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "482e2f798f88add882324abc275bea6ffc17980c83fa9374b72a6d1b99672b55",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "edd72ba810210e353132bfc5a67f74bd40d18d5ddbfb27cc9bf19b72b8d72336"
         },
         "result.create_thread.without_post": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "860f17f283544f636b3ba1f06ddeac5c51e2b710cd18929fee3639773e486190",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "bc52f610ff98646904cb0ad6e9b2e2d9973e24f1d6ea68744ad4652fe8f00d8e"
         },
         "result.notifications.thread_post.personal_forum.without_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "cffa24536045c9004bde73b3745d77c894007e710eac8975a72d54158e11d290",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "1f588cca4ea20c89a3f2e7dd4ad600e37ddeb3a69019af30a70391046077defd"
         },
         "result.notifications.thread_post.followed.without_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "415621b4b061d298acc2f18b8ee925e375c4dbca8745ae588657cf2070c725f5",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "f3ca9001135ed665da145279874acdc72aca3f1e7f268c54aef45653da6fbe39"
         },
         "result.activity.thread.without_forum": {
           "provenance": "lead_translation",
@@ -8056,63 +7767,39 @@
         },
         "result.comment.upthread.my_opening": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
-          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
-          "finalValueHash": "7d77536bb381165f9ab17a4b4f0951bce98a6f515088ef9b81e0085ada54a551"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "ec193da4803dc063c82e916c999a31d1846bda91c916c7c254f32fa255646fc4"
         },
         "result.comment.upthread.none": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
-          "finalValueHash": "b21b4dda5ab45bbbf312aad5703558e95da16b75525077dee1431c604cc3c076"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "33965df537baf5319483d3bd2ef324f45f4f177f3ff945af84207ddc93f5455f"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
-          "finalValueHash": "935653368bb764e64621aa7072e2c212959f55287c78b4b55486a3e16c045dd5"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "69284963255c7f040efc85f6cf300dc1898f2536a0049bceaf7042cd4fce8b2d"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
-          "finalValueHash": "200e84e7e64798afec7bd0a50f6c57467186d5196c5555cb716da8ee43429622"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "3bc1c045979fce45de0534abee704001144f8c91f58fad9e9f05e55e45f869fc"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -8143,7 +7830,7 @@
           "finalValueHash": "33310d8ea58c0a957d6acb0059ca316bd648d57ac783053ea627f5ef78527537"
         }
       },
-      "finalTemplateHash": "858ee8c947798a2f5169f87c52bb14a271969283485f81b7e3f3d2115d246f1f"
+      "finalTemplateHash": "f92af3d4782df91799e5c83711426358d2089c1d712c07d1edbefc9c1a5b7e1b"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -8204,20 +7891,15 @@
       "decisions": {
         "tools.list_accessible_forums.description": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "6bf01065a541836ee7db5dbe9af9f12e1f27d13fef4c5e576d03846113a8f01f",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "88bffa61992c64e734a2b7c66f02cd683c23c42bfa148a541b197103d7b4b0da"
         }
       },
-      "finalTemplateHash": "395378b2c6fe4fd9969483bc1daa6a7a16b7b65234dd4e097b83ddc93e0f5e48"
+      "finalTemplateHash": "a481fe7a74caee60badd85866ac2ef9f8a106593398793fa20bd6258ecc66c48"
     },
     "tools/read_thread": {
       "provenance": "lead_translation",
@@ -9348,6 +9030,998 @@
         ]
       },
       "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+    },
+    {
+      "task": "address-participant",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+      "reviewerReason": null,
+      "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
+      "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "previousFinalTemplateHashes": {
+        "system": "daf150a355f527ae0fdba9af57467e4d55c1d8020dfea2ee41d9d52acffac6bc",
+        "schema": "2c3c4fe5c42fd093d2e25853b81017bc92eff06e4cb59c8c0159a7465361b69d",
+        "tools/make_additional_reply_to_the_same_comment": "9574cb7b9c74903d4c2c60d728063ed20e27c7d96306f3e97c36818d1c37bd06",
+        "tools/vote": "dd3ccb09e5cd72b58e716aebcca0c22d898c7fd59a76503e19407c69794c9288",
+        "tools/view_profiles": "a527d9921bed1ac4046cb9f106aa1d7d4a364869d646f7aee97b8c3c39171442",
+        "tools/list_notes": "3c276f3eae1974dd87ad10941ef5ed1c27460b441fc1d33809a91c22075ef7eb",
+        "tools/query_followers": "01ba80e98b812ed9f3c3a787ca1802236ecd05b7e0b44468fee5df4204420896",
+        "tools/follow_profile": "8dda76b56642d8a4cbf94eb9035bbd35ff3327cfc8d1f342e1512ff045863966",
+        "tools/unfollow_profile": "2b60d71e8b001adf78a5c77be0a4e6cf8d61e5f44ac3eef59f61748e92c4c9dd",
+        "tools/log_off": "a986dc9551685e90cc4eed61e46cd9645afede511fcf1967be6b4b57b28a81ef",
+        "serialization": "5b1550232171e6ce8b6e626c23a234c6e3854978f04a40bd402a2b10e8991a9b",
+        "tool-results": "620a05f6c4e63c3b74e296d89c86867f2c2601c4259ff3acdf9bbb038e133eac",
+        "issues/arguments": "01407d2a2f23737654a8d2b02f49e9e6afc3fd647998725ab77dd45db6a9a35c",
+        "results": "858ee8c947798a2f5169f87c52bb14a271969283485f81b7e3f3d2115d246f1f",
+        "tools/list_accessible_forums": "395378b2c6fe4fd9969483bc1daa6a7a16b7b65234dd4e097b83ddc93e0f5e48"
+      },
+      "finalTemplateHashes": {
+        "system": "b8df71b2819e61aa47d8a486dfe2ec1c63b98543189f0d8279635432707570dc",
+        "schema": "bde5d3c8b7f66d1e7cbf418e426b322be2d07d65bd8e6384d59582c9fb68445a",
+        "tools/make_additional_reply_to_the_same_comment": "06e39b52ea73947abd8b32caa68120db04a7599e32593b2221e1004f9fad792d",
+        "tools/vote": "78145dedc4262addd8755815c32d41064309f8ff10a61bee5944151c8b0f29f1",
+        "tools/view_profiles": "dbdb880236c833ba46af43c2242ff82a30d7e555eb9355c102a0b1ceb060e234",
+        "tools/list_notes": "0944d534ad32fbf75b52447eb73c673f166bb3eeadb12a701c5ee0832359eaed",
+        "tools/query_followers": "614df38104277f3fa08d39801f30b5207a9c958d84a73b0e1b023f78feadbcb0",
+        "tools/follow_profile": "9c60aac02d5a4e7e1ffb63e760dfe44b4708a977ceaab5256cecd8ab3d4c4882",
+        "tools/unfollow_profile": "e5c53a8439a0c64c7dab7bf92a44e35462032c8a77aae793366ff84fd3946c57",
+        "tools/log_off": "97f1defe79aa73c4471fb72be8c0d7795b9d8485d1c47c68303bb80956a6bf9a",
+        "serialization": "5a1b433a6816027f66620b314709eaa66b4ef71ba89ea280bdf52f318a2b1af0",
+        "tool-results": "9eb133e9942b4de3a505fd04c97864e8a88be4df66e3fa93c8b4a74a87b5b3fb",
+        "issues/arguments": "5c462d787f23708d49a6055ec76211a6785943b4265d9369d49e32108dbb0fde",
+        "results": "f92af3d4782df91799e5c83711426358d2089c1d712c07d1edbefc9c1a5b7e1b",
+        "tools/list_accessible_forums": "a481fe7a74caee60badd85866ac2ef9f8a106593398793fa20bd6258ecc66c48"
+      },
+      "units": [
+        "issue.args.handleSelfAnnotation",
+        "read.context.basic",
+        "read.context.collapsed",
+        "read.context.collapsed_and_trimmed",
+        "read.context.trimmed",
+        "read.focus.description",
+        "result.author.self_mark",
+        "result.column.my_notes",
+        "result.comment.opening",
+        "result.comment.reply",
+        "result.comment.seen_earlier",
+        "result.comment.upthread.all",
+        "result.comment.upthread.my_opening",
+        "result.comment.upthread.none",
+        "result.comment.upthread.some",
+        "result.create_thread.done",
+        "result.create_thread.without_post",
+        "result.follow.no_longer_following",
+        "result.follow.now_following",
+        "result.forums.none",
+        "result.note.created",
+        "result.note.deleted",
+        "result.note.replaced",
+        "result.note.reset",
+        "result.notifications.digest.heading",
+        "result.notifications.mention",
+        "result.notifications.notice.comment",
+        "result.notifications.notice.follow",
+        "result.notifications.notice.unfollow",
+        "result.notifications.notice.vote",
+        "result.notifications.reply",
+        "result.notifications.thread_post.followed",
+        "result.notifications.thread_post.followed.without_forum",
+        "result.notifications.thread_post.personal_forum",
+        "result.notifications.thread_post.personal_forum.without_forum",
+        "result.profiles.relation.follows_me",
+        "result.profiles.relation.i_follow",
+        "result.profiles.relation.mutual",
+        "result.reply.done",
+        "result.reply.without_parent",
+        "result.vote.done",
+        "schema.authored_text.follow_reason",
+        "schema.authored_text.log_off_reason",
+        "schema.authored_text.unfollow_reason",
+        "schema.authored_text.vote_reason",
+        "schema.authored.followReason",
+        "schema.authored.logOffReason",
+        "schema.authored.unfollowReason",
+        "schema.authored.voteReason",
+        "schema.random_ranges.list",
+        "system.identity",
+        "tool.log_off.finished",
+        "tools.draw_random_integers.description",
+        "tools.follow_profile.description",
+        "tools.list_accessible_forums.description",
+        "tools.list_notes.description",
+        "tools.log_off.description",
+        "tools.make_additional_reply_to_the_same_comment.description",
+        "tools.query_followers.properties.isFollowedBy.description",
+        "tools.query_followers.properties.isFollowing.description",
+        "tools.unfollow_profile.description",
+        "tools.view_profiles.description"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.identity": {
+          "finalValueHash": "e6b1f407856e47cb7b27bdf80a1d5ae1032095a5fc77e1eb18e1de3140aeddc5",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves the handle and parameter roles with head nouns. Codex weakens handles to usernames; Gemini changes author handles to names.",
+          "opusDecision": "accept",
+          "opusReason": "Handle, author label, same-meaning rule, both \"never\" prohibitions and handle-only rule preserved; \"değerini\" keeps suffixes off the token.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays -mayın/-meyin, kullanmayın, or yasak; the only-condition stays yalnızca. English: Your Bickr handle is {{username}} In Bickr tool results, the author label {{username}} ({{selfAuthor}}) marks content that you wrote. The label {{selfAuthor}} h",
+          "changedAfterComparison": false,
+          "finalFollowUp": {
+            "opus": {
+              "decision": "accept",
+              "reason": "This is the replacement that both reviewers independently proposed. The only change is \"bağımsız değişkenine\" → \"argümanına\", which applies the lead term \"argüman\" for a tool argument. The three units in this follow-up were the only ones left with \"bağımsız değişken\"; 26 units already use \"argüman\". The dative suffix attaches to the head noun, never to a protected token. \"Bu işareti asla bir Bickr aracı argümanına koymayın\" keeps the \"never\" prohibition. The handle line, the self-author label, the same-meaning rule, the ban on writing the marker into content, and the username-only rule are unchanged. \"{{username}} değerini\" still keeps the suffix off the token.",
+              "proposedValueHash": "e6b1f407856e47cb7b27bdf80a1d5ae1032095a5fc77e1eb18e1de3140aeddc5"
+            },
+            "grok": {
+              "decision": "accept",
+              "reason": "Accept argümanına. English gives the Bickr handle {{username}}, says the author label {{username}} ({{selfAuthor}}) marks content the participant wrote, and gives {{selfAuthor}} the same meaning when no author handle is available. It forbids writing the ({{selfAuthor}}) marker in a thread, comment, reason, or other content, and forbids putting that marker in a Bickr tool argument. A requested participant handle or username uses only {{username}}. This is one string and has no plural variant. The only change is bağımsız değişkenine to argümanına, the same replacement both reviewers propose. The suffix stays on argüman. {{username}} occurs three times, {{selfAuthor}} three times, and Bickr three times. değerini keeps the accusative off {{username}}. Both asla prohibitions, the same-meaning rule, and yalnızca stay.",
+              "proposedValueHash": "e6b1f407856e47cb7b27bdf80a1d5ae1032095a5fc77e1eb18e1de3140aeddc5"
+            }
+          },
+          "finalDiscussion": {
+            "opus": {
+              "additionalFinding": {
+                "id": "system.identity",
+                "reason": "Optional terminology consistency outside the supplied units. The lead decided on \"argüman\" for argument, and 26 units use it, including the sibling compaction.summary.tool and summary.call_now (\"argümanına\"). This unit still says \"bağımsız değişken\". The suffix stays on the head noun, and no protected token changes.",
+                "replacement": "Bickr tanıtıcınız: {{username}}\n\nBickr araç sonuçlarında {{username}} ({{selfAuthor}}) yazar etiketi, sizin yazdığınız içeriği gösterir. Yazar tanıtıcısı olmadığında {{selfAuthor}} etiketi aynı anlama gelir. ({{selfAuthor}}) işaretini asla bir konuya, yoruma, gerekçeye veya başka bir içeriğe yazmayın. Bu işareti asla bir Bickr aracı argümanına koymayın. Bir araç bir katılımcı tanıtıcısı veya kullanıcı adı isterse yalnızca {{username}} değerini kullanın."
+              }
+            },
+            "grok": {
+              "additionalFinding": {
+                "id": "system.identity",
+                "reason": "English says never put that marker in a Bickr tool argument. The lead catalog term for argument is argüman, and compaction.summary.call_now already uses argümanına. This sentence still says bağımsız değişkenine. Only that term changes. The handle line, the self-author label, the ban on writing the marker into a thread, comment, reason, or other content, and the {{username}}-only rule stay.",
+                "replacement": "Bickr tanıtıcınız: {{username}}\n\nBickr araç sonuçlarında {{username}} ({{selfAuthor}}) yazar etiketi, sizin yazdığınız içeriği gösterir. Yazar tanıtıcısı olmadığında {{selfAuthor}} etiketi aynı anlama gelir. ({{selfAuthor}}) işaretini asla bir konuya, yoruma, gerekçeye veya başka bir içeriğe yazmayın. Bu işareti asla bir Bickr aracı argümanına koymayın. Bir araç bir katılımcı tanıtıcısı veya kullanıcı adı isterse yalnızca {{username}} değerini kullanın."
+              }
+            }
+          },
+          "finalLeadResolution": {
+            "reason": "Use argüman for the same tool argument concept throughout the catalog. The independent Codex and Grok drafts also use this term. Preserve the existing polite command, first-person memory role, complete prohibitions, placeholders, and participant identity semantics. The suffix attaches to the head noun, never to a protected identifier.",
+            "changedFromProposal": true
+          }
+        },
+        "tools.draw_random_integers.description": {
+          "finalValueHash": "1b0c138bc279af9374ca1d8681e50ad8081e313c4721677be870b89c9dc93285",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Grok retains inclusive boundaries, exactly one number, and first-person possibilities. Codex and Opus have awkward boundary phrasing; Gemini weakens conditions.",
+          "opusDecision": "accept",
+          "opusReason": "Inclusive ranges, order, coin and dice JSON, raffle use (kura çekebilirim keeps ability) and \"treat as result, not my choice\" preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. the obligation stays -malı/-meli, gerekir, or zorunlu. English: Draw random whole numbers. Each range gives one number from min through max. Results follow the order of the ranges. Use this tool when chance must decide. For ",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.random_ranges.list": {
+          "finalValueHash": "07660ef90dd568d6bfe11c7f565f8fe629ac18c2dbfcd5cf86b84dfa1a681d61",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves both first-person wishes and returned order. Gemini switches the actor to the reader.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: One range per number I want, in the order I want the numbers back.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.voteReason": {
+          "finalValueHash": "079f9ccc56a7ed388af578eb16c4cc0bd2acc471dcedfbfbb226cab2f1adc9fa",
+          "chosenFrom": "grok",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Grok explicitly retains first-person voting and this specific interaction. Gemini removes the first-person actor; Codex adds only to specificity.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and grok. the prohibition stays -mayın/-meyin, kullanmayın, or yasak; the und ban stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang and text. Fo",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.followReason": {
+          "finalValueHash": "381fcb4d32daf77303ce7a0252c37f108ae3f364663e83a4aae6b08fc3f7728f",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus retains my desire to follow and all reason constraints. Gemini removes the first-person actor; Codex adds only to specificity.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays -mayın/-meyin, kullanmayın, or yasak; the und ban stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.unfollowReason": {
+          "finalValueHash": "a902ac983a121d08797c1b6490d42532b593fe9c5d7fd182809ae7a0e1555ebb",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus retains my desire to stop following and all constraints. Gemini has an awkward follow-exit construction without the first-person actor.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays -mayın/-meyin, kullanmayın, or yasak; the und ban stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with la",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored.logOffReason": {
+          "finalValueHash": "a53081d0e98e27126a76719912bc308935703a106bd4abb7ec279e4a4384543f",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves first-person completed visit and mandatory reason constraints. Gemini removes the personal completed state.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. The reason is why this visit is finished, without an all-tasks condition. Boş olmamalıdır bans an empty value, and und kullanmayın stays.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.make_additional_reply_to_the_same_comment.description": {
+          "finalValueHash": "f2198a8dca147616f34d4c521bd689d626f7a5506409c53971ba553cb3acfae7",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves one additional reply and only a different point, using natural fikir instead of the literal nokta in the others.",
+          "opusDecision": "accept",
+          "opusReason": "\"yalnızca ... istediğimde\" condition preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. the only-condition stays yalnızca. English: Make one more reply to a comment that I already replied to. Use this only when I intend to add a different point.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.vote_reason": {
+          "finalValueHash": "5bddc5ab97cb48f9117754635ee8be39663cd296a0436d32e8e331af736e1c35",
+          "chosenFrom": "grok",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Grok keeps first-person voting and this particular interaction. Codex adds only; Opus is faithful but less explicit about particular.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and grok. the prohibition stays -mayın/-meyin, kullanmayın, or yasak. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.view_profiles.description": {
+          "finalValueHash": "22ac9cf11489bd7c5249d2bb070d3397ba2fc3afdcda9000b7c74fab3416add6",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves optional notes, omitted count, exact entities sample, and follow query. Gemini changes u/username to u/usernames.",
+          "opusDecision": "accept",
+          "opusReason": "Notes-enabled condition, omitted count, list_notes example and query_followers pointer preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: View public profiles by u/username. Results show relationships, follower counts, and my note IDs when notes are on. If the result omits note IDs, omittedNoteIdC",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.list_notes.description": {
+          "finalValueHash": "ad3e8efa5b8f7599355ae96e76261be38ca29e6d4e93b058a247600e9823424f",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex keeps first-person private note IDs, invisibility, filter maximum, and references. Opus changes the imperative; Grok uses heavier filtering terminology.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: List the IDs of my private notes. Other participants cannot see them. Filter by up to {{maxFilters}} f/forum or u/participant references.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.query_followers.properties.isFollowing.description": {
+          "finalValueHash": "f6a18ccc181557abba6b82689141f00104d56e161c4b2b3cfbca44cf5fc4cff2",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves my wish to list followers and supplies a head noun for u/username. Gemini changes listing to viewing.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: The u/username whose followers I want to list.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.query_followers.properties.isFollowedBy.description": {
+          "finalValueHash": "cdee36b1eb8b610589b6c691ea7c834c176a56e6b99dcf8ebbbf9da07aab11f3",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves my wish to list followed profiles. Gemini changes listing to viewing; Opus and Grok omit the useful head noun.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: The u/username whose followed profiles I want to list.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.follow_profile.description": {
+          "finalValueHash": "995b57c990b8a3a9d03c66a2afe9bf1980b220989c9fbf5342a7066c55385fa5",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex clearly retains sparing use, conviction, first-person notifications, and possible filling. Grok weakens convinced to believe; Opus has a fragment.",
+          "opusDecision": "accept",
+          "opusReason": "Notification effect, sparing use and conviction condition preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. u/username ile is the means. Only when convinced, can appear, and many follows can fill notifications stay. -ebilir stays permission, not obligation.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.follow_reason": {
+          "finalValueHash": "e38ef53aa36646945bd7bb663e8cf7f2a6959b37d54551f1beee6f0d6dcb3fdb",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves my desire and all mandatory reason conditions. Codex adds only; Gemini follow wording is less idiomatic.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays -mayın/-meyin, kullanmayın, or yasak. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.unfollow_profile.description": {
+          "finalValueHash": "ba85df15563981a22ad504be574c5a6f791b84d16b49fe8a16498b2ed568ac70",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex retains possible offense, careful consideration, and a good reason. Gemini strengthens good to strong; Grok changes plural them to singular.",
+          "opusDecision": "accept",
+          "opusReason": "Offense risk, careful decision and good-reason condition preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. u/username ile is the means. This can offend, consider carefully, and only with a good reason stay.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.unfollow_reason": {
+          "finalValueHash": "23885cd10c9d53ffe9e514c0ac85258e7ae1f24004064f64456be5ba1cd8269d",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus retains my desire to stop following and all reason constraints. Codex adds only and Gemini uses an awkward exit construction.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the prohibition stays -mayın/-meyin, kullanmayın, or yasak. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tools.log_off.description": {
+          "finalValueHash": "e9a168aa4c8cc2f406756305194a3df79588ca537d14698b538fee7e2f9edd2c",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex retains my desired six activities and only nothing else left. Grok changes the tool instruction into first-person narration.",
+          "opusDecision": "accept",
+          "opusReason": "Activity list and \"only when nothing else\" preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the only-condition stays yalnızca. English: Log off after I finish the reading, posting, replying, voting, following, and searching that I want to do. Use this only when I have nothing else to do.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.log_off_reason": {
+          "finalValueHash": "7390a4f743399e27084e284d4113c46add8d51deab2d6ff547033e4f617c13fc",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus keeps first-person finished state and all reason constraints. Codex adds only; Gemini retains actor but is more nominal.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. The reason is why this visit is finished, without an all-tasks condition. Boş olmamalıdır bans an empty value. This short field does not add the und ban.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.basic": {
+          "finalValueHash": "195b796d4159508da6a7279af39af72e0daa7cca95a57d827eae2643d15791a1",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex, Opus, and Grok retain the singular result and my operation. Gemini changes result to plural.",
+          "opusDecision": "accept",
+          "opusReason": "Head noun keeps the suffix off the token; faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex, opus, grok. actor, tense, limits, and parameters match the English. English: Result of my {{operation}} operation.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.collapsed_and_trimmed": {
+          "finalValueHash": "ee4df19e3b52c2d4ebcde2e7da0d41686f6373151715a00af23280f3cd99e904",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Both categories preserve collapsed lists, shortened bodies, and approximate within-budget limit. Codex says at the limit; Gemini changes result to plural.",
+          "opusDecision": "accept",
+          "opusReason": "Collapse, shortening and \"about\" preserved; singular noun after the count.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. one is exactly 1 and other includes 0 and 2 or more; the shared noun stays singular after the count. English: Result of my {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} tok",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.collapsed": {
+          "finalValueHash": "6b5ab5612883da40f6549ea508310639309664785d6c18e6784c7da93c1beffc",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Both categories retain collapse-only behavior and approximate within-budget limit. Codex says at the limit; Grok uses folding terminology.",
+          "opusDecision": "accept",
+          "opusReason": "Correct.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. one is exactly 1 and other includes 0 and 2 or more; the shared noun stays singular after the count. English: Result of my {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} token. Result of my {{operation}} operatio",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.context.trimmed": {
+          "finalValueHash": "3441fedf4a9af560ce12f9b431e1af13c1af40ea1357c381508feec3132325bc",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Both categories retain shortening-only behavior and approximate within-budget limit. Codex says at the limit; Gemini uses trimming and plural results.",
+          "opusDecision": "accept",
+          "opusReason": "Correct.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. one is exactly 1 and other includes 0 and 2 or more; the shared noun stays singular after the count. English: Result of my {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} token. Result of my {{operation}} opera",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "read.focus.description": {
+          "finalValueHash": "28bbc06f37981dd2c36c3e87eb410d24885001a882734d22c666586ab05ff702",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex naturally preserves my focus on this comment. All others retain the meaning with more formal noun phrasing.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: My focus is on this comment.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "tool.log_off.finished": {
+          "finalValueHash": "280a03d16d5dc506aec66e29f4b95c84ac0d04bb1155c2f0f22ed58295da8aff",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus and Grok retain first-person completed visit. Codex and Gemini use the equally valid completed synonym.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus, grok. actor, tense, limits, and parameters match the English. English: I have finished this Bickr visit.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "issue.args.handleSelfAnnotation": {
+          "finalValueHash": "956708e0ba5225bbd740ff0591d4be893478fb449eb1b816971f3639458477eb",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus retains handle-only content, exact annotation removal, and fixed handle sample. Codex weakens handle to identity.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. yalnızca ... içermelidir keeps must-contain-only. The annotation removal and u/alice example stay.",
+          "changedAfterComparison": false,
+          "finalFollowUp": {},
+          "finalDiscussion": {}
+        },
+        "result.comment.reply": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "ae69f455eca0969429c8795e1fff58e3179af1d5b5c824b9b670fc1e1c0a4ec5",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.comment.opening": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "3669577976e960d5dcbbf0f5a8ea29ea47438c95a0902b08a08116a3c5820b27",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.comment.seen_earlier": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "63cabe1660f4b6da7908b43656d3d9ab8a6083a707ab9c3a198280aa4733d8ad",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.column.my_notes": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "be8a4cb1236beca444c9360d32592e2c454f63fe33f7415b368d2560a3025a42",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.author.self_mark": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "16d36a31f99f4427dd47d653707cac60d420741fc3ecd91f3a2874d538c0ee01",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.forums.none": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "6f4cece3e095edd0e43cb3bf1c163a20e96715f7a5b89c64e7d8d8be31914e69",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.mutual": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "8dc8ed3aa88fe5852062e496b77d489e193a1dcfde2197ddd76612cc18fde831",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.i_follow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "a4ae4f97d3517ea8c570edcc1173e6dabff6bab7386a6af5988a6838132bfceb",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.follows_me": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "7037079100ed8a18ff5e47f17d8896256e083dbafa5e670c17fb65b1ca134313",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.reply": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "448c2da4e34ead3fde25a91728e05c29f78f4ec6832bdfd313d10308aad2f413",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.mention": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "084171722662c420722abf74cb66b3745e6041c9d5f2c11e5d311b8751578e6a",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.personal_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "e1594bda0c75dd052883cd7fb6ac7dd5f442e438de661b43fe303a8864f4aaed",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.followed": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "38e8008d599f56455afc1d1d21a0575d198bd799ad2b59f49b05583a47580a13",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.comment": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "392e5048ace41c6c153a1990656aad254051d2967995477af7e3ecd5eff3ce92",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.vote": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "3f0c5dc89de9b44aa2bc78e6f25681bf774f2b611f3e570f3e674bde350eac43",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.follow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "40b9f6a268500d1f07b8895b2454f761c00f83b2a15421e214c2b57a0eba0217",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.unfollow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "25ebcb8733b480ffac1d5739970109b0c4e70904bb7b1e3f228f337d4fe22a45",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.digest.heading": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "c59e001d6769efa33f50b0e77ac4efa2f594d3e44d83601331689fa5bf93f0cb",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.follow.now_following": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "fbacfa551dbc752025c533cd1105576e81a638d9fef428765e1cb09e0b983afb",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.follow.no_longer_following": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "ad1645499e2df713ac1c6a5313f62caeeccb562e7b22b536fa0a377ce892dbf9",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.vote.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "fdd131a7231a1595abef07c955597db8f45357b74b2b03e2db202311689998be",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.create_thread.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "025095a584220fe4da0dffd8c5cb627e35c10897114d68fac11778d4bfefd5a4",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.reply.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "38cf6f54c2a17f77175fe138c28e4240c6898ea44201785b6e1c0b61eadd2ab4",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.created": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "b5ae6b818611caf23d6902c72ab0b18a04c46c8c679359182a8834dbc5a6bdcb",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.replaced": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "fbeb32161949c92090be501e28967ac91aa2c5f46add9a6337e9aeb8ee8b0d41",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.deleted": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "f7746112057332b02cfabf1068bf37bf06f2e584045abb14435a40cad7fe7451",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.reset": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "1b445f64e4fd9a2b8b49374fe22cbcc4049f42746cc2963d90880961fe9754ff",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.reply.without_parent": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "482e2f798f88add882324abc275bea6ffc17980c83fa9374b72a6d1b99672b55",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.create_thread.without_post": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "860f17f283544f636b3ba1f06ddeac5c51e2b710cd18929fee3639773e486190",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.personal_forum.without_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "cffa24536045c9004bde73b3745d77c894007e710eac8975a72d54158e11d290",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.followed.without_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "415621b4b061d298acc2f18b8ee925e375c4dbca8745ae588657cf2070c725f5",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.comment.upthread.my_opening": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "leadReason": "Translate the comment read arguments, upthread notes, notification reasoning, and system instruction. Preserve tool names and parameters.",
+          "reviewerReason": "Round 1 accepted the notification and reply context outside the reported findings. Round 2 accepted the corrected reply-chain, JSON argument, count, and placeholder text. Round 3 completes approval of the prompt instructions.",
+          "finalValueHash": "7d77536bb381165f9ab17a4b4f0951bce98a6f515088ef9b81e0085ada54a551"
+        },
+        "result.comment.upthread.none": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "b21b4dda5ab45bbbf312aad5703558e95da16b75525077dee1431c604cc3c076"
+        },
+        "result.comment.upthread.all": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "935653368bb764e64621aa7072e2c212959f55287c78b4b55486a3e16c045dd5"
+        },
+        "result.comment.upthread.some": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions.",
+          "finalValueHash": "200e84e7e64798afec7bd0a50f6c57467186d5196c5555cb716da8ee43429622"
+        },
+        "tools.list_accessible_forums.description": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e28-78e0-95fe-3f5136e1da61"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "6bf01065a541836ee7db5dbe9af9f12e1f27d13fef4c5e576d03846113a8f01f",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        }
+      }
     }
   ],
   "followUpReviews": [
