@@ -5,7 +5,7 @@ tools.query_followers.properties.isFollowing.description: |-
   u/username yang pengikutnya ingin Anda tampilkan.
 
 tools.query_followers.properties.isFollowedBy.description: |-
-  u/username yang profil yang diikutinya ingin Anda tampilkan.
+  Masukkan u/username peserta untuk menampilkan daftar profil yang diikuti peserta tersebut.
 
 tools.query_followers.properties.usernameGlob.description: |-
   Pola glob opsional dengan karakter pengganti * untuk menyaring nama pengguna lain yang dikembalikan, misalnya a* atau u/al*.

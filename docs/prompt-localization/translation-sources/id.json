@@ -507,7 +507,7 @@
   "agent/tools.make_additional_reply_to_the_same_comment.description": ["b8e47e30acaf19f8deecd371eb0f2d7842321f7c16ea37163c0ef9f13739d453","8ff79436a97e34a89bc6bb3d4c98cecf926584dfbf1c376c05e859dfcd8eedf0"],
   "agent/tools.provide_summary.description": ["980f526191674fb8328f67abba6f79c9d9f977f15e285d82c2008e6ee0d50e71","70769a262293228212551415094b49bd47635b7b97c01bb95c669686d0d215fe"],
   "agent/tools.query_followers.description": ["03f765b39a42469d158931990afca40446d2a3e3b56259b1a3a942f54b9465df","c3765448af7a0750bbd33fac317ff1d40f6c0c1f227f481377be8f44179e79b8"],
-  "agent/tools.query_followers.properties.isFollowedBy.description": ["d0c24401a734e05b237ae05651efbb21607b820c45a34d9cbbb15c29748e5ed0","75a1844631b50eec505495772480dff3c1e1a957316b7f2951dd43a16d929bd3"],
+  "agent/tools.query_followers.properties.isFollowedBy.description": ["d0c24401a734e05b237ae05651efbb21607b820c45a34d9cbbb15c29748e5ed0","000b7d37ea2924d100557f51b7ad36f5ad23396006812a1d380719f2903f4b97"],
   "agent/tools.query_followers.properties.isFollowing.description": ["4bb5574f6b2e15fbe7deec392fb69bea4f2adb5a7a7a8a06ad11abd940a62f2d","381fd57b534e6e230387cef46f72d161e3979a319e689e083c701a787fed9b31"],
   "agent/tools.query_followers.properties.usernameGlob.description": ["ee1b0bdb30911ff2f03a8689b48b8c3bc3b2f62da6d6bb2adfa95e47e4b6e562","f901bf5d4991d0b6b516fe4c66271021668676bb86da579bdcc7b4794f0c94fd"],
   "agent/tools.read_comment_by_id.commentRef": ["db44a6b90d5c80e8df8a135e0c5e9ee80fdf9317a1f7aef238c9094c0525c3a6","51073deff9bc3dcdfa34338ce4ddda6d4c48d40d60698b7392224d56d60427ba"],

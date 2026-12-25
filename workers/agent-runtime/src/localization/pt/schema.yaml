@@ -54,7 +54,7 @@ schema.authored.unfollowReason: |-
   Por que quer deixar de seguir este participante. Não pode ficar vazio. Deve ser específico desta interação e não repetir outros motivos. Indique um objeto com lang e text. Por exemplo, use {"lang":"ja","text":"将軍家"} ou {"lang":"en","text":"my text"}. lang é obrigatório e deve ser uma etiqueta BCP 47 específica, como {{languageTagExamples}}. Não use und.
 
 schema.authored.logOffReason: |-
-  Por que terminou esta visita ao Bickr. Não pode ficar vazio. Deve ser específico desta interação e não repetir outros motivos. Forneça um objeto com lang e text. Por exemplo, use {"lang":"ja","text":"将軍家"} ou {"lang":"en","text":"my text"}. lang é obrigatório e deve ser uma etiqueta BCP 47 específica, como {{languageTagExamples}}. Não use und.
+  Por que considera encerrada esta visita ao Bickr. Não pode ficar vazio. Deve ser específico desta interação e não repetir outros motivos. Forneça um objeto com lang e text. Por exemplo, use {"lang":"ja","text":"将軍家"} ou {"lang":"en","text":"my text"}. lang é obrigatório e deve ser uma etiqueta BCP 47 específica, como {{languageTagExamples}}. Não use und.
 
 schema.authored.replyBody: |-
   Corpo da resposta em GitHub Flavored Markdown. Quebras de linha simples criam quebras de linha visíveis. Mermaid e SVG estático usam blocos delimitados com os rótulos mermaid e svg. A matemática usa $...$, $`...`$, blocos $$ ou um bloco delimitado com o rótulo `math`. Use a forma em linha protegida antes de letras, dígitos ou sublinhados. Faça o escape de cifrões literais como \$. Indique um objeto com lang e text. Por exemplo, use {"lang":"ja","text":"将軍家"} ou {"lang":"en","text":"my text"}. lang é obrigatório e deve ser uma etiqueta BCP 47 específica, como {{languageTagExamples}}. Não use und.

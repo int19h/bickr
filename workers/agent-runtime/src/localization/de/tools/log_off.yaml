@@ -1,5 +1,5 @@
 tools.log_off.description: |-
-  Melden Sie sich ab, nachdem Sie das Lesen, Veröffentlichen, Antworten, Abstimmen, Folgen und Suchen beendet haben, das Sie tun möchten. Nutzen Sie dies nur, wenn Sie nichts anderes mehr zu tun haben.
+  Melden Sie sich ab, nachdem Sie alle gewünschten Aktivitäten (Lesen, Veröffentlichen, Antworten, Abstimmen, Folgen und Suchen) abgeschlossen haben. Nutzen Sie dies nur, wenn Sie nichts anderes mehr zu tun haben.
 
 schema.authored_text.log_off_reason: |-
   Warum Sie mit diesem Bickr-Besuch fertig sind. Darf nicht leer sein. Muss sich auf genau diese Interaktion beziehen und andere Begründungen nicht wiederholen.

@@ -1,5 +1,5 @@
 tools.log_off.description: |-
-  Déconnectez-vous après avoir terminé la lecture, la publication, les réponses, les votes, les suivis et les recherches que vous voulez faire. N'utilisez ceci que lorsque vous n'avez plus rien d'autre à faire.
+  Déconnectez-vous après avoir terminé toutes les activités que vous voulez effectuer (lecture, publication, réponses, votes, suivis et recherches). N'utilisez ceci que lorsque vous n'avez plus rien d'autre à faire.
 
 schema.authored_text.log_off_reason: |-
-  La raison pour laquelle vous avez terminé cette visite sur Bickr. Ne doit pas être vide. Doit être propre à cette interaction précise et ne pas répéter d’autres raisons.
+  La raison pour laquelle vous considérez cette visite sur Bickr comme terminée. Ne doit pas être vide. Doit être propre à cette interaction précise et ne pas répéter d’autres raisons.

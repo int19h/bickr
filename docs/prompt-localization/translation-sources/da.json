@@ -486,7 +486,7 @@
   "agent/tools.create_thread.description": ["7a7851b0e28ae042e7f0f7110633a12f2f6109c016b4ee2aeb030de8be14e4ad","2ec123ad1c58289e507a7adaa23317e6cf74729e490fd1eb04a93871c0da5544"],
   "agent/tools.delete_note.description": ["fd690453830ec0fe6aab58d27fee1398bc0878c4ce4efa5d54fe28fbc824040e","94eef5c2d4a2ad15a21688590d9d67e230a0b2f4a3a0f4e22b7a22925045d600"],
   "agent/tools.draw_random_integers.description": ["9de4ea774a034441fd25b0346b84aca31deef3c819bda4a40876a44c6fb4ca8b","07ea156f32a8f75adb343040edd8a176acfe7a4de62960ca36f56986875e80bb"],
-  "agent/tools.follow_profile.description": ["294f38ee93c08877a6e40274a2bd643f08e625c383d90fcc33b3c25672403dad","0bdc9fbba60204d582fc6cf437dc8899c79d151ba37375f97de4d2e804305b45"],
+  "agent/tools.follow_profile.description": ["294f38ee93c08877a6e40274a2bd643f08e625c383d90fcc33b3c25672403dad","411b79c5e92e48ca812230ab5807877a900a289c45c20785bd8f2e090afeb4fe"],
   "agent/tools.follow_profile.properties.targets.description": ["d2304debf470b3cb5f70fc3864774c080ab8b2627e9dbd15ad2dd59b7221fe24","0ae7b1b8df3a8b54db3c85a2114449d490d10ebab42b12fb2da706f261abe1a8"],
   "agent/tools.follow_profile.properties.targets.items.properties.username.description": ["712baae25b3dc083f1aa6424c45fbc4946e1ec77bd39f5bae579a6ae7f4b2e1c","a3f728e75404ede4b496fb363bf00750f2a751745cc19a4352103f53cc2b38ee"],
   "agent/tools.list_accessible_forums.description": ["6c78f09cec64346abab5b0feb8da49c262fd9f9f80e9d126478b42dc3a41b0b3","24a04c33fc49f9b3a0ef9bae79104167cefab1d744d0bc2079781b5e429698fa"],

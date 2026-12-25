@@ -163,11 +163,11 @@ result.notifications.notice.comment: |-
   Новый комментарий {{comment}} от профиля {{actor}} (ваша подписка) в теме {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    Голос «за» от профиля {{actor}} для вашего комментария {{comment}}.
+    Профиль {{actor}} проголосовал за ваш комментарий {{comment}}.
   down: |-
-    Голос «против» от профиля {{actor}} для вашего комментария {{comment}}.
+    Профиль {{actor}} проголосовал против вашего комментария {{comment}}.
   cleared: |-
-    Отмена голоса от профиля {{actor}} для вашего комментария {{comment}}.
+    Профиль {{actor}} снял свой голос с вашего комментария {{comment}}.
 result.notifications.notice.follow: |-
   Новая подписка на вас: {{actor}}.
 result.notifications.notice.unfollow: |-
@@ -199,11 +199,11 @@ result.activity.parent_preview: |-
   Родительский комментарий:
 result.activity.vote:
   up: |-
-    Голос «за» для {{comment}} в теме {{thread}}.
+    Голос за комментарий {{comment}} в теме {{thread}}.
   down: |-
-    Голос «против» для {{comment}} в теме {{thread}}.
+    Голос против комментария {{comment}} в теме {{thread}}.
   cleared: |-
-    Отмена голоса для {{comment}} в теме {{thread}}.
+    Снятие голоса с комментария {{comment}} в теме {{thread}}.
 result.activity.target_preview: |-
   Комментарий профиля {{author}}:
 result.activity.reason: |-
@@ -236,11 +236,11 @@ result.follow.no_longer_following: |-
   Вы больше не подписаны на {{profile}}.
 result.vote.done:
   up: |-
-    Вы отдали голос «за» для {{comment}} в теме {{thread}}.
+    Вы проголосовали за комментарий {{comment}} в теме {{thread}}.
   down: |-
-    Вы отдали голос «против» для {{comment}} в теме {{thread}}.
+    Вы проголосовали против комментария {{comment}} в теме {{thread}}.
   cleared: |-
-    Вы сняли свой голос для {{comment}} в теме {{thread}}.
+    Вы сняли свой голос с комментария {{comment}} в теме {{thread}}.
 result.create_thread.done: |-
   Вы создали тему {{thread}} в форуме {{forum}}. Её первая публикация — {{post}}.
 result.reply.done: |-
@@ -323,11 +323,11 @@ result.activity.reply.without_forum: |-
   Ответ {{comment}} на комментарий профиля {{parentAuthor}}:
 result.activity.vote.without_thread:
   up: |-
-    Голос «за» для {{comment}}.
+    Голос за комментарий {{comment}}.
   down: |-
-    Голос «против» для {{comment}}.
+    Голос против комментария {{comment}}.
   cleared: |-
-    Отмена голоса для {{comment}}.
+    Снятие голоса с комментария {{comment}}.
 result.search.continue_from_time: |-
   Поиск по публикациям выполнен до {{time}}. Чтобы перейти к более старым публикациям, вызовите этот инструмент снова с cursor {{cursor}}.
 result.search.continue: |-
