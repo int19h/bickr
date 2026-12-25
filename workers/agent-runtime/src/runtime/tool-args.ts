@@ -981,7 +981,7 @@ function voteValueArg(value: unknown, label: string): -1 | 0 | 1 {
 
 function typedHandleArg(value: unknown, prefix: 'f' | 'u' | 'w', label: string): string {
 	let text = stringArg(value, label);
-	const annotation = prefix === 'u' ? text.match(/(?:\([^()]*\)|（[^（）]*）)\s*$/u)?.[0].trim() : undefined;
+	const annotation = text.match(/(?:\([^()]*\)|（[^（）]*）)\s*$/u)?.[0].trim();
 	if (annotation) {
 		throw new ToolCallArgumentValidationError(
 			'self_author_annotation_in_handle',

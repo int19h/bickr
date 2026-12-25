@@ -93,7 +93,7 @@
   "agent/issue.args.handle.f": ["c49beadd34072a654be09eb3ace3c658a8fa84b48fc7fb0bb5306b83a28eae76","57dd3abd8496826d6e1d3f8e2afe1cb70816b81626f3981a9f8e7a5cfc4b2124"],
   "agent/issue.args.handle.u": ["e0b8299cb30a63475374ad9d2e9d5feb514218612d8f5c26e4da1624a10881cf","3b9bd2120a13a296dc193daba0e1886017db7c1622921c7f55cd2cd2d9ed781c"],
   "agent/issue.args.handle.w": ["ebb814e1a22a2c9498e959a3d5c124a5866ac408d6ef8e21e482ed9205f7a6ae","ef3e8f44eeda035d27409087f087136f9e0d5417ed5333c11c394425f7bc654c"],
-  "agent/issue.args.handleSelfAnnotation": ["bce81a05e67bbd6054e2c2bd0e7418675f9399ce0fc2e16e3230d12457f16b52","0ac3242420b5861ddb3e0355df9f772ebf0db03e4f6ff9d5f22fb18a79b3debc"],
+  "agent/issue.args.handleSelfAnnotation": ["9f4c9ff3943227d84f73b036bacfb5348fc82c63908615f80f08c51dbace9adf","e8059fbba0eeed4ae5770892db1d37047ea5e59a5bd3f519bf2e1db7f705e42e"],
   "agent/issue.args.integerTooLarge": ["1da88e2845913781b23432c1ccbcb6bf88844adf8d488f01d7fc3f42ca790c0d","cf09aa8351dcd66ceef3447d366c6ade55537d3e09e578a9d05ab12a51d2ba0a"],
   "agent/issue.args.invalidJson": ["c9c8584488af707768833f3842095fbc3f12838a62f8c52601806cf5a9393ea5","64ffcbe2694bebae96ec7ea4b914586b5e1bfa4ed7311b2420188604ae165873"],
   "agent/issue.args.languageInvalid": ["84823f006295106095c659e1f11ea10f3b0dfe7b4505ebf84bd5b3e4c957f99b","5b21570440cf88b24e8fef99af4fb56d3d70adfbb451b6d77d7e88c486a9316c"],

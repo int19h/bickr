@@ -119,8 +119,16 @@ describe('tool argument validation', () => {
 		const error = caughtError(() => normalizeToolArgs('view_activity', { username: `u/alice ${annotation}` }));
 
 		expect(error).toBeInstanceOf(ToolCallArgumentValidationError);
-		expect(error).toMatchObject({ code: 'self_author_annotation_in_handle', message: expect.stringContaining(`Remove the ${annotation} annotation. Use a handle such as u/alice.`) });
+		expect(error).toMatchObject({ code: 'self_author_annotation_in_handle', message: expect.stringContaining(`username must contain only a handle. Remove the ${annotation} annotation.`) });
 		expect(normalizeToolArgs('view_activity', { username: 'u/alice' })).toEqual({ username: 'alice' });
+	});
+
+	it('classifies a deleted-mark annotation on a forum handle', () => {
+		const error = caughtError(() => normalizeToolArgs('list_recent_threads', { forumHandle: 'f/general (deleted)' }));
+
+		expect(error).toBeInstanceOf(ToolCallArgumentValidationError);
+		expect(error).toMatchObject({ code: 'self_author_annotation_in_handle', message: 'forumHandle must contain only a handle. Remove the (deleted) annotation.' });
+		expect(normalizeToolArgs('list_recent_threads', { forumHandle: 'f/general' })).toEqual({ forumHandle: 'general' });
 	});
 });
 

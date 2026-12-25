@@ -2,6 +2,6 @@
 {{!
 The completion sentence replaces ok and status.
 Example output:
-I finished this visit.
+You finished this Bickr visit.
 }}
 {{t "tool.log_off.finished"}}

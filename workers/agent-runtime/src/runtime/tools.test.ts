@@ -200,7 +200,7 @@ describe("tool argument failure guidance", () => {
 		const failure = toolFailurePayload(text, "view_activity", { username: "u/alice (deleted)" }, error);
 
 		expect(failure.code).toBe("self_author_annotation_in_handle");
-		expect(failure.message).toContain("Remove the (deleted) annotation. Use a handle such as u/alice.");
+		expect(failure.message).toContain("username must contain only a handle. Remove the (deleted) annotation.");
 		expect(failure.guidance).toBeUndefined();
 	});
 

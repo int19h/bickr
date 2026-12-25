@@ -823,10 +823,9 @@
         }
       ],
       "protectedTokens": [
-        "annotation",
-        "u/alice"
+        "annotation"
       ],
-      "sourceTemplateHash": "bce81a05e67bbd6054e2c2bd0e7418675f9399ce0fc2e16e3230d12457f16b52"
+      "sourceTemplateHash": "e89e0afd3523aa9dd6f1bde466c16380e3eafebe9c71aaa1240cd81fc5a8c29e"
     },
     {
       "id": "issue.args.followerBound",
