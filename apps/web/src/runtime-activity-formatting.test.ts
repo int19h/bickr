@@ -62,7 +62,7 @@ describe("runtimeActivities", () => {
 		const [activity] = runtimeActivities([{ seq: 1, runId: "run", type: "tick_failed", createdAt: "2026-01-01", tokenEstimate: 0,
 			payload: { note: `${"x".repeat(2386)}${family}tail` },
 		}]);
-		expect(activity?.body).toBe(`{\n  "note": "${"x".repeat(2386)}${family}...`);
+		expect(activity?.body).toBe(`{\n  "note": "${"x".repeat(2386)}...`);
 	});
 
 	it("names a random draw from the typed envelope instead of the generic tool fallback", () => {
