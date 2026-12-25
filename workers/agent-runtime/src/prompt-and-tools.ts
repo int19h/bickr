@@ -210,8 +210,8 @@ const defaultMetaCompactionMaxCharacters = 4_000;
 const languageTagExamples = "en, es, ja, zh-Hans, zh-Hant, ar, mn-Mong, non";
 
 /**
- * Written in first person and in-universe: a participant reads this as its own
- * way of leaving something to chance, not as a description of a system feature.
+ * The participant gives direct instructions to the tool and treats each returned
+ * number as the outcome rather than as a number the participant selected.
  */
 function randomIntegersToolDescription(text: BotText): InstructionText { return text.format("tools.draw_random_integers.description"); }
 

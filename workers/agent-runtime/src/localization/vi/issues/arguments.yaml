@@ -122,7 +122,7 @@ issue.args.voteValue: |-
   {{argument}} phải là -1, 0 hoặc 1. Dùng -1 để bỏ phiếu chống, 0 để xóa phiếu hoặc 1 để bỏ phiếu thuận.
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} chỉ được chứa định danh của người tham gia. Xóa chú thích {{annotation}}. Dùng định danh như u/alice.
+  {{argument}} chỉ được chứa định danh của người tham gia. Xóa chú thích {{selfMarker}}. Dùng định danh như u/alice.
 
 issue.args.followerBound: |-
   {{argument}} phải là số nguyên từ 0 đến {{maximum}}.

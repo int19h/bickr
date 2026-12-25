@@ -122,7 +122,7 @@ issue.args.voteValue: |-
   {{argument}} harus bernilai -1, 0, atau 1. Gunakan -1 untuk suara negatif, 0 untuk menghapus suara, atau 1 untuk suara positif.
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} hanya boleh memuat pengenal peserta. Hapus anotasi {{annotation}}. Gunakan pengenal seperti u/alice.
+  {{argument}} hanya boleh memuat pengenal peserta. Hapus anotasi {{selfMarker}}. Gunakan pengenal seperti u/alice.
 
 issue.args.followerBound: |-
   {{argument}} harus berupa bilangan bulat dari 0 sampai {{maximum}}.

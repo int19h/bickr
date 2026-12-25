@@ -36,7 +36,10 @@ const exclusions = [
 	{ prefix: 'factory.reasoningPrefill', reason: 'assistant prefill' },
 	{ prefix: 'examples.', reason: 'participant-authored examples' },
 	{ prefix: 'system.plan', reason: 'participant-authored PLAN example' },
-	{ prefix: 'avatar.', reason: 'avatar requests use separate visual-prompt voices' },
+	{ prefix: 'avatar.image.', reason: 'visual avatar prompts' },
+	{ prefix: 'avatar.describe_current.', reason: 'visual avatar prompts' },
+	{ prefix: 'avatar.world_source.', reason: 'world avatar prompts' },
+	{ prefix: 'avatar.members.', reason: 'world avatar prompts' },
 ] as const;
 
 describe('English participant address', () => {

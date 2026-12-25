@@ -215,7 +215,7 @@ export const agentIssueManifest = {
 	"issue.args.handleSelfAnnotation": {
 		"parameters": {
 			"argument": "argumentPath",
-			"annotation": "opaque"
+			"selfMarker": "opaque"
 		},
 		"outcome": "refused"
 	},

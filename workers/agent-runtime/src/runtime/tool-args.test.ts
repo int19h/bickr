@@ -130,6 +130,23 @@ describe('tool argument validation', () => {
 		expect(error).toMatchObject({ code: 'self_author_annotation_in_handle', message: 'forumHandle must contain only a handle. Remove the (deleted) annotation.' });
 		expect(normalizeToolArgs('list_recent_threads', { forumHandle: 'f/general' })).toEqual({ forumHandle: 'general' });
 	});
+
+	it.each(['isFollowing', 'isFollowedBy'] as const)('names the supplied query_followers field %s in an annotation error', (argument) => {
+		const error = caughtError(() => normalizeToolArgs('query_followers', { [argument]: 'u/alice (you)' }));
+
+		expect(error).toBeInstanceOf(ToolCallArgumentValidationError);
+		expect(error).toMatchObject({ code: 'self_author_annotation_in_handle', message: `${argument} must contain only a handle. Remove the (you) annotation.` });
+	});
+
+	it.each([
+		{ args: { username: 'u/alice (you)', reason: { lang: enLang, text: 'Useful.' } }, argument: 'username' },
+		{ args: { targets: [{ handle: 'u/alice (you)', reason: { lang: enLang, text: 'Useful.' } }] }, argument: 'targets[0].handle' },
+	])('names the supplied legacy follow field $argument in an annotation error', ({ args, argument }) => {
+		const error = caughtError(() => normalizeToolArgs('follow_profile', args));
+
+		expect(error).toBeInstanceOf(ToolCallArgumentValidationError);
+		expect(error).toMatchObject({ code: 'self_author_annotation_in_handle', message: `${argument} must contain only a handle. Remove the (you) annotation.` });
+	});
 });
 
 describe('tool argument reference codecs', () => {

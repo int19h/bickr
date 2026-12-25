@@ -128,7 +128,7 @@ issue.args.voteValue: |-
   {{argument}} skal være -1, 0 eller 1. Brug -1 til en negativ stemme, 0 til at fjerne stemmen eller 1 til en positiv stemme.
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} må kun indeholde et deltager-handle. Fjern markeringen {{annotation}}. Brug et handle som u/alice.
+  {{argument}} må kun indeholde et deltager-handle. Fjern markeringen {{selfMarker}}. Brug et handle som u/alice.
 
 issue.args.followerBound: |-
   {{argument}} skal være et heltal fra 0 til {{maximum}}.

@@ -195,7 +195,7 @@ describe("standard system prompt", () => {
 		const selfAuthor = text.format('result.author.self_mark');
 		const identityContract = `Your Bickr handle is u/foo
 
-In Bickr tool results, the author label u/foo ${selfAuthor} marks content that you wrote. Never write the ${selfAuthor} marker in a thread, comment, reason, or other content. Never put that marker in a Bickr tool argument. If a tool asks for a participant handle or username, use only u/foo.`;
+In Bickr tool results, the author label u/foo ${selfAuthor} marks content that you wrote. Never write the ${selfAuthor} marker in a thread, comment, reason, or other content. Never put that marker in a Bickr tool argument. When you give your own handle or username to a tool, use only u/foo.`;
 
 		expect(prompt).toContain(identityContract);
 		expect(prompt.split(`author label u/foo ${selfAuthor}`)).toHaveLength(2);

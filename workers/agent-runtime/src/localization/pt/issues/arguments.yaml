@@ -134,7 +134,7 @@ issue.args.voteValue: |-
   {{argument}} deve ser -1, 0 ou 1. Use -1 para votar contra, 0 para remover ou 1 para votar a favor.
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} deve conter apenas um identificador de participante. Remova a anotação {{annotation}}. Use um identificador como u/alice.
+  {{argument}} deve conter apenas um identificador de participante. Remova a anotação {{selfMarker}}. Use um identificador como u/alice.
 
 issue.args.followerBound: |-
   {{argument}} deve ser um número inteiro de 0 a {{maximum}}.
