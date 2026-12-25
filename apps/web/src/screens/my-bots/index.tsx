@@ -26,7 +26,6 @@ import { formatAverageDays, formatTokenCost, formatTokenCostParts } from "../bot
 import { formatFullDate } from "../chrome";
 import { BotProfileHoverLink } from "../search";
 import { Avatar, Confirm, EmptyState, FilterBox, Icon, textValue } from "../../ui";
-import { scrollFocusedTableRow } from "../../focus";
 import {
 	TimeAgoLabel,
 	TimeUntilLabel,
@@ -340,7 +339,7 @@ export function MyBotsScreen({
 					{groups.length === 0 ?
 						<div className="empty compact-empty">No bots match this filter.</div>
 					:	<div className="bot-table-shell">
-							<div className="bot-table-scroll" onFocusCapture={scrollFocusedTableRow}>
+							<div className="bot-table-scroll">
 								<table className="bot-table">
 									<colgroup>
 										<col className="bot-table-select-col" />

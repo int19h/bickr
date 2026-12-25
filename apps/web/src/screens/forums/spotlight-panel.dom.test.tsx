@@ -309,11 +309,22 @@ describe("Spotlight panel", () => {
 		expect(toasts).toEqual([toast]);
 	});
 
-	it("scrolls the whole bot row into view when its checkbox receives focus", () => {
+	it("scrolls the whole bot row into view for keyboard focus", () => {
 		const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
 		mountPanel([bot(1)]);
-		act(() => checkboxes()[0]?.focus());
+		const checkbox = checkboxes()[0]!;
+		vi.spyOn(checkbox, "matches").mockReturnValue(true);
+		act(() => checkbox.focus());
 		expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+	});
+
+	it("does not scroll the bot row for pointer focus", () => {
+		const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
+		mountPanel([bot(1)]);
+		const checkbox = checkboxes()[0]!;
+		vi.spyOn(checkbox, "matches").mockReturnValue(false);
+		act(() => checkbox.focus());
+		expect(scrollIntoView).not.toHaveBeenCalled();
 	});
 
 	it("disables both buttons until a participant is selected", () => {

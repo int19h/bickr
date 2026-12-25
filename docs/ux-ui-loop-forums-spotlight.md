@@ -275,8 +275,9 @@ The bot list is the only part of the panel that scrolls. The selection summary,
 the recipient filter, the focus text, the failure list, and the footer stay in
 place while a long list of bots scrolls past. The pinned select-all row stays at
 the bottom of the bot list. Keyboard focus scrolls the whole bot row into the
-visible area above it, including at the largest font scale. The focus text box
-scrolls its own text when the text is long.
+visible area above it, including at the largest font scale. Pointer focus does
+not move a row under the pointer. The focus text box scrolls its own text when
+the text is long.
 
 Bot multi-select:
 
@@ -384,7 +385,7 @@ Keyboard and accessibility:
 - Row navigation and checkbox selection must not conflict.
 - Expand/collapse JSON controls must expose expanded state.
 - Bot multi-select must be keyboard usable.
-- Scrollable tables with sticky headers keep the whole focused body row below the header.
+- Scrollable tables with sticky headers keep the focused control below the header. Rows are not aligned by script, so a tall row cannot push its focused control out of view.
 - Bottom sheet controls must remain reachable without trapping the user unnecessarily, since the panel is non-modal.
 
 Responsive behavior:

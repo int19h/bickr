@@ -292,11 +292,15 @@ export function SpotlightPanel({
 						const showHomeWorld = bot.homeWorldId !== world.id && bot.homeWorldHandle !== world.handle;
 						return (
 							<label
-									className={`bot-pick-row ${selectedBots[bot.id] ? "checked" : ""}`}
-									key={bot.id}
-									// Focusing the checkbox alone can leave the rest of its row clipped.
-									onFocus={(event) => event.currentTarget.scrollIntoView({ block: "nearest" })}
-								>
+							className={`bot-pick-row ${selectedBots[bot.id] ? "checked" : ""}`}
+							key={bot.id}
+							// Keyboard focus needs the whole row, but pointer focus must not move it under the pointer.
+							onFocus={(event) => {
+								if (event.target instanceof Element && event.target.matches(":focus-visible")) {
+									event.currentTarget.scrollIntoView({ block: "nearest" });
+								}
+							}}
+							>
 								<input
 									checked={Boolean(selectedBots[bot.id])}
 									className="cb"

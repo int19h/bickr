@@ -2714,6 +2714,10 @@ fieldset {
 	scroll-padding-top: calc(17px + var(--bot-table-head-line-height));
 }
 
+.bot-table-scroll tbody :is(a, button, input) {
+	scroll-margin-block: 8px;
+}
+
 .bot-table {
 	border-collapse: separate;
 	border-spacing: 0;
