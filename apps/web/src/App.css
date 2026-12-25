@@ -9009,8 +9009,11 @@ button.inference-model-name:hover { text-decoration: underline; }
 	.agent-log .markdown-table {
 		max-height: 160px;
 		overflow: auto;
-		/* Two 0.35em padding blocks, 1.5em line height, and the collapsed border. */
-		scroll-padding-top: calc(2.2em + 1px);
+		/* Two 0.35em padding blocks, the inherited line height, and the collapsed border. */
+		scroll-padding-top: calc(0.7em + 1lh + 1px);
+	}
+	.agent-log .markdown-table tbody :is(a, button, input) {
+		scroll-margin-block: 8px;
 	}
 	.agent-log table thead {
 		position: sticky;
