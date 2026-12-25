@@ -66,7 +66,7 @@ describe('Loop Markdown', () => {
 			expect(view.container.textContent).toContain('This text is shortened.');
 			expect(view.container.textContent).toContain(fixture.shortenedBody);
 			expect(view.container.textContent).toContain('1 more reply to this comment is not shown.');
-			expect(view.container.textContent).toContain('I read this text earlier');
+			expect(view.container.textContent).toContain('You read this text earlier');
 			expect(view.container.textContent).not.toContain(fixture.hiddenBody);
 			expect(view.container.textContent).not.toContain(fixture.fullBody.trim());
 			expect(view.container.querySelector('.readable-thread-card')).toBeNull();
