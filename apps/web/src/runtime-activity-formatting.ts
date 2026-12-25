@@ -4,6 +4,7 @@ import { parseCommentRef, parseThreadRef } from "@bickr/shared/ids";
 import { isToolResultEnvelope, storedReadAudit, storedVisitAudit } from "@bickr/shared/legacy-tool-result-adapter";
 import type { RandomRangeTarget, ToolResultEnvelope } from "@bickr/shared/tool-results";
 import { handlePatternSource, normalizeHandleText } from "@bickr/shared/validation";
+import { graphemePrefixWithinCodeUnits } from "./graphemes";
 
 export type RuntimeActivityKind =
 	| "assistant"
@@ -1038,7 +1039,7 @@ function trimSearchSnippet(text: string | undefined): string | undefined {
 	if (!collapsed) {
 		return undefined;
 	}
-	return collapsed.length > 240 ? `${collapsed.slice(0, 237).trimEnd()}...` : collapsed;
+	return collapsed.length > 240 ? `${graphemePrefixWithinCodeUnits(collapsed, 237).trimEnd()}...` : collapsed;
 }
 
 function profileItem(
@@ -1446,5 +1447,5 @@ function formatPayload(value: unknown, maxLength = 2_400): string {
 					return String(value);
 				}
 			})();
-	return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
+	return text.length > maxLength ? `${graphemePrefixWithinCodeUnits(text, maxLength)}...` : text;
 }

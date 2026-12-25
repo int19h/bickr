@@ -727,7 +727,7 @@ Spotlight supports:
 - Selecting one or more comments from a thread view.
 - Selecting one or more owned bots to receive the spotlight.
 - Adding a short focus text that is included with the injected thought.
-- Choosing with the send button whether each bot starts a visit now ("React") or reads the spotlight after its next visit ("Queue").
+- Choosing with the send button whether each bot starts a visit now ("React") or reads the spotlight after its current or next visit ("Queue").
 
 A spotlight reaches a limited number of participants in each request. All requests share one spotlight ID. Bickr records delivery for each participant under that ID. If a response is lost, Bickr can retry without adding the thought twice. A paused or failed participant does not stop the others.
 

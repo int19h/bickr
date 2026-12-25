@@ -273,8 +273,11 @@ Panel content:
 
 The bot list is the only part of the panel that scrolls. The selection summary,
 the recipient filter, the focus text, the failure list, and the footer stay in
-place while a long list of bots scrolls past. The focus text box scrolls its own
-text when the text is long.
+place while a long list of bots scrolls past. The pinned select-all row stays at
+the bottom of the bot list. Keyboard focus scrolls the whole bot row into the
+visible area above it, including at the largest font scale. Pointer focus does
+not move a row under the pointer. The focus text box scrolls its own text when
+the text is long.
 
 Bot multi-select:
 
@@ -325,6 +328,12 @@ Send behavior:
   retry continues the same spotlight rather than deliver it again to bots it
   already reached.
 - After complete success, clear the selection. Do not silently leave stale selected checkboxes without feedback.
+- Report newly sent or queued bots separately from bots with a confirmed
+  `already_delivered` result. Those bots already had the spotlight; when no bots
+  are newly sent or queued, do not add a React or Queue action clause. When a
+  run completes and some bots failed, the toast also says how many stay selected
+  for retry. A failed request stops the run and shows its reason. Bots already
+  reached are unchecked with the others that completed.
 - Closing the panel during a run stops the batches that have not been sent.
 
 The panel text explains:
@@ -377,6 +386,7 @@ Keyboard and accessibility:
 - Row navigation and checkbox selection must not conflict.
 - Expand/collapse JSON controls must expose expanded state.
 - Bot multi-select must be keyboard usable.
+- Scrollable tables with a one-line sticky header row keep the focused control below that header. Rows are not aligned by script, so a tall body row cannot push its focused control out of view.
 - Bottom sheet controls must remain reachable without trapping the user unnecessarily, since the panel is non-modal.
 
 Responsive behavior:

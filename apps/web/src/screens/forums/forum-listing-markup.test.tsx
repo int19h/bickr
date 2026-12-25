@@ -103,6 +103,11 @@ describe("forum listing read-only markers", () => {
 		expect(renderToStaticMarkup(<ForumRow forum={forum} />)).not.toContain(">read-only<");
 	});
 
+	it("keeps a non-BMP letter whole in the forum glyph", () => {
+		const html = renderToStaticMarkup(<ForumRow forum={{ ...forum, handle: "𐐨-general" }} />);
+		expect(html).toContain('<div class="glyph">𐐀</div>');
+	});
+
 	it("marks a read-only forum in the subscription list", () => {
 		expect(subscriptionsMarkup(true)).toContain(">read-only<");
 		expect(subscriptionsMarkup(false)).not.toContain(">read-only<");
