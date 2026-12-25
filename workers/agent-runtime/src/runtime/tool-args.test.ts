@@ -147,6 +147,20 @@ describe('tool argument validation', () => {
 		expect(error).toBeInstanceOf(ToolCallArgumentValidationError);
 		expect(error).toMatchObject({ code: 'self_author_annotation_in_handle', message: `${argument} must contain only a handle. Remove the (you) annotation.` });
 	});
+
+	it.each(['follow_profile', 'unfollow_profile'] as const)('requires username when a %s target has no handle alias', (tool) => {
+		const error = caughtError(() => normalizeToolArgs(tool, { targets: [{ reason: { lang: enLang, text: 'Useful.' } }] }));
+
+		expect(error).toBeInstanceOf(ToolCallArgumentValidationError);
+		expect(error).toMatchObject({ message: 'targets[0].username must be nonempty text. Give targets[0].username as a JSON string.' });
+	});
+
+	it.each(['follow_profile', 'unfollow_profile'] as const)('uses handle when a %s target has a null username and a handle', (tool) => {
+		const error = caughtError(() => normalizeToolArgs(tool, { targets: [{ username: null, handle: 'u/alice (you)', reason: { lang: enLang, text: 'Useful.' } }] }));
+
+		expect(error).toBeInstanceOf(ToolCallArgumentValidationError);
+		expect(error).toMatchObject({ code: 'self_author_annotation_in_handle', message: 'targets[0].handle must contain only a handle. Remove the (you) annotation.' });
+	});
 });
 
 describe('tool argument reference codecs', () => {

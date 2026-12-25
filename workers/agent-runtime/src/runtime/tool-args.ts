@@ -848,9 +848,9 @@ export function followToolArgsWithTargets(args: ToolArgs, targets: FollowToolTar
 function followToolTargetArg(value: unknown, index: number, language?: LanguageTag | null): FollowToolTarget {
 	const record = runtimeRecord(value);
 	const label = `targets[${index}]`;
-	const argument = record.username !== undefined ? `${label}.username` : `${label}.handle`;
+	const property = record.username == null && 'handle' in record ? 'handle' : 'username';
 	return {
-		username: typedHandleArg(record.username ?? record.handle, 'u', argument),
+		username: typedHandleArg(record[property], 'u', `${label}.${property}`),
 		reason: localizedToolTextArg(record.reason, { key: 'reason', parent: label }, language),
 	};
 }
