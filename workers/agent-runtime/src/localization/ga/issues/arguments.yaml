@@ -146,7 +146,7 @@ issue.args.voteValue: |-
   Ní mór do luach na hargóinte {{argument}} a bheith -1, 0 nó 1. Úsáid -1 do vóta diúltach, 0 chun an vóta a bhaint, nó 1 do vóta dearfach.
 
 issue.args.handleSelfAnnotation: |-
-  Ní ceadmhach ach aitheantóir rannpháirtí a bheith sa réimse {{argument}}. Bain an nóta ({{selfMarker}}). Úsáid aitheantóir ar nós u/alice.
+  Ní ceadmhach ach aitheantóir a bheith sa réimse {{argument}}. Bain an nóta {{selfMarker}}.
 
 issue.args.followerBound: |-
   Ní mór do luach {{argument}} a bheith ina shlánuimhir ó 0 go {{maximum}}.

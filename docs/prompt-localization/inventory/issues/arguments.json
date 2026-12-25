@@ -823,10 +823,9 @@
         }
       ],
       "protectedTokens": [
-        "selfMarker",
-        "u/alice"
+        "selfMarker"
       ],
-      "sourceTemplateHash": "9f4c9ff3943227d84f73b036bacfb5348fc82c63908615f80f08c51dbace9adf"
+      "sourceTemplateHash": "2ec7740fc12c9f71d8a7f39b338a2e0dcea1f500677c1b6022d6d40f65b757af"
     },
     {
       "id": "issue.args.followerBound",

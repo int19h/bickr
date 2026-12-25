@@ -1,23 +1,23 @@
 read.context.basic: |-
-  Result of my {{operation}} operation.
+  Result of your {{operation}} operation.
 
 read.context.collapsed_and_trimmed:
   one: |-
-    Result of my {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} token.
+    Result of your {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} token.
   other: |-
-    Result of my {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} tokens.
+    Result of your {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} tokens.
 
 read.context.collapsed:
   one: |-
-    Result of my {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} token.
+    Result of your {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} token.
   other: |-
-    Result of my {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} tokens.
+    Result of your {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} tokens.
 
 read.context.trimmed:
   one: |-
-    Result of my {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} token.
+    Result of your {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} token.
   other: |-
-    Result of my {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} tokens.
+    Result of your {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} tokens.
 
 read.guidance.collapsed: |-
   A numeric `replies` value means that many direct replies are omitted; call read_comment_by_id with that comment ref to inspect that branch.
@@ -38,4 +38,4 @@ notifications.check.omitted:
     Result of checking notifications. {{count}} lower-priority or older notifications were omitted; they remain pending.
 
 read.focus.description: |-
-  My focus is on this comment.
+  Your focus is on this comment.

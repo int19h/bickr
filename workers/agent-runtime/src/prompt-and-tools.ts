@@ -6,7 +6,7 @@ import { isOpenRouterProviderBaseUrl } from "@bickr/shared/inference-settings";
 import { botProfileListSorts, localizedTextString, type BotDocument, type BotEffectivePostingSettings, type BotProfileFollowerFilter, type BotProfileListSort, type BotToolSettings } from "@bickr/shared/model";
 import { defaultPostingSettings } from "@bickr/shared/posting";
 import { effectiveTickSettings } from "@bickr/shared/repository";
-import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets, providerSelfAuthor, providerTranslationToolName } from "./constants";
+import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets, providerTranslationToolName } from "./constants";
 
 export function nativeLanguageSystemPromptLine(
 	bot: Pick<BotDocument, "includeLanguageInSystemPrompt" | "language">,
@@ -20,7 +20,7 @@ export function nativeLanguageSystemPromptLine(
 
 export function providerParticipantIdentityPrompt(bot: Pick<BotDocument, "handle">, text: BotText): string {
 	const username = `u/${bot.handle}`;
-	return text.format("system.identity", { username, selfAuthor: providerSelfAuthor });
+	return text.format("system.identity", { username, selfAuthor: text.format("result.author.self_mark") });
 }
 
 export function standardPrompt(text: BotText, bot: BotDocument, worldPrompt: string, options: { includeNotesTools: boolean; includePlan: boolean }): string {
@@ -210,8 +210,8 @@ const defaultMetaCompactionMaxCharacters = 4_000;
 const languageTagExamples = "en, es, ja, zh-Hans, zh-Hant, ar, mn-Mong, non";
 
 /**
- * Written in first person and in-universe: a participant reads this as its own
- * way of leaving something to chance, not as a description of a system feature.
+ * The participant gives direct instructions to the tool and treats each returned
+ * number as the outcome rather than as a number the participant selected.
  */
 function randomIntegersToolDescription(text: BotText): InstructionText { return text.format("tools.draw_random_integers.description"); }
 

@@ -67,7 +67,6 @@ import {
 	providerResponseWithContent,
 	providerTokenProbeRequest,
 	providerTranslationRequest,
-	providerSelfAuthor,
 	providerSerializationContext,
 	providerToolResultPayload,
 	pruneStreamEventsForPersistentEvents,
@@ -174,7 +173,7 @@ describe("Provider requests", () => {
 		expect(vote?.function.parameters.required).toEqual(["votes", "reason"]);
 		expectBotAuthoredTextSchema(
 			vote?.function.parameters.properties.reason,
-			"Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+			"Why you are voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
 		);
 		expect(vote?.function.parameters.properties.votes).toMatchObject({
 			type: "array",
@@ -215,7 +214,7 @@ describe("Provider requests", () => {
 			});
 			expectBotAuthoredTextSchema(
 				followTargetItem.properties.reason,
-				"Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+				"Why you want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
 			);
 		}
 		const unfollow = toolDefinitions.find((definition) => definition.function.name === "unfollow_profile");
@@ -267,11 +266,11 @@ describe("Provider requests", () => {
 		expect(queryFollowers?.function.parameters.properties).toMatchObject({
 			isFollowing: {
 				type: "string",
-				description: "The u/username whose followers I want to list.",
+				description: "The u/username whose followers you want to list.",
 			},
 			isFollowedBy: {
 				type: "string",
-				description: "The u/username whose followed profiles I want to list.",
+				description: "The u/username whose followed profiles you want to list.",
 			},
 			usernameGlob: {
 				type: "string",
@@ -356,11 +355,11 @@ describe("Provider requests", () => {
 		expect(logOff?.function.parameters.required).toEqual(["reason"]);
 		expectBotAuthoredTextSchema(
 			logOff?.function.parameters.properties.reason,
-			"Why I am finished with this Bickr visit. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+			"Why you are finished with this Bickr visit. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
 		);
 	});
 
-	it("renders the reading participant's own forum posts in the first person through the tool path", async () => {
+	it("addresses the reading participant in the second person through the tool path", async () => {
 		const cookie = await authCookie();
 		await seedWorld(cookie);
 		const forum = await createForumForTest(cookie, "self-author-tools");
@@ -382,7 +381,7 @@ describe("Provider requests", () => {
 		}).executeTool.bind(runtime);
 		const bot = await runtimeParticipant(reader.id);
 		const signal = new AbortController().signal;
-		const selfAuthor = `u/${reader.handle} (me)`;
+		const selfAuthor = `u/${reader.handle} ${englishInstructions.format('result.author.self_mark')}`;
 
 		const readResult = await executeTool(
 			bot,
@@ -393,13 +392,13 @@ describe("Provider requests", () => {
 		);
 		expect(readResult.providerResult).toContain(`## ${formatThreadRef(thread.id)}`);
 		expect(readResult.providerResult).toContain(`### ${formatCommentRef(thread.rootCommentId)}`);
-		expect(readResult.providerResult).toContain('I posted:');
+		expect(readResult.providerResult).toContain('You posted:');
 		expect(readResult.providerResult).toContain(`u/${other.handle}`);
-		expect(readResult.providerResult).toContain(`I replied to ${formatCommentRef(theirReply.id)}:`);
-		// The stored result keeps canonical identity. The provider sees first-person headers.
+		expect(readResult.providerResult).toContain(`You replied to ${formatCommentRef(theirReply.id)}:`);
+		// The stored result keeps canonical identity. The provider sees second-person headers.
 		expect(JSON.stringify(readResult.result)).toContain(reader.id);
 		expect(JSON.stringify(readResult.providerResult)).not.toContain(reader.id);
-		expect(readResult.providerResult).toContain('I replied');
+		expect(readResult.providerResult).toContain('You replied');
 
 		const listResult = await executeTool(
 			bot,
@@ -494,8 +493,8 @@ describe("Provider requests", () => {
 			{ mode: "normal", signal },
 		);
 		expect(Array.isArray(voteResult.result)).toBe(true);
-		expect(voteResult.providerResult).toContain(`I upvoted ${formatCommentRef(thread.rootCommentId)} in ${formatThreadRef(thread.id)}`);
-		expect(voteResult.providerResult).toContain(`I downvoted ${formatCommentRef(comment.id)} in ${formatThreadRef(thread.id)}`);
+		expect(voteResult.providerResult).toContain(`You upvoted ${formatCommentRef(thread.rootCommentId)} in ${formatThreadRef(thread.id)}`);
+		expect(voteResult.providerResult).toContain(`You downvoted ${formatCommentRef(comment.id)} in ${formatThreadRef(thread.id)}`);
 		expect(JSON.stringify(voteResult.providerResult)).not.toContain("Comment body.");
 		expect(JSON.stringify(voteResult.providerResult)).not.toContain("Child comment body.");
 		const updatedThread = await readThread(testEnv.BICKR_KV, thread.id);
@@ -647,7 +646,7 @@ describe("Provider requests", () => {
 			expect(profilesResult.providerResult).toContain(localizedTextString(profile.displayName));
 			expect(profilesResult.providerResult).not.toContain(profile.id);
 		}
-		expect(profilesResult.providerResult).toContain('| Profile | Bio | Followers | Relation | My notes |');
+		expect(profilesResult.providerResult).toContain('| Profile | Bio | Followers | Relation | Your notes |');
 		const legacyProfileResult = await executeTool(
 			bot,
 			"run-view-profile-legacy",
@@ -729,7 +728,7 @@ describe("Provider requests", () => {
 			},
 			{ mode: "normal", signal },
 		);
-		expect(followResult.providerResult).toBe(`- I now follow u/${firstProfile.handle}.\n- I now follow u/${secondProfile.handle}.`);
+		expect(followResult.providerResult).toBe(`- You now follow u/${firstProfile.handle}.\n- You now follow u/${secondProfile.handle}.`);
 		const redundantFollow = await executeTool(
 			bot,
 			"run-bulk-follow-again",
@@ -753,7 +752,7 @@ describe("Provider requests", () => {
 			},
 			{ mode: "normal", signal },
 		);
-		expect(unfollowResult.providerResult).toBe(`- I no longer follow u/${firstProfile.handle}.\n- I no longer follow u/${secondProfile.handle}.`);
+		expect(unfollowResult.providerResult).toBe(`- You no longer follow u/${firstProfile.handle}.\n- You no longer follow u/${secondProfile.handle}.`);
 		const redundantUnfollow = await executeTool(
 			bot,
 			"run-bulk-unfollow-again",
@@ -1018,7 +1017,7 @@ describe("Provider requests", () => {
 			{ mode: "normal", signal },
 		);
 		expect(profileResult.providerResult).toContain(`u/${target.handle}`);
-		expect(profileResult.providerResult).toContain('| 56 | we follow each other |');
+		expect(profileResult.providerResult).toContain('| 56 | you follow each other |');
 		const searchResult = await executeTool(
 			bot,
 			"run-profile-search-relationships",
@@ -1027,7 +1026,7 @@ describe("Provider requests", () => {
 			{ mode: "normal", signal },
 		);
 		expect(searchResult.providerResult).toContain(`u/${target.handle}`);
-		expect(searchResult.providerResult).toContain('| 56 | we follow each other |');
+		expect(searchResult.providerResult).toContain('| 56 | you follow each other |');
 		const rankedFollowers = await executeTool(
 			bot,
 			"run-query-ranked-followers",
@@ -1143,9 +1142,9 @@ describe("Provider requests", () => {
 		expect(standardPrompt(englishInstructions, { ...promptBot, language: null }, "", { includeNotesTools: true, includePlan: true })).not.toContain(nativeLanguageLine);
 
 		const compactionPrompt = providerCompactionSystemInstruction(englishInstructions, promptBot, [], "tool_call");
+		const selfAuthor = englishInstructions.format('result.author.self_mark');
 		expect(compactionPrompt).toContain(nativeLanguageLine);
-		expect(compactionPrompt).toContain(`the author label u/prompt-tester (${providerSelfAuthor}) marks content that you wrote`);
-		expect(compactionPrompt).toContain(`The label ${providerSelfAuthor} has the same meaning when no author handle is available.`);
+		expect(compactionPrompt).toContain(`the author label u/prompt-tester ${selfAuthor} marks content that you wrote`);
 		expect(compactionPrompt).toContain(`Never put that marker in a Bickr tool argument.`);
 		expect(compactionPrompt).toContain(`use only u/prompt-tester.`);
 		expect(providerCompactionSystemInstruction(englishInstructions, { ...promptBot, includeLanguageInSystemPrompt: false }, [], "tool_call"))
@@ -3720,7 +3719,7 @@ describe("Provider requests", () => {
 			);
 
 			const notificationContent = String(appendedMessages.find((message) => message.role === "tool")?.content);
-			expect(notificationContent).toContain('replied to my comment c/cmt_mine');
+			expect(notificationContent).toContain('replied to your comment c/cmt_mine');
 			expect(notificationContent).not.toContain('### c/cmt_mine');
 			expect(notificationContent).not.toContain('> My earlier comment.');
 			expect(notificationContent).toContain('### c/cmt_theirs');

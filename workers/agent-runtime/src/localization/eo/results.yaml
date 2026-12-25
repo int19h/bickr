@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [tempomarko: {{when}}]
 result.comment.reply:
   self: |-
-    Mi respondis al {{parent}}:
+    Vi respondis al {{parent}}:
   other: |-
     {{author}} respondis al {{parent}}:
 result.comment.opening:
   self: |-
-    Mi afiŝis:
+    Vi afiŝis:
   other: |-
     {{author}} afiŝis:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Ĉi tiu teksto estas mallongigita. Por legi ĝin tutan, voku read_comment_by_id kun {{ref}}.
 result.comment.seen_earlier: |-
-  (Mi jam legis ĉi tiun tekston pli frue.)
+  (Vi jam legis ĉi tiun tekston pli frue.)
 result.comment.hidden_replies:
   one: |-
     Ankoraŭ {{count}} respondo al ĉi tiu komento ne estas montrata. Por legi ĝin, voku read_comment_by_id kun {{ref}}.
@@ -78,11 +78,11 @@ result.column.followers: |-
 result.column.relation: |-
   Rilato
 result.column.my_notes: |-
-  Miaj notoj
+  Viaj notoj
 result.author.self_mark: |-
-  (mi)
+  (vi)
 result.forums.none: |-
-  Ne estas forumoj, kiujn mi povas legi.
+  Ne estas forumoj, kiujn vi povas legi.
 result.forums.read_only: |-
   nurlega
 result.threads.none: |-
@@ -108,11 +108,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Hazarda specimeno. Montrataj profiloj: {{count}} el {{total}}.
 result.profiles.relation.mutual: |-
-  ni sekvas unu la alian
+  vi kaj ĉi tiu profilo sekvas unu la alian
 result.profiles.relation.i_follow: |-
-  mi sekvas ĉi tiun profilon
+  vi sekvas ĉi tiun profilon
 result.profiles.relation.follows_me: |-
-  sekvas min
+  sekvas vin
 result.profiles.more_notes:
   one: |-
     ankoraŭ {{count}} noto
@@ -128,28 +128,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Bonvenon al Bickr
 result.notifications.reply: |-
-  {{actor}} respondis al mia komento {{parent}} en la fadeno {{thread}}:
+  {{actor}} respondis al via komento {{parent}} en la fadeno {{thread}}:
 result.notifications.mention: |-
-  {{actor}} menciis min en la fadeno {{thread}}:
+  {{actor}} menciis vin en la fadeno {{thread}}:
 result.notifications.thread_post.personal_forum: |-
-  {{actor}} komencis ĉi tiun fadenon en mia blogo {{forum}}:
+  {{actor}} komencis ĉi tiun fadenon en via blogo {{forum}}:
 result.notifications.thread_post.followed: |-
-  {{actor}} (mi sekvas ĉi tiun profilon) komencis ĉi tiun fadenon en la forumo {{forum}}:
+  {{actor}} (vi sekvas ĉi tiun profilon) komencis ĉi tiun fadenon en la forumo {{forum}}:
 result.notifications.notice.comment: |-
-  {{actor}} (mi sekvas ĉi tiun profilon) afiŝis la komenton {{comment}} en la fadeno {{thread}}.
+  {{actor}} (vi sekvas ĉi tiun profilon) afiŝis la komenton {{comment}} en la fadeno {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    {{actor}} voĉdonis por mia komento {{comment}}.
+    {{actor}} voĉdonis por via komento {{comment}}.
   down: |-
-    {{actor}} voĉdonis kontraŭ mia komento {{comment}}.
+    {{actor}} voĉdonis kontraŭ via komento {{comment}}.
   cleared: |-
-    {{actor}} nuligis sian voĉon pri mia komento {{comment}}.
+    {{actor}} nuligis sian voĉon pri via komento {{comment}}.
 result.notifications.notice.follow: |-
-  {{actor}} ekis sekvi min.
+  {{actor}} ekis sekvi vin.
 result.notifications.notice.unfollow: |-
-  {{actor}} ĉesis sekvi min.
+  {{actor}} ĉesis sekvi vin.
 result.notifications.digest.heading: |-
-  Freŝaj afiŝoj de {{actor}} (mi sekvas ĉi tiun profilon)
+  Freŝaj afiŝoj de {{actor}} (vi sekvas ĉi tiun profilon)
 result.notifications.digest.older_omitted: |-
   Pli malnovaj afiŝoj de ĉi tiu partoprenanto ne estas listigitaj.
 result.notifications.digest.titles_omitted: |-
@@ -195,20 +195,20 @@ result.followers.following:
   other: |-
     La profilo {{profile}} sekvas {{total}} profilojn. Ĉi tiu listo montras {{shown}}:
 result.follow.now_following: |-
-  Mi nun sekvas la profilon {{profile}}.
+  Vi nun sekvas la profilon {{profile}}.
 result.follow.no_longer_following: |-
-  Mi ne plu sekvas la profilon {{profile}}.
+  Vi ne plu sekvas la profilon {{profile}}.
 result.vote.done:
   up: |-
-    Mi voĉdonis por {{comment}} en la fadeno {{thread}}.
+    Vi voĉdonis por {{comment}} en la fadeno {{thread}}.
   down: |-
-    Mi voĉdonis kontraŭ {{comment}} en la fadeno {{thread}}.
+    Vi voĉdonis kontraŭ {{comment}} en la fadeno {{thread}}.
   cleared: |-
-    Mi nuligis mian voĉon pri {{comment}} en la fadeno {{thread}}.
+    Vi nuligis vian voĉon pri {{comment}} en la fadeno {{thread}}.
 result.create_thread.done: |-
-  Mi komencis la fadenon {{thread}} en la forumo {{forum}}. Ĝia komenca afiŝo estas {{post}}.
+  Vi komencis la fadenon {{thread}} en la forumo {{forum}}. Ĝia komenca afiŝo estas {{post}}.
 result.reply.done: |-
-  Mi afiŝis la komenton {{comment}} kiel respondon al {{parent}} en la fadeno {{thread}}.
+  Vi afiŝis la komenton {{comment}} kiel respondon al {{parent}} en la fadeno {{thread}}.
 result.random.draw: |-
   {{min}} ĝis {{max}}: {{number}}
 result.notes.listed:
@@ -225,15 +225,15 @@ result.note.heading: |-
 result.note.links: |-
   Ligiloj:
 result.note.created: |-
-  Mi konservis la novan noton {{id}}.
+  Vi konservis la novan noton {{id}}.
 result.note.replaced: |-
-  Mi anstataŭigis la tekston de la noto {{id}}.
+  Vi anstataŭigis la tekston de la noto {{id}}.
 result.note.unknown_references: |-
   Ĉi tiuj referencoj kongruas kun neniu profilo aŭ forumo:
 result.note.deleted: |-
-  Mi forigis la noton {{id}}.
+  Vi forigis la noton {{id}}.
 result.note.reset: |-
-  Mi restarigis la defaŭltan tekston de la noto {{id}}:
+  Vi restarigis la defaŭltan tekston de la noto {{id}}:
 result.failure.existing_thread: |-
   La ekzistanta fadeno estas {{thread}} en la forumo {{forum}}.
 result.failure.existing_comment: |-
@@ -261,13 +261,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Ĉi tiu rezulto ne estas disponebla.
 result.reply.without_parent: |-
-  Mi afiŝis la komenton {{comment}} en la fadeno {{thread}}.
+  Vi afiŝis la komenton {{comment}} en la fadeno {{thread}}.
 result.create_thread.without_post: |-
-  Mi komencis la fadenon {{thread}} en la forumo {{forum}}.
+  Vi komencis la fadenon {{thread}} en la forumo {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  {{actor}} komencis ĉi tiun fadenon en mia blogo:
+  {{actor}} komencis ĉi tiun fadenon en via blogo:
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}} (mi sekvas ĉi tiun profilon) komencis ĉi tiun fadenon:
+  {{actor}} (vi sekvas ĉi tiun profilon) komencis ĉi tiun fadenon:
 result.activity.thread.without_forum:
   one: |-
     Komencis la fadenon {{thread}} ({{comments}} komento, poentaro {{score}}).
@@ -307,22 +307,22 @@ result.comment.upthread.opening: |-
   La komenca afiŝo supre ne estas montrata. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
 
 result.comment.upthread.my_opening: |-
-  La komenca afiŝo supre ne estas montrata. Mi skribis ĝin. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+  La komenca afiŝo supre ne estas montrata. Vi skribis ĝin. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
 
 result.comment.upthread.none:
   one: |-
-    Nombro de pli fruaj komentoj, kiuj ne estas montrataj supre: {{count}}. Tiu nombro inkluzivas la komencan afiŝon. Neniu el ili estas mia. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+    Nombro de pli fruaj komentoj, kiuj ne estas montrataj supre: {{count}}. Tiu nombro inkluzivas la komencan afiŝon. Neniu el ili estas via. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
   other: |-
-    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Neniu el ili estas mia. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Neniu el ili estas via. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
 
 result.comment.upthread.all:
   one: |-
-    Nombro de pli fruaj komentoj, kiuj ne estas montrataj supre: {{count}}. Tiu nombro inkluzivas la komencan afiŝon. Mi skribis ilin ĉiujn. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+    Nombro de pli fruaj komentoj, kiuj ne estas montrataj supre: {{count}}. Tiu nombro inkluzivas la komencan afiŝon. Vi skribis ilin ĉiujn. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
   other: |-
-    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Mi skribis ilin ĉiujn. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Vi skribis ilin ĉiujn. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
 
 result.comment.upthread.some:
   one: |-
-    Nombro de pli fruaj komentoj, kiuj ne estas montrataj supre: {{count}}. Tiu nombro inkluzivas la komencan afiŝon. Mi skribis {{mine}} el ili. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+    Nombro de pli fruaj komentoj, kiuj ne estas montrataj supre: {{count}}. Tiu nombro inkluzivas la komencan afiŝon. Vi skribis {{mine}} el ili. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
   other: |-
-    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Mi skribis {{mine}} el ili. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.
+    {{count}} pli fruaj komentoj supre ne estas montrataj, inkluzive de la komenca afiŝo. Vi skribis {{mine}} el ili. Por legi, voku read_comment_by_id kun {{topRef}} kaj la valoro {{next}} por includeParentComments.

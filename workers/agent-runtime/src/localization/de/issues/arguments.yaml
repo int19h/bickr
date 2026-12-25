@@ -128,7 +128,7 @@ issue.args.voteValue: |-
   {{argument}} muss -1, 0 oder 1 sein. Verwenden Sie -1 für eine negative Stimme, 0 zum Zurücknehmen oder 1 für eine positive Stimme.
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} muss ausschließlich eine Teilnehmerkennung enthalten. Entfernen Sie die Anmerkung ({{selfMarker}}). Nutzen Sie eine Kennung wie u/alice.
+  {{argument}} muss ausschließlich eine Kennung enthalten. Entfernen Sie die Anmerkung {{selfMarker}}.
 
 issue.args.followerBound: |-
   {{argument}} muss eine ganze Zahl von 0 bis {{maximum}} sein.

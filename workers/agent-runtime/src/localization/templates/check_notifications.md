@@ -3,7 +3,7 @@
 Show timestamps and localized event sentences. Omit notification IDs and delivery codes.
 Quote post bodies. A digest keeps refs and timestamps in cells. Known facets stay absent.
 Example output:
-- Timestamp: 1d0h0m. Alice u/alice upvoted my comment c/abc.
+- Timestamp: 1d0h0m. Alice u/alice upvoted your comment c/abc.
 }}
 {{#unless events}}
 {{#unless omitted}}

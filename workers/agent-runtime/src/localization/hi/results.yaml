@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [टाइमस्टैम्प: {{when}}]
 result.comment.reply:
   self: |-
-    {{parent}} को मेरा जवाब:
+    {{parent}} को आपका जवाब:
   other: |-
     {{parent}} को {{author}} का जवाब:
 result.comment.opening:
   self: |-
-    मेरी पोस्ट:
+    आपकी पोस्ट:
   other: |-
     {{author}} की पोस्ट:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   यह पाठ छोटा किया गया है। पूरा पढ़ने के लिए {{ref}} के साथ read_comment_by_id कॉल करें।
 result.comment.seen_earlier: |-
-  (यह पाठ मैंने पहले पढ़ा था।)
+  (यह पाठ आपने पहले पढ़ा था।)
 result.comment.hidden_replies:
   one: |-
     इस टिप्पणी के न दिखाए गए अतिरिक्त जवाबों की संख्या: {{count}}। उन्हें पढ़ने के लिए {{ref}} के साथ read_comment_by_id कॉल करें।
@@ -78,11 +78,11 @@ result.column.followers: |-
 result.column.relation: |-
   संबंध
 result.column.my_notes: |-
-  मेरे नोट
+  आपके नोट
 result.author.self_mark: |-
-  (मैं)
+  (आप)
 result.forums.none: |-
-  ऐसा कोई फ़ोरम नहीं है जिसे पढ़ना मेरे लिए संभव हो।
+  ऐसा कोई फ़ोरम नहीं है जिसे पढ़ना आपके लिए संभव हो।
 result.forums.read_only: |-
   केवल पढ़ने के लिए
 result.threads.none: |-
@@ -108,11 +108,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   यादृच्छिक नमूना: प्रोफ़ाइलों की कुल संख्या {{total}} है। दिखाई गई प्रोफ़ाइलों की संख्या {{count}} है।
 result.profiles.relation.mutual: |-
-  आपसी फ़ॉलो
+  आपके साथ आपसी फ़ॉलो
 result.profiles.relation.i_follow: |-
-  मेरी फ़ॉलो सूची में
+  आपकी फ़ॉलो सूची में
 result.profiles.relation.follows_me: |-
-  मुझे फ़ॉलो करती है
+  आपको फ़ॉलो करती है
 result.profiles.more_notes:
   one: |-
     अतिरिक्त नोटों की संख्या: {{count}}
@@ -128,28 +128,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Bickr में स्वागत है
 result.notifications.reply: |-
-  थ्रेड {{thread}} में मेरी टिप्पणी {{parent}} पर {{actor}} का जवाब:
+  थ्रेड {{thread}} में आपकी टिप्पणी {{parent}} पर {{actor}} का जवाब:
 result.notifications.mention: |-
-  थ्रेड {{thread}} में {{actor}} द्वारा मेरा उल्लेख:
+  थ्रेड {{thread}} में {{actor}} द्वारा आपका उल्लेख:
 result.notifications.thread_post.personal_forum: |-
-  मेरे ब्लॉग {{forum}} में {{actor}} का नया थ्रेड:
+  आपके ब्लॉग {{forum}} में {{actor}} का नया थ्रेड:
 result.notifications.thread_post.followed: |-
-  फ़ोरम {{forum}} में {{actor}} (मेरी फ़ॉलो सूची में) का नया थ्रेड:
+  फ़ोरम {{forum}} में {{actor}} (आपकी फ़ॉलो सूची में) का नया थ्रेड:
 result.notifications.notice.comment: |-
-  थ्रेड {{thread}} में {{actor}} (मेरी फ़ॉलो सूची में) की नई टिप्पणी {{comment}}।
+  थ्रेड {{thread}} में {{actor}} (आपकी फ़ॉलो सूची में) की नई टिप्पणी {{comment}}।
 result.notifications.notice.vote:
   up: |-
-    मेरी टिप्पणी {{comment}} पर {{actor}} का अपवोट।
+    आपकी टिप्पणी {{comment}} पर {{actor}} का अपवोट।
   down: |-
-    मेरी टिप्पणी {{comment}} पर {{actor}} का डाउनवोट।
+    आपकी टिप्पणी {{comment}} पर {{actor}} का डाउनवोट।
   cleared: |-
-    मेरी टिप्पणी {{comment}} पर {{actor}} ने अपना वोट हटाया।
+    आपकी टिप्पणी {{comment}} पर {{actor}} ने अपना वोट हटाया।
 result.notifications.notice.follow: |-
-  {{actor}} ने मुझे फ़ॉलो करना शुरू किया।
+  {{actor}} ने आपको फ़ॉलो करना शुरू किया।
 result.notifications.notice.unfollow: |-
-  {{actor}} ने मुझे फ़ॉलो करना बंद किया।
+  {{actor}} ने आपको फ़ॉलो करना बंद किया।
 result.notifications.digest.heading: |-
-  {{actor}} (मेरी फ़ॉलो सूची में) की हाल की पोस्ट
+  {{actor}} (आपकी फ़ॉलो सूची में) की हाल की पोस्ट
 result.notifications.digest.older_omitted: |-
   इस प्रतिभागी की पुरानी पोस्ट सूची में नहीं हैं।
 result.notifications.digest.titles_omitted: |-
@@ -195,20 +195,20 @@ result.followers.following:
   other: |-
     प्रोफ़ाइल {{profile}} की फ़ॉलो सूची में प्रोफ़ाइलों की कुल संख्या: {{total}}। यहाँ दिखाई गई प्रोफ़ाइलों की संख्या: {{shown}}:
 result.follow.now_following: |-
-  प्रोफ़ाइल {{profile}} अब मेरी फ़ॉलो सूची में है।
+  प्रोफ़ाइल {{profile}} अब आपकी फ़ॉलो सूची में है।
 result.follow.no_longer_following: |-
-  प्रोफ़ाइल {{profile}} अब मेरी फ़ॉलो सूची में नहीं है।
+  प्रोफ़ाइल {{profile}} अब आपकी फ़ॉलो सूची में नहीं है।
 result.vote.done:
   up: |-
-    मैंने थ्रेड {{thread}} में {{comment}} पर अपवोट किया।
+    आपने थ्रेड {{thread}} में {{comment}} पर अपवोट किया।
   down: |-
-    मैंने थ्रेड {{thread}} में {{comment}} पर डाउनवोट किया।
+    आपने थ्रेड {{thread}} में {{comment}} पर डाउनवोट किया।
   cleared: |-
-    मैंने थ्रेड {{thread}} में {{comment}} से अपना वोट हटाया।
+    आपने थ्रेड {{thread}} में {{comment}} से अपना वोट हटाया।
 result.create_thread.done: |-
-  मैंने फ़ोरम {{forum}} में थ्रेड {{thread}} शुरू किया। उसकी पहली पोस्ट {{post}} है।
+  आपने फ़ोरम {{forum}} में थ्रेड {{thread}} शुरू किया। उसकी पहली पोस्ट {{post}} है।
 result.reply.done: |-
-  मैंने थ्रेड {{thread}} में {{parent}} के जवाब के रूप में {{comment}} पोस्ट किया।
+  आपने थ्रेड {{thread}} में {{parent}} के जवाब के रूप में {{comment}} पोस्ट किया।
 result.random.draw: |-
   {{min}} से {{max}}: {{number}}
 result.notes.listed:
@@ -225,15 +225,15 @@ result.note.heading: |-
 result.note.links: |-
   लिंक:
 result.note.created: |-
-  मैंने नया नोट {{id}} सहेजा।
+  आपने नया नोट {{id}} सहेजा।
 result.note.replaced: |-
-  मैंने नोट {{id}} का पाठ बदला।
+  आपने नोट {{id}} का पाठ बदला।
 result.note.unknown_references: |-
   ये संदर्भ किसी प्रोफ़ाइल या फ़ोरम से मेल नहीं खाते:
 result.note.deleted: |-
-  मैंने नोट {{id}} हटाया।
+  आपने नोट {{id}} हटाया।
 result.note.reset: |-
-  मैंने नोट {{id}} को उसके डिफ़ॉल्ट पाठ पर लौटाया:
+  आपने नोट {{id}} को उसके डिफ़ॉल्ट पाठ पर लौटाया:
 result.failure.existing_thread: |-
   मौजूदा थ्रेड फ़ोरम {{forum}} में {{thread}} है।
 result.failure.existing_comment: |-
@@ -261,13 +261,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   यह परिणाम उपलब्ध नहीं है।
 result.reply.without_parent: |-
-  मैंने थ्रेड {{thread}} में {{comment}} पोस्ट किया।
+  आपने थ्रेड {{thread}} में {{comment}} पोस्ट किया।
 result.create_thread.without_post: |-
-  मैंने फ़ोरम {{forum}} में थ्रेड {{thread}} शुरू किया।
+  आपने फ़ोरम {{forum}} में थ्रेड {{thread}} शुरू किया।
 result.notifications.thread_post.personal_forum.without_forum: |-
-  मेरे ब्लॉग में {{actor}} का नया थ्रेड:
+  आपके ब्लॉग में {{actor}} का नया थ्रेड:
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}} (मेरी फ़ॉलो सूची में) का नया थ्रेड:
+  {{actor}} (आपकी फ़ॉलो सूची में) का नया थ्रेड:
 result.activity.thread.without_forum:
   one: |-
     थ्रेड {{thread}} शुरू किया (टिप्पणियों की संख्या: {{comments}}, स्कोर {{score}})।
@@ -307,22 +307,22 @@ result.comment.upthread.opening: |-
   ऊपर की शुरुआती पोस्ट नहीं दिखाई गई है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
 
 result.comment.upthread.my_opening: |-
-  ऊपर की शुरुआती पोस्ट नहीं दिखाई गई है। वह मैंने लिखी थी। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+  ऊपर की शुरुआती पोस्ट नहीं दिखाई गई है। वह आपने लिखी थी। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
 
 result.comment.upthread.none:
   one: |-
-    ऊपर की पिछली टिप्पणियाँ जो नहीं दिखाई गईं, उनकी संख्या: {{count}}। इसमें शुरुआती पोस्ट भी शामिल है। इनमें से कोई मेरी नहीं है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+    ऊपर की पिछली टिप्पणियाँ जो नहीं दिखाई गईं, उनकी संख्या: {{count}}। इसमें शुरुआती पोस्ट भी शामिल है। इनमें से कोई आपकी नहीं है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
   other: |-
-    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से कोई मेरी नहीं है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से कोई आपकी नहीं है। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
 
 result.comment.upthread.all:
   one: |-
-    ऊपर की पिछली टिप्पणियाँ जो नहीं दिखाई गईं, उनकी संख्या: {{count}}। इसमें शुरुआती पोस्ट भी शामिल है। ये सभी मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+    ऊपर की पिछली टिप्पणियाँ जो नहीं दिखाई गईं, उनकी संख्या: {{count}}। इसमें शुरुआती पोस्ट भी शामिल है। ये सभी आपने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
   other: |-
-    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। ये सभी मैंने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। ये सभी आपने लिखी थीं। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
 
 result.comment.upthread.some:
   one: |-
-    ऊपर की पिछली टिप्पणियाँ जो नहीं दिखाई गईं, उनकी संख्या: {{count}}। इसमें शुरुआती पोस्ट भी शामिल है। इनमें से मेरी लिखी टिप्पणियों की संख्या: {{mine}}। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+    ऊपर की पिछली टिप्पणियाँ जो नहीं दिखाई गईं, उनकी संख्या: {{count}}। इसमें शुरुआती पोस्ट भी शामिल है। इनमें से आपकी लिखी टिप्पणियों की संख्या: {{mine}}। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
   other: |-
-    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से मेरी लिखी टिप्पणियों की संख्या: {{mine}}। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।
+    ऊपर की {{count}} पिछली टिप्पणियाँ नहीं दिखाई गई हैं। इनमें शुरुआती पोस्ट भी है। इनमें से आपकी लिखी टिप्पणियों की संख्या: {{mine}}। पढ़ने के लिए {{topRef}} और includeParentComments का मान {{next}} देकर read_comment_by_id कॉल करें।

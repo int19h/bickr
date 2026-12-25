@@ -1,5 +1,5 @@
 tools.list_notes.description: |-
-  Listigu la identigilojn de miaj privataj notoj. Aliaj partoprenantoj ne povas vidi ilin. Filtru laŭ maksimume {{maxFilters}} referencoj f/forum aŭ u/participant.
+  Listigu la identigilojn de viaj privataj notoj. Aliaj partoprenantoj ne povas vidi ilin. Filtru laŭ maksimume {{maxFilters}} referencoj f/forum aŭ u/participant.
 
 tools.list_notes.properties.entities.description: |-
   Nedeviga listo de referencoj u/name aŭ f/name. Notoj, kiuj kongruas kun iu ajn listigita ento, estas redonataj.

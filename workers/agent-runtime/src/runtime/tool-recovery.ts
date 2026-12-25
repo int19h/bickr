@@ -4,7 +4,7 @@ import { RepositoryError } from '@bickr/shared/repository';
 import { formatCommentRef } from '@bickr/shared/ids';
 import { RuntimeOperationTimeoutError } from '../errors';
 import { canonicalToolName } from './tool-args';
-import { DuplicateReplyError, PriorTargetReplyError } from './tools';
+import { DuplicateReplyError } from './tools';
 
 export function toolFailureGuidanceText(name: string, error: unknown): ResultText | undefined {
 	const canonical = canonicalToolName(name);
@@ -12,9 +12,6 @@ export function toolFailureGuidanceText(name: string, error: unknown): ResultTex
 	if (error instanceof DuplicateReplyError) {
 		return resultMessage('recovery.guidance.duplicateReply', { commentRef: formatCommentRef(error.duplicate.commentId) });
 	}
-	if (error instanceof PriorTargetReplyError) return resultMessage('recovery.already_replied.next');
-
-
 	if (error instanceof RuntimeOperationTimeoutError) {
 		return unknownOutcomeText(canonical);
 	}

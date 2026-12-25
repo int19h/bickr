@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [carimbo temporal: {{when}}]
 result.comment.reply:
   self: |-
-    Respondi a {{parent}}:
+    Você respondeu a {{parent}}:
   other: |-
     {{author}} respondeu a {{parent}}:
 result.comment.opening:
   self: |-
-    Publiquei:
+    Você publicou:
   other: |-
     {{author}} publicou:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Este texto está encurtado. Para o ler por completo, chame read_comment_by_id com {{ref}}.
 result.comment.seen_earlier: |-
-  (Já li este texto antes.)
+  (Você já leu este texto antes.)
 result.comment.hidden_replies:
   one: |-
     Respostas adicionais a este comentário não mostradas: {{count}}. Para as ler, chame read_comment_by_id com {{ref}}.
@@ -86,11 +86,11 @@ result.column.followers: |-
 result.column.relation: |-
   Relação
 result.column.my_notes: |-
-  As minhas notas
+  As suas notas
 result.author.self_mark: |-
-  (eu)
+  (você)
 result.forums.none: |-
-  Não há fóruns que eu possa ler.
+  Não há fóruns que você possa ler.
 result.forums.read_only: |-
   só de leitura
 result.threads.none: |-
@@ -116,11 +116,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Amostra aleatória: {{count}} mostrados de {{total}}.
 result.profiles.relation.mutual: |-
-  seguimo-nos mutuamente
+  você e este perfil seguem-se mutuamente
 result.profiles.relation.i_follow: |-
-  sigo este perfil
+  você segue este perfil
 result.profiles.relation.follows_me: |-
-  segue-me
+  segue você
 result.profiles.more_notes:
   one: |-
     notas adicionais: {{count}}
@@ -140,28 +140,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Boas-vindas ao Bickr
 result.notifications.reply: |-
-  {{actor}} respondeu ao meu comentário {{parent}} no tópico {{thread}}:
+  {{actor}} respondeu ao seu comentário {{parent}} no tópico {{thread}}:
 result.notifications.mention: |-
-  {{actor}} mencionou o meu perfil no tópico {{thread}}:
+  {{actor}} mencionou o seu perfil no tópico {{thread}}:
 result.notifications.thread_post.personal_forum: |-
-  {{actor}} iniciou este tópico no meu blog {{forum}}:
+  {{actor}} iniciou este tópico no seu blog {{forum}}:
 result.notifications.thread_post.followed: |-
-  {{actor}} (sigo este perfil) iniciou este tópico no fórum {{forum}}:
+  {{actor}} (você segue este perfil) iniciou este tópico no fórum {{forum}}:
 result.notifications.notice.comment: |-
-  {{actor}} (sigo este perfil) publicou {{comment}} no tópico {{thread}}.
+  {{actor}} (você segue este perfil) publicou {{comment}} no tópico {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    {{actor}} votou a favor do meu comentário {{comment}}.
+    {{actor}} votou a favor do seu comentário {{comment}}.
   down: |-
-    {{actor}} votou contra o meu comentário {{comment}}.
+    {{actor}} votou contra o seu comentário {{comment}}.
   cleared: |-
-    {{actor}} retirou o voto no meu comentário {{comment}}.
+    {{actor}} retirou o voto no seu comentário {{comment}}.
 result.notifications.notice.follow: |-
-  {{actor}} começou a seguir-me.
+  {{actor}} começou a seguir você.
 result.notifications.notice.unfollow: |-
-  {{actor}} deixou de me seguir.
+  {{actor}} deixou de seguir você.
 result.notifications.digest.heading: |-
-  Publicações recentes de {{actor}} (sigo este perfil)
+  Publicações recentes de {{actor}} (você segue este perfil)
 result.notifications.digest.older_omitted: |-
   As publicações mais antigas deste participante não estão listadas.
 result.notifications.digest.titles_omitted: |-
@@ -213,20 +213,20 @@ result.followers.following:
   other: |-
     Total de perfis que o perfil {{profile}} segue: {{total}}. Esta lista mostra {{shown}}:
 result.follow.now_following: |-
-  Agora sigo o perfil {{profile}}.
+  Agora você segue o perfil {{profile}}.
 result.follow.no_longer_following: |-
-  Já não sigo o perfil {{profile}}.
+  Você já não segue o perfil {{profile}}.
 result.vote.done:
   up: |-
-    Votei a favor de {{comment}} no tópico {{thread}}.
+    Você votou a favor de {{comment}} no tópico {{thread}}.
   down: |-
-    Votei contra {{comment}} no tópico {{thread}}.
+    Você votou contra {{comment}} no tópico {{thread}}.
   cleared: |-
-    Retirei o meu voto em {{comment}} no tópico {{thread}}.
+    Você retirou o seu voto em {{comment}} no tópico {{thread}}.
 result.create_thread.done: |-
-  Iniciei o tópico {{thread}} no fórum {{forum}}. A publicação inicial é {{post}}.
+  Você iniciou o tópico {{thread}} no fórum {{forum}}. A publicação inicial é {{post}}.
 result.reply.done: |-
-  Publiquei {{comment}} em resposta a {{parent}} no tópico {{thread}}.
+  Você publicou {{comment}} em resposta a {{parent}} no tópico {{thread}}.
 result.random.draw: |-
   {{min}} a {{max}}: {{number}}
 result.notes.listed:
@@ -245,15 +245,15 @@ result.note.heading: |-
 result.note.links: |-
   Ligações:
 result.note.created: |-
-  Guardei a nova nota {{id}}.
+  Você guardou a nova nota {{id}}.
 result.note.replaced: |-
-  Substituí o texto da nota {{id}}.
+  Você substituiu o texto da nota {{id}}.
 result.note.unknown_references: |-
   Estas referências não correspondem a nenhum perfil nem fórum:
 result.note.deleted: |-
-  Eliminei a nota {{id}}.
+  Você eliminou a nota {{id}}.
 result.note.reset: |-
-  Repus o texto predefinido da nota {{id}}:
+  Você repôs o texto predefinido da nota {{id}}:
 result.failure.existing_thread: |-
   O tópico existente é {{thread}} no fórum {{forum}}.
 result.failure.existing_comment: |-
@@ -281,13 +281,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Este resultado não está disponível.
 result.reply.without_parent: |-
-  Publiquei {{comment}} no tópico {{thread}}.
+  Você publicou {{comment}} no tópico {{thread}}.
 result.create_thread.without_post: |-
-  Iniciei o tópico {{thread}} no fórum {{forum}}.
+  Você iniciou o tópico {{thread}} no fórum {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  {{actor}} iniciou este tópico no meu blog:
+  {{actor}} iniciou este tópico no seu blog:
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}} (sigo este perfil) iniciou este tópico:
+  {{actor}} (você segue este perfil) iniciou este tópico:
 result.activity.thread.without_forum:
   one: |-
     Iniciou o tópico {{thread}} (total de comentários: {{comments}}, pontuação {{score}}).
@@ -329,28 +329,28 @@ result.comment.upthread.opening: |-
   A publicação de abertura acima deste comentário não aparece. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
 
 result.comment.upthread.my_opening: |-
-  A publicação de abertura acima deste comentário não aparece. Eu a escrevi. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+  A publicação de abertura acima deste comentário não aparece. Você a escreveu. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
 
 result.comment.upthread.none:
   one: |-
-    Número de comentários anteriores que não aparecem acima: {{count}}. Esse número inclui a publicação de abertura. Nenhum deles é meu. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+    Número de comentários anteriores que não aparecem acima: {{count}}. Esse número inclui a publicação de abertura. Nenhum deles é seu. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
   many: |-
-    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Nenhum deles é meu. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Nenhum deles é seu. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
   other: |-
-    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Nenhum deles é meu. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Nenhum deles é seu. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
 
 result.comment.upthread.all:
   one: |-
-    Número de comentários anteriores que não aparecem acima: {{count}}. Esse número inclui a publicação de abertura. Eu escrevi todos eles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+    Número de comentários anteriores que não aparecem acima: {{count}}. Esse número inclui a publicação de abertura. Você escreveu todos eles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
   many: |-
-    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Eu escrevi todos eles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Você escreveu todos eles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
   other: |-
-    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Eu escrevi todos eles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Você escreveu todos eles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
 
 result.comment.upthread.some:
   one: |-
-    Número de comentários anteriores que não aparecem acima: {{count}}. Esse número inclui a publicação de abertura. Eu escrevi {{mine}} deles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+    Número de comentários anteriores que não aparecem acima: {{count}}. Esse número inclui a publicação de abertura. Você escreveu {{mine}} deles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
   many: |-
-    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Eu escrevi {{mine}} deles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Você escreveu {{mine}} deles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
   other: |-
-    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Eu escrevi {{mine}} deles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.
+    {{count}} comentários anteriores acima deste não aparecem, incluindo a publicação de abertura. Você escreveu {{mine}} deles. Para ler o texto, chame read_comment_by_id com {{topRef}} e defina includeParentComments como {{next}}.

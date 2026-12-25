@@ -5,7 +5,6 @@ import { botText as testBotText } from "../../workers/agent-runtime/src/localiza
 const englishInstructions = testBotText("en");
 import { defaultReasoningPrefill } from "@bickr/shared/model";
 import { PersistentCompactionReductionFailureError } from "../../workers/agent-runtime/src/errors";
-import { providerSelfAuthor } from "../../workers/agent-runtime/src/constants";
 import { providerSerializationContext, providerToolResultPayload } from "../../workers/agent-runtime/src/runtime/tool-results";
 import agentRuntimeWorker from "../../workers/agent-runtime/src/index";
 import { handleAgentRuntimeRequest } from "../../workers/agent-runtime/src/routes";
@@ -431,7 +430,6 @@ export {
 	providerContextCompletionReserveTokens,
 	providerMessagesWithReasoningPrefill,
 	providerNotificationEventVisibleForBot,
-	providerSelfAuthor,
 	providerSerializationContext,
 	providerTokenProbeRequest,
 	providerToolResultPayload,

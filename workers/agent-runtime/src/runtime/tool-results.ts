@@ -28,7 +28,7 @@ import type {
 	ReadContentItem,
 	ReadPruneResult,
 } from '../types';
-import { maxCommentReadDepth, providerSelfAuthor } from '../constants';
+import { maxCommentReadDepth } from '../constants';
 import { indexCommentLinks } from '@bickr/shared/comment-path';
 import { legacyReadFocus, legacyReadTool, projectLegacyRead } from './legacy-read';
 import { copyReadPost, projectReadTree, walkReadTree } from './read-tree';
@@ -389,15 +389,13 @@ export type LegacyProviderContentScope = {
 
 /**
  * Identity of the participant whose provider context is being composed. Forum content authored by
- * this participant is serialized with a {@link providerSelfAuthor} annotation on its usable
+ * this participant is serialized with its localized self-author annotation on its usable
  * `u/<handle>` reference, or the standalone marker when no usable handle exists, so the participant
  * cannot mistake its own thread or comment for somebody else's.
  */
 export type ProviderSelfParticipant = {
 	readonly botId: string;
 };
-
-export { providerSelfAuthor };
 
 /**
  * Everything provider-facing forum serialization needs beyond the raw result: who is reading, and
@@ -834,7 +832,7 @@ function providerNotificationThreadPostRef(
 	return removeUndefinedProperties({
 		threadRef: providerThreadRef(thread.id),
 		title: stringValue(thread.title),
-		author: providerAuthorRef({ author: thread.author }, context.self),
+		author: providerAuthorRef({ author: thread.author }, context),
 		...(includeText ? { text: stringValue(thread.text) } : {}),
 	});
 }
@@ -855,7 +853,7 @@ function providerNotificationCommentPostRef(
 	return removeUndefinedProperties({
 		commentRef: providerCommentRef(comment.id),
 		threadRef: providerThreadRef(comment.threadId),
-		author: providerAuthorRef({ author: comment.author }, context.self),
+		author: providerAuthorRef({ author: comment.author }, context),
 		...(includeText ? { text: stringValue(comment.text) } : {}),
 	});
 }
@@ -930,7 +928,7 @@ function providerLegacyNotificationThreadRef(
 	return removeUndefinedProperties({
 		threadRef: providerThreadRef(threadId),
 		title: stringValue(record.title),
-		author: showBody ? providerAuthorRef(record, context.self) : undefined,
+		author: showBody ? providerAuthorRef(record, context) : undefined,
 		...(includeText ? { text } : {}),
 	});
 }
@@ -953,7 +951,7 @@ function providerNotificationCommentRefRecord(
 	return removeUndefinedProperties({
 		commentRef: providerCommentRef(id),
 		threadRef: providerThreadRef(threadId),
-		author: showBody ? providerAuthorRef(record, context.self) : undefined,
+		author: showBody ? providerAuthorRef(record, context) : undefined,
 		...(includeText ? { text } : {}),
 	});
 }
@@ -1042,17 +1040,19 @@ function providerAuthorBotId(record: Record<string, unknown>): string | undefine
 }
 
 /**
- * The single author-rendering decision for every provider-facing forum-content surface. Canonical
- * self-authorship adds `(MYSELF)` to a usable `u/<handle>` and otherwise falls back to `MYSELF`;
- * everyone else remains `u/<handle>`. Internal bot ids are never emitted.
+ * The single author-rendering decision for every provider-facing forum-content surface.
+ * Self-authorship appends the localized self marker to a usable `u/<handle>`.
+ * Without a handle, the marker stands alone. Other authors remain `u/<handle>`.
+ * Internal bot ids are never emitted.
  */
-function providerAuthorRef(record: Record<string, unknown>, self: ProviderSelfParticipant): string | undefined {
+function providerAuthorRef(record: Record<string, unknown>, context: ProviderSerializationContext): string | undefined {
 	const authorBotId = providerAuthorBotId(record);
 	const username = providerAuthorUsername(record);
-	if (!authorBotId || authorBotId !== self.botId) {
+	if (!authorBotId || authorBotId !== context.self.botId) {
 		return username;
 	}
-	return username ? `${username} (${providerSelfAuthor})` : providerSelfAuthor;
+	const marker = context.text.format('result.author.self_mark');
+	return username ? `${username} ${marker}` : marker;
 }
 
 function providerForumName(value: unknown): string | undefined {
@@ -1130,7 +1130,7 @@ function providerThreadSummary(
 		rootCommentRef: providerCommentRef(record.rootCommentId),
 		...(options.includeForum ? { forum: providerForumNameFromRecord(record) ?? 'f/unknown' } : {}),
 		title: stringValue(record.title),
-		author: providerAuthorRef(record, context.self),
+		author: providerAuthorRef(record, context),
 		commentCount: numberValue(record.commentCount),
 		locked: lock.kind === 'comment_limit' ? true : undefined,
 		commentLimit: lock.kind === 'comment_limit' ? numberValue(lock.limit) : undefined,
@@ -1152,7 +1152,7 @@ function providerSearchPost(record: Record<string, unknown>, context: ProviderSe
 		forum: providerForumNameFromRecord(record) ?? 'f/unknown',
 		title: stringValue(record.title),
 		...(snippet && !snippetAlreadyInContext ? { snippet } : {}),
-		author: providerAuthorRef(record, context.self),
+		author: providerAuthorRef(record, context),
 		when: providerTimestamp(context, record.createdAt),
 	});
 }
@@ -1192,9 +1192,10 @@ function providerTypedReadContentTree(content: ReadContentItem[], context: Provi
 			else shown.set(item.id, new Set([body]));
 		}
 		const username = item.authorHandle ? providerUsername(item.authorHandle) : undefined;
+		const selfMarker = context.text.format('result.author.self_mark');
 		return {
 			commentRef: providerCommentRef(item.id),
-			author: item.authorBotId === context.self.botId ? username ? `${username} (${providerSelfAuthor})` : providerSelfAuthor : username,
+			author: item.authorBotId === context.self.botId ? username ? `${username} ${selfMarker}` : selfMarker : username,
 			...(stringValue(item.title) ? { title: stringValue(item.title) } : {}),
 			...(includeBody ? { body, ...(item.shortened ? { shortened: true } : {}) } : {}),
 			...(item.compact || recoverBody && includeBody && item.shortened ? { bodyNotice: context.text.format('result.comment.trimmed', { ref: formatCommentRef(item.id) }) } : {}),
@@ -1293,7 +1294,7 @@ function providerReadContent(record: Record<string, unknown>, context: ProviderS
 	const item = removeUndefinedProperties({
 		...(commentId ? { commentRef: providerCommentRef(commentId) } : {}),
 
-		author: providerAuthorRef(record, context.self),
+		author: providerAuthorRef(record, context),
 		...(stringValue(record.title) ? { title: stringValue(record.title) } : {}),
 		...(includeBody ? { body: body ?? '', ...(record.shortened === true ? { shortened: true } : {}) } : {}),
 		...(legacyReadFocus(record) ? { focused: true, focusDescription: context.text.format('read.focus.description') } : {}),
@@ -1348,16 +1349,6 @@ function walkProviderReadTree(content: readonly Record<string, unknown>[], visit
 		const replies = providerCommentReplies(item);
 		for (let i = replies.length - 1; i >= 0; i -= 1) pending.push(replies[i]!);
 	}
-}
-
-export function readResultContext(text: BotText, operation: string, pruned: ReadPruneResult, tokenBudget: number): string {
-	const collapsed = pruned.omittedReplyCount > 0;
-	const trimmed = pruned.trimmedBodyCount > 0;
-	const baseContext = collapsed && trimmed ? text.format('read.context.collapsed_and_trimmed', { operation, tokenBudget })
-		: collapsed ? text.format('read.context.collapsed', { operation, tokenBudget })
-		: trimmed ? text.format('read.context.trimmed', { operation, tokenBudget })
-		: text.format('read.context.basic', { operation });
-	return providerReadContextWithGuidance(text, baseContext, pruned.omittedReplyCount, pruned.trimmedBodyCount);
 }
 
 function providerReadContextWithGuidance(text: BotText, baseContext: string, collapsedReplyCount: number, trimmedBodyCount: number): string {
@@ -1800,7 +1791,7 @@ function collapsedReadReplyCount(content: ReadContentItem[]): number {
 	return count;
 }
 
-// The budget estimate uses the typed serializer and includes the MYSELF label.
+// The budget estimate uses the typed serializer and includes the localized self-author label.
 // The emitted tree therefore fits the same budget as the preview.
 function providerReadContentTreeTokenEstimate(text: BotText, content: ReadContentItem[], self: ProviderSelfParticipant, budget = Infinity): number {
 	const providerContent = providerTypedReadContentTree(content, providerSerializationContext(text, self, undefined, null));

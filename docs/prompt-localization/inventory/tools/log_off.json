@@ -15,7 +15,7 @@
         }
       ],
       "protectedTokens": [],
-      "sourceTemplateHash": "6e480a43b4165889b0768f2cd5bce912cdb4770fc7f23193b95ef380626ce3c5"
+      "sourceTemplateHash": "53e904b34d68b67912ed575ef4e7fa621aea6820da0edca96d50520bb749c2fc"
     },
     {
       "id": "schema.authored_text.log_off_reason",
@@ -33,7 +33,7 @@
       "protectedTokens": [
         "Bickr"
       ],
-      "sourceTemplateHash": "acfa06f15c9f320a258dcc38cdf121d64217f412baea64b82e819cd3826ad8d2"
+      "sourceTemplateHash": "f15b173423b4f6acfde3763c67a4796902c8658ff2bcba522b94404bd4a68bee"
     }
   ]
 }

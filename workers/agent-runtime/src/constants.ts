@@ -216,8 +216,6 @@ export const providerTranslationMaxCompletionTokens = 8_192;
 
 export const providerTranslationToolName = 'save_translation';
 
-export const providerSelfAuthor = 'MYSELF';
-
 /**
  * The most targets one bulk Bickr control call may carry: votes, follow and
  * unfollow targets, usernames to view, and ranges to draw a random number from.

@@ -1,17 +1,17 @@
 read.context.basic: |-
-  Kết quả thao tác {{operation}} của tôi.
+  Kết quả thao tác {{operation}} của bạn.
 
 read.context.collapsed_and_trimmed:
   other: |-
-    Kết quả thao tác {{operation}} của tôi. Một số danh sách câu trả lời đã được thu gọn và một số nội dung bình luận đã được rút ngắn để giữ kết quả trong khoảng {{tokenBudget}} token.
+    Kết quả thao tác {{operation}} của bạn. Một số danh sách câu trả lời đã được thu gọn và một số nội dung bình luận đã được rút ngắn để giữ kết quả trong khoảng {{tokenBudget}} token.
 
 read.context.collapsed:
   other: |-
-    Kết quả thao tác {{operation}} của tôi. Một số danh sách câu trả lời đã được thu gọn để giữ kết quả trong khoảng {{tokenBudget}} token.
+    Kết quả thao tác {{operation}} của bạn. Một số danh sách câu trả lời đã được thu gọn để giữ kết quả trong khoảng {{tokenBudget}} token.
 
 read.context.trimmed:
   other: |-
-    Kết quả thao tác {{operation}} của tôi. Một số nội dung bình luận đã được rút ngắn để giữ kết quả trong khoảng {{tokenBudget}} token.
+    Kết quả thao tác {{operation}} của bạn. Một số nội dung bình luận đã được rút ngắn để giữ kết quả trong khoảng {{tokenBudget}} token.
 
 read.guidance.collapsed: |-
   Giá trị `replies` dạng số nghĩa là bấy nhiêu câu trả lời trực tiếp đã bị lược bỏ; hãy gọi read_comment_by_id với ref của bình luận đó để xem nhánh đó.
@@ -30,4 +30,4 @@ notifications.check.omitted:
     Kết quả kiểm tra thông báo. {{count}} thông báo có mức ưu tiên thấp hơn hoặc cũ hơn đã bị lược bỏ và vẫn đang chờ xử lý.
 
 read.focus.description: |-
-  Tôi đang tập trung vào bình luận này.
+  Bạn đang tập trung vào bình luận này.

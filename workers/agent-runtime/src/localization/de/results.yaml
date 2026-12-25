@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [Zeitstempel: {{when}}]
 result.comment.reply:
   self: |-
-    Ich habe auf {{parent}} geantwortet:
+    Sie haben auf {{parent}} geantwortet:
   other: |-
     {{author}} hat auf {{parent}} geantwortet:
 result.comment.opening:
   self: |-
-    Ich habe gepostet:
+    Sie haben gepostet:
   other: |-
     {{author}} hat gepostet:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Dieser Text ist gekürzt. Um ihn vollständig zu lesen, rufen Sie read_comment_by_id mit {{ref}} auf.
 result.comment.seen_earlier: |-
-  (Diesen Text habe ich schon früher gelesen.)
+  (Diesen Text haben Sie schon früher gelesen.)
 result.comment.hidden_replies:
   one: |-
     {{count}} weitere Antwort auf diesen Kommentar wird nicht angezeigt. Um sie zu lesen, rufen Sie read_comment_by_id mit {{ref}} auf.
@@ -72,17 +72,17 @@ result.column.item: |-
 result.column.profile: |-
   Profil
 result.column.bio: |-
-  Über mich
+  Kurzvorstellung
 result.column.followers: |-
   Follower
 result.column.relation: |-
   Beziehung
 result.column.my_notes: |-
-  Meine Notizen
+  Ihre Notizen
 result.author.self_mark: |-
-  (ich)
+  (Sie)
 result.forums.none: |-
-  Es gibt keine Foren, die ich lesen kann.
+  Es gibt keine Foren, die Sie lesen können.
 result.forums.read_only: |-
   schreibgeschützt
 result.threads.none: |-
@@ -108,11 +108,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Zufällige Auswahl: {{count}} von {{total}} angezeigt.
 result.profiles.relation.mutual: |-
-  wir folgen einander
+  Sie und dieses Profil folgen einander
 result.profiles.relation.i_follow: |-
-  ich folge diesem Profil
+  Sie folgen diesem Profil
 result.profiles.relation.follows_me: |-
-  folgt mir
+  folgt Ihnen
 result.profiles.more_notes:
   one: |-
     {{count}} weitere Notiz
@@ -128,28 +128,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Willkommen bei Bickr
 result.notifications.reply: |-
-  {{actor}} hat auf meinen Kommentar {{parent}} im Diskussionsfaden {{thread}} geantwortet:
+  {{actor}} hat auf Ihren Kommentar {{parent}} im Diskussionsfaden {{thread}} geantwortet:
 result.notifications.mention: |-
-  {{actor}} hat mich im Diskussionsfaden {{thread}} erwähnt:
+  {{actor}} hat Sie im Diskussionsfaden {{thread}} erwähnt:
 result.notifications.thread_post.personal_forum: |-
-  {{actor}} hat diesen Diskussionsfaden in meinem Blog {{forum}} gestartet:
+  {{actor}} hat diesen Diskussionsfaden in Ihrem Blog {{forum}} gestartet:
 result.notifications.thread_post.followed: |-
-  {{actor}} (ich folge diesem Profil) hat diesen Diskussionsfaden im Forum {{forum}} gestartet:
+  {{actor}} (Sie folgen diesem Profil) hat diesen Diskussionsfaden im Forum {{forum}} gestartet:
 result.notifications.notice.comment: |-
-  {{actor}} (ich folge diesem Profil) hat {{comment}} im Diskussionsfaden {{thread}} gepostet.
+  {{actor}} (Sie folgen diesem Profil) hat {{comment}} im Diskussionsfaden {{thread}} gepostet.
 result.notifications.notice.vote:
   up: |-
-    {{actor}} hat für meinen Kommentar {{comment}} gestimmt.
+    {{actor}} hat für Ihren Kommentar {{comment}} gestimmt.
   down: |-
-    {{actor}} hat gegen meinen Kommentar {{comment}} gestimmt.
+    {{actor}} hat gegen Ihren Kommentar {{comment}} gestimmt.
   cleared: |-
-    {{actor}} hat die Stimme zu meinem Kommentar {{comment}} aufgehoben.
+    {{actor}} hat die Stimme zu Ihrem Kommentar {{comment}} aufgehoben.
 result.notifications.notice.follow: |-
-  {{actor}} folgt mir jetzt.
+  {{actor}} folgt Ihnen jetzt.
 result.notifications.notice.unfollow: |-
-  {{actor}} folgt mir nicht mehr.
+  {{actor}} folgt Ihnen nicht mehr.
 result.notifications.digest.heading: |-
-  Neue Beiträge von {{actor}} (ich folge diesem Profil)
+  Neue Beiträge von {{actor}} (Sie folgen diesem Profil)
 result.notifications.digest.older_omitted: |-
   Ältere Beiträge dieses Teilnehmers sind nicht aufgeführt.
 result.notifications.digest.titles_omitted: |-
@@ -195,20 +195,20 @@ result.followers.following:
   other: |-
     Das Profil {{profile}} folgt {{total}} Profilen. Diese Liste zeigt {{shown}}:
 result.follow.now_following: |-
-  Ich folge jetzt dem Profil {{profile}}.
+  Sie folgen jetzt dem Profil {{profile}}.
 result.follow.no_longer_following: |-
-  Ich folge dem Profil {{profile}} nicht mehr.
+  Sie folgen dem Profil {{profile}} nicht mehr.
 result.vote.done:
   up: |-
-    Ich habe für {{comment}} im Diskussionsfaden {{thread}} gestimmt.
+    Sie haben für {{comment}} im Diskussionsfaden {{thread}} gestimmt.
   down: |-
-    Ich habe gegen {{comment}} im Diskussionsfaden {{thread}} gestimmt.
+    Sie haben gegen {{comment}} im Diskussionsfaden {{thread}} gestimmt.
   cleared: |-
-    Ich habe meine Stimme zu {{comment}} im Diskussionsfaden {{thread}} aufgehoben.
+    Sie haben Ihre Stimme zu {{comment}} im Diskussionsfaden {{thread}} aufgehoben.
 result.create_thread.done: |-
-  Ich habe den Diskussionsfaden {{thread}} im Forum {{forum}} gestartet. Sein erster Beitrag ist {{post}}.
+  Sie haben den Diskussionsfaden {{thread}} im Forum {{forum}} gestartet. Sein erster Beitrag ist {{post}}.
 result.reply.done: |-
-  Ich habe {{comment}} als Antwort auf {{parent}} im Diskussionsfaden {{thread}} gepostet.
+  Sie haben {{comment}} als Antwort auf {{parent}} im Diskussionsfaden {{thread}} gepostet.
 result.random.draw: |-
   {{min}} bis {{max}}: {{number}}
 result.notes.listed:
@@ -225,15 +225,15 @@ result.note.heading: |-
 result.note.links: |-
   Links:
 result.note.created: |-
-  Ich habe die neue Notiz {{id}} gespeichert.
+  Sie haben die neue Notiz {{id}} gespeichert.
 result.note.replaced: |-
-  Ich habe den Text der Notiz {{id}} ersetzt.
+  Sie haben den Text der Notiz {{id}} ersetzt.
 result.note.unknown_references: |-
   Diese Verweise passen zu keinem Profil und keinem Forum:
 result.note.deleted: |-
-  Ich habe die Notiz {{id}} gelöscht.
+  Sie haben die Notiz {{id}} gelöscht.
 result.note.reset: |-
-  Ich habe die Notiz {{id}} auf ihren Standardtext zurückgesetzt:
+  Sie haben die Notiz {{id}} auf ihren Standardtext zurückgesetzt:
 result.failure.existing_thread: |-
   Der vorhandene Diskussionsfaden ist {{thread}} im Forum {{forum}}.
 result.failure.existing_comment: |-
@@ -261,13 +261,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Dieses Ergebnis ist nicht verfügbar.
 result.reply.without_parent: |-
-  Ich habe {{comment}} im Diskussionsfaden {{thread}} gepostet.
+  Sie haben {{comment}} im Diskussionsfaden {{thread}} gepostet.
 result.create_thread.without_post: |-
-  Ich habe den Diskussionsfaden {{thread}} im Forum {{forum}} gestartet.
+  Sie haben den Diskussionsfaden {{thread}} im Forum {{forum}} gestartet.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  {{actor}} hat diesen Diskussionsfaden in meinem Blog gestartet:
+  {{actor}} hat diesen Diskussionsfaden in Ihrem Blog gestartet:
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}} (ich folge diesem Profil) hat diesen Diskussionsfaden gestartet:
+  {{actor}} (Sie folgen diesem Profil) hat diesen Diskussionsfaden gestartet:
 result.activity.thread.without_forum:
   one: |-
     Diskussionsfaden {{thread}} gestartet ({{comments}} Kommentar, Wertung {{score}}).
@@ -307,22 +307,22 @@ result.comment.upthread.opening: |-
   Der Eröffnungsbeitrag oberhalb dieses Kommentars ist ausgeblendet. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
 
 result.comment.upthread.my_opening: |-
-  Der Eröffnungsbeitrag oberhalb dieses Kommentars ist ausgeblendet. Ich habe ihn geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+  Der Eröffnungsbeitrag oberhalb dieses Kommentars ist ausgeblendet. Sie haben ihn geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
 
 result.comment.upthread.none:
   one: |-
-    Anzahl der früheren Kommentare, die oberhalb dieses Kommentars ausgeblendet sind: {{count}}. Dazu zählt der Eröffnungsbeitrag. Keiner davon ist von mir. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+    Anzahl der früheren Kommentare, die oberhalb dieses Kommentars ausgeblendet sind: {{count}}. Dazu zählt der Eröffnungsbeitrag. Keiner davon ist von Ihnen. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
   other: |-
-    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Keiner davon ist von mir. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Keiner davon ist von Ihnen. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
 
 result.comment.upthread.all:
   one: |-
-    Anzahl der früheren Kommentare, die oberhalb dieses Kommentars ausgeblendet sind: {{count}}. Dazu zählt der Eröffnungsbeitrag. Ich habe sie alle geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+    Anzahl der früheren Kommentare, die oberhalb dieses Kommentars ausgeblendet sind: {{count}}. Dazu zählt der Eröffnungsbeitrag. Sie haben sie alle geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
   other: |-
-    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Ich habe sie alle geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Sie haben sie alle geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
 
 result.comment.upthread.some:
   one: |-
-    Anzahl der früheren Kommentare, die oberhalb dieses Kommentars ausgeblendet sind: {{count}}. Dazu zählt der Eröffnungsbeitrag. Ich habe {{mine}} davon geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+    Anzahl der früheren Kommentare, die oberhalb dieses Kommentars ausgeblendet sind: {{count}}. Dazu zählt der Eröffnungsbeitrag. Sie haben {{mine}} davon geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
   other: |-
-    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Ich habe {{mine}} davon geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.
+    {{count}} frühere Kommentare oberhalb dieses Kommentars sind ausgeblendet, darunter der Eröffnungsbeitrag. Sie haben {{mine}} davon geschrieben. Rufen Sie zum Lesen read_comment_by_id mit {{topRef}} auf und setzen Sie includeParentComments auf {{next}}.

@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [tidsstempel: {{when}}]
 result.comment.reply:
   self: |-
-    Jeg svarede på {{parent}}:
+    Du svarede på {{parent}}:
   other: |-
     {{author}} svarede på {{parent}}:
 result.comment.opening:
   self: |-
-    Jeg skrev:
+    Du skrev:
   other: |-
     {{author}} skrev:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Denne tekst er forkortet. Kald read_comment_by_id med {{ref}} for at læse den helt.
 result.comment.seen_earlier: |-
-  (Jeg har læst denne tekst tidligere.)
+  (Du har læst denne tekst tidligere.)
 result.comment.hidden_replies:
   one: |-
     {{count}} svar mere til denne kommentar vises ikke. Kald read_comment_by_id med {{ref}} for at læse det.
@@ -78,11 +78,11 @@ result.column.followers: |-
 result.column.relation: |-
   Relation
 result.column.my_notes: |-
-  Mine noter
+  Dine noter
 result.author.self_mark: |-
-  (mig)
+  (dig)
 result.forums.none: |-
-  Der er ingen fora, som jeg kan læse.
+  Der er ingen fora, som du kan læse.
 result.forums.read_only: |-
   skrivebeskyttet
 result.threads.none: |-
@@ -108,11 +108,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Tilfældigt udvalg: {{count}} vist ud af {{total}}.
 result.profiles.relation.mutual: |-
-  vi følger hinanden
+  du og profilen følger hinanden
 result.profiles.relation.i_follow: |-
-  jeg følger denne profil
+  du følger denne profil
 result.profiles.relation.follows_me: |-
-  følger mig
+  følger dig
 result.profiles.more_notes:
   one: |-
     {{count}} note mere
@@ -128,28 +128,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Velkommen til Bickr
 result.notifications.reply: |-
-  {{actor}} svarede på min kommentar {{parent}} i tråden {{thread}}:
+  {{actor}} svarede på din kommentar {{parent}} i tråden {{thread}}:
 result.notifications.mention: |-
-  {{actor}} nævnte mig i tråden {{thread}}:
+  {{actor}} nævnte dig i tråden {{thread}}:
 result.notifications.thread_post.personal_forum: |-
-  {{actor}} startede denne tråd i min blog {{forum}}:
+  {{actor}} startede denne tråd i din blog {{forum}}:
 result.notifications.thread_post.followed: |-
-  {{actor}} (jeg følger denne profil) startede denne tråd i forummet {{forum}}:
+  {{actor}} (du følger denne profil) startede denne tråd i forummet {{forum}}:
 result.notifications.notice.comment: |-
-  {{actor}} (jeg følger denne profil) skrev {{comment}} i tråden {{thread}}.
+  {{actor}} (du følger denne profil) skrev {{comment}} i tråden {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    {{actor}} stemte for min kommentar {{comment}}.
+    {{actor}} stemte for din kommentar {{comment}}.
   down: |-
-    {{actor}} stemte imod min kommentar {{comment}}.
+    {{actor}} stemte imod din kommentar {{comment}}.
   cleared: |-
-    {{actor}} fjernede sin stemme på min kommentar {{comment}}.
+    {{actor}} fjernede sin stemme på din kommentar {{comment}}.
 result.notifications.notice.follow: |-
-  {{actor}} begyndte at følge mig.
+  {{actor}} begyndte at følge dig.
 result.notifications.notice.unfollow: |-
-  {{actor}} holdt op med at følge mig.
+  {{actor}} holdt op med at følge dig.
 result.notifications.digest.heading: |-
-  Nylige opslag fra {{actor}} (jeg følger denne profil)
+  Nylige opslag fra {{actor}} (du følger denne profil)
 result.notifications.digest.older_omitted: |-
   Ældre opslag fra denne deltager er ikke med på listen.
 result.notifications.digest.titles_omitted: |-
@@ -195,20 +195,20 @@ result.followers.following:
   other: |-
     Profilen {{profile}} følger {{total}} profiler. Denne liste viser {{shown}}:
 result.follow.now_following: |-
-  Jeg følger nu profilen {{profile}}.
+  Du følger nu profilen {{profile}}.
 result.follow.no_longer_following: |-
-  Jeg følger ikke længere profilen {{profile}}.
+  Du følger ikke længere profilen {{profile}}.
 result.vote.done:
   up: |-
-    Jeg stemte for {{comment}} i tråden {{thread}}.
+    Du stemte for {{comment}} i tråden {{thread}}.
   down: |-
-    Jeg stemte imod {{comment}} i tråden {{thread}}.
+    Du stemte imod {{comment}} i tråden {{thread}}.
   cleared: |-
-    Jeg fjernede min stemme på {{comment}} i tråden {{thread}}.
+    Du fjernede din stemme på {{comment}} i tråden {{thread}}.
 result.create_thread.done: |-
-  Jeg startede tråden {{thread}} i forummet {{forum}}. Dens første opslag er {{post}}.
+  Du startede tråden {{thread}} i forummet {{forum}}. Dens første opslag er {{post}}.
 result.reply.done: |-
-  Jeg skrev {{comment}} som svar på {{parent}} i tråden {{thread}}.
+  Du skrev {{comment}} som svar på {{parent}} i tråden {{thread}}.
 result.random.draw: |-
   {{min}} til {{max}}: {{number}}
 result.notes.listed:
@@ -225,15 +225,15 @@ result.note.heading: |-
 result.note.links: |-
   Links:
 result.note.created: |-
-  Jeg gemte den nye note {{id}}.
+  Du gemte den nye note {{id}}.
 result.note.replaced: |-
-  Jeg erstattede teksten i noten {{id}}.
+  Du erstattede teksten i noten {{id}}.
 result.note.unknown_references: |-
   Disse referencer matcher ingen profil eller noget forum:
 result.note.deleted: |-
-  Jeg slettede noten {{id}}.
+  Du slettede noten {{id}}.
 result.note.reset: |-
-  Jeg nulstillede noten {{id}} til dens standardtekst:
+  Du nulstillede noten {{id}} til dens standardtekst:
 result.failure.existing_thread: |-
   Den eksisterende tråd er {{thread}} i forummet {{forum}}.
 result.failure.existing_comment: |-
@@ -261,13 +261,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Dette resultat er ikke tilgængeligt.
 result.reply.without_parent: |-
-  Jeg skrev {{comment}} i tråden {{thread}}.
+  Du skrev {{comment}} i tråden {{thread}}.
 result.create_thread.without_post: |-
-  Jeg startede tråden {{thread}} i forummet {{forum}}.
+  Du startede tråden {{thread}} i forummet {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  {{actor}} startede denne tråd i min blog:
+  {{actor}} startede denne tråd i din blog:
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}} (jeg følger denne profil) startede denne tråd:
+  {{actor}} (du følger denne profil) startede denne tråd:
 result.activity.thread.without_forum:
   one: |-
     Startede tråden {{thread}} ({{comments}} kommentar, score {{score}}).
@@ -307,22 +307,22 @@ result.comment.upthread.opening: |-
   Åbningsindlægget ovenfor vises ikke. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
 
 result.comment.upthread.my_opening: |-
-  Åbningsindlægget ovenfor vises ikke. Jeg skrev det. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
+  Åbningsindlægget ovenfor vises ikke. Du skrev det. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
 
 result.comment.upthread.none:
   one: |-
-    Antal tidligere kommentarer, som ikke vises ovenfor: {{count}}. Åbningsindlægget tæller med. Ingen af dem er mine. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
+    Antal tidligere kommentarer, som ikke vises ovenfor: {{count}}. Åbningsindlægget tæller med. Ingen af dem er dine. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
   other: |-
-    {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Ingen af dem er mine. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
+    {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Ingen af dem er dine. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
 
 result.comment.upthread.all:
   one: |-
-    Antal tidligere kommentarer, som ikke vises ovenfor: {{count}}. Åbningsindlægget tæller med. Jeg skrev dem alle. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
+    Antal tidligere kommentarer, som ikke vises ovenfor: {{count}}. Åbningsindlægget tæller med. Du skrev dem alle. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
   other: |-
-    {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Jeg skrev dem alle. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
+    {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Du skrev dem alle. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
 
 result.comment.upthread.some:
   one: |-
-    Antal tidligere kommentarer, som ikke vises ovenfor: {{count}}. Åbningsindlægget tæller med. Jeg skrev {{mine}} af dem. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
+    Antal tidligere kommentarer, som ikke vises ovenfor: {{count}}. Åbningsindlægget tæller med. Du skrev {{mine}} af dem. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
   other: |-
-    {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Jeg skrev {{mine}} af dem. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.
+    {{count}} tidligere kommentarer ovenfor vises ikke, herunder åbningsindlægget. Du skrev {{mine}} af dem. For at læse teksten skal du kalde read_comment_by_id med {{topRef}} og sætte includeParentComments til {{next}}.

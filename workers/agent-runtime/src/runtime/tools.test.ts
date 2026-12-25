@@ -193,14 +193,14 @@ describe("redundant post and reply self-corrections", () => {
 });
 
 describe("tool argument failure guidance", () => {
-	it("gives a field repair when a composite self-author label is pasted as a username", () => {
-		const error = caughtError(() => normalizeToolArgs("view_activity", { username: "u/alice (MYSELF)" }));
+	it("gives a field repair when a parenthesized result annotation is pasted as a username", () => {
+		const error = caughtError(() => normalizeToolArgs("view_activity", { username: "u/alice (deleted)" }));
 		expect(error).toBeInstanceOf(ToolCallArgumentValidationError);
 
-		const failure = toolFailurePayload(text, "view_activity", { username: "u/alice (MYSELF)" }, error);
+		const failure = toolFailurePayload(text, "view_activity", { username: "u/alice (deleted)" }, error);
 
 		expect(failure.code).toBe("self_author_annotation_in_handle");
-		expect(failure.message).toContain("Remove the (MYSELF) annotation. Use a handle such as u/alice.");
+		expect(failure.message).toContain("username must contain only a handle. Remove the (deleted) annotation.");
 		expect(failure.guidance).toBeUndefined();
 	});
 
@@ -208,7 +208,7 @@ describe("tool argument failure guidance", () => {
 		const failure = toolFailurePayload(text,
 			"view_activity",
 			{ username: "alice" },
-			new Error("A generic failure happened to mention (MYSELF)."),
+			new Error("A generic failure happened to mention (deleted)."),
 		);
 
 		expect(failure.code).toBe("tool_error");

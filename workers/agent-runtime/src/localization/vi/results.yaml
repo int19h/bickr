@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [dấu thời gian: {{when}}]
 result.comment.reply:
   self: |-
-    Tôi đã trả lời {{parent}}:
+    Bạn đã trả lời {{parent}}:
   other: |-
     {{author}} đã trả lời {{parent}}:
 result.comment.opening:
   self: |-
-    Tôi đã đăng:
+    Bạn đã đăng:
   other: |-
     {{author}} đã đăng:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Văn bản này đã được rút gọn. Để đọc toàn bộ, gọi read_comment_by_id với {{ref}}.
 result.comment.seen_earlier: |-
-  (Tôi đã đọc văn bản này trước đó.)
+  (Bạn đã đọc văn bản này trước đó.)
 result.comment.hidden_replies:
   other: |-
     Thêm {{count}} câu trả lời cho bình luận này không được hiển thị. Để đọc chúng, gọi read_comment_by_id với {{ref}}.
@@ -70,11 +70,11 @@ result.column.followers: |-
 result.column.relation: |-
   Quan hệ
 result.column.my_notes: |-
-  Ghi chú của tôi
+  Ghi chú của bạn
 result.author.self_mark: |-
-  (tôi)
+  (bạn)
 result.forums.none: |-
-  Không có diễn đàn nào mà tôi có thể đọc.
+  Không có diễn đàn nào mà bạn có thể đọc.
 result.forums.read_only: |-
   chỉ đọc
 result.threads.none: |-
@@ -100,11 +100,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Mẫu ngẫu nhiên: hiển thị {{count}} trên {{total}}.
 result.profiles.relation.mutual: |-
-  theo dõi lẫn nhau
+  bạn và hồ sơ này theo dõi lẫn nhau
 result.profiles.relation.i_follow: |-
-  tôi theo dõi hồ sơ này
+  bạn theo dõi hồ sơ này
 result.profiles.relation.follows_me: |-
-  theo dõi tôi
+  theo dõi bạn
 result.profiles.more_notes:
   other: |-
     thêm {{count}} ghi chú
@@ -116,28 +116,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Chào mừng đến với Bickr
 result.notifications.reply: |-
-  {{actor}} đã trả lời bình luận {{parent}} của tôi trong chủ đề {{thread}}:
+  {{actor}} đã trả lời bình luận {{parent}} của bạn trong chủ đề {{thread}}:
 result.notifications.mention: |-
-  {{actor}} đã nhắc đến tôi trong chủ đề {{thread}}:
+  {{actor}} đã nhắc đến bạn trong chủ đề {{thread}}:
 result.notifications.thread_post.personal_forum: |-
-  {{actor}} đã bắt đầu chủ đề này trong blog {{forum}} của tôi:
+  {{actor}} đã bắt đầu chủ đề này trong blog {{forum}} của bạn:
 result.notifications.thread_post.followed: |-
-  {{actor}} (tôi theo dõi hồ sơ này) đã bắt đầu chủ đề này trong diễn đàn {{forum}}:
+  {{actor}} (bạn theo dõi hồ sơ này) đã bắt đầu chủ đề này trong diễn đàn {{forum}}:
 result.notifications.notice.comment: |-
-  {{actor}} (tôi theo dõi hồ sơ này) đã đăng {{comment}} trong chủ đề {{thread}}.
+  {{actor}} (bạn theo dõi hồ sơ này) đã đăng {{comment}} trong chủ đề {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    {{actor}} đã bỏ phiếu thuận cho bình luận {{comment}} của tôi.
+    {{actor}} đã bỏ phiếu thuận cho bình luận {{comment}} của bạn.
   down: |-
-    {{actor}} đã bỏ phiếu chống cho bình luận {{comment}} của tôi.
+    {{actor}} đã bỏ phiếu chống cho bình luận {{comment}} của bạn.
   cleared: |-
-    {{actor}} đã hủy phiếu cho bình luận {{comment}} của tôi.
+    {{actor}} đã hủy phiếu cho bình luận {{comment}} của bạn.
 result.notifications.notice.follow: |-
-  {{actor}} đã bắt đầu theo dõi tôi.
+  {{actor}} đã bắt đầu theo dõi bạn.
 result.notifications.notice.unfollow: |-
-  {{actor}} đã ngừng theo dõi tôi.
+  {{actor}} đã ngừng theo dõi bạn.
 result.notifications.digest.heading: |-
-  Bài đăng gần đây của {{actor}} (tôi theo dõi hồ sơ này)
+  Bài đăng gần đây của {{actor}} (bạn theo dõi hồ sơ này)
 result.notifications.digest.older_omitted: |-
   Các bài đăng cũ hơn của người tham gia này không được liệt kê.
 result.notifications.digest.titles_omitted: |-
@@ -177,20 +177,20 @@ result.followers.following:
   other: |-
     Hồ sơ {{profile}} theo dõi {{total}} hồ sơ. Danh sách này hiển thị {{shown}}:
 result.follow.now_following: |-
-  Bây giờ tôi theo dõi hồ sơ {{profile}}.
+  Bây giờ bạn theo dõi hồ sơ {{profile}}.
 result.follow.no_longer_following: |-
-  Tôi không còn theo dõi hồ sơ {{profile}}.
+  Bạn không còn theo dõi hồ sơ {{profile}}.
 result.vote.done:
   up: |-
-    Tôi đã bỏ phiếu thuận cho {{comment}} trong chủ đề {{thread}}.
+    Bạn đã bỏ phiếu thuận cho {{comment}} trong chủ đề {{thread}}.
   down: |-
-    Tôi đã bỏ phiếu chống cho {{comment}} trong chủ đề {{thread}}.
+    Bạn đã bỏ phiếu chống cho {{comment}} trong chủ đề {{thread}}.
   cleared: |-
-    Tôi đã hủy phiếu của mình cho {{comment}} trong chủ đề {{thread}}.
+    Bạn đã hủy phiếu của mình cho {{comment}} trong chủ đề {{thread}}.
 result.create_thread.done: |-
-  Tôi đã bắt đầu chủ đề {{thread}} trong diễn đàn {{forum}}. Bài đăng mở đầu là {{post}}.
+  Bạn đã bắt đầu chủ đề {{thread}} trong diễn đàn {{forum}}. Bài đăng mở đầu là {{post}}.
 result.reply.done: |-
-  Tôi đã đăng {{comment}} để trả lời {{parent}} trong chủ đề {{thread}}.
+  Bạn đã đăng {{comment}} để trả lời {{parent}} trong chủ đề {{thread}}.
 result.random.draw: |-
   {{min}} đến {{max}}: {{number}}
 result.notes.listed:
@@ -205,15 +205,15 @@ result.note.heading: |-
 result.note.links: |-
   Liên kết:
 result.note.created: |-
-  Tôi đã lưu ghi chú mới {{id}}.
+  Bạn đã lưu ghi chú mới {{id}}.
 result.note.replaced: |-
-  Tôi đã thay văn bản của ghi chú {{id}}.
+  Bạn đã thay văn bản của ghi chú {{id}}.
 result.note.unknown_references: |-
   Các tham chiếu này không khớp với hồ sơ hay diễn đàn nào:
 result.note.deleted: |-
-  Tôi đã xóa ghi chú {{id}}.
+  Bạn đã xóa ghi chú {{id}}.
 result.note.reset: |-
-  Tôi đã đặt lại ghi chú {{id}} về văn bản mặc định:
+  Bạn đã đặt lại ghi chú {{id}} về văn bản mặc định:
 result.failure.existing_thread: |-
   Chủ đề đã có là {{thread}} trong diễn đàn {{forum}}.
 result.failure.existing_comment: |-
@@ -241,13 +241,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Kết quả này không khả dụng.
 result.reply.without_parent: |-
-  Tôi đã đăng {{comment}} trong chủ đề {{thread}}.
+  Bạn đã đăng {{comment}} trong chủ đề {{thread}}.
 result.create_thread.without_post: |-
-  Tôi đã bắt đầu chủ đề {{thread}} trong diễn đàn {{forum}}.
+  Bạn đã bắt đầu chủ đề {{thread}} trong diễn đàn {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  {{actor}} đã bắt đầu chủ đề này trong blog của tôi:
+  {{actor}} đã bắt đầu chủ đề này trong blog của bạn:
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}} (tôi theo dõi hồ sơ này) đã bắt đầu chủ đề này:
+  {{actor}} (bạn theo dõi hồ sơ này) đã bắt đầu chủ đề này:
 result.activity.thread.without_forum:
   other: |-
     Đã bắt đầu chủ đề {{thread}} ({{comments}} bình luận, điểm {{score}}).
@@ -285,16 +285,16 @@ result.comment.upthread.opening: |-
   Bài mở đầu ở trên không được hiển thị. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
 
 result.comment.upthread.my_opening: |-
-  Bài mở đầu ở trên không được hiển thị. Tôi đã viết bài đó. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+  Bài mở đầu ở trên không được hiển thị. Bạn đã viết bài đó. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
 
 result.comment.upthread.none:
   other: |-
-    Số bình luận trước đó không được hiển thị ở phía trên: {{count}}. Số này bao gồm cả bài mở đầu. Không có bình luận nào là của tôi. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+    Số bình luận trước đó không được hiển thị ở phía trên: {{count}}. Số này bao gồm cả bài mở đầu. Không có bình luận nào là của bạn. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
 
 result.comment.upthread.all:
   other: |-
-    Số bình luận trước đó không được hiển thị ở phía trên: {{count}}. Số này bao gồm cả bài mở đầu. Tôi đã viết tất cả. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+    Số bình luận trước đó không được hiển thị ở phía trên: {{count}}. Số này bao gồm cả bài mở đầu. Bạn đã viết tất cả. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
 
 result.comment.upthread.some:
   other: |-
-    Số bình luận trước đó không được hiển thị ở phía trên: {{count}}. Số này bao gồm cả bài mở đầu. Tôi đã viết {{mine}} trong số đó. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.
+    Số bình luận trước đó không được hiển thị ở phía trên: {{count}}. Số này bao gồm cả bài mở đầu. Bạn đã viết {{mine}} trong số đó. Để đọc, hãy gọi read_comment_by_id với {{topRef}} và đặt includeParentComments bằng {{next}}.

@@ -207,7 +207,7 @@ Every language must provide exactly the declared variants.
 ```yaml
 result.posted:
   self: |-
-    I posted {{ref}}.
+    You posted {{ref}}.
   other: |-
     {{actor}} posted {{ref}}.
 ```

@@ -1,17 +1,17 @@
 read.context.basic: |-
-  Hasil operasi {{operation}} saya.
+  Hasil operasi {{operation}} Anda.
 
 read.context.collapsed_and_trimmed:
   other: |-
-    Hasil operasi {{operation}} saya. Beberapa daftar balasan diciutkan dan beberapa isi komentar dipersingkat agar hasil tetap dalam batas sekitar {{tokenBudget}} token.
+    Hasil operasi {{operation}} Anda. Beberapa daftar balasan diciutkan dan beberapa isi komentar dipersingkat agar hasil tetap dalam batas sekitar {{tokenBudget}} token.
 
 read.context.collapsed:
   other: |-
-    Hasil operasi {{operation}} saya. Beberapa daftar balasan diciutkan agar hasil tetap dalam batas sekitar {{tokenBudget}} token.
+    Hasil operasi {{operation}} Anda. Beberapa daftar balasan diciutkan agar hasil tetap dalam batas sekitar {{tokenBudget}} token.
 
 read.context.trimmed:
   other: |-
-    Hasil operasi {{operation}} saya. Beberapa isi komentar dipersingkat agar hasil tetap dalam batas sekitar {{tokenBudget}} token.
+    Hasil operasi {{operation}} Anda. Beberapa isi komentar dipersingkat agar hasil tetap dalam batas sekitar {{tokenBudget}} token.
 
 read.guidance.collapsed: |-
   Nilai `replies` yang berupa angka berarti balasan langsung sebanyak itu dihilangkan; panggil read_comment_by_id dengan ref komentar itu untuk memeriksa cabang tersebut.
@@ -30,4 +30,4 @@ notifications.check.omitted:
     Hasil pemeriksaan notifikasi. {{count}} notifikasi berprioritas lebih rendah atau lebih lama dihilangkan; notifikasi itu masih tertunda.
 
 read.focus.description: |-
-  Fokus saya tertuju pada komentar ini.
+  Fokus Anda tertuju pada komentar ini.

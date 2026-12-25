@@ -1,41 +1,41 @@
 read.context.basic: |-
-  Toradh m'oibríochta {{operation}}.
+  Toradh d'oibríochta {{operation}}.
 
 read.context.collapsed_and_trimmed:
   one: |-
-    Toradh m'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte agus giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte agus giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   two: |-
-    Toradh m'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte agus giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte agus giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   few: |-
-    Toradh m'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte agus giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte agus giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   many: |-
-    Toradh m'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte agus giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte agus giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   other: |-
-    Toradh m'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte agus giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte agus giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
 
 read.context.collapsed:
   one: |-
-    Toradh m'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   two: |-
-    Toradh m'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   few: |-
-    Toradh m'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   many: |-
-    Toradh m'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   other: |-
-    Toradh m'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Cuireadh roinnt liostaí freagraí i bhfoirm fhillte chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
 
 read.context.trimmed:
   one: |-
-    Toradh m'oibríochta {{operation}}. Giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   two: |-
-    Toradh m'oibríochta {{operation}}. Giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   few: |-
-    Toradh m'oibríochta {{operation}}. Giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   many: |-
-    Toradh m'oibríochta {{operation}}. Giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
   other: |-
-    Toradh m'oibríochta {{operation}}. Giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
+    Toradh d'oibríochta {{operation}}. Giorraíodh roinnt corp tráchtanna chun an toradh a choinneáil faoi neasteorainn {{tokenBudget}} i dtócain téacs.
 
 read.guidance.collapsed: |-
   Ciallaíonn luach uimhriúil `replies` go bhfuil an méid sin freagraí díreacha fágtha ar lár; glaoigh ar read_comment_by_id le tagairt an tráchta sin chun an chraobh sin a scrúdú.
@@ -62,4 +62,4 @@ notifications.check.omitted:
     Toradh na seiceála fógraí. Is é {{count}} líon na bhfógraí níos sine nó le tosaíocht níos ísle a fágadh ar lár; tá gach ceann díobh fós ar feitheamh.
 
 read.focus.description: |-
-  Tá m'aird ar an trácht seo.
+  Tá d'aird ar an trácht seo.

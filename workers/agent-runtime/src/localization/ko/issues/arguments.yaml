@@ -122,7 +122,7 @@ issue.args.voteValue: |-
   {{argument}} 인수는 -1, 0, 1 중 하나여야 합니다. 비추천에는 -1, 취소에는 0, 추천에는 1을 사용하세요.
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} 인수에는 참여자 핸들만 있어야 합니다. ({{selfMarker}}) 주석을 제거하세요. u/alice 같은 핸들을 사용하세요.
+  {{argument}} 인수에는 핸들만 있어야 합니다. {{selfMarker}} 주석을 제거하세요.
 
 issue.args.followerBound: |-
   {{argument}} 값은 0 이상 {{maximum}} 이하의 정수여야 합니다.

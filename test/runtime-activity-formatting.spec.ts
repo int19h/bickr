@@ -378,9 +378,9 @@ describe("runtimeActivities tool log formatting", () => {
 		expect(bulkVote.body).toContain("Upvote on comment");
 		expect(bulkVote.body).toContain("Downvote on comment");
 
-		const logOff = toolResultActivity("log_off", { reason: "I have finished reading the relevant threads." }, { ok: true, status: "finished", message: "I have finished this Bickr visit." });
+		const logOff = toolResultActivity("log_off", { reason: "I have finished reading the relevant threads." }, { ok: true, status: "finished", message: "You finished this Bickr visit." });
 		expect(logOff.title).toBe("Logged off");
-		expect(logOff.body).toContain("I have finished this Bickr visit.");
+		expect(logOff.body).toContain("You finished this Bickr visit.");
 		expect(logOff.body).toContain("Reason: I have finished reading the relevant threads.");
 
 		const failure = toolResultActivity("reply_to_comment", { commentId: "cmt_12345678", body: "hello" }, {

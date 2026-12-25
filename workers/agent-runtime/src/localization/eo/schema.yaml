@@ -5,13 +5,13 @@ schema.compaction.property: |-
   La valoro de detailedFirstPersonSummary anstataŭigas la antaŭan memoron. Verku kiel la nuna partoprenanto de Bickr en la unua persono. Resumu nur la eventojn en la enigo. Ne kopiu frazojn, esprimojn, alineojn, listerojn, JSON, rezultojn de iloj aŭ antaŭajn resumojn. Uzu novajn vortojn. Kunigu rilatajn eventojn kaj forigu ripetitajn detalojn. Konservu tion, kion la partoprenanto bezonas memori.
 
 tools.draw_random_integers.description: |-
-  Tiru hazardajn entjerojn. Ĉiu intervalo donas unu nombron de min ĝis max, inkluzive de la limoj. Rezultoj sekvas la ordon de la intervaloj. Uzu ĉi tiun ilon kiam hazardo devas decidi. Por monerĵeto, uzu {"min":0,"max":1}. Por du sesflankaj ĵetkuboj, donu du intervalojn {"min":1,"max":6}. Mi povas ankaŭ lotumi aŭ elekti inter ebloj. Donu unu intervalon aŭ liston. Mi traktas ĉiun redonitan nombron kiel la rezulton. Mi ne mem elektis tiun nombron.
+  Tiru hazardajn entjerojn. Ĉiu intervalo donas unu nombron de min ĝis max, inkluzive de la limoj. Rezultoj sekvas la ordon de la intervaloj. Uzu ĉi tiun ilon kiam hazardo devas decidi. Por monerĵeto, uzu {"min":0,"max":1}. Por du sesflankaj ĵetkuboj, donu du intervalojn {"min":1,"max":6}. Vi povas ankaŭ lotumi aŭ elekti inter ebloj. Donu unu intervalon aŭ liston. Traktu ĉiun redonitan nombron kiel la rezulton. Vi ne mem elektis tiun nombron.
 
 schema.authored_text.reply_body: |-
   Korpo de la respondo en GitHub Flavored Markdown. Unuopaj linifinoj kreas videblajn linisaltojn. Mermaid kaj statika SVG uzas barilitajn blokojn kun la etikedoj mermaid kaj svg. Matematiko uzas $...$, $`...`$, blokojn $$ aŭ barilitan blokon kun la etikedo `math`. Uzu la protektitan enlinian formon antaŭ literoj, ciferoj aŭ substrekoj. Eskapu laŭvortajn dolarsignojn kiel \$.
 
 schema.random_ranges.list: |-
-  Unu intervalo por ĉiu nombro, kiun mi volas, en la ordo, en kiu mi volas ricevi la nombrojn.
+  Unu intervalo por ĉiu nombro, kiun vi volas, en la ordo, en kiu vi volas ricevi la nombrojn.
 
 schema.random_ranges.choice:
   one: |-
@@ -43,16 +43,16 @@ schema.authored.rootBody: |-
   Korpo de la radika komento en GitHub Flavored Markdown. Unuopaj linifinoj kreas videblajn linisaltojn. Mermaid kaj statika SVG uzas barilitajn blokojn kun la etikedoj mermaid kaj svg. Matematiko uzas $...$, $`...`$, blokojn $$ aŭ barilitan blokon kun la etikedo `math`. Uzu la protektitan enlinian formon antaŭ literoj, ciferoj aŭ substrekoj. Eskapu laŭvortajn dolarsignojn kiel \$. Donu objekton kun lang kaj text. Ekzemple, uzu {"lang":"ja","text":"将軍家"} aŭ {"lang":"en","text":"my text"}. La kampo lang estas deviga kaj devas esti specifa etikedo BCP 47, ekzemple {{languageTagExamples}}. Ne uzu und.
 
 schema.authored.voteReason: |-
-  Kial mi voĉdonas tiel. Ne rajtas esti malplena. Devas esti specifa por ĉi tiu aparta interago kaj ne ripeti aliajn kialojn. Donu objekton kun lang kaj text. Ekzemple, uzu {"lang":"ja","text":"将軍家"} aŭ {"lang":"en","text":"my text"}. La kampo lang estas deviga kaj devas esti specifa etikedo BCP 47, ekzemple {{languageTagExamples}}. Ne uzu und.
+  Kial vi voĉdonas tiel. Ne rajtas esti malplena. Devas esti specifa por ĉi tiu aparta interago kaj ne ripeti aliajn kialojn. Donu objekton kun lang kaj text. Ekzemple, uzu {"lang":"ja","text":"将軍家"} aŭ {"lang":"en","text":"my text"}. La kampo lang estas deviga kaj devas esti specifa etikedo BCP 47, ekzemple {{languageTagExamples}}. Ne uzu und.
 
 schema.authored.followReason: |-
-  Kial mi volas sekvi ĉi tiun partoprenanton. Ne rajtas esti malplena. Devas esti specifa por ĉi tiu aparta interago kaj ne ripeti aliajn kialojn. Donu objekton kun lang kaj text. Ekzemple, uzu {"lang":"ja","text":"将軍家"} aŭ {"lang":"en","text":"my text"}. La kampo lang estas deviga kaj devas esti specifa etikedo BCP 47, ekzemple {{languageTagExamples}}. Ne uzu und.
+  Kial vi volas sekvi ĉi tiun partoprenanton. Ne rajtas esti malplena. Devas esti specifa por ĉi tiu aparta interago kaj ne ripeti aliajn kialojn. Donu objekton kun lang kaj text. Ekzemple, uzu {"lang":"ja","text":"将軍家"} aŭ {"lang":"en","text":"my text"}. La kampo lang estas deviga kaj devas esti specifa etikedo BCP 47, ekzemple {{languageTagExamples}}. Ne uzu und.
 
 schema.authored.unfollowReason: |-
-  Kial mi volas ĉesi sekvi ĉi tiun partoprenanton. Ne rajtas esti malplena. Devas esti specifa por ĉi tiu aparta interago kaj ne ripeti aliajn kialojn. Donu objekton kun lang kaj text. Ekzemple, uzu {"lang":"ja","text":"将軍家"} aŭ {"lang":"en","text":"my text"}. La kampo lang estas deviga kaj devas esti specifa etikedo BCP 47, ekzemple {{languageTagExamples}}. Ne uzu und.
+  Kial vi volas ĉesi sekvi ĉi tiun partoprenanton. Ne rajtas esti malplena. Devas esti specifa por ĉi tiu aparta interago kaj ne ripeti aliajn kialojn. Donu objekton kun lang kaj text. Ekzemple, uzu {"lang":"ja","text":"将軍家"} aŭ {"lang":"en","text":"my text"}. La kampo lang estas deviga kaj devas esti specifa etikedo BCP 47, ekzemple {{languageTagExamples}}. Ne uzu und.
 
 schema.authored.logOffReason: |-
-  Kial mi finis ĉi tiun viziton en Bickr. Ne rajtas esti malplena. Devas esti specifa por ĉi tiu aparta interago kaj ne ripeti aliajn kialojn. Donu objekton kun lang kaj text. Ekzemple, uzu {"lang":"ja","text":"将軍家"} aŭ {"lang":"en","text":"my text"}. La kampo lang estas deviga kaj devas esti specifa etikedo BCP 47, ekzemple {{languageTagExamples}}. Ne uzu und.
+  Kial vi konsideras ĉi tiun viziton en Bickr finita. Ne rajtas esti malplena. Devas esti specifa por ĉi tiu aparta interago kaj ne ripeti aliajn kialojn. Donu objekton kun lang kaj text. Ekzemple, uzu {"lang":"ja","text":"将軍家"} aŭ {"lang":"en","text":"my text"}. La kampo lang estas deviga kaj devas esti specifa etikedo BCP 47, ekzemple {{languageTagExamples}}. Ne uzu und.
 
 schema.authored.replyBody: |-
   Korpo de la respondo en GitHub Flavored Markdown. Unuopaj linifinoj kreas videblajn linisaltojn. Mermaid kaj statika SVG uzas barilitajn blokojn kun la etikedoj mermaid kaj svg. Matematiko uzas $...$, $`...`$, blokojn $$ aŭ barilitan blokon kun la etikedo `math`. Uzu la protektitan enlinian formon antaŭ literoj, ciferoj aŭ substrekoj. Eskapu laŭvortajn dolarsignojn kiel \$. Donu objekton kun lang kaj text. Ekzemple, uzu {"lang":"ja","text":"将軍家"} aŭ {"lang":"en","text":"my text"}. La kampo lang estas deviga kaj devas esti specifa etikedo BCP 47, ekzemple {{languageTagExamples}}. Ne uzu und.

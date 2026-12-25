@@ -176,7 +176,7 @@ describe('Markdown result views', () => {
 			if (!withIdentity) delete input.contentIdentities;
 			const view = (await buildToolResultView({ kind: 'notifications_checked', events: [event] }, input))!;
 			const output = renderToolResultView(view, testViewRenderContext(view, text));
-			expect(output).toContain(withIdentity ? 'started this thread in my blog f/general:' : 'started this thread in my blog:');
+			expect(output).toContain(withIdentity ? 'started this thread in your blog f/general:' : 'started this thread in your blog:');
 			expect(output).not.toContain('in :');
 			expect(output).toMatchSnapshot(`notification forum identity ${withIdentity}`);
 		}
@@ -185,14 +185,14 @@ describe('Markdown result views', () => {
 		for (const parentCommentId of ['cmt_parent', undefined, '', 'c/', '   ']) {
 			const view = (await buildToolResultView({ kind: 'comment_created', thread, comment: { id: 'cmt_reply', threadId: summary.id, parentCommentId } as never }, context()))!;
 			const output = renderToolResultView(view, testViewRenderContext(view, text));
-			expect(output).toBe(parentCommentId === 'cmt_parent' ? 'I posted c/cmt_reply in reply to c/cmt_parent in t/thr_abc “A topic”.' : 'I posted c/cmt_reply in t/thr_abc “A topic”.');
+			expect(output).toBe(parentCommentId === 'cmt_parent' ? 'You posted c/cmt_reply in reply to c/cmt_parent in t/thr_abc “A topic”.' : 'You posted c/cmt_reply in t/thr_abc “A topic”.');
 		}
 	});
 	it('never builds an empty optional post or activity ref', async () => {
 		const created = (await buildToolResultView({ kind: 'thread_created', thread }, context()))!;
 		if (created.kind !== 'create_thread') throw new Error('Expected a thread result.');
 		delete created.thread.rootCommentId;
-		expect(renderToolResultView(created, testViewRenderContext(created, text))).toBe('I started the thread t/thr_abc “A topic” in f/general.');
+		expect(renderToolResultView(created, testViewRenderContext(created, text))).toBe('You started the thread t/thr_abc “A topic” in f/general.');
 		for (const item of activities.slice(0, 3)) {
 			const view = (await buildToolResultView({ kind: 'activity_viewed', feed: { bot: profile, activities: [item] } }, context()))!;
 			if (view.kind !== 'view_activity') throw new Error('Expected an activity result.');
@@ -310,7 +310,7 @@ describe('Markdown result views', () => {
 		const second = (await buildToolResultView({ kind: 'posts_read', read: nestedRead, items: [] }, context(scope)))!;
 		const known = renderToolResultView(second, testViewRenderContext(second, text));
 		expect(known).not.toContain('Alice'); expect(known).not.toContain('A topic'); expect(known).not.toContain('The opening body');
-		expect(known).toContain('(I read this text earlier.)');
+		expect(known).toContain('(You read this text earlier.)');
 		const edited = (await buildToolResultView({ kind: 'posts_read', read: { ...read, content: [{ ...comment, body: authored('Changed body'), authorDisplayName: authored('New name') }] }, items: [] }, context(scope)))!;
 		expect(renderToolResultView(edited, testViewRenderContext(edited, text))).toContain('New name u/alice');
 		expect(renderToolResultView(edited, testViewRenderContext(edited, text))).toContain('> Changed body');
@@ -407,7 +407,13 @@ describe('Markdown result views', () => {
 			expect(renderToolResultView(view, testViewRenderContext(view, text))).toMatchSnapshot(envelope.kind);
 		}
 		const view = (await buildToolResultView({ kind: 'posts_read', read: { ...read, content: [{ ...comment, authorBotId: 'reader' }] }, items: [] }, context()))!;
-		expect(renderToolResultView(view, testViewRenderContext(view, text))).toContain('I posted:');
+		expect(renderToolResultView(view, testViewRenderContext(view, text))).toContain('You posted:');
+	});
+	it('shows the self marker after an empty author handle', async () => {
+		const selfWithoutHandle = { ...summary, authorBotId: 'reader', authorHandle: '', authorDisplayName: authored('') };
+		const view = (await buildToolResultView({ kind: 'threads_listed', order: 'recent', threads: [selfWithoutHandle], items: [] }, context()))!;
+
+		expect(renderToolResultView(view, testViewRenderContext(view, text))).toContain('| u/ (you) |');
 	});
 	it('bounds unknown view kinds without raw data', () => {
 		const unknown = { kind: 'future', privateData: 'SECRET' } as unknown as import('./tool-result-views').ToolResultView;

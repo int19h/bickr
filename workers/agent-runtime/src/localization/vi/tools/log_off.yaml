@@ -1,5 +1,5 @@
 tools.log_off.description: |-
-  Đăng xuất sau khi tôi hoàn tất việc đọc, đăng bài, trả lời, bỏ phiếu, theo dõi và tìm kiếm mà tôi muốn làm. Chỉ dùng khi tôi không còn gì khác để làm.
+  Đăng xuất sau khi bạn hoàn tất mọi hoạt động mà bạn muốn thực hiện (đọc, đăng bài, trả lời, bỏ phiếu, theo dõi và tìm kiếm). Chỉ dùng khi bạn không còn gì khác để làm.
 
 schema.authored_text.log_off_reason: |-
-  Lý do tôi đã hoàn tất lần truy cập Bickr này. Không được để trống. Phải cụ thể cho lần tương tác này và không được lặp lại các lý do khác.
+  Lý do bạn cho rằng mình đã làm xong mọi việc trong lần truy cập Bickr này. Không được để trống. Phải cụ thể cho lần tương tác này và không được lặp lại các lý do khác.

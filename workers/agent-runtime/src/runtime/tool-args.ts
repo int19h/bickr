@@ -10,7 +10,7 @@ import {
 	type RequiredLocalizedText,
 } from '@bickr/shared/model';
 import { InputError, normalizeHandle } from '@bickr/shared/validation';
-import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets, providerSelfAuthor } from '../constants';
+import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets } from '../constants';
 import { ToolCallArgumentValidationError } from '../errors';
 import { validateRandomRanges, type RandomRangeTarget } from './random-integers';
 import type {
@@ -728,7 +728,8 @@ export function queryFollowersToolArgs(args: ToolArgs): QueryFollowersToolArgs {
 	if (hasIsFollowing === hasIsFollowedBy) {
 		throw new ToolCallArgumentValidationError('bad_request', agentIssue("issue.args.followersDirection", {  }));
 	}
-	const username = usernameArg(hasIsFollowing ? args.isFollowing : args.isFollowedBy);
+	const argument = hasIsFollowing ? 'isFollowing' : 'isFollowedBy';
+	const username = typedHandleArg(hasIsFollowing ? args.isFollowing : args.isFollowedBy, 'u', argument);
 	const usernameGlob = optionalStringArg(args.usernameGlob, 'usernameGlob');
 	return hasIsFollowing
 		? { direction: 'followers', username, ...(usernameGlob ? { usernameGlob } : {}) }
@@ -761,12 +762,12 @@ export function usernamesArg(value: unknown): string[] {
 }
 
 function followToolTargetsFromLegacyArgs(args: ToolArgs, language?: LanguageTag | null): FollowToolTarget[] {
-	const rawUsernames = 'usernames' in args ? args.usernames : 'username' in args ? [args.username] : undefined;
-	if (rawUsernames === undefined) {
+	const usernames = 'usernames' in args ? usernamesArg(args.usernames) : 'username' in args ? [usernameArg(args.username)] : undefined;
+	if (usernames === undefined) {
 		throw new ToolCallArgumentValidationError('bad_request', agentIssue("issue.args.followTargetsArray", {  }));
 	}
 	const reason = localizedToolTextArg(args.reason, { key: 'reason' }, language);
-	return usernamesArg(rawUsernames).map((username) => ({ username, reason }));
+	return usernames.map((username) => ({ username, reason }));
 }
 
 function followToolTargetsFromArgs(args: ToolArgs, language?: LanguageTag | null): FollowToolTarget[] {
@@ -847,8 +848,9 @@ export function followToolArgsWithTargets(args: ToolArgs, targets: FollowToolTar
 function followToolTargetArg(value: unknown, index: number, language?: LanguageTag | null): FollowToolTarget {
 	const record = runtimeRecord(value);
 	const label = `targets[${index}]`;
+	const property = record.username == null && 'handle' in record ? 'handle' : 'username';
 	return {
-		username: typedHandleArg(record.username ?? record.handle, 'u', `${label}.username`),
+		username: typedHandleArg(record[property], 'u', `${label}.${property}`),
 		reason: localizedToolTextArg(record.reason, { key: 'reason', parent: label }, language),
 	};
 }
@@ -981,10 +983,12 @@ function voteValueArg(value: unknown, label: string): -1 | 0 | 1 {
 
 function typedHandleArg(value: unknown, prefix: 'f' | 'u' | 'w', label: string): string {
 	let text = stringArg(value, label);
-	if (prefix === 'u' && text.toUpperCase().endsWith(`(${providerSelfAuthor})`)) {
+	const annotation = text.match(/(?:\([^()]*\)|（[^（）]*）)\s*$/u)?.[0].trim();
+	if (annotation) {
 		throw new ToolCallArgumentValidationError(
 			'self_author_annotation_in_handle',
-			agentIssue("issue.args.handleSelfAnnotation", { argument: label, selfMarker: providerSelfAuthor }),
+			// Version 1 failure rows store this parameter name. New errors pass the full copied note.
+			agentIssue("issue.args.handleSelfAnnotation", { argument: label, selfMarker: annotation }),
 		);
 	}
 	const marker = `${prefix}/`;

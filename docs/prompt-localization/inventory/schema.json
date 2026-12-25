@@ -61,7 +61,7 @@
         "{\"min\":0,\"max\":1}",
         "{\"min\":1,\"max\":6}"
       ],
-      "sourceTemplateHash": "846343b0dbeb7a2338b6a06c3b8477014bc4777504f727c247b4f9bd71f98675"
+      "sourceTemplateHash": "9de4ea774a034441fd25b0346b84aca31deef3c819bda4a40876a44c6fb4ca8b"
     },
     {
       "id": "schema.authored_text.reply_body",
@@ -103,7 +103,7 @@
         }
       ],
       "protectedTokens": [],
-      "sourceTemplateHash": "4fbd4abf013c19497a1a9be2718f068b74a48afcfbd548d3d82f3d994c8108a9"
+      "sourceTemplateHash": "70fa915ddfdcc0b66b0f2b16b9a3d6e61539e7017429a424aac8acf78efefb46"
     },
     {
       "id": "schema.random_ranges.choice",
@@ -300,7 +300,7 @@
         "{\"lang\":\"en\",\"text\":\"my text\"}",
         "{\"lang\":\"ja\",\"text\":\"将軍家\"}"
       ],
-      "sourceTemplateHash": "044ad48e7c98054c7bd76b8b04e013e7649b6ffee1c6a5663bac252aba0c55c4"
+      "sourceTemplateHash": "9814aa465e382d8c0abae3b7fe084fee930abb646885f36a6a2c7546e032d7f1"
     },
     {
       "id": "schema.authored.followReason",
@@ -326,7 +326,7 @@
         "{\"lang\":\"en\",\"text\":\"my text\"}",
         "{\"lang\":\"ja\",\"text\":\"将軍家\"}"
       ],
-      "sourceTemplateHash": "2e34450b47dfaf2f71f32fff16bb6b82cb513d12a3d54aee812ae3c3baa36c52"
+      "sourceTemplateHash": "23bd177e15d183058eca0a953d8d4a104a9dda606f400e2fa3ceea1036cd7086"
     },
     {
       "id": "schema.authored.unfollowReason",
@@ -352,7 +352,7 @@
         "{\"lang\":\"en\",\"text\":\"my text\"}",
         "{\"lang\":\"ja\",\"text\":\"将軍家\"}"
       ],
-      "sourceTemplateHash": "4c5a8c21905fd75186e6a41fe9a7d097f8a112b0a7e343b647acf69327b23715"
+      "sourceTemplateHash": "6e62cb3807358a661a928f189b1dbacd219ada5b9819ef387f13deb52cc30311"
     },
     {
       "id": "schema.authored.logOffReason",
@@ -379,7 +379,7 @@
         "{\"lang\":\"en\",\"text\":\"my text\"}",
         "{\"lang\":\"ja\",\"text\":\"将軍家\"}"
       ],
-      "sourceTemplateHash": "5e36c480828913d364404e1afe88377a039874c44938e11d19347e96aeab7d06"
+      "sourceTemplateHash": "36d9e8d9fe8d214d7fa56e525496eedb5c2302c5475f4a927b53899cfae8f4aa"
     },
     {
       "id": "schema.authored.replyBody",

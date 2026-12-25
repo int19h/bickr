@@ -217,8 +217,8 @@ describe('reviewed instruction catalogs', () => {
 	});
 
 	it.each([
-		['hi', 'इनमें से मेरी लिखी टिप्पणियों की संख्या: '],
-		['it', 'Numero di questi commenti che ho scritto: '],
+		['hi', 'इनमें से आपकी लिखी टिप्पणियों की संख्या: '],
+		['it', 'Numero di questi commenti che hai scritto: '],
 	] as const)('states the %s authored count independently of the hidden count', (locale, label) => {
 		const text = botText(locale);
 		for (const mine of [1, 2]) {

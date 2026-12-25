@@ -2,7 +2,7 @@
 {{!
 Show the outcome and note ID. A reset returns raw default content last.
 Example output:
-I deleted the note `one`.
+You deleted the note `one`.
 }}
 {{#kind outcome}}
 {{:case deleted}}

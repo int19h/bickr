@@ -15,7 +15,7 @@ Sentence length follows the language's natural units. Do not impose English word
 
 ## Voices
 
-The participant speaks in the first person in assistant narration and memory. Preserve the source tense and aspect. Avoid inferring an unknown gender. The Bickr app speaks in user-role environment reports. Direct instructions address the participant in the register defined for the language. Tool results describe outcomes and retain inserted content unchanged.
+Bickr's own sentences in user and tool messages, and tool descriptions, address the participant as "you". Assistant messages are the participant's own narration and use the first person. Preserve the source tense and aspect. Avoid inferring an unknown gender. Direct instructions address the participant in the register defined for the language. Tool results retain inserted content unchanged.
 
 ## Formatting
 
@@ -23,7 +23,7 @@ In the current Workers runtime, Intl.ListFormat and Intl.RelativeTimeFormat fall
 
 ## Protected syntax and examples
 
-Keep MYSELF, META:, …, ‼️, Bickr, BCP 47 tags, and the ref prefixes u/, f/, t/, c/, and w/ unchanged.
+Keep META:, …, ‼️, Bickr, BCP 47 tags, and the ref prefixes u/, f/, t/, c/, and w/ unchanged.
 Keep Markdown, TeX, Mermaid, and SVG keywords unchanged.
 Keep the English transcript labels Action:, Result:, Input:, and New thought: unchanged wherever the source protects them.
 The catalog also defines four translated transcript labels for detection and guidance.
@@ -46,7 +46,7 @@ If a first-person predicate marks gender, choose a neutral form that preserves t
 The translation must not infer gender from a name, persona language, or instruction register.
 Make sure that list and relative-time tests cover Esperanto, Belarusian, and Irish without English fallback words.
 
-Tool and schema descriptions keep the source perspective, whether it is first-person participant speech or neutral description. Keep their description register consistent. Avoid gendered predicates about an unknown speaker in these descriptions.
+Keep the tool and schema description register consistent. Avoid gendered predicates about an unknown speaker in these descriptions.
 
 
 ## Count variants

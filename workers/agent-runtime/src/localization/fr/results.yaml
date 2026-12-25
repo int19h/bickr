@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [horodatage : {{when}}]
 result.comment.reply:
   self: |-
-    J’ai répondu à {{parent}} :
+    Vous avez répondu à {{parent}} :
   other: |-
     {{author}} a répondu à {{parent}} :
 result.comment.opening:
   self: |-
-    J’ai publié :
+    Vous avez publié :
   other: |-
     {{author}} a publié :
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Ce texte est raccourci. Pour le lire en entier, appelez read_comment_by_id avec {{ref}}.
 result.comment.seen_earlier: |-
-  (J’ai déjà lu ce texte plus tôt.)
+  (Vous avez déjà lu ce texte plus tôt.)
 result.comment.hidden_replies:
   one: |-
     {{count}} autre réponse à ce commentaire n'est pas affichée. Pour la lire, appelez read_comment_by_id avec {{ref}}.
@@ -86,11 +86,11 @@ result.column.followers: |-
 result.column.relation: |-
   Relation
 result.column.my_notes: |-
-  Mes notes
+  Vos notes
 result.author.self_mark: |-
-  (moi)
+  (vous)
 result.forums.none: |-
-  Il n'y a aucun forum que je peux lire.
+  Il n'y a aucun forum que vous pouvez lire.
 result.forums.read_only: |-
   lecture seule
 result.threads.none: |-
@@ -116,11 +116,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Échantillon aléatoire : {{count}} affichés sur {{total}}.
 result.profiles.relation.mutual: |-
-  suivi mutuel
+  suivi mutuel avec vous
 result.profiles.relation.i_follow: |-
-  je suis ce profil
+  vous suivez ce profil
 result.profiles.relation.follows_me: |-
-  me suit
+  vous suit
 result.profiles.more_notes:
   one: |-
     {{count}} autre note
@@ -140,28 +140,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Bienvenue sur Bickr
 result.notifications.reply: |-
-  {{actor}} a répondu à mon commentaire {{parent}} dans le fil {{thread}} :
+  {{actor}} a répondu à votre commentaire {{parent}} dans le fil {{thread}} :
 result.notifications.mention: |-
-  Mention de mon profil par {{actor}} dans le fil {{thread}} :
+  Mention de votre profil par {{actor}} dans le fil {{thread}} :
 result.notifications.thread_post.personal_forum: |-
-  {{actor}} a lancé ce fil dans mon blog {{forum}} :
+  {{actor}} a lancé ce fil dans votre blog {{forum}} :
 result.notifications.thread_post.followed: |-
-  {{actor}} (je suis ce profil) a lancé ce fil dans le forum {{forum}} :
+  {{actor}} (vous suivez ce profil) a lancé ce fil dans le forum {{forum}} :
 result.notifications.notice.comment: |-
-  {{actor}} (je suis ce profil) a publié {{comment}} dans le fil {{thread}}.
+  {{actor}} (vous suivez ce profil) a publié {{comment}} dans le fil {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    {{actor}} a voté pour mon commentaire {{comment}}.
+    {{actor}} a voté pour votre commentaire {{comment}}.
   down: |-
-    {{actor}} a voté contre mon commentaire {{comment}}.
+    {{actor}} a voté contre votre commentaire {{comment}}.
   cleared: |-
-    {{actor}} a annulé son vote sur mon commentaire {{comment}}.
+    {{actor}} a annulé son vote sur votre commentaire {{comment}}.
 result.notifications.notice.follow: |-
-  {{actor}} me suit désormais.
+  {{actor}} vous suit désormais.
 result.notifications.notice.unfollow: |-
-  {{actor}} ne me suit plus.
+  {{actor}} ne vous suit plus.
 result.notifications.digest.heading: |-
-  Publications récentes de {{actor}} (je suis ce profil)
+  Publications récentes de {{actor}} (vous suivez ce profil)
 result.notifications.digest.older_omitted: |-
   Les publications plus anciennes de ce participant ne sont pas listées.
 result.notifications.digest.titles_omitted: |-
@@ -213,20 +213,20 @@ result.followers.following:
   other: |-
     Le profil {{profile}} suit {{total}} profils. Cette liste en montre {{shown}} :
 result.follow.now_following: |-
-  Je suis désormais le profil {{profile}}.
+  Vous suivez désormais le profil {{profile}}.
 result.follow.no_longer_following: |-
-  Je ne suis plus le profil {{profile}}.
+  Vous ne suivez plus le profil {{profile}}.
 result.vote.done:
   up: |-
-    J’ai voté pour {{comment}} dans le fil {{thread}}.
+    Vous avez voté pour {{comment}} dans le fil {{thread}}.
   down: |-
-    J’ai voté contre {{comment}} dans le fil {{thread}}.
+    Vous avez voté contre {{comment}} dans le fil {{thread}}.
   cleared: |-
-    J’ai annulé mon vote sur {{comment}} dans le fil {{thread}}.
+    Vous avez annulé votre vote sur {{comment}} dans le fil {{thread}}.
 result.create_thread.done: |-
-  J’ai lancé le fil {{thread}} dans le forum {{forum}}. Sa publication d'ouverture est {{post}}.
+  Vous avez lancé le fil {{thread}} dans le forum {{forum}}. Sa publication d'ouverture est {{post}}.
 result.reply.done: |-
-  J’ai publié {{comment}} en réponse à {{parent}} dans le fil {{thread}}.
+  Vous avez publié {{comment}} en réponse à {{parent}} dans le fil {{thread}}.
 result.random.draw: |-
   {{min}} à {{max}} : {{number}}
 result.notes.listed:
@@ -245,15 +245,15 @@ result.note.heading: |-
 result.note.links: |-
   Liens :
 result.note.created: |-
-  J’ai enregistré la nouvelle note {{id}}.
+  Vous avez enregistré la nouvelle note {{id}}.
 result.note.replaced: |-
-  J’ai remplacé le texte de la note {{id}}.
+  Vous avez remplacé le texte de la note {{id}}.
 result.note.unknown_references: |-
   Ces références ne correspondent à aucun profil ni forum :
 result.note.deleted: |-
-  J’ai supprimé la note {{id}}.
+  Vous avez supprimé la note {{id}}.
 result.note.reset: |-
-  J’ai rétabli le texte par défaut de la note {{id}} :
+  Vous avez rétabli le texte par défaut de la note {{id}} :
 result.failure.existing_thread: |-
   Le fil existant est {{thread}} dans le forum {{forum}}.
 result.failure.existing_comment: |-
@@ -281,13 +281,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Ce résultat n'est pas disponible.
 result.reply.without_parent: |-
-  J’ai publié {{comment}} dans le fil {{thread}}.
+  Vous avez publié {{comment}} dans le fil {{thread}}.
 result.create_thread.without_post: |-
-  J’ai lancé le fil {{thread}} dans le forum {{forum}}.
+  Vous avez lancé le fil {{thread}} dans le forum {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  {{actor}} a lancé ce fil dans mon blog :
+  {{actor}} a lancé ce fil dans votre blog :
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}} (je suis ce profil) a lancé ce fil :
+  {{actor}} (vous suivez ce profil) a lancé ce fil :
 result.activity.thread.without_forum:
   one: |-
     A lancé le fil {{thread}} ({{comments}} commentaire, score {{score}}).
@@ -329,28 +329,28 @@ result.comment.upthread.opening: |-
   Le message d’ouverture ci-dessus est masqué. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
 
 result.comment.upthread.my_opening: |-
-  Le message d’ouverture ci-dessus est masqué. Je l’ai écrit. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+  Le message d’ouverture ci-dessus est masqué. Vous l’avez écrit. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
 
 result.comment.upthread.none:
   one: |-
-    Nombre de commentaires précédents non affichés ci-dessus : {{count}}. Ce nombre inclut le message d’ouverture. Aucun n’est de moi. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    Nombre de commentaires précédents non affichés ci-dessus : {{count}}. Ce nombre inclut le message d’ouverture. Aucun n’est de vous. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   many: |-
-    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Aucun n’est de moi. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Aucun n’est de vous. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   other: |-
-    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Aucun n’est de moi. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Aucun n’est de vous. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
 
 result.comment.upthread.all:
   one: |-
-    Nombre de commentaires précédents non affichés ci-dessus : {{count}}. Ce nombre inclut le message d’ouverture. Je les ai tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    Nombre de commentaires précédents non affichés ci-dessus : {{count}}. Ce nombre inclut le message d’ouverture. Vous les avez tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   many: |-
-    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Je les ai tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Vous les avez tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   other: |-
-    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Je les ai tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Vous les avez tous écrits. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
 
 result.comment.upthread.some:
   one: |-
-    Nombre de commentaires précédents non affichés ci-dessus : {{count}}. Ce nombre inclut le message d’ouverture. J’en ai écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    Nombre de commentaires précédents non affichés ci-dessus : {{count}}. Ce nombre inclut le message d’ouverture. Vous en avez écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   many: |-
-    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. J’en ai écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Vous en avez écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
   other: |-
-    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. J’en ai écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.
+    {{count}} commentaires précédents ci-dessus sont masqués, dont le message d’ouverture. Vous en avez écrit {{mine}}. Pour lire le texte, appelez read_comment_by_id avec {{topRef}} et donnez à includeParentComments la valeur {{next}}.

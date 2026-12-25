@@ -3,9 +3,9 @@
 Show new names before their handles. Omit known bios. Only the reader can see their note IDs.
 Relations replace two boolean flags. Omit internal owner and avatar fields.
 Example output:
-| Profile | Bio | Followers | Relation | My notes |
+| Profile | Bio | Followers | Relation | Your notes |
 |---|---|---|---|---|
-| Alice u/alice | Hello | 3 | I follow them | `PLAN` |
+| Alice u/alice | Hello | 3 | you follow them | `PLAN` |
 }}
 {{#if page}}
 {{page | text}}

@@ -1183,7 +1183,7 @@ describe("Tick flow", () => {
 		expect(result).toContain('c/cmt_seen');
 		expect(result).toContain('c/cmt_parent');
 		expect(result).toContain(`u/${referencedProfile.handle}`);
-		expect(result).toContain('(I read this text earlier.)');
+		expect(result).toContain('(You read this text earlier.)');
 		expect(result).toContain('> This new comment should be shown once.');
 		expect(result.match(/Already scoped thread/g)).toHaveLength(1);
 		expect(result).not.toContain('sourceObjectId');
@@ -1299,7 +1299,7 @@ describe("Tick flow", () => {
 		expect(result).toContain('c/cmt_drop_0');
 		expect(result).not.toContain('c/cmt_drop_7');
 		expect(result).toContain(replier.username);
-		expect(result).toContain('replied to my comment c/cmt_mine_0');
+		expect(result).toContain('replied to your comment c/cmt_mine_0');
 		expect(result).not.toContain('My comment 0 stays whole.');
 		expect(result).toContain('> Comment 0 stays whole.');
 		expect(result).not.toContain('…');
@@ -1911,9 +1911,9 @@ describe("Tick flow", () => {
 		const result = resultTextForTool(built, 'read_comment_by_id');
 		expect(result).toContain('## t/thr_self_spotlight');
 		expect(result).toContain('### c/cmt_self_root');
-		expect(result).toContain('I posted:');
+		expect(result).toContain('You posted:');
 		expect(result).toMatch(/^### c\/cmt_self_reply \[timestamp: [^\]\n]+\] \(focused\)$/mu);
-		expect(result).toContain('I replied to c/cmt_other_reply:');
+		expect(result).toContain('You replied to c/cmt_other_reply:');
 		expect(result).toContain(`u/${otherProfile.handle}`);
 		expect(result).not.toContain(selfProfile.id);
 	});

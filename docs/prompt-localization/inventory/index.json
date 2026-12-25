@@ -1,7 +1,7 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "sourceUnitCount": 557,
-  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "baseCommit": "cd3c3d2db56d1ab7281a11bfbfc37eafac2ea62a",
   "groups": [
     {
@@ -861,6 +861,292 @@
       "reviewedDraftCommit": "f1203acb222ddb566d2d8a24b3f4085c4b2ff559",
       "reportHash": "da1bbdb4ed4a385c9237e95fb6699bc497339010258f2192295c3c7ab226eadf",
       "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+    },
+    {
+      "task": "address-participant",
+      "date": "2026-12-24",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
+      "changedUnits": [
+        "issue.args.handleSelfAnnotation",
+        "read.context.basic",
+        "read.context.collapsed",
+        "read.context.collapsed_and_trimmed",
+        "read.context.trimmed",
+        "read.focus.description",
+        "result.author.self_mark",
+        "result.column.my_notes",
+        "result.comment.opening",
+        "result.comment.reply",
+        "result.comment.seen_earlier",
+        "result.comment.upthread.all",
+        "result.comment.upthread.my_opening",
+        "result.comment.upthread.none",
+        "result.comment.upthread.some",
+        "result.create_thread.done",
+        "result.create_thread.without_post",
+        "result.follow.no_longer_following",
+        "result.follow.now_following",
+        "result.forums.none",
+        "result.note.created",
+        "result.note.deleted",
+        "result.note.replaced",
+        "result.note.reset",
+        "result.notifications.digest.heading",
+        "result.notifications.mention",
+        "result.notifications.notice.comment",
+        "result.notifications.notice.follow",
+        "result.notifications.notice.unfollow",
+        "result.notifications.notice.vote",
+        "result.notifications.reply",
+        "result.notifications.thread_post.followed",
+        "result.notifications.thread_post.followed.without_forum",
+        "result.notifications.thread_post.personal_forum",
+        "result.notifications.thread_post.personal_forum.without_forum",
+        "result.profiles.relation.follows_me",
+        "result.profiles.relation.i_follow",
+        "result.profiles.relation.mutual",
+        "result.reply.done",
+        "result.reply.without_parent",
+        "result.vote.done",
+        "schema.authored_text.follow_reason",
+        "schema.authored_text.log_off_reason",
+        "schema.authored_text.unfollow_reason",
+        "schema.authored_text.vote_reason",
+        "schema.authored.followReason",
+        "schema.authored.logOffReason",
+        "schema.authored.unfollowReason",
+        "schema.authored.voteReason",
+        "schema.random_ranges.list",
+        "system.identity",
+        "tool.log_off.finished",
+        "tools.draw_random_integers.description",
+        "tools.follow_profile.description",
+        "tools.list_accessible_forums.description",
+        "tools.list_notes.description",
+        "tools.log_off.description",
+        "tools.make_additional_reply_to_the_same_comment.description",
+        "tools.query_followers.properties.isFollowedBy.description",
+        "tools.query_followers.properties.isFollowing.description",
+        "tools.unfollow_profile.description",
+        "tools.view_profiles.description"
+      ],
+      "additionalCatalogUnits": [
+        "result.activity.vote",
+        "result.activity.vote.without_thread",
+        "result.column.bio",
+        "tools.vote.description"
+      ],
+      "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "sourceFreeze": "Address the participant as \"you\" across all 62 changed tool-result, user-message, tool-description, and schema-description units while leaving \"assistant\"-role narration in the first person. Include parentheses in result.author.self_mark directly, simplify system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, make mutual follow unambiguous, and replace omittedMyNoteIdCount in tools.view_profiles.description with plain prose.",
+      "review": "Round 1 screening (muse-wonder) and full review (codex-astra) at 7a86d06c2fed54e87828e35abca129443c8e9c34 approved 50 of the 62 changed units unchanged across all 18 locales (Irish as best effort). Round 2 screening (muse-wonder) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 18 locales (including the earlier wording of Italian schema.authored.logOffReason), and full review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 keys across 17 locales plus 15 of 16 in Italian, specifying verbatim the final text of Italian schema.authored.logOffReason to align its third sentence with the already-reviewed schema.authored_text.log_off_reason. Round 3 adopts that exact Italian text without claiming a subsequent review read and closes all pending keys. Irish remains best effort with four recorded uncertainties.",
+      "draftReview": {
+        "reviewedDraftCommit": "7a86d06c2fed54e87828e35abca129443c8e9c34",
+        "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+        "verdict": "changes_required",
+        "scope": "Screening approved 17 locales and requested one Arabic phrasing fix in tool.log_off.finished. Full review approved ar, ga (best effort), ko, tr, and zh and requested fixes in be, da, de (including result.column.bio), eo, fr, hi (including the mutual-follow quotation in hi.json), id, it, ja, pt, ru, uk, and vi. Round 2 also audited all four defect classes and result.column.bio across all 18 locales.",
+        "reviewerSessions": [
+          {
+            "reviewer": "muse-wonder",
+            "seat": "voice-wonder",
+            "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1",
+            "verdict": "changes_required",
+            "reportHash": "cb4aa2604c623d7f83933d9509833cdfeb88172bd5585a69fff34bd3dbcc2491"
+          },
+          {
+            "reviewer": "codex-astra",
+            "seat": "voice-astra",
+            "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d",
+            "verdict": "changes_required",
+            "reportHash": "ad793268366ab56e8d2b7c6a3a1bf804d3fd11cad50ebc235df6586ab19f4a44"
+          }
+        ],
+        "approvedUnits": [
+          "issue.args.handleSelfAnnotation",
+          "read.context.basic",
+          "read.context.collapsed",
+          "read.context.collapsed_and_trimmed",
+          "read.context.trimmed",
+          "read.focus.description",
+          "result.author.self_mark",
+          "result.column.my_notes",
+          "result.comment.opening",
+          "result.comment.reply",
+          "result.comment.seen_earlier",
+          "result.comment.upthread.all",
+          "result.comment.upthread.my_opening",
+          "result.comment.upthread.none",
+          "result.comment.upthread.some",
+          "result.create_thread.done",
+          "result.create_thread.without_post",
+          "result.follow.no_longer_following",
+          "result.follow.now_following",
+          "result.forums.none",
+          "result.note.created",
+          "result.note.deleted",
+          "result.note.replaced",
+          "result.note.reset",
+          "result.notifications.digest.heading",
+          "result.notifications.mention",
+          "result.notifications.notice.comment",
+          "result.notifications.notice.follow",
+          "result.notifications.notice.unfollow",
+          "result.notifications.reply",
+          "result.notifications.thread_post.followed",
+          "result.notifications.thread_post.followed.without_forum",
+          "result.notifications.thread_post.personal_forum",
+          "result.notifications.thread_post.personal_forum.without_forum",
+          "result.profiles.relation.follows_me",
+          "result.profiles.relation.i_follow",
+          "result.profiles.relation.mutual",
+          "result.reply.done",
+          "result.reply.without_parent",
+          "schema.authored_text.follow_reason",
+          "schema.authored_text.unfollow_reason",
+          "schema.authored_text.vote_reason",
+          "schema.authored.followReason",
+          "schema.authored.unfollowReason",
+          "schema.authored.voteReason",
+          "schema.random_ranges.list",
+          "tools.draw_random_integers.description",
+          "tools.list_accessible_forums.description",
+          "tools.make_additional_reply_to_the_same_comment.description",
+          "tools.view_profiles.description"
+        ],
+        "revisedUnits": {
+          "result.activity.vote": [
+            "be",
+            "ru",
+            "uk"
+          ],
+          "result.activity.vote.without_thread": [
+            "be",
+            "ru",
+            "uk"
+          ],
+          "result.column.bio": [
+            "de"
+          ],
+          "result.notifications.notice.vote": [
+            "be",
+            "ru",
+            "uk"
+          ],
+          "result.vote.done": [
+            "be",
+            "ru",
+            "uk"
+          ],
+          "schema.authored_text.log_off_reason": [
+            "ar",
+            "eo",
+            "fr",
+            "ga",
+            "hi",
+            "it",
+            "ja",
+            "ko",
+            "pt",
+            "ru",
+            "tr",
+            "uk",
+            "vi",
+            "zh"
+          ],
+          "schema.authored.logOffReason": [
+            "ar",
+            "eo",
+            "fr",
+            "ga",
+            "hi",
+            "it",
+            "ja",
+            "ko",
+            "pt",
+            "ru",
+            "tr",
+            "uk",
+            "vi",
+            "zh"
+          ],
+          "system.identity": [
+            "ru"
+          ],
+          "tool.log_off.finished": [
+            "ar"
+          ],
+          "tools.follow_profile.description": [
+            "da",
+            "hi"
+          ],
+          "tools.list_notes.description": [
+            "hi"
+          ],
+          "tools.log_off.description": [
+            "be",
+            "de",
+            "eo",
+            "fr",
+            "ga",
+            "hi",
+            "it",
+            "pt",
+            "ru",
+            "uk",
+            "vi"
+          ],
+          "tools.query_followers.properties.isFollowedBy.description": [
+            "ar",
+            "be",
+            "fr",
+            "hi",
+            "id",
+            "it",
+            "vi",
+            "zh"
+          ],
+          "tools.query_followers.properties.isFollowing.description": [
+            "it",
+            "vi",
+            "zh"
+          ],
+          "tools.unfollow_profile.description": [
+            "hi"
+          ],
+          "tools.vote.description": [
+            "ru"
+          ]
+        }
+      },
+      "status": "approved",
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1",
+          "reportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d",
+          "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9",
+      "round2Resolution": {
+        "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+        "locale": "it",
+        "unit": "schema.authored.logOffReason",
+        "reviewedDraftTemplateHash": "ff2025e247d89d2aed100b3afba2f3b12ffb4dede2628bd53d4027f4508d2ca9",
+        "reviewedDraftValueHash": "72896bbdc78c88ac7661a1495656a5f6c1439b2f31e1fbd946a95610587fe1da",
+        "resolution": "Adopted verbatim the full text specified by codex-astra in the review of d7830f493107871ee3e2180a6dbf6c4bd373f3f7 so the third sentence matches schema.authored_text.log_off_reason. muse-wonder approved the earlier d7830f493107871ee3e2180a6dbf6c4bd373f3f7 wording; neither reviewer read a commit after d7830f493107871ee3e2180a6dbf6c4bd373f3f7."
+      }
     }
   ],
   "pendingTranslationKeys": [],

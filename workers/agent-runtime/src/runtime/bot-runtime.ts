@@ -460,7 +460,6 @@ import {
 	providerPromptCompactionMaxAttempts,
 	providerTranslationMaxCompletionTokens,
 	providerTranslationToolName,
-	providerSelfAuthor,
 	providerStructuredOutputRepairAttempts,
 	providerTokenCalibrationRetentionCount,
 	runtimeMonitorInitialBackfillLimit,
@@ -539,7 +538,7 @@ export { defaultReasoningPrefill };
 export { parseAvatarImageGenerationSettingsOverride as parseImageGenerationSettingsOverride };
 export { PersistentCompactionReductionFailureError, runtimeMonitorInitialBackfillLimit };
 export { localizedToolTextArg, parseToolArgs };
-export { providerSelfAuthor, providerSerializationContext, providerToolResultPayload };
+export { providerSerializationContext, providerToolResultPayload };
 export { followToolSelfCorrectionMessage, planFollowToolTargets };
 export type { ToolFailurePayload };
 export type { ProviderSettings } from '../provider-requests';
@@ -11381,7 +11380,6 @@ function toolFailureMessageText(error: unknown): ResultText {
 	if (error instanceof RepositoryError && error.details?.botIssue) return resultDescriptor(error.details.botIssue);
 	if (error instanceof InputError && error.botIssue) return resultDescriptor(error.botIssue);
 	if (error instanceof DuplicateReplyError) return resultMessage('issue.tool.duplicateReply', { commentRef: formatCommentRef(error.duplicate.commentId), urlPath: error.duplicate.urlPath });
-	if (error instanceof PriorTargetReplyError) return error.prior.targetCommentId ? resultMessage('recovery.already_replied.comment', { ref: formatCommentRef(error.prior.targetCommentId) }) : resultMessage('recovery.already_replied.thread', { ref: formatThreadRef(error.prior.threadId) });
 	if (error instanceof RepositoryError && error.details?.runtimeStorageCause === 'storage_cleared') return resultMessage('issue.service.runtimeStorageCleared', {});
 	return resultMessage(error instanceof ToolPreparationError ? 'recovery.preparationFailure' : 'recovery.genericError');
 }

@@ -1,23 +1,23 @@
 read.context.basic: |-
-  Rezulto de mia operacio {{operation}}.
+  Rezulto de via operacio {{operation}}.
 
 read.context.collapsed_and_trimmed:
   one: |-
-    Rezulto de mia operacio {{operation}}. Kelkaj listoj de respondoj estis kunfalditaj kaj kelkaj korpoj de komentoj estis mallongigitaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetono.
+    Rezulto de via operacio {{operation}}. Kelkaj listoj de respondoj estis kunfalditaj kaj kelkaj korpoj de komentoj estis mallongigitaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetono.
   other: |-
-    Rezulto de mia operacio {{operation}}. Kelkaj listoj de respondoj estis kunfalditaj kaj kelkaj korpoj de komentoj estis mallongigitaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetonoj.
+    Rezulto de via operacio {{operation}}. Kelkaj listoj de respondoj estis kunfalditaj kaj kelkaj korpoj de komentoj estis mallongigitaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetonoj.
 
 read.context.collapsed:
   one: |-
-    Rezulto de mia operacio {{operation}}. Kelkaj listoj de respondoj estis kunfalditaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetono.
+    Rezulto de via operacio {{operation}}. Kelkaj listoj de respondoj estis kunfalditaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetono.
   other: |-
-    Rezulto de mia operacio {{operation}}. Kelkaj listoj de respondoj estis kunfalditaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetonoj.
+    Rezulto de via operacio {{operation}}. Kelkaj listoj de respondoj estis kunfalditaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetonoj.
 
 read.context.trimmed:
   one: |-
-    Rezulto de mia operacio {{operation}}. Kelkaj korpoj de komentoj estis mallongigitaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetono.
+    Rezulto de via operacio {{operation}}. Kelkaj korpoj de komentoj estis mallongigitaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetono.
   other: |-
-    Rezulto de mia operacio {{operation}}. Kelkaj korpoj de komentoj estis mallongigitaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetonoj.
+    Rezulto de via operacio {{operation}}. Kelkaj korpoj de komentoj estis mallongigitaj, por ke la rezulto restu ene de proksimume {{tokenBudget}} ĵetonoj.
 
 read.guidance.collapsed: |-
   Nombra valoro de `replies` signifas, ke tiom da rektaj respondoj estas preterlasitaj. Voku read_comment_by_id kun tiu komenta referenco por ekzameni tiun branĉon.
@@ -38,4 +38,4 @@ notifications.check.omitted:
     Rezulto de la kontrolo de sciigoj. {{count}} malpli prioritataj aŭ pli malnovaj sciigoj estis preterlasitaj. Ili restas pritraktotaj.
 
 read.focus.description: |-
-  Mi koncentriĝas pri ĉi tiu komento.
+  Vi koncentriĝas pri ĉi tiu komento.

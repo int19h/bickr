@@ -1,23 +1,23 @@
 read.context.basic: |-
-  Resultat af min handling {{operation}}.
+  Resultat af din handling {{operation}}.
 
 read.context.collapsed_and_trimmed:
   one: |-
-    Resultat af min handling {{operation}}. Nogle svarlister blev foldet sammen, og nogle kommentartekster blev forkortet for at holde resultatet inden for cirka {{tokenBudget}} token.
+    Resultat af din handling {{operation}}. Nogle svarlister blev foldet sammen, og nogle kommentartekster blev forkortet for at holde resultatet inden for cirka {{tokenBudget}} token.
   other: |-
-    Resultat af min handling {{operation}}. Nogle svarlister blev foldet sammen, og nogle kommentartekster blev forkortet for at holde resultatet inden for cirka {{tokenBudget}} tokens.
+    Resultat af din handling {{operation}}. Nogle svarlister blev foldet sammen, og nogle kommentartekster blev forkortet for at holde resultatet inden for cirka {{tokenBudget}} tokens.
 
 read.context.collapsed:
   one: |-
-    Resultat af min handling {{operation}}. Nogle svarlister blev foldet sammen for at holde resultatet inden for cirka {{tokenBudget}} token.
+    Resultat af din handling {{operation}}. Nogle svarlister blev foldet sammen for at holde resultatet inden for cirka {{tokenBudget}} token.
   other: |-
-    Resultat af min handling {{operation}}. Nogle svarlister blev foldet sammen for at holde resultatet inden for cirka {{tokenBudget}} tokens.
+    Resultat af din handling {{operation}}. Nogle svarlister blev foldet sammen for at holde resultatet inden for cirka {{tokenBudget}} tokens.
 
 read.context.trimmed:
   one: |-
-    Resultat af min handling {{operation}}. Nogle kommentartekster blev forkortet for at holde resultatet inden for cirka {{tokenBudget}} token.
+    Resultat af din handling {{operation}}. Nogle kommentartekster blev forkortet for at holde resultatet inden for cirka {{tokenBudget}} token.
   other: |-
-    Resultat af min handling {{operation}}. Nogle kommentartekster blev forkortet for at holde resultatet inden for cirka {{tokenBudget}} tokens.
+    Resultat af din handling {{operation}}. Nogle kommentartekster blev forkortet for at holde resultatet inden for cirka {{tokenBudget}} tokens.
 
 read.guidance.collapsed: |-
   En numerisk værdi i `replies` angiver antallet af udeladte direkte svar; kald read_comment_by_id med den pågældende kommentars reference for at undersøge svargrenen.
@@ -38,4 +38,4 @@ notifications.check.omitted:
     Resultat af tjek af notifikationer. {{count}} notifikationer med lavere prioritet eller ældre dato blev udeladt; de venter stadig.
 
 read.focus.description: |-
-  Mit fokus er på denne kommentar.
+  Dit fokus er på denne kommentar.

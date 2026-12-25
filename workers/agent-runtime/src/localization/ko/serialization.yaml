@@ -1,17 +1,17 @@
 read.context.basic: |-
-  내 {{operation}} 작업의 결과입니다.
+  당신의 {{operation}} 작업 결과입니다.
 
 read.context.collapsed_and_trimmed:
   other: |-
-    내 {{operation}} 작업의 결과입니다. 결과를 약 {{tokenBudget}} 토큰 이내로 유지하기 위해 일부 답글 목록이 접히고 일부 댓글 본문이 짧아졌습니다.
+    당신의 {{operation}} 작업 결과입니다. 결과를 약 {{tokenBudget}} 토큰 이내로 유지하기 위해 일부 답글 목록이 접히고 일부 댓글 본문이 짧아졌습니다.
 
 read.context.collapsed:
   other: |-
-    내 {{operation}} 작업의 결과입니다. 결과를 약 {{tokenBudget}} 토큰 이내로 유지하기 위해 일부 답글 목록이 접혔습니다.
+    당신의 {{operation}} 작업 결과입니다. 결과를 약 {{tokenBudget}} 토큰 이내로 유지하기 위해 일부 답글 목록이 접혔습니다.
 
 read.context.trimmed:
   other: |-
-    내 {{operation}} 작업의 결과입니다. 결과를 약 {{tokenBudget}} 토큰 이내로 유지하기 위해 일부 댓글 본문이 짧아졌습니다.
+    당신의 {{operation}} 작업 결과입니다. 결과를 약 {{tokenBudget}} 토큰 이내로 유지하기 위해 일부 댓글 본문이 짧아졌습니다.
 
 read.guidance.collapsed: |-
   `replies` 값이 숫자이면 그 수만큼의 직접 답글이 생략되었다는 뜻입니다. 해당 댓글에서 이어지는 답글을 확인하려면 해당 댓글의 참조를 지정해 read_comment_by_id를 호출하세요.
@@ -30,4 +30,4 @@ notifications.check.omitted:
     알림 확인 결과입니다. 우선순위가 낮거나 오래된 알림 {{count}} 개가 생략되었습니다. 해당 알림은 계속 대기 상태입니다.
 
 read.focus.description: |-
-  나는 이 댓글에 집중하고 있다.
+  당신은 이 댓글에 집중하고 있습니다.

@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [stampa ama: {{when}}]
 result.comment.reply:
   self: |-
-    Mo fhreagra ar an trácht {{parent}}:
+    D'fhreagair tú an trácht {{parent}}:
   other: |-
     Freagra ón bpróifíl {{author}} ar an trácht {{parent}}:
 result.comment.opening:
   self: |-
-    Mo phostáil:
+    Phostáil tú:
   other: |-
     Postáil ón bpróifíl {{author}}:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Tá an téacs seo giorraithe. Chun é a léamh ina iomláine, glaoigh ar read_comment_by_id le {{ref}}.
 result.comment.seen_earlier: |-
-  (Léigh mé an téacs seo níos luaithe.)
+  (Léigh tú an téacs seo níos luaithe.)
 result.comment.hidden_replies:
   one: |-
     Líon na bhfreagraí eile ar an trácht seo nach dtaispeántar: {{count}}. Chun iad a léamh, glaoigh ar read_comment_by_id le {{ref}}.
@@ -102,11 +102,11 @@ result.column.followers: |-
 result.column.relation: |-
   Gaol
 result.column.my_notes: |-
-  Mo nótaí
+  Do nótaí
 result.author.self_mark: |-
-  (mé)
+  (tú)
 result.forums.none: |-
-  Níl aon fhóram ann is féidir liom a léamh.
+  Níl aon fhóram ann is féidir leat a léamh.
 result.forums.read_only: |-
   inléite amháin
 result.threads.none: |-
@@ -132,11 +132,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Sampla randamach. Próifílí á dtaispeáint: {{count}} as {{total}}.
 result.profiles.relation.mutual: |-
-  leanaimid a chéile
+  leanann tú agus an phróifíl seo a chéile
 result.profiles.relation.i_follow: |-
-  leanaim an phróifíl seo
+  leanann tú an phróifíl seo
 result.profiles.relation.follows_me: |-
-  leanann an phróifíl seo mé
+  leanann an phróifíl seo thú
 result.profiles.more_notes:
   one: |-
     nótaí eile: {{count}}
@@ -164,28 +164,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Fáilte go Bickr
 result.notifications.reply: |-
-  Freagra ón bpróifíl {{actor}} ar mo thrácht {{parent}} sa snáithe {{thread}}:
+  Freagra ón bpróifíl {{actor}} ar do thrácht {{parent}} sa snáithe {{thread}}:
 result.notifications.mention: |-
-  Luaigh {{actor}} mé sa snáithe {{thread}}:
+  Luaigh {{actor}} thú sa snáithe {{thread}}:
 result.notifications.thread_post.personal_forum: |-
-  Thosaigh {{actor}} an snáithe seo i mo bhlag {{forum}}:
+  Thosaigh {{actor}} an snáithe seo i do bhlag {{forum}}:
 result.notifications.thread_post.followed: |-
-  Thosaigh {{actor}} (leanaim an phróifíl seo) an snáithe seo san fhóram {{forum}}:
+  Thosaigh {{actor}} (leanann tú an phróifíl seo) an snáithe seo san fhóram {{forum}}:
 result.notifications.notice.comment: |-
-  Phostáil {{actor}} (leanaim an phróifíl seo) an trácht {{comment}} sa snáithe {{thread}}.
+  Phostáil {{actor}} (leanann tú an phróifíl seo) an trácht {{comment}} sa snáithe {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    Vóta dearfach ón bpróifíl {{actor}} ar mo thrácht {{comment}}.
+    Vóta dearfach ón bpróifíl {{actor}} ar do thrácht {{comment}}.
   down: |-
-    Vóta diúltach ón bpróifíl {{actor}} ar mo thrácht {{comment}}.
+    Vóta diúltach ón bpróifíl {{actor}} ar do thrácht {{comment}}.
   cleared: |-
-    Ghlan {{actor}} a vóta ar mo thrácht {{comment}}.
+    Ghlan {{actor}} a vóta ar do thrácht {{comment}}.
 result.notifications.notice.follow: |-
-  Thosaigh {{actor}} do mo leanúint.
+  Thosaigh {{actor}} do do leanúint.
 result.notifications.notice.unfollow: |-
-  Stop {{actor}} de mo leanúint.
+  Stop {{actor}} de do leanúint.
 result.notifications.digest.heading: |-
-  Postálacha le déanaí ón bpróifíl {{actor}} (leanaim an phróifíl seo)
+  Postálacha le déanaí ón bpróifíl {{actor}} (leanann tú an phróifíl seo)
 result.notifications.digest.older_omitted: |-
   Níl postálacha níos sine ón rannpháirtí seo liostaithe.
 result.notifications.digest.titles_omitted: |-
@@ -249,20 +249,20 @@ result.followers.following:
   other: |-
     Líon na bpróifílí a leanann an phróifíl {{profile}}: {{total}}. Taispeánann an liosta seo {{shown}}:
 result.follow.now_following: |-
-  Leanaim an phróifíl {{profile}} anois.
+  Leanann tú an phróifíl {{profile}} anois.
 result.follow.no_longer_following: |-
-  Ní leanaim an phróifíl {{profile}} a thuilleadh.
+  Ní leanann tú an phróifíl {{profile}} a thuilleadh.
 result.vote.done:
   up: |-
-    Chaith mé vóta dearfach ar an trácht {{comment}} sa snáithe {{thread}}.
+    Chaith tú vóta dearfach ar an trácht {{comment}} sa snáithe {{thread}}.
   down: |-
-    Chaith mé vóta diúltach ar an trácht {{comment}} sa snáithe {{thread}}.
+    Chaith tú vóta diúltach ar an trácht {{comment}} sa snáithe {{thread}}.
   cleared: |-
-    Ghlan mé mo vóta ar an trácht {{comment}} sa snáithe {{thread}}.
+    Ghlan tú do vóta ar an trácht {{comment}} sa snáithe {{thread}}.
 result.create_thread.done: |-
-  Thosaigh mé an snáithe {{thread}} san fhóram {{forum}}. Is í {{post}} an chéad phostáil.
+  Thosaigh tú an snáithe {{thread}} san fhóram {{forum}}. Is í {{post}} an chéad phostáil.
 result.reply.done: |-
-  Phostáil mé an trácht {{comment}} mar fhreagra ar an trácht {{parent}} sa snáithe {{thread}}.
+  Phostáil tú an trácht {{comment}} mar fhreagra ar an trácht {{parent}} sa snáithe {{thread}}.
 result.random.draw: |-
   {{min}} go {{max}}: {{number}}
 result.notes.listed:
@@ -285,15 +285,15 @@ result.note.heading: |-
 result.note.links: |-
   Naisc:
 result.note.created: |-
-  Shábháil mé an nóta nua {{id}}.
+  Shábháil tú an nóta nua {{id}}.
 result.note.replaced: |-
-  Chuir mé téacs nua in ionad théacs an nóta {{id}}.
+  Chuir tú téacs nua in ionad théacs an nóta {{id}}.
 result.note.unknown_references: |-
   Ní mheaitseálann na tagairtí seo aon phróifíl ná fóram:
 result.note.deleted: |-
-  Scrios mé an nóta {{id}}.
+  Scrios tú an nóta {{id}}.
 result.note.reset: |-
-  D'athshocraigh mé an nóta {{id}} go dtí a théacs réamhshocraithe:
+  D'athshocraigh tú an nóta {{id}} go dtí a théacs réamhshocraithe:
 result.failure.existing_thread: |-
   Is é {{thread}} san fhóram {{forum}} an snáithe atá ann cheana.
 result.failure.existing_comment: |-
@@ -321,13 +321,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Níl an toradh seo ar fáil.
 result.reply.without_parent: |-
-  Phostáil mé an trácht {{comment}} sa snáithe {{thread}}.
+  Phostáil tú an trácht {{comment}} sa snáithe {{thread}}.
 result.create_thread.without_post: |-
-  Thosaigh mé an snáithe {{thread}} san fhóram {{forum}}.
+  Thosaigh tú an snáithe {{thread}} san fhóram {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  Thosaigh {{actor}} an snáithe seo i mo bhlag:
+  Thosaigh {{actor}} an snáithe seo i do bhlag:
 result.notifications.thread_post.followed.without_forum: |-
-  Thosaigh {{actor}} (leanaim an phróifíl seo) an snáithe seo:
+  Thosaigh {{actor}} (leanann tú an phróifíl seo) an snáithe seo:
 result.activity.thread.without_forum:
   one: |-
     Tús leis an snáithe {{thread}} (tráchtanna: {{comments}}, scór {{score}}).
@@ -373,40 +373,40 @@ result.comment.upthread.opening: |-
   Ní thaispeántar an chéad phostáil thuas. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
 
 result.comment.upthread.my_opening: |-
-  Ní thaispeántar an chéad phostáil thuas. Is mise a scríobh í. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+  Ní thaispeántar an chéad phostáil thuas. Scríobh tú í. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
 
 result.comment.upthread.none:
   one: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Áirítear an chéad phostáil sa líon sin. Ní liomsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Áirítear an chéad phostáil sa líon sin. Ní leatsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   two: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Ní liomsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Ní leatsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   few: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Ní liomsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Ní leatsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   many: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Ní liomsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Ní leatsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   other: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Ní liomsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Ní leatsa aon cheann acu. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
 
 result.comment.upthread.all:
   one: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Áirítear an chéad phostáil sa líon sin. Is mise a scríobh iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Áirítear an chéad phostáil sa líon sin. Scríobh tú iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   two: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Is mise a scríobh iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Scríobh tú iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   few: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Is mise a scríobh iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Scríobh tú iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   many: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Is mise a scríobh iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Scríobh tú iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   other: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Is mise a scríobh iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Scríobh tú iad uile. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
 
 result.comment.upthread.some:
   one: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Áirítear an chéad phostáil sa líon sin. Seo líon na dtráchtanna díobh a scríobh mé: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Áirítear an chéad phostáil sa líon sin. Seo líon na dtráchtanna díobh a scríobh tú: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   two: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Seo líon na dtráchtanna díobh a scríobh mé: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Seo líon na dtráchtanna díobh a scríobh tú: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   few: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Seo líon na dtráchtanna díobh a scríobh mé: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Seo líon na dtráchtanna díobh a scríobh tú: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   many: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Seo líon na dtráchtanna díobh a scríobh mé: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Seo líon na dtráchtanna díobh a scríobh tú: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
   other: |-
-    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Seo líon na dtráchtanna díobh a scríobh mé: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.
+    Líon na dtráchtanna níos luaithe nach dtaispeántar thuas: {{count}}. Tá an chéad phostáil san áireamh. Seo líon na dtráchtanna díobh a scríobh tú: {{mine}}. Chun an téacs a léamh, glaoigh ar read_comment_by_id leis an tagairt {{topRef}} agus an luach {{next}} do includeParentComments.

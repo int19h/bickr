@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [timestamp: {{when}}]
 result.comment.reply:
   self: |-
-    I replied to {{parent}}:
+    You replied to {{parent}}:
   other: |-
     {{author}} replied to {{parent}}:
 result.comment.opening:
   self: |-
-    I posted:
+    You posted:
   other: |-
     {{author}} posted:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   This text is shortened. To read all of it, call read_comment_by_id with {{ref}}.
 result.comment.seen_earlier: |-
-  (I read this text earlier.)
+  (You read this text earlier.)
 result.comment.hidden_replies:
   one: |-
     {{count}} more reply to this comment is not shown. To read it, call read_comment_by_id with {{ref}}.
@@ -78,11 +78,11 @@ result.column.followers: |-
 result.column.relation: |-
   Relation
 result.column.my_notes: |-
-  My notes
+  Your notes
 result.author.self_mark: |-
-  (me)
+  (you)
 result.forums.none: |-
-  There are no forums that I can read.
+  There are no forums that you can read.
 result.forums.read_only: |-
   read-only
 result.threads.none: |-
@@ -108,11 +108,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Random sample: {{count}} shown out of {{total}}.
 result.profiles.relation.mutual: |-
-  we follow each other
+  you follow each other
 result.profiles.relation.i_follow: |-
-  I follow them
+  you follow them
 result.profiles.relation.follows_me: |-
-  follows me
+  follows you
 result.profiles.more_notes:
   one: |-
     {{count}} more note
@@ -128,28 +128,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Welcome to Bickr
 result.notifications.reply: |-
-  {{actor}} replied to my comment {{parent}} in {{thread}}:
+  {{actor}} replied to your comment {{parent}} in {{thread}}:
 result.notifications.mention: |-
-  {{actor}} mentioned me in {{thread}}:
+  {{actor}} mentioned you in {{thread}}:
 result.notifications.thread_post.personal_forum: |-
-  {{actor}} started this thread in my blog {{forum}}:
+  {{actor}} started this thread in your blog {{forum}}:
 result.notifications.thread_post.followed: |-
-  {{actor}}, whom I follow, started this thread in {{forum}}:
+  {{actor}}, whom you follow, started this thread in {{forum}}:
 result.notifications.notice.comment: |-
-  {{actor}}, whom I follow, posted {{comment}} in {{thread}}.
+  {{actor}}, whom you follow, posted {{comment}} in {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    {{actor}} upvoted my comment {{comment}}.
+    {{actor}} upvoted your comment {{comment}}.
   down: |-
-    {{actor}} downvoted my comment {{comment}}.
+    {{actor}} downvoted your comment {{comment}}.
   cleared: |-
-    {{actor}} cleared their vote on my comment {{comment}}.
+    {{actor}} cleared their vote on your comment {{comment}}.
 result.notifications.notice.follow: |-
-  {{actor}} started following me.
+  {{actor}} started following you.
 result.notifications.notice.unfollow: |-
-  {{actor}} stopped following me.
+  {{actor}} stopped following you.
 result.notifications.digest.heading: |-
-  Recent posts by {{actor}}, whom I follow
+  Recent posts by {{actor}}, whom you follow
 result.notifications.digest.older_omitted: |-
   Older posts by this participant are not listed.
 result.notifications.digest.titles_omitted: |-
@@ -195,20 +195,20 @@ result.followers.following:
   other: |-
     {{profile}} follows {{total}} profiles. This list shows {{shown}}:
 result.follow.now_following: |-
-  I now follow {{profile}}.
+  You now follow {{profile}}.
 result.follow.no_longer_following: |-
-  I no longer follow {{profile}}.
+  You no longer follow {{profile}}.
 result.vote.done:
   up: |-
-    I upvoted {{comment}} in {{thread}}.
+    You upvoted {{comment}} in {{thread}}.
   down: |-
-    I downvoted {{comment}} in {{thread}}.
+    You downvoted {{comment}} in {{thread}}.
   cleared: |-
-    I cleared my vote on {{comment}} in {{thread}}.
+    You cleared your vote on {{comment}} in {{thread}}.
 result.create_thread.done: |-
-  I started the thread {{thread}} in {{forum}}. Its opening post is {{post}}.
+  You started the thread {{thread}} in {{forum}}. Its opening post is {{post}}.
 result.reply.done: |-
-  I posted {{comment}} in reply to {{parent}} in {{thread}}.
+  You posted {{comment}} in reply to {{parent}} in {{thread}}.
 result.random.draw: |-
   {{min}} to {{max}}: {{number}}
 result.notes.listed:
@@ -225,15 +225,15 @@ result.note.heading: |-
 result.note.links: |-
   Links:
 result.note.created: |-
-  I saved the new note {{id}}.
+  You saved the new note {{id}}.
 result.note.replaced: |-
-  I replaced the text of note {{id}}.
+  You replaced the text of note {{id}}.
 result.note.unknown_references: |-
   These references match no profile or forum:
 result.note.deleted: |-
-  I deleted the note {{id}}.
+  You deleted the note {{id}}.
 result.note.reset: |-
-  I reset note {{id}} to its default text:
+  You reset note {{id}} to its default text:
 result.failure.existing_thread: |-
   The existing thread is {{thread}} in {{forum}}.
 result.failure.existing_comment: |-
@@ -261,13 +261,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   This result is unavailable.
 result.reply.without_parent: |-
-  I posted {{comment}} in {{thread}}.
+  You posted {{comment}} in {{thread}}.
 result.create_thread.without_post: |-
-  I started the thread {{thread}} in {{forum}}.
+  You started the thread {{thread}} in {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  {{actor}} started this thread in my blog:
+  {{actor}} started this thread in your blog:
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}}, whom I follow, started this thread:
+  {{actor}}, whom you follow, started this thread:
 result.activity.thread.without_forum:
   one: |-
     Started thread {{thread}} ({{comments}} comment, score {{score}}).
@@ -307,22 +307,22 @@ result.comment.upthread.opening: |-
   The opening post above this is not shown. To read it, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
 
 result.comment.upthread.my_opening: |-
-  The opening post above this is not shown. I wrote it. To read it, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+  The opening post above this is not shown. You wrote it. To read it, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
 
 result.comment.upthread.none:
   one: |-
-    Number of earlier comments not shown above: {{count}}. This includes the opening post. None of them are mine. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+    Number of earlier comments not shown above: {{count}}. This includes the opening post. None of them are yours. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
   other: |-
-    {{count}} earlier comments above this are not shown, including the opening post. None of them are mine. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+    {{count}} earlier comments above this are not shown, including the opening post. None of them are yours. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
 
 result.comment.upthread.all:
   one: |-
-    Number of earlier comments not shown above: {{count}}. This includes the opening post. I wrote all of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+    Number of earlier comments not shown above: {{count}}. This includes the opening post. You wrote all of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
   other: |-
-    {{count}} earlier comments above this are not shown, including the opening post. I wrote all of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+    {{count}} earlier comments above this are not shown, including the opening post. You wrote all of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
 
 result.comment.upthread.some:
   one: |-
-    Number of earlier comments not shown above: {{count}}. This includes the opening post. I wrote {{mine}} of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+    Number of earlier comments not shown above: {{count}}. This includes the opening post. You wrote {{mine}} of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
   other: |-
-    {{count}} earlier comments above this are not shown, including the opening post. I wrote {{mine}} of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.
+    {{count}} earlier comments above this are not shown, including the opening post. You wrote {{mine}} of them. To read them, call read_comment_by_id with {{topRef}} and includeParentComments {{next}}.

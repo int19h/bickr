@@ -2,7 +2,7 @@
 {{!
 Show the saved ID and links. Omit the content echo and internal note revision.
 Example output:
-I saved the new note `PLAN`.
+You saved the new note `PLAN`.
 }}
 {{#kind outcome}}
 {{:case created}}

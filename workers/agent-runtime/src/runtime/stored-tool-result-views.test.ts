@@ -65,6 +65,14 @@ async function savedDeepReads(count: number) {
 }
 
 describe('stored tool result views', () => {
+	it('renders a version 1 annotation failure with its base parameters', () => {
+		const stored = failureResultView({ ok: false, code: 'self_author_annotation_in_handle', toolName: 'view_profiles', args: { usernames: ['u/foo (MYSELF)'] }, message: 'Base diagnostic' }, text,
+			{ message: resultMessage('issue.args.handleSelfAnnotation', { argument: 'usernames[0]', selfMarker: 'MYSELF' }) });
+		const row = { message_json: '{"role":"tool","tool_call_id":"call"}', tool_result_view_json: JSON.stringify(stored), tool_result_view_version: 1 };
+
+		expect(renderStoredLoopMessage(row, testResultContext).content).toBe('usernames[0] must contain only a handle. Remove the MYSELF annotation.');
+	});
+
 	it('clips a saved 350-comment read to the exact focus and path through both adapters', async () => {
 		const fixture = await savedDeepReads(350);
 		const raw = { message_json: '{"role":"tool","tool_call_id":"call"}', tool_result_view_json: fixture.typed, tool_result_view_version: 1 };
@@ -193,7 +201,7 @@ describe('stored tool result views', () => {
 		expect(api.map((row: import('@bickr/shared/model').BotLoopMessage) => row.message.content)).toEqual(provider.map((row: import('../types').ChatMessage) => row.content));
 		expect(api[0].message.content).toContain(thread.shortenedBody);
 		expect(api[0].message.content).toContain('1 more reply');
-		expect(api[0].message.content).toContain('I read this text earlier');
+		expect(api[0].message.content).toContain('You read this text earlier');
 		expect(api[0].message.content).not.toContain(thread.fullBody.trim());
 		expect(api[0].message.content).not.toContain(thread.hiddenBody);
 		expect(api[1].message.content).toContain('### Refused');

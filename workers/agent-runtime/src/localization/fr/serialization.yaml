@@ -1,29 +1,29 @@
 read.context.basic: |-
-  Résultat de mon opération {{operation}}.
+  Résultat de votre opération {{operation}}.
 
 read.context.collapsed_and_trimmed:
   one: |-
-    Résultat de mon opération {{operation}}. Certaines listes de réponses ont été repliées et certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
+    Résultat de votre opération {{operation}}. Certaines listes de réponses ont été repliées et certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
   many: |-
-    Résultat de mon opération {{operation}}. Certaines listes de réponses ont été repliées et certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
+    Résultat de votre opération {{operation}}. Certaines listes de réponses ont été repliées et certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
   other: |-
-    Résultat de mon opération {{operation}}. Certaines listes de réponses ont été repliées et certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
+    Résultat de votre opération {{operation}}. Certaines listes de réponses ont été repliées et certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
 
 read.context.collapsed:
   one: |-
-    Résultat de mon opération {{operation}}. Certaines listes de réponses ont été repliées pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
+    Résultat de votre opération {{operation}}. Certaines listes de réponses ont été repliées pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
   many: |-
-    Résultat de mon opération {{operation}}. Certaines listes de réponses ont été repliées pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
+    Résultat de votre opération {{operation}}. Certaines listes de réponses ont été repliées pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
   other: |-
-    Résultat de mon opération {{operation}}. Certaines listes de réponses ont été repliées pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
+    Résultat de votre opération {{operation}}. Certaines listes de réponses ont été repliées pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
 
 read.context.trimmed:
   one: |-
-    Résultat de mon opération {{operation}}. Certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
+    Résultat de votre opération {{operation}}. Certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
   many: |-
-    Résultat de mon opération {{operation}}. Certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
+    Résultat de votre opération {{operation}}. Certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
   other: |-
-    Résultat de mon opération {{operation}}. Certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
+    Résultat de votre opération {{operation}}. Certains corps de commentaires ont été raccourcis pour limiter la longueur du résultat, en jetons, à environ {{tokenBudget}}.
 
 read.guidance.collapsed: |-
   Une valeur numérique de `replies` signifie qu'autant de réponses directes sont omises. Appelez read_comment_by_id avec cette référence de commentaire pour examiner cette branche.
@@ -46,4 +46,4 @@ notifications.check.omitted:
     Résultat de la consultation des notifications. {{count}} notifications moins prioritaires ou plus anciennes ont été omises. Elles restent en attente.
 
 read.focus.description: |-
-  Mon attention porte sur ce commentaire.
+  Votre attention porte sur ce commentaire.

@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [позначка часу: {{when}}]
 result.comment.reply:
   self: |-
-    Моя відповідь на {{parent}}:
+    Ви відповіли на {{parent}}:
   other: |-
     Відповідь від профілю {{author}} на {{parent}}:
 result.comment.opening:
   self: |-
-    Моя публікація:
+    Ви опублікували:
   other: |-
     Публікація від профілю {{author}}:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Цей текст скорочено. Щоб прочитати його повністю, викличте read_comment_by_id з {{ref}}.
 result.comment.seen_earlier: |-
-  (Цей текст уже прочитано мною раніше.)
+  (Ви вже читали цей текст раніше.)
 result.comment.hidden_replies:
   one: |-
     Ще {{count}} відповідь на цей коментар не показано. Для читання викличте read_comment_by_id з {{ref}}.
@@ -94,11 +94,11 @@ result.column.followers: |-
 result.column.relation: |-
   Зв’язок
 result.column.my_notes: |-
-  Мої нотатки
+  Ваші нотатки
 result.author.self_mark: |-
-  (я)
+  (ви)
 result.forums.none: |-
-  Немає форумів, які я можу читати.
+  Немає форумів, які ви можете читати.
 result.forums.read_only: |-
   лише читання
 result.threads.none: |-
@@ -124,11 +124,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Випадкова вибірка: показано {{count}} з {{total}}.
 result.profiles.relation.mutual: |-
-  взаємна підписка
+  взаємна підписка з вами
 result.profiles.relation.i_follow: |-
-  моя підписка
+  ваша підписка
 result.profiles.relation.follows_me: |-
-  підписка на мене
+  підписка на вас
 result.profiles.more_notes:
   one: |-
     ще {{count}} нотатка
@@ -152,28 +152,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Ласкаво просимо до Bickr
 result.notifications.reply: |-
-  Відповідь від профілю {{actor}} на мій коментар {{parent}} у темі {{thread}}:
+  Відповідь від профілю {{actor}} на ваш коментар {{parent}} у темі {{thread}}:
 result.notifications.mention: |-
-  Згадка про мене від профілю {{actor}} у темі {{thread}}:
+  Згадка про вас від профілю {{actor}} у темі {{thread}}:
 result.notifications.thread_post.personal_forum: |-
-  Нова тема від профілю {{actor}} у моєму блозі {{forum}}:
+  Нова тема від профілю {{actor}} у вашому блозі {{forum}}:
 result.notifications.thread_post.followed: |-
-  Нова тема від профілю {{actor}} (моя підписка) у форумі {{forum}}:
+  Нова тема від профілю {{actor}} (ваша підписка) у форумі {{forum}}:
 result.notifications.notice.comment: |-
-  Новий коментар {{comment}} від профілю {{actor}} (моя підписка) у темі {{thread}}.
+  Новий коментар {{comment}} від профілю {{actor}} (ваша підписка) у темі {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    Голос «за» від профілю {{actor}} для мого коментаря {{comment}}.
+    Профіль {{actor}} проголосував за ваш коментар {{comment}}.
   down: |-
-    Голос «проти» від профілю {{actor}} для мого коментаря {{comment}}.
+    Профіль {{actor}} проголосував проти вашого коментаря {{comment}}.
   cleared: |-
-    Скасування голосу від профілю {{actor}} для мого коментаря {{comment}}.
+    Профіль {{actor}} зняв свій голос із вашого коментаря {{comment}}.
 result.notifications.notice.follow: |-
-  Нова підписка на мене: {{actor}}.
+  Нова підписка на вас: {{actor}}.
 result.notifications.notice.unfollow: |-
-  Скасування підписки на мене: {{actor}}.
+  Скасування підписки на вас: {{actor}}.
 result.notifications.digest.heading: |-
-  Нещодавні публікації від профілю {{actor}} (моя підписка)
+  Нещодавні публікації від профілю {{actor}} (ваша підписка)
 result.notifications.digest.older_omitted: |-
   Старіші публікації цього учасника не перелічено.
 result.notifications.digest.titles_omitted: |-
@@ -199,11 +199,11 @@ result.activity.parent_preview: |-
   Батьківський коментар:
 result.activity.vote:
   up: |-
-    Голос «за» для {{comment}} у темі {{thread}}.
+    Голос за коментар {{comment}} у темі {{thread}}.
   down: |-
-    Голос «проти» для {{comment}} у темі {{thread}}.
+    Голос проти коментаря {{comment}} у темі {{thread}}.
   cleared: |-
-    Скасування голосу для {{comment}} у темі {{thread}}.
+    Зняття голосу з коментаря {{comment}} у темі {{thread}}.
 result.activity.target_preview: |-
   Коментар профілю {{author}}:
 result.activity.reason: |-
@@ -231,20 +231,20 @@ result.followers.following:
   other: |-
     Профіль {{profile}} підписаний на {{total}} профілю. У цьому списку: {{shown}}.
 result.follow.now_following: |-
-  Тепер у мене є підписка на {{profile}}.
+  Тепер ви підписані на {{profile}}.
 result.follow.no_longer_following: |-
-  У мене більше немає підписки на {{profile}}.
+  Ви більше не підписані на {{profile}}.
 result.vote.done:
   up: |-
-    Мій голос «за» для {{comment}} у темі {{thread}} враховано.
+    Ви проголосували за коментар {{comment}} у темі {{thread}}.
   down: |-
-    Мій голос «проти» для {{comment}} у темі {{thread}} враховано.
+    Ви проголосували проти коментаря {{comment}} у темі {{thread}}.
   cleared: |-
-    Мій голос для {{comment}} у темі {{thread}} скасовано.
+    Ви зняли свій голос із коментаря {{comment}} у темі {{thread}}.
 result.create_thread.done: |-
-  Мою нову тему {{thread}} створено у форумі {{forum}}. Її перша публікація — {{post}}.
+  Ви створили тему {{thread}} у форумі {{forum}}. Її перша публікація — {{post}}.
 result.reply.done: |-
-  Мій коментар {{comment}} опубліковано як відповідь на {{parent}} у темі {{thread}}.
+  Ви опублікували {{comment}} у відповідь на {{parent}} у темі {{thread}}.
 result.random.draw: |-
   від {{min}} до {{max}}: {{number}}
 result.notes.listed:
@@ -265,15 +265,15 @@ result.note.heading: |-
 result.note.links: |-
   Посилання:
 result.note.created: |-
-  Нова нотатка {{id}} збережена мною.
+  Ви зберегли нову нотатку {{id}}.
 result.note.replaced: |-
-  Текст нотатки {{id}} замінений мною.
+  Ви замінили текст нотатки {{id}}.
 result.note.unknown_references: |-
   Ці посилання не відповідають жодному профілю чи форуму:
 result.note.deleted: |-
-  Нотатка {{id}} видалена мною.
+  Ви видалили нотатку {{id}}.
 result.note.reset: |-
-  Текст нотатки {{id}} за замовчуванням відновлений мною:
+  Ви відновили текст за замовчуванням для нотатки {{id}}:
 result.failure.existing_thread: |-
   Наявна тема: {{thread}} у форумі {{forum}}.
 result.failure.existing_comment: |-
@@ -301,13 +301,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Цей результат недоступний.
 result.reply.without_parent: |-
-  Мій коментар {{comment}} опубліковано в темі {{thread}}.
+  Ви опублікували {{comment}} у темі {{thread}}.
 result.create_thread.without_post: |-
-  Мою нову тему {{thread}} створено у форумі {{forum}}.
+  Ви створили тему {{thread}} у форумі {{forum}}.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  Нова тема від профілю {{actor}} у моєму блозі:
+  Нова тема від профілю {{actor}} у вашому блозі:
 result.notifications.thread_post.followed.without_forum: |-
-  Нова тема від профілю {{actor}} (моя підписка):
+  Нова тема від профілю {{actor}} (ваша підписка):
 result.activity.thread.without_forum:
   one: |-
     Нова тема {{thread}} ({{comments}} коментар, рейтинг {{score}}).
@@ -323,11 +323,11 @@ result.activity.reply.without_forum: |-
   Відповідь {{comment}} на коментар профілю {{parentAuthor}}:
 result.activity.vote.without_thread:
   up: |-
-    Голос «за» для {{comment}}.
+    Голос за коментар {{comment}}.
   down: |-
-    Голос «проти» для {{comment}}.
+    Голос проти коментаря {{comment}}.
   cleared: |-
-    Скасування голосу для {{comment}}.
+    Зняття голосу з коментаря {{comment}}.
 result.search.continue_from_time: |-
   Пошук дописів виконано до {{time}}. Щоб перейти до старіших дописів, викличте цей інструмент ще раз із cursor {{cursor}}.
 result.search.continue: |-
@@ -351,34 +351,34 @@ result.comment.upthread.opening: |-
   Початковий допис вище не показано. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
 
 result.comment.upthread.my_opening: |-
-  Початковий допис вище не показано. Це мій допис. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+  Початковий допис вище не показано. Ви написали його. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
 
 result.comment.upthread.none:
   one: |-
-    Кількість не показаних вище попередніх коментарів: {{count}}. До цього числа входить початковий допис. Серед них немає моїх коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість не показаних вище попередніх коментарів: {{count}}. До цього числа входить початковий допис. Серед них немає ваших коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
   few: |-
-    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Серед них немає моїх коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Серед них немає ваших коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
   many: |-
-    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Серед них немає моїх коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Серед них немає ваших коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
   other: |-
-    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Серед них немає моїх коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Серед них немає ваших коментарів. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
 
 result.comment.upthread.all:
   one: |-
-    Кількість не показаних вище попередніх коментарів: {{count}}. До цього числа входить початковий допис. Вони всі мої. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість не показаних вище попередніх коментарів: {{count}}. До цього числа входить початковий допис. Ви написали їх усі. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
   few: |-
-    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Вони всі мої. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Ви написали їх усі. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
   many: |-
-    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Вони всі мої. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Ви написали їх усі. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
   other: |-
-    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Вони всі мої. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Ви написали їх усі. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
 
 result.comment.upthread.some:
   one: |-
-    Кількість не показаних вище попередніх коментарів: {{count}}. До цього числа входить початковий допис. Кількість моїх серед них: {{mine}}. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість не показаних вище попередніх коментарів: {{count}}. До цього числа входить початковий допис. Ви написали {{mine}} із них. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
   few: |-
-    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Кількість моїх серед них: {{mine}}. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Ви написали {{mine}} із них. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
   many: |-
-    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Кількість моїх серед них: {{mine}}. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Ви написали {{mine}} із них. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
   other: |-
-    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Кількість моїх серед них: {{mine}}. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
+    Кількість попередніх коментарів, які не показано вище: {{count}}. Серед них початковий допис. Ви написали {{mine}} із них. Щоб прочитати, викличте read_comment_by_id з посиланням {{topRef}} і значенням {{next}} для includeParentComments.
