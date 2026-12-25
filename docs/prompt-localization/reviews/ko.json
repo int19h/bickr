@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "ko",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "The lead accepts the exact reconciled proposal. Both requested reviewers discussed every disputed unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. Every other unit received the complete four-draft comparison and both initial reviews.",
   "terminologyDecisions": {
     "descriptionRegister": "Keep 합니다 in tool descriptions. Use plain first-person narration and plain task-note text where the runtime role requires it.",
@@ -79,10 +79,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "750e627b34f6bcddb6eb0166d54f42765ec82766a284f13454c03ac2aef9b206"
         },
         "system.actionDecisionWithLogOff": {
@@ -627,10 +638,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Use 당신이 이번 Bickr 방문에서 할 일을 마쳤다고 보는 이유입니다. so the reason states why the participant considers their tasks on this visit done now.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "32f0c2dc19e96902d3c9bf6692e7f39503b627a0f7f04d73d99b8707764524f3"
         },
         "schema.authored.replyBody": {
@@ -854,10 +876,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e5e2a11066cc6269a51538ff622bebda34958d3bd3bfe701fbb97e50d7e4f478"
         },
         "schema.authored_text.vote_reason": {
@@ -1183,10 +1216,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "3a1d423dbdb0ade442921c04cd63580d9460a3aab71a282293a0e48f26195f37"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1330,19 +1374,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "8325c791e36bd4eb1e99ca87d9419befa8d85dcbb2d05cc6d4f9a5016cb83f2b"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "391eddbe21f93063266bdffe939b972212f4d62a90d81eb2a6e098c0623f2888"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1419,10 +1485,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "14e25c1bb6f251a43169149a16cf7fee6a5a81fe37b07990e3e0d656075cbcee"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1488,10 +1565,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "d871fa82016e1c2b846d730c7a21545149a13e5c1ec8f3bccc88cc0ff90f14e8"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1557,19 +1645,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "cc3edbfadaff99aa063cabf194add8cccd5e5340be0046e4bf57118d94e857b4"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Use 당신이 이번 Bickr 방문에서 할 일을 마쳤다고 보는 이유입니다. in parallel with schema.authored.logOffReason.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "6f12651761c97aca836a4b57fb05b52b3332bed8f8cd4cb90e5e48c552a5b221"
         }
       }
@@ -4259,10 +4369,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "55080e54530af9c222c2ff7040982205c3fef26a678560fac895f38ee24cf953"
         }
       }
@@ -6333,10 +6454,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "28ada7b79ef1c080a714fea1e650fd248596a8e91f68b5ed9d1c392e2bf5e1f8"
         },
         "result.column.followers": {
@@ -6786,10 +6918,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4e12f2ac5b84c55abf5f336a18d680ffcc1deba0d9a874358c9d5a1d5593e5b3"
         },
         "result.notifications.notice.follow": {
@@ -6967,10 +7110,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "d7bca9cb4f5d678d4fdb8567d410b664dcce1adcfd6664f00a4112f63e3c3e91"
         },
         "result.activity.target_preview": {
@@ -7100,10 +7254,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "fd1c0b0d8594c82ab2eb059eda9bcabb90b74af3bb6a390e3d9808c791b79b05"
         },
         "result.create_thread.done": {
@@ -7631,10 +7796,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ko during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "a9b7a80f56d9d3663128a5329edbb11f4caf2b1ade9ec81e79a223ceaf109a04"
         },
         "result.comment.timestamp_tag": {
@@ -9935,10 +10111,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 applied 2 reviewer and class-check updates in ko (schema.authored.logOffReason, schema.authored_text.log_off_reason) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -9984,9 +10171,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10354,7 +10541,8 @@
             "resolution": "Verified unchanged in ko at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

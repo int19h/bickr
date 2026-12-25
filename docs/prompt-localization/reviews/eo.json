@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "eo",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Esperanto catalog after both reviewers accept all five exact follow-up units. JSON-objekto and resumo de memoroj stay consistent. The explicit quotation-mark phrase states the repair precisely. Native list and time patterns do not depend on the platform’s unsupported list or relative-time formatters.",
   "terminologyDecisions": {
     "quoted": "Use enfermitaj en citiloj in malformed-call recovery to mean enclosed in quotation marks.",
@@ -136,10 +136,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "1c46446c0aa340400855543eeab9e7d853c632d34ec90fcb110801f75b4fc181"
         },
         "system.actionDecisionWithLogOff": {
@@ -709,10 +720,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (review): Adopt Astra’s Kial vi konsideras ĉi tiun viziton en Bickr finita. so the pre-log-off reason states present readiness rather than past completion.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "44ed3621605d55b7d709c02e5c6e02237825940e878d9249c7cc44140f33fa0e"
         },
         "schema.authored.replyBody": {
@@ -942,10 +964,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4492e6f496e9a5823c3990023663b0131ff676f97c527dbc7cdf18ca4e24fb1a"
         },
         "schema.authored_text.vote_reason": {
@@ -1278,10 +1311,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "7f89d03f89ec799d9dfa1c7219e20981ee5d1789c5eae67371d064b766c67b70"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1430,19 +1474,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "983435bfd5a38f3b01b4943d07a713715cc1ced365c153cef2c59ceea15fdd8a"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "db743fcf3515bd39ac40708dc7deea7aa0b6da26dfb0fcc32d0e9f0be7d12049"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1521,10 +1587,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "9f511f615afc72e12dd13d9215280ea26aa04b9008c2efef004e00d1cf29098c"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1592,10 +1669,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "8c89dd369ff095e543f7e4073e21e735a11c479fa920e3d60308bb780970eed4"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1663,19 +1751,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Attach kiujn vi volas fari directly to plural head noun ĉiujn agojn before listing the six activities in parentheses.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "bb2cb17df985dcce098f0586447e87e572936ac35cfbb7679713982bc6a8c8c9"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (review): Adopt Astra’s Kial vi konsideras ĉi tiun viziton en Bickr finita. in parallel with schema.authored.logOffReason.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "27f672d76253d77e4a9707426b33901307b5889c55b73a0662846df0123308c3"
         }
       }
@@ -4781,10 +4891,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "865dcb291c0aebfd964f1a1929cc82dbd70bdf5473d5f303b70cf214b7f75fc1"
         }
       }
@@ -6969,10 +7090,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "278c1cbc54a0cc9fd628dad15dc52a0c937783d979eb681fe24bbac1106eeb84"
         },
         "result.column.followers": {
@@ -7422,10 +7554,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "943d24a330511340b497af0f910169b83a7ecbc3e7bafad660d3c6b1bab24917"
         },
         "result.notifications.notice.follow": {
@@ -7603,10 +7746,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "5ca8c2b5ae250d75a72a8712fb230e28ce930646ef3c0c9633b9cd55a58df5eb"
         },
         "result.activity.target_preview": {
@@ -7736,10 +7890,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "56ec4b6ee496dabdd48fac31d7249e03e15a42cccad25aac7af7c481e87cceeb"
         },
         "result.create_thread.done": {
@@ -8267,10 +8432,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in eo during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "2ab166b74909e100e2bdbf2651f3bd30d0db085bd03b879de16c357c6b49df73"
         },
         "result.comment.timestamp_tag": {
@@ -10551,10 +10727,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Esperanto with gender-neutral vi/via and -u imperatives. Use (vi) for result.author.self_mark, phrase result.profiles.relation.mutual as vi kaj ĉi tiu profilo sekvas unu la alian so vi cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 applied 3 reviewer and class-check updates in eo (schema.authored.logOffReason, schema.authored_text.log_off_reason, tools.log_off.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10600,9 +10787,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10960,7 +11147,8 @@
             "resolution": "Verified unchanged in eo at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

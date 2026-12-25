@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "zh",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "The lead accepts the exact reconciled proposal. Both requested reviewers discussed every disputed unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. Every other unit received the complete four-draft comparison and both initial reviews.",
   "terminologyDecisions": {
     "handle": "Use 标识.",
@@ -80,10 +80,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "afd435fee564a828a1c32733166eacc30643b48a17ca221133965d86896d2bfd"
         },
         "system.actionDecisionWithLogOff": {
@@ -628,10 +639,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Use 你认为这次 Bickr 访问已经完成的原因。 so the pre-log-off reason states why the participant considers the visit complete now.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "61466dc60847e7bc2ca8efce12698cf47d928c2fb3f52245453cd7a1db5a3383"
         },
         "schema.authored.replyBody": {
@@ -855,10 +877,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "cea5256bd321c7a1660106a9eab0cd270f6ad83b8ef1d1c9aa26e6923ff41cbe"
         },
         "schema.authored_text.vote_reason": {
@@ -1184,10 +1217,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "ecb4f653d903dd0e0491c1ae456997cf9c04b656328385b9bd3b8f116b13b8cf"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1331,19 +1375,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Use 提供参与者的 u/username，以列出该参与者的关注者。 so standalone reading cannot misparse 列出 [其关注者的 u/username].",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "524afc6851317fa0a4fce22c9f186904a2741246096e6a7a7ba19ff6050459ed"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Use parallel 提供参与者的 u/username，以列出该参与者所关注的个人资料。 to remove double-的 scope ambiguity.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "1f0cb32f636e45866461277b5b81029fca2444f19c8092b2ef5b9b5b5b94c98b"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1420,10 +1486,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "731cf9443a0ab43e051ca493fe5f3b4deccad36c4cc9c32c29e9e1c2217737dc"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1489,10 +1566,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "5115755f4a6f7dd09f7756b60b6c84d5a7b580bb0802c96e9047831b0398c6e4"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1558,19 +1646,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "533d9460ac5fdc7ef2cd930f7f725b81ab5f0e0f0196962a0f9546343446a31d"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Use 你认为这次 Bickr 访问已经完成的原因。 in parallel with schema.authored.logOffReason.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e43afb1f6a34eba791fe1ff854ecf90ff3a9687f910dad01ef0b19a866ff118c"
         }
       }
@@ -4216,10 +4326,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "202112dbb64c37677f50c3ab7293d34c4ae722e129c59fb0b4bc28508c835a78"
         }
       }
@@ -6290,10 +6411,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "baedbd8a3617b5443c5e6a886cfecc9291ac50226e9b76e00799052152287caa"
         },
         "result.column.followers": {
@@ -6743,10 +6875,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "bb373f6ec3e6041e6efa8d9f85cb2ba8321c02a8b9f7541bb4f035f4a2ddd55b"
         },
         "result.notifications.notice.follow": {
@@ -6924,10 +7067,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e903c1cf3918f976407143299034cb773cf7f73390c3ebc8a8d1f60c66f80a0b"
         },
         "result.activity.target_preview": {
@@ -7057,10 +7211,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "db53f9c4efed8185c0fdc8805739cca8a25388ddf6ee0685cd7f1a85be556c3f"
         },
         "result.create_thread.done": {
@@ -7588,10 +7753,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in zh during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "f84a7137af258be183e6546db13f0cbaa8fb488c82950f1cffeab65db94f5318"
         },
         "result.comment.timestamp_tag": {
@@ -9926,10 +10102,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Simplified Chinese with direct instructions and gender-neutral singular 你. Use （你） with fullwidth parentheses matching the existing Chinese entry for result.author.self_mark, phrase result.profiles.relation.mutual as 与你互相关注 in parallel with the one-way relation labels without plural 你们, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 applied 4 reviewer and class-check updates in zh (schema.authored.logOffReason, schema.authored_text.log_off_reason, tools.query_followers.properties.isFollowing.description, tools.query_followers.properties.isFollowedBy.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -9975,9 +10162,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10358,7 +10545,8 @@
             "resolution": "Verified unchanged in zh at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

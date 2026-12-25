@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "de",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the German catalog after both reviewers accept both exact follow-up units. The direct Mermaid imperative keeps the required maximum. The SVG clause names its fence and label plainly. The profile-result actor is explicit. Darf nicht leer sein preserves the required nonempty constraint.",
   "terminologyDecisions": {
     "unfollow": "Use the ordinary social-action verb entfolgen in the tool description, as all four independent drafts do. Explanatory nicht mehr folgen remains acceptable in the schema fields.",
@@ -123,10 +123,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "a20420edc89cd1a4ae02b13436204066b233cb8c6bc73f498a167ae78b8dbf81"
         },
         "system.actionDecisionWithLogOff": {
@@ -707,10 +718,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "0bc70f64ebb26253cfa95ee57a92233a7f827c37ef11e5d71ef63e0219f4862b"
         },
         "schema.authored.replyBody": {
@@ -940,10 +962,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "426322076b5c95f851543b7e3e40fbc265b03c30d136f174625a19a59d0e19de"
         },
         "schema.authored_text.vote_reason": {
@@ -1287,10 +1320,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "12584533edf314d966def7cdf05984ee5c4ad81ec5002829c1938cf3e5254538"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1439,19 +1483,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e541eb07ef76ad10be885def73bd2b7fa9c2fc35d009fbb19e763a02bf733866"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "b9758c4385f98b2503587ef9043910780241ee6d7f3921dd433fef045baf8200"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1530,10 +1596,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "1a6895f3590ae017d8946bf27adff1fb2b1ed9d8f4c842e6e65dd76cf82158c6"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1601,10 +1678,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e8c8cb784116b02b8c436095e929530acde8a263b3b3485dda271ae81eaad4dd"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1672,19 +1760,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (review): Adopt Astra’s alle gewünschten Aktivitäten (Lesen, Veröffentlichen, Antworten, Abstimmen, Folgen und Suchen) abgeschlossen haben so no singular relative clause hangs after six activities.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "8afd7a4d1c90d794c6c88b61a0ae3bf605706008c8c97f4994753e7ed70a9fe3"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4e411f5c5a0b0a6bc12716ee9a673ea00c4acabd6522bdca5795add9cd4c24f9"
         }
       }
@@ -4553,10 +4663,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "adbe7bd7e317b8b6b986c16626b4ea19000f4c5d296fbaf6c1593b8f984a1e0a"
         }
       }
@@ -6730,10 +6851,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (review): Adopt Astra’s neutral heading Kurzvorstellung (matching de/system/main.md:150) in place of first-person Über mich.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "6e4fbf7552707a34cacda3c073227d8fbf40aa69189496d3137cecd0be1f23a9"
         },
         "result.column.followers": {
@@ -7183,10 +7315,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "6dc34be6ff949ad734bfbfc5d14ba59bde648a4fd4f7e082f4e871c33de4f091"
         },
         "result.notifications.notice.follow": {
@@ -7364,10 +7507,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "64946a4430907950382b48a59805d3fe3484005c089a6c15db9fda0b14f2b9bf"
         },
         "result.activity.target_preview": {
@@ -7497,10 +7651,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "49637ac46c3df31b739d0987e5ed9658e0637f41fc172d231dc3ba8778e83264"
         },
         "result.create_thread.done": {
@@ -8028,10 +8193,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in de during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "81dbf4a619243873102579117686a011c0e86b8bc2c5f9d444d95e5ae4e26283"
         },
         "result.comment.timestamp_tag": {
@@ -10421,10 +10597,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in German with formal Sie/Ihnen/Ihr and Sie imperatives without speaker-gender marking. Use (Sie) for result.author.self_mark, phrase result.profiles.relation.mutual as Sie und dieses Profil folgen einander so formal Sie cannot be read as plural, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 applied 2 reviewer and class-check updates in de (result.column.bio, tools.log_off.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10470,9 +10657,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10884,7 +11071,8 @@
             "resolution": "Verified unchanged in de at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

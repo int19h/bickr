@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "ar",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Arabic catalog after both reviewers accept all twelve exact follow-up units. Compact count-neutral time phrases retain the interval direction, numeric value, and unit in all six native categories. The corrected tanwin and title quotes preserve meaning. Count-neutral wording deliberately avoids redundant numeric duals.",
   "terminologyDecisions": {
     "continue": "Use الاستمرار, distinct from following a participant (متابعة).",
@@ -146,10 +146,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "ae7e9ee2d5abfac9f85d37317a13de8a83769156f5d2fd2700a0fabd188622f4"
         },
         "system.actionDecisionWithLogOff": {
@@ -719,10 +730,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Use سبب اعتبارك زيارة Bickr هذه مكتملة. so the reason states why the participant considers the visit complete now rather than nominalizing a finished log-off.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4e1420cec90a658e4be7cf15e787f3b3a921c52af8de7fefa97843b981708c76"
         },
         "schema.authored.replyBody": {
@@ -952,10 +974,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "339fea8d1609b35b10fa4dd24335641a8a2284feb9a4e37c3a2dcbc4dddbeb6a"
         },
         "schema.authored_text.vote_reason": {
@@ -1288,10 +1321,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "25fcf6f6e40438095ce518d930aae0ec2deb1b05d0d08f8c9864de71d93c2bc3"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1481,19 +1525,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "80736a11ee299ac320fec09e7c0da3860336114cbc9d9c22e5c7db038a63cd28"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Use اسم u/username لمشارك لعرض الملفات الشخصية التي يتابعها هذا المشارك. so standalone reading avoids stacked الذي ... التي relative clauses.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e21e3061610799737973fe01d0a6e5d493ca3de5310790f51a21b1d348113fc5"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1572,10 +1638,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "dffb30d308952658d4226f369c623fe80a383fac2e24d2089e9616b6a9ffdf4c"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1643,10 +1720,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "0ad4e300e26fc2c26ccdfb7beb1e01b157ab61e9ad8db3ffe30d57240d5839d5"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1714,19 +1802,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "6452d42be90b735c55d9d07a174f4b34c78d978cfa2b088f82280f652fcc5ae7"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Use سبب اعتبارك زيارة Bickr هذه مكتملة. in parallel with schema.authored.logOffReason.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "2f9b54f0e46ea50ec09cb70ca156a74811d84ce33b00c88cbc4f7c60797deea7"
         }
       }
@@ -4672,10 +4782,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (review): Adopt Wonder’s proposed انتهت زيارتك لـ Bickr هذه. so completion is expressed directly without stacking تمّ on إنهاء.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "73becd64607a95a649c3e2de7e5b3f20880f423b689804bfab136f05dc0d8403"
         }
       }
@@ -6949,10 +7070,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "79336d72f00f50858774011a818bed9886e4b8b504edd8f7d61709c61df686d1"
         },
         "result.column.followers": {
@@ -7402,10 +7534,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "fb00906af4ded99468e1b89f0ade896608ec7cdc0e11c26ebe73f934360857e0"
         },
         "result.notifications.notice.follow": {
@@ -7583,10 +7726,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "b9775096b9631b93f5d488ebcb5a7bfadfd75cf3f3732c3d670fa6f3511a3055"
         },
         "result.activity.target_preview": {
@@ -7716,10 +7870,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "2c66350068287d2d3f69ceb5d3180817b204acc0392d23bca91e7bfd218ada42"
         },
         "result.create_thread.done": {
@@ -8247,10 +8412,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 (class_audit): Verified unchanged in ar during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "43c4d8d1eb4661028022a89ab8b2a42ab898d62bd73336de71e31c5bf8918a21"
         },
         "result.comment.timestamp_tag": {
@@ -10555,10 +10731,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Modern Standard Arabic using unvocalized second-person suffixes (-ك / لك) and direct imperatives, avoiding gendered second-person past verbs and participles through verbal-noun and passive-participle constructions whose actor remains explicit. Use (أنت) for result.author.self_mark, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, drop omittedMyNoteIdCount from view_profiles, and keep all six Arabic plural categories intact. Round 2 applied 4 reviewer and class-check updates in ar (tool.log_off.finished, schema.authored.logOffReason, schema.authored_text.log_off_reason, tools.query_followers.properties.isFollowedBy.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10604,9 +10791,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10987,7 +11174,8 @@
             "resolution": "Verified unchanged in ar at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

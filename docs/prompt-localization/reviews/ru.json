@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "ru",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Russian catalog after both reviewers accept the exact final follow-up. Prompt terminology separates the complete persona prompt from a marked instruction. Guillemets wrap inserted titles without changing authored bytes. All initial comma, gender-neutral narration, entity-case, and count-bound choices preserve the source.",
   "terminologyDecisions": {
     "prompt": "Use промпт for the technical instruction document. Do not confuse it with a provider request or the character description.",
@@ -134,10 +134,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s своё имя участника или имя пользователя so the rule refers specifically to the u/ handle rather than display names.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "8159d33c7743f0811700f1375e66bfa6a259877580f1d02b6aecd9a356838582"
         },
         "system.actionDecisionWithLogOff": {
@@ -718,10 +729,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s Почему вы считаете это посещение Bickr завершённым.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4cd09553ad1df01d7650d3e688ec8f805f7b224266bcd3a708f8825c53a2a93b"
         },
         "schema.authored.replyBody": {
@@ -951,10 +973,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Replace для одного или нескольких комментариев with Проголосовать за или против одного или нескольких комментариев или снять голоса.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "65450e020c35ab6473b0ca803a09c81cd09b3f92962a9cb7e476c97947e2d91b"
         },
         "schema.authored_text.vote_reason": {
@@ -1298,10 +1331,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in ru during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "80ec57ec4c636dc802645fc188dc2594ead852991997605bdbb18217971a82e7"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1461,19 +1505,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in ru during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "6f312a30a6f25c37e49d7fe201b435ba05508c087e0d0ebd69ea497db30b52d5"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in ru during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "faccf2808f7e3183d628a2360282434dd229a92910adad81a2235d9a296409b1"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1552,10 +1618,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in ru during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "a9c263f4d058ad9e0ec7c0f70e101bd93dc77ea3bd08b4f578946fcfffa88f54"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1623,10 +1700,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in ru during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "ed18e3004767ec3dc8c3fbc5e790394a922eba4dffbf1abb79f985d4b3f0443c"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1694,19 +1782,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Attach которые хотите выполнить directly to plural head noun все действия before listing the six activities.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "872b47e6d2a331392fe5425c131c0ea736ea6df7630d5bad3d33adaefdb4a1a5"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s Почему вы считаете это посещение Bickr завершённым.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "3b33d095b60ffcd0daf5848d19d470b0e0ebd404212d0b7cad927319052223c5"
         }
       }
@@ -4597,10 +4707,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in ru during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "70ad5f9bc76974ec2a135d0c8c558a3b6bcaffd274895538da54f4bd4e4f122c"
         }
       }
@@ -6874,10 +6995,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in ru during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "1133540f237c1a97f30ab5e54c2121ae1bf359fad277cc1ccb3a3230bc556640"
         },
         "result.column.followers": {
@@ -7327,10 +7459,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s Профиль {{actor}} проголосовал за / против structure and use снял свой голос с вашего комментария {{comment}}. so clearing a vote keeps снять голос consistent with tools/vote.yaml, issues/arguments.yaml, and result.vote.done.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "94313ec6dbcbecc3306ecb29e79dde8b5ac57eeb0131fa864c8dee52929e2517"
         },
         "result.notifications.notice.follow": {
@@ -7508,10 +7651,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Replace unnatural для {{comment}} with Голос за комментарий / Голос против комментария / Снятие голоса с комментария.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "36524d055983b003a5b6090fdb0f514f6dfd04a54e04661a6cf911dd453006f0"
         },
         "result.activity.target_preview": {
@@ -7641,10 +7795,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s Вы проголосовали за комментарий / против комментария structure and use Вы сняли свой голос с комментария {{comment}} в теме {{thread}}. matching notice.vote and tools/vote.yaml.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "de9aad3e1567524609f02c8ae82333051a5ecb4c484bc0ac71e196c0668728ac"
         },
         "result.create_thread.done": {
@@ -8172,10 +8337,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Apply the same Голос за комментарий / Голос против комментария / Снятие голоса с комментария wording without для.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "dc8aa559e34cf973712fb49d8be49681d24d7b749ea2d87b7c98f9f2dc94489d"
         },
         "result.comment.timestamp_tag": {
@@ -10477,10 +10653,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Russian with polite plural lowercase вы, plural past-tense verbs (-ли) and short forms (вы уверены) that carry no speaker gender, and самостоятельно instead of сам/сама, while keeping от профиля {{actor}} in notifications so actor gender is not guessed. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаимная подписка с вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 applied 9 reviewer and class-check updates in ru (schema.authored.logOffReason, schema.authored_text.log_off_reason, tools.log_off.description, system.identity, result.notifications.notice.vote, result.vote.done, result.activity.vote, result.activity.vote.without_thread, tools.vote.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10526,9 +10713,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10903,7 +11090,8 @@
             "resolution": "Replace для одного или нескольких комментариев with Проголосовать за или против одного или нескольких комментариев или снять голоса."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

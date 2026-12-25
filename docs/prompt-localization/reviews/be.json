@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "be",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Belarusian catalog after both reviewers accept the final terminology adjustment. Native time cases, explicit relationship actors, obligation style, and control/tool terminology preserve the source. The standard word мусіць is not an orthography marker. The view_activity wording uses паводле consistently.",
   "terminologyDecisions": {
     "control": "Use сродак кіравання for a Bickr control and інструмент for a tool. This distinguishes the technical roles consistently.",
@@ -136,10 +136,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in be during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "0e4603f6183e464975d1c37fb78cc5d3039a890f88c442a64537c00b098050c7"
         },
         "system.actionDecisionWithLogOff": {
@@ -720,10 +731,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in be during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "3b29c0d433236bdd2478f6558ce490758593efb3c57ab731afabd035bbe4f749"
         },
         "schema.authored.replyBody": {
@@ -953,10 +975,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in be during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "5294af0fd22f1d8651cab214c2c3c3444146945890580e545240b5a1976a66d6"
         },
         "schema.authored_text.vote_reason": {
@@ -1289,10 +1322,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in be during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "0a2ea2f90f1a85ba462691c2288de1e3da1b73f6e83837627d8b0732606fc687"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1452,19 +1496,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in be during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "fc601548f4dc87287dec8587f56c2528a568a5f81dd00417b7308d82289367a6"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s proposed Укажыце u/username удзельніка, каб атрымаць спіс профіляў, на якія падпісаны гэты ўдзельнік. to remove nested genitives.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "7e893e20b5c52cfad527e81130a01e93cbab7f253a599375d721032c53f0d1e6"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1566,10 +1632,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in be during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "03472828a411ed4e2761ba710a76878a27837438501806e1a339530825c94abb"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1637,10 +1714,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in be during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "d96849da7d46ae4a72edef028f87d9910cd5928863c7d72a913bb511aeb93892"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1708,19 +1796,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Attach якія вы хочаце выканаць directly to explicit plural head noun усіх дзеянняў before listing the six activities.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "85cc50a8d16c1331342a80d6576689434573ebc8f5a7fc1059cb8d568772b5bb"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in be during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "41c4e20600ba34a8f9af8be598debebe2e69c7fbd2f4218d775fe989077d3d16"
         }
       }
@@ -4622,10 +4732,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in be during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "9a7cfad4b9af40ab6a68598f9a2f97fbd717a7e88d32b88a5b47ee5a644c2016"
         }
       }
@@ -6821,10 +6942,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in be during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "9ef4c4f66784c0459b87af9337c2421caca2c289c3ccb8a79e09de14d832738c"
         },
         "result.column.followers": {
@@ -7274,10 +7406,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s Профіль {{actor}} прагаласаваў за / супраць / зняў свой голас з вашага каментарыя {{comment}}. without beneficiary для.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "8a955f9c2742c5980ecee817bcf74f972bdc15e87f0774a7f4c33920054385eb"
         },
         "result.notifications.notice.follow": {
@@ -7455,10 +7598,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Replace unnatural для {{comment}} in activity vote entries with Голас за каментарый / Голас супраць каментарыя / Зняцце голасу з каментарыя while keeping gender-neutral nominal activity syntax.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "eba1fe95e806261d12aa940b38817e0c00ee621e0a53551d49fe901c87d99877"
         },
         "result.activity.target_preview": {
@@ -7588,10 +7742,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s Вы знялі свой голас з каментарыя {{comment}}... for cleared and add head noun каментарый / каментарыя in up and down so notice and confirmation use identical target constructions.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e4186a71f69d5a3ce081bfc25760873e83c5a06834d13d4ca3c40fedf83c9262"
         },
         "result.create_thread.done": {
@@ -8119,10 +8284,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Apply the same Голас за каментарый / Голас супраць каментарыя / Зняцце голасу з каментарыя wording without для.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "04008c52f980cef67174cb293047e1feddaf2240413a8afba636c3b5b7e4bb35"
         },
         "result.comment.timestamp_tag": {
@@ -10406,10 +10582,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Belarusian (2008 orthography) with polite plural lowercase вы and plural past-tense forms (-лі) that do not mark speaker gender, using самастойна instead of gendered сам/сама. Use (вы) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (узаемная падпіска з вамі), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 applied 6 reviewer and class-check updates in be (tools.query_followers.properties.isFollowedBy.description, tools.log_off.description, result.notifications.notice.vote, result.vote.done, result.activity.vote, result.activity.vote.without_thread) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10455,9 +10642,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10829,7 +11016,8 @@
             "resolution": "Verified unchanged in be at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "vi",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Vietnamese catalog after both reviewers accept all five exact follow-ups. Explicit actors preserve the audience instruction. Refreshed/public modifiers attach to the avatar. Native time, universal item removal, and notification clauses cover every count. Visit and vote terminology is consistent. Retained facts use dữ kiện, while events keep sự kiện. The earlier topic sentence uses đề tài without changing its avoidance rule.",
   "terminologyDecisions": {
     "visit": "lần truy cập",
@@ -140,10 +140,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "091277209a1850ba606268bb2087456ff1e11adec0272132d329431c00de7b9e"
         },
         "system.actionDecisionWithLogOff": {
@@ -713,10 +724,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (review): Adopt Astra’s Lý do bạn cho rằng mình đã làm xong mọi việc trong lần truy cập Bickr này.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "f3b2d458000e3755bae60675a8355388752a677c858084a886cf2d8a119cab55"
         },
         "schema.authored.replyBody": {
@@ -946,10 +968,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "a66139f9ee8bff2bc00e20e3d6e3526a4c591209092205cb8356813639332bb3"
         },
         "schema.authored_text.vote_reason": {
@@ -1282,10 +1315,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "b3ea7c2938be5c2a7079a8f3e144f0c76f70ad135a06de14fdb614e56faf1a06"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1434,19 +1478,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Use Cung cấp u/username của người tham gia để liệt kê người theo dõi của người đó. to remove the có những người theo dõi calque.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "a045818fdbb8e4477af6e95c8f934f2da5b946eaf01542994044d139ed735910"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Use parallel Cung cấp u/username của người tham gia để liệt kê các hồ sơ mà người đó theo dõi. matching line 2.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "406de5c637d3a0b3b5982dc1592ebd5cbc0485163126231b12b90dbd2a39523c"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1536,10 +1602,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "a1c62f9be62802beb1b0fb872ea62028acb7c8221302665b8f15b11bec5ea301"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1607,10 +1684,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "b84352bea753ff06d3dae9ffe1e17b81c0ea1379e7b2a5debf05c866ef1c351d"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1678,19 +1766,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Attach mà bạn muốn thực hiện directly to mọi hoạt động before the parenthetical list of six activities.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "6eacc5c37f1666f4a0c74d02dc97492208f5fbfe6332539ce7b526f873f4a1f2"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (review): Adopt Astra’s Lý do bạn cho rằng mình đã làm xong mọi việc trong lần truy cập Bickr này.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e8057e6fe6794b909f0d5a77efab835bfdf3a30a855f0c7f0e0ceeaa23761449"
         }
       }
@@ -4748,10 +4858,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "f7112e69ce0c8eec3f23b2556f23e3db9292926fb8fc949e4bd37b1b13a61636"
         }
       }
@@ -6958,10 +7079,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "633c9bd4b01cec48df92e2632dea0b31e9950cf90fbb59e1357d2526c1e02b31"
         },
         "result.column.followers": {
@@ -7411,10 +7543,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "b5dfe27f969801c81d033a88c07ab363b105ba542e5ee6ebe4aa68bfa237a063"
         },
         "result.notifications.notice.follow": {
@@ -7592,10 +7735,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "72e65cf745c4d06ded800b12886c2d28c22c9ab59423b91315dfecbcf058befc"
         },
         "result.activity.target_preview": {
@@ -7725,10 +7879,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "187e447acc84e297e6c9ed341ce360ee1ccf5208736aa000b934741cbcead79a"
         },
         "result.create_thread.done": {
@@ -8256,10 +8421,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in vi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "277232df9afbbd7c71dc553b2915f62105ceea4502dc4893fd3eb9562e213397"
         },
         "result.comment.timestamp_tag": {
@@ -10585,10 +10761,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Vietnamese with direct instructions and gender-neutral singular bạn where explicit addressee reference is needed. Use (bạn) for result.author.self_mark, phrase result.profiles.relation.mutual as bạn và hồ sơ này theo dõi lẫn nhau in parallel with the one-way relation labels, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 applied 5 reviewer and class-check updates in vi (schema.authored.logOffReason, schema.authored_text.log_off_reason, tools.log_off.description, tools.query_followers.properties.isFollowing.description, tools.query_followers.properties.isFollowedBy.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10634,9 +10821,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -11007,7 +11194,8 @@
             "resolution": "Verified unchanged in vi at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

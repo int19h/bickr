@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "ja",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Both requested reviewers discussed every disputed Japanese unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. The lead accepts the continuing-thread term, optional note filtering, omission condition, self-written PLAN voice, consistent technical nouns, and all protected syntax. Every other unit received the complete four-draft comparison and both initial reviews.",
   "terminologyDecisions": {
     "thread": "Use スレッド. Open threads in the memory summary are conversations that continue, rather than necessarily unsolved problems.",
@@ -84,10 +84,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "1680e99700019418159b13bb29836790e92625770d2f72214fe022758d13d581"
         },
         "system.actionDecisionWithLogOff": {
@@ -643,10 +654,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s あなたが今回の Bickr 訪問で用事が済んだと考える理由です。",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "88c6863979728bc2c7fe3f93c472c50946d4f907d425596ff411bf6a23e28e4a"
         },
         "schema.authored.replyBody": {
@@ -870,10 +892,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4d12144040d74be1ce383d2222b44027d233bd70216770c32adf736f5d502af7"
         },
         "schema.authored_text.vote_reason": {
@@ -1199,10 +1232,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "16a4a33375717dea2db2fcd1769457a5758f4feb845512f35194f01731af829d"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1346,19 +1390,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "1f41b6b703dc7384ac77c8d1e083bde8adc597065629d07ec45cb0462551f573"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "0ce1ecedd331587c1ab3ca115c96932058c2c60a05ae2079ce49bf0994d416e6"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1435,10 +1501,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "11a2545ffec7ecbd3d02d98752b5ab503000f653f13c47c755f7edc76aca888a"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1504,10 +1581,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "8430fc381479f7618c78eebb4ceac274beb5bfde8b8879cad352c118fe405dad"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1573,19 +1661,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "a184427a7342f66814d0b71fe2befffb464338443ce2a7199f8e6f7c9b91454b"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s あなたが今回の Bickr 訪問で用事が済んだと考える理由です。",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "0a327734ab81ade83f70a16d33c215dc007aa7a0718f805abc854ebfa66f5cbf"
         }
       }
@@ -4242,10 +4352,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "d8964da76f1c85c974050a4ed3447d38cd81d0f6c8fec1dd2b4981ec267bf465"
         }
       }
@@ -6382,10 +6503,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "b67e7f8e4683abb719f7144ecaf1405b58c88d64cf42196c83a8da7d9354fbc0"
         },
         "result.column.followers": {
@@ -6835,10 +6967,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "c03e8e05b6fd1b95a475d173e14d009bc7668a9bda730ebcf15cf4f9e2bbbb44"
         },
         "result.notifications.notice.follow": {
@@ -7016,10 +7159,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "9ff091f5abf5f58c2ce73e7377a7cbca919ea51e91eb1106c014470dd3c6707e"
         },
         "result.activity.target_preview": {
@@ -7149,10 +7303,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "9970f146371c463e5896425997fc9757aadbfe113cb1c350767a047a3ef67ba7"
         },
         "result.create_thread.done": {
@@ -7680,10 +7845,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in ja during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "1381fd576d6dae18bed0ccf13c9e034af5eecc0aa343a502b23fcd9d8fd16302"
         },
         "result.comment.timestamp_tag": {
@@ -9979,10 +10155,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Japanese using 〜してください for instructions, です／ます for app reports and descriptions, and gender-neutral あなた where explicit addressee reference is needed. Use (あなた) with ASCII parentheses matching the existing catalog for result.author.self_mark, phrase result.profiles.relation.mutual as あなたと相互フォロー中 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 applied 2 reviewer and class-check updates in ja (schema.authored.logOffReason, schema.authored_text.log_off_reason) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10028,9 +10215,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10409,7 +10596,8 @@
             "resolution": "Verified unchanged in ja at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

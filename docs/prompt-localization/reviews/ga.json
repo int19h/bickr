@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "ga",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept best-effort Irish after both requested final discussions and both 28-unit follow-ups. Use standard is gá dom action needs, direct audience wording, explicit persona genitives, dictionary-backed disclaimer notices, singular detached member headers, native JSON adjective order and list punctuation. Keep the maximum ceiling and all conditions. Relative-time digit patterns follow resolved Unicode CLDR and protected identifiers remain opaque. The lead chooses the optional direct relative from Opus.",
   "terminologyDecisions": {
     "action": "gníomh for an action. Beart can also mean action and is not invalid.",
@@ -190,10 +190,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "4e1a7f0005f8bd655ed1b4528e7431c604ef67a80908c75401c292debe9dc3e4"
         },
         "system.actionDecisionWithLogOff": {
@@ -796,10 +807,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Use An fáth a measann tú go bhfuil an chuairt seo ar Bickr críochnaithe. so the pre-log-off reason expresses present judgment rather than present-perfect completion (críochnaithe agat).",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "a3caedae1a63219c87db68d6197733447759a3ce7aa445691238c3452c446ecc"
         },
         "schema.authored.replyBody": {
@@ -1051,10 +1073,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "f6a645047a9a1fec21dd3cc9f8b625d10b0eda9a8f997ebd744ec03f7b71b85e"
         },
         "schema.authored_text.vote_reason": {
@@ -1387,10 +1420,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "00ee2d9929f925babbbdbe80ac656e92b4cd11d34696cbed3141657d186476cd"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1550,19 +1594,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "6b74aedd08afc366d5eb5644afd2565f0bfa833bad8c0ef8e808b918c6b84324"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "d203f21d9959e70cd585147bbaa029307c742a22855a1b5e84eab091cba5ff82"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1641,10 +1707,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "194a6b1490dec7900c68cdd90a99008d953bd62b5add5c8f7eb014758a13f846"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1712,10 +1789,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "7b6eaf9c4013de542fdb68c595bc9938f72cf8f634f8fc84f0324d5d448987cc"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1783,19 +1871,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Attach is mian leat a dhéanamh directly to head noun gach gníomhaíocht before the parenthetical list of six activities.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "e9ecd23486c750b3d9f896f12241119aefa1449e74bada64c351029ad5840e0e"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Use An fáth a measann tú go bhfuil an chuairt seo ar Bickr críochnaithe. in parallel with schema.authored.logOffReason.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "19ff94008b4c63d490b7a7f5443d4cdf7b48b7ed6575ea01e02023019192df09"
         }
       }
@@ -5178,10 +5288,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "83f584c452a75d11fa338765f032326d6e170ad6fe938bfcd68c047d3d7a89e7"
         }
       }
@@ -7490,10 +7611,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "efd3747d9862613b931eef2aa48df91626cf808516b696c986ec8a7dc0c0ed30"
         },
         "result.column.followers": {
@@ -7943,10 +8075,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "27414e1d7725ccd8df4195cd69754a52963b6e4cb36c64eb9709bec8c4085eb1"
         },
         "result.notifications.notice.follow": {
@@ -8124,10 +8267,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "b0c98a323017bb6ce9e0c710d0b8c6b519010b697bfe5dd98caccda57a301e97"
         },
         "result.activity.target_preview": {
@@ -8257,10 +8411,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "cc69769250c9f50bc5c97f8bad5f475a2b2774a7ead27889943dcdf5a0f9960f"
         },
         "result.create_thread.done": {
@@ -8788,10 +8953,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 (class_audit): Verified unchanged in ga during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
           "finalValueHash": "853c19457b1658691eaae15ca747cd8fa1a7af9a30e6685966aebc0b0e213c0f"
         },
         "result.comment.timestamp_tag": {
@@ -11110,10 +11286,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Best-effort Irish translation addressing the participant consistently with singular tú/thú/do and singular imperatives, which do not mark speaker gender, while applying standard lenition and elision around do/d'. Use (tú) for result.author.self_mark, phrase result.profiles.relation.mutual as leanann tú agus an phróifíl seo a chéile to avoid plural sibh, update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all five Irish plural categories. Round 2 applied 3 reviewer and class-check updates in ga (schema.authored.logOffReason, schema.authored_text.log_off_reason, tools.log_off.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged. The reviewers accept Irish as best effort.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -11159,9 +11346,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [
         "Irish remains best effort. Review whether simple pronoun “(tú)” or emphatic “(tusa)” is more natural as the standalone self-author marker in result.author.self_mark and when interpolated into system.identity.",
         "Review the progressive verbal-noun forms “do do leanúint” and “de do leanúint” in result.notifications.notice.follow and result.notifications.notice.unfollow.",
@@ -11547,7 +11734,8 @@
             "resolution": "Verified unchanged in ga at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

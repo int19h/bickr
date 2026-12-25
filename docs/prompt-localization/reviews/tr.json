@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "tr",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Turkish catalog after both reviewers accept the exact three terminology follow-ups. Relative time uses count plus a singular unit and sonra or önce. Parenthesized member headings preserve singular and plural labels. Tool arguments consistently use argüman, with suffixes on native head nouns. All conditions, roles, limits, and protected identifiers remain intact.",
   "terminologyDecisions": {
     "time": "count + singular unit + sonra/önce",
@@ -154,10 +154,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "5715e59de25f64e1af8b375c27f61a62063d27b0262953d45b548006adf91d74"
         },
         "system.actionDecisionWithLogOff": {
@@ -727,10 +738,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Use Bu Bickr ziyaretini neden tamamlanmış saydığınız. so the pre-log-off reason states present completion judgment rather than nominalizing completed bitirdiniz.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "b0bc9351c110a2d22c3502b7aad62700043d031fdcab3cd13f9cfe971e4a174a"
         },
         "schema.authored.replyBody": {
@@ -960,10 +982,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "9004a6e021b7f7ccba0a13ccb2714fcf91d3627b37a100ab055665ef5c2d78c2"
         },
         "schema.authored_text.vote_reason": {
@@ -1296,10 +1329,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "ecd55fcf69b1fc6713d2ec90f3b26800954cf2fc5abca19d6794a5fa380bb32b"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1448,19 +1492,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "28bc2ff5c232a690e7926049eaed5f490d9733309aa4064f47e2e0dd57a2e0ad"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4915d368d8ddb8e16e256fc36e4bab0ccf8d3af625183594225c20992810b23c"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1539,10 +1605,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "f271008c8c5c14b931b9e13b83c4f7d5ab83a820480f5314fc252cd7162588aa"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1610,10 +1687,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "f2017d93134650c8a5924f57ee0f4bc23f80c410b290e770c7d2b37a78a4d2f9"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1681,19 +1769,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "194b761359e17f7347884373d9fac92333c7912d2256410ac745130088d47189"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Use Bu Bickr ziyaretini neden tamamlanmış saydığınız. in parallel with schema.authored.logOffReason.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "c0992a716706e61c38d8bcd4a67ddb45c2c3249ace073007d1477f1b5239c251"
         }
       }
@@ -4578,10 +4688,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "f2a93a8cd058621d121e4eda0af8f8ad1007581899abd65404413be4d42f4b90"
         }
       }
@@ -6788,10 +6909,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "c3bd1c4ec0bf5575940430ac54bf2aab7388a627b6afe93b92ef801ff7bb04bc"
         },
         "result.column.followers": {
@@ -7241,10 +7373,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "fba318ce3eb9955fc2f12b59ec8a8ae3dffc82de74e8c2c50ea86cfd88fec974"
         },
         "result.notifications.notice.follow": {
@@ -7422,10 +7565,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "7ecd6897bfdc309774a59482f2be19ad7831f36c6c9da899fe8fd4811c9ea72f"
         },
         "result.activity.target_preview": {
@@ -7555,10 +7709,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "fb17e1c312661b494d20c2de27a99dcc2ca9e2cc719641ae9752a72b03f085b6"
         },
         "result.create_thread.done": {
@@ -8086,10 +8251,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in tr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e97c7d65d14fc6a959c7188301d0b86de263e3099f8dec755d25df98ca4e7ece"
         },
         "result.comment.timestamp_tag": {
@@ -10348,10 +10524,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Turkish with polite plural siz (-iniz/-diniz/-iyorsunuz) and polite plural imperatives without grammatical gender, preserving head nouns around all dynamic placeholders for vowel harmony. Use (siz) for result.author.self_mark, phrase result.profiles.relation.mutual as bu profille birbirinizi takip ediyorsunuz so polite siz cannot be read as plural, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 applied 2 reviewer and class-check updates in tr (schema.authored.logOffReason, schema.authored_text.log_off_reason) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10397,9 +10584,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10786,7 +10973,8 @@
             "resolution": "Verified unchanged in tr at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "pt",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "The lead accepts the exact Portuguese proposal. Both reviewers accept every disputed unit and report no additional finding. The catalog uses broad standard Portuguese, as the guideline and the requested baseline-language scope allow. The remaining regional vocabulary and grammatical-gender observations do not change meaning or assign a gender to the participant. The reviewed native time phrases and count forms preserve every bound and direction.",
   "terminologyDecisions": {
     "numericMany": "The formatter inserts ordinary digits, not milhão or milhões. Keep the many category but do not add de solely from its category label. Native Intl.RelativeTimeFormat numeric labels use the direct plural.",
@@ -106,10 +106,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "72e284e8c0f33e282eb71caa8b5939007e8c428c2834c436fe872cfb07d893fe"
         },
         "system.actionDecisionWithLogOff": {
@@ -690,10 +701,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s Por que considera encerrada esta visita ao Bickr.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "314bc3792436fa1a373458ce857ccd591435190c78b47a6a0f6904474580c8f5"
         },
         "schema.authored.replyBody": {
@@ -923,10 +945,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "2cc49caa7358dafccc483fbc0624bf5ca13a0d64c57bf1568376cd85dbc6578e"
         },
         "schema.authored_text.vote_reason": {
@@ -1259,10 +1292,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "a9c323395a5390717c2b1d08ca439fd3f4a3be9b98afb036abef7f9d7e9d879f"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1422,19 +1466,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "65d945f1d31456bb39f42e351d5fd7cb54dd3887b65cea43bfe12a722c020c57"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "3eceb213fe4e25de980556ebe3c9d605e4da99a297fefd682cfc4d5e524518da"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1513,10 +1579,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "36c7719e7b139ba5fbccdc57c6ffdc6d41db79598697374166467839fe2896f8"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1584,10 +1661,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "b5ce3b5eeb8efd55c51b164f98d1fd888dd865b142b1b888ad58cca22c3b2dcd"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1655,19 +1743,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s todas as atividades que deseja realizar (ler, publicar, responder, votar, seguir e pesquisar).",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "fe99dfd7f524f5470c9a26c3fa14378ff76b9a1000ee52b262a29b3627e77911"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s Por que considera encerrada esta visita ao Bickr.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "3d4a80f1d9ab783e292c7cff5b5303133dd72a4a6238358cc579376bfa969aa1"
         }
       }
@@ -4602,10 +4712,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "dbb66995fdcdad2cbedcc55123a246f71105fd0eedbcc8fe9c1d86513c90f985"
         }
       }
@@ -6790,10 +6911,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "139d7a5a7b7b8dbc37842bf4437e2a309c48acf54e06bf71c5dfc20ca74fd1d4"
         },
         "result.column.followers": {
@@ -7243,10 +7375,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "c6f46edee72bf27dc1e83694b3adfaa32a4ac3af2ce529f090babbf32a41fe94"
         },
         "result.notifications.notice.follow": {
@@ -7424,10 +7567,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "930866697e2bc8ccd8b4226af64deddaa8d0711a8017d7e76cbe8c92958075a4"
         },
         "result.activity.target_preview": {
@@ -7557,10 +7711,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e0bdaaa9619cbdbcfe5da5f6250e9ed915ad2297798dd50e9ddc98ee95be5b5e"
         },
         "result.create_thread.done": {
@@ -8088,10 +8253,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in pt during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "5861ff56e92c32f8df00aea195d0fe803b87cb76240dec0b0549766498c1ffd5"
         },
         "result.comment.timestamp_tag": {
@@ -10407,10 +10583,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in contemporary Portuguese with third-person imperatives (leia, escreva, não escreva), seu/sua agreeing with the possessed noun, and explicit você in app reports where omitted third-person subjects or object clitics would otherwise create third-person ambiguity or mark speaker gender (such as tiver a convicção and segue você). Use (você) for result.author.self_mark, phrase result.profiles.relation.mutual as você e este perfil seguem-se mutuamente, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 applied 3 reviewer and class-check updates in pt (schema.authored.logOffReason, schema.authored_text.log_off_reason, tools.log_off.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10456,9 +10643,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10827,7 +11014,8 @@
             "resolution": "Verified unchanged in pt at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

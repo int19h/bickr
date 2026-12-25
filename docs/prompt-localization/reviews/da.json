@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "da",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the exact Danish proposal. Both reviewers accept all sixteen disputed units and find no additional defect. Native om/for ... siden fragments preserve the time value and direction without the ambiguous i år construction. Reference terminology, identification by u/username, and member-list headers preserve the source and use ordinary Danish.",
   "terminologyDecisions": {
     "reference": "Use reference for the defined comment reference. Preserve protocol property names.",
@@ -82,10 +82,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e7c155679b242453f4d023f7e9c9a8311343629ab30636b6310d65b8b5d2377b"
         },
         "system.actionDecisionWithLogOff": {
@@ -655,10 +666,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4f2f5bd637a500d80cb4309946e0ed64c7a4d3e01d96e1b9eb296433f23da839"
         },
         "schema.authored.replyBody": {
@@ -888,10 +910,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "1015fd985bb8ef9c1689f43006fdc7ea01eea9525bbff872aa0fd83a5b150c5a"
         },
         "schema.authored_text.vote_reason": {
@@ -1224,10 +1257,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "42b36cf67301724eda3c364d9571289a521c5eb97a88e933d0961e3609ff8215"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1376,19 +1420,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "5b9e205f157d52d8bd6a499b42d23c643e4dcf380c9b2d6dd7aad738c68f8b0a"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "270ce71062fc2b44027ba38f5268a04937ef0a05ace335031248fa6faf979772"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1467,10 +1533,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (review): Adopt Astra’s proposed Hvis du følger mange deltagere, kan dine notifikationer blive fyldt op. in place of Mange følgninger.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "411b79c5e92e48ca812230ab5807877a900a289c45c20785bd8f2e090afeb4fe"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1538,10 +1615,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "c5551e2aa3fddf5a33d8a9379eecaf6ac387b88f1a6d6a4cea611753bb0a618d"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1609,19 +1697,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4e072de01bfccc4534631413c03b35e37117f2b1dae69f05814365cd9959e65f"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "598a01da7a11dbc3488fa6bfc1976514441208a5230a6915550f4bc2c7da9236"
         }
       }
@@ -4479,10 +4589,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "42625463528f76c58bcd0a80e2b210479617fc94f85316d64d795a655fe27b55"
         }
       }
@@ -6678,10 +6799,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "139d7a5a7b7b8dbc37842bf4437e2a309c48acf54e06bf71c5dfc20ca74fd1d4"
         },
         "result.column.followers": {
@@ -7131,10 +7263,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "de25b25a979d7af9f3723eeb6bac796b8b214500223004b8552e1ac5de65ff60"
         },
         "result.notifications.notice.follow": {
@@ -7312,10 +7455,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "dacfd83c17d33f5f55016d09706caf6abad58d574c2046af725cd466fc0fec2a"
         },
         "result.activity.target_preview": {
@@ -7445,10 +7599,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "b3a6d394a20d5c5947fbfa2d2ea22a4b9fa6c067f905b356a2a59fa7fbb9f29d"
         },
         "result.create_thread.done": {
@@ -7976,10 +8141,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 (class_audit): Verified unchanged in da during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "1f338dd5c10fbe651085c388b80da441911245fce11a71da18cf3621d832c7d5"
         },
         "result.comment.timestamp_tag": {
@@ -10231,10 +10407,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Danish with singular du/dig/din/dit/dine and direct imperatives without gender marking. Use (dig) for result.author.self_mark, phrase result.profiles.relation.mutual as du og profilen følger hinanden to avoid plural I, update system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, and drop omittedMyNoteIdCount from view_profiles. Round 2 applied 1 reviewer and class-check updates in da (tools.follow_profile.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10280,9 +10467,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10649,7 +10836,8 @@
             "resolution": "Verified unchanged in da at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

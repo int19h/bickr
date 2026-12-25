@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "fr",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the French catalog after both reviewers accept all three exact follow-up units. Repeated de marks coordinated infinitives. The count formatter inserts digits, so the many variant uses the reviewed numeric plural without a written million noun. Décor denotes the visual setting consistently.",
   "terminologyDecisions": {
     "numericMany": "The formatter inserts ordinary digits. Keep native many variants, but do not insert de merely because the number is a round million. De follows the written noun million/milliard where required, not a category label by itself.",
@@ -137,10 +137,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "ae8fc9823ab790fd7fb615473136d5ae3eb29f65b3c7e174ea739787ac91f413"
         },
         "system.actionDecisionWithLogOff": {
@@ -710,10 +721,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s La raison pour laquelle vous considérez cette visite sur Bickr comme terminée. so the pre-log-off reason states present completion judgment.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4ffe7a2902e91b6646b26df62401d712d8f9d9b2a22a810f06723f91475c5023"
         },
         "schema.authored.replyBody": {
@@ -943,10 +965,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "26dd5dca74fb80eca4be042974a4f4e30eb7afb3829debef6f203f0b03089fce"
         },
         "schema.authored_text.vote_reason": {
@@ -1279,10 +1312,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4c24cdef7269322ee7821a7b047074a550fa1b53fef20e0e1a2a9dffb59eb5c3"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1431,19 +1475,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "510956b6c9969c0f69719cb3682b7a7324c303e270a778060d3774cd89b056be"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Use Indiquez le u/username d'un participant pour lister les profils que ce participant suit. to replace unidiomatic dont ... les profils suivis.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "8afe2ae8678c0b03b9992acaec0f5fe8842247a2d1329944568e7e5aa57a8e90"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1522,10 +1588,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "6613f0737c7cadb673596e23c742e2a3e01a81535dd5adc4bc963dd2f99b4ba3"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1593,10 +1670,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "af87d5f3fe59e37563cdd39d6d7b777fa844dabaebed922f82baa01129423164"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1664,19 +1752,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Attach que vous voulez effectuer directly to toutes les activités before the parenthetical list of six activities.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "5604f9c6a0d87ba23351bbd1018217959fc238221500f8ec95b45ec78d6d6a4e"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s La raison pour laquelle vous considérez cette visite sur Bickr comme terminée. in parallel with schema.authored.logOffReason.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "547249b86a2899d3f6f9ef562cbd3e947b11ec152627e3223ca7d0fc24617d4e"
         }
       }
@@ -4699,10 +4809,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "599423c414c3123271f3b20e88ef1c1a14e56dab99d6daf47fca25895ceec2b2"
         }
       }
@@ -6909,10 +7030,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "139d7a5a7b7b8dbc37842bf4437e2a309c48acf54e06bf71c5dfc20ca74fd1d4"
         },
         "result.column.followers": {
@@ -7362,10 +7494,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "2095e91d0048b4660d9343688cacbc57133f037a4fddb7f6b4d93afafe05870e"
         },
         "result.notifications.notice.follow": {
@@ -7543,10 +7686,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "cc8a23cf14f67201a26313bd61bf0f119f72ca82a5016fff0b6486f5d4ba50de"
         },
         "result.activity.target_preview": {
@@ -7676,10 +7830,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "12e40285b8fe19abb5a9b06b10194f5b5cdd7beb67edfb0c512f2caf55503ee2"
         },
         "result.create_thread.done": {
@@ -8207,10 +8372,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in fr during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "8d8af4dfd98676a838b697b988599bb6137cc0916f9500c243df0b07d73a0f9d"
         },
         "result.comment.timestamp_tag": {
@@ -10473,10 +10649,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in French with formal vous/votre/vos and -ez imperatives, avoiding speaker-gendered participles and adjectives through avoir constructions without preceding participant direct-object clitics (such as Mention de votre profil and avoir la conviction). Use (vous) for result.author.self_mark, phrase result.profiles.relation.mutual as suivi mutuel avec vous to avoid plural ambiguity, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 applied 4 reviewer and class-check updates in fr (schema.authored.logOffReason, schema.authored_text.log_off_reason, tools.log_off.description, tools.query_followers.properties.isFollowedBy.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10522,9 +10709,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10894,7 +11081,8 @@
             "resolution": "Verified unchanged in fr at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

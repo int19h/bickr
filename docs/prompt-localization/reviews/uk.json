@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "uk",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the exact Ukrainian proposal. Both reviewers accept all nineteen disputed units and find no additional defect. Native relative-time fragments and count forms preserve every quantity and direction. Gender-neutral narration keeps the participant role. The corrected instrumental, follow terminology, explicit relationship direction, and member-list headings retain the source meaning.",
   "terminologyDecisions": {
     "follow": "Use підписуватися for the participant follow action, consistently with tool descriptions.",
@@ -85,10 +85,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in uk during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "50be6f8f0862912c7e6b0ce2bdaba50bae300307b85cab69f99e0612deb5578c"
         },
         "system.actionDecisionWithLogOff": {
@@ -658,10 +669,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s Чому ви вважаєте це відвідування Bickr завершеним.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "827a6e2edd6825ebd8989c553dfcf0604fd90788ee91de61a69f6011af3d9d8f"
         },
         "schema.authored.replyBody": {
@@ -891,10 +913,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in uk during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "dbc4d3c4098924b9d75fc087ae5dbbef122cce55a39f5400cd007e4156d7c54d"
         },
         "schema.authored_text.vote_reason": {
@@ -1227,10 +1260,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in uk during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "70821fd5b3c8b3ac6115488e32787d02b4b351795d6f22ac6320fdbeb4d4de83"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1390,19 +1434,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in uk during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "129c2ceef785247eb0f58160b41f27db451b135cc3826a93f9fec45223a53b73"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in uk during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "bc7610a72134e660859217a05ac6e20d13c1c37be75df5d06afc0ea55cc73cfb"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1481,10 +1547,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in uk during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "3303cf420d029adf966059d4f869eba60411b6ff6bc0b9ab8b814c01957ea121"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1552,10 +1629,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in uk during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "4cb7a43b4caca1250ee4044e9f6a29d50a530d248e0e565a6725a56fc9b55e75"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1623,19 +1711,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Attach які ви хочете виконати directly to plural head noun всіх дій before listing the six activities.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e669f3cc0813a4bcf380c468a30629569373e7c91593dfe4911c197ff1823ca6"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s Чому ви вважаєте це відвідування Bickr завершеним.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "c749e199d13de61ca8ea6247e6b71a3c6d534e41fc67610620323da669d997a6"
         }
       }
@@ -4482,10 +4592,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in uk during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "311ff13c911e1b6dece41e6fb0bc9ae672c9ee3cec6fbdc9962320f9326eb110"
         }
       }
@@ -6681,10 +6802,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Verified unchanged in uk during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "ddf835b3947f884eb79889bc7443d16c0753e90e8d0e95240f7babdd9efb4901"
         },
         "result.column.followers": {
@@ -7134,10 +7266,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s Профіль {{actor}} проголосував за / проти / зняв свій голос із вашого коментаря {{comment}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "5ddda49fb1ab16c6389f8740515d46a5954dd6229b3b763c920d5c2507ea0486"
         },
         "result.notifications.notice.follow": {
@@ -7315,10 +7458,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Replace unnatural для {{comment}} with Голос за коментар / Голос проти коментаря / Зняття голосу з коментаря.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "55e0ecd9ff0ed4f26df69b0bbd851ef4a579da6117e4984249f685b02c4eee72"
         },
         "result.activity.target_preview": {
@@ -7448,10 +7602,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (review): Adopt Astra’s Ви проголосували за коментар / проти коментаря / зняли свій голос із коментаря {{comment}} у темі {{thread}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "0c9bd4bea2f4665dabfb6870a82ec986b2155f42b5343fda10a22ce43b48e99e"
         },
         "result.create_thread.done": {
@@ -7979,10 +8144,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 (class_audit): Apply the same Голос за коментар / Голос проти коментаря / Зняття голосу з коментаря wording without для.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "821c4ed3d3751c734e4a980d246eb8400186033858a75c2fc35151a1ed77f721"
         },
         "result.comment.timestamp_tag": {
@@ -10284,10 +10460,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Ukrainian with polite plural lowercase ви, gender-neutral plural past-tense verbs (-ли) and adjectives (ви впевнені), and самостійно instead of сам/сама, while keeping від профілю {{actor}} in notifications so actor gender is not guessed. Use (ви) for result.author.self_mark, keep result.profiles.relation.mutual unambiguously one-to-one (взаємна підписка з вами), update system.identity, issue.args.handleSelfAnnotation, and view_profiles, and preserve all four native plural categories. Round 2 applied 7 reviewer and class-check updates in uk (schema.authored.logOffReason, schema.authored_text.log_off_reason, tools.log_off.description, result.notifications.notice.vote, result.vote.done, result.activity.vote, result.activity.vote.without_thread) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10333,9 +10520,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -10697,7 +10884,8 @@
             "resolution": "Verified unchanged in uk at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [

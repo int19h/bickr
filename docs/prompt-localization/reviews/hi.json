@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "hi",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Hindi catalog after both reviewers accept all four exact follow-ups. Native time phrases preserve direction and units. Count labels and universal item commands cover zero and one without speaker gender. Website visits, comments, annotations, profiles, and tool-result terminology are consistent. The cycle rule uses an explicit ban without a blanket claim about चाहिए.",
   "terminologyDecisions": {
     "visit": "विज़िट for a Bickr website visit. यात्रा is understandable but can suggest travel.",
@@ -146,10 +146,21 @@
         "system.identity": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in hi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "483f52099eab5c0a2db9c2813c747802443ee3308ebb3ba7eb7ada29fc3cfadf"
         },
         "system.actionDecisionWithLogOff": {
@@ -730,10 +741,21 @@
         "schema.authored.logOffReason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Use gender-neutral आपको क्यों लगता है कि इस Bickr विज़िट में आपका काम पूरा हो गया है। so the pre-log-off reason states why the participant is done now.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "36b5f278da0f59ae9c961dd056dfeeeeb1469d16e64dc55e4e40081ffba4cfbc"
         },
         "schema.authored.replyBody": {
@@ -974,10 +996,21 @@
         "tools.vote.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in hi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "225dc6cca2284afc8a44a854f071ed133e01dfbaac9703380e459dd31426ef84"
         },
         "schema.authored_text.vote_reason": {
@@ -1310,10 +1343,21 @@
         "tools.list_notes.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s plural अपने निजी नोटों के ID की सूची दें।",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "2479e6782c0ca5421f186920fcb528273dbea1b652b67f8821cbc35c1afc911b"
         },
         "tools.list_notes.properties.entities.description": {
@@ -1462,19 +1506,41 @@
         "tools.query_followers.properties.isFollowing.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in hi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "e97a4f46d64a80a119e596f9d1d407abbe8b8fd51bffd42be88f7da068a09033"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Use जिसके द्वारा फ़ॉलो की गई प्रोफ़ाइलों (matching line 2 उसके द्वारा फ़ॉलो की गई प्रोफ़ाइलों) instead of ambiguous genitive जिसकी.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "f6c7ae88c053354a5005ba8fd486a6996ac46a37201baa00f07b9bb7874456fe"
         },
         "tools.query_followers.properties.usernameGlob.description": {
@@ -1564,10 +1630,21 @@
         "tools.follow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s oblique plural एक या अधिक प्रतिभागियों को फ़ॉलो करें।",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "a12aff7273bb3d510594b2cbf305074185b854e6a63e1a5bc27f0755cd0273dd"
         },
         "tools.follow_profile.properties.targets.description": {
@@ -1635,10 +1712,21 @@
         "tools.unfollow_profile.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s oblique plural एक या अधिक प्रतिभागियों को अनफ़ॉलो करें।",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "65131af8270ce99144289fb0cae448bd01eb99e639bbd095aee0a98a8ab8f1e9"
         },
         "tools.unfollow_profile.properties.targets.description": {
@@ -1706,19 +1794,41 @@
         "tools.log_off.description": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (review): Adopt Astra’s अपने सभी इच्छित काम पूरे कर लें phrasing so the six activities share a clear head noun.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "82ba865ea93fd9374ac4187db1ebbc569cd4d5b7792f09666c411a1aefba263a"
         },
         "schema.authored_text.log_off_reason": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Use आपको क्यों लगता है कि इस Bickr विज़िट में आपका काम पूरा हो गया है। in parallel with schema.authored.logOffReason.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "01762aad5254849415a473c3569a9a942be412004aa260a949fffde3c4b790b8"
         }
       }
@@ -4676,10 +4786,21 @@
         "tool.log_off.finished": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in hi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "b7471440b1e1689c8b9f3adfea2468711136082504146890df0ce73475437117"
         }
       }
@@ -6947,10 +7068,21 @@
         "result.column.bio": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in hi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "7ff1d8058a31b2ccd6bf5e7e7c07ffa2f80d53b12a106b8669470e3b0b5fd169"
         },
         "result.column.followers": {
@@ -7400,10 +7532,21 @@
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in hi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "76817cacb759b6418831fa7e48987e11aa40875e29f85dbc42ed9dda25ce2086"
         },
         "result.notifications.notice.follow": {
@@ -7581,10 +7724,21 @@
         "result.activity.vote": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in hi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "aaf28f31b3073deab9ef588a75396b01c206b88fdbe6a04a11ec71ea2af99379"
         },
         "result.activity.target_preview": {
@@ -7714,10 +7868,21 @@
         "result.vote.done": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in hi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "956923d91c6c6fb0979d8c7cc0c20c09659f719fda71f98ebdd818143f01ab93"
         },
         "result.create_thread.done": {
@@ -8245,10 +8410,21 @@
         "result.activity.vote.without_thread": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "muse-wonder",
+              "seat": "voice-wonder",
+              "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+            },
+            {
+              "reviewer": "codex-astra",
+              "seat": "voice-astra",
+              "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+            }
+          ],
+          "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
           "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 (class_audit): Verified unchanged in hi during the Round 2 class check while this key awaits Round 2 review of updates in other locales.",
-          "reviewerReason": null,
+          "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
           "finalValueHash": "287ff299c985c36d5b164145816e2c57538ae17ca9ae8dea8ab2010a21a80cf9"
         },
         "result.comment.timestamp_tag": {
@@ -10644,10 +10820,21 @@
       "task": "address-participant",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "muse-wonder",
+          "seat": "voice-wonder",
+          "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1"
+        },
+        {
+          "reviewer": "codex-astra",
+          "seat": "voice-astra",
+          "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d"
+        }
+      ],
+      "reviewedCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
       "leadReason": "Address the participant consistently in Hindi with respectful आप and -एं imperatives, avoiding speaker-gendered finite predicates by using ergative आपने constructions (where past transitive verbs agree with the object) and oblique/possessive आपको/आपका/आपकी/आपके phrasings. Use (आप) for result.author.self_mark, use concise gender-neutral आपके साथ आपसी फ़ॉलो for result.profiles.relation.mutual, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles. Round 2 applied 7 reviewer and class-check updates in hi (tools.follow_profile.description, tools.unfollow_profile.description, tools.list_notes.description, tools.log_off.description, schema.authored.logOffReason, schema.authored_text.log_off_reason, tools.query_followers.properties.isFollowedBy.description) and verified that the remaining globally pending units in this locale already satisfy the pre-log-off reason, standalone query_followers, tools.log_off head-noun, neutral bio-heading, and vote-target checks.",
-      "reviewerReason": null,
+      "reviewerReason": "Round 2 screening (muse-wonder) and full translation review (codex-astra) at d7830f493107871ee3e2180a6dbf6c4bd373f3f7 approved all 16 Round 2 units unchanged.",
       "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
@@ -10693,9 +10880,9 @@
         "tools.unfollow_profile.description",
         "tools.vote.description"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "d7830f493107871ee3e2180a6dbf6c4bd373f3f7",
+      "reportHash": "6827c42cc85320a315c283485213a54973ce0f3efa46b4762e8ecb421f22b1ff",
       "uncertainties": [],
       "previousDecisions": {
         "result.activity.vote": {
@@ -11079,7 +11266,8 @@
             "resolution": "Verified unchanged in hi at 7a86d06c2fed54e87828e35abca129443c8e9c34; kept pending while Round 2 updates in other locales await review."
           }
         ]
-      }
+      },
+      "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
     }
   ],
   "followUpReviews": [
