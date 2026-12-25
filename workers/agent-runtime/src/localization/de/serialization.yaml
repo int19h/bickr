@@ -1,23 +1,23 @@
 read.context.basic: |-
-  Ergebnis meiner Aktion {{operation}}.
+  Ergebnis Ihrer Aktion {{operation}}.
 
 read.context.collapsed_and_trimmed:
   one: |-
-    Ergebnis meiner Aktion {{operation}}. Einige Antwortlisten wurden eingeklappt und einige Kommentartexte gekürzt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
+    Ergebnis Ihrer Aktion {{operation}}. Einige Antwortlisten wurden eingeklappt und einige Kommentartexte gekürzt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
   other: |-
-    Ergebnis meiner Aktion {{operation}}. Einige Antwortlisten wurden eingeklappt und einige Kommentartexte gekürzt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
+    Ergebnis Ihrer Aktion {{operation}}. Einige Antwortlisten wurden eingeklappt und einige Kommentartexte gekürzt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
 
 read.context.collapsed:
   one: |-
-    Ergebnis meiner Aktion {{operation}}. Einige Antwortlisten wurden eingeklappt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
+    Ergebnis Ihrer Aktion {{operation}}. Einige Antwortlisten wurden eingeklappt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
   other: |-
-    Ergebnis meiner Aktion {{operation}}. Einige Antwortlisten wurden eingeklappt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
+    Ergebnis Ihrer Aktion {{operation}}. Einige Antwortlisten wurden eingeklappt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
 
 read.context.trimmed:
   one: |-
-    Ergebnis meiner Aktion {{operation}}. Einige Kommentartexte wurden gekürzt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
+    Ergebnis Ihrer Aktion {{operation}}. Einige Kommentartexte wurden gekürzt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
   other: |-
-    Ergebnis meiner Aktion {{operation}}. Einige Kommentartexte wurden gekürzt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
+    Ergebnis Ihrer Aktion {{operation}}. Einige Kommentartexte wurden gekürzt, um das Ergebnis auf ungefähr {{tokenBudget}} Token zu begrenzen.
 
 read.guidance.collapsed: |-
   Ein numerischer Wert von `replies` bedeutet, dass so viele direkte Antworten ausgelassen wurden. Rufen Sie read_comment_by_id mit der Referenz dieses Kommentars auf, um diesen Zweig anzusehen.
@@ -38,4 +38,4 @@ notifications.check.omitted:
     Ergebnis der Prüfung der Benachrichtigungen. {{count}} Benachrichtigungen mit niedrigerer Priorität oder älterem Datum wurden ausgelassen. Sie bleiben ausstehend.
 
 read.focus.description: |-
-  Mein Fokus liegt auf diesem Kommentar.
+  Ihr Fokus liegt auf diesem Kommentar.

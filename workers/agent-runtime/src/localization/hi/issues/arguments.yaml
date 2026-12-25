@@ -128,7 +128,7 @@ issue.args.voteValue: |-
   {{argument}} -1, 0 या 1 होना आवश्यक है। नकारात्मक वोट के लिए -1, हटाने के लिए 0 या सकारात्मक वोट के लिए 1 इस्तेमाल करें।
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} में केवल प्रतिभागी हैंडल होना आवश्यक है। {{selfMarker}} एनोटेशन हटाएँ। u/alice जैसा हैंडल इस्तेमाल करें।
+  {{argument}} में केवल हैंडल होना आवश्यक है। {{selfMarker}} एनोटेशन हटाएँ।
 
 issue.args.followerBound: |-
   {{argument}} का मान 0 से {{maximum}} तक की पूर्ण संख्या होना आवश्यक है।

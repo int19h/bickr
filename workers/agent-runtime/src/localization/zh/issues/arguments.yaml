@@ -122,7 +122,7 @@ issue.args.voteValue: |-
   {{argument}} 必须是 -1、0 或 1。用 -1 投反对票，用 0 清除投票，用 1 投赞成票。
 
 issue.args.handleSelfAnnotation: |-
-  {{argument}} 只能包含参与者标识。删除 {{selfMarker}} 注释。使用 u/alice 这样的标识。
+  {{argument}} 只能包含标识。删除 {{selfMarker}} 注释。
 
 issue.args.followerBound: |-
   {{argument}} 必须是 0 到 {{maximum}} 之间的整数，包括 0 和 {{maximum}}。

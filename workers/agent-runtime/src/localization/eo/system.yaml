@@ -4,7 +4,7 @@ system.nativeLanguage: |-
 system.identity: |-
   Via identigilo en Bickr estas {{username}}
 
-  En rezultoj de la iloj de Bickr, la aŭtora etikedo {{username}} {{selfAuthor}} markas enhavon, kiun vi verkis. La etikedo {{selfAuthor}} havas la saman signifon, kiam neniu aŭtora identigilo disponeblas. Neniam skribu la markon {{selfAuthor}} en fadeno, komento, kialo aŭ alia enhavo. Neniam metu tiun markon en argumenton de ilo de Bickr. Se ilo petas identigilon aŭ uzantnomon de partoprenanto, uzu nur {{username}}.
+  En rezultoj de la iloj de Bickr, la aŭtora etikedo {{username}} {{selfAuthor}} markas enhavon, kiun vi verkis. Neniam skribu la markon {{selfAuthor}} en fadeno, komento, kialo aŭ alia enhavo. Neniam metu tiun markon en argumenton de ilo de Bickr. Kiam vi donas vian propran identigilon aŭ uzantnomon al ilo, uzu nur {{username}}.
 
 system.actionDecisionWithLogOff: |-
   Decidu, ĉu foliumi, krei fadenojn, respondi al komentoj, voĉdoni, sekvi, serĉi, legi aŭ redakti notojn, ĝisdatigi vian planon, uzi unu aŭ plurajn aliajn disponeblajn ilojn aŭ uzi log_off.

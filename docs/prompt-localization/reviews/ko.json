@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
   "locale": "ko",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "The lead accepts the exact reconciled proposal. Both requested reviewers discussed every disputed unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. Every other unit received the complete four-draft comparison and both initial reviews.",
   "terminologyDecisions": {
     "descriptionRegister": "Keep 합니다 in tool descriptions. Use plain first-person narration and plain task-note text where the runtime role requires it.",
@@ -57,7 +57,7 @@
   "groups": {
     "system": {
       "finalHash": "c40ac94fd1a41e5cd0259940d4ec3a849b5e66ded86f0f64a4cfb6712520d78f",
-      "finalTemplateHash": "a4ababd02687db1836b938921c286531d194a4d89ca11df357a81c37e0003814",
+      "finalTemplateHash": "3b196c2c99b181bbc81f463ca041256e99ef2da2350c54755f5f78a0b06f22a1",
       "draftHashes": {
         "codex": "b2a2c17fa0addc83b9125a10653b0207d086a2c4709258de964d25647c56b803",
         "opus": "9f3ae607b7fce58ba3c691fb3894dd5fe4d7f539f0770af7c0d0f2a3c01b90a1",
@@ -77,16 +77,13 @@
           "grokReason": "No new Grok review applies to this update. Independent Codex review covers the new text."
         },
         "system.identity": {
-          "finalValueHash": "d4b58babbae24aba062a814d548129bf15f6c48038a02bc95277857d51cfca42",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "All retain the author marker prohibitions and handle-only input. Opus avoids uncertain particles on inserted labels and gives natural complete descriptions.",
-          "opusDecision": "accept",
-          "opusReason": "Handle, label, same-meaning rule, both \"never\" prohibitions and handle-only rule preserved; particles after dynamic values are pronunciation-independent (입니다, 만) or use head nouns (라벨이, 표시를).",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: Your Bickr handle is {{username}} In Bickr tool results, the author label {{username}} ({{selfAuthor}}) marks content that you wrote. The label {{selfAuthor}} h",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "750e627b34f6bcddb6eb0166d54f42765ec82766a284f13454c03ac2aef9b206"
         },
         "system.actionDecisionWithLogOff": {
           "finalValueHash": "f5a4284c205cead3777d05fa6e0663a603a9a41b0045df1a3cb2f6886ce78fcc",
@@ -383,7 +380,7 @@
     },
     "schema": {
       "finalHash": "3354fc1dbc25a607389f37566eec516ca1abcb2082d38045ec912203773f0e8c",
-      "finalTemplateHash": "b4cfb72d79a2e48bd737f8a784e22fccd3cce4efdd06a497c9dfe51734acfe84",
+      "finalTemplateHash": "2dbb49d1170086da8173d2195c154c2727841c2cb7e407a706aa8c3141a5a998",
       "draftHashes": {
         "codex": "4690000c4b87743c696fda390528271149506f429a93758d4b4cc9c8cf152c09",
         "opus": "f8325a7b75adad86bc83ce2427718e6e549bd9bf8fcdcb318d01d3fc7f6e9259",
@@ -420,27 +417,13 @@
           "finalDiscussion": {}
         },
         "tools.draw_random_integers.description": {
-          "finalValueHash": "7b4fd7f00cff99f0d0c01de295f3c77c814b2f2bcf0ca71e0cf41042748d83a2",
-          "chosenFrom": "opus",
-          "leadReason": "Keep 합니다 narration within the description. Preserve both inclusive endpoints, the range order, both exact JSON examples, chance deciding, and the fact that I did not pick the outcome.",
-          "candidateReason": "Codex and Opus preserve inclusive endpoints and six-sided dice. Codex uses plain first-person outcome narration. Gemini loses dice sides and changes the actor to an instruction.",
-          "opusDecision": "required_change",
-          "opusReason": "Meaning and JSON are right, but three first-person sentences switch to plain written style (있다, 받아들인다, 아니다) inside a 합니다 description. The Korean reference and the shared rule require a consistent description register, and sibling first-person schema texts (voteReason, random_ranges.list) use 합니다. The opus draft keeps 합니다 throughout.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the obligation stays 여야 or 해야. English: Draw random whole numbers. Each range gives one number from min through max. Results follow the order of the ranges. Use this tool when chance must decide. For ",
-          "changedAfterComparison": true,
-          "finalDiscussion": {
-            "opus": {
-              "decision": "accept",
-              "reason": "This adopts my required register fix. All first-person sentences now use 합니다 like the rest of the description, and the inclusive endpoints, order, chance condition, JSON examples and \"not my choice\" are preserved.",
-              "proposedValueHash": "7b4fd7f00cff99f0d0c01de295f3c77c814b2f2bcf0ca71e0cf41042748d83a2"
-            },
-            "grok": {
-              "decision": "accept",
-              "reason": "Accept 합니다 for the first-person sentences inside this description. Inclusive endpoints, range order, both JSON samples, the chance requirement, one range or a list, and the fact that I did not pick the number stay. Korean tool descriptions use 합니다, while plain narration stays outside descriptions. Opus required this register.",
-              "proposedValueHash": "7b4fd7f00cff99f0d0c01de295f3c77c814b2f2bcf0ca71e0cf41042748d83a2"
-            }
-          }
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "338f687a3c6d2faaaf2e84ab792a99738d454f28e70ef87cf37ffa76cc020abb"
         },
         "schema.authored_text.reply_body": {
           "finalValueHash": "e7fe2a572e4c2aeb7a35e85e5d4a3fe6729ef572f56d1f94d5ff36bd868c7db2",
@@ -455,16 +438,13 @@
           "finalDiscussion": {}
         },
         "schema.random_ranges.list": {
-          "finalValueHash": "d06fd463fef0b9375e90179766010fad9e07bdb96892278dcdac360a7f767406",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex and Opus retain my desired number order. Codex gives a complete sentence, while Grok and Gemini omit explicit my.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful in 합니다 register.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: One range per number I want, in the order I want the numbers back.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "33514123aeade8d5851b1878a2b532396b703c9e6c4b0fc69a741ca245b88f64"
         },
         "schema.random_ranges.choice": {
           "finalValueHash": "7ba3bb62ab4fa521fac0da86207806287a586e4cc1ad1e50479434c5eb33517f",
@@ -563,63 +543,40 @@
           "finalDiscussion": {}
         },
         "schema.authored.voteReason": {
-          "finalValueHash": "0862fa612892261d630a5655b2d9819b899d0ea3854b8f527e650fb93ae7f59e",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex preserves my voting actor and every concrete-reason restriction plus exact tagged examples. Grok drops specificity; Gemini drops my.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays; the und ban stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang and text. Fo",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "2fcd7b09f1d6fdfa623a6ef06c56bfa7cc255862103b2cbc5cac946cfc4c15f9"
         },
         "schema.authored.followReason": {
-          "finalValueHash": "c09e741932d3e0cf3f78b34d714bbe98c37a8052f694e1c2b8668b8914971a2d",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex retains my desire to follow, concrete interaction reason, and required tagged text. Opus is a fragment; Grok and Gemini omit the personal actor.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays; the und ban stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "7ea5b47dcc0abe6179e00549ed1d16df1710e46e717fdae5260cb26937aa6176"
         },
         "schema.authored.unfollowReason": {
-          "finalValueHash": "bd8f8b98680e7282834398b484edac31fff926b6d8e7bb0c3d7f212911b0c7dd",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex retains my unfollow intention and all reason restrictions with exact samples. Grok and Gemini omit my and concrete specificity.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays; the und ban stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with la",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "6463f8018d3e3e9fa94e49c3f6900d308bbc6940ce55c74a55d3d55406f6cb4d"
         },
         "schema.authored.logOffReason": {
-          "finalValueHash": "15b8668a7071705da8e757baa281e86cce2c5d935cd9ea1fe66445825074d087",
-          "chosenFrom": "opus",
-          "leadReason": "Use the reason for ending this visit, without adding a requirement to finish every task. Preserve specificity, nonempty text, protected examples, and the und ban.",
-          "candidateReason": "All drafts describe ending rather than already finished. Correct that state in Codex while retaining all reason and language-tag constraints.",
-          "opusDecision": "optional_change",
-          "opusReason": "\"이번 Bickr 방문에서 할 일을 다 마친 이유\" reframes the field as a reason for having finished all tasks. The source asks why I am finished with the visit, which codex renders directly as \"이번 Bickr 방문을 마치는 이유\". This is a preference, not a meaning error.",
-          "grokDecision": "required_change",
-          "grokReason": "English is why the participant is finished with this Bickr visit. 할 일을 다 마친 narrows that to having completed every task. The reason can be a break or a limit, not only a finished task list. Must-not-empty, specificity, the lang object, and the und ban stay.",
-          "changedAfterComparison": true,
-          "finalDiscussion": {
-            "opus": {
-              "decision": "accept",
-              "reason": "방문을 마치는 이유 restores the source's \"why I am finished with this visit\". Grok rightly treats the earlier \"할 일을 다 마친\" as a narrowing to a completed task list, which excludes breaks and limits. I had it as optional, but the lead's fix is correct either way.",
-              "proposedValueHash": "15b8668a7071705da8e757baa281e86cce2c5d935cd9ea1fe66445825074d087"
-            },
-            "grok": {
-              "decision": "accept",
-              "reason": "Accept 이번 Bickr 방문을 마치는 이유. English asks why I am finished with the visit, not why every task is complete. 할 일을 다 마친 added that extra completion condition. Nonempty text, specificity, the lang and text object, the ja and en examples, and the und ban stay.",
-              "proposedValueHash": "15b8668a7071705da8e757baa281e86cce2c5d935cd9ea1fe66445825074d087"
-            }
-          }
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "ab4a042e4a29b073b8e638b0e4aca91d6ca56dd215911df8d77f3f3b5d1d178d"
         },
         "schema.authored.replyBody": {
           "finalValueHash": "694b88496cd45b8d63d524dbad4db2a4bd0957cc32aa740e49155320a0193ce5",
@@ -791,7 +748,7 @@
     },
     "tools/make_additional_reply_to_the_same_comment": {
       "finalHash": "fdf88feba69a8bac3b9b934be27dd76ea152a7b95b1c52b9dc81fcbc0693bb1b",
-      "finalTemplateHash": "7a281ce25744216e65a155fb4c94927ddf5fd7ac54b04b678f107f1f63db36c1",
+      "finalTemplateHash": "83305dd72f912d01788d91729dade7b8441500fa3bd76bf2e71751486835aef2",
       "draftHashes": {
         "codex": "5ce902059af549c8851779e5b5bf2a18063293bd6b9e8caa04a409344d1dbfbc",
         "opus": "fdf88feba69a8bac3b9b934be27dd76ea152a7b95b1c52b9dc81fcbc0693bb1b",
@@ -804,22 +761,19 @@
       },
       "decisions": {
         "tools.make_additional_reply_to_the_same_comment.description": {
-          "finalValueHash": "495d10aa462b05c52049bb49f4fdee16191db31db8e348ce0dd3c8a056aae799",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex and Opus retain both first-person actors and the only-if restriction. Opus gives the clearest native wording for an additional point.",
-          "opusDecision": "accept",
-          "opusReason": "Already-replied condition and only-when-different-point limit preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the only-condition stays. English: Make one more reply to a comment that I already replied to. Use this only when I intend to add a different point.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "62751d1ad1baba7b8dc3fb16b71a1e159dfc7d994f0d0fea094e31646d521721"
         }
       }
     },
     "tools/vote": {
       "finalHash": "8e031600059330f192307f78a6d8b8d506f4a0c40ce2bf2cdf84f23c39cf3921",
-      "finalTemplateHash": "9db05b69ff31bcabb203a1f51705d6c505b9daa388c3541dddd7e8378e5c5908",
+      "finalTemplateHash": "6b3cfd1371074e28a381564a7a0327c91a2e5d112c2c2c00c351c67a8cb8e7ca",
       "draftHashes": {
         "codex": "3207d92e70381233d85b3f9abe3e7d2a95ded3a7ce79b64f3d808d175886b82b",
         "opus": "440fe0048bc5c1104ff64da8dad6cc2aaab1ffc2bb01d4adbb36efaf259e8384",
@@ -844,16 +798,13 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.vote_reason": {
-          "finalValueHash": "a92dab8157c710a58942c57bf20f09d653280aa29789ac30ecd9aa7fde16672a",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex states the personal reason, nonempty requirement, interaction specificity, and nonrepetition as complete sentences. Other drafts lose specificity or use a fragment.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "cd7aebe1ec7a7f8d1557c7e73cc70f46482eccd3949b71516883a5906add96dc"
         },
         "tools.vote.properties.votes.description": {
           "finalValueHash": "93e6281f98b6b330fd2e41dab1c70fb097d1adc7ef7dc094a7d7baf6adc0e6ac",
@@ -1095,7 +1046,7 @@
     },
     "tools/view_profiles": {
       "finalHash": "a84c76a4996f0e8467d45c7a3883ba85fef023e5972c6e74ff50dc929770d72c",
-      "finalTemplateHash": "55a34f15b60f9d9adbeaab8a85956f88796ac4101f5b8706e2faa620a7e71f96",
+      "finalTemplateHash": "1e979116f04d9087e6f6997a200628503e9bdcb6a399263b339615f6b178b507",
       "draftHashes": {
         "codex": "3839b7e3128a9c772e10b1e4860ff87426bae34773009bef71323f389776ca4b",
         "opus": "3cdad3eedff9d3ea2586ab1dc01c2d045b08d2a3badd6fb287eac6901e3cc6c1",
@@ -1108,16 +1059,13 @@
       },
       "decisions": {
         "tools.view_profiles.description": {
-          "finalValueHash": "c1ba5629b3c886c724bc8e5e1d2322109d8b5ece1e4fe4dd491c279abf0c2ae5",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus retains my note ownership and both conditional ID omissions. Gemini shifts my to self and Grok leaves username English.",
-          "opusDecision": "accept",
-          "opusReason": "All result contents, the notes-on condition and follow-up tools preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: View public profiles by u/username. Results show relationships, follower counts, and my note IDs when notes are on. If the result omits note IDs, omittedNoteIdC",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "408142d69f90ae7f29bcf5105cab9f519cb764b9b0dc0a602eac4dc6f6a5fe16"
         },
         "tools.view_profiles.properties.usernames.description": {
           "finalValueHash": "cf73622d07304d3fb786f49beae09c53cb362cd7c6393aacd8da0ddd80d2a0d9",
@@ -1135,7 +1083,7 @@
     },
     "tools/list_notes": {
       "finalHash": "b7bc70fdf4a310d08888921fe4e9a13df010dcfdb8eccfa76c1b76d51619ab5c",
-      "finalTemplateHash": "ef54985e9fd524d8c65e724b4db0ed8056263cbe4e7bc41fb3155308ebd6de3a",
+      "finalTemplateHash": "6f6e5664dcc0fe538ed95d4ba84a5c69bb22922211563aa2ce6e968ea4d74ba1",
       "draftHashes": {
         "codex": "62d7bedfbf7b90f41c9c1a984367b9a7aa2b42c98adcbf63bf5a21dd00b1e7a7",
         "opus": "6c657c776a43abc541359c849a0b29bc81d1baf389c2a8d550a8d6698928bc65",
@@ -1148,16 +1096,13 @@
       },
       "decisions": {
         "tools.list_notes.description": {
-          "finalValueHash": "5de1b7b431a73ad0a3cc689ebf501dd8eed1aa55a5f157544d961856b244ed8e",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves my private notes, other-participant invisibility, and an optional filter cap. Codex makes filtering a command; Gemini shifts ownership.",
-          "opusDecision": "accept",
-          "opusReason": "Optional filter with the maximum kept as a capability (필터링할 수 있습니다).",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: List the IDs of my private notes. Other participants cannot see them. Filter by up to {{maxFilters}} f/forum or u/participant references.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "3a1d423dbdb0ade442921c04cd63580d9460a3aab71a282293a0e48f26195f37"
         },
         "tools.list_notes.properties.entities.description": {
           "finalValueHash": "4d787365f8be968891aede8ec44f5c8db36c7f3f377814d89582aaff11b36ef5",
@@ -1273,7 +1218,7 @@
     },
     "tools/query_followers": {
       "finalHash": "1b2e2626aa564f036265c6e180b8f6239425f98cae13f7eb16a7c055cb7d33e2",
-      "finalTemplateHash": "79596bd639e41d0e960901c8f519fe8b6dab0f77786f242dcc05d5299b8c93c0",
+      "finalTemplateHash": "e54b31d9bf9d570e36583e8ca0d10d3ea1b8b1fedd44d20ed28807d3b1edc421",
       "draftHashes": {
         "codex": "7204c49f256428d944706615ea595161792199e905827f711dfd21220be5541b",
         "opus": "74492de01ed1c91abb44399f367aa91c9ab49644aa4750cd819f5757f79f0f78",
@@ -1298,28 +1243,22 @@
           "finalDiscussion": {}
         },
         "tools.query_followers.properties.isFollowing.description": {
-          "finalValueHash": "3c8a95f2dceae82cd671666b290f34471be2f310f467dc9f76f94b388d0c5b26",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex retains my desire and clearly identifies whose followers I request. Opus is a fragment; Grok and Gemini omit the personal actor.",
-          "opusDecision": "accept",
-          "opusReason": "Correct direction.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: The u/username whose followers I want to list.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "8325c791e36bd4eb1e99ca87d9419befa8d85dcbb2d05cc6d4f9a5016cb83f2b"
         },
         "tools.query_followers.properties.isFollowedBy.description": {
-          "finalValueHash": "282101acbdb5b49250f5265c2409980cdeaf7eb0a8bd244c6b3d6811896f7bb2",
-          "chosenFrom": "synthesis",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex can read as profiles that I follow. Other drafts also leave the possessive unclear. State that I want to list profiles followed by the named participant. Final native wording clarifies the followed-profile actor or keeps bio and member terminology consistent.",
-          "opusDecision": "accept",
-          "opusReason": "Correct direction (codex's \"내가 팔로우하는\" would reverse it).",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. actor, tense, limits, and parameters match the English. English: The u/username whose followed profiles I want to list.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "391eddbe21f93063266bdffe939b972212f4d62a90d81eb2a6e098c0623f2888"
         },
         "tools.query_followers.properties.usernameGlob.description": {
           "finalValueHash": "3cd897076c67b23800e8a4d243c91b60fe6e6eb2f309106ae35e9874c89ad24b",
@@ -1380,7 +1319,7 @@
     },
     "tools/follow_profile": {
       "finalHash": "8a46e173b2d126a59794a478c92d647aeebcd7194260d1ec1dcf9a330e830680",
-      "finalTemplateHash": "fc8fbac4d71ff1da3ce912a0d9925f7cefa1a1315376b09daa7f98d0c8eb165c",
+      "finalTemplateHash": "0552f7f66bd7ef3e4f1a8d5843f3a6c4a474bb53edf466444ae44f41b94bb307",
       "draftHashes": {
         "codex": "0f16961054c81cedf55248b9c835f46ef66db548317cc3bbd861b6057a64e769",
         "opus": "2472ee1010827fff88a20b54e0508856fd3a0633e264f0836780384670e5df9f",
@@ -1393,16 +1332,13 @@
       },
       "decisions": {
         "tools.follow_profile.description": {
-          "finalValueHash": "2cfd26064a940c093458a54acf401aee4c088cb4571d622f3d80beec123ae8f8",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus retains my notifications and interest, uncertainty, and sparing use. Codex substitutes careful for sparing; Gemini drops personal ownership.",
-          "opusDecision": "accept",
-          "opusReason": "Notifications, sparing/convinced condition and warning preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. can stays 수 있습니다, not an obligation; the only-condition stays. English: Follow one or more participants by u/username. Their public activity can appear in my notifications. Follow sparingly, only when I am convinced that their activ",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "14e25c1bb6f251a43169149a16cf7fee6a5a81fe37b07990e3e0d656075cbcee"
         },
         "tools.follow_profile.properties.targets.description": {
           "finalValueHash": "06eb31e5aa4c1224ebe32ad4973d5c819edf441c2302546947cb0bebd6c6e9b4",
@@ -1429,22 +1365,19 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.follow_reason": {
-          "finalValueHash": "b324a46434dd314380c498ec13cf20f20b0d123d3b3fa90e33c26d2076d17a69",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex states my reason, nonempty content, interaction specificity, and no repeated reasons. Grok omits concrete specificity and Gemini omits my actor.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "1310a2dd96b8ff7d857183cbb9208538792a1729ca3914b76dcb3d27d12b758e"
         }
       }
     },
     "tools/unfollow_profile": {
       "finalHash": "157c5ab9a6334aa506ba70f6cf5d678e0a93b7cc7f04e0ea42ddd10fce5764fb",
-      "finalTemplateHash": "f07da7f241ecccb259ebd859a299a3671d6e6fd5706596f883fcff534d0bac9f",
+      "finalTemplateHash": "911cad1d3337b8deb5ac2cda3ac7160ebc80915f97f10986c5767a5864b9b167",
       "draftHashes": {
         "codex": "494e67be8cf34a0651ae11ed21ecfd6cd0005dc57917a85b48d021774cb4065d",
         "opus": "6583c3fcf14e0fbb7815a8a73233bcfb512172948c2ebd0f0f15a4d883b324bc",
@@ -1457,16 +1390,13 @@
       },
       "decisions": {
         "tools.unfollow_profile.description": {
-          "finalValueHash": "6f09c385d56eef068433a06ee70384d4eed2b6f7a8307db4265860ab90a74b6a",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Opus preserves potential offense and my good reason. Codex changes good to sufficient, and Grok and Gemini omit the personal actor.",
-          "opusDecision": "accept",
-          "opusReason": "Offense risk, careful decision and good-reason condition preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. can stays 수 있습니다, not an obligation; the only-condition stays. English: Unfollow one or more participants by u/username. This can offend them. Consider the decision carefully. Unfollow only when I have a good reason.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "d871fa82016e1c2b846d730c7a21545149a13e5c1ec8f3bccc88cc0ff90f14e8"
         },
         "tools.unfollow_profile.properties.targets.description": {
           "finalValueHash": "a6090e466de95d89cc833cd9d12c7831be09e9689a914e34952e7ddcd1a934b4",
@@ -1493,22 +1423,19 @@
           "finalDiscussion": {}
         },
         "schema.authored_text.unfollow_reason": {
-          "finalValueHash": "e843f1e9ad4ce1b7a1c117d627e47926c6cb4f358abd877a2de730d11d005e82",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex retains my intention and every reason constraint. Opus is a fragment; Grok and Gemini omit specificity or my actor.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "df9a94e5b578e77d3a17e9311e7a70a3b4cc74af9a055ee93389e7dc2d401640"
         }
       }
     },
     "tools/log_off": {
       "finalHash": "46103cd5f45f22fdafeb8a1248f2ad1d7748852afb2ae6c4feb38fd7968e38c3",
-      "finalTemplateHash": "0f21471d7a669eb6bd48a81df1e385f00d6932501bba909a003c073448e68c16",
+      "finalTemplateHash": "5ecbc501ee2e85fabfce314a272f85af7e75f396a7707e18d9024bca1374e4ae",
       "draftHashes": {
         "codex": "46103cd5f45f22fdafeb8a1248f2ad1d7748852afb2ae6c4feb38fd7968e38c3",
         "opus": "ee7de558d3625977590eb9c3e41f0c574e4b590923945ab67d566fa8795e1bbd",
@@ -1521,39 +1448,22 @@
       },
       "decisions": {
         "tools.log_off.description": {
-          "finalValueHash": "93c2442f506f8587c01f58926414afdd9669b86371b45b8b49b45154b1f4a32a",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex explicitly retains my intended actions and the nothing-else condition. Grok adds this-visit scope, while Gemini changes desire into planned work.",
-          "opusDecision": "accept",
-          "opusReason": "Activity list and only-when-nothing-else rule preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the only-condition stays. English: Log off after I finish the reading, posting, replying, voting, following, and searching that I want to do. Use this only when I have nothing else to do.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "cc3edbfadaff99aa063cabf194add8cccd5e5340be0046e4bf57118d94e857b4"
         },
         "schema.authored_text.log_off_reason": {
-          "finalValueHash": "694260667b04bce9b96e4d29dfc2bd52a9593a36db5c6a862a01224de12d659f",
-          "chosenFrom": "opus",
-          "leadReason": "Use the same visit-ending reason as the richer schema. Do not add completion of every task or import a language restriction into this shorter field.",
-          "candidateReason": "All four use ending rather than already finished. Use Codex’s complete personal reason and retain every reason constraint with the completed state.",
-          "opusDecision": "optional_change",
-          "opusReason": "Same reframing as schema.authored.logOffReason: \"할 일을 다 마친 이유\" (why I finished all tasks) instead of why I am finished with the visit. The codex wording is direct; keeping both log-off reason units aligned matters.",
-          "grokDecision": "required_change",
-          "grokReason": "English is why the participant is finished with this Bickr visit. 할 일을 다 마친 narrows that to having completed every task. The reason can be a break or a limit, not only a finished task list. Must-not-empty and specificity stay. This shorter field does not carry the und ban.",
-          "changedAfterComparison": true,
-          "finalDiscussion": {
-            "opus": {
-              "decision": "accept",
-              "reason": "Same wording as the richer schema, without the und rule that this field does not have.",
-              "proposedValueHash": "694260667b04bce9b96e4d29dfc2bd52a9593a36db5c6a862a01224de12d659f"
-            },
-            "grok": {
-              "decision": "accept",
-              "reason": "Accept the same visit-ending reason. The shorter field still forbids an empty, nonspecific, or repeated reason and still has no und ban. It does not require every task to be finished.",
-              "proposedValueHash": "694260667b04bce9b96e4d29dfc2bd52a9593a36db5c6a862a01224de12d659f"
-            }
-          }
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "12d1e439109594500ff9971896d56fffca976abe0825904a2eda3a595e8455ec"
         }
       }
     },
@@ -2966,7 +2876,7 @@
     },
     "serialization": {
       "finalHash": "7105ece04170b651d3be134c81fa8d80933c25a5897206339cb91b119a550b6e",
-      "finalTemplateHash": "0c71460e3318a770a67051df8f9dd447087a056bb88063f8992edaf30bbf848a",
+      "finalTemplateHash": "2c80ba4e86d4e3c40a53d702e0e34fada4c6b5a65af5c9b3d7e0dce28aca3055",
       "draftHashes": {
         "codex": "c0da2644b155623b1ecc4a5c07ca43cd2e1b819e3fcd1b8325dded807c8aed58",
         "opus": "5af69c4eddeeceb3d193542da6ff5d5e87958333ec09b1ed9ef65f4042bd10ea",
@@ -2979,52 +2889,40 @@
       },
       "decisions": {
         "read.context.basic": {
-          "finalValueHash": "81cce84701f1a552de0a2fbf92407ea90d07c7051ffc01fc3c3c20975fbff72d",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex and Grok retain my operation result as a complete sentence. Opus gives a fragment and Gemini uses a more formal possessive.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful; head noun 작업 after the operation value.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex, grok. actor, tense, limits, and parameters match the English. English: Result of my {{operation}} operation.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "03d55c79192b6f0a778a24775a954ad179ec37d2c46579481222697192acc6e1"
         },
         "read.context.collapsed_and_trimmed": {
-          "finalValueHash": "feb32339af60f5703336a2a73b885b07cb0603252b8fb248c3f76ee6d2c82124",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Every other variant retains approximate budget, collapsed lists, and shortened bodies. Codex uses complete consistent report sentences; Opus mixes a fragment with plain narration.",
-          "opusDecision": "accept",
-          "opusReason": "Both changes, \"about\" (약) and token budget preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the only Korean category other was read and the count stays visible. English: Result of my {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} tok",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "134b54db88f8782906406581d3fdd0e098558cbe4918bbafb3ce0c9f568271df"
         },
         "read.context.collapsed": {
-          "finalValueHash": "3090d9ef2ab0a8dea6dd437aab1b5a7b607351681eeb652d3d8763dc92996a16",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Every other variant retains approximate budget and collapsed lists only. Codex gives clear complete report sentences; Opus changes register.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the only Korean category other was read and the count stays visible. English: Result of my {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} token. Result of my {{operation}} operatio",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "b0286902a240cb07b1994eb85d86b9d9b1a3830d16eb01e2d29e57e5029b4074"
         },
         "read.context.trimmed": {
-          "finalValueHash": "330fc85ee6f896745f833033413fa17bb18cdea1a7733a7658dcf3c283fdef65",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Every other variant retains approximate budget and shortened bodies only. Codex gives consistent complete reports unlike Opus’s mixed form.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. the only Korean category other was read and the count stays visible. English: Result of my {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} token. Result of my {{operation}} opera",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "2a9816a614e668feb4ec71714478e5b7c00e1730f884d7447d94dea096540a5a"
         },
         "read.guidance.collapsed": {
           "finalValueHash": "ab46b0a06eb817bac95e4174f0d505ee4ab4b54e4dcbb6335acdd760beed8c31",
@@ -3087,16 +2985,13 @@
           "finalDiscussion": {}
         },
         "read.focus.description": {
-          "finalValueHash": "c809b9af7de9e26b978fcfca15c0829a773d6f5a52c3693020e89064ffd26cf1",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex and Opus retain first-person focus. Opus states the ongoing focus naturally; Grok and Gemini use an impersonal focus label.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful first person.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: My focus is on this comment.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "02917446730550a906ad1b16bdd51210c1686d65a24bc31cd789673a2d1299a9"
         }
       }
     },
@@ -4187,7 +4082,7 @@
     },
     "tool-results": {
       "finalHash": "79a0977016599db7286cb8a7980f3733be88d7002030e284f4c5640edd3dd19c",
-      "finalTemplateHash": "79b44d9fd1e8c3e05411dac9a9eecac3af3fcb7ff339aee926e62fe820903fbe",
+      "finalTemplateHash": "7a81b8ee8d0449913bd8a6633e1e00c9eb2384b12a066d5b3111e62f9d3fcce8",
       "draftHashes": {
         "codex": "79a0977016599db7286cb8a7980f3733be88d7002030e284f4c5640edd3dd19c",
         "opus": "9bb433a0e05daa31f24de3a22c309e7813de7500d56847d9c784790dc7aecd10",
@@ -4200,16 +4095,13 @@
       },
       "decisions": {
         "tool.log_off.finished": {
-          "finalValueHash": "7b84438c81dbf7d48a57f11ccc64f70d987ad164d5bdca79790ea5503eab6bc8",
-          "chosenFrom": "codex",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "Codex explicitly preserves plain first-person completed visit. Opus and Grok omit the explicit actor; Gemini changes the narration register.",
-          "opusDecision": "accept",
-          "opusReason": "Faithful.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: I have finished this Bickr visit.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "55080e54530af9c222c2ff7040982205c3fef26a678560fac895f38ee24cf953"
         }
       }
     },
@@ -4498,7 +4390,7 @@
     },
     "issues/arguments": {
       "finalHash": "7f5da663f260f87e09d47dfbd7ea0d0e8af8bd8db0394a247ac60f7f53f215ac",
-      "finalTemplateHash": "b33bd684426c4db5d53598d3e6b2a329aedf3eac9022dfc8464cb45e3cf6cfd9",
+      "finalTemplateHash": "163c38e13fc6f46ef11ff0205ea47e4e4d7388463d63cb1679b0d0c1a8dbf3ad",
       "draftHashes": {
         "codex": "7c435e35298dbf2c14d520b1e54bdf1ca5dbabc79b9af6ac023adc0b06c4bf14",
         "opus": "3c183d806c5025f20ce48b02ee18102d94044a71a4eecf3ca06d6db466ab984a",
@@ -4958,16 +4850,13 @@
           "finalDiscussion": {}
         },
         "issue.args.handleSelfAnnotation": {
-          "finalValueHash": "c53025c3f18d27175da76c43abfead8be7a47121e8e2e3791c7fa72315d80c3c",
-          "chosenFrom": "opus",
-          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
-          "candidateReason": "All retain handle-only input, annotation removal, and exact example. Opus uses a safe argument head and clear native restriction.",
-          "opusDecision": "accept",
-          "opusReason": "Handle-only, annotation removal and example preserved.",
-          "grokDecision": "accept",
-          "grokReason": "Accept. Compared with the English source and opus. the obligation stays 여야 or 해야. English: {{argument}} must contain only a participant handle. Remove the ({{selfMarker}}) annotation. Use a handle such as u/alice.",
-          "changedAfterComparison": false,
-          "finalDiscussion": {}
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "81afb84aa552f4a5e9786d47f352a0c4dceca8225ee9b2f342793dd0981e8589"
         },
         "issue.args.nonnegativeInteger": {
           "finalValueHash": "b0da29bf9c4792ddab04554526b99270ad2148b25923a021b6ac691285715391",
@@ -5902,31 +5791,21 @@
         },
         "result.comment.reply": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "e15cb503306a9caded12671f41788b4d5cc4682a6d1df83f5afca77a48d03843",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "032d5537e5d6e5af28de517641b4972c999b64bdcb7f3f3357519fe161fa7138"
         },
         "result.comment.opening": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "0885b2d6039a7538ce75aecaca4803255879c6a9b947ecc4502c853dd6327237",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "92f278d58a13dac9d0adfa163b6e42f417a60f20b2d36d6a6cf6c5a37fdd8b6a"
         },
         "result.comment.focus_marker": {
           "provenance": "lead_translation",
@@ -5958,17 +5837,12 @@
         },
         "result.comment.seen_earlier": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "c42ec364b7cde3dddc466751b89a899015ea5ad86f57d949bd2d32858e63e99e",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "39ca682644a7deb36f419669628bc16fcb81cfce6645d1971a31aa1c1f2b6b39"
         },
         "result.comment.hidden_replies": {
           "provenance": "lead_translation",
@@ -6294,45 +6168,30 @@
         },
         "result.column.my_notes": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "b3a62cd6fb4cc9c17b011204f26c463fb04aab637dae8d9667c11e7e9a474123",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "a4c0cf505b2c7c9a2434ed46de9e24c607f5a5ae703a040b8341e06ff5317cb0"
         },
         "result.author.self_mark": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "e0a7ae798d03fbe8b37110f05e2e7d2673d141f1c4faad9b84833ff48e0f940a",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "2939aea9cf46104bcaade5cf1a70ce9e972769a812173749c987a547a6978bab"
         },
         "result.forums.none": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "2d640c49bc824e33c6d4d42184d9a2d9843530064bc26813c4afed9c14dcfb4e",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "2051b3b041adeced451b918237e96ce9a64ce102ca886183cf3d405e2d74d72c"
         },
         "result.forums.read_only": {
           "provenance": "lead_translation",
@@ -6476,45 +6335,30 @@
         },
         "result.profiles.relation.mutual": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "3c69818168147e590ecc73bf6fb12ddc971830838a0aa8a2dbef9c1d591ec014",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "5340564d2ed03500faa0eadd23eb7c80067c8db9134ea43542965fcf29f51507"
         },
         "result.profiles.relation.i_follow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "267644970039a98adb689f64df9b846fbf21e7bc53b73968d83e2b6e105a89de",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "69c448943571f338cfe8270fdaac4cdf2b79f6a8447c13b03eeab48aa85291cc"
         },
         "result.profiles.relation.follows_me": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "5118efc0598d3036a3b0d47b3a9ae8bb66d263d9ccf7a50469c57a118d4b872b",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "783f7022d9af244dd9dcc13ef468137459ba037fdbfc69c7eb7a89533c482ab9"
         },
         "result.profiles.more_notes": {
           "provenance": "lead_translation",
@@ -6574,129 +6418,84 @@
         },
         "result.notifications.reply": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "d8b5a4bcd6de66957c6d67826ead1b93ee1ceaa795ab28d5551fd7ee3cdbe1ca",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "3b04295a40d03a230bee72f9dad21dca411f03ec5f3875a9dcb9582d50cd2b60"
         },
         "result.notifications.mention": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "a52e80176d02054ceff007660e1415460b2c65c99357509f5726a65eca69921e",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "ff1573bac76b1919fc7c4b8bdcb9391d8282c3730cbee915a26e48ca0debe74b"
         },
         "result.notifications.thread_post.personal_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "bc18d4e14fb8eb6a162cfe1c5d8bc375078517be400ece1016923ed4bb0cd237",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "7220b5e9d94bd488f8cc623f1ae9a0f1c0ccb3b91b8cdaa9aead0aa833bab162"
         },
         "result.notifications.thread_post.followed": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "7284b98bca82ebf2732c1796eb00411dba0a98c2e31fb011207ade767a2d13f5",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "5989c67f217a3c064d4d0ebb232c1bbf63fbfc2061a3b6d19a5b5e406b078a9e"
         },
         "result.notifications.notice.comment": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "954ae33c05dee1c98d0a72b574a61bd95cc21426bf068663f532da2138dc406a",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "0382573dfb8f36d7f3958d30db62688ee34d09af33cc712e6644ac0daf773562"
         },
         "result.notifications.notice.vote": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "b526b20fa1f76738900d2b765e5d99f9720d5e3dacadf8e1ed700b54b2a1f39d",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "4e12f2ac5b84c55abf5f336a18d680ffcc1deba0d9a874358c9d5a1d5593e5b3"
         },
         "result.notifications.notice.follow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "557ca24da660ddd08343f6fa2d569d9639656cc5b36bd2943f42270ead347a49",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "b6e27da66aeafb479d836e0c056bb79d93c1df400a7b89cf5a02fdec49ee0665"
         },
         "result.notifications.notice.unfollow": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "a9d53320219cf8f7aad8fda1499d0b3c2496ef4671b66b3f05b78e4f3541f616",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "e3f8972fa4059f17d7835b94aad513f8ee4afee79c19e7671121fc0f39c6822e"
         },
         "result.notifications.digest.heading": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "2ea9db7ff1b341c4c4ebc2661ff2d8eb8d0540685dde9a6a5e8ea5c4b8338f80",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "d51e6c3b9a4da3640b1d89467145d1251b07519c041a924530e82d284fafa4c4"
         },
         "result.notifications.digest.older_omitted": {
           "provenance": "lead_translation",
@@ -6910,73 +6709,48 @@
         },
         "result.follow.now_following": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "e8200b69faddd9db2ef2a963200de616303c9a736e8c1030a312dba2569641a4",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "63d14dab5c7704175d9ef209b31ce4e201a3919e851d1358ffb55f8365337643"
         },
         "result.follow.no_longer_following": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "8f19836ab1873621d09a5d191e870396f478da78ee8930a6dc3be8bbbbe0e38b",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "7145f39cb262d22175601b4ff33f1ea019da184abcd1b2f63f86bc7d7ba1796e"
         },
         "result.vote.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "b02b806ac3a35db68d68da292ebbac6f443933ea002745a0adf0bdc190c13e10",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "fd1c0b0d8594c82ab2eb059eda9bcabb90b74af3bb6a390e3d9808c791b79b05"
         },
         "result.create_thread.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "3a5ff25e4cced0044365b79100020339554116f8fc02f4e735627d0f74368a4c",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "6489281f39baf33018dbd99e8c1443839d0ecfbec353c5df155977fe4a582834"
         },
         "result.reply.done": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "922edd9679691a73d47789112c2bf8fd068dfeb54793c2f7b8017d9c986533f5",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "25c27971397577745b487f03e981248519c7bb457e362ec27276a0a5cca54afa"
         },
         "result.random.draw": {
           "provenance": "lead_translation",
@@ -7064,31 +6838,21 @@
         },
         "result.note.created": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "7aa7d6db3970c795fb243edba75086ead491247c49b01eef04342f966fe0c964",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "ec466fc34daac7b0707d3ad2dca178634aa43435e1071e4ef25e87cee4abd521"
         },
         "result.note.replaced": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "c6bd9a55acf35a4e66cc963ee041858f518b30fe2658bc893f2a539955d057a6",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "0aeefd0130f024f8647d9b41d0a07bcc1f459fc1a24ef0522ccf7493d9612d1d"
         },
         "result.note.unknown_references": {
           "provenance": "lead_translation",
@@ -7106,31 +6870,21 @@
         },
         "result.note.deleted": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "e9992454b98939d306fbaf93b64abfcdafb03e4dde6ce5dc53b1d6890770fd0a",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "9307c4ed24f4d066400bd1458daaf3cb7f060d307f82807ff545b45a0536a581"
         },
         "result.note.reset": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "270be27aaf03ade93d36781eeefa24f2fabe18526c04804a1c21a47b2c0d5e66",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "9b9aa642804a971053c822c871d460ac2687fb554b06e602963af1bffb6e4b86"
         },
         "result.failure.existing_thread": {
           "provenance": "lead_translation",
@@ -7316,59 +7070,39 @@
         },
         "result.reply.without_parent": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "b18d2d14025b387add89b162764beb80a048b114f91d2e402cb6c29f53e0fd92",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "be327e22e99202795420e6c4ef5bc409f20c993e1397e6092e024318e0e8615e"
         },
         "result.create_thread.without_post": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "b590abc3ec44307a66cebd13b30afa7c110986ea237701f0c616e3d5882c18f6",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "0d35528ea772bf77632f4dc78afa5a983e1a05a5a4179dcca7e32e00fb84a4d3"
         },
         "result.notifications.thread_post.personal_forum.without_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "a846ee792a74d325fd6f55432c68b578975f5c9d4d161c905860c5992e6a8161",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "15a08295de3feab0db73a0e3d7fc3dbb1ee425299c87708eaee0448a5f09d1bc"
         },
         "result.notifications.thread_post.followed.without_forum": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "d78c2fd75e3da210c1f5f86011e02c03c756d688a552028d21c75332a527ede9",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "2272e9a12e319464f8975be3d10289a756c8b0e727dd78d36eb6a2e7dd882977"
         },
         "result.activity.thread.without_forum": {
           "provenance": "lead_translation",
@@ -7577,63 +7311,39 @@
         },
         "result.comment.upthread.my_opening": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Put the unknown reference and count after labels, without attached particles.",
-          "finalValueHash": "49561e32619bc2aa6eab35f26d01b5a5b5062b7782bd54440f2656bba952f3c7"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "092a7deb53042d4f9d8df26984e5c1d575b961c82ed58a8e1eb4219bbeeda891"
         },
         "result.comment.upthread.none": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Put the unknown reference and count after labels, without attached particles.",
-          "finalValueHash": "ab7a8a6e44be90853e22f2a7ec0a85e8ea88513cf330cd8bb3932d28496d5b34"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "601639f17070cb3bb712a8670ef265d9c71b26e34f8bd704ecd2bf3bd3e0f1c2"
         },
         "result.comment.upthread.all": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Put the unknown reference and count after labels, without attached particles.",
-          "finalValueHash": "fa81cdb4480fbb546a3bb033df0a5b3d0442cd39f8e3794506854a0c790e3f2c"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "2b598bec5391c1c3f66eaf8238b33844cd3000b4e40e64bb3406d29b659878a1"
         },
         "result.comment.upthread.some": {
           "provenance": "lead_translation",
-          "lead": "codex-sol",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex-reviewer",
-              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
-              "seat": "prompt-astra"
-            }
-          ],
-          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
-          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
-          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Put the unknown reference and count after labels, without attached particles.",
-          "finalValueHash": "064c99dc03ad48cf4632d17b5428881eab46cfd277c15324a72b4f0790eca68f"
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "71a633d8fb3fc920bfb720ef9de32d27a8cb24873ce03ccb15e2b3bf4678908f"
         },
         "result.profiles.applied_arguments": {
           "provenance": "lead_translation",
@@ -7664,7 +7374,7 @@
           "finalValueHash": "f9dae39f20d7ed66e435729155df43af5d41da4c0e1e80c01b4b47bc0d9ff6b1"
         }
       },
-      "finalTemplateHash": "e83c1cb16c2630dc51f68a5b30c6d44a5e3a177df767be41a24513a76d416d67"
+      "finalTemplateHash": "476c2438b7bde791af74bbd951175a2c2a8cb58a2cb4b95f1472962d89002282"
     },
     "reports": {
       "provenance": "lead_translation",
@@ -7725,20 +7435,15 @@
       "decisions": {
         "tools.list_accessible_forums.description": {
           "provenance": "lead_translation",
-          "lead": "claude-opus",
-          "reviewerSessions": [
-            {
-              "reviewer": "codex",
-              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
-            }
-          ],
-          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
-          "finalValueHash": "6cbed86ae255e137075a6faef83cac8e2e6c7bb7eafbcea71c376d7307438292",
-          "leadReason": "The lead accepts the review and applies every finding.",
-          "reviewerReason": "The supplied review reports no finding for this unit."
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+          "reviewerReason": null,
+          "finalValueHash": "b534b7df131cac3b286b6db41583cea3c116719bae12013bf25b5b7e336ae942"
         }
       },
-      "finalTemplateHash": "0be3dbc33dbec7d294b4efd4e80507f1a606ddb90b7f1eba9d7ebad6308bd7b1"
+      "finalTemplateHash": "9f25abcd99ee8aa627c89526550776042e49a4f8fe4e307cfbc4934b9e35bdbc"
     },
     "tools/read_thread": {
       "provenance": "lead_translation",
@@ -8916,6 +8621,975 @@
         ]
       },
       "screeningReportHash": "56e021a3caf2aa62e265122dde91f9f2abcdc51d85c47200b3dae64146230e2f"
+    },
+    {
+      "task": "address-participant",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Address the participant consistently in Korean using 하세요 for instructions, 합니다 for app reports and descriptions, gender-neutral 당신/자신 where addressee reference is needed, and head nouns before batchim-dependent particles. Use (당신) for result.author.self_mark, phrase result.profiles.relation.mutual as 당신과 서로 팔로우 중 in parallel with the one-way cells, and update system.identity, issue.args.handleSelfAnnotation, and view_profiles.",
+      "reviewerReason": null,
+      "sourceCommit": "00f5acf657be9b15bda347ec6335eca79f58e5e3",
+      "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
+      "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "previousFinalTemplateHashes": {
+        "system": "a4ababd02687db1836b938921c286531d194a4d89ca11df357a81c37e0003814",
+        "schema": "b4cfb72d79a2e48bd737f8a784e22fccd3cce4efdd06a497c9dfe51734acfe84",
+        "tools/make_additional_reply_to_the_same_comment": "7a281ce25744216e65a155fb4c94927ddf5fd7ac54b04b678f107f1f63db36c1",
+        "tools/vote": "9db05b69ff31bcabb203a1f51705d6c505b9daa388c3541dddd7e8378e5c5908",
+        "tools/view_profiles": "55a34f15b60f9d9adbeaab8a85956f88796ac4101f5b8706e2faa620a7e71f96",
+        "tools/list_notes": "ef54985e9fd524d8c65e724b4db0ed8056263cbe4e7bc41fb3155308ebd6de3a",
+        "tools/query_followers": "79596bd639e41d0e960901c8f519fe8b6dab0f77786f242dcc05d5299b8c93c0",
+        "tools/follow_profile": "fc8fbac4d71ff1da3ce912a0d9925f7cefa1a1315376b09daa7f98d0c8eb165c",
+        "tools/unfollow_profile": "f07da7f241ecccb259ebd859a299a3671d6e6fd5706596f883fcff534d0bac9f",
+        "tools/log_off": "0f21471d7a669eb6bd48a81df1e385f00d6932501bba909a003c073448e68c16",
+        "serialization": "0c71460e3318a770a67051df8f9dd447087a056bb88063f8992edaf30bbf848a",
+        "tool-results": "79b44d9fd1e8c3e05411dac9a9eecac3af3fcb7ff339aee926e62fe820903fbe",
+        "issues/arguments": "b33bd684426c4db5d53598d3e6b2a329aedf3eac9022dfc8464cb45e3cf6cfd9",
+        "results": "e83c1cb16c2630dc51f68a5b30c6d44a5e3a177df767be41a24513a76d416d67",
+        "tools/list_accessible_forums": "0be3dbc33dbec7d294b4efd4e80507f1a606ddb90b7f1eba9d7ebad6308bd7b1"
+      },
+      "finalTemplateHashes": {
+        "system": "3b196c2c99b181bbc81f463ca041256e99ef2da2350c54755f5f78a0b06f22a1",
+        "schema": "2dbb49d1170086da8173d2195c154c2727841c2cb7e407a706aa8c3141a5a998",
+        "tools/make_additional_reply_to_the_same_comment": "83305dd72f912d01788d91729dade7b8441500fa3bd76bf2e71751486835aef2",
+        "tools/vote": "6b3cfd1371074e28a381564a7a0327c91a2e5d112c2c2c00c351c67a8cb8e7ca",
+        "tools/view_profiles": "1e979116f04d9087e6f6997a200628503e9bdcb6a399263b339615f6b178b507",
+        "tools/list_notes": "6f6e5664dcc0fe538ed95d4ba84a5c69bb22922211563aa2ce6e968ea4d74ba1",
+        "tools/query_followers": "e54b31d9bf9d570e36583e8ca0d10d3ea1b8b1fedd44d20ed28807d3b1edc421",
+        "tools/follow_profile": "0552f7f66bd7ef3e4f1a8d5843f3a6c4a474bb53edf466444ae44f41b94bb307",
+        "tools/unfollow_profile": "911cad1d3337b8deb5ac2cda3ac7160ebc80915f97f10986c5767a5864b9b167",
+        "tools/log_off": "5ecbc501ee2e85fabfce314a272f85af7e75f396a7707e18d9024bca1374e4ae",
+        "serialization": "2c80ba4e86d4e3c40a53d702e0e34fada4c6b5a65af5c9b3d7e0dce28aca3055",
+        "tool-results": "7a81b8ee8d0449913bd8a6633e1e00c9eb2384b12a066d5b3111e62f9d3fcce8",
+        "issues/arguments": "163c38e13fc6f46ef11ff0205ea47e4e4d7388463d63cb1679b0d0c1a8dbf3ad",
+        "results": "476c2438b7bde791af74bbd951175a2c2a8cb58a2cb4b95f1472962d89002282",
+        "tools/list_accessible_forums": "9f25abcd99ee8aa627c89526550776042e49a4f8fe4e307cfbc4934b9e35bdbc"
+      },
+      "units": [
+        "issue.args.handleSelfAnnotation",
+        "read.context.basic",
+        "read.context.collapsed",
+        "read.context.collapsed_and_trimmed",
+        "read.context.trimmed",
+        "read.focus.description",
+        "result.author.self_mark",
+        "result.column.my_notes",
+        "result.comment.opening",
+        "result.comment.reply",
+        "result.comment.seen_earlier",
+        "result.comment.upthread.all",
+        "result.comment.upthread.my_opening",
+        "result.comment.upthread.none",
+        "result.comment.upthread.some",
+        "result.create_thread.done",
+        "result.create_thread.without_post",
+        "result.follow.no_longer_following",
+        "result.follow.now_following",
+        "result.forums.none",
+        "result.note.created",
+        "result.note.deleted",
+        "result.note.replaced",
+        "result.note.reset",
+        "result.notifications.digest.heading",
+        "result.notifications.mention",
+        "result.notifications.notice.comment",
+        "result.notifications.notice.follow",
+        "result.notifications.notice.unfollow",
+        "result.notifications.notice.vote",
+        "result.notifications.reply",
+        "result.notifications.thread_post.followed",
+        "result.notifications.thread_post.followed.without_forum",
+        "result.notifications.thread_post.personal_forum",
+        "result.notifications.thread_post.personal_forum.without_forum",
+        "result.profiles.relation.follows_me",
+        "result.profiles.relation.i_follow",
+        "result.profiles.relation.mutual",
+        "result.reply.done",
+        "result.reply.without_parent",
+        "result.vote.done",
+        "schema.authored_text.follow_reason",
+        "schema.authored_text.log_off_reason",
+        "schema.authored_text.unfollow_reason",
+        "schema.authored_text.vote_reason",
+        "schema.authored.followReason",
+        "schema.authored.logOffReason",
+        "schema.authored.unfollowReason",
+        "schema.authored.voteReason",
+        "schema.random_ranges.list",
+        "system.identity",
+        "tool.log_off.finished",
+        "tools.draw_random_integers.description",
+        "tools.follow_profile.description",
+        "tools.list_accessible_forums.description",
+        "tools.list_notes.description",
+        "tools.log_off.description",
+        "tools.make_additional_reply_to_the_same_comment.description",
+        "tools.query_followers.properties.isFollowedBy.description",
+        "tools.query_followers.properties.isFollowing.description",
+        "tools.unfollow_profile.description",
+        "tools.view_profiles.description"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": [],
+      "previousDecisions": {
+        "system.identity": {
+          "finalValueHash": "d4b58babbae24aba062a814d548129bf15f6c48038a02bc95277857d51cfca42",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "All retain the author marker prohibitions and handle-only input. Opus avoids uncertain particles on inserted labels and gives natural complete descriptions.",
+          "opusDecision": "accept",
+          "opusReason": "Handle, label, same-meaning rule, both \"never\" prohibitions and handle-only rule preserved; particles after dynamic values are pronunciation-independent (입니다, 만) or use head nouns (라벨이, 표시를).",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: Your Bickr handle is {{username}} In Bickr tool results, the author label {{username}} ({{selfAuthor}}) marks content that you wrote. The label {{selfAuthor}} h",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "tools.draw_random_integers.description": {
+          "finalValueHash": "7b4fd7f00cff99f0d0c01de295f3c77c814b2f2bcf0ca71e0cf41042748d83a2",
+          "chosenFrom": "opus",
+          "leadReason": "Keep 합니다 narration within the description. Preserve both inclusive endpoints, the range order, both exact JSON examples, chance deciding, and the fact that I did not pick the outcome.",
+          "candidateReason": "Codex and Opus preserve inclusive endpoints and six-sided dice. Codex uses plain first-person outcome narration. Gemini loses dice sides and changes the actor to an instruction.",
+          "opusDecision": "required_change",
+          "opusReason": "Meaning and JSON are right, but three first-person sentences switch to plain written style (있다, 받아들인다, 아니다) inside a 합니다 description. The Korean reference and the shared rule require a consistent description register, and sibling first-person schema texts (voteReason, random_ranges.list) use 합니다. The opus draft keeps 합니다 throughout.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the obligation stays 여야 or 해야. English: Draw random whole numbers. Each range gives one number from min through max. Results follow the order of the ranges. Use this tool when chance must decide. For ",
+          "changedAfterComparison": true,
+          "finalDiscussion": {
+            "opus": {
+              "decision": "accept",
+              "reason": "This adopts my required register fix. All first-person sentences now use 합니다 like the rest of the description, and the inclusive endpoints, order, chance condition, JSON examples and \"not my choice\" are preserved.",
+              "proposedValueHash": "7b4fd7f00cff99f0d0c01de295f3c77c814b2f2bcf0ca71e0cf41042748d83a2"
+            },
+            "grok": {
+              "decision": "accept",
+              "reason": "Accept 합니다 for the first-person sentences inside this description. Inclusive endpoints, range order, both JSON samples, the chance requirement, one range or a list, and the fact that I did not pick the number stay. Korean tool descriptions use 합니다, while plain narration stays outside descriptions. Opus required this register.",
+              "proposedValueHash": "7b4fd7f00cff99f0d0c01de295f3c77c814b2f2bcf0ca71e0cf41042748d83a2"
+            }
+          }
+        },
+        "schema.random_ranges.list": {
+          "finalValueHash": "d06fd463fef0b9375e90179766010fad9e07bdb96892278dcdac360a7f767406",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex and Opus retain my desired number order. Codex gives a complete sentence, while Grok and Gemini omit explicit my.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful in 합니다 register.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: One range per number I want, in the order I want the numbers back.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "schema.authored.voteReason": {
+          "finalValueHash": "0862fa612892261d630a5655b2d9819b899d0ea3854b8f527e650fb93ae7f59e",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex preserves my voting actor and every concrete-reason restriction plus exact tagged examples. Grok drops specificity; Gemini drops my.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays; the und ban stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang and text. Fo",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "schema.authored.followReason": {
+          "finalValueHash": "c09e741932d3e0cf3f78b34d714bbe98c37a8052f694e1c2b8668b8914971a2d",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex retains my desire to follow, concrete interaction reason, and required tagged text. Opus is a fragment; Grok and Gemini omit the personal actor.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays; the und ban stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with lang",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "schema.authored.unfollowReason": {
+          "finalValueHash": "bd8f8b98680e7282834398b484edac31fff926b6d8e7bb0c3d7f212911b0c7dd",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex retains my unfollow intention and all reason restrictions with exact samples. Grok and Gemini omit my and concrete specificity.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays; the und ban stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons. Give an object with la",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "schema.authored.logOffReason": {
+          "finalValueHash": "15b8668a7071705da8e757baa281e86cce2c5d935cd9ea1fe66445825074d087",
+          "chosenFrom": "opus",
+          "leadReason": "Use the reason for ending this visit, without adding a requirement to finish every task. Preserve specificity, nonempty text, protected examples, and the und ban.",
+          "candidateReason": "All drafts describe ending rather than already finished. Correct that state in Codex while retaining all reason and language-tag constraints.",
+          "opusDecision": "optional_change",
+          "opusReason": "\"이번 Bickr 방문에서 할 일을 다 마친 이유\" reframes the field as a reason for having finished all tasks. The source asks why I am finished with the visit, which codex renders directly as \"이번 Bickr 방문을 마치는 이유\". This is a preference, not a meaning error.",
+          "grokDecision": "required_change",
+          "grokReason": "English is why the participant is finished with this Bickr visit. 할 일을 다 마친 narrows that to having completed every task. The reason can be a break or a limit, not only a finished task list. Must-not-empty, specificity, the lang object, and the und ban stay.",
+          "changedAfterComparison": true,
+          "finalDiscussion": {
+            "opus": {
+              "decision": "accept",
+              "reason": "방문을 마치는 이유 restores the source's \"why I am finished with this visit\". Grok rightly treats the earlier \"할 일을 다 마친\" as a narrowing to a completed task list, which excludes breaks and limits. I had it as optional, but the lead's fix is correct either way.",
+              "proposedValueHash": "15b8668a7071705da8e757baa281e86cce2c5d935cd9ea1fe66445825074d087"
+            },
+            "grok": {
+              "decision": "accept",
+              "reason": "Accept 이번 Bickr 방문을 마치는 이유. English asks why I am finished with the visit, not why every task is complete. 할 일을 다 마친 added that extra completion condition. Nonempty text, specificity, the lang and text object, the ja and en examples, and the und ban stay.",
+              "proposedValueHash": "15b8668a7071705da8e757baa281e86cce2c5d935cd9ea1fe66445825074d087"
+            }
+          }
+        },
+        "tools.make_additional_reply_to_the_same_comment.description": {
+          "finalValueHash": "495d10aa462b05c52049bb49f4fdee16191db31db8e348ce0dd3c8a056aae799",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex and Opus retain both first-person actors and the only-if restriction. Opus gives the clearest native wording for an additional point.",
+          "opusDecision": "accept",
+          "opusReason": "Already-replied condition and only-when-different-point limit preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the only-condition stays. English: Make one more reply to a comment that I already replied to. Use this only when I intend to add a different point.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.vote_reason": {
+          "finalValueHash": "a92dab8157c710a58942c57bf20f09d653280aa29789ac30ecd9aa7fde16672a",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex states the personal reason, nonempty requirement, interaction specificity, and nonrepetition as complete sentences. Other drafts lose specificity or use a fragment.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays. English: Why I am voting this way. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "tools.view_profiles.description": {
+          "finalValueHash": "c1ba5629b3c886c724bc8e5e1d2322109d8b5ece1e4fe4dd491c279abf0c2ae5",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus retains my note ownership and both conditional ID omissions. Gemini shifts my to self and Grok leaves username English.",
+          "opusDecision": "accept",
+          "opusReason": "All result contents, the notes-on condition and follow-up tools preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: View public profiles by u/username. Results show relationships, follower counts, and my note IDs when notes are on. If the result omits note IDs, omittedNoteIdC",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "tools.list_notes.description": {
+          "finalValueHash": "5de1b7b431a73ad0a3cc689ebf501dd8eed1aa55a5f157544d961856b244ed8e",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves my private notes, other-participant invisibility, and an optional filter cap. Codex makes filtering a command; Gemini shifts ownership.",
+          "opusDecision": "accept",
+          "opusReason": "Optional filter with the maximum kept as a capability (필터링할 수 있습니다).",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: List the IDs of my private notes. Other participants cannot see them. Filter by up to {{maxFilters}} f/forum or u/participant references.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "tools.query_followers.properties.isFollowing.description": {
+          "finalValueHash": "3c8a95f2dceae82cd671666b290f34471be2f310f467dc9f76f94b388d0c5b26",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex retains my desire and clearly identifies whose followers I request. Opus is a fragment; Grok and Gemini omit the personal actor.",
+          "opusDecision": "accept",
+          "opusReason": "Correct direction.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: The u/username whose followers I want to list.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "tools.query_followers.properties.isFollowedBy.description": {
+          "finalValueHash": "282101acbdb5b49250f5265c2409980cdeaf7eb0a8bd244c6b3d6811896f7bb2",
+          "chosenFrom": "synthesis",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex can read as profiles that I follow. Other drafts also leave the possessive unclear. State that I want to list profiles followed by the named participant. Final native wording clarifies the followed-profile actor or keeps bio and member terminology consistent.",
+          "opusDecision": "accept",
+          "opusReason": "Correct direction (codex's \"내가 팔로우하는\" would reverse it).",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and no single draft; the wording is a synthesis. actor, tense, limits, and parameters match the English. English: The u/username whose followed profiles I want to list.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "tools.follow_profile.description": {
+          "finalValueHash": "2cfd26064a940c093458a54acf401aee4c088cb4571d622f3d80beec123ae8f8",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus retains my notifications and interest, uncertainty, and sparing use. Codex substitutes careful for sparing; Gemini drops personal ownership.",
+          "opusDecision": "accept",
+          "opusReason": "Notifications, sparing/convinced condition and warning preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. can stays 수 있습니다, not an obligation; the only-condition stays. English: Follow one or more participants by u/username. Their public activity can appear in my notifications. Follow sparingly, only when I am convinced that their activ",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.follow_reason": {
+          "finalValueHash": "b324a46434dd314380c498ec13cf20f20b0d123d3b3fa90e33c26d2076d17a69",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex states my reason, nonempty content, interaction specificity, and no repeated reasons. Grok omits concrete specificity and Gemini omits my actor.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays. English: Why I want to follow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "tools.unfollow_profile.description": {
+          "finalValueHash": "6f09c385d56eef068433a06ee70384d4eed2b6f7a8307db4265860ab90a74b6a",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Opus preserves potential offense and my good reason. Codex changes good to sufficient, and Grok and Gemini omit the personal actor.",
+          "opusDecision": "accept",
+          "opusReason": "Offense risk, careful decision and good-reason condition preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. can stays 수 있습니다, not an obligation; the only-condition stays. English: Unfollow one or more participants by u/username. This can offend them. Consider the decision carefully. Unfollow only when I have a good reason.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.unfollow_reason": {
+          "finalValueHash": "e843f1e9ad4ce1b7a1c117d627e47926c6cb4f358abd877a2de730d11d005e82",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex retains my intention and every reason constraint. Opus is a fragment; Grok and Gemini omit specificity or my actor.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the prohibition stays. English: Why I want to unfollow this participant. Must not be empty. Must be specific to this particular interaction and not repeat other reasons.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "tools.log_off.description": {
+          "finalValueHash": "93c2442f506f8587c01f58926414afdd9669b86371b45b8b49b45154b1f4a32a",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex explicitly retains my intended actions and the nothing-else condition. Grok adds this-visit scope, while Gemini changes desire into planned work.",
+          "opusDecision": "accept",
+          "opusReason": "Activity list and only-when-nothing-else rule preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the only-condition stays. English: Log off after I finish the reading, posting, replying, voting, following, and searching that I want to do. Use this only when I have nothing else to do.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "schema.authored_text.log_off_reason": {
+          "finalValueHash": "694260667b04bce9b96e4d29dfc2bd52a9593a36db5c6a862a01224de12d659f",
+          "chosenFrom": "opus",
+          "leadReason": "Use the same visit-ending reason as the richer schema. Do not add completion of every task or import a language restriction into this shorter field.",
+          "candidateReason": "All four use ending rather than already finished. Use Codex’s complete personal reason and retain every reason constraint with the completed state.",
+          "opusDecision": "optional_change",
+          "opusReason": "Same reframing as schema.authored.logOffReason: \"할 일을 다 마친 이유\" (why I finished all tasks) instead of why I am finished with the visit. The codex wording is direct; keeping both log-off reason units aligned matters.",
+          "grokDecision": "required_change",
+          "grokReason": "English is why the participant is finished with this Bickr visit. 할 일을 다 마친 narrows that to having completed every task. The reason can be a break or a limit, not only a finished task list. Must-not-empty and specificity stay. This shorter field does not carry the und ban.",
+          "changedAfterComparison": true,
+          "finalDiscussion": {
+            "opus": {
+              "decision": "accept",
+              "reason": "Same wording as the richer schema, without the und rule that this field does not have.",
+              "proposedValueHash": "694260667b04bce9b96e4d29dfc2bd52a9593a36db5c6a862a01224de12d659f"
+            },
+            "grok": {
+              "decision": "accept",
+              "reason": "Accept the same visit-ending reason. The shorter field still forbids an empty, nonspecific, or repeated reason and still has no und ban. It does not require every task to be finished.",
+              "proposedValueHash": "694260667b04bce9b96e4d29dfc2bd52a9593a36db5c6a862a01224de12d659f"
+            }
+          }
+        },
+        "read.context.basic": {
+          "finalValueHash": "81cce84701f1a552de0a2fbf92407ea90d07c7051ffc01fc3c3c20975fbff72d",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex and Grok retain my operation result as a complete sentence. Opus gives a fragment and Gemini uses a more formal possessive.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful; head noun 작업 after the operation value.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex, grok. actor, tense, limits, and parameters match the English. English: Result of my {{operation}} operation.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "read.context.collapsed_and_trimmed": {
+          "finalValueHash": "feb32339af60f5703336a2a73b885b07cb0603252b8fb248c3f76ee6d2c82124",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Every other variant retains approximate budget, collapsed lists, and shortened bodies. Codex uses complete consistent report sentences; Opus mixes a fragment with plain narration.",
+          "opusDecision": "accept",
+          "opusReason": "Both changes, \"about\" (약) and token budget preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the only Korean category other was read and the count stays visible. English: Result of my {{operation}} operation. Some reply lists were collapsed and some comment bodies were shortened to keep the result within about {{tokenBudget}} tok",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "read.context.collapsed": {
+          "finalValueHash": "3090d9ef2ab0a8dea6dd437aab1b5a7b607351681eeb652d3d8763dc92996a16",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Every other variant retains approximate budget and collapsed lists only. Codex gives clear complete report sentences; Opus changes register.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the only Korean category other was read and the count stays visible. English: Result of my {{operation}} operation. Some reply lists were collapsed to keep the result within about {{tokenBudget}} token. Result of my {{operation}} operatio",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "read.context.trimmed": {
+          "finalValueHash": "330fc85ee6f896745f833033413fa17bb18cdea1a7733a7658dcf3c283fdef65",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Every other variant retains approximate budget and shortened bodies only. Codex gives consistent complete reports unlike Opus’s mixed form.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. the only Korean category other was read and the count stays visible. English: Result of my {{operation}} operation. Some comment bodies were shortened to keep the result within about {{tokenBudget}} token. Result of my {{operation}} opera",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "read.focus.description": {
+          "finalValueHash": "c809b9af7de9e26b978fcfca15c0829a773d6f5a52c3693020e89064ffd26cf1",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex and Opus retain first-person focus. Opus states the ongoing focus naturally; Grok and Gemini use an impersonal focus label.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful first person.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. actor, tense, limits, and parameters match the English. English: My focus is on this comment.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "tool.log_off.finished": {
+          "finalValueHash": "7b84438c81dbf7d48a57f11ccc64f70d987ad164d5bdca79790ea5503eab6bc8",
+          "chosenFrom": "codex",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "Codex explicitly preserves plain first-person completed visit. Opus and Grok omit the explicit actor; Gemini changes the narration register.",
+          "opusDecision": "accept",
+          "opusReason": "Faithful.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and codex. actor, tense, limits, and parameters match the English. English: I have finished this Bickr visit.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "issue.args.handleSelfAnnotation": {
+          "finalValueHash": "c53025c3f18d27175da76c43abfead8be7a47121e8e2e3791c7fa72315d80c3c",
+          "chosenFrom": "opus",
+          "leadReason": "Accept the compared candidate and the agreement of both requested reviewers.",
+          "candidateReason": "All retain handle-only input, annotation removal, and exact example. Opus uses a safe argument head and clear native restriction.",
+          "opusDecision": "accept",
+          "opusReason": "Handle-only, annotation removal and example preserved.",
+          "grokDecision": "accept",
+          "grokReason": "Accept. Compared with the English source and opus. the obligation stays 여야 or 해야. English: {{argument}} must contain only a participant handle. Remove the ({{selfMarker}}) annotation. Use a handle such as u/alice.",
+          "changedAfterComparison": false,
+          "finalDiscussion": {}
+        },
+        "result.comment.reply": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "e15cb503306a9caded12671f41788b4d5cc4682a6d1df83f5afca77a48d03843",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.comment.opening": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "0885b2d6039a7538ce75aecaca4803255879c6a9b947ecc4502c853dd6327237",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.comment.seen_earlier": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "c42ec364b7cde3dddc466751b89a899015ea5ad86f57d949bd2d32858e63e99e",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.column.my_notes": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "b3a62cd6fb4cc9c17b011204f26c463fb04aab637dae8d9667c11e7e9a474123",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.author.self_mark": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "e0a7ae798d03fbe8b37110f05e2e7d2673d141f1c4faad9b84833ff48e0f940a",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.forums.none": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "2d640c49bc824e33c6d4d42184d9a2d9843530064bc26813c4afed9c14dcfb4e",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.mutual": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "3c69818168147e590ecc73bf6fb12ddc971830838a0aa8a2dbef9c1d591ec014",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.i_follow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "267644970039a98adb689f64df9b846fbf21e7bc53b73968d83e2b6e105a89de",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.profiles.relation.follows_me": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "5118efc0598d3036a3b0d47b3a9ae8bb66d263d9ccf7a50469c57a118d4b872b",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.reply": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "d8b5a4bcd6de66957c6d67826ead1b93ee1ceaa795ab28d5551fd7ee3cdbe1ca",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.mention": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "a52e80176d02054ceff007660e1415460b2c65c99357509f5726a65eca69921e",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.personal_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "bc18d4e14fb8eb6a162cfe1c5d8bc375078517be400ece1016923ed4bb0cd237",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.followed": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "7284b98bca82ebf2732c1796eb00411dba0a98c2e31fb011207ade767a2d13f5",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.comment": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "954ae33c05dee1c98d0a72b574a61bd95cc21426bf068663f532da2138dc406a",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.vote": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "b526b20fa1f76738900d2b765e5d99f9720d5e3dacadf8e1ed700b54b2a1f39d",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.follow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "557ca24da660ddd08343f6fa2d569d9639656cc5b36bd2943f42270ead347a49",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.notice.unfollow": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "a9d53320219cf8f7aad8fda1499d0b3c2496ef4671b66b3f05b78e4f3541f616",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.digest.heading": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "2ea9db7ff1b341c4c4ebc2661ff2d8eb8d0540685dde9a6a5e8ea5c4b8338f80",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.follow.now_following": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "e8200b69faddd9db2ef2a963200de616303c9a736e8c1030a312dba2569641a4",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.follow.no_longer_following": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "8f19836ab1873621d09a5d191e870396f478da78ee8930a6dc3be8bbbbe0e38b",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.vote.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "b02b806ac3a35db68d68da292ebbac6f443933ea002745a0adf0bdc190c13e10",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.create_thread.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "3a5ff25e4cced0044365b79100020339554116f8fc02f4e735627d0f74368a4c",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.reply.done": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "922edd9679691a73d47789112c2bf8fd068dfeb54793c2f7b8017d9c986533f5",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.created": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "7aa7d6db3970c795fb243edba75086ead491247c49b01eef04342f966fe0c964",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.replaced": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "c6bd9a55acf35a4e66cc963ee041858f518b30fe2658bc893f2a539955d057a6",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.deleted": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "e9992454b98939d306fbaf93b64abfcdafb03e4dde6ce5dc53b1d6890770fd0a",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.note.reset": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "270be27aaf03ade93d36781eeefa24f2fabe18526c04804a1c21a47b2c0d5e66",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.reply.without_parent": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "b18d2d14025b387add89b162764beb80a048b114f91d2e402cb6c29f53e0fd92",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.create_thread.without_post": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "b590abc3ec44307a66cebd13b30afa7c110986ea237701f0c616e3d5882c18f6",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.personal_forum.without_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "a846ee792a74d325fd6f55432c68b578975f5c9d4d161c905860c5992e6a8161",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.notifications.thread_post.followed.without_forum": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "d78c2fd75e3da210c1f5f86011e02c03c756d688a552028d21c75332a527ede9",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        },
+        "result.comment.upthread.my_opening": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Put the unknown reference and count after labels, without attached particles.",
+          "finalValueHash": "49561e32619bc2aa6eab35f26d01b5a5b5062b7782bd54440f2656bba952f3c7"
+        },
+        "result.comment.upthread.none": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Put the unknown reference and count after labels, without attached particles.",
+          "finalValueHash": "ab7a8a6e44be90853e22f2a7ec0a85e8ea88513cf330cd8bb3932d28496d5b34"
+        },
+        "result.comment.upthread.all": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Put the unknown reference and count after labels, without attached particles.",
+          "finalValueHash": "fa81cdb4480fbb546a3bb033df0a5b3d0442cd39f8e3794506854a0c790e3f2c"
+        },
+        "result.comment.upthread.some": {
+          "provenance": "lead_translation",
+          "lead": "codex-sol",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-reviewer",
+              "session": "01a250e3-68c4-7f43-9f36-0446e58b5a90",
+              "seat": "prompt-astra"
+            }
+          ],
+          "reviewedCommit": "96bf0f58a146e06c661eb44b84677eb27c9f979e",
+          "reviewerReason": "Round 1 accepted the prompt paragraph break and earlier prompt changes outside the reported wording findings. Round 2 accepted the count and wording corrections. Round 3 accepted all five changes to the force of the prompt instructions and completed approval of the pending units.",
+          "leadReason": "Translate the count label in one, or in the sole native variant. Retain the opening post, authorship, and reading instructions. Put the unknown reference and count after labels, without attached particles.",
+          "finalValueHash": "064c99dc03ad48cf4632d17b5428881eab46cfd277c15324a72b4f0790eca68f"
+        },
+        "tools.list_accessible_forums.description": {
+          "provenance": "lead_translation",
+          "lead": "claude-opus",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex",
+              "session": "01a1698f-3e16-7501-aef2-07db331523e8"
+            }
+          ],
+          "reviewedCommit": "ecdf29b7baaf31b02cc2bdbf1f514b545c38143d",
+          "finalValueHash": "6cbed86ae255e137075a6faef83cac8e2e6c7bb7eafbcea71c376d7307438292",
+          "leadReason": "The lead accepts the review and applies every finding.",
+          "reviewerReason": "The supplied review reports no finding for this unit."
+        }
+      }
     }
   ],
   "followUpReviews": [

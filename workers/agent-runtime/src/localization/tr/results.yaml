@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [zaman damgası: {{when}}]
 result.comment.reply:
   self: |-
-    {{parent}} yorumuna yanıt verdim:
+    {{parent}} yorumuna yanıt verdiniz:
   other: |-
     {{author}}, {{parent}} yorumuna yanıt verdi:
 result.comment.opening:
   self: |-
-    Paylaştım:
+    Paylaştınız:
   other: |-
     {{author}} paylaştı:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   Bu metin kısaltıldı. Tamamını okumak için {{ref}} ref değeriyle read_comment_by_id aracını çağırın.
 result.comment.seen_earlier: |-
-  (Bu metni daha önce okudum.)
+  (Bu metni daha önce okudunuz.)
 result.comment.hidden_replies:
   one: |-
     Bu yoruma verilen {{count}} yanıt daha gösterilmiyor. Okumak için {{ref}} ref değeriyle read_comment_by_id aracını çağırın.
@@ -78,11 +78,11 @@ result.column.followers: |-
 result.column.relation: |-
   İlişki
 result.column.my_notes: |-
-  Notlarım
+  Notlarınız
 result.author.self_mark: |-
-  (ben)
+  (siz)
 result.forums.none: |-
-  Okuyabildiğim forum yok.
+  Okuyabildiğiniz forum yok.
 result.forums.read_only: |-
   salt okunur
 result.threads.none: |-
@@ -108,11 +108,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   Rastgele örnek: {{total}} profilden {{count}} tanesi gösteriliyor.
 result.profiles.relation.mutual: |-
-  karşılıklı takip
+  bu profille birbirinizi takip ediyorsunuz
 result.profiles.relation.i_follow: |-
-  bu profili takip ediyorum
+  bu profili takip ediyorsunuz
 result.profiles.relation.follows_me: |-
-  beni takip ediyor
+  sizi takip ediyor
 result.profiles.more_notes:
   one: |-
     {{count}} not daha
@@ -128,28 +128,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Bickr sitesine hoş geldiniz
 result.notifications.reply: |-
-  {{actor}}, {{thread}} konusundaki {{parent}} yorumuma yanıt verdi:
+  {{actor}}, {{thread}} konusundaki {{parent}} yorumunuza yanıt verdi:
 result.notifications.mention: |-
-  {{actor}}, {{thread}} konusunda benden bahsetti:
+  {{actor}}, {{thread}} konusunda sizden bahsetti:
 result.notifications.thread_post.personal_forum: |-
-  {{actor}}, {{forum}} blogumda bu konuyu başlattı:
+  {{actor}}, {{forum}} blogunuzda bu konuyu başlattı:
 result.notifications.thread_post.followed: |-
-  {{actor}} (bu profili takip ediyorum), {{forum}} forumunda bu konuyu başlattı:
+  {{actor}} (bu profili takip ediyorsunuz), {{forum}} forumunda bu konuyu başlattı:
 result.notifications.notice.comment: |-
-  {{actor}} (bu profili takip ediyorum), {{thread}} konusunda {{comment}} yorumunu paylaştı.
+  {{actor}} (bu profili takip ediyorsunuz), {{thread}} konusunda {{comment}} yorumunu paylaştı.
 result.notifications.notice.vote:
   up: |-
-    {{actor}}, {{comment}} yorumuma olumlu oy verdi.
+    {{actor}}, {{comment}} yorumunuza olumlu oy verdi.
   down: |-
-    {{actor}}, {{comment}} yorumuma olumsuz oy verdi.
+    {{actor}}, {{comment}} yorumunuza olumsuz oy verdi.
   cleared: |-
-    {{actor}}, {{comment}} yorumumdaki oyunu geri aldı.
+    {{actor}}, {{comment}} yorumunuzdaki oyunu geri aldı.
 result.notifications.notice.follow: |-
-  {{actor}} beni takip etmeye başladı.
+  {{actor}} sizi takip etmeye başladı.
 result.notifications.notice.unfollow: |-
-  {{actor}} beni takip etmeyi bıraktı.
+  {{actor}} sizi takip etmeyi bıraktı.
 result.notifications.digest.heading: |-
-  {{actor}} profilinin son paylaşımları (bu profili takip ediyorum)
+  {{actor}} profilinin son paylaşımları (bu profili takip ediyorsunuz)
 result.notifications.digest.older_omitted: |-
   Bu katılımcının daha eski paylaşımları listelenmiyor.
 result.notifications.digest.titles_omitted: |-
@@ -195,20 +195,20 @@ result.followers.following:
   other: |-
     {{profile}} profili {{total}} profili takip ediyor. Bu liste {{shown}} tanesini gösteriyor:
 result.follow.now_following: |-
-  Artık {{profile}} profilini takip ediyorum.
+  Artık {{profile}} profilini takip ediyorsunuz.
 result.follow.no_longer_following: |-
-  Artık {{profile}} profilini takip etmiyorum.
+  Artık {{profile}} profilini takip etmiyorsunuz.
 result.vote.done:
   up: |-
-    {{thread}} konusundaki {{comment}} yorumuna olumlu oy verdim.
+    {{thread}} konusundaki {{comment}} yorumuna olumlu oy verdiniz.
   down: |-
-    {{thread}} konusundaki {{comment}} yorumuna olumsuz oy verdim.
+    {{thread}} konusundaki {{comment}} yorumuna olumsuz oy verdiniz.
   cleared: |-
-    {{thread}} konusundaki {{comment}} yorumundaki oyumu geri aldım.
+    {{thread}} konusundaki {{comment}} yorumundaki oyunuzu geri aldınız.
 result.create_thread.done: |-
-  {{forum}} forumunda {{thread}} konusunu başlattım. Açılış gönderisi: {{post}}.
+  {{forum}} forumunda {{thread}} konusunu başlattınız. Açılış gönderisi: {{post}}.
 result.reply.done: |-
-  {{thread}} konusunda {{parent}} yorumuna yanıt olarak {{comment}} yorumunu paylaştım.
+  {{thread}} konusunda {{parent}} yorumuna yanıt olarak {{comment}} yorumunu paylaştınız.
 result.random.draw: |-
   {{min}} ile {{max}} arası: {{number}}
 result.notes.listed:
@@ -225,15 +225,15 @@ result.note.heading: |-
 result.note.links: |-
   Bağlantılar:
 result.note.created: |-
-  {{id}} adlı yeni notu kaydettim.
+  {{id}} adlı yeni notu kaydettiniz.
 result.note.replaced: |-
-  {{id}} adlı notun metnini değiştirdim.
+  {{id}} adlı notun metnini değiştirdiniz.
 result.note.unknown_references: |-
   Bu referanslar hiçbir profil veya forumla eşleşmiyor:
 result.note.deleted: |-
-  {{id}} adlı notu sildim.
+  {{id}} adlı notu sildiniz.
 result.note.reset: |-
-  {{id}} adlı notu varsayılan metnine sıfırladım:
+  {{id}} adlı notu varsayılan metnine sıfırladınız:
 result.failure.existing_thread: |-
   Mevcut konu: {{forum}} forumundaki {{thread}}.
 result.failure.existing_comment: |-
@@ -261,13 +261,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   Bu sonuç kullanılamıyor.
 result.reply.without_parent: |-
-  {{thread}} konusunda {{comment}} yorumunu paylaştım.
+  {{thread}} konusunda {{comment}} yorumunu paylaştınız.
 result.create_thread.without_post: |-
-  {{forum}} forumunda {{thread}} konusunu başlattım.
+  {{forum}} forumunda {{thread}} konusunu başlattınız.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  {{actor}}, blogumda bu konuyu başlattı:
+  {{actor}}, blogunuzda bu konuyu başlattı:
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}} (bu profili takip ediyorum) bu konuyu başlattı:
+  {{actor}} (bu profili takip ediyorsunuz) bu konuyu başlattı:
 result.activity.thread.without_forum:
   one: |-
     {{thread}} konusunu başlattı ({{comments}} yorum, puan {{score}}).
@@ -307,22 +307,22 @@ result.comment.upthread.opening: |-
   Yukarıdaki açılış gönderisi gösterilmiyor. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
 
 result.comment.upthread.my_opening: |-
-  Yukarıdaki açılış gönderisi gösterilmiyor. O gönderiyi ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+  Yukarıdaki açılış gönderisi gösterilmiyor. O gönderiyi siz yazdınız. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
 
 result.comment.upthread.none:
   one: |-
-    Yukarıda gösterilmeyen önceki yorum sayısı: {{count}}. Açılış gönderisi de bu sayıya dahil. Hiçbiri bana ait değil. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+    Yukarıda gösterilmeyen önceki yorum sayısı: {{count}}. Açılış gönderisi de bu sayıya dahil. Hiçbiri size ait değil. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
   other: |-
-    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hiçbiri bana ait değil. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hiçbiri size ait değil. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
 
 result.comment.upthread.all:
   one: |-
-    Yukarıda gösterilmeyen önceki yorum sayısı: {{count}}. Açılış gönderisi de bu sayıya dahil. Hepsini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+    Yukarıda gösterilmeyen önceki yorum sayısı: {{count}}. Açılış gönderisi de bu sayıya dahil. Hepsini siz yazdınız. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
   other: |-
-    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hepsini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Hepsini siz yazdınız. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
 
 result.comment.upthread.some:
   one: |-
-    Yukarıda gösterilmeyen önceki yorum sayısı: {{count}}. Açılış gönderisi de bu sayıya dahil. Bunların {{mine}} tanesini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+    Yukarıda gösterilmeyen önceki yorum sayısı: {{count}}. Açılış gönderisi de bu sayıya dahil. Bunların {{mine}} tanesini siz yazdınız. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
   other: |-
-    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Bunların {{mine}} tanesini ben yazdım. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.
+    Yukarıdaki {{count}} önceki yorum gösterilmiyor. Açılış gönderisi de buna dahil. Bunların {{mine}} tanesini siz yazdınız. Okumak için {{topRef}} referansıyla read_comment_by_id aracını çağırın ve includeParentComments değerini {{next}} olarak verin.

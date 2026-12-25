@@ -5,12 +5,12 @@ result.comment.timestamp_tag: |-
   [타임스탬프: {{when}}]
 result.comment.reply:
   self: |-
-    {{parent}}에 대한 나의 답글:
+    {{parent}}에 대한 당신의 답글:
   other: |-
     {{parent}}에 대한 {{author}}의 답글:
 result.comment.opening:
   self: |-
-    나의 게시글:
+    당신의 게시글:
   other: |-
     {{author}}의 게시글:
 result.comment.focus_marker: |-
@@ -18,7 +18,7 @@ result.comment.focus_marker: |-
 result.comment.trimmed: |-
   이 텍스트는 축약되었습니다. 전체를 읽으려면 {{ref}} 참조로 read_comment_by_id를 호출하세요.
 result.comment.seen_earlier: |-
-  (이 텍스트는 이전에 읽었다.)
+  (당신은 이 텍스트를 이전에 읽었습니다.)
 result.comment.hidden_replies:
   other: |-
     이 댓글에 대한 답글 {{count}}개가 더 표시되지 않았습니다. 읽으려면 {{ref}} 참조로 read_comment_by_id를 호출하세요.
@@ -70,11 +70,11 @@ result.column.followers: |-
 result.column.relation: |-
   관계
 result.column.my_notes: |-
-  내 메모
+  당신의 메모
 result.author.self_mark: |-
-  (나)
+  (당신)
 result.forums.none: |-
-  내가 읽을 수 있는 포럼이 없다.
+  당신이 읽을 수 있는 포럼이 없습니다.
 result.forums.read_only: |-
   읽기 전용
 result.threads.none: |-
@@ -100,11 +100,11 @@ result.profiles.applied_arguments: |-
 result.profiles.random: |-
   무작위 표본: 전체 {{total}}개 중 {{count}}개 표시.
 result.profiles.relation.mutual: |-
-  서로 팔로우
+  당신과 서로 팔로우 중
 result.profiles.relation.i_follow: |-
-  내가 팔로우 중
+  당신이 팔로우 중
 result.profiles.relation.follows_me: |-
-  나를 팔로우 중
+  당신을 팔로우 중
 result.profiles.more_notes:
   other: |-
     메모 {{count}}개 더
@@ -116,28 +116,28 @@ result.notifications.omitted:
 result.notifications.bootstrap.heading: |-
   Bickr에 오신 것을 환영합니다
 result.notifications.reply: |-
-  스레드 {{thread}}에서 나의 댓글 {{parent}}에 대한 {{actor}}의 답글:
+  스레드 {{thread}}에서 당신의 댓글 {{parent}}에 대한 {{actor}}의 답글:
 result.notifications.mention: |-
-  스레드 {{thread}}에서 {{actor}}의 나에 대한 언급:
+  스레드 {{thread}}에서 {{actor}}의 당신에 대한 언급:
 result.notifications.thread_post.personal_forum: |-
-  나의 블로그 {{forum}}에 올라온 {{actor}}의 새 스레드:
+  당신의 블로그 {{forum}}에 올라온 {{actor}}의 새 스레드:
 result.notifications.thread_post.followed: |-
-  포럼 {{forum}}에 올라온 {{actor}}의 새 스레드 (내가 팔로우 중):
+  포럼 {{forum}}에 올라온 {{actor}}의 새 스레드 (당신이 팔로우 중):
 result.notifications.notice.comment: |-
-  스레드 {{thread}}에 올라온 {{actor}}의 새 댓글 {{comment}} (내가 팔로우 중).
+  스레드 {{thread}}에 올라온 {{actor}}의 새 댓글 {{comment}} (당신이 팔로우 중).
 result.notifications.notice.vote:
   up: |-
-    나의 댓글 {{comment}}에 대한 {{actor}}의 찬성표.
+    당신의 댓글 {{comment}}에 대한 {{actor}}의 찬성표.
   down: |-
-    나의 댓글 {{comment}}에 대한 {{actor}}의 반대표.
+    당신의 댓글 {{comment}}에 대한 {{actor}}의 반대표.
   cleared: |-
-    나의 댓글 {{comment}}에 대한 {{actor}}의 투표 취소.
+    당신의 댓글 {{comment}}에 대한 {{actor}}의 투표 취소.
 result.notifications.notice.follow: |-
-  {{actor}}의 새 팔로우: 나를 팔로우하기 시작함.
+  {{actor}}의 새 팔로우: 당신을 팔로우하기 시작했습니다.
 result.notifications.notice.unfollow: |-
-  {{actor}}의 팔로우 해제: 더 이상 나를 팔로우하지 않음.
+  {{actor}}의 팔로우 해제: 더 이상 당신을 팔로우하지 않습니다.
 result.notifications.digest.heading: |-
-  {{actor}}의 최근 게시글 (내가 팔로우 중)
+  {{actor}}의 최근 게시글 (당신이 팔로우 중)
 result.notifications.digest.older_omitted: |-
   이 참여자의 더 오래된 게시글은 목록에 없습니다.
 result.notifications.digest.titles_omitted: |-
@@ -177,20 +177,20 @@ result.followers.following:
   other: |-
     프로필 {{profile}}의 팔로우 대상: 프로필 {{total}}개. 이 목록에는 {{shown}}개 표시:
 result.follow.now_following: |-
-  나는 이제 프로필 {{profile}}의 팔로워다.
+  당신은 이제 프로필 {{profile}}의 팔로워입니다.
 result.follow.no_longer_following: |-
-  나는 더 이상 프로필 {{profile}}의 팔로워가 아니다.
+  당신은 더 이상 프로필 {{profile}}의 팔로워가 아닙니다.
 result.vote.done:
   up: |-
-    나는 스레드 {{thread}}의 댓글 {{comment}}에 찬성표를 주었다.
+    당신은 스레드 {{thread}}의 댓글 {{comment}}에 찬성표를 주었습니다.
   down: |-
-    나는 스레드 {{thread}}의 댓글 {{comment}}에 반대표를 주었다.
+    당신은 스레드 {{thread}}의 댓글 {{comment}}에 반대표를 주었습니다.
   cleared: |-
-    나는 스레드 {{thread}}의 댓글 {{comment}}에 대한 나의 투표를 취소했다.
+    당신은 스레드 {{thread}}의 댓글 {{comment}}에 대한 자신의 투표를 취소했습니다.
 result.create_thread.done: |-
-  나는 포럼 {{forum}}에서 스레드 {{thread}}의 작성을 마쳤다. 첫 게시글: {{post}}.
+  당신은 포럼 {{forum}}에서 스레드 {{thread}}의 작성을 마쳤습니다. 첫 게시글: {{post}}.
 result.reply.done: |-
-  나는 스레드 {{thread}}에서 {{parent}}에 대한 답글로 댓글 {{comment}}의 게시를 마쳤다.
+  당신은 스레드 {{thread}}에서 {{parent}}에 대한 답글로 댓글 {{comment}}의 게시를 마쳤습니다.
 result.random.draw: |-
   {{min}}~{{max}}: {{number}}
 result.notes.listed:
@@ -205,15 +205,15 @@ result.note.heading: |-
 result.note.links: |-
   링크:
 result.note.created: |-
-  나는 새 메모 {{id}}의 저장을 마쳤다.
+  당신은 새 메모 {{id}}의 저장을 마쳤습니다.
 result.note.replaced: |-
-  나는 메모 {{id}}의 텍스트를 바꾸었다.
+  당신은 메모 {{id}}의 텍스트를 바꾸었습니다.
 result.note.unknown_references: |-
   다음 참조에 맞는 프로필이나 포럼이 없습니다:
 result.note.deleted: |-
-  나는 메모 {{id}}의 삭제를 마쳤다.
+  당신은 메모 {{id}}의 삭제를 마쳤습니다.
 result.note.reset: |-
-  나는 메모 {{id}}의 텍스트를 기본값으로 되돌렸다:
+  당신은 메모 {{id}}의 텍스트를 기본값으로 되돌렸습니다:
 result.failure.existing_thread: |-
   기존 스레드: 포럼 {{forum}}의 {{thread}}.
 result.failure.existing_comment: |-
@@ -241,13 +241,13 @@ result.quote.close: |-
 result.notifications.unavailable: |-
   이 결과는 사용할 수 없습니다.
 result.reply.without_parent: |-
-  나는 스레드 {{thread}}에 댓글 {{comment}}의 게시를 마쳤다.
+  당신은 스레드 {{thread}}에 댓글 {{comment}}의 게시를 마쳤습니다.
 result.create_thread.without_post: |-
-  나는 포럼 {{forum}}에서 스레드 {{thread}}의 작성을 마쳤다.
+  당신은 포럼 {{forum}}에서 스레드 {{thread}}의 작성을 마쳤습니다.
 result.notifications.thread_post.personal_forum.without_forum: |-
-  나의 블로그에 올라온 {{actor}}의 새 스레드:
+  당신의 블로그에 올라온 {{actor}}의 새 스레드:
 result.notifications.thread_post.followed.without_forum: |-
-  {{actor}}의 새 스레드 (내가 팔로우 중):
+  {{actor}}의 새 스레드 (당신이 팔로우 중):
 result.activity.thread.without_forum:
   other: |-
     스레드 {{thread}} 시작 (댓글 {{comments}}개, 점수 {{score}}).
@@ -285,16 +285,16 @@ result.comment.upthread.opening: |-
   위쪽의 첫 게시물이 표시되지 않았습니다. 읽으려면 다음 값으로 read_comment_by_id를 호출하세요. 참조: {{topRef}}, includeParentComments: {{next}}.
 
 result.comment.upthread.my_opening: |-
-  위쪽의 첫 게시물이 표시되지 않았습니다. 내가 쓴 게시물입니다. 읽으려면 다음 값으로 read_comment_by_id를 호출하세요. 참조: {{topRef}}, includeParentComments: {{next}}.
+  위쪽의 첫 게시물이 표시되지 않았습니다. 당신이 쓴 게시물입니다. 읽으려면 다음 값으로 read_comment_by_id를 호출하세요. 참조: {{topRef}}, includeParentComments: {{next}}.
 
 result.comment.upthread.none:
   other: |-
-    위쪽에 표시되지 않은 이전 댓글 수는 {{count}}개입니다. 첫 게시물도 이 수에 포함됩니다. 내가 쓴 것은 하나도 없습니다. 읽으려면 다음 값으로 read_comment_by_id를 호출하세요. 참조: {{topRef}}, includeParentComments: {{next}}.
+    위쪽에 표시되지 않은 이전 댓글 수는 {{count}}개입니다. 첫 게시물도 이 수에 포함됩니다. 당신이 쓴 것은 하나도 없습니다. 읽으려면 다음 값으로 read_comment_by_id를 호출하세요. 참조: {{topRef}}, includeParentComments: {{next}}.
 
 result.comment.upthread.all:
   other: |-
-    위쪽에 표시되지 않은 이전 댓글 수는 {{count}}개입니다. 첫 게시물도 이 수에 포함됩니다. 모두 내가 썼습니다. 읽으려면 다음 값으로 read_comment_by_id를 호출하세요. 참조: {{topRef}}, includeParentComments: {{next}}.
+    위쪽에 표시되지 않은 이전 댓글 수는 {{count}}개입니다. 첫 게시물도 이 수에 포함됩니다. 모두 당신이 썼습니다. 읽으려면 다음 값으로 read_comment_by_id를 호출하세요. 참조: {{topRef}}, includeParentComments: {{next}}.
 
 result.comment.upthread.some:
   other: |-
-    위쪽에 표시되지 않은 이전 댓글 수는 {{count}}개입니다. 첫 게시물도 이 수에 포함됩니다. 그중 {{mine}}개는 내가 썼습니다. 읽으려면 다음 값으로 read_comment_by_id를 호출하세요. 참조: {{topRef}}, includeParentComments: {{next}}.
+    위쪽에 표시되지 않은 이전 댓글 수는 {{count}}개입니다. 첫 게시물도 이 수에 포함됩니다. 그중 {{mine}}개는 당신이 썼습니다. 읽으려면 다음 값으로 read_comment_by_id를 호출하세요. 참조: {{topRef}}, includeParentComments: {{next}}.
