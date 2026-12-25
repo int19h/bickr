@@ -932,75 +932,213 @@
         "tools.unfollow_profile.description",
         "tools.view_profiles.description"
       ],
+      "additionalCatalogUnits": [
+        "result.activity.vote",
+        "result.activity.vote.without_thread",
+        "result.column.bio",
+        "tools.vote.description"
+      ],
       "previousCatalogSourceHash": "a5b9e5dbc7bee5316cd4bcb519464940ece6d4b33b4aa6bc1b9cb1f42900ca8b",
       "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "sourceFreeze": "Address the participant as \"you\" across all 62 changed tool-result, user-message, tool-description, and schema-description units while leaving \"assistant\"-role narration in the first person. Include parentheses in result.author.self_mark directly, simplify system.identity and issue.args.handleSelfAnnotation for parenthesized markers and general handles, make mutual follow unambiguous, and replace omittedMyNoteIdCount in tools.view_profiles.description with plain prose.",
-      "review": "Independent translation review is pending."
+      "review": "Round 1 screening (muse-wonder) and full review (codex-astra) at 7a86d06c2fed54e87828e35abca129443c8e9c34 approved 50 of the 62 changed units unchanged across all 18 locales (Irish as best effort). Round 2 applies all reviewer findings across the remaining 12 units plus German result.column.bio, fixes the log-off reason, query_followers, tools.log_off.description, and Slavic vote classes across all affected locales (including three additional Slavic vote units), and corrects the Hindi review quotation; the 16 touched keys remain pending independent review.",
+      "draftReview": {
+        "reviewedDraftCommit": "7a86d06c2fed54e87828e35abca129443c8e9c34",
+        "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+        "verdict": "changes_required",
+        "scope": "Screening approved 17 locales and requested one Arabic phrasing fix in tool.log_off.finished. Full review approved ar, ga (best effort), ko, tr, and zh and requested fixes in be, da, de (including result.column.bio), eo, fr, hi (including the mutual-follow quotation in hi.json), id, it, ja, pt, ru, uk, and vi. Round 2 also audited all four defect classes and result.column.bio across all 18 locales.",
+        "reviewerSessions": [
+          {
+            "reviewer": "muse-wonder",
+            "seat": "voice-wonder",
+            "session": "d667c1c0-7248-4a6b-9afe-49737ec90ed1",
+            "verdict": "changes_required",
+            "reportHash": "cb4aa2604c623d7f83933d9509833cdfeb88172bd5585a69fff34bd3dbcc2491"
+          },
+          {
+            "reviewer": "codex-astra",
+            "seat": "voice-astra",
+            "session": "01a2aaa2-4c4d-7831-ac7d-835858f9141d",
+            "verdict": "changes_required",
+            "reportHash": "ad793268366ab56e8d2b7c6a3a1bf804d3fd11cad50ebc235df6586ab19f4a44"
+          }
+        ],
+        "approvedUnits": [
+          "issue.args.handleSelfAnnotation",
+          "read.context.basic",
+          "read.context.collapsed",
+          "read.context.collapsed_and_trimmed",
+          "read.context.trimmed",
+          "read.focus.description",
+          "result.author.self_mark",
+          "result.column.my_notes",
+          "result.comment.opening",
+          "result.comment.reply",
+          "result.comment.seen_earlier",
+          "result.comment.upthread.all",
+          "result.comment.upthread.my_opening",
+          "result.comment.upthread.none",
+          "result.comment.upthread.some",
+          "result.create_thread.done",
+          "result.create_thread.without_post",
+          "result.follow.no_longer_following",
+          "result.follow.now_following",
+          "result.forums.none",
+          "result.note.created",
+          "result.note.deleted",
+          "result.note.replaced",
+          "result.note.reset",
+          "result.notifications.digest.heading",
+          "result.notifications.mention",
+          "result.notifications.notice.comment",
+          "result.notifications.notice.follow",
+          "result.notifications.notice.unfollow",
+          "result.notifications.reply",
+          "result.notifications.thread_post.followed",
+          "result.notifications.thread_post.followed.without_forum",
+          "result.notifications.thread_post.personal_forum",
+          "result.notifications.thread_post.personal_forum.without_forum",
+          "result.profiles.relation.follows_me",
+          "result.profiles.relation.i_follow",
+          "result.profiles.relation.mutual",
+          "result.reply.done",
+          "result.reply.without_parent",
+          "schema.authored_text.follow_reason",
+          "schema.authored_text.unfollow_reason",
+          "schema.authored_text.vote_reason",
+          "schema.authored.followReason",
+          "schema.authored.unfollowReason",
+          "schema.authored.voteReason",
+          "schema.random_ranges.list",
+          "tools.draw_random_integers.description",
+          "tools.list_accessible_forums.description",
+          "tools.make_additional_reply_to_the_same_comment.description",
+          "tools.view_profiles.description"
+        ],
+        "revisedUnits": {
+          "result.activity.vote": [
+            "be",
+            "ru",
+            "uk"
+          ],
+          "result.activity.vote.without_thread": [
+            "be",
+            "ru",
+            "uk"
+          ],
+          "result.column.bio": [
+            "de"
+          ],
+          "result.notifications.notice.vote": [
+            "be",
+            "ru",
+            "uk"
+          ],
+          "result.vote.done": [
+            "be",
+            "ru",
+            "uk"
+          ],
+          "schema.authored_text.log_off_reason": [
+            "ar",
+            "eo",
+            "fr",
+            "ga",
+            "hi",
+            "it",
+            "ja",
+            "ko",
+            "pt",
+            "ru",
+            "tr",
+            "uk",
+            "vi",
+            "zh"
+          ],
+          "schema.authored.logOffReason": [
+            "ar",
+            "eo",
+            "fr",
+            "ga",
+            "hi",
+            "it",
+            "ja",
+            "ko",
+            "pt",
+            "ru",
+            "tr",
+            "uk",
+            "vi",
+            "zh"
+          ],
+          "system.identity": [
+            "ru"
+          ],
+          "tool.log_off.finished": [
+            "ar"
+          ],
+          "tools.follow_profile.description": [
+            "da",
+            "hi"
+          ],
+          "tools.list_notes.description": [
+            "hi"
+          ],
+          "tools.log_off.description": [
+            "be",
+            "de",
+            "eo",
+            "fr",
+            "ga",
+            "hi",
+            "it",
+            "pt",
+            "ru",
+            "uk",
+            "vi"
+          ],
+          "tools.query_followers.properties.isFollowedBy.description": [
+            "ar",
+            "be",
+            "fr",
+            "hi",
+            "id",
+            "it",
+            "vi",
+            "zh"
+          ],
+          "tools.query_followers.properties.isFollowing.description": [
+            "it",
+            "vi",
+            "zh"
+          ],
+          "tools.unfollow_profile.description": [
+            "hi"
+          ],
+          "tools.vote.description": [
+            "ru"
+          ]
+        }
+      }
     }
   ],
   "pendingTranslationKeys": [
-    "issue.args.handleSelfAnnotation",
-    "read.context.basic",
-    "read.context.collapsed",
-    "read.context.collapsed_and_trimmed",
-    "read.context.trimmed",
-    "read.focus.description",
-    "result.author.self_mark",
-    "result.column.my_notes",
-    "result.comment.opening",
-    "result.comment.reply",
-    "result.comment.seen_earlier",
-    "result.comment.upthread.all",
-    "result.comment.upthread.my_opening",
-    "result.comment.upthread.none",
-    "result.comment.upthread.some",
-    "result.create_thread.done",
-    "result.create_thread.without_post",
-    "result.follow.no_longer_following",
-    "result.follow.now_following",
-    "result.forums.none",
-    "result.note.created",
-    "result.note.deleted",
-    "result.note.replaced",
-    "result.note.reset",
-    "result.notifications.digest.heading",
-    "result.notifications.mention",
-    "result.notifications.notice.comment",
-    "result.notifications.notice.follow",
-    "result.notifications.notice.unfollow",
+    "result.activity.vote",
+    "result.activity.vote.without_thread",
+    "result.column.bio",
     "result.notifications.notice.vote",
-    "result.notifications.reply",
-    "result.notifications.thread_post.followed",
-    "result.notifications.thread_post.followed.without_forum",
-    "result.notifications.thread_post.personal_forum",
-    "result.notifications.thread_post.personal_forum.without_forum",
-    "result.profiles.relation.follows_me",
-    "result.profiles.relation.i_follow",
-    "result.profiles.relation.mutual",
-    "result.reply.done",
-    "result.reply.without_parent",
     "result.vote.done",
-    "schema.authored_text.follow_reason",
     "schema.authored_text.log_off_reason",
-    "schema.authored_text.unfollow_reason",
-    "schema.authored_text.vote_reason",
-    "schema.authored.followReason",
     "schema.authored.logOffReason",
-    "schema.authored.unfollowReason",
-    "schema.authored.voteReason",
-    "schema.random_ranges.list",
     "system.identity",
     "tool.log_off.finished",
-    "tools.draw_random_integers.description",
     "tools.follow_profile.description",
-    "tools.list_accessible_forums.description",
     "tools.list_notes.description",
     "tools.log_off.description",
-    "tools.make_additional_reply_to_the_same_comment.description",
     "tools.query_followers.properties.isFollowedBy.description",
     "tools.query_followers.properties.isFollowing.description",
     "tools.unfollow_profile.description",
-    "tools.view_profiles.description"
+    "tools.vote.description"
   ],
   "pendingUnits": []
 }

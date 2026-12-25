@@ -5,7 +5,7 @@ tools.query_followers.properties.isFollowing.description: |-
   u/username, падпісчыкаў якога вы хочаце паказаць.
 
 tools.query_followers.properties.isFollowedBy.description: |-
-  Значэнне u/username, профілі падпісак якога вы хочаце пералічыць.
+  Укажыце u/username удзельніка, каб атрымаць спіс профіляў, на якія падпісаны гэты ўдзельнік.
 
 tools.query_followers.properties.usernameGlob.description: |-
   Неабавязковы шаблон glob з сімваламі падстаноўкі *, які фільтруе вернутыя імёны іншых карыстальнікаў, напрыклад a* або u/al*.

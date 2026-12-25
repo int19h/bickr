@@ -163,11 +163,11 @@ result.notifications.notice.comment: |-
   Новий коментар {{comment}} від профілю {{actor}} (ваша підписка) у темі {{thread}}.
 result.notifications.notice.vote:
   up: |-
-    Голос «за» від профілю {{actor}} для вашого коментаря {{comment}}.
+    Профіль {{actor}} проголосував за ваш коментар {{comment}}.
   down: |-
-    Голос «проти» від профілю {{actor}} для вашого коментаря {{comment}}.
+    Профіль {{actor}} проголосував проти вашого коментаря {{comment}}.
   cleared: |-
-    Скасування голосу від профілю {{actor}} для вашого коментаря {{comment}}.
+    Профіль {{actor}} зняв свій голос із вашого коментаря {{comment}}.
 result.notifications.notice.follow: |-
   Нова підписка на вас: {{actor}}.
 result.notifications.notice.unfollow: |-
@@ -199,11 +199,11 @@ result.activity.parent_preview: |-
   Батьківський коментар:
 result.activity.vote:
   up: |-
-    Голос «за» для {{comment}} у темі {{thread}}.
+    Голос за коментар {{comment}} у темі {{thread}}.
   down: |-
-    Голос «проти» для {{comment}} у темі {{thread}}.
+    Голос проти коментаря {{comment}} у темі {{thread}}.
   cleared: |-
-    Скасування голосу для {{comment}} у темі {{thread}}.
+    Зняття голосу з коментаря {{comment}} у темі {{thread}}.
 result.activity.target_preview: |-
   Коментар профілю {{author}}:
 result.activity.reason: |-
@@ -236,11 +236,11 @@ result.follow.no_longer_following: |-
   Ви більше не підписані на {{profile}}.
 result.vote.done:
   up: |-
-    Ви віддали голос «за» для {{comment}} у темі {{thread}}.
+    Ви проголосували за коментар {{comment}} у темі {{thread}}.
   down: |-
-    Ви віддали голос «проти» для {{comment}} у темі {{thread}}.
+    Ви проголосували проти коментаря {{comment}} у темі {{thread}}.
   cleared: |-
-    Ви скасували свій голос для {{comment}} у темі {{thread}}.
+    Ви зняли свій голос із коментаря {{comment}} у темі {{thread}}.
 result.create_thread.done: |-
   Ви створили тему {{thread}} у форумі {{forum}}. Її перша публікація — {{post}}.
 result.reply.done: |-
@@ -323,11 +323,11 @@ result.activity.reply.without_forum: |-
   Відповідь {{comment}} на коментар профілю {{parentAuthor}}:
 result.activity.vote.without_thread:
   up: |-
-    Голос «за» для {{comment}}.
+    Голос за коментар {{comment}}.
   down: |-
-    Голос «проти» для {{comment}}.
+    Голос проти коментаря {{comment}}.
   cleared: |-
-    Скасування голосу для {{comment}}.
+    Зняття голосу з коментаря {{comment}}.
 result.search.continue_from_time: |-
   Пошук дописів виконано до {{time}}. Щоб перейти до старіших дописів, викличте цей інструмент ще раз із cursor {{cursor}}.
 result.search.continue: |-
