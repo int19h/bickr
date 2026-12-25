@@ -269,7 +269,7 @@ describe("Spotlight panel", () => {
 		{ label: "React", autoStartTick: true, toast: "1 bot already had the spotlight.", outcome: "already_delivered", deliver: alreadyDelivered },
 		{ label: "Queue", autoStartTick: false, toast: queuedToast, outcome: "tick_pending", deliver: (botId) => pending(botId, "deferred") },
 		{ label: "Queue", autoStartTick: false, toast: "1 bot already had the spotlight.", outcome: "already_delivered", deliver: alreadyDelivered },
-	])("$label sends autoStartTick $autoStartTick and names its mode in the toast after $outcome", async ({ label, autoStartTick, toast, deliver }) => {
+	])("$label sends autoStartTick $autoStartTick and reports $outcome in the toast", async ({ label, autoStartTick, toast, deliver }) => {
 		const harness = stubFetch((call) => ({ deliveries: call.botIds.map(deliver) }));
 		mountPanel([bot(1)]);
 		clickText("Select all");
@@ -313,17 +313,25 @@ describe("Spotlight panel", () => {
 		const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
 		mountPanel([bot(1)]);
 		const checkbox = checkboxes()[0]!;
-		vi.spyOn(checkbox, "matches").mockReturnValue(true);
-		act(() => checkbox.focus());
+		const matches = vi.spyOn(checkbox, "matches").mockImplementation((selector) => selector === ":focus-visible");
+		scrollIntoView.mockClear();
+		const event = new FocusEvent("focusin", { bubbles: true, cancelable: true });
+		event.preventDefault();
+		act(() => checkbox.dispatchEvent(event));
+		expect(matches).toHaveBeenCalledWith(":focus-visible");
 		expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+		expect(scrollIntoView.mock.instances).toEqual([checkbox.closest("label")]);
 	});
 
 	it("does not scroll the bot row for pointer focus", () => {
 		const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
 		mountPanel([bot(1)]);
 		const checkbox = checkboxes()[0]!;
-		vi.spyOn(checkbox, "matches").mockReturnValue(false);
-		act(() => checkbox.focus());
+		const matches = vi.spyOn(checkbox, "matches").mockReturnValue(false);
+		const event = new FocusEvent("focusin", { bubbles: true, cancelable: true });
+		event.preventDefault();
+		act(() => checkbox.dispatchEvent(event));
+		expect(matches).toHaveBeenCalledWith(":focus-visible");
 		expect(scrollIntoView).not.toHaveBeenCalled();
 	});
 
