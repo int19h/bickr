@@ -266,10 +266,10 @@ describe("Spotlight panel", () => {
 	it.each<{ label: string; autoStartTick: boolean; toast: string; outcome: string; deliver: (botId: string) => SpotlightDeliveryResult }>([
 		{ label: "React", autoStartTick: true, toast: sentToast, outcome: "tick_started", deliver: started },
 		{ label: "React", autoStartTick: true, toast: sentToast, outcome: "tick_pending", deliver: (botId) => pending(botId, "queued_behind_run") },
-		{ label: "React", autoStartTick: true, toast: sentToast, outcome: "already_delivered", deliver: alreadyDelivered },
+		{ label: "React", autoStartTick: true, toast: "1 bot already had the spotlight.", outcome: "already_delivered", deliver: alreadyDelivered },
 		{ label: "Queue", autoStartTick: false, toast: queuedToast, outcome: "tick_pending", deliver: (botId) => pending(botId, "deferred") },
-		{ label: "Queue", autoStartTick: false, toast: queuedToast, outcome: "already_delivered", deliver: alreadyDelivered },
-	])("$label sends autoStartTick $autoStartTick and names its mode in the toast after $outcome", async ({ label, autoStartTick, toast, deliver }) => {
+		{ label: "Queue", autoStartTick: false, toast: "1 bot already had the spotlight.", outcome: "already_delivered", deliver: alreadyDelivered },
+	])("$label sends autoStartTick $autoStartTick and reports $outcome in the toast", async ({ label, autoStartTick, toast, deliver }) => {
 		const harness = stubFetch((call) => ({ deliveries: call.botIds.map(deliver) }));
 		mountPanel([bot(1)]);
 		clickText("Select all");
@@ -307,6 +307,32 @@ describe("Spotlight panel", () => {
 		expect(harness.calls[0]?.spotlightId).toMatch(/^spt_[0-9a-f-]{36}$/);
 		expect(harness.calls[1]?.spotlightId).toBe(harness.calls[0]?.spotlightId);
 		expect(toasts).toEqual([toast]);
+	});
+
+	it("scrolls the whole bot row into view for keyboard focus", () => {
+		const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
+		mountPanel([bot(1)]);
+		const checkbox = checkboxes()[0]!;
+		const matches = vi.spyOn(checkbox, "matches").mockImplementation((selector) => selector === ":focus-visible");
+		scrollIntoView.mockClear();
+		const event = new FocusEvent("focusin", { bubbles: true, cancelable: true });
+		event.preventDefault();
+		act(() => checkbox.dispatchEvent(event));
+		expect(matches).toHaveBeenCalledWith(":focus-visible");
+		expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+		expect(scrollIntoView.mock.instances).toEqual([checkbox.closest("label")]);
+	});
+
+	it("does not scroll the bot row for pointer focus", () => {
+		const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
+		mountPanel([bot(1)]);
+		const checkbox = checkboxes()[0]!;
+		const matches = vi.spyOn(checkbox, "matches").mockReturnValue(false);
+		const event = new FocusEvent("focusin", { bubbles: true, cancelable: true });
+		event.preventDefault();
+		act(() => checkbox.dispatchEvent(event));
+		expect(matches).toHaveBeenCalledWith(":focus-visible");
+		expect(scrollIntoView).not.toHaveBeenCalled();
 	});
 
 	it("disables both buttons until a participant is selected", () => {
@@ -596,6 +622,103 @@ describe("Spotlight panel", () => {
 		await settle();
 
 		expect(harness.calls[1]).toMatchObject({ botIds: ["bot_2"], spotlightId: harness.calls[0]?.spotlightId });
+		expect(cleared).toBe(1);
+	});
+
+	it.each<{
+		name: string;
+		outcomes: Array<"new" | "already" | "failed">;
+		toast: string;
+		checked: boolean[];
+		cleared: number;
+	}>([
+		{
+			name: "all new with a failure",
+			outcomes: ["new", "new", "failed"],
+			toast: "Spotlight reached 2 of 3 bots. 1 still selected for retry.",
+			checked: [false, false, true],
+			cleared: 0,
+		},
+		{
+			name: "some new and some already delivered",
+			outcomes: ["new", "new", "already"],
+			toast: "Spotlight queued for 2 bots. 1 bot already had it.",
+			checked: [false, false, false],
+			cleared: 1,
+		},
+		{
+			name: "all already delivered",
+			outcomes: ["already", "already", "already"],
+			toast: "3 bots already had the spotlight.",
+			checked: [false, false, false],
+			cleared: 1,
+		},
+		{
+			name: "new, already delivered, and failed",
+			outcomes: ["new", "already", "failed"],
+			toast: "Spotlight queued for 1 bot. 1 bot already had it. 1 still selected for retry.",
+			checked: [false, false, true],
+			cleared: 0,
+		},
+		{
+			name: "already delivered and failed with none new",
+			outcomes: ["already", "already", "failed"],
+			toast: "2 bots already had the spotlight. 1 still selected for retry.",
+			checked: [false, false, true],
+			cleared: 0,
+		},
+	])("reports $name by what the Queue attempt did", async ({ outcomes, toast, checked, cleared: expectedCleared }) => {
+		const harness = stubFetch((call) => ({
+			deliveries: call.botIds.map((botId, index) => {
+				const outcome = outcomes[index];
+				return outcome === "new" ? pending(botId, "deferred")
+					: outcome === "already" ? alreadyDelivered(botId)
+					: { status: "not_injected", botId, cause: "timeout", message: "No answer." };
+			}),
+		}));
+		mountPanel([bot(1), bot(2), bot(3)]);
+		clickText("Select all (3)");
+		clickText("Queue");
+		await settle();
+
+		expect(harness.calls).toHaveLength(1);
+		expect(toasts).toEqual([toast]);
+		expect(checkboxes().map((box) => box.checked)).toEqual(checked);
+		expect(cleared).toBe(expectedCleared);
+	});
+
+	it("reports a Queue retry that only confirms the earlier React delivery", async () => {
+		const harness = stubFetch((call, index) => ({
+			deliveries: call.botIds.map((botId) => index === 0 ?
+				{ status: "not_injected", botId, cause: "timeout", message: "The response was lost." }
+			: alreadyDelivered(botId)),
+		}));
+		mountPanel([bot(1)]);
+		clickText("Select all (1)");
+		clickText("React");
+		await settle();
+		toasts.length = 0;
+		clickText("Queue");
+		await settle();
+
+		expect(harness.calls.map((call) => call.autoStartTick)).toEqual([true, false]);
+		expect(harness.calls[1]?.spotlightId).toBe(harness.calls[0]?.spotlightId);
+		expect(toasts).toEqual(["1 bot already had the spotlight."]);
+		expect(checkboxes().map((box) => box.checked)).toEqual([false]);
+		expect(cleared).toBe(1);
+	});
+
+	it("distinguishes new and already delivered bots in a React toast", async () => {
+		stubFetch((call) => ({
+			deliveries: call.botIds.map((botId, index) => index === 2 ? alreadyDelivered(botId) : started(botId)),
+		}));
+		mountPanel([bot(1), bot(2), bot(3)]);
+		clickText("Select all (3)");
+		clickText("React");
+		await settle();
+
+		expect(toasts).toEqual(["Spotlight sent to 2 bots. 1 bot already had it."]);
+		expect(checkboxes().map((box) => box.checked)).toEqual([false, false, false]);
 		expect(cleared).toBe(1);
 	});
 

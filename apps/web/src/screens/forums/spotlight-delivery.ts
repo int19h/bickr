@@ -46,7 +46,7 @@ export type SpotlightBatchUpdate = {
 };
 
 export type SpotlightRunResult =
-	| { kind: "completed" }
+	| { kind: "completed"; alreadyDeliveredBotIds: string[] }
 	| { kind: "aborted" }
 	/**
 	 * A batch never produced per-participant results at all. Its own participants
@@ -78,6 +78,7 @@ export async function sendSpotlightInBatches(input: {
 	onBatch: (update: SpotlightBatchUpdate) => void;
 }): Promise<SpotlightRunResult> {
 	const spotlightId = input.spotlightId;
+	const alreadyDeliveredBotIds: string[] = [];
 	for (const batch of spotlightBatches(input.botIds)) {
 		if (input.signal.aborted) {
 			return { kind: "aborted" };
@@ -101,6 +102,9 @@ export async function sendSpotlightInBatches(input: {
 				failures: batch.map((botId) => ({ botId, message: result.message })),
 			};
 		}
+		alreadyDeliveredBotIds.push(...result.data.deliveries.flatMap((delivery) =>
+			delivery.status === "already_delivered" ? [delivery.botId] : []
+		));
 		const batchFailures = result.data.deliveries.flatMap((delivery) => {
 			const message = spotlightDeliveryFailureMessage(delivery);
 			return message === null ? [] : [{ botId: delivery.botId, message }];
@@ -110,7 +114,7 @@ export async function sendSpotlightInBatches(input: {
 			failures: batchFailures,
 		});
 	}
-	return { kind: "completed" };
+	return { kind: "completed", alreadyDeliveredBotIds };
 }
 
 function spotlightSendBody(target: SpotlightSendTarget, botIds: string[], spotlightId: string) {

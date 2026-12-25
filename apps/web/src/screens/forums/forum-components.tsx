@@ -17,6 +17,7 @@ import {
 	languageInputValue,
 } from "../../components/ui-text";
 import { defaultLanguageTag } from "../../language";
+import { firstGraphemes } from "../../graphemes";
 import {
 	Field,
 	Icon,
@@ -192,7 +193,7 @@ export function ForumRow({
 				<span className="sr-only">Open f/{forum.handle}</span>
 			</SpaLink>
 			<div className="forum-row-main">
-				<div className="glyph">{(forum.handle[0] ?? "?").toUpperCase()}</div>
+				<div className="glyph">{firstGraphemes(forum.handle, 1).toUpperCase() || "?"}</div>
 				<div>
 					<div className="name">
 						<Reference kind="forum" name={forum.handle} />
