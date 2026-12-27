@@ -406,7 +406,7 @@ The web app reads the pair when a list response arrives. An exact count stays a 
 
 A released server can omit `unreadCountCapped`. The web app treats `unreadCount` of 100 or more as capped. A released client ignores `unreadCountCapped`. Through 99, that client matches the new client.
 
-At the stop, the old page shows 100. The old badges show `99+`. At least 100 rows remain. One local read or dismiss can then make the old page show 99. A fresh list shows 100 again. The next local read or dismiss can show 99 again. Reloading the app loads the new code.
+At the stop, the old page shows 100 and its badges show `99+`. A local read or dismiss can make the old page show 99 even when at least 100 remain unread. A fresh list shows 100 if at least 100 remain unread, otherwise the exact count. Reloading the app loads the new code.
 
 CLI human output and JSON output include both fields. Raw output includes the whole envelope.
 
