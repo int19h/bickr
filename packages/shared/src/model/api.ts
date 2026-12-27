@@ -228,12 +228,27 @@ export type HumanNotification = {
 	archivedAt?: string;
 };
 
+/** The unread count reads at most this many matching rows. */
+export const humanNotificationUnreadStop = 100 as const;
+
+/** The label for a count that reached {@link humanNotificationUnreadStop}. */
+export const humanNotificationUnreadLabel = `${humanNotificationUnreadStop - 1}+`;
+
+/**
+ * Read `unreadCount` and `unreadCountCapped` together. `true` means at least
+ * {@link humanNotificationUnreadStop} matching rows, not that one more row
+ * was seen. The number stays at the stop so a released client still receives
+ * a number. New summaries always include the flag.
+ */
+export type HumanNotificationCountFields =
+	| { unreadCountCapped: false; unreadCount: number }
+	| { unreadCountCapped: true; unreadCount: typeof humanNotificationUnreadStop };
+
 export type HumanNotificationSummary = {
 	hasMore?: boolean;
 	nextOffset?: number;
-	unreadCount: number;
 	notifications: HumanNotification[];
-};
+} & HumanNotificationCountFields;
 
 export type HumanNotificationListScope =
 	| { scopeType: "all" }

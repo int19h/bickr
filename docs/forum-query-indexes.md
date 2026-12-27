@@ -169,6 +169,12 @@ so unknown handles never scan `forums_index`.
   rows per thread (`capped: count > 100`) across the web UI and MCP `list_threads`;
   unseen threads continue to use their stored `commentCount` without scanning.
 - Spotlight thread selection is capped at 40 threads on both client and server.
+- Human notification unread counts use a separate cap. `listHumanNotifications` counts at most 100 matching rows.
+- The count statement is `SELECT COUNT(*)` over an inner `SELECT 1 ... LIMIT 100`. The filters are `user_id`, `archived_at IS NULL`, and `read_at IS NULL`, plus the scope predicate.
+- A result of 100 means at least 100 matching rows.
+- The unscoped predicate matches the leading columns of `human_notifications_user_unread_keyset` (`user_id`, `archived_at`, `read_at`). The statement does not name the index.
+- World scopes and participant scopes use the same limit and their existing predicates.
+- The list query stays separate. It still pages with the ordered keysets.
 
 ### Deleted entries in FTS5 (best-effort exception and daily maintenance)
 

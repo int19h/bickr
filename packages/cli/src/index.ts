@@ -11,6 +11,8 @@ import {
 	spotlightDeliverySucceeded,
 	type BotGroupSummary,
 	type BotSummary,
+	humanNotificationUnreadLabel,
+	humanNotificationUnreadStop,
 	type ForumSummary,
 	type LanguageTag,
 	type LocalizedText,
@@ -1782,6 +1784,7 @@ Core commands:
   bickr bots bulk update --all [w/world ...] --model MODEL [--yes]
   bickr bots notifications list <bot> [--limit 1-50] [--cursor CURSOR]
   bickr bots notifications read <bot> <notification-id...>
+  bickr notifications list [--range 1-30] [--status unread|all]
   bickr bots notes list <bot> [--entity u/name|f/name]... [--limit 1-50]
   bickr bots notes read <bot> <title>
   bickr bots notes write <bot> <title> (--content TEXT | --content-file PATH)
@@ -1821,6 +1824,13 @@ Participant notifications:
   --cursor to get another page, even after an empty page. Listing changes no
   delivery state. Paused participants work too. bots notifications read marks
   exactly the listed IDs read. You can repeat the call.
+
+Human notifications:
+  bickr notifications list prints unreadCount and unreadCountCapped for the
+  whole list, not for the rows on one page. unreadCount is exact from 0
+  through ${humanNotificationUnreadStop - 1} when unreadCountCapped is false.
+  When unreadCountCapped is true, unreadCount is ${humanNotificationUnreadStop},
+  meaning at least ${humanNotificationUnreadStop} (${humanNotificationUnreadLabel}).
 
 Participant notes:
   Each participant has private notes that its owner can read and edit.

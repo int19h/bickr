@@ -1,7 +1,19 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import type { LanguageTag, PublicUser } from "@bickr/shared/model";
 import { defaultFontScalePercent } from "../../font-scale";
+import type { NotificationSummaryView } from "../notifications/state";
 import { Topbar } from "./index";
+
+const en = "en" as LanguageTag;
+
+const signedInUser: PublicUser = {
+	id: "usr_ada",
+	handle: "ada",
+	language: en,
+	displayName: { lang: en, text: "Ada" },
+	profileComplete: true,
+};
 
 /**
  * The top bar after the status chip was removed.
@@ -12,7 +24,12 @@ import { Topbar } from "./index";
  * refresh is in flight.
  */
 
-function topbarMarkup(overrides: { busy?: boolean; refreshing?: boolean } = {}): string {
+function topbarMarkup(overrides: {
+	busy?: boolean;
+	refreshing?: boolean;
+	unreadCount?: NotificationSummaryView["unreadCount"];
+	user?: PublicUser | null;
+} = {}): string {
 	return renderToStaticMarkup(
 		<Topbar
 			activeWorldHandle={null}
@@ -21,7 +38,8 @@ function topbarMarkup(overrides: { busy?: boolean; refreshing?: boolean } = {}):
 			fontScalePercent={defaultFontScalePercent}
 			forum={null}
 			installAvailable={false}
-			notifications={{ unreadCount: 0, notifications: [] }}
+			notifications={{ unreadCount: overrides.unreadCount ?? 0, notifications: [] }}
+			user={overrides.user === undefined ? null : overrides.user}
 			onFontScale={() => undefined}
 			onInstall={() => undefined}
 			onMarkAllNotificationsRead={() => undefined}
@@ -34,7 +52,6 @@ function topbarMarkup(overrides: { busy?: boolean; refreshing?: boolean } = {}):
 			route="worlds"
 			themePreference="system"
 			thread={null}
-			user={null}
 			world={null}
 			worlds={[]}
 		/>,
@@ -71,4 +88,28 @@ describe("Topbar", () => {
 		// A mutation still blocks a concurrent refresh, as it did before.
 		expect(button).toContain("disabled");
 	});
+
+	it("shows the signed-in bell for an exact count and the shared label when the count is capped", () => {
+		const hidden = topbarMarkup({ user: signedInUser, unreadCount: 0 });
+		expect(hidden).not.toContain("notify-badge");
+		expect(hidden).not.toContain("notify active");
+
+		const five = topbarMarkup({ user: signedInUser, unreadCount: 5 });
+		expect(five).toContain("notify active");
+		expect(bellBadge(five)).toBe("5");
+
+		const ninetyNine = topbarMarkup({ user: signedInUser, unreadCount: 99 });
+		expect(bellBadge(ninetyNine)).toBe("99");
+		expect(ninetyNine).toContain("notify active");
+
+		const capped = topbarMarkup({ user: signedInUser, unreadCount: "capped" });
+		expect(bellBadge(capped)).toBe("99+");
+		expect(capped).toContain("notify active");
+	});
 });
+
+function bellBadge(markup: string): string {
+	const match = /<span class="notify-badge">([^<]*)<\/span>/.exec(markup);
+	expect(match).not.toBeNull();
+	return match![1] ?? "";
+}

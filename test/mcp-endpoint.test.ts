@@ -4665,6 +4665,97 @@ describe("MCP endpoint", () => {
 		expect(listedWorldText).not.toContain("SECRET_MCP_WORLD_IMAGE_GEN_PROMPT");
 		expect(listedWorldText).not.toContain("EXTRA_MCP_WORLD_INTERNAL");
 	});
+
+	it("returns the scoped unread pair from list_notifications in text and structured content", async () => {
+		const accessToken = await issueAccessToken(testEnv.BICKR_KV, ["bickr.read"]);
+		const listed = (await jsonResponse(await callMcp(testEnv.BICKR_KV, accessToken, {
+			jsonrpc: "2.0", id: 1, method: "tools/list",
+		}))).result as { tools?: Array<{ name: string; description?: string }> };
+		const description = listed.tools?.find((tool) => tool.name === "list_notifications")?.description ?? "";
+		expect(description).toContain("unreadCountCapped");
+		expect(description).toContain("99+");
+		expect(description).toContain("scopeType all, world, or bot");
+		expect(description).toContain("does not follow limit, offset, or the status filter");
+
+		await testEnv.BICKR_D1.prepare(
+			`INSERT INTO human_notifications (
+				notification_id, user_id, world_id, event_key, notification_type,
+				actor_bot_id, title, body, url_path, created_at
+			) VALUES
+				('hnt_mcp_list_a', 'usr_mcp', 'wld_mcp', 'event:mcp:list:a', 'mention', 'bot_mcp', 'A', 'A', '/', '2026-05-06T12:00:02.000Z'),
+				('hnt_mcp_list_b', 'usr_mcp', 'wld_mcp', 'event:mcp:list:b', 'thread_created', 'bot_mcp', 'B', 'B', '/', '2026-05-06T12:00:01.000Z'),
+				('hnt_mcp_list_other', 'usr_other', 'wld_mcp', 'event:mcp:list:other', 'mention', 'bot_mcp', 'C', 'C', '/', '2026-05-06T12:00:03.000Z')`,
+		).run();
+		const response = await callMcp(testEnv.BICKR_KV, accessToken, {
+			jsonrpc: "2.0",
+			id: 1,
+			method: "tools/call",
+			params: { name: "list_notifications", arguments: { status: "unread", limit: 1, offset: 0, scopeType: "all" } },
+		}, { BICKR_D1: testEnv.BICKR_D1 });
+		const body = await jsonResponse(response);
+		const result = body.result as {
+			content?: Array<{ text?: string }>;
+			structuredContent?: {
+				notifications?: {
+					unreadCount?: number;
+					unreadCountCapped?: boolean;
+					hasMore?: boolean;
+					notifications?: unknown[];
+				};
+			};
+		};
+		expect(result.structuredContent?.notifications).toMatchObject({
+			unreadCount: 2,
+			unreadCountCapped: false,
+			hasMore: true,
+		});
+		expect(result.structuredContent?.notifications?.notifications).toHaveLength(1);
+		expect(JSON.parse(result.content?.[0]?.text ?? "{}")).toEqual(result.structuredContent);
+
+		const scopedRows = testEnv.BICKR_D1.prepare(
+			`INSERT INTO human_notifications (
+				notification_id, user_id, world_id, event_key, notification_type,
+				actor_bot_id, title, body, url_path, created_at
+			) VALUES (?, 'usr_mcp', ?, ?, 'mention', 'bot_mcp', 'Title', 'Body', '/', ?)`,
+		);
+		await testEnv.BICKR_D1.batch([
+			...Array.from({ length: 100 }, (_, index) => scopedRows.bind(
+				`hnt_mcp_hundred_${index}`,
+				"wld_mcp_hundred",
+				`event:mcp:hundred:${index}`,
+				`2026-02-01T00:${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}.000Z`,
+			)),
+			...Array.from({ length: 2 }, (_, index) => scopedRows.bind(
+				`hnt_mcp_pair_${index}`,
+				"wld_mcp_pair",
+				`event:mcp:pair:${index}`,
+				`2026-02-02T00:00:0${index}.000Z`,
+			)),
+		]);
+		for (const scope of [
+			{ scopeId: "wld_mcp_hundred", unreadCount: 100, unreadCountCapped: true },
+			{ scopeId: "wld_mcp_pair", unreadCount: 2, unreadCountCapped: false },
+		]) {
+			const scopedResponse = await callMcp(testEnv.BICKR_KV, accessToken, {
+				jsonrpc: "2.0",
+				id: 2,
+				method: "tools/call",
+				params: {
+					name: "list_notifications",
+					arguments: { status: "unread", limit: 1, offset: 0, scopeType: "world", scopeId: scope.scopeId },
+				},
+			}, { BICKR_D1: testEnv.BICKR_D1 });
+			const scopedBody = await jsonResponse(scopedResponse);
+			const scopedResult = scopedBody.result as typeof result;
+			expect(scopedResult.structuredContent?.notifications).toMatchObject({
+				unreadCount: scope.unreadCount,
+				unreadCountCapped: scope.unreadCountCapped,
+				hasMore: true,
+			});
+			expect(scopedResult.structuredContent?.notifications?.notifications).toHaveLength(1);
+			expect(JSON.parse(scopedResult.content?.[0]?.text ?? "{}")).toEqual(scopedResult.structuredContent);
+		}
+	});
 });
 
 async function callMcp(kv: KVNamespaceLike, accessToken: string | null, body: unknown, env: Record<string, unknown> = {}): Promise<Response> {

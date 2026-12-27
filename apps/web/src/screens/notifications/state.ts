@@ -1,16 +1,69 @@
-import type {
-	HumanNotification,
-	HumanNotificationReadAnchor,
-	HumanNotificationSummary,
+import {
+	humanNotificationUnreadLabel,
+	humanNotificationUnreadStop,
+	type HumanNotification,
+	type HumanNotificationReadAnchor,
 } from "@bickr/shared/model";
 import { parsePathname } from "../../routes";
+
+/**
+ * The notifications screen's count. `"capped"` is not a number, so a
+ * subtraction or a numeric comparison does not type-check until the caller
+ * narrows it. It means the server reported at least
+ * {@link humanNotificationUnreadStop} unread rows.
+ */
+export type NotificationSummaryView = {
+	hasMore?: boolean;
+	nextOffset?: number;
+	notifications: HumanNotification[];
+	unreadCount: number | "capped";
+};
 
 /** What a reload of the already-loaded pages came back with. */
 export type HumanNotificationReloadResult = {
 	cancelled: boolean;
 	failed: boolean;
-	summary: HumanNotificationSummary | null;
+	summary: NotificationSummaryView | null;
 };
+
+/**
+ * The one place a server summary becomes the web view. A released server can
+ * omit `unreadCountCapped`. `true`, or a number at least the stop, is the
+ * capped sentinel. The view does not keep the flag.
+ */
+export function notificationSummaryViewFromWire(summary: {
+	hasMore?: boolean;
+	nextOffset?: number;
+	notifications: HumanNotification[];
+	unreadCount: number;
+	unreadCountCapped?: boolean;
+}): NotificationSummaryView {
+	const capped = summary.unreadCountCapped === true || summary.unreadCount >= humanNotificationUnreadStop;
+	return {
+		...(summary.hasMore === undefined ? {} : { hasMore: summary.hasMore }),
+		...(summary.nextOffset === undefined ? {} : { nextOffset: summary.nextOffset }),
+		notifications: summary.notifications,
+		unreadCount: capped ? "capped" : summary.unreadCount,
+	};
+}
+
+/** The one label for the bell, the sidebar, and the notifications page. */
+export function formatHumanNotificationUnreadCount(count: NotificationSummaryView["unreadCount"]): string {
+	return count === "capped" ? humanNotificationUnreadLabel : String(count);
+}
+
+/**
+ * One step down from unread. An exact count loses one and does not go below
+ * zero. A capped count stays capped until a server count replaces it.
+ */
+export function decrementHumanNotificationUnreadCount(
+	count: NotificationSummaryView["unreadCount"],
+): NotificationSummaryView["unreadCount"] {
+	if (count === "capped") {
+		return "capped";
+	}
+	return Math.max(0, count - 1);
+}
 
 /**
  * The anchor a mark-all gesture runs with: the newest notification this client
@@ -50,13 +103,13 @@ export function humanNotificationReadAnchorFor(
  * When the budget runs out the walk stops cleanly and keeps what it has.
  */
 export async function reloadHumanNotificationPages(
-	loadPage: (offset: number) => Promise<HumanNotificationSummary | null>,
+	loadPage: (offset: number) => Promise<NotificationSummaryView | null>,
 	options: { loadedCount: number; pageSize: number; isCancelled?: () => boolean },
 ): Promise<HumanNotificationReloadResult> {
 	const pageSize = Math.max(1, options.pageSize);
 	const pageBudget = Math.ceil(Math.max(1, options.loadedCount) / pageSize) + 1;
 	let notifications: HumanNotification[] = [];
-	let settled: HumanNotificationSummary | null = null;
+	let settled: NotificationSummaryView | null = null;
 	let failed = false;
 	let offset = 0;
 	for (let pass = 0; pass < pageBudget; pass += 1) {
@@ -101,12 +154,12 @@ function sortsAboveInListOrder(candidate: HumanNotification, current: HumanNotif
 }
 
 export function humanNotificationSummaryWithoutNotification(
-	summary: HumanNotificationSummary,
+	summary: NotificationSummaryView,
 	notification: HumanNotification,
-): HumanNotificationSummary {
+): NotificationSummaryView {
 	return {
 		...summary,
-		unreadCount: Math.max(0, summary.unreadCount - (notification.readAt ? 0 : 1)),
+		unreadCount: notification.readAt ? summary.unreadCount : decrementHumanNotificationUnreadCount(summary.unreadCount),
 		notifications: summary.notifications.filter((item) => item.id !== notification.id),
 	};
 }
