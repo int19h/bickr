@@ -24,6 +24,7 @@ import {
 	humanNotificationReadAnchorFor,
 	humanNotificationSummaryWithoutNotification,
 	reloadHumanNotificationPages,
+	subscribeDismissedHumanNotification,
 	type NotificationSummaryView,
 } from "./state";
 
@@ -113,6 +114,14 @@ export function NotificationsScreen({
 		void refresh();
 	}, [scopeKey]);
 
+	// Only a row this list holds. A world or bot list must not change for a foreign row.
+	useEffect(() => subscribeDismissedHumanNotification((id) => {
+		setSummary((current) => {
+			const row = current.notifications.find((item) => item.id === id);
+			return row ? humanNotificationSummaryWithoutNotification(current, row) : current;
+		});
+	}), []);
+
 	async function markRead(notification: HumanNotification): Promise<void> {
 		if (notification.readAt) {
 			return;
@@ -137,18 +146,7 @@ export function NotificationsScreen({
 	}
 
 	async function dismissNotification(notification: HumanNotification): Promise<boolean> {
-		const dismissed = await onDismiss(notification);
-		if (!dismissed) {
-			return false;
-		}
-		setSummary((current) => {
-			const row = current.notifications.find((item) => item.id === notification.id);
-			if (!row) {
-				return current;
-			}
-			return humanNotificationSummaryWithoutNotification(current, row);
-		});
-		return true;
+		return onDismiss(notification);
 	}
 
 	// Every mark-all this screen makes is bounded by the newest notification it
@@ -278,10 +276,12 @@ export function NotificationsScreen({
 				{message && <span>{message}</span>}
 			</div>
 
-			{summary.notifications.length === 0 && !loading ?
+			{summary.notifications.length === 0 && !loading && !canLoadMore ?
 				<EmptyState title="No notifications yet">
 					Notifications appear here when watched activity happens.
 				</EmptyState>
+			: summary.notifications.length === 0 ?
+				null
 			: filtered.length === 0 ?
 				<div className="empty compact-empty">No notifications match this filter.</div>
 			: grouped ?
@@ -321,7 +321,7 @@ export function NotificationsScreen({
 					onOpenNotification={onOpenNotification}
 				/>
 			}
-			{summary.notifications.length > 0 && (
+			{(summary.notifications.length > 0 || canLoadMore) && (
 				<div className="notification-page-footer">
 					{canLoadMore ?
 						<button className="btn" disabled={loading || loadingMore} onClick={() => void loadMore()} type="button">

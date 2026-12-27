@@ -17,6 +17,7 @@ import {
 	type ForumSummary,
 	type HumanNotification,
 	type HumanNotificationListScope,
+	type HumanNotificationPatch,
 	type HumanNotificationReadAnchor,
 	type HumanNotificationReadScope,
 	type HumanSubscription,
@@ -128,6 +129,7 @@ import {
 } from "./screens/chrome";
 import { ForumPage, ThreadPage, type ForumShownView } from "./screens/forums";
 import {
+	announceDismissedHumanNotification,
 	decrementHumanNotificationUnreadCount,
 	humanNotificationReadAnchorFor,
 	humanNotificationSummaryWithoutNotification,
@@ -2061,7 +2063,7 @@ function App() {
 	): Promise<string | null> {
 		const result = await runApiAction(reportError, () => api(`/api/me/notifications/${encodeURIComponent(notification.id)}`, {
 			method: "PATCH",
-			body: { read: true },
+			body: { read: true } satisfies HumanNotificationPatch,
 		}));
 		if (!result) {
 			return null;
@@ -2090,12 +2092,13 @@ function App() {
 		const request = (async () => {
 			const result = await runApiAction(reportError, () => api(`/api/me/notifications/${encodeURIComponent(notification.id)}`, {
 				method: "PATCH",
-				body: { archived: true },
+				body: { archive: true } satisfies HumanNotificationPatch,
 			}));
 			if (!result) {
 				return false;
 			}
 			setHumanNotifications((current) => humanNotificationSummaryWithoutNotification(current, notification));
+			announceDismissedHumanNotification(notification.id);
 			return true;
 		})();
 		dismissingHumanNotificationRequests.current.set(notification.id, request);
