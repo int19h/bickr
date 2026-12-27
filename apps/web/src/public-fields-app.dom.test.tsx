@@ -3905,13 +3905,17 @@ describe("saved detail with delayed KV after a return", () => {
 
 describe("bounded human notification counts", () => {
 	function note() {
+		return noteFor("hnt_0", "Notice zero");
+	}
+
+	function noteFor(id: string, title: string) {
 		return {
-			id: "hnt_0",
+			id,
 			userId: "usr_alice",
 			worldId: "wld_primary",
-			eventKey: "evt_hnt_0",
+			eventKey: `evt_${id}`,
 			notificationType: "thread_created",
-			title: { lang: en, text: "Notice zero" },
+			title: { lang: en, text: title },
 			body: { lang: en, text: "Body" },
 			urlPath: "/w/primary",
 			createdAt: now,
@@ -4001,16 +4005,26 @@ describe("bounded human notification counts", () => {
 
 	it("keeps a capped badge capped across read, dismiss, and a failed update, and leaves a world count on its own page", async () => {
 		const fixture = participantFixture();
-		let payload = summary(100, true);
+		const dismissed = noteFor("hnt_0", "Notice zero");
+		const kept = noteFor("hnt_1", "Notice one");
+		const payload = {
+			unreadCount: 100,
+			unreadCountCapped: true,
+			notifications: [dismissed, kept],
+			hasMore: false,
+			nextOffset: 2,
+		};
 		let failPatch = false;
-		const patches: unknown[] = [];
+		const patches: Array<{ id: string; body: unknown }> = [];
 		fixture.routes.set("GET /api/me/notifications", (_init, url) => okJson(
 			url?.searchParams.get("scopeType") === "world" ? summary(4, false) : payload,
 		));
-		fixture.routes.set("PATCH /api/me/notifications/hnt_0", (init) => {
-			patches.push(JSON.parse(String(init?.body)));
-			return failPatch ? errJson("server_error", "The notification was not updated.", 500) : okJson({ id: "hnt_0" });
-		});
+		for (const id of ["hnt_0", "hnt_1"]) {
+			fixture.routes.set(`PATCH /api/me/notifications/${id}`, (init) => {
+				patches.push({ id, body: JSON.parse(String(init?.body)) });
+				return failPatch ? errJson("server_error", "The notification was not updated.", 500) : okJson({ id });
+			});
+		}
 		await openApp("/me/notifications");
 		await expectLabels("99+", "99+ unread");
 
@@ -4021,13 +4035,16 @@ describe("bounded human notification counts", () => {
 		});
 		await flushUi();
 		await click("Close notification");
-		expect(patches.at(-1)).toEqual({ archive: true });
+		expect(patches.at(-1)).toEqual({ id: "hnt_0", body: { archive: true } });
 		expect(badgeText()).toBe("99+");
 		expect(summaryText()).toBe("99+ unread");
+		await waitForUi(() => !box.textContent?.includes("Notice zero"));
+		expect(box.textContent).not.toContain("Notice zero");
+		expect(box.textContent).toContain("Notice one");
 
 		failPatch = true;
 		await click("Mark read");
-		expect(patches.at(-1)).toEqual({ read: true });
+		expect(patches.at(-1)).toEqual({ id: "hnt_1", body: { read: true } });
 		expect(badgeText()).toBe("99+");
 		expect(summaryText()).toBe("99+ unread");
 		expect(findButton(box, "Mark read")).toBeDefined();
@@ -4041,5 +4058,216 @@ describe("bounded human notification counts", () => {
 		await navigateTo("/w/primary?tab=notifications");
 		await expectLabels("99+", "4 unread");
 		expect(box.textContent).not.toContain("100 unread");
+	});
+});
+
+describe("dismissed notification paging", () => {
+	type Row = { id: string; title: string; readAt?: string; archived: boolean };
+
+	function row(n: number, readAt?: string): Row {
+		return { id: `hnt_${n}`, title: `Notice ${n}`, archived: false, ...(readAt ? { readAt } : {}) };
+	}
+
+	function titles(): string[] {
+		return [...box.querySelectorAll(".notification-page-card .notification-title")].map((item) => item.textContent ?? "");
+	}
+
+	function summarySpans(): string[] {
+		return [...box.querySelectorAll(".notification-page-summary span")].map((item) => item.textContent ?? "");
+	}
+
+	function badgeText(): string {
+		return box.querySelector(".notify-badge")?.textContent ?? "";
+	}
+
+	function footerText(): string {
+		return box.querySelector(".notification-page-footer")?.textContent ?? "";
+	}
+
+	function install(rows: Row[], options: { capped?: boolean; pageCap?: number } = {}) {
+		const fixture = participantFixture();
+		const loads: Array<{ status: string; offset: number }> = [];
+		fixture.routes.set("GET /api/me/notifications", (_init, url) => {
+			const status = url?.searchParams.get("status") ?? "unread";
+			const offset = Number(url?.searchParams.get("offset") ?? "0");
+			const requested = Number(url?.searchParams.get("limit") ?? "50");
+			const limit = Math.min(requested, options.pageCap ?? requested);
+			loads.push({ status, offset });
+			if (url?.searchParams.get("scopeType") === "world") {
+				return okJson({ unreadCount: 0, unreadCountCapped: false, notifications: [], hasMore: false, nextOffset: 0 });
+			}
+			const visible = rows.filter((item) => !item.archived && (status === "all" || !item.readAt));
+			const slice = visible.slice(offset, offset + limit);
+			const unreadCount = options.capped ? 100 : rows.filter((item) => !item.archived && !item.readAt).length;
+			return okJson({
+				unreadCount,
+				unreadCountCapped: options.capped === true,
+				hasMore: offset + slice.length < visible.length,
+				nextOffset: offset + slice.length,
+				notifications: slice.map((item, index) => ({
+					id: item.id,
+					userId: "usr_alice",
+					worldId: "wld_primary",
+					eventKey: `evt_${item.id}`,
+					notificationType: "thread_created",
+					title: { lang: en, text: item.title },
+					body: { lang: en, text: "Body" },
+					urlPath: "/w/primary",
+					createdAt: new Date(Date.parse(now) - (offset + index) * 1000).toISOString(),
+					...(item.readAt ? { readAt: item.readAt } : {}),
+				})),
+			});
+		});
+		for (const item of rows) {
+			fixture.routes.set(`PATCH /api/me/notifications/${item.id}`, () => {
+				item.archived = true;
+				return okJson({ id: item.id });
+			});
+		}
+		return { fixture, loads };
+	}
+
+	async function swipePageTitle(title: string): Promise<void> {
+		const card = [...box.querySelectorAll(".notification-page-card")].find(
+			(item) => item.querySelector(".notification-title")?.textContent === title,
+		);
+		const frame = card?.closest(".notification-swipe-frame");
+		expect(frame, title).toBeInstanceOf(HTMLElement);
+		const pointer = (type: string, x: number): PointerEvent => new PointerEvent(type, {
+			bubbles: true,
+			button: 0,
+			buttons: type === "pointerup" ? 0 : 1,
+			cancelable: true,
+			clientX: x,
+			clientY: 40,
+			isPrimary: true,
+			pointerId: 1,
+			pointerType: "mouse",
+		});
+		await act(async () => {
+			frame!.dispatchEvent(pointer("pointerdown", 300));
+			frame!.dispatchEvent(pointer("pointermove", 120));
+			frame!.dispatchEvent(pointer("pointerup", 120));
+		});
+		await flushUi();
+	}
+
+	async function openBell(): Promise<void> {
+		const bell = findButton(box, "Notifications");
+		expect(bell, "bell").toBeDefined();
+		await act(async () => {
+			bell!.click();
+		});
+		await flushUi();
+	}
+
+	it("loads the shifted row after dismissing the first loaded row on the page", async () => {
+		const rows = Array.from({ length: 51 }, (_, index) => row(index + 1));
+		const { loads } = install(rows);
+		await openApp("/me/notifications");
+		await waitForUi(() => summarySpans()[0] === "51 unread" && titles().at(-1) === "Notice 50");
+		expect(summarySpans().slice(0, 3)).toEqual(["51 unread", "50 shown", "50 loaded"]);
+		expect(titles()[0]).toBe("Notice 1");
+		expect(titles()).not.toContain("Notice 51");
+		expect(badgeText()).toBe("51");
+		expect(footerText()).toContain("Load more");
+
+		await swipePageTitle("Notice 1");
+		expect(summarySpans().slice(0, 3)).toEqual(["50 unread", "49 shown", "49 loaded"]);
+		expect(titles()).not.toContain("Notice 1");
+		expect(badgeText()).toBe("50");
+		expect(footerText()).toContain("Load more");
+
+		await click("Load more");
+		expect(loads.filter((item) => item.status === "all" && item.offset > 0).map((item) => item.offset)).toEqual([49]);
+		expect(titles()).toContain("Notice 51");
+		expect(titles()).not.toContain("Notice 1");
+		expect(summarySpans().slice(0, 3)).toEqual(["50 unread", "50 shown", "50 loaded"]);
+		expect(badgeText()).toBe("50");
+	});
+
+	it("loads the shifted row after dismissing the first loaded row from the bell", async () => {
+		const rows = Array.from({ length: 51 }, (_, index) => row(index + 1));
+		const { loads } = install(rows);
+		await openApp("/me/notifications");
+		await waitForUi(() => summarySpans()[0] === "51 unread" && titles().at(-1) === "Notice 50");
+		expect(badgeText()).toBe("51");
+
+		await openBell();
+		await click("Close notification");
+		await waitForUi(() => !titles().includes("Notice 1"));
+		expect(titles()).not.toContain("Notice 1");
+		expect(titles()).toContain("Notice 2");
+		expect(summarySpans().slice(0, 3)).toEqual(["50 unread", "49 shown", "49 loaded"]);
+		expect(badgeText()).toBe("50");
+		expect(footerText()).toContain("Load more");
+
+		await click("Load more");
+		expect(loads.filter((item) => item.status === "all" && item.offset > 0).map((item) => item.offset)).toEqual([49]);
+		expect(titles()).toContain("Notice 51");
+		expect(summarySpans().slice(0, 3)).toEqual(["50 unread", "50 shown", "50 loaded"]);
+		expect(badgeText()).toBe("50");
+	});
+
+	it("lowers the offset for a read row and leaves the unread count", async () => {
+		const rows = [row(1), row(2, now), row(3)];
+		const { loads } = install(rows, { pageCap: 2 });
+		await openApp("/me/notifications");
+		await waitForUi(() => titles().includes("Notice 2"));
+		expect(summarySpans()[0]).toBe("2 unread");
+		expect(badgeText()).toBe("2");
+		expect(footerText()).toContain("Load more");
+
+		await swipePageTitle("Notice 2");
+		expect(summarySpans()[0]).toBe("2 unread");
+		expect(badgeText()).toBe("2");
+		expect(titles()).toEqual(["Notice 1"]);
+
+		await click("Load more");
+		expect(loads.filter((item) => item.status === "all" && item.offset > 0).map((item) => item.offset)).toEqual([1]);
+		expect(titles()).toEqual(["Notice 1", "Notice 3"]);
+		expect(summarySpans()[0]).toBe("2 unread");
+		expect(badgeText()).toBe("2");
+	});
+
+	it("keeps Load more when every loaded row is dismissed and another page remains", async () => {
+		const rows = [row(1), row(2), row(3)];
+		install(rows, { pageCap: 2 });
+		await openApp("/me/notifications");
+		await waitForUi(() => titles().length === 2);
+		expect(footerText()).toContain("Load more");
+
+		await swipePageTitle("Notice 1");
+		await swipePageTitle("Notice 2");
+		expect(titles()).toEqual([]);
+		expect(summarySpans()[0]).toBe("1 unread");
+		expect(box.textContent).not.toContain("No notifications yet");
+		expect(box.textContent).not.toContain("All loaded");
+		expect(footerText()).toContain("Load more");
+
+		await click("Load more");
+		expect(titles()).toEqual(["Notice 3"]);
+		expect(summarySpans()[0]).toBe("1 unread");
+		expect(footerText()).toContain("All loaded");
+	});
+
+	it("keeps a capped count capped when a loaded row is dismissed", async () => {
+		const rows = [row(1), row(2)];
+		install(rows, { capped: true, pageCap: 1 });
+		await openApp("/me/notifications");
+		await waitForUi(() => summarySpans()[0] === "99+ unread" && titles().includes("Notice 1"));
+		expect(badgeText()).toBe("99+");
+		expect(footerText()).toContain("Load more");
+
+		await swipePageTitle("Notice 1");
+		expect(badgeText()).toBe("99+");
+		expect(summarySpans()[0]).toBe("99+ unread");
+		expect(titles()).toEqual([]);
+		expect(footerText()).toContain("Load more");
+
+		await click("Load more");
+		expect(titles()).toEqual(["Notice 2"]);
+		expect(badgeText()).toBe("99+");
+		expect(summarySpans()[0]).toBe("99+ unread");
 	});
 });

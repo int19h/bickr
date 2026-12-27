@@ -153,14 +153,32 @@ function sortsAboveInListOrder(candidate: HumanNotification, current: HumanNotif
 	);
 }
 
+const dismissedHumanNotificationListeners = new Set<(id: string) => void>();
+
+/** One announcement for a stored dismiss. Each mounted list subscribes. */
+export function announceDismissedHumanNotification(id: string): void {
+	for (const listener of dismissedHumanNotificationListeners) listener(id);
+}
+
+export function subscribeDismissedHumanNotification(listener: (id: string) => void): () => void {
+	dismissedHumanNotificationListeners.add(listener);
+	return () => dismissedHumanNotificationListeners.delete(listener);
+}
+
 export function humanNotificationSummaryWithoutNotification(
 	summary: NotificationSummaryView,
 	notification: HumanNotification,
 ): NotificationSummaryView {
+	const loaded = summary.notifications.find((item) => item.id === notification.id);
+	if (!loaded) {
+		return summary;
+	}
+	const nextOffset = summary.nextOffset ?? summary.notifications.length;
 	return {
 		...summary,
-		unreadCount: notification.readAt ? summary.unreadCount : decrementHumanNotificationUnreadCount(summary.unreadCount),
-		notifications: summary.notifications.filter((item) => item.id !== notification.id),
+		unreadCount: loaded.readAt ? summary.unreadCount : decrementHumanNotificationUnreadCount(summary.unreadCount),
+		nextOffset: Math.max(0, nextOffset - 1),
+		notifications: summary.notifications.filter((item) => item.id !== loaded.id),
 	};
 }
 

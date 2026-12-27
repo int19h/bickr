@@ -8,7 +8,7 @@ import type {
 	HumanNotificationReadScope,
 } from "@bickr/shared/model";
 import { NotificationsScreen } from "./index";
-import type { NotificationSummaryView } from "./state";
+import { announceDismissedHumanNotification, type NotificationSummaryView } from "./state";
 
 /**
  * What the user is looking at after a mark-all, driven through the real screen.
@@ -493,8 +493,9 @@ describe("mark all read", () => {
 			root.render(
 				<NotificationsScreen
 					grouped={false}
-					onDismiss={async () => {
+					onDismiss={async (notification) => {
 						await new Promise<void>((resolve) => held.push(resolve));
+						announceDismissedHumanNotification(notification.id);
 						return true;
 					}}
 					onLoadNotifications={onLoadNotifications}

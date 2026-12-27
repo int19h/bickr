@@ -129,6 +129,7 @@ import {
 } from "./screens/chrome";
 import { ForumPage, ThreadPage, type ForumShownView } from "./screens/forums";
 import {
+	announceDismissedHumanNotification,
 	decrementHumanNotificationUnreadCount,
 	humanNotificationReadAnchorFor,
 	humanNotificationSummaryWithoutNotification,
@@ -2097,6 +2098,7 @@ function App() {
 				return false;
 			}
 			setHumanNotifications((current) => humanNotificationSummaryWithoutNotification(current, notification));
+			announceDismissedHumanNotification(notification.id);
 			return true;
 		})();
 		dismissingHumanNotificationRequests.current.set(notification.id, request);

@@ -269,4 +269,38 @@ describe("notification summary view", () => {
 			unread,
 		).unreadCount).toBe("capped");
 	});
+
+	it("lowers the next offset once for each loaded row and ignores a row that is not loaded", () => {
+		const unread = notification("hnt_unread", before);
+		const read = notification("hnt_read", before, { readAt: anchorAt });
+		const summary: NotificationSummaryView = {
+			hasMore: true,
+			nextOffset: 2,
+			unreadCount: 4,
+			notifications: [unread, read],
+		};
+		expect(humanNotificationSummaryWithoutNotification(summary, read)).toMatchObject({
+			hasMore: true,
+			nextOffset: 1,
+			unreadCount: 4,
+			notifications: [unread],
+		});
+		expect(humanNotificationSummaryWithoutNotification(summary, unread)).toMatchObject({
+			hasMore: true,
+			nextOffset: 1,
+			unreadCount: 3,
+			notifications: [read],
+		});
+		const capped = humanNotificationSummaryWithoutNotification(
+			{ hasMore: true, nextOffset: 1, unreadCount: "capped", notifications: [unread] },
+			unread,
+		);
+		expect(capped.unreadCount).toBe("capped");
+		expect(capped.nextOffset).toBe(0);
+		expect(humanNotificationSummaryWithoutNotification(summary, notification("hnt_missing", before))).toBe(summary);
+		expect(humanNotificationSummaryWithoutNotification(
+			{ nextOffset: 0, unreadCount: 1, notifications: [unread] },
+			unread,
+		).nextOffset).toBe(0);
+	});
 });
