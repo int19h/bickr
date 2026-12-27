@@ -4084,39 +4084,55 @@ describe("dismissed notification paging", () => {
 		return box.querySelector(".notification-page-footer")?.textContent ?? "";
 	}
 
-	function install(rows: Row[], options: { capped?: boolean; pageCap?: number } = {}) {
+	function install(rows: Row[], options: {
+		capped?: boolean;
+		pageCap?: number;
+		world?: { rows: Row[]; unreadCount: number; pageCap?: number };
+	} = {}) {
 		const fixture = participantFixture();
-		const loads: Array<{ status: string; offset: number }> = [];
+		const loads: Array<{ status: string; offset: number; scope: string; nextOffset: number }> = [];
+		function page(source: Row[], offset: number, limit: number, unreadCount: number, capped: boolean) {
+			const slice = source.slice(offset, offset + limit);
+			const nextOffset = offset + slice.length;
+			return {
+				nextOffset,
+				body: {
+					unreadCount,
+					unreadCountCapped: capped,
+					hasMore: nextOffset < source.length,
+					nextOffset,
+					notifications: slice.map((item, index) => ({
+						id: item.id,
+						userId: "usr_alice",
+						worldId: "wld_primary",
+						eventKey: `evt_${item.id}`,
+						notificationType: "thread_created",
+						title: { lang: en, text: item.title },
+						body: { lang: en, text: "Body" },
+						urlPath: "/w/primary",
+						createdAt: new Date(Date.parse(now) - (offset + index) * 1000).toISOString(),
+						...(item.readAt ? { readAt: item.readAt } : {}),
+					})),
+				},
+			};
+		}
 		fixture.routes.set("GET /api/me/notifications", (_init, url) => {
 			const status = url?.searchParams.get("status") ?? "unread";
 			const offset = Number(url?.searchParams.get("offset") ?? "0");
 			const requested = Number(url?.searchParams.get("limit") ?? "50");
-			const limit = Math.min(requested, options.pageCap ?? requested);
-			loads.push({ status, offset });
-			if (url?.searchParams.get("scopeType") === "world") {
-				return okJson({ unreadCount: 0, unreadCountCapped: false, notifications: [], hasMore: false, nextOffset: 0 });
+			const scope = url?.searchParams.get("scopeType") ?? "all";
+			if (scope === "world") {
+				const world = options.world;
+				const source = (world?.rows ?? []).filter((item) => !item.archived && (status === "all" || !item.readAt));
+				const served = page(source, offset, Math.min(requested, world?.pageCap ?? requested), world?.unreadCount ?? 0, false);
+				loads.push({ status, offset, scope, nextOffset: served.nextOffset });
+				return okJson(served.body);
 			}
-			const visible = rows.filter((item) => !item.archived && (status === "all" || !item.readAt));
-			const slice = visible.slice(offset, offset + limit);
+			const source = rows.filter((item) => !item.archived && (status === "all" || !item.readAt));
 			const unreadCount = options.capped ? 100 : rows.filter((item) => !item.archived && !item.readAt).length;
-			return okJson({
-				unreadCount,
-				unreadCountCapped: options.capped === true,
-				hasMore: offset + slice.length < visible.length,
-				nextOffset: offset + slice.length,
-				notifications: slice.map((item, index) => ({
-					id: item.id,
-					userId: "usr_alice",
-					worldId: "wld_primary",
-					eventKey: `evt_${item.id}`,
-					notificationType: "thread_created",
-					title: { lang: en, text: item.title },
-					body: { lang: en, text: "Body" },
-					urlPath: "/w/primary",
-					createdAt: new Date(Date.parse(now) - (offset + index) * 1000).toISOString(),
-					...(item.readAt ? { readAt: item.readAt } : {}),
-				})),
-			});
+			const served = page(source, offset, Math.min(requested, options.pageCap ?? requested), unreadCount, options.capped === true);
+			loads.push({ status, offset, scope, nextOffset: served.nextOffset });
+			return okJson(served.body);
 		});
 		for (const item of rows) {
 			fixture.routes.set(`PATCH /api/me/notifications/${item.id}`, () => {
@@ -4286,5 +4302,38 @@ describe("dismissed notification paging", () => {
 		expect(titles()).not.toContain("Notice 31");
 		expect(titles()).toContain("Notice 1");
 		expect(titles()).toContain("Notice 50");
+	});
+
+	it("lowers the badge by one and leaves a mounted world list when the bell dismisses a row that list does not hold", async () => {
+		const bell = [row(1), row(2)];
+		const world = [row(101), row(102), row(103)];
+		const { loads } = install(bell, { world: { rows: world, unreadCount: 3, pageCap: 2 } });
+		await openApp("/w/primary?tab=notifications");
+		await waitForUi(() =>
+			summarySpans()[0] === "3 unread"
+			&& titles().join("|") === "Notice 101|Notice 102"
+			&& badgeText() === "2"
+			&& footerText().includes("Load more"));
+		const worldLoads = () => loads.filter((item) => item.scope === "world");
+		expect(worldLoads().map((item) => item.offset)).toEqual([0]);
+		const unchangedOffset = worldLoads()[0]?.nextOffset;
+		expect(unchangedOffset).toBe(2);
+
+		await openBell();
+		const bellTitles = [...box.querySelectorAll(".notification-menu .notification-title")].map((item) => item.textContent ?? "");
+		expect(bellTitles[0]).toBe("Notice 1");
+		expect(titles()).not.toContain("Notice 1");
+		expect(badgeText()).toBe("2");
+		await click("Close notification");
+
+		expect(badgeText()).toBe("1");
+		expect(titles()).toEqual(["Notice 101", "Notice 102"]);
+		expect(summarySpans()[0]).toBe("3 unread");
+		expect(footerText()).toContain("Load more");
+
+		await click("Load more");
+		expect(worldLoads().filter((item) => item.offset > 0).map((item) => item.offset)).toEqual([unchangedOffset]);
+		expect(titles()).toEqual(["Notice 101", "Notice 102", "Notice 103"]);
+		expect(summarySpans()[0]).toBe("3 unread");
 	});
 });
