@@ -3936,21 +3936,6 @@ describe("bounded human notification counts", () => {
 		return box.querySelector(".notification-page-summary span")?.textContent ?? "";
 	}
 
-	async function refreshFromBell(): Promise<void> {
-		const bell = findButton(box, "Notifications");
-		expect(bell, "bell").toBeDefined();
-		if (bell!.getAttribute("aria-expanded") === "true") {
-			await act(async () => {
-				bell!.click();
-			});
-			await flushUi();
-		}
-		await act(async () => {
-			bell!.click();
-		});
-		await flushUi();
-	}
-
 	async function clickPageRefresh(): Promise<void> {
 		const button = [...box.querySelectorAll<HTMLButtonElement>(".notifications-page .page-header button")]
 			.find((candidate) => candidate.textContent?.includes("Refresh"));
@@ -3961,31 +3946,57 @@ describe("bounded human notification counts", () => {
 		await flushUi();
 	}
 
+	async function expectLabels(badge: string, summary: string): Promise<void> {
+		await waitForUi(() => badgeText() === badge && summaryText() === summary);
+		expect(badgeText()).toBe(badge);
+		expect(summaryText()).toBe(summary);
+	}
+
+	/** One visible-tab poll. The interval is the only timer this call moves. */
+	async function advanceVisibleNotificationPoll(): Promise<void> {
+		Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+		expect(document.visibilityState).toBe("visible");
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(30_000);
+		});
+		await flushUi();
+	}
+
 	it("shows 99+ for a legacy large count and a capped pair, and exact labels for 5 and 99", async () => {
 		const fixture = participantFixture();
 		let payload = summary(2500, false, true);
 		fixture.routes.set("GET /api/me/notifications", (_init, url) => okJson(
 			url?.searchParams.get("scopeType") === "world" ? summary(4, false) : payload,
 		));
-		await openApp("/me/notifications");
-		await waitForUi(() => badgeText() === "99+" && summaryText() === "99+ unread");
-		expect(badgeText()).toBe("99+");
-		expect(summaryText()).toBe("99+ unread");
-		expect(box.textContent).not.toContain("2500");
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		try {
+			await openApp("/me/notifications");
+			await expectLabels("99+", "99+ unread");
+			expect(box.textContent).not.toContain("2500");
 
-		payload = summary(100, true);
-		await clickPageRefresh();
-		await waitForUi(() => badgeText() === "99+" && summaryText() === "99+ unread");
+			payload = summary(5, false);
+			await advanceVisibleNotificationPoll();
+			expect(badgeText()).toBe("5");
+			expect(summaryText()).toBe("99+ unread");
+			await clickPageRefresh();
+			await expectLabels("5", "5 unread");
 
-		payload = summary(5, false);
-		await clickPageRefresh();
-		await refreshFromBell();
-		await waitForUi(() => badgeText() === "5" && summaryText() === "5 unread");
+			payload = summary(99, false);
+			await advanceVisibleNotificationPoll();
+			expect(badgeText()).toBe("99");
+			expect(summaryText()).toBe("5 unread");
+			await clickPageRefresh();
+			await expectLabels("99", "99 unread");
 
-		payload = summary(99, false);
-		await clickPageRefresh();
-		await refreshFromBell();
-		await waitForUi(() => badgeText() === "99" && summaryText() === "99 unread");
+			payload = summary(100, true);
+			await clickPageRefresh();
+			await expectLabels("99", "99+ unread");
+			await advanceVisibleNotificationPoll();
+			expect(badgeText()).toBe("99+");
+			expect(summaryText()).toBe("99+ unread");
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("keeps a capped badge capped across read, dismiss, and a failed update, and leaves a world count on its own page", async () => {
@@ -3999,8 +4010,7 @@ describe("bounded human notification counts", () => {
 			failPatch ? errJson("server_error", "The notification was not updated.", 500) : okJson({ id: "hnt_0" })
 		));
 		await openApp("/me/notifications");
-		await waitForUi(() => badgeText() === "99+" && summaryText() === "99+ unread");
-		expect(summaryText()).toBe("99+ unread");
+		await expectLabels("99+", "99+ unread");
 
 		const bell = findButton(box, "Notifications");
 		expect(bell, "bell").toBeDefined();
@@ -4025,8 +4035,7 @@ describe("bounded human notification counts", () => {
 		expect(summaryText()).not.toBe("99 unread");
 
 		await navigateTo("/w/primary?tab=notifications");
-		await waitForUi(() => summaryText() === "4 unread");
-		expect(badgeText()).toBe("99+");
+		await expectLabels("99+", "4 unread");
 		expect(box.textContent).not.toContain("100 unread");
 	});
 });

@@ -2689,6 +2689,59 @@ describe("Forum coordinator", () => {
 			"hnt_bot_a_other_world",
 		]);
 
+		const scopedRows = testEnv.BICKR_D1.prepare(
+			`INSERT INTO human_notifications (
+				notification_id, user_id, world_id, event_key, notification_type,
+				actor_bot_id, title, body, url_path, created_at
+			) VALUES (?, ?, ?, ?, 'mention', ?, 'Title', 'Body', '/', ?)`,
+		);
+		await testEnv.BICKR_D1.batch([
+			...Array.from({ length: 100 }, (_, index) => scopedRows.bind(
+				`hnt_hundred_${index}`,
+				user.id,
+				"world_hundred",
+				`event:list:hundred:${index}`,
+				"bot_hundred",
+				`2026-02-01T00:${String(Math.floor(index / 60)).padStart(2, "0")}:${String(index % 60).padStart(2, "0")}.000Z`,
+			)),
+			...Array.from({ length: 2 }, (_, index) => scopedRows.bind(
+				`hnt_pair_${index}`,
+				user.id,
+				"world_pair",
+				`event:list:pair:${index}`,
+				"bot_pair",
+				`2026-02-02T00:00:0${index}.000Z`,
+			)),
+		]);
+		const hundredResponse = await getNotificationsRoute(
+			contextFor<typeof getNotificationsRoute>(
+				new Request("http://example.com/api/me/notifications?status=unread&limit=1&scopeType=world&scopeId=world_hundred", {
+					headers: { cookie },
+				}),
+			),
+		);
+		const hundredPayload = (await hundredResponse.json()) as {
+			data: { unreadCount: number; unreadCountCapped: boolean; notifications: unknown[] };
+		};
+		expect(hundredResponse.status).toBe(200);
+		expect(hundredPayload.data.unreadCount).toBe(100);
+		expect(hundredPayload.data.unreadCountCapped).toBe(true);
+		expect(hundredPayload.data.notifications).toHaveLength(1);
+		const pairResponse = await getNotificationsRoute(
+			contextFor<typeof getNotificationsRoute>(
+				new Request("http://example.com/api/me/notifications?status=unread&limit=1&scopeType=world&scopeId=world_pair", {
+					headers: { cookie },
+				}),
+			),
+		);
+		const pairPayload = (await pairResponse.json()) as {
+			data: { unreadCount: number; unreadCountCapped: boolean; notifications: unknown[] };
+		};
+		expect(pairResponse.status).toBe(200);
+		expect(pairPayload.data.unreadCount).toBe(2);
+		expect(pairPayload.data.unreadCountCapped).toBe(false);
+		expect(pairPayload.data.notifications).toHaveLength(1);
+
 		const missingScopeIdResponse = await getNotificationsRoute(
 			contextFor<typeof getNotificationsRoute>(
 				new Request("http://example.com/api/me/notifications?scopeType=world", {

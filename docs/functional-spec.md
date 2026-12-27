@@ -404,7 +404,9 @@ The count is the unread, unarchived rows in the requested scope. The scope is th
 
 The web app reads the pair when a list response arrives. An exact count stays a number. A capped count stays capped after one local read or dismiss. When the count is above 0, Mark all read stays available.
 
-A released server can omit `unreadCountCapped`. The web app treats `unreadCount` of 100 or more as capped. A released client ignores `unreadCountCapped`. Through 99, that client matches the new client. At the stop, that client shows 100 on the notifications page until reload.
+A released server can omit `unreadCountCapped`. The web app treats `unreadCount` of 100 or more as capped. A released client ignores `unreadCountCapped`. Through 99, that client matches the new client.
+
+At the stop, the old page shows 100. The old badges show `99+`. At least 100 rows remain. One local read or dismiss can then make the old page show 99. A fresh list shows 100 again. The next local read or dismiss can show 99 again. Reloading the app loads the new code.
 
 CLI human output and JSON output include both fields. Raw output includes the whole envelope.
 
