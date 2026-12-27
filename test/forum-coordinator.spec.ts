@@ -2645,10 +2645,11 @@ describe("Forum coordinator", () => {
 			),
 		);
 		const worldPayload = (await worldResponse.json()) as {
-			data: { unreadCount: number; notifications: Array<{ id: string }> };
+			data: { unreadCount: number; unreadCountCapped: boolean; notifications: Array<{ id: string }> };
 		};
 		expect(worldResponse.status).toBe(200);
 		expect(worldPayload.data.unreadCount).toBe(1);
+		expect(worldPayload.data.unreadCountCapped).toBe(false);
 		expect(worldPayload.data.notifications.map((notification) => notification.id)).toEqual([
 			"hnt_world_read",
 			"hnt_world_unread",
@@ -2662,10 +2663,27 @@ describe("Forum coordinator", () => {
 			),
 		);
 		const botPayload = (await botResponse.json()) as {
-			data: { unreadCount: number; notifications: Array<{ id: string }> };
+			data: { unreadCount: number; unreadCountCapped: boolean; hasMore?: boolean; notifications: Array<{ id: string }> };
 		};
 		expect(botResponse.status).toBe(200);
 		expect(botPayload.data.unreadCount).toBe(2);
+		expect(botPayload.data.unreadCountCapped).toBe(false);
+
+		const smallPageResponse = await getNotificationsRoute(
+			contextFor<typeof getNotificationsRoute>(
+				new Request("http://example.com/api/me/notifications?status=all&limit=1&scopeType=bot&scopeId=bot_a", {
+					headers: { cookie },
+				}),
+			),
+		);
+		const smallPage = (await smallPageResponse.json()) as {
+			data: { unreadCount: number; unreadCountCapped: boolean; hasMore?: boolean; notifications: Array<{ id: string }> };
+		};
+		expect(smallPageResponse.status).toBe(200);
+		expect(smallPage.data.unreadCount).toBe(2);
+		expect(smallPage.data.unreadCountCapped).toBe(false);
+		expect(smallPage.data.hasMore).toBe(true);
+		expect(smallPage.data.notifications).toHaveLength(1);
 		expect(botPayload.data.notifications.map((notification) => notification.id)).toEqual([
 			"hnt_world_unread",
 			"hnt_bot_a_other_world",

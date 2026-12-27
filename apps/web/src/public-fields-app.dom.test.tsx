@@ -1349,7 +1349,7 @@ function participantFixture(options: { detailVersions?: DetailVersions } = {}) {
 	});
 	const requests: string[] = [];
 	const rows = new Map([scout, pip].map((bot) => [bot.id, bot]));
-	const routes = new Map<string, (init?: RequestInit) => Response | Promise<Response>>();
+	const routes = new Map<string, (init?: RequestInit, url?: URL) => Response | Promise<Response>>();
 	const result = { alice, scout, pip, primary, second, rows, routes, requests, viewer: alice };
 	vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
 		const url = new URL(input, "http://localhost");
@@ -1357,7 +1357,7 @@ function participantFixture(options: { detailVersions?: DetailVersions } = {}) {
 		const path = url.pathname;
 		requests.push(`${method} ${path}${url.search}`);
 		const custom = routes.get(`${method} ${path}`);
-		if (custom) return custom(init);
+		if (custom) return custom(init, url);
 		if (path === "/api/session") return okJson({ authenticated: true, user: result.viewer });
 		if (path === "/api/me/auth/credentials") return okJson({ credentials: [], nextCursor: null });
 		if (path === "/api/me/profile") return okJson({ profile: { ...result.viewer, inferenceSettings: {} } });
@@ -3900,5 +3900,133 @@ describe("saved detail with delayed KV after a return", () => {
 		await navigateTo(scoutProfile);
 		expect(box.textContent).toContain(scout.shortBio.text);
 		expect(box.textContent).not.toContain(saved.shortBio.text);
+	});
+});
+
+describe("bounded human notification counts", () => {
+	function note() {
+		return {
+			id: "hnt_0",
+			userId: "usr_alice",
+			worldId: "wld_primary",
+			eventKey: "evt_hnt_0",
+			notificationType: "thread_created",
+			title: { lang: en, text: "Notice zero" },
+			body: { lang: en, text: "Body" },
+			urlPath: "/w/primary",
+			createdAt: now,
+		};
+	}
+
+	function summary(unreadCount: number, capped: boolean, legacy = false) {
+		return {
+			unreadCount,
+			...(legacy ? {} : { unreadCountCapped: capped }),
+			notifications: [note()],
+			hasMore: false,
+			nextOffset: 1,
+		};
+	}
+
+	function badgeText(): string {
+		return box.querySelector(".notify-badge")?.textContent ?? "";
+	}
+
+	function summaryText(): string {
+		return box.querySelector(".notification-page-summary span")?.textContent ?? "";
+	}
+
+	async function refreshFromBell(): Promise<void> {
+		const bell = findButton(box, "Notifications");
+		expect(bell, "bell").toBeDefined();
+		if (bell!.getAttribute("aria-expanded") === "true") {
+			await act(async () => {
+				bell!.click();
+			});
+			await flushUi();
+		}
+		await act(async () => {
+			bell!.click();
+		});
+		await flushUi();
+	}
+
+	async function clickPageRefresh(): Promise<void> {
+		const button = [...box.querySelectorAll<HTMLButtonElement>(".notifications-page .page-header button")]
+			.find((candidate) => candidate.textContent?.includes("Refresh"));
+		expect(button, "page refresh").toBeDefined();
+		await act(async () => {
+			button!.click();
+		});
+		await flushUi();
+	}
+
+	it("shows 99+ for a legacy large count and a capped pair, and exact labels for 5 and 99", async () => {
+		const fixture = participantFixture();
+		let payload = summary(2500, false, true);
+		fixture.routes.set("GET /api/me/notifications", (_init, url) => okJson(
+			url?.searchParams.get("scopeType") === "world" ? summary(4, false) : payload,
+		));
+		await openApp("/me/notifications");
+		await waitForUi(() => badgeText() === "99+" && summaryText() === "99+ unread");
+		expect(badgeText()).toBe("99+");
+		expect(summaryText()).toBe("99+ unread");
+		expect(box.textContent).not.toContain("2500");
+
+		payload = summary(100, true);
+		await clickPageRefresh();
+		await waitForUi(() => badgeText() === "99+" && summaryText() === "99+ unread");
+
+		payload = summary(5, false);
+		await clickPageRefresh();
+		await refreshFromBell();
+		await waitForUi(() => badgeText() === "5" && summaryText() === "5 unread");
+
+		payload = summary(99, false);
+		await clickPageRefresh();
+		await refreshFromBell();
+		await waitForUi(() => badgeText() === "99" && summaryText() === "99 unread");
+	});
+
+	it("keeps a capped badge capped across read, dismiss, and a failed update, and leaves a world count on its own page", async () => {
+		const fixture = participantFixture();
+		let payload = summary(100, true);
+		let failPatch = false;
+		fixture.routes.set("GET /api/me/notifications", (_init, url) => okJson(
+			url?.searchParams.get("scopeType") === "world" ? summary(4, false) : payload,
+		));
+		fixture.routes.set("PATCH /api/me/notifications/hnt_0", () => (
+			failPatch ? errJson("server_error", "The notification was not updated.", 500) : okJson({ id: "hnt_0" })
+		));
+		await openApp("/me/notifications");
+		await waitForUi(() => badgeText() === "99+" && summaryText() === "99+ unread");
+		expect(summaryText()).toBe("99+ unread");
+
+		const bell = findButton(box, "Notifications");
+		expect(bell, "bell").toBeDefined();
+		await act(async () => {
+			bell!.click();
+		});
+		await flushUi();
+		await click("Close notification");
+		expect(badgeText()).toBe("99+");
+		expect(summaryText()).toBe("99+ unread");
+
+		failPatch = true;
+		await click("Mark read");
+		expect(badgeText()).toBe("99+");
+		expect(summaryText()).toBe("99+ unread");
+		expect(findButton(box, "Mark read")).toBeDefined();
+
+		failPatch = false;
+		await click("Mark read");
+		expect(badgeText()).toBe("99+");
+		expect(summaryText()).toBe("99+ unread");
+		expect(summaryText()).not.toBe("99 unread");
+
+		await navigateTo("/w/primary?tab=notifications");
+		await waitForUi(() => summaryText() === "4 unread");
+		expect(badgeText()).toBe("99+");
+		expect(box.textContent).not.toContain("100 unread");
 	});
 });

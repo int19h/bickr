@@ -68,6 +68,8 @@ import {
 	type CommentDocument,
 	type PostingSettings,
 	type SearchResponse,
+	humanNotificationUnreadLabel,
+	humanNotificationUnreadStop,
 	type ForumSummary,
 	type LocalizedText,
 	type PostSearchResponse,
@@ -1059,7 +1061,7 @@ const mcpTools: McpTool[] = [
 			offset: boundedOffset(valueString(args.offset)),
 		}),
 	}), "opaque", ["ref"]),
-	readTool("list_notifications", "List notifications", "List Bickr notifications for the signed-in human user.", {
+	readTool("list_notifications", "List notifications", `List notifications for the signed-in human user. unreadCount is the unread count for the requested scope (scopeType all, world, or bot) and unreadCountCapped says whether that count is exact. An exact count runs from 0 through ${humanNotificationUnreadStop - 1} with unreadCountCapped false. When unreadCountCapped is true, unreadCount is ${humanNotificationUnreadStop}, meaning at least ${humanNotificationUnreadStop} (${humanNotificationUnreadLabel}). The count covers the whole scope. It does not follow limit, offset, or the status filter.`, {
 		status: enumSchema(["unread", "all"], "Notification status."),
 		limit: integerSchema("Limit."),
 		offset: integerSchema("Offset."),

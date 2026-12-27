@@ -50,7 +50,7 @@ import { enqueueBotNotificationFanout, type BotNotificationTemplate } from "./bo
 import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "./human-notification-fanout";
 import { annotateSpotlightHumanNotificationWhileLive, insertHumanNotificationWhileLive, writeOwnerNotice, type HumanNotificationInput, type HumanNotificationSource, type OwnerNoticeWrite } from "./human-notifications";
 import { storedPublicInferenceAttribution, tryProjectPublicInferenceAttribution } from "./inference-attribution";
-import type { InferenceAttribution } from "./model";
+import { humanNotificationUnreadStop, type InferenceAttribution } from "./model";
 import { isD1KnownNonCommitError, isD1UniqueConstraintError } from "./d1-errors";
 import { deterministicId, formatCommentRef, formatThreadRef, isMadeId, isShortContentId, makeId, makeShortContentId, parseObjectRef, type ContentRef } from "./ids";
 import { entityIndexVersions } from "./index-versions";
@@ -81,6 +81,7 @@ import {
 	type CreateThreadInput,
 	type ForumDocument,
 	type HumanNotification,
+	type HumanNotificationCountFields,
 	type HumanNotificationListScope,
 	type HumanNotificationReadAnchor,
 	type HumanNotificationReadScope,
@@ -2377,11 +2378,20 @@ export async function listHumanNotifications(
 	const pageSize = Math.max(1, Math.floor(limit));
 	const pageOffset = Math.max(0, Math.floor(offset));
 	const scopedWhere = humanNotificationListScopeWhere(scope);
+	// Stop after humanNotificationUnreadStop matching rows. A result of that
+	// stop means at least that many unread rows, not that one more was seen.
+	// The unscoped predicate matches the leading columns of
+	// human_notifications_user_unread_keyset, so the planner can stop. The
+	// index name is not pinned: a later rename would fail the statement.
 	const unread = await db
 		.prepare(
 			`SELECT COUNT(*) AS count
-			 FROM human_notifications hn
-			 WHERE hn.user_id = ? AND hn.archived_at IS NULL AND hn.read_at IS NULL${scopedWhere.sql}`,
+			 FROM (
+			   SELECT 1
+			   FROM human_notifications hn
+			   WHERE hn.user_id = ? AND hn.archived_at IS NULL AND hn.read_at IS NULL${scopedWhere.sql}
+			   LIMIT ${humanNotificationUnreadStop}
+			 ) AS unread`,
 		)
 		.bind(userId, ...scopedWhere.bindings)
 		.first<{ count: number }>();
@@ -2437,9 +2447,16 @@ export async function listHumanNotifications(
 	return {
 		hasMore: rows.length > pageSize,
 		nextOffset: pageOffset + notifications.length,
-		unreadCount: unread?.count ?? 0,
+		...humanNotificationUnreadCount(unread?.count ?? 0),
 		notifications,
 	};
+}
+
+function humanNotificationUnreadCount(rawCount: number): HumanNotificationCountFields {
+	if (rawCount >= humanNotificationUnreadStop) {
+		return { unreadCountCapped: true, unreadCount: humanNotificationUnreadStop };
+	}
+	return { unreadCountCapped: false, unreadCount: rawCount };
 }
 
 export async function markHumanNotificationRead(

@@ -3,7 +3,6 @@ import type {
 	HumanNotificationListScope,
 	HumanNotificationReadAnchor,
 	HumanNotificationReadScope,
-	HumanNotificationSummary,
 } from "@bickr/shared/model";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TranslatableText } from "../../components/content";
@@ -20,9 +19,12 @@ import { EmptyState, FilterBox, Icon, textValue, type TextLike } from "../../ui"
 import { TimeAgoLabel, compareHandles, matchesFilter } from "../../components/record-display";
 import {
 	appendUniqueHumanNotifications,
+	decrementHumanNotificationUnreadCount,
+	formatHumanNotificationUnreadCount,
 	humanNotificationReadAnchorFor,
 	humanNotificationSummaryWithoutNotification,
 	reloadHumanNotificationPages,
+	type NotificationSummaryView,
 } from "./state";
 
 export type LoadHumanNotifications = (
@@ -30,7 +32,7 @@ export type LoadHumanNotifications = (
 	limit?: number,
 	offset?: number,
 	scope?: HumanNotificationListScope,
-) => Promise<HumanNotificationSummary | null>;
+) => Promise<NotificationSummaryView | null>;
 
 type NotificationGroupMode = "world" | "bot";
 
@@ -58,7 +60,7 @@ export function NotificationsScreen({
 	title?: string;
 }) {
 	const pageSize = 50;
-	const [summary, setSummary] = useState<HumanNotificationSummary>({ unreadCount: 0, notifications: [] });
+	const [summary, setSummary] = useState<NotificationSummaryView>({ unreadCount: 0, notifications: [] });
 	const [groupMode, setGroupMode] = useState<NotificationGroupMode>("world");
 	const [filter, setFilter] = useState("");
 	const [loading, setLoading] = useState(true);
@@ -115,25 +117,39 @@ export function NotificationsScreen({
 		if (notification.readAt) {
 			return;
 		}
+		const version = loadVersion.current;
 		const readAt = await onMarkRead(notification);
-		if (!readAt) {
+		if (!readAt || loadVersion.current !== version) {
 			return;
 		}
-		setSummary((current) => ({
-			...current,
-			unreadCount: Math.max(0, current.unreadCount - 1),
-			notifications: current.notifications.map((item) =>
-				item.id === notification.id ? { ...item, readAt } : item,
-			),
-		}));
+		setSummary((current) => {
+			const row = current.notifications.find((item) => item.id === notification.id);
+			if (!row || row.readAt) {
+				return current;
+			}
+			return {
+				...current,
+				unreadCount: decrementHumanNotificationUnreadCount(current.unreadCount),
+				notifications: current.notifications.map((item) =>
+					item.id === notification.id ? { ...item, readAt } : item,
+				),
+			};
+		});
 	}
 
 	async function dismissNotification(notification: HumanNotification): Promise<boolean> {
+		const version = loadVersion.current;
 		const dismissed = await onDismiss(notification);
-		if (!dismissed) {
-			return false;
+		if (!dismissed || loadVersion.current !== version) {
+			return dismissed;
 		}
-		setSummary((current) => humanNotificationSummaryWithoutNotification(current, notification));
+		setSummary((current) => {
+			const row = current.notifications.find((item) => item.id === notification.id);
+			if (!row) {
+				return current;
+			}
+			return humanNotificationSummaryWithoutNotification(current, row);
+		});
 		return true;
 	}
 
@@ -257,7 +273,7 @@ export function NotificationsScreen({
 			/>
 
 			<div className="notification-page-summary">
-				<span>{summary.unreadCount} unread</span>
+				<span>{formatHumanNotificationUnreadCount(summary.unreadCount)} unread</span>
 				<span>{filtered.length} shown</span>
 				<span>{summary.notifications.length} loaded</span>
 				{loading && <span>Loading...</span>}

@@ -3,11 +3,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
 	HumanNotification,
+	HumanNotificationListScope,
 	HumanNotificationReadAnchor,
 	HumanNotificationReadScope,
-	HumanNotificationSummary,
 } from "@bickr/shared/model";
 import { NotificationsScreen } from "./index";
+import type { NotificationSummaryView } from "./state";
 
 /**
  * What the user is looking at after a mark-all, driven through the real screen.
@@ -43,6 +44,8 @@ let holdLoads: boolean;
 let failLoads: boolean;
 let heldMarkAll: Array<() => void>;
 let holdMarkAll: boolean;
+let unreadOverride: number | "capped" | null;
+let loadCount: number;
 let anchorsSent: Array<HumanNotificationReadAnchor | null | undefined>;
 let container: HTMLDivElement;
 let root: Root;
@@ -66,7 +69,7 @@ function notification(row: ServerRow): HumanNotification {
 }
 
 /** `listHumanNotifications`' order and paging, over whatever the server holds now. */
-function page(limit: number, offset: number): HumanNotificationSummary {
+function page(limit: number, offset: number): NotificationSummaryView {
 	const ordered = [...serverRows].sort((left, right) =>
 		left.createdAt === right.createdAt ?
 			right.id.localeCompare(left.id)
@@ -76,7 +79,7 @@ function page(limit: number, offset: number): HumanNotificationSummary {
 	return {
 		hasMore: offset + slice.length < ordered.length,
 		nextOffset: offset + slice.length,
-		unreadCount: serverRows.filter((row) => !row.readAt).length,
+		unreadCount: unreadOverride ?? serverRows.filter((row) => !row.readAt).length,
 		notifications: slice.map(notification),
 	};
 }
@@ -85,7 +88,8 @@ async function onLoadNotifications(
 	_status: "unread" | "all",
 	limit = 50,
 	offset = 0,
-): Promise<HumanNotificationSummary | null> {
+): Promise<NotificationSummaryView | null> {
+	loadCount += 1;
 	if (holdLoads) {
 		await new Promise<void>((resolve) => heldLoads.push(resolve));
 	}
@@ -201,6 +205,8 @@ beforeEach(async () => {
 	failLoads = false;
 	heldMarkAll = [];
 	holdMarkAll = false;
+	unreadOverride = null;
+	loadCount = 0;
 	anchorsSent = [];
 	container = document.createElement("div");
 	document.body.appendChild(container);
@@ -330,5 +336,151 @@ describe("mark all read", () => {
 
 		expect(renderedReadState()).toEqual({ hnt_b: "read", hnt_a: "unread", hnt_older: "read" });
 		expect(unreadBadge()).toBe("1 unread");
+	});
+
+	it("disables mark all read at zero, and shows 99+ with the control enabled when the count is capped", async () => {
+		unreadOverride = 0;
+		act(() => {
+			refreshButton().click();
+		});
+		await flush();
+		expect(markAllReadButton().disabled).toBe(true);
+
+		unreadOverride = "capped";
+		act(() => {
+			refreshButton().click();
+		});
+		await flush();
+		expect(unreadBadge()).toBe("99+ unread");
+		expect(markAllReadButton().disabled).toBe(false);
+	});
+
+	it("keeps the capped page label and the exact count on the group", async () => {
+		unreadOverride = "capped";
+		act(() => {
+			root.render(
+				<NotificationsScreen
+					onDismiss={async () => true}
+					onLoadNotifications={onLoadNotifications}
+					onMarkAllRead={onMarkAllRead}
+					onMarkRead={async () => "2026-05-06T12:00:09.000Z"}
+					onOpenNotification={() => undefined}
+				/>,
+			);
+		});
+		act(() => {
+			refreshButton().click();
+		});
+		await flush();
+		expect(unreadBadge()).toBe("99+ unread");
+		expect(container.querySelector(".notification-group-actions span")?.textContent).toBe("3");
+		const groupButton = container.querySelector<HTMLButtonElement>(".notification-group-actions button");
+		expect(groupButton?.disabled).toBe(false);
+		expect(groupButton?.textContent).toContain("Mark all read");
+	});
+
+	it("keeps a capped count capped after mark read, and decrements an exact count once for two callbacks", async () => {
+		unreadOverride = "capped";
+		act(() => {
+			refreshButton().click();
+		});
+		await flush();
+		const loadsBefore = loadCount;
+		const markRead = [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Mark read");
+		expect(markRead).toBeDefined();
+		act(() => {
+			(markRead as HTMLButtonElement).click();
+		});
+		await flush();
+		expect(unreadBadge()).toBe("99+ unread");
+		expect(loadCount).toBe(loadsBefore);
+		expect(container.querySelectorAll(".notification-page-card")).toHaveLength(3);
+
+		unreadOverride = null;
+		const held: Array<() => void> = [];
+		act(() => {
+			root.render(
+				<NotificationsScreen
+					grouped={false}
+					onDismiss={async () => true}
+					onLoadNotifications={onLoadNotifications}
+					onMarkAllRead={onMarkAllRead}
+					onMarkRead={async () => {
+						await new Promise<void>((resolve) => held.push(resolve));
+						return "2026-05-06T12:00:09.000Z";
+					}}
+					onOpenNotification={() => undefined}
+				/>,
+			);
+		});
+		act(() => {
+			refreshButton().click();
+		});
+		await flush();
+		expect(unreadBadge()).toBe("3 unread");
+		const again = [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Mark read") as HTMLButtonElement;
+		act(() => {
+			again.click();
+			again.click();
+		});
+		await flush();
+		expect(held).toHaveLength(2);
+		for (const resolve of held) {
+			resolve();
+		}
+		await flush();
+		expect(unreadBadge()).toBe("2 unread");
+	});
+
+	it("does not apply a pending read to a scope that replaced it", async () => {
+		const held: Array<() => void> = [];
+		let scope: HumanNotificationListScope = { scopeType: "all" };
+		const render = (): void => {
+			act(() => {
+				root.render(
+					<NotificationsScreen
+						grouped={false}
+						listScope={scope}
+						onDismiss={async () => true}
+						onLoadNotifications={async () => ({
+							unreadCount: scope.scopeType === "all" ? 4 : 2,
+							hasMore: false,
+							nextOffset: 1,
+							notifications: [notification({ id: "hnt_same", createdAt: anchorAt })],
+						})}
+						onMarkAllRead={onMarkAllRead}
+						onMarkRead={async () => {
+							await new Promise<void>((resolve) => held.push(resolve));
+							return "2026-05-06T12:00:09.000Z";
+						}}
+						onOpenNotification={() => undefined}
+					/>,
+				);
+			});
+		};
+		act(() => {
+			root.unmount();
+		});
+		root = createRoot(container);
+		render();
+		await flush();
+		expect(unreadBadge()).toBe("4 unread");
+		const markRead = [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Mark read");
+		expect(markRead).toBeDefined();
+		act(() => {
+			(markRead as HTMLButtonElement).click();
+		});
+		await flush();
+		expect(held).toHaveLength(1);
+
+		scope = { scopeType: "world", scopeId: "wld_two" };
+		render();
+		await flush();
+		expect(unreadBadge()).toBe("2 unread");
+		expect(renderedReadState()).toEqual({ hnt_same: "unread" });
+		held[0]?.();
+		await flush();
+		expect(unreadBadge()).toBe("2 unread");
+		expect(renderedReadState()).toEqual({ hnt_same: "unread" });
 	});
 });

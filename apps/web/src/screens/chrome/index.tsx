@@ -11,7 +11,6 @@ import {
 	type AuthProvider,
 	type ForumSummary,
 	type HumanNotification,
-	type HumanNotificationSummary,
 	type PublicBotSummary,
 	type PublicUser,
 	type SearchResult,
@@ -19,6 +18,10 @@ import {
 	type ThreadDocument,
 } from "@bickr/shared/model";
 import { api } from "../../api";
+import {
+	formatHumanNotificationUnreadCount,
+	type NotificationSummaryView,
+} from "../notifications/state";
 import {
 	defaultFontScalePercent,
 	decreaseFontScalePercent,
@@ -118,7 +121,7 @@ export function Topbar({
 	fontScalePercent: FontScalePercent;
 	forum: ForumSummary | null;
 	installAvailable: boolean;
-	notifications: HumanNotificationSummary;
+	notifications: NotificationSummaryView;
 	ownedBotTotal?: number;
 	onFontScale: (scale: FontScalePercent) => void;
 	onMarkAllNotificationsRead: () => void;
@@ -608,7 +611,7 @@ export function NotificationBell({
 	onOpenNotification,
 	onRefresh,
 }: {
-	notifications: HumanNotificationSummary;
+	notifications: NotificationSummaryView;
 	onDismissNotification: (notification: HumanNotification) => Promise<boolean>;
 	onMarkAllRead: () => void;
 	onOpenNotification: (notification: HumanNotification) => void;
@@ -617,11 +620,12 @@ export function NotificationBell({
 	const [open, setOpen] = useState(false);
 	const menuRef = useViewportConstrainedPopout<HTMLDivElement>(open);
 	const unread = notifications.unreadCount;
+	const showUnread = unread !== 0;
 	return (
 		<div className="notification-wrap">
 			<button
 				aria-expanded={open}
-				className={`icon-btn notify ${unread > 0 ? "active" : ""}`}
+				className={`icon-btn notify ${showUnread ? "active" : ""}`}
 				onClick={() => {
 					const next = !open;
 					setOpen(next);
@@ -633,13 +637,13 @@ export function NotificationBell({
 				type="button"
 			>
 				<Icon name="bell" size={15} />
-				{unread > 0 && <span className="notify-badge">{unread > 99 ? "99+" : unread}</span>}
+				{showUnread && <span className="notify-badge">{formatHumanNotificationUnreadCount(unread)}</span>}
 			</button>
 			{open && (
 				<div className="notification-menu" ref={menuRef}>
 					<div className="notification-menu-head">
 						<b>Notifications</b>
-						<button className="clear-link" onClick={onMarkAllRead} type="button">
+						<button className="clear-link" disabled={unread === 0} onClick={onMarkAllRead} type="button">
 							Mark all read
 						</button>
 					</div>
@@ -877,7 +881,7 @@ export type SidebarNavigationProps = {
 	isAuthenticated: boolean;
 	ownedBotTotal?: number;
 	route: Route;
-	unreadNotifications: number;
+	unreadNotifications: NotificationSummaryView["unreadCount"];
 	worlds: WorldView[];
 	onNavigate?: () => void;
 };
@@ -1027,7 +1031,7 @@ function SidebarNavigation({
 						>
 							<Icon name="bell" size={16} />
 							<span>{t.nav.notifications}</span>
-							{unreadNotifications > 0 && <span className="count">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}
+							{unreadNotifications !== 0 && <span className="count">{formatHumanNotificationUnreadCount(unreadNotifications)}</span>}
 						</SpaLink>
 						<SpaLink
 							className={`nav-item ${route === "subscriptions" ? "active" : ""}`}

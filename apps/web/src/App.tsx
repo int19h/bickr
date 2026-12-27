@@ -19,7 +19,6 @@ import {
 	type HumanNotificationListScope,
 	type HumanNotificationReadAnchor,
 	type HumanNotificationReadScope,
-	type HumanNotificationSummary,
 	type HumanSubscription,
 	type HumanSubscriptionScope,
 	type HumanSubscriptionTreeResponse,
@@ -129,9 +128,12 @@ import {
 } from "./screens/chrome";
 import { ForumPage, ThreadPage, type ForumShownView } from "./screens/forums";
 import {
+	decrementHumanNotificationUnreadCount,
 	humanNotificationReadAnchorFor,
 	humanNotificationSummaryWithoutNotification,
+	notificationSummaryViewFromWire,
 	notificationThreadId,
+	type NotificationSummaryView,
 } from "./screens/notifications/state";
 import type { SubscriptionTarget } from "./screens/subscriptions";
 import { WorldsScreen } from "./screens/worlds";
@@ -403,7 +405,7 @@ function App() {
 	const [threadActivityCheckVersionById, setThreadActivityCheckVersionById] = useState<Record<string, number>>({});
 	const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
 	const [profileRead, setProfileRead] = useState<"pending" | "current" | "failed">("pending");
-	const [humanNotifications, setHumanNotifications] = useState<HumanNotificationSummary>({
+	const [humanNotifications, setHumanNotifications] = useState<NotificationSummaryView>({
 		unreadCount: 0,
 		notifications: [],
 	});
@@ -1940,7 +1942,7 @@ function App() {
 		limit = status === "all" ? 50 : 30,
 		offset = 0,
 		scope: HumanNotificationListScope = { scopeType: "all" },
-	): Promise<HumanNotificationSummary | null> {
+	): Promise<NotificationSummaryView | null> {
 		const params = new URLSearchParams({
 			status,
 			limit: String(limit),
@@ -1952,15 +1954,21 @@ function App() {
 			params.set("scopeType", scope.scopeType);
 			params.set("scopeId", scope.scopeId);
 		}
-		const result = await api<HumanNotificationSummary>(`/api/me/notifications?${params}`);
+		const result = await api<{
+			hasMore?: boolean;
+			nextOffset?: number;
+			notifications: HumanNotification[];
+			unreadCount: number;
+			unreadCountCapped?: boolean;
+		}>(`/api/me/notifications?${params}`);
 		if (result.ok) {
-			return result.data;
+			return notificationSummaryViewFromWire(result.data);
 		}
 		reportError(result.message);
 		return null;
 	}
 
-	async function loadHumanNotifications(status: "unread" | "all" = "unread"): Promise<HumanNotificationSummary | null> {
+	async function loadHumanNotifications(status: "unread" | "all" = "unread"): Promise<NotificationSummaryView | null> {
 		const summary = await fetchHumanNotifications(status, status === "all" ? 50 : 30);
 		if (summary) {
 			setHumanNotifications(summary);
@@ -2063,7 +2071,7 @@ function App() {
 		const removeFromList = wasUnread && options.removeUnread !== false;
 		setHumanNotifications((current) => ({
 			...current,
-			unreadCount: Math.max(0, current.unreadCount - (wasUnread ? 1 : 0)),
+			unreadCount: wasUnread ? decrementHumanNotificationUnreadCount(current.unreadCount) : current.unreadCount,
 			notifications:
 				removeFromList ?
 					current.notifications.filter((item) => item.id !== notification.id)

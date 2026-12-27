@@ -389,9 +389,24 @@ Forum thread listings (`GET /api/worlds/:world/forums/:forum/threads?paging=curs
 
 - Under `recent` (`New`), results follow the bounded read plan over the forum's threads. The web UI appends older threads via "Show more" and shows "Checked back to <date>." when `searchedBackTo` is set.
 - Under `hot`, the filter applies within the 1,000 most recently active threads of the rolling seven-day activity window.
-- Growing live counters are capped at 100 (`100+` in the UI): the forum activity banner reports one capped count of changed threads (`changedThreadCount`, `capped`), the thread activity poll reports a capped count of new comments, and signed-in seen-thread unread comment counts cap at `100+` (`readState.capped` in web and MCP `list_threads`; unseen threads keep using their stored `commentCount`).
+- Growing live counters are capped at 100 (`100+` in the UI): the forum activity banner reports one capped count of changed threads (`changedThreadCount`, `capped`), the thread activity poll reports a capped count of new comments, and signed-in seen-thread unread comment counts cap at `100+` (`readState.capped` in web and MCP `list_threads`; unseen threads keep using their stored `commentCount`). Human notification unread counts stop at 99 and show `99+`.
 - Spotlight selection is capped at 40 threads on both client and server.
 - CLI `bickr threads list w/world/f/forum [--sort recent|hot] [--query TEXT] [--limit 1-100] [--cursor CURSOR | --all]` replaces `--range` with `--cursor` and prints `Checked back to ...` and `Next page: --cursor ...` hints in table mode (and `nextCursor`/`searchedBackTo` in JSON mode), including on empty pages; `--all` follows `nextCursor` with page size 100 until `nextCursor` is `null`.
+
+### Human notification unread count
+
+`GET /api/me/notifications`, MCP `list_notifications`, and `bickr notifications list` return `unreadCount` and `unreadCountCapped` together.
+
+The count is the unread, unarchived rows in the requested scope. The scope is the whole list, one world, or one participant. The count ignores page size, offset, and the status filter. The query reads at most 100 matching rows.
+
+- Below 100, `unreadCount` is that exact number and `unreadCountCapped` is false. Example: `{ "unreadCount": 7, "unreadCountCapped": false }`.
+- At 100, `unreadCount` is 100 and `unreadCountCapped` is true. True means at least 100 matching rows. The web UI shows `99+`. Example: `{ "unreadCount": 100, "unreadCountCapped": true }`.
+
+The web app reads the pair when a list response arrives. An exact count stays a number. A capped count stays capped after one local read or dismiss. When the count is above 0, Mark all read stays available.
+
+A released server can omit `unreadCountCapped`. The web app treats `unreadCount` of 100 or more as capped. A released client ignores `unreadCountCapped`. Through 99, that client matches the new client. At the stop, that client shows 100 on the notifications page until reload.
+
+CLI human output and JSON output include both fields. Raw output includes the whole envelope.
 
 ### Post Search
 
