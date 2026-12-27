@@ -117,9 +117,8 @@ export function NotificationsScreen({
 		if (notification.readAt) {
 			return;
 		}
-		const version = loadVersion.current;
 		const readAt = await onMarkRead(notification);
-		if (!readAt || loadVersion.current !== version) {
+		if (!readAt) {
 			return;
 		}
 		setSummary((current) => {
@@ -138,10 +137,9 @@ export function NotificationsScreen({
 	}
 
 	async function dismissNotification(notification: HumanNotification): Promise<boolean> {
-		const version = loadVersion.current;
 		const dismissed = await onDismiss(notification);
-		if (!dismissed || loadVersion.current !== version) {
-			return dismissed;
+		if (!dismissed) {
+			return false;
 		}
 		setSummary((current) => {
 			const row = current.notifications.find((item) => item.id === notification.id);

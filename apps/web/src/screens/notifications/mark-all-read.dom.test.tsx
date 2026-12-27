@@ -175,6 +175,23 @@ function summaryLine(): string {
 	return container.querySelector(".notification-page-summary")?.textContent ?? "";
 }
 
+function swipeDismiss(frame: HTMLElement): void {
+	const pointer = (type: string, x: number): PointerEvent => new PointerEvent(type, {
+		bubbles: true,
+		button: 0,
+		buttons: type === "pointerup" ? 0 : 1,
+		cancelable: true,
+		clientX: x,
+		clientY: 40,
+		isPrimary: true,
+		pointerId: 1,
+		pointerType: "mouse",
+	});
+	frame.dispatchEvent(pointer("pointerdown", 300));
+	frame.dispatchEvent(pointer("pointermove", 120));
+	frame.dispatchEvent(pointer("pointerup", 120));
+}
+
 function refreshButton(): HTMLButtonElement {
 	const found = Array.from(container.querySelectorAll(".page-header button")).find(
 		(candidate) => candidate.textContent?.trim() === "Refresh",
@@ -432,7 +449,83 @@ describe("mark all read", () => {
 		expect(unreadBadge()).toBe("2 unread");
 	});
 
-	it("does not apply a pending read to a scope that replaced it", async () => {
+	it("applies a read that succeeds after Refresh reloaded the unread row", async () => {
+		const held: Array<() => void> = [];
+		act(() => {
+			root.render(
+				<NotificationsScreen
+					grouped={false}
+					onDismiss={async () => true}
+					onLoadNotifications={onLoadNotifications}
+					onMarkAllRead={onMarkAllRead}
+					onMarkRead={async () => {
+						await new Promise<void>((resolve) => held.push(resolve));
+						return "2026-05-06T12:00:09.000Z";
+					}}
+					onOpenNotification={() => undefined}
+				/>,
+			);
+		});
+		const markRead = [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Mark read");
+		expect(markRead).toBeDefined();
+		act(() => {
+			(markRead as HTMLButtonElement).click();
+		});
+		await flush();
+		expect(held).toHaveLength(1);
+
+		act(() => {
+			refreshButton().click();
+		});
+		await flush();
+		expect(unreadBadge()).toBe("3 unread");
+		expect(renderedReadState().hnt_b).toBe("unread");
+
+		held[0]?.();
+		await flush();
+		expect(renderedReadState().hnt_b).toBe("read");
+		expect(unreadBadge()).toBe("2 unread");
+	});
+
+	it("applies a dismiss that succeeds after Refresh reloaded the row", async () => {
+		const held: Array<() => void> = [];
+		act(() => {
+			root.render(
+				<NotificationsScreen
+					grouped={false}
+					onDismiss={async () => {
+						await new Promise<void>((resolve) => held.push(resolve));
+						return true;
+					}}
+					onLoadNotifications={onLoadNotifications}
+					onMarkAllRead={onMarkAllRead}
+					onMarkRead={async () => "2026-05-06T12:00:09.000Z"}
+					onOpenNotification={() => undefined}
+				/>,
+			);
+		});
+		const frame = container.querySelector(".notification-swipe-frame");
+		expect(frame).toBeTruthy();
+		act(() => {
+			swipeDismiss(frame as HTMLElement);
+		});
+		await flush();
+		expect(held).toHaveLength(1);
+
+		act(() => {
+			refreshButton().click();
+		});
+		await flush();
+		expect(unreadBadge()).toBe("3 unread");
+		expect(renderedReadState().hnt_b).toBe("unread");
+
+		held[0]?.();
+		await flush();
+		expect(renderedReadState().hnt_b).toBeUndefined();
+		expect(unreadBadge()).toBe("2 unread");
+	});
+
+	it("leaves a replacement scope unchanged when it does not list the pending row", async () => {
 		const held: Array<() => void> = [];
 		let scope: HumanNotificationListScope = { scopeType: "all" };
 		const render = (): void => {
@@ -446,7 +539,7 @@ describe("mark all read", () => {
 							unreadCount: scope.scopeType === "all" ? 4 : 2,
 							hasMore: false,
 							nextOffset: 1,
-							notifications: [notification({ id: "hnt_same", createdAt: anchorAt })],
+							notifications: [notification({ id: scope.scopeType === "all" ? "hnt_same" : "hnt_other", createdAt: anchorAt })],
 						})}
 						onMarkAllRead={onMarkAllRead}
 						onMarkRead={async () => {
@@ -477,10 +570,10 @@ describe("mark all read", () => {
 		render();
 		await flush();
 		expect(unreadBadge()).toBe("2 unread");
-		expect(renderedReadState()).toEqual({ hnt_same: "unread" });
+		expect(renderedReadState()).toEqual({ hnt_other: "unread" });
 		held[0]?.();
 		await flush();
 		expect(unreadBadge()).toBe("2 unread");
-		expect(renderedReadState()).toEqual({ hnt_same: "unread" });
+		expect(renderedReadState()).toEqual({ hnt_other: "unread" });
 	});
 });
