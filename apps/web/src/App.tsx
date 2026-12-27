@@ -17,6 +17,7 @@ import {
 	type ForumSummary,
 	type HumanNotification,
 	type HumanNotificationListScope,
+	type HumanNotificationPatch,
 	type HumanNotificationReadAnchor,
 	type HumanNotificationReadScope,
 	type HumanSubscription,
@@ -2061,7 +2062,7 @@ function App() {
 	): Promise<string | null> {
 		const result = await runApiAction(reportError, () => api(`/api/me/notifications/${encodeURIComponent(notification.id)}`, {
 			method: "PATCH",
-			body: { read: true },
+			body: { read: true } satisfies HumanNotificationPatch,
 		}));
 		if (!result) {
 			return null;
@@ -2090,7 +2091,7 @@ function App() {
 		const request = (async () => {
 			const result = await runApiAction(reportError, () => api(`/api/me/notifications/${encodeURIComponent(notification.id)}`, {
 				method: "PATCH",
-				body: { archived: true },
+				body: { archive: true } satisfies HumanNotificationPatch,
 			}));
 			if (!result) {
 				return false;

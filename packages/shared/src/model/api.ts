@@ -272,6 +272,9 @@ export type HumanNotificationReadAnchor = {
 	createdAt: string;
 };
 
+/** Body of `PATCH /api/me/notifications/:notificationId`. */
+export type HumanNotificationPatch = { archive: true } | { read: boolean };
+
 export type WorldSummary = {
 	id: string;
 	handle: string;

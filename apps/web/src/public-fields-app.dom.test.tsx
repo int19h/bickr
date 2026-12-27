@@ -4003,12 +4003,14 @@ describe("bounded human notification counts", () => {
 		const fixture = participantFixture();
 		let payload = summary(100, true);
 		let failPatch = false;
+		const patches: unknown[] = [];
 		fixture.routes.set("GET /api/me/notifications", (_init, url) => okJson(
 			url?.searchParams.get("scopeType") === "world" ? summary(4, false) : payload,
 		));
-		fixture.routes.set("PATCH /api/me/notifications/hnt_0", () => (
-			failPatch ? errJson("server_error", "The notification was not updated.", 500) : okJson({ id: "hnt_0" })
-		));
+		fixture.routes.set("PATCH /api/me/notifications/hnt_0", (init) => {
+			patches.push(JSON.parse(String(init?.body)));
+			return failPatch ? errJson("server_error", "The notification was not updated.", 500) : okJson({ id: "hnt_0" });
+		});
 		await openApp("/me/notifications");
 		await expectLabels("99+", "99+ unread");
 
@@ -4019,11 +4021,13 @@ describe("bounded human notification counts", () => {
 		});
 		await flushUi();
 		await click("Close notification");
+		expect(patches.at(-1)).toEqual({ archive: true });
 		expect(badgeText()).toBe("99+");
 		expect(summaryText()).toBe("99+ unread");
 
 		failPatch = true;
 		await click("Mark read");
+		expect(patches.at(-1)).toEqual({ read: true });
 		expect(badgeText()).toBe("99+");
 		expect(summaryText()).toBe("99+ unread");
 		expect(findButton(box, "Mark read")).toBeDefined();
