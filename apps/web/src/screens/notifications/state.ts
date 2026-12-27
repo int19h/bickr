@@ -171,7 +171,13 @@ export function humanNotificationSummaryWithoutNotification(
 ): NotificationSummaryView {
 	const loaded = summary.notifications.find((item) => item.id === notification.id);
 	if (!loaded) {
-		return summary;
+		if (notification.readAt) {
+			return summary;
+		}
+		return {
+			...summary,
+			unreadCount: decrementHumanNotificationUnreadCount(summary.unreadCount),
+		};
 	}
 	const nextOffset = summary.nextOffset ?? summary.notifications.length;
 	return {

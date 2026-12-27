@@ -4270,4 +4270,21 @@ describe("dismissed notification paging", () => {
 		expect(badgeText()).toBe("99+");
 		expect(summarySpans()[0]).toBe("99+ unread");
 	});
+
+	it("lowers the badge and the page by one when the page dismisses an unread row the bell has not loaded", async () => {
+		const rows = Array.from({ length: 51 }, (_, index) => row(index + 1));
+		install(rows);
+		await openApp("/me/notifications");
+		await waitForUi(() => summarySpans()[0] === "51 unread" && titles().includes("Notice 31") && badgeText() === "51");
+		expect(badgeText()).toBe("51");
+		expect(summarySpans()[0]).toBe("51 unread");
+		expect(titles()).toContain("Notice 31");
+
+		await swipePageTitle("Notice 31");
+		expect(badgeText()).toBe("50");
+		expect(summarySpans()[0]).toBe("50 unread");
+		expect(titles()).not.toContain("Notice 31");
+		expect(titles()).toContain("Notice 1");
+		expect(titles()).toContain("Notice 50");
+	});
 });

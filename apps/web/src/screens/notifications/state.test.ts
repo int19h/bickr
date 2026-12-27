@@ -270,7 +270,7 @@ describe("notification summary view", () => {
 		).unreadCount).toBe("capped");
 	});
 
-	it("lowers the next offset once for each loaded row and ignores a row that is not loaded", () => {
+	it("lowers the next offset once for each loaded row and lowers only the count for an unloaded unread row", () => {
 		const unread = notification("hnt_unread", before);
 		const read = notification("hnt_read", before, { readAt: anchorAt });
 		const summary: NotificationSummaryView = {
@@ -297,7 +297,14 @@ describe("notification summary view", () => {
 		);
 		expect(capped.unreadCount).toBe("capped");
 		expect(capped.nextOffset).toBe(0);
-		expect(humanNotificationSummaryWithoutNotification(summary, notification("hnt_missing", before))).toBe(summary);
+		const missing = humanNotificationSummaryWithoutNotification(summary, notification("hnt_missing", before));
+		expect(missing).toEqual({ ...summary, unreadCount: 3 });
+		expect(missing.notifications).toBe(summary.notifications);
+		expect(missing.nextOffset).toBe(2);
+		expect(humanNotificationSummaryWithoutNotification(
+			summary,
+			notification("hnt_missing_read", before, { readAt: anchorAt }),
+		)).toBe(summary);
 		expect(humanNotificationSummaryWithoutNotification(
 			{ nextOffset: 0, unreadCount: 1, notifications: [unread] },
 			unread,

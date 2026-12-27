@@ -114,6 +114,7 @@ export function NotificationsScreen({
 		void refresh();
 	}, [scopeKey]);
 
+	// Only a row this list holds. A world or bot list must not change for a foreign row.
 	useEffect(() => subscribeDismissedHumanNotification((id) => {
 		setSummary((current) => {
 			const row = current.notifications.find((item) => item.id === id);
