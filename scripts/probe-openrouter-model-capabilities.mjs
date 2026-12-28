@@ -909,13 +909,9 @@ function sha256(value) {
 }
 
 function openRouterModelIsExpired(expirationDate) {
-	if (typeof expirationDate !== "string") return false;
-	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expirationDate);
-	if (!match) return false;
-	const timestamp = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-	if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== expirationDate) return false;
+	if (typeof expirationDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(expirationDate)) return false;
 	// OpenRouter can retain a retired model in the catalog after its endpoints
-	// disappear. Exclude it once its advertised expiration day has passed in UTC.
+	// disappear. Exclude it on its advertised expiration day in UTC, not only after it.
 	return expirationDate <= new Date().toISOString().slice(0, 10);
 }
 
