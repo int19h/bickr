@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
 	createProviderSanitize,
 	loopMessageContributesToProviderHistory,
+	sanitizeProviderMessageSourcesForRequest,
+	withoutOpenRouterServerToolItems,
 } from './sanitize';
 import { parseToolArgs, parseToolArgsWithDiagnostics } from '../runtime/tool-args';
 
@@ -70,6 +72,23 @@ describe('tool argument validation', () => {
 			body: { lang: 'en', text },
 			other: true,
 		});
+	});
+});
+
+describe('saved OpenRouter server tool results', () => {
+	const page = { type: 'reasoning.encrypted', data: 'openrouter-server-tool.cGFnZQ', format: 'unknown', index: 0 };
+	const thought = { type: 'reasoning.encrypted', data: 'ZW5jcnlwdGVk', format: 'unknown', index: 1 };
+	const reply = { role: 'assistant' as const, content: 'I read the page.', tool_calls: [{ id: 'call', type: 'function' as const, function: { name: 'read_thread', arguments: '{}' } }] };
+
+	it('stay in an ordinary request', () => {
+		const message = { ...reply, reasoning_details: [page, thought] };
+		expect(sanitizeProviderMessageSourcesForRequest([message], { kind: 'replay_all' })[0]!.message.reasoning_details).toEqual([page, thought]);
+	});
+
+	it('leave the reply, its reasoning and its calls when removed', () => {
+		expect(withoutOpenRouterServerToolItems({ ...reply, reasoning_details: [page, thought, page] })).toEqual({ ...reply, reasoning_details: [thought] });
+		expect(withoutOpenRouterServerToolItems({ ...reply, reasoning_details: [page] })).toEqual(reply);
+		expect(withoutOpenRouterServerToolItems({ role: 'assistant', content: null, reasoning_details: [page] })).toBeNull();
 	});
 });
 

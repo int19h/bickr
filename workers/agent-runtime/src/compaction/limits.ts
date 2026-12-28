@@ -28,7 +28,7 @@ export const maxCalibratedTokensPerCharacter = 1;
 
 export function providerCompactionSummaryLimitsForChat(
 	bot: RuntimeBotDocument,
-	compactedMessages: readonly ChatMessage[],
+	requestHistory: readonly ChatMessage[],
 	calibration: TextTokenCalibration,
 	providerTools?: ProviderToolDefinition[],
 	mode: ProviderCompactionMode = 'structured_output',
@@ -42,10 +42,10 @@ export function providerCompactionSummaryLimitsForChat(
 	const responseReserveTokens = providerResponseReserveTokens(tickSettings, contextWindowTokens);
 	const tokensPerCharacter = Math.max(minCalibratedTokensPerCharacter, calibration.tokensPerCharacter || fallbackTokensPerCharacter);
 	const configuredMaxCharacters = Math.max(1, Math.floor(tickSettings.compactionMaxCharacters));
-	const compactedCharacterCount = chatMessagesCharacterCount(compactedMessages);
+	const requestCharacterCount = chatMessagesCharacterCount(requestHistory);
 	const compactionSummaryPercent = Math.max(1, Math.min(50, Math.floor(tickSettings.compactionSummaryPercent)));
 	let maxLength = configuredMaxCharacters;
-	let minLength = Math.min(maxLength, Math.max(1, Math.ceil((compactedCharacterCount * compactionSummaryPercent) / 100)));
+	let minLength = Math.min(maxLength, Math.max(1, Math.ceil((requestCharacterCount * compactionSummaryPercent) / 100)));
 	let anticipatedSummaryTokens = Math.max(1, Math.ceil(minLength * tokensPerCharacter));
 	let maxSummaryTokens = Math.max(1, Math.ceil(configuredMaxCharacters * tokensPerCharacter));
 	let compactionRequestOverheadTokens = providerPromptEstimateSafetyTokens;
@@ -55,7 +55,7 @@ export function providerCompactionSummaryLimitsForChat(
 
 	for (let iteration = 0; iteration < 3; iteration += 1) {
 		maxLength = configuredMaxCharacters;
-		minLength = Math.min(maxLength, Math.max(1, Math.ceil((compactedCharacterCount * compactionSummaryPercent) / 100)));
+		minLength = Math.min(maxLength, Math.max(1, Math.ceil((requestCharacterCount * compactionSummaryPercent) / 100)));
 		const effectiveProviderTools = providerCompactionToolsForMode(bot.text, { minLength, maxLength }, providerTools, mode);
 		anticipatedSummaryTokens = Math.max(1, Math.ceil(minLength * tokensPerCharacter));
 		maxSummaryTokens = Math.max(1, Math.ceil(maxLength * tokensPerCharacter));
@@ -66,7 +66,7 @@ export function providerCompactionSummaryLimitsForChat(
 			effectiveProviderTools,
 			mode,
 		);
-		const messages = providerCompactionMessages(bot.text, bot, [...compactedMessages], { minLength, maxLength }, effectiveProviderTools, mode);
+		const messages = providerCompactionMessages(bot.text, bot, [...requestHistory], { minLength, maxLength }, effectiveProviderTools, mode);
 		maxCompletionTokens = providerCompactionMaxCompletionTokensForRequest(
 			contextWindowTokens,
 			messages,
@@ -88,7 +88,6 @@ export function providerCompactionSummaryLimitsForChat(
 		anticipatedSummaryTokens,
 		maxSummaryTokens,
 		tokensPerCharacter,
-		compactedCharacterCount,
 		configuredMaxCharacters,
 		compactionSummaryPercent,
 	};

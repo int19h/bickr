@@ -179,18 +179,20 @@ describe("Compaction", () => {
 				activeLoopMessageRows: () => rows,
 				textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 			});
-			const compactionRowsForEstimatedBudget = (BotRuntime.prototype as unknown as {
-				compactionRowsForEstimatedBudget: (
+			const compactionRowSelectionForEstimatedBudget = (BotRuntime.prototype as unknown as {
+				compactionRowSelectionForEstimatedBudget: (
 					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 					settings: { model: string; baseUrl: string },
+					rows: unknown[],
 					providerTools?: ProviderToolDefinition[],
 					mode?: "structured_output" | "tool_call" | "tool_call_cache_friendly",
-				) => Array<{ seq: number }>;
-			}).compactionRowsForEstimatedBudget.bind(runtime, testResultContext);
+				) => { rows: Array<{ seq: number }> };
+			}).compactionRowSelectionForEstimatedBudget.bind(runtime, testResultContext);
 
-			const selected = compactionRowsForEstimatedBudget(
+			const { rows: selected } = compactionRowSelectionForEstimatedBudget(
 				fakeBotDocument({ contextWindowTokens: 8_000 }),
 				{ model: "test-model", baseUrl: "https://openrouter.ai/api/v1" },
+				rows,
 				toolDefinitionsForProviderRound(englishInstructions),
 				"tool_call_cache_friendly",
 			);
@@ -220,18 +222,20 @@ describe("Compaction", () => {
 				activeLoopMessageRows: () => rows,
 				textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 			});
-			const compactionRowsForEstimatedBudget = (BotRuntime.prototype as unknown as {
-				compactionRowsForEstimatedBudget: (
+			const compactionRowSelectionForEstimatedBudget = (BotRuntime.prototype as unknown as {
+				compactionRowSelectionForEstimatedBudget: (
 					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 					settings: { model: string; baseUrl: string },
+					rows: unknown[],
 					providerTools?: ProviderToolDefinition[],
 					mode?: "structured_output" | "tool_call" | "tool_call_cache_friendly",
-				) => Array<{ seq: number }>;
-			}).compactionRowsForEstimatedBudget.bind(runtime, testResultContext);
+				) => { rows: Array<{ seq: number }> };
+			}).compactionRowSelectionForEstimatedBudget.bind(runtime, testResultContext);
 
-			const selected = compactionRowsForEstimatedBudget(
+			const { rows: selected } = compactionRowSelectionForEstimatedBudget(
 				fakeBotDocument({ contextWindowTokens: 8_000 }),
 				{ model: "test-model", baseUrl: "https://openrouter.ai/api/v1" },
+				rows,
 				toolDefinitionsForProviderRound(englishInstructions),
 				"tool_call_cache_friendly",
 			);
@@ -265,9 +269,10 @@ describe("Compaction", () => {
 				compactionRowSelectionForEstimatedBudget: (
 					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 					settings: { model: string; baseUrl: string },
+					rows: unknown[],
 					providerTools?: ProviderToolDefinition[],
 					mode?: "structured_output" | "tool_call" | "tool_call_cache_friendly",
-				) => { rows: Array<{ seq: number }>; overBudgetFallback: boolean };
+				) => { rows: Array<{ seq: number }>; requestOverBudget: boolean };
 			}).compactionRowSelectionForEstimatedBudget.bind(runtime, testResultContext);
 
 			const selected = compactionRowSelectionForEstimatedBudget(
@@ -275,12 +280,13 @@ describe("Compaction", () => {
 				// exercises atomic-group fallback rather than the target-fraction cutoff.
 				fakeBotDocument({ contextWindowTokens: contextWindowTokensMin }),
 				{ model: "test-model", baseUrl: "https://openrouter.ai/api/v1" },
+				rows,
 				toolDefinitionsForProviderRound(englishInstructions),
 				"tool_call_cache_friendly",
 			);
 
 			expect(selected.rows.map((row) => row.seq)).toEqual([1, 2, 3]);
-			expect(selected.overBudgetFallback).toBe(true);
+			expect(selected.requestOverBudget).toBe(true);
 		});
 
 		it("includes the next fitting atomic group instead of compacting a tiny prefix", () => {
@@ -309,20 +315,22 @@ describe("Compaction", () => {
 				compactionRowSelectionForEstimatedBudget: (
 					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 					settings: { model: string; baseUrl: string },
+					rows: unknown[],
 					providerTools?: ProviderToolDefinition[],
 					mode?: "structured_output" | "tool_call" | "tool_call_cache_friendly",
-				) => { rows: Array<{ seq: number }>; overBudgetFallback: boolean };
+				) => { rows: Array<{ seq: number }>; requestOverBudget: boolean };
 			}).compactionRowSelectionForEstimatedBudget.bind(runtime, testResultContext);
 
 			const selected = compactionRowSelectionForEstimatedBudget(
 				fakeBotDocument({ contextWindowTokens: 64_000 }),
 				{ model: "test-model", baseUrl: "https://openrouter.ai/api/v1" },
+				rows,
 				toolDefinitionsForProviderRound(englishInstructions),
 				"tool_call_cache_friendly",
 			);
 
 			expect(selected.rows.map((row) => row.seq)).toEqual([1, 2, 3]);
-			expect(selected.overBudgetFallback).toBe(false);
+			expect(selected.requestOverBudget).toBe(false);
 		});
 
 		it("does not auto-compact a tiny complete provider history", () => {
@@ -337,20 +345,26 @@ describe("Compaction", () => {
 				compactionRowSelectionForEstimatedBudget: (
 					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 					settings: { model: string; baseUrl: string },
+					rows: unknown[],
 					providerTools?: ProviderToolDefinition[],
 					mode?: "structured_output" | "tool_call" | "tool_call_cache_friendly",
-				) => { rows: Array<{ seq: number }>; overBudgetFallback: boolean };
+					contextWindowTokens?: number,
+					options?: { requireMinimumSelectedTokens: boolean },
+				) => { rows: Array<{ seq: number }>; requestOverBudget: boolean };
 			}).compactionRowSelectionForEstimatedBudget.bind(runtime, testResultContext);
 
 			const selected = compactionRowSelectionForEstimatedBudget(
 				fakeBotDocument({ contextWindowTokens: 20_000 }),
 				{ model: "test-model", baseUrl: "https://openrouter.ai/api/v1" },
+				rows,
 				toolDefinitionsForProviderRound(englishInstructions),
 				"tool_call_cache_friendly",
+				undefined,
+				{ requireMinimumSelectedTokens: true },
 			);
 
 			expect(selected.rows).toEqual([]);
-			expect(selected.overBudgetFallback).toBe(false);
+			expect(selected.requestOverBudget).toBe(false);
 		});
 
 		it("excludes a prefix group that would leave too little compaction output budget", () => {
@@ -419,16 +433,17 @@ describe("Compaction", () => {
 				activeLoopMessageRows: () => rows,
 				textTokenCalibration: () => calibration,
 			});
-			const compactionRowsForEstimatedBudget = (BotRuntime.prototype as unknown as {
-				compactionRowsForEstimatedBudget: (
+			const compactionRowSelectionForEstimatedBudget = (BotRuntime.prototype as unknown as {
+				compactionRowSelectionForEstimatedBudget: (
 					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 					settings: { model: string; baseUrl: string },
+					rows: unknown[],
 					providerTools?: ProviderToolDefinition[],
 					mode?: "structured_output" | "tool_call" | "tool_call_cache_friendly",
-				) => Array<{ seq: number; message_json: string }>;
-			}).compactionRowsForEstimatedBudget.bind(runtime, testResultContext);
+				) => { rows: Array<{ seq: number; message_json: string }> };
+			}).compactionRowSelectionForEstimatedBudget.bind(runtime, testResultContext);
 
-			const selected = compactionRowsForEstimatedBudget(bot, { model: "test-model", baseUrl: "https://openrouter.ai/api/v1" }, tools, "structured_output");
+			const selected = compactionRowSelectionForEstimatedBudget(bot, { model: "test-model", baseUrl: "https://openrouter.ai/api/v1" }, rows, tools, "structured_output").rows;
 			const selectedMessages = selected.map(
 				(row) => JSON.parse(row.message_json) as Parameters<typeof providerCompactionSummaryLimitsForChat>[1][number],
 			);
@@ -1656,8 +1671,8 @@ describe("Compaction", () => {
 			let promptTokens = expectedLimits.nextCompactionTokens;
 			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => [], env: testEnv,
 				activeProviderRequestMessages: () => [{ role: "system", content: "System." }, { role: "assistant", content: "Old context." }],
-				currentCompactionContextEstimate: () => ({ totalTokens: 4, rowTokens: 4, rows: [{ row, tokens: 4 }], messagesBySeq: new Map([[row.seq, JSON.parse(row.message_json)]]), calibration }),
-				compactionRowsForEstimatedBudget: () => [row],
+				currentCompactionContextEstimate: () => ({ totalTokens: 4, rowTokens: 4, rows: [{ row, contextTokens: 4 }], contextMessagesBySeq: new Map([[row.seq, JSON.parse(row.message_json)]]), calibration }),
+				compactionRowSelectionForEstimatedBudget: () => ({ rows: [row], omitServerToolItems: false, requestOverBudget: false }),
 				compactLoopMessageRows,
 				estimateProviderPromptTokens: () => providerPromptEstimateForTokens(promptTokens),
 			});
@@ -1910,7 +1925,7 @@ describe("Compaction", () => {
 			},
 				compactionRowSelectionForEstimatedBudget: () => ({
 					rows: activeMessages.some((message) => String(message.content).includes("Old history")) ? [loopMessageRowForTest(1, "run-old", "Old history that can be compacted.")] : [],
-					overBudgetFallback: false,
+					omitServerToolItems: false, requestOverBudget: false,
 				}),
 			recordInferenceSubmission,
 			recordLoopMessageLog: () => {},
@@ -2005,7 +2020,7 @@ describe("Compaction", () => {
 						rows: activeMessages.some((message) => String(message.content).includes("Large current")) ?
 							[loopMessageRowForTest(7, "run-current-compact", "Large current thread read result that overflowed the prompt.")]
 						:	[],
-						overBudgetFallback: false,
+						omitServerToolItems: false, requestOverBudget: false,
 					};
 				},
 			recordInferenceSubmission: () => {},
@@ -2267,9 +2282,9 @@ describe("Compaction", () => {
 			compactLoopMessageRows: compact, compactionPromptTokenLimit: () => 2_000, compactionRowsLeaveOutputBudget: () => true,
 			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(reduced ? 100 : 20_000),
 			textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
-			filteredProviderHistoryRowsForSelection: () => ({
-				estimates: rows.map(row => ({ row, tokens: 2_000 })),
-				messagesBySeq: new Map(rows.map(row => [row.seq, JSON.parse(row.message_json)])),
+			filteredProviderHistoryRowsForSelection: (_context: unknown, candidates: typeof rows) => ({
+				estimates: candidates.map(row => ({ row, contextTokens: 2_000 })),
+				contextMessagesBySeq: new Map(candidates.map(row => [row.seq, JSON.parse(row.message_json)])),
 			}),
 		});
 		const admitted = await runtime.ensureProviderPromptWithinBudget(bot,
@@ -2296,7 +2311,7 @@ describe("Compaction", () => {
 				compactCalls += 1;
 				return [row];
 			},
-				compactionRowSelectionForEstimatedBudget: () => ({ rows: [row], overBudgetFallback: false }),
+				compactionRowSelectionForEstimatedBudget: () => ({ rows: [row], omitServerToolItems: false, requestOverBudget: false }),
 			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(20_000),
 			textTokenCalibration: () => calibration,
 			throwIfStopped: (_runId: string, signal: AbortSignal) => {
@@ -2351,7 +2366,7 @@ describe("Compaction", () => {
 				callProviderForTokenProbe: vi.fn(),
 				estimateProviderPromptTokens: () => providerPromptEstimateForTokens(20_000),
 				textTokenCalibration: () => calibration,
-					compactionRowSelectionForEstimatedBudget: () => ({ rows: [], overBudgetFallback: false }),
+					compactionRowSelectionForEstimatedBudget: () => ({ rows: [], omitServerToolItems: false, requestOverBudget: false }),
 			recordInferenceSubmission,
 			recordProviderUsage: () => {},
 			throwIfStopped: (_runId: string, signal: AbortSignal) => {

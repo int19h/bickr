@@ -1,3 +1,4 @@
+import { openRouterWebFetchDefaults } from "@bickr/shared/model";
 import { Field } from "../ui";
 import {
 	type BotToolDraft,
@@ -84,7 +85,7 @@ export function OpenRouterServerToolFields({
 							max={25}
 							min={1}
 							onChange={(event) => patchWebSearch({ maxResults: event.target.value })}
-							placeholder="5"
+							placeholder="default"
 							type="number"
 							value={draft.openRouter.webSearch.maxResults}
 						/>
@@ -107,7 +108,7 @@ export function OpenRouterServerToolFields({
 							className="textarea domain-list"
 							disabled={!draft.openRouter.webSearch.enabled}
 							onChange={(event) => patchWebSearch({ allowedDomains: event.target.value })}
-							placeholder="example.com, docs.example.com"
+							placeholder="e.g. example.com, docs.example.com"
 							rows={2}
 							value={draft.openRouter.webSearch.allowedDomains}
 						/>
@@ -117,7 +118,7 @@ export function OpenRouterServerToolFields({
 							className="textarea domain-list"
 							disabled={!draft.openRouter.webSearch.enabled}
 							onChange={(event) => patchWebSearch({ excludedDomains: event.target.value })}
-							placeholder="reddit.com"
+							placeholder="e.g. reddit.com"
 							rows={2}
 							value={draft.openRouter.webSearch.excludedDomains}
 						/>
@@ -129,7 +130,7 @@ export function OpenRouterServerToolFields({
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
 							onChange={(event) => patchWebSearch({ userLocationCity: event.target.value })}
-							placeholder="San Francisco"
+							placeholder="e.g. San Francisco"
 							value={draft.openRouter.webSearch.userLocationCity}
 						/>
 					</Field>
@@ -138,7 +139,7 @@ export function OpenRouterServerToolFields({
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
 							onChange={(event) => patchWebSearch({ userLocationRegion: event.target.value })}
-							placeholder="California"
+							placeholder="e.g. California"
 							value={draft.openRouter.webSearch.userLocationRegion}
 						/>
 					</Field>
@@ -150,7 +151,7 @@ export function OpenRouterServerToolFields({
 							disabled={!draft.openRouter.webSearch.enabled}
 							maxLength={2}
 							onChange={(event) => patchWebSearch({ userLocationCountry: event.target.value })}
-							placeholder="US"
+							placeholder="e.g. US"
 							value={draft.openRouter.webSearch.userLocationCountry}
 						/>
 					</Field>
@@ -159,7 +160,7 @@ export function OpenRouterServerToolFields({
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
 							onChange={(event) => patchWebSearch({ userLocationTimezone: event.target.value })}
-							placeholder="America/Los_Angeles"
+							placeholder="e.g. America/Los_Angeles"
 							value={draft.openRouter.webSearch.userLocationTimezone}
 						/>
 					</Field>
@@ -182,7 +183,7 @@ export function OpenRouterServerToolFields({
 							onChange={(event) => patchWebFetch({ engine: event.target.value })}
 							value={draft.openRouter.webFetch.engine}
 						>
-							<option value="">default</option>
+							<option value="">default ({openRouterWebFetchDefaults.engine})</option>
 							{webFetchEngineOptions.map((engine) => (
 								<option key={engine} value={engine}>
 									{engine}
@@ -208,7 +209,7 @@ export function OpenRouterServerToolFields({
 						disabled={!draft.openRouter.webFetch.enabled}
 						min={1}
 						onChange={(event) => patchWebFetch({ maxContentTokens: event.target.value })}
-						placeholder="50000"
+						placeholder={`default (${openRouterWebFetchDefaults.maxContentTokens})`}
 						type="number"
 						value={draft.openRouter.webFetch.maxContentTokens}
 					/>
@@ -219,7 +220,7 @@ export function OpenRouterServerToolFields({
 							className="textarea domain-list"
 							disabled={!draft.openRouter.webFetch.enabled}
 							onChange={(event) => patchWebFetch({ allowedDomains: event.target.value })}
-							placeholder="docs.example.com"
+							placeholder="e.g. docs.example.com"
 							rows={2}
 							value={draft.openRouter.webFetch.allowedDomains}
 						/>
@@ -229,7 +230,7 @@ export function OpenRouterServerToolFields({
 							className="textarea domain-list"
 							disabled={!draft.openRouter.webFetch.enabled}
 							onChange={(event) => patchWebFetch({ blockedDomains: event.target.value })}
-							placeholder="private.example.com"
+							placeholder="e.g. private.example.com"
 							rows={2}
 							value={draft.openRouter.webFetch.blockedDomains}
 						/>

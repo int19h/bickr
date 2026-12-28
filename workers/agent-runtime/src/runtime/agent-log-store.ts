@@ -518,6 +518,17 @@ export class AgentLogStore {
 		if (origin === 'provider_response' || origin === 'compaction') this.storage.sql.exec('UPDATE inference_requests SET anchor_seq = ?, message_seq = ? WHERE id = ?', messageSeq, messageSeq, request.id);
 	}
 
+	// Notices are placed and retained by `session_id` on compaction summaries, and on
+	// the anchor of a session. An error row is written after the session that it
+	// names, so it can be history only of a later session, never of its own. The link
+	// thus moves no notice and keeps nothing longer.
+	linkErrorToLastCompaction(messageSeq: number, runId: string): void {
+		this.assertCanWrite();
+		this.storage.sql.exec(`UPDATE loop_messages SET session_id = (
+			 SELECT id FROM compaction_sessions WHERE run_id = ? AND json_extract(outcome_json, '$.kind') != 'skipped' ORDER BY created_at DESC, rowid DESC LIMIT 1
+			) WHERE seq = ?`, runId, messageSeq);
+	}
+
 	failPending(runId: string, failure: AgentLogFailure): void {
 		this.assertCanWrite();
 		for (const row of this.storage.sql.exec<{ id: string }>("SELECT id FROM inference_requests WHERE run_id = ? AND state = 'pending' ORDER BY created_at LIMIT 100", runId).toArray()) {
@@ -581,7 +592,7 @@ export class AgentLogStore {
 
 	entries(messages: BotLoopMessage[], source: number | null, activeRunId: string | null = null): AgentLogEntry[] {
 		type References = { seq: number; author_json: string | null; request_id: string | null; session_id: string | null };
-		const refs = new Map(this.storage.sql.exec<References>('SELECT seq, author_json, request_id, session_id FROM loop_messages WHERE seq IN (SELECT value FROM json_each(?))', JSON.stringify(messages.map(message => message.seq))).toArray().map(row => [row.seq, row]));
+		const refs = new Map(this.storage.sql.exec<References>('SELECT m.seq, m.author_json, m.request_id, s.id AS session_id FROM loop_messages m LEFT JOIN compaction_sessions s ON s.id = m.session_id WHERE m.seq IN (SELECT value FROM json_each(?))', JSON.stringify(messages.map(message => message.seq))).toArray().map(row => [row.seq, row]));
 		const requestPagePredicate = source === null ? '(r.anchor_seq IS NULL OR (m.seq IS NOT NULL AND m.compacted_by IS NULL))' : 'm.compacted_by = ?';
 		const requestBindings = source === null ? [] : [source];
 		type UnlinkedRequest = RequestRow & { attempt_id: number | null; partial_response: string | null; outcome_json: string | null };
@@ -596,9 +607,13 @@ export class AgentLogStore {
 			const ref = refs.get(message.seq);
 			if (message.origin === 'runtime_error' || message.origin === 'dropped_provider_response') {
 				if (message.origin === 'dropped_provider_response' && ref?.request_id) return [];
-				return [{ kind: 'notice', position: message.position ?? message.seq, notice: { kind: message.origin === 'runtime_error' ? 'runtime_error' : 'dropped_output', message: message.message.content ?? '', messageSeq: message.seq } }];
+				const detail = { message: message.message.content ?? '', messageSeq: message.seq };
+				return [{ kind: 'notice', position: message.position ?? message.seq, notice: message.origin === 'runtime_error'
+					? { kind: 'runtime_error', ...detail, sessionId: ref?.session_id ?? null }
+					: { kind: 'dropped_output', ...detail } }];
 			}
-			if (!loopMessageContributesToProviderHistory(message.origin, message.message)) return [];
+			// A summary links to the rows that it retired, so show it even when it is empty.
+			if (message.origin !== 'compaction' && !loopMessageContributesToProviderHistory(message.origin, message.message)) return [];
 			return [{ kind: 'message', position: message.position ?? message.seq, message, author: this.pageAuthor(ref?.author_json ?? null, message), requestId: ref?.request_id ?? null, sessionId: ref?.session_id ?? null, attempts: ref?.request_id ? summary(ref.request_id) : null }];
 		});
 		const live = source === null ? unlinked.filter(row => row.state === 'pending' || row.state === 'succeeded') : [];

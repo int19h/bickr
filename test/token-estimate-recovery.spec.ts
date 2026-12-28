@@ -16,14 +16,14 @@ type InspectRuntime = {
 	recordInferenceSubmission(input: unknown): void;
 	recordProviderTokenCalibrationSample(input: unknown): void;
 	estimateProviderPromptTokens(settings: LocalizedProviderSettings, messages: ChatMessage[], tools: []): Estimate;
-	filteredProviderHistoryRowsForSelection(_context: typeof testResultContext, rows: unknown[], settings: Pick<LocalizedProviderSettings, 'model' | 'baseUrl'>, calibration: { tokensPerCharacter: number; sampleCount: number }): { estimates: Array<{ tokens: number }> };
+	filteredProviderHistoryRowsForSelection(_context: typeof testResultContext, rows: unknown[], settings: Pick<LocalizedProviderSettings, 'model' | 'baseUrl'>, calibration: { tokensPerCharacter: number; sampleCount: number }): { estimates: Array<{ contextTokens: number }> };
 	activeProviderHistoryLoopMessageRows(): unknown[];
 	ensureProviderPromptWithinBudget(bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal, tools: []): Promise<unknown>;
 	throwIfStopped(runId: string, signal: AbortSignal): void;
 	renewProgressLease(...args: unknown[]): Promise<void>;
 	botWithCurrentRuntimeBudget(bot: RuntimeBotDocument): Promise<RuntimeBotDocument>;
 	callProviderForCompaction(settings: LocalizedProviderSettings, messages: ChatMessage[], runId: string, signal: AbortSignal,
-		limits: { minLength: number; maxLength: number; maxCompletionTokens: number; compactedCharacterCount: number; tokensPerCharacter: number },
+		limits: { minLength: number; maxLength: number; maxCompletionTokens: number; replacedContextCharacters: number; tokensPerCharacter: number },
 		tools: [], mode: 'structured_output', requestSeq: number): Promise<unknown>;
 };
 
@@ -48,7 +48,7 @@ describe('token estimates in a constructed SQLite Durable Object', () => {
 			vi.stubGlobal('fetch', fetch);
 			try {
 				const attempt = runtime.callProviderForCompaction(settings, messages, 'rejected', new AbortController().signal,
-					{ minLength: 1, maxLength: 1_000, maxCompletionTokens: 1_000, compactedCharacterCount: 100, tokensPerCharacter: 0.25 }, [], 'structured_output', 1);
+					{ minLength: 1, maxLength: 1_000, maxCompletionTokens: 1_000, replacedContextCharacters: 100, tokensPerCharacter: 0.25 }, [], 'structured_output', 1);
 				if (failure === 'non_reducing') await expect(attempt).rejects.toMatchObject({ name: 'ProviderCompactionRequestError', originalError: { validationIssue: 'non_reducing_compaction' } });
 				else await expect(attempt).rejects.toThrow();
 				const samples = state.storage.sql.exec<{ prompt_tokens: number; requested_model: string; response_model: string }>(
@@ -94,7 +94,7 @@ describe('token estimates in a constructed SQLite Durable Object', () => {
 			// Old rows remain stored, but their former byte-floor estimates cannot drive compaction.
 			state.storage.sql.exec(`INSERT INTO loop_messages (position, run_id, role, message_json, origin, token_estimate, created_at)
 				VALUES (1, 'old', 'assistant', ?, 'provider_response', 999999, ?)`, JSON.stringify(compacted[1]), createdAt);
-			expect(runtime.filteredProviderHistoryRowsForSelection(testResultContext, runtime.activeProviderHistoryLoopMessageRows(), settings, { tokensPerCharacter: 0.1, sampleCount: 1 }).estimates[0]?.tokens).toBeLessThan(110);
+			expect(runtime.filteredProviderHistoryRowsForSelection(testResultContext, runtime.activeProviderHistoryLoopMessageRows(), settings, { tokensPerCharacter: 0.1, sampleCount: 1 }).estimates[0]?.contextTokens).toBeLessThan(110);
 		});
 	});
 

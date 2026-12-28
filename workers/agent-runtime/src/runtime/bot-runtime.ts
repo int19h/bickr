@@ -279,6 +279,7 @@ import {
 	sanitizeProviderMessageSourcesForRequest,
 	stringifyProviderRequest,
 	unicodeSafeSlice,
+	withoutOpenRouterServerToolItems,
 } from '../provider/sanitize';
 import { createProviderStructuredOutput } from '../provider/structured-output';
 import { RuntimeEventsStore } from './events';
@@ -361,13 +362,13 @@ import {
 	type TextTokenCalibration,
 } from '../compaction/limits';
 import {
-	compactionRowsForEstimatedBudget,
 	compactionRowSelectionForEstimatedBudget,
+	extendedCompactionRows,
+	holdsOnlySummaries,
 	loopMessageStructureFromRow,
 	loopMessageCompactionGroups,
 	reducedCompactionRowsAfterOutputLimit,
 	type CompactionCandidateEstimate,
-	type CompactionRowSelection,
 	type CompactionSelectionOptions,
 } from '../compaction/selection';
 import {
@@ -1987,6 +1988,21 @@ function pendingToolFromStoredRow(row: { key: string; value_json: string }): Pen
 	return { ...value, ...(row.key === 'pending_tool_v1' ? { kind: 'legacy_single_call' as const } : {}), instructionLocale: 'en', stage: 'dispatched' };
 }
 
+/** The history that a compaction request sends without the saved server tool results. */
+function withoutServerToolItems(contextMessagesBySeq: ReadonlyMap<number, ChatMessage>): Map<number, ChatMessage> {
+	return new Map([...contextMessagesBySeq].flatMap(([seq, message]) => {
+		const visible = withoutOpenRouterServerToolItems(message);
+		return visible ? [[seq, visible] as const] : [];
+	}));
+}
+
+function compactionSelectionMetrics(selection: RuntimeCompactionSelection): Pick<CompactionMetrics, 'compactionOverBudgetFallback' | 'compactionOmitsServerToolItems'> {
+	return {
+		...(selection.requestOverBudget ? { compactionOverBudgetFallback: true } : {}),
+		...(selection.omitServerToolItems ? { compactionOmitsServerToolItems: true } : {}),
+	};
+}
+
 function sameCompactionInput(previous: unknown, next: unknown): boolean {
 	const pending: [unknown, unknown][] = [[previous, next]];
 	while (pending.length) {
@@ -2021,10 +2037,17 @@ function compactionOperationBudget(): CompactionOperationBudget {
 }
 const maxStaleCompactionPlans = 8;
 type CompactionSessionContext = { id: string };
-type RuntimeCompactionSelectionOptions = CompactionSelectionOptions<LoopMessageRow> & { excludedSeqs?: ReadonlySet<number> };
-type FilteredProviderHistoryRows = {
+type RuntimeCompactionSelection = {
+	rows: LoopMessageRow[];
+	/** The compaction request leaves out saved server tool results. */
+	omitServerToolItems: boolean;
+	/** The compaction request does not fit the window, even without those results. */
+	requestOverBudget: boolean;
+};
+/** Rows as an ordinary request sends them. */
+type ContextHistoryRows = {
 	estimates: CompactionCandidateEstimate<LoopMessageRow>[];
-	messagesBySeq: Map<number, ChatMessage>;
+	contextMessagesBySeq: Map<number, ChatMessage>;
 };
 // Each async session keeps its own identity when an older call outlives Stop.
 const compactionSessionScope = new AsyncLocalStorage<CompactionSessionContext>();
@@ -5704,6 +5727,10 @@ export class BotRuntime {
 		for (const log of logs) {
 			this.recordLoopMessageLog(loopMessage.seq, log.kind, log.text);
 		}
+		// Each compaction of this visit can succeed and still leave too much context.
+		if (typeof cause !== 'string' && (cause.kind === 'prompt_context_compaction_limit' || cause.kind === 'prompt_context_budget_exceeded')) {
+			this.agentLogStore().linkErrorToLastCompaction(loopMessage.seq, runId);
+		}
 		return this.appendEvent(runId, 'tick_failed', { ...payload, message, ...(options.cause ? { cause } : {}) });
 	}
 
@@ -8085,7 +8112,7 @@ export class BotRuntime {
 				? this.compactionSummaryLimitsForRows(
 						budgetBot,
 						thresholdContextEstimate.rows.map((item) => item.row),
-						thresholdContextEstimate.messagesBySeq,
+						thresholdContextEstimate.contextMessagesBySeq,
 						thresholdContextEstimate.calibration,
 						providerTools,
 						compactionMode,
@@ -8138,29 +8165,16 @@ export class BotRuntime {
 			if (options.reason === 'prompt_budget' && compactionAttempts >= providerPromptCompactionMaxAttempts) {
 				throw new PromptContextCompactionLimitError(estimate.promptTokens, allowedPromptTokens, providerPromptCompactionMaxAttempts);
 			}
-			const compactionSelection =
-				options.reason === 'threshold'
-					? {
-							rows: this.compactionRowsForEstimatedBudget(
-								context,
-								budgetBot,
-								settings,
-								providerTools,
-								compactionMode,
-								requestContextWindowTokens,
-								{ excludedSeqs: deferredSeqs },
-							),
-							overBudgetFallback: false,
-						}
-					: this.compactionRowSelectionForEstimatedBudget(
-							context,
-							budgetBot,
-							settings,
-							providerTools,
-							compactionMode,
-							requestContextWindowTokens,
-							{ requireMinimumSelectedTokens: false, excludedSeqs: deferredSeqs },
-						);
+			const compactionSelection = this.compactionRowSelectionForEstimatedBudget(
+				context,
+				budgetBot,
+				settings,
+				this.compactionCandidateRows().filter(row => !deferredSeqs.has(row.seq)),
+				providerTools,
+				compactionMode,
+				requestContextWindowTokens,
+				{ requireMinimumSelectedTokens: options.reason === 'threshold', excessContextTokens: overBudgetTokens },
+			);
 			const rowsToCompact = compactionSelection.rows;
 			if (rowsToCompact.length === 0) {
 				if (options.reason === 'threshold') {
@@ -8177,7 +8191,7 @@ export class BotRuntime {
 				threshold: allowedPromptTokens,
 				...(options.reason === 'threshold' && thresholdContextEstimate ? { estimatedContextTokens: thresholdContextEstimate.totalTokens } : {}),
 				...(options.reason === 'prompt_budget' ? { allowedPromptTokens, overBudgetTokens } : {}),
-				...(options.reason === 'prompt_budget' && compactionSelection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
+				...compactionSelectionMetrics(compactionSelection),
 			}, undefined, operation);
 			if (retired?.length === 0) {
 				if (operation.startedRequests === startedBefore) compactionAttempts -= 1;
@@ -8282,85 +8296,38 @@ export class BotRuntime {
 		return null;
 	}
 
-	private compactionRowsForEstimatedBudget(
-		context: ResultRenderContext,
-		bot: RuntimeBotDocument,
-		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
-		providerTools?: ProviderToolDefinition[],
-		mode: ProviderCompactionMode = 'structured_output',
-		contextWindowTokens?: number,
-		options: RuntimeCompactionSelectionOptions = {},
-	): LoopMessageRow[] {
-		const input = this.compactionSelectionInputForEstimatedBudget(
-			context,
-			bot,
-			settings,
-			providerTools,
-			mode,
-			contextWindowTokens,
-			options,
-		);
-		return compactionRowsForEstimatedBudget(input.rows, input.limitTokens, input.options);
-	}
-
 	private compactionRowSelectionForEstimatedBudget(
 		context: ResultRenderContext,
 		bot: RuntimeBotDocument,
 		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
+		rows: readonly LoopMessageRow[],
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
-		options: RuntimeCompactionSelectionOptions = {},
-	): CompactionRowSelection<LoopMessageRow> {
-		const input = this.compactionSelectionInputForEstimatedBudget(
-			context,
-			bot,
-			settings,
-			providerTools,
-			mode,
-			contextWindowTokens,
-			options,
-		);
-		return compactionRowSelectionForEstimatedBudget(input.rows, input.limitTokens, input.options);
-	}
-
-	private compactionSelectionInputForEstimatedBudget(
-		context: ResultRenderContext,
-		bot: RuntimeBotDocument,
-		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
-		providerTools?: ProviderToolDefinition[],
-		mode: ProviderCompactionMode = 'structured_output',
-		contextWindowTokens?: number,
-		options: RuntimeCompactionSelectionOptions = {},
-	) {
+		options: Pick<CompactionSelectionOptions, 'requireMinimumSelectedTokens'> & {
+			/** How far the ordinary prompt is over its limit. */
+			excessContextTokens?: number;
+		} = {},
+	): RuntimeCompactionSelection {
 		const calibration = this.textTokenCalibration(settings.model);
-		const history = this.filteredProviderHistoryRowsForSelection(context, this.compactionCandidateRows(), settings, calibration);
-		const rows = history.estimates.filter(item => !options.excludedSeqs?.has(item.row.seq));
-		return {
-			rows,
-			limitTokens: this.compactionPromptTokenLimit(
-				bot,
-				rows.map((item) => item.row),
-				history.messagesBySeq,
-				calibration,
-				providerTools,
-				mode,
-				contextWindowTokens,
-			),
-			options: {
-				canIncludeRows: (selectedRows: readonly LoopMessageRow[]) =>
-					this.compactionRowsLeaveOutputBudget(
-						bot,
-						selectedRows,
-						history.messagesBySeq,
-						calibration,
-						providerTools,
-						mode,
-						contextWindowTokens,
-					),
-				requireMinimumSelectedTokens: options.requireMinimumSelectedTokens ?? true,
-			},
+		const { estimates, contextMessagesBySeq } = this.filteredProviderHistoryRowsForSelection(context, rows, settings, calibration);
+		const limitTokens = this.compactionPromptTokenLimit(bot, rows, contextMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
+		const selection = compactionRowSelectionForEstimatedBudget<LoopMessageRow>(estimates, limitTokens, {
+			canIncludeRows: selectedRows =>
+				this.compactionRowsLeaveOutputBudget(bot, selectedRows, contextMessagesBySeq, calibration, providerTools, mode, contextWindowTokens),
+			requireMinimumSelectedTokens: options.requireMinimumSelectedTokens,
+		});
+		// Saved server tool results keep the request prefix cacheable, so leave them
+		// out only when the selected rows do not fit with them.
+		if (!selection.overBudgetFallback) return { rows: selection.rows, omitServerToolItems: false, requestOverBudget: false };
+		const requestMessagesBySeq = withoutServerToolItems(contextMessagesBySeq);
+		const requestFits = (selectedRows: readonly LoopMessageRow[]) => {
+			const requestTokens = estimateChatMessagesTokens(selectedRows.flatMap(row => requestMessagesBySeq.get(row.seq) ?? []), calibration);
+			return requestTokens <= this.compactionPromptTokenLimit(bot, selectedRows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens) &&
+				this.compactionRowsLeaveOutputBudget(bot, selectedRows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
 		};
+		const extended = extendedCompactionRows(estimates, selection.rows, options.excessContextTokens ?? 0, requestFits);
+		return { rows: extended, omitServerToolItems: true, requestOverBudget: !requestFits(extended) };
 	}
 
 	// After the active-row census reaches zero, advance the view schema version
@@ -8396,7 +8363,7 @@ export class BotRuntime {
 				return { kind: 'failed', errorKind: 'no_key', before, remaining: this.legacyToolRowCount(), ...cost };
 			}
 			const candidates = this.compactionCandidateRows();
-			const groups = loopMessageCompactionGroups(candidates.map(row => ({ row, tokens: 1 })));
+			const groups = loopMessageCompactionGroups(candidates.map(row => ({ row, contextTokens: 1 })));
 			const lastLegacyGroup = groups.findLastIndex(group => group.rows.some(row => row.role === 'tool' && row.tool_result_view_json == null));
 			// Keep the final call and all its results together, including stored views.
 			// Only groups after the last legacy result remain outside compaction.
@@ -8487,52 +8454,22 @@ export class BotRuntime {
 		let batchIndex = 0;
 		const providerTools = providerToolsForBotRound(bot, settings).tools;
 		while (remaining.length > 0) {
-			const calibration = this.textTokenCalibration(settings.model);
 			const requestContextWindowTokens = effectiveContextWindowTokensForModel(
 				settings,
 				effectiveTickSettings(bot.tickSettings).contextWindowTokens,
 			);
 			const available = remaining.filter(row => !deferred.has(row.seq));
 			if (!available.length) break;
-			const history = this.filteredProviderHistoryRowsForSelection(context, available, settings, calibration);
-			if (history.estimates.every(item => item.tokens <= 0)) break;
-			const selection = compactionRowSelectionForEstimatedBudget<LoopMessageRow>(
-				history.estimates,
-				this.compactionPromptTokenLimit(
-					bot,
-					available,
-					history.messagesBySeq,
-					calibration,
-					providerTools,
-					providerCompactionMode(settings),
-					requestContextWindowTokens,
-				),
-				{
-					canIncludeRows: (selectedRows) =>
-						this.compactionRowsLeaveOutputBudget(
-							bot,
-							selectedRows,
-							history.messagesBySeq,
-							calibration,
-							providerTools,
-							providerCompactionMode(settings),
-							requestContextWindowTokens,
-						),
-				},
+			const selection = this.compactionRowSelectionForEstimatedBudget(
+				context, bot, settings, available, providerTools, providerCompactionMode(settings), requestContextWindowTokens,
 			);
-			const batch = selection.rows;
-			if (batch.length === 0) {
-				throw new RepositoryError(
-					'bad_request',
-					'The oldest loop message group is too large to compact within the current context budget.',
-					400,
-				);
-			}
-			const selected = batch;
+			// The selection takes the first group with content even when it does not fit.
+			const selected = selection.rows;
+			if (selected.length === 0) break;
 			const compactedRows = await this.compactLoopMessageRows(context, bot, settings, runId, signal, selected, mode, {
 				...metrics,
 				...(rows.length !== selected.length ? { batchIndex } : {}),
-				...(selection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
+				...compactionSelectionMetrics(selection),
 			}, legacyCost, operation);
 			if (!compactedRows.length) {
 				for (const row of selected) deferred.add(row.seq);
@@ -8554,13 +8491,13 @@ export class BotRuntime {
 	private compactionRowsLeaveOutputBudget(
 		bot: RuntimeBotDocument,
 		rows: readonly LoopMessageRow[],
-		messagesBySeq: ReadonlyMap<number, ChatMessage>,
+		requestMessagesBySeq: ReadonlyMap<number, ChatMessage>,
 		calibration: TextTokenCalibration,
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
 	): boolean {
-		const limits = this.compactionSummaryLimitsForRows(bot, rows, messagesBySeq, calibration, providerTools, mode, contextWindowTokens);
+		const limits = this.compactionSummaryLimitsForRows(bot, rows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
 		return limits.maxCompletionTokens >= providerCompactionRequiredCompletionTokens(limits);
 	}
 
@@ -8615,10 +8552,10 @@ export class BotRuntime {
 			| null = null;
 		let summaryEvent: BotRuntimeEvent | null = null;
 		let compactionEventPayload: Record<string, unknown> | null = null;
-		let compactionLimits: ProviderCompactionSummaryLimits | null = null;
+		let compactionLimits: (ProviderCompactionSummaryLimits & Required<Pick<ProviderCompactionValidationLimits, 'replacedContextCharacters'>>) | null = null;
 		let ledgerRows: LoopMessageRow[] = [];
 		let recentActivity = '';
-		let compactedMessages: ChatMessage[] = [];
+		let requestHistory: ChatMessage[] = [];
 		let providerRowEstimates: CompactionCandidateEstimate<LoopMessageRow>[] = [];
 		let providerRows: LoopMessageRow[];
 		let repairs: CompactionResultRow[];
@@ -8652,7 +8589,7 @@ export class BotRuntime {
 			const active = this.activeLoopMessageRows();
 			const candidateSeqs = new Set(candidates.map(row => row.seq));
 			const providerCandidates = active.filter(loopMessageContributesToCompactionProviderInput);
-			const groups = loopMessageCompactionGroups(providerCandidates.map(row => ({ row, tokens: 1 })))
+			const groups = loopMessageCompactionGroups(providerCandidates.map(row => ({ row, contextTokens: 1 })))
 				.map(group => group.rows).filter(rows => rows.every(row => candidateSeqs.has(row.seq)));
 			const decoded = groups.length ? await prepareCompactionResults(active, context.text.format('result.comment.upthread.incomplete')) : [];
 			if (signal.aborted) throw new TickStoppedError();
@@ -8665,8 +8602,13 @@ export class BotRuntime {
 			repairs = plan.repairs;
 			const planHistory = this.filteredProviderHistoryRowsForSelection(context, providerRows, settings, calibration);
 			providerRowEstimates = planHistory.estimates;
-			compactedMessages = providerRows.flatMap(row => planHistory.messagesBySeq.has(row.seq) ? [planHistory.messagesBySeq.get(row.seq)!] : []);
-			if (compactedMessages.length === 0) {
+			const messagesOf = (messagesBySeq: ReadonlyMap<number, ChatMessage>) => providerRows.flatMap(row => messagesBySeq.get(row.seq) ?? []);
+			const contextMessages = messagesOf(planHistory.contextMessagesBySeq);
+			requestHistory = metrics.compactionOmitsServerToolItems ? messagesOf(withoutServerToolItems(planHistory.contextMessagesBySeq)) : contextMessages;
+			// The plan can hold back a group that later rows depend on. If only the
+			// summaries remain, let the caller choose other rows.
+			const onlySummariesRemain = providerRows.length < candidates.length && holdsOnlySummaries(loopMessageCompactionGroups(providerRowEstimates));
+			if (contextMessages.length === 0 || onlySummariesRemain) {
 				discardResponse();
 				if (summaryEvent) this.replaceEventPayload(summaryEvent, {
 					...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq), status: 'skipped',
@@ -8675,10 +8617,10 @@ export class BotRuntime {
 			}
 			compactionReasoning ??= this.compactionReasoningForSettings(settings);
 			ledgerRows = this.compactionLedgerRows(providerRows, active);
-			recentActivity = compactedMessages.map(message => truncateForContext(loopMessageContextLine(bot.text, message), 1_200)).join('\n');
+			recentActivity = requestHistory.map(message => truncateForContext(loopMessageContextLine(bot.text, message), 1_200)).join('\n');
 			const baseLimits = providerCompactionSummaryLimitsForChat(
 				bot,
-				compactedMessages,
+				requestHistory,
 				calibration,
 				providerTools,
 				compactionMode,
@@ -8687,7 +8629,7 @@ export class BotRuntime {
 			const compactionTools = providerCompactionToolsForMode(settings.text, baseLimits, providerTools, compactionMode);
 			const compactionMessages = providerCompactionMessages(settings.text,
 				bot,
-				compactedMessages,
+				requestHistory,
 				baseLimits,
 				compactionTools,
 				compactionMode,
@@ -8697,6 +8639,7 @@ export class BotRuntime {
 			const overBudgetFallback = metrics.compactionOverBudgetFallback === true;
 			compactionLimits = {
 				...baseLimits,
+				replacedContextCharacters: chatMessagesCharacterCount(contextMessages),
 				maxCompletionTokens: overBudgetFallback
 					? providerCompactionRequiredCompletionTokens(baseLimits)
 					: providerCompactionMaxCompletionTokensForRequest(
@@ -8745,8 +8688,11 @@ export class BotRuntime {
 				}
 
 				try {
-					if (providerActive) operation.startedRequests += 1;
-					response = providerActive
+					// Without anything visible there is nothing to summarize. The rows
+					// then retire under an empty summary, and no request is necessary.
+					const callsProvider = providerActive && requestHistory.length > 0;
+					if (callsProvider) operation.startedRequests += 1;
+					response = callsProvider
 						? await this.callProviderForCompaction(
 								settings,
 								compactionMessages,
@@ -8896,17 +8842,17 @@ export class BotRuntime {
 		totalTokens: number;
 		rowTokens: number;
 		rows: CompactionCandidateEstimate<LoopMessageRow>[];
-		messagesBySeq: Map<number, ChatMessage>;
+		contextMessagesBySeq: Map<number, ChatMessage>;
 		calibration: TextTokenCalibration;
 	} {
 		const calibration = this.textTokenCalibration(settings.model);
 		const history = this.filteredProviderHistoryRowsForSelection(context, this.compactionCandidateRows(), settings, calibration);
-		const rowTokens = history.estimates.reduce((total, item) => total + item.tokens, 0);
+		const rowTokens = history.estimates.reduce((total, item) => total + item.contextTokens, 0);
 		return {
 			totalTokens: rowTokens,
 			rowTokens,
 			rows: history.estimates,
-			messagesBySeq: history.messagesBySeq,
+			contextMessagesBySeq: history.contextMessagesBySeq,
 			calibration,
 		};
 	}
@@ -8920,7 +8866,7 @@ export class BotRuntime {
 		rows: readonly LoopMessageRow[],
 		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
 		calibration: TextTokenCalibration,
-	): FilteredProviderHistoryRows {
+	): ContextHistoryRows {
 		const origins = legacyResultTools(rows);
 		const writers = this.agentLogStore().reasoningWritersForMessages(rows.map(row => row.seq));
 		const rowsWithHistory = rows.map(row => ({
@@ -8937,24 +8883,24 @@ export class BotRuntime {
 			providerReasoningHistoryReplay(settings),
 			{ model: settings.model, openRouter: settingsUseOpenRouter(settings) },
 		);
-		const messagesBySeq = new Map<number, ChatMessage>();
+		const contextMessagesBySeq = new Map<number, ChatMessage>();
 		for (const { message, history } of sanitized) {
 			const row = history ? rowByHistory.get(history) : undefined;
-			if (row) messagesBySeq.set(row.seq, message);
+			if (row) contextMessagesBySeq.set(row.seq, message);
 		}
 		return {
 			estimates: rows.map(row => ({
 				row,
-				tokens: messagesBySeq.has(row.seq) ? estimateChatMessageTokens(messagesBySeq.get(row.seq)!, calibration) : 0,
+				contextTokens: contextMessagesBySeq.has(row.seq) ? estimateChatMessageTokens(contextMessagesBySeq.get(row.seq)!, calibration) : 0,
 			})),
-			messagesBySeq,
+			contextMessagesBySeq,
 		};
 	}
 
 	private compactionSummaryLimitsForRows(
 		bot: RuntimeBotDocument,
 		rows: readonly LoopMessageRow[],
-		messagesBySeq: ReadonlyMap<number, ChatMessage>,
+		requestMessagesBySeq: ReadonlyMap<number, ChatMessage>,
 		calibration: TextTokenCalibration,
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
@@ -8962,7 +8908,7 @@ export class BotRuntime {
 	): ProviderCompactionSummaryLimits {
 		return providerCompactionSummaryLimitsForChat(
 			bot,
-			rows.flatMap(row => messagesBySeq.has(row.seq) ? [messagesBySeq.get(row.seq)!] : []),
+			rows.flatMap(row => requestMessagesBySeq.has(row.seq) ? [requestMessagesBySeq.get(row.seq)!] : []),
 			calibration,
 			providerTools,
 			mode,
@@ -8988,13 +8934,13 @@ export class BotRuntime {
 	private compactionPromptTokenLimit(
 		bot: RuntimeBotDocument,
 		rows: readonly LoopMessageRow[],
-		messagesBySeq: ReadonlyMap<number, ChatMessage>,
+		requestMessagesBySeq: ReadonlyMap<number, ChatMessage>,
 		calibration: TextTokenCalibration,
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
 	): number {
-		const limits = this.compactionSummaryLimitsForRows(bot, rows, messagesBySeq, calibration, providerTools, mode, contextWindowTokens);
+		const limits = this.compactionSummaryLimitsForRows(bot, rows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
 		return Math.max(1, Math.min(providerCompactionMaxPromptEstimateTokens, limits.compactionInputTokens));
 	}
 
@@ -9095,7 +9041,9 @@ export class BotRuntime {
 		}
 		const { deletedAt } = deleted;
 		this.broadcastControl({ type: 'loop_message_deleted', seq, deletedAt });
-		return { seq, runId: deleted.row.run_id, origin: deleted.row.origin, deletedAt, changedContext: deleted.row.deleted_at === null && deleted.row.compacted_by === null && loopMessageContributesToProviderHistory(deleted.row.origin, loopMessageStructureFromRow(deleted.row)) };
+		// Deleting a summary restores its rows, so it changes the context even when it is empty.
+		const contributed = deleted.row.origin === 'compaction' || loopMessageContributesToProviderHistory(deleted.row.origin, loopMessageStructureFromRow(deleted.row));
+		return { seq, runId: deleted.row.run_id, origin: deleted.row.origin, deletedAt, changedContext: deleted.row.deleted_at === null && deleted.row.compacted_by === null && contributed };
 	}
 
 	private async deleteEvent(botId: string, seq: number): Promise<{ seq: number; runId: string; type: BotRuntimeEventType }> {
@@ -10015,8 +9963,9 @@ function panelCompactionOutcome(outcome: AgentLogCompactionOutcome): AgentLogCom
 function panelNotice(notice: AgentLogNotice): AgentLogNotice {
 	switch (notice.kind) {
 		case 'runtime_error':
+			return { kind: 'runtime_error', message: notice.message, messageSeq: notice.messageSeq, sessionId: notice.sessionId };
 		case 'dropped_output':
-			return { kind: notice.kind, message: notice.message, messageSeq: notice.messageSeq };
+			return { kind: 'dropped_output', message: notice.message, messageSeq: notice.messageSeq };
 		case 'request_failed':
 			return { kind: 'request_failed', requestId: notice.requestId, attempts: panelAttemptSummary(notice.attempts) };
 		case 'compaction_started':

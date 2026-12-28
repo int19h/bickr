@@ -208,6 +208,26 @@ function isEncryptedReasoningDetail(detail: unknown): boolean {
 	return typeof detail === 'object' && detail !== null && (detail as { type?: unknown }).type === 'reasoning.encrypted';
 }
 
+/**
+ * OpenRouter returns the full result of a server tool, such as one fetched page,
+ * as an encrypted reasoning detail. Only this prefix of `data` tells it from the
+ * reasoning of the model. OpenRouter does not document the format, so do not
+ * decode it. If the prefix changes, the item is treated as model reasoning.
+ */
+function isOpenRouterServerToolItem(detail: unknown): boolean {
+	const data = isEncryptedReasoningDetail(detail) ? (detail as { data?: unknown }).data : undefined;
+	return typeof data === 'string' && data.startsWith('openrouter-server-tool.');
+}
+
+/** Returns null for a turn that held nothing except such items. */
+export function withoutOpenRouterServerToolItems(message: ChatMessage): ChatMessage | null {
+	if (!message.reasoning_details?.some(isOpenRouterServerToolItem)) return message;
+	const { reasoning_details: details, ...rest } = message;
+	const kept = details.filter(detail => !isOpenRouterServerToolItem(detail));
+	const visible = kept.length ? { ...rest, reasoning_details: kept } : rest;
+	return isEmptyProviderAssistantMessage(visible) ? null : visible;
+}
+
 function sanitizeProviderMessageSequenceForRequest(messages: readonly ChatMessage[]): ChatMessage[] {
 	const sanitized: ChatMessage[] = [];
 	let nextToolCallId = 1;
@@ -405,7 +425,8 @@ export function loopMessageContributesToProviderHistory(
 	if (origin === 'runtime_error' || origin === 'dropped_provider_response') {
 		return false;
 	}
-	return origin !== 'provider_response' || !isEmptyProviderAssistantMessage(message);
+	// A summary is empty when compaction retired rows that had nothing visible.
+	return (origin !== 'provider_response' && origin !== 'compaction') || !isEmptyProviderAssistantMessage(message);
 }
 
 function isEmptyProviderAssistantMessage(message: ChatMessage): boolean {

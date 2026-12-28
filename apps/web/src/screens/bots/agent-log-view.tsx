@@ -289,6 +289,14 @@ function AgentLogNoticeView({
 			return (
 				<p className="agent-log-notice">
 					<span className="agent-log-error">{notice.kind === 'runtime_error' ? 'Runtime error' : 'Dropped output'}.</span> {notice.message}
+					{notice.kind === 'runtime_error' && notice.sessionId && (
+						<>
+							{' '}
+							<button type="button" onClick={() => onSession(notice.sessionId!)}>
+								Open the session log
+							</button>
+						</>
+					)}
 				</p>
 			);
 		case 'request_failed':
