@@ -72,6 +72,7 @@ export const generatedOpenRouterImageModelConfigEntries: readonly GeneratedOpenR
 	["sourceful/riverflow-v2.5-fast",{"aspectRatios":["1:1","4:3","3:4","3:2","2:3","16:9","9:16","21:9","auto"],"imageSizes":["1K","2K"]}],
 	["sourceful/riverflow-v2.5-pro",{"aspectRatios":["1:1","4:3","3:4","3:2","2:3","16:9","9:16","21:9","auto"],"imageSizes":["1K","2K","4K"]}],
 	["sourceful/riverflow-v2.6-pro",{"aspectRatios":["1:1","4:3","3:4","3:2","2:3","5:4","4:5","16:9","9:16","21:9","auto"],"imageSizes":["1K","2K","4K","1024x1024"]}],
+	["sourceful/riverflow-v2.7-pro",{"aspectRatios":["1:1","4:3","3:4","3:2","2:3","5:4","4:5","16:9","9:16","21:9","auto"],"imageSizes":["1K","2K","4K"]}],
 	["tencent/hy-image-v3.5-preview",{"aspectRatios":["1:1","1:2","1:4","2:1","2:3","3:2","3:4","4:1","4:3","4:5","5:4","9:16","16:9"],"imageSizes":["1K","1.5K","2K","4K","1024x1024"]}],
 	["tencent/hy-world-2.1-panorama",{"aspectRatios":[],"imageSizes":[]}],
 	["x-ai/grok-imagine-image-2.0",{"aspectRatios":["1:1","3:4","4:3","9:16","16:9","2:3","3:2","9:19.5","19.5:9","9:20","20:9","1:2","2:1","auto","21:9","5:2"],"imageSizes":["1K","2K","1024x1024"]}]

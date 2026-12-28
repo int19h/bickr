@@ -908,6 +908,13 @@ function sha256(value) {
 	return createHash("sha256").update(value).digest("hex");
 }
 
+function openRouterModelIsExpired(expirationDate) {
+	if (typeof expirationDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(expirationDate)) return false;
+	// OpenRouter can retain a retired model in the catalog after its endpoints
+	// disappear. Exclude it on its advertised expiration day in UTC, not only after it.
+	return expirationDate <= new Date().toISOString().slice(0, 10);
+}
+
 async function fetchOpenRouterTextModels(apiKey) {
 	const response = await fetch(openRouterModelsUrl, {
 		headers: {
@@ -929,7 +936,10 @@ async function fetchOpenRouterTextModels(apiKey) {
 			const supportedParameters = stringArray(record.supported_parameters);
 			const mediaGeneratorWithoutTools = (outputModalities.includes("audio") || outputModalities.includes("video")) &&
 				!supportedParameters.includes("tools");
-			return id && outputModalities.includes("text") && !mediaGeneratorWithoutTools
+			// :tee is the same model in a protected enclave at a higher price, usually
+			// from one provider. Leave it out; an owner can still type its ID.
+			const teeVariant = id?.endsWith(":tee") === true;
+			return id && !teeVariant && !openRouterModelIsExpired(record.expiration_date) && outputModalities.includes("text") && !mediaGeneratorWithoutTools
 				? {
 						id,
 						contextLength: modelContextLengthForModel(record),

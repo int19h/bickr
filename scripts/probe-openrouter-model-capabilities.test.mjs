@@ -521,6 +521,7 @@ describe('incremental probe evidence', () => {
 					context_length: model.contextLength ?? 128_000,
 					reasoning: model.reasoning ?? { mandatory: model.mandatory, supported_efforts: [model.effort ?? 'low'] },
 					supported_parameters: model.supportedParameters ?? ['reasoning'],
+					expiration_date: model.expirationDate ?? null,
 				})),
 			});
 			const id = new URL(url).pathname.split('/').slice(4, -1).map(decodeURIComponent).join('/');
@@ -579,6 +580,29 @@ describe('incremental probe evidence', () => {
 			expect(requests.length).toBeGreaterThan(0);
 			expect(requests.every(({ model }) => model === audio.id)).toBe(true);
 		});
+	});
+
+	it('skips tee and expired models without excluding future or missing metadata', async () => {
+		const ordinary = { id: 'vendor/model' };
+		const tee = { id: 'vendor/model:tee' };
+		const past = { id: 'vendor/past', expirationDate: '2026-12-27' };
+		const today = { id: 'vendor/today', expirationDate: '2026-12-28' };
+		const future = { id: 'vendor/future', expirationDate: '2026-12-29' };
+		const noDate = { id: 'vendor/no-date' };
+		const malformed = { id: 'vendor/malformed', expirationDate: 'not-a-date' };
+		const missingId = { expirationDate: '2026-12-27' };
+		vi.useFakeTimers().setSystemTime(new Date('2026-12-28T12:00:00.000Z'));
+		try {
+			await fixture([ordinary, tee, past, today, future, noDate, malformed, missingId, free], successful, async ({ run, requests, endpointRequests }) => {
+				const { rows } = await run('full', ['--mode', 'full']);
+				expect([...rows.keys()]).toEqual([ordinary.id, future.id, noDate.id, malformed.id, free.id].sort());
+				expect(endpointRequests).toEqual([ordinary.id, future.id, noDate.id, malformed.id].sort());
+				expect(requests.length).toBeGreaterThan(0);
+				expect(requests.every(({ model }) => [ordinary.id, future.id, noDate.id, malformed.id].includes(model))).toBe(true);
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('gives each named model the same requests, row and evidence as a full remeasurement', async () => {

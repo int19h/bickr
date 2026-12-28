@@ -32,9 +32,9 @@ describe("OpenRouter image aspect ratios", () => {
 		expect(supportsOpenRouterGrokImageAspectRatios("x-ai/grok-4.3")).toBe(false);
 	});
 
-	it("defaults image generation to the released Nano Banana 2 model", () => {
-		expect(defaultAvatarImageGenerationSettings.model).toBe("google/gemini-3.1-flash-image");
-		expect(avatarImageGenerationSettingsWithDefaults(undefined).model).toBe("google/gemini-3.1-flash-image");
+	it("defaults image generation to Nano Banana 3", () => {
+		expect(defaultAvatarImageGenerationSettings.model).toBe("google/gemini-nano-banana-3");
+		expect(avatarImageGenerationSettingsWithDefaults(undefined).model).toBe("google/gemini-nano-banana-3");
 		expect(supportsOpenRouterExtendedImageConfig("google/gemini-3.1-flash-image")).toBe(true);
 		expect(supportsOpenRouterExtendedImageConfig("google/gemini-3.1-flash-image-preview")).toBe(true);
 	});
