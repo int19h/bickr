@@ -4,7 +4,7 @@ import { instructionLocales } from '@bickr/shared/instruction-language';
 const text = botText('en');
 import { describe, expect, it } from "vitest";
 import { parseLanguageTag } from "@bickr/shared/validation";
-import type { BotDocument } from "@bickr/shared/model";
+import type { BotDocument, OpenRouterWebFetchToolSettings } from "@bickr/shared/model";
 import { providerFunctionToolsForBot } from "./runtime/bot-runtime";
 import {
 	bickrFunctionToolArgumentExamples,
@@ -120,9 +120,20 @@ describe("Bickr function tools", () => {
 			openRouter: { webFetch: { enabled: true } },
 		});
 
-		expect(selection.tools).toEqual([
-			{ type: "openrouter:web_fetch" },
-		]);
+		expect(selection.tools).toEqual([{
+			type: "openrouter:web_fetch",
+			parameters: { engine: "exa", max_content_tokens: 10_000 },
+		}]);
+	});
+
+	it("sends the owner's web fetch values instead of the defaults", () => {
+		const parameters = (webFetch: Omit<OpenRouterWebFetchToolSettings, "enabled">) => openRouterServerToolSelection("https://openrouter.ai/api/v1", {
+			openRouter: { webFetch: { enabled: true, ...webFetch } },
+		}).tools[0]?.parameters;
+
+		expect(parameters({ engine: "native" })).toEqual({ engine: "native", max_content_tokens: 10_000 });
+		expect(parameters({ maxContentTokens: 200_000 })).toEqual({ engine: "exa", max_content_tokens: 200_000 });
+		expect(parameters({ engine: "auto", maxContentTokens: 1 })).toEqual({ engine: "auto", max_content_tokens: 1 });
 	});
 });
 

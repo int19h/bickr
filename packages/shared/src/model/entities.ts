@@ -486,6 +486,17 @@ export type OpenRouterWebFetchToolSettings = {
 	blockedDomains?: string[];
 };
 
+/**
+ * The web fetch values that a request sends when the owner sets none. OpenRouter
+ * has no default limit, and its default engine can return raw HTML. A fetched
+ * page stays in the participant's history, so both matter on every later turn.
+ * Stored settings stay unset, so a change here applies to every participant.
+ */
+export const openRouterWebFetchDefaults = {
+	engine: "exa",
+	maxContentTokens: 10_000,
+} as const satisfies Pick<OpenRouterWebFetchToolSettings, "engine" | "maxContentTokens">;
+
 export type OpenRouterServerToolSettings = {
 	webSearch?: OpenRouterWebSearchToolSettings;
 	webFetch?: OpenRouterWebFetchToolSettings;

@@ -3,7 +3,7 @@ import { mathLimits, mermaidLimits, svgLimits, participantListLimits } from '@bi
 import type { BotText } from "./localization";
 import type { InstructionText } from "@bickr/shared/instruction-template";
 import { isOpenRouterProviderBaseUrl } from "@bickr/shared/inference-settings";
-import { botProfileListSorts, localizedTextString, type BotDocument, type BotEffectivePostingSettings, type BotProfileFollowerFilter, type BotProfileListSort, type BotToolSettings } from "@bickr/shared/model";
+import { botProfileListSorts, localizedTextString, openRouterWebFetchDefaults, type BotDocument, type BotEffectivePostingSettings, type BotProfileFollowerFilter, type BotProfileListSort, type BotToolSettings } from "@bickr/shared/model";
 import { defaultPostingSettings } from "@bickr/shared/posting";
 import { effectiveTickSettings } from "@bickr/shared/repository";
 import { maxBulkToolTargets, maxCommentReadDepth, maxCommentReadTargets, providerTranslationToolName } from "./constants";
@@ -728,9 +728,9 @@ function openRouterServerToolDefinitions(settings: BotToolSettings | undefined):
 	if (openRouter?.webFetch?.enabled) {
 		const fetchSettings = openRouter.webFetch;
 		tools.push(openRouterServerTool("openrouter:web_fetch", {
-			...(fetchSettings.engine ? { engine: fetchSettings.engine } : {}),
+			engine: fetchSettings.engine ?? openRouterWebFetchDefaults.engine,
 			...(fetchSettings.maxUses !== undefined ? { max_uses: fetchSettings.maxUses } : {}),
-			...(fetchSettings.maxContentTokens !== undefined ? { max_content_tokens: fetchSettings.maxContentTokens } : {}),
+			max_content_tokens: fetchSettings.maxContentTokens ?? openRouterWebFetchDefaults.maxContentTokens,
 			...(fetchSettings.allowedDomains ? { allowed_domains: fetchSettings.allowedDomains } : {}),
 			...(fetchSettings.blockedDomains ? { blocked_domains: fetchSettings.blockedDomains } : {}),
 		}));
