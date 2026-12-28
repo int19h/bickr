@@ -83,8 +83,8 @@ describe('filtered compaction selection', () => {
 			const history = runtime.filteredProviderHistoryRowsForSelection(testResultContext, rows, settings, calibration);
 			const largeEstimate = history.estimates.find(item => item.row.seq === foreign.seq)!;
 			const rawEstimate = estimateChatMessageTokens(JSON.parse(store.loopMessageRow(foreign.seq)!.message_json), calibration);
-			expect(largeEstimate.tokens).toBe(estimateChatMessageTokens({ role: 'assistant', content: 'Foreign response.' }, calibration));
-			expect(rawEstimate).toBeGreaterThan(largeEstimate.tokens + 10_000);
+			expect(largeEstimate.contextTokens).toBe(estimateChatMessageTokens({ role: 'assistant', content: 'Foreign response.' }, calibration));
+			expect(rawEstimate).toBeGreaterThan(largeEstimate.contextTokens + 10_000);
 			const selection = runtime.compactionRowSelectionForEstimatedBudget(testResultContext, fixture(), settings, rows, [], 'structured_output', contextWindowTokensMin);
 			expect(selection.rows.map(row => row.seq)).toEqual(rows.map(row => row.seq));
 		} finally { storage.database.close(); }
@@ -95,7 +95,7 @@ function runtimeForSelection(storage: RuntimeTestStorage) {
 	return runtime(storage) as unknown as {
 		activeProviderHistoryLoopMessageRows(): import('../types').LoopMessageRow[];
 		filteredProviderHistoryRowsForSelection(context: typeof testResultContext, rows: import('../types').LoopMessageRow[], settings: SelectionSettings, calibration: TextTokenCalibration): {
-			estimates: Array<{ row: import('../types').LoopMessageRow; tokens: number }>;
+			estimates: Array<{ row: import('../types').LoopMessageRow; contextTokens: number }>;
 		};
 		compactionRowSelectionForEstimatedBudget(context: typeof testResultContext, bot: RuntimeBotDocument, settings: SelectionSettings, rows: import('../types').LoopMessageRow[], tools: [], mode: 'structured_output', contextWindow: number): {
 			rows: import('../types').LoopMessageRow[];

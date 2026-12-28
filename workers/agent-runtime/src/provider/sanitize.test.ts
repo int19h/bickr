@@ -4,6 +4,7 @@ import {
 	createProviderSanitize,
 	loopMessageContributesToProviderHistory,
 	sanitizeProviderMessageSourcesForRequest,
+	withoutOpenRouterServerToolItems,
 } from './sanitize';
 import { parseToolArgs, parseToolArgsWithDiagnostics } from '../runtime/tool-args';
 
@@ -77,25 +78,17 @@ describe('tool argument validation', () => {
 describe('saved OpenRouter server tool results', () => {
 	const page = { type: 'reasoning.encrypted', data: 'openrouter-server-tool.cGFnZQ', format: 'unknown', index: 0 };
 	const thought = { type: 'reasoning.encrypted', data: 'ZW5jcnlwdGVk', format: 'unknown', index: 1 };
-	const call = { id: 'call', type: 'function' as const, function: { name: 'read_thread', arguments: '{}' } };
-	const messages = [
-		{ role: 'assistant' as const, content: 'I read the page.', reasoning_details: [page, thought, page], tool_calls: [call] },
-		{ role: 'tool' as const, tool_call_id: 'call', content: 'Thread' },
-		{ role: 'assistant' as const, content: null, reasoning_details: [page] },
-	];
-	const send = (options?: { omitServerToolItems?: boolean }) =>
-		sanitizeProviderMessageSourcesForRequest(messages, { kind: 'replay_all' }, undefined, options).map(({ message }) => message);
+	const reply = { role: 'assistant' as const, content: 'I read the page.', tool_calls: [{ id: 'call', type: 'function' as const, function: { name: 'read_thread', arguments: '{}' } }] };
 
-	it('stay in a request by default', () => {
-		expect(send().map(message => message.reasoning_details)).toEqual([[page, thought, page], undefined, [page]]);
+	it('stay in an ordinary request', () => {
+		const message = { ...reply, reasoning_details: [page, thought] };
+		expect(sanitizeProviderMessageSourcesForRequest([message], { kind: 'replay_all' })[0]!.message.reasoning_details).toEqual([page, thought]);
 	});
 
-	it('leave the reply, its reasoning, its calls and their results when omitted', () => {
-		expect(send({ omitServerToolItems: true })).toMatchObject([
-			{ content: 'I read the page.', reasoning_details: [thought], tool_calls: [{ id: 'call_1' }] },
-			{ role: 'tool', tool_call_id: 'call_1', content: 'Thread' },
-		]);
-		expect(send({ omitServerToolItems: true })).toHaveLength(2);
+	it('leave the reply, its reasoning and its calls when removed', () => {
+		expect(withoutOpenRouterServerToolItems({ ...reply, reasoning_details: [page, thought, page] })).toEqual({ ...reply, reasoning_details: [thought] });
+		expect(withoutOpenRouterServerToolItems({ ...reply, reasoning_details: [page] })).toEqual(reply);
+		expect(withoutOpenRouterServerToolItems({ role: 'assistant', content: null, reasoning_details: [page] })).toBeNull();
 	});
 });
 

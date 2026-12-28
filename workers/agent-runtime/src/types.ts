@@ -864,10 +864,16 @@ export type ProviderCompactionSummaryLimits = {
 	anticipatedSummaryTokens: number;
 	maxSummaryTokens: number;
 	tokensPerCharacter: number;
-	compactedCharacterCount: number;
 	configuredMaxCharacters: number;
 	compactionSummaryPercent: number;
 };
 
 export type ProviderCompactionValidationLimits = Pick<ProviderCompactionSummaryLimits, 'minLength' | 'maxLength'> &
-	Partial<Pick<ProviderCompactionSummaryLimits, 'compactedCharacterCount' | 'tokensPerCharacter'>>;
+	Partial<Pick<ProviderCompactionSummaryLimits, 'tokensPerCharacter'>> & {
+		/**
+		 * The replaced rows as an ordinary request sends them. A summary must cost
+		 * less than this. The other limits describe the compaction request, which
+		 * can leave out saved server tool results.
+		 */
+		replacedContextCharacters?: number;
+	};

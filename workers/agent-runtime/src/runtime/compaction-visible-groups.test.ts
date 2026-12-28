@@ -80,7 +80,7 @@ describe('visible compaction groups', () => {
 					? [['visible', 'hidden'], ['visible']]
 					: [['visible'], ['visible', 'hidden']];
 			expect(groups.map(group => group.rows.map(row => row.role === 'assistant' && !JSON.parse(row.message_json).content ? 'hidden' : 'visible'))).toEqual(expected);
-			expect(groups.every(group => group.tokens > 0)).toBe(true);
+			expect(groups.every(group => group.contextTokens > 0)).toBe(true);
 		} finally { storage.database.close(); }
 	});
 
@@ -101,7 +101,7 @@ describe('visible compaction groups', () => {
 			const history = runtime.filteredProviderHistoryRowsForSelection(testResultContext, store.activeLoopMessageRows(), settings, { tokensPerCharacter: 0.25, sampleCount: 1 });
 			const groups = loopMessageCompactionGroups(history.estimates);
 			expect(groups).toHaveLength(2);
-			expect(groups.every(group => group.tokens > 0)).toBe(true);
+			expect(groups.every(group => group.contextTokens > 0)).toBe(true);
 			expect(groups[0]!.rows).toHaveLength(5);
 			expect(groups[1]!.rows).toHaveLength(2);
 		} finally { storage.database.close(); }
@@ -191,7 +191,7 @@ describe('visible compaction groups', () => {
 function runtimeForGroups(storage: RuntimeTestStorage) {
 	return makeRuntime(storage, vi.fn()) as unknown as {
 		filteredProviderHistoryRowsForSelection(context: typeof testResultContext, rows: LoopMessageRow[], settings: VisibleGroupSettings, calibration: { tokensPerCharacter: number; sampleCount: number }): {
-			estimates: Array<{ row: LoopMessageRow; tokens: number }>;
+			estimates: Array<{ row: LoopMessageRow; contextTokens: number }>;
 		};
 	};
 }

@@ -21,7 +21,6 @@ import {
 } from '../prompt-and-tools';
 import { providerMessageTextContent } from '../provider-requests';
 import type {
-	ProviderCompactionSummaryLimits,
 	ProviderCompactionValidationLimits,
 } from '../types';
 
@@ -43,8 +42,7 @@ export function createProviderStructuredOutput(runtime: ProviderStructuredOutput
 
 	function providerCompactionSummarySpec(
 		text: BotText,
-		limits: Pick<ProviderCompactionSummaryLimits, 'maxLength'> &
-			Partial<Pick<ProviderCompactionSummaryLimits, 'compactedCharacterCount' | 'tokensPerCharacter'>>,
+		limits: Pick<ProviderCompactionValidationLimits, 'maxLength' | 'replacedContextCharacters' | 'tokensPerCharacter'>,
 	): ProviderSingleStringResponseSpec {
 		return {
 			kind: 'compaction',
@@ -487,13 +485,13 @@ export function createProviderStructuredOutput(runtime: ProviderStructuredOutput
 	}
 
 	function providerCompactionReductionCheck(
-		limits: Partial<Pick<ProviderCompactionSummaryLimits, 'compactedCharacterCount' | 'tokensPerCharacter'>>,
+		limits: Pick<ProviderCompactionValidationLimits, 'replacedContextCharacters' | 'tokensPerCharacter'>,
 	): ProviderCompactionReductionCheck | undefined {
-		const compactedCharacters = Number(limits.compactedCharacterCount);
+		const replacedCharacters = Number(limits.replacedContextCharacters);
 		const tokensPerCharacter = Number(limits.tokensPerCharacter);
 		if (
-			!Number.isFinite(compactedCharacters) ||
-			compactedCharacters <= 0 ||
+			!Number.isFinite(replacedCharacters) ||
+			replacedCharacters <= 0 ||
 			!Number.isFinite(tokensPerCharacter) ||
 			tokensPerCharacter <= 0
 		) {
@@ -503,7 +501,7 @@ export function createProviderStructuredOutput(runtime: ProviderStructuredOutput
 			tokensPerCharacter: clampNumber(tokensPerCharacter, minCalibratedTokensPerCharacter, maxCalibratedTokensPerCharacter),
 			sampleCount: 0,
 		};
-		const compactedTokens = Math.max(1, Math.ceil(Math.floor(compactedCharacters) * calibration.tokensPerCharacter));
+		const compactedTokens = Math.max(1, Math.ceil(Math.floor(replacedCharacters) * calibration.tokensPerCharacter));
 		return (summary: string) => {
 			const replacementTokens = estimateChatMessageTokens({ role: 'assistant', content: storedCompactionSummary(summary) }, calibration);
 			return {

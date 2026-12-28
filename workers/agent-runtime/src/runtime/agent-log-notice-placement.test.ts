@@ -447,8 +447,10 @@ describe('session link of a context budget error', () => {
 				if (index === 0 && restored === 'later') {
 					messages.softDeleteLoopMessage(latestSummary());
 					record();
-					// Leave the error row as the only restored history of its session.
-					for (const row of messages.activeLoopMessageRows()) if (row.origin !== 'runtime_error') messages.softDeleteLoopMessage(row.seq);
+					// Leave the error row as the only restored history of the later session.
+					// Deleting a summary restores its rows, so read the active rows again.
+					for (let seq; (seq = messages.activeLoopMessageRows().find(row => row.origin !== 'runtime_error')?.seq) !== undefined;) messages.softDeleteLoopMessage(seq);
+					expect(messages.activeLoopMessageRows().map(row => row.origin)).toEqual(['runtime_error']);
 					record();
 				}
 			}

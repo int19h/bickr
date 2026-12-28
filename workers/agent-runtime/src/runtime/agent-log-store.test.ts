@@ -504,8 +504,8 @@ describe('agent log storage', () => {
 				compactionPromptTokenLimit: () => outputLimited ? 6_000 : 2_000, compactionRowsLeaveOutputBudget: () => true,
 				...(outputLimited ? {
 					filteredProviderHistoryRowsForSelection: (_context: unknown, rows: Array<{ seq: number; message_json: string }>) => ({
-						estimates: rows.map(row => ({ row, tokens: 2_000 })),
-						messagesBySeq: new Map(rows.map(row => [row.seq, JSON.parse(row.message_json)])),
+						estimates: rows.map(row => ({ row, contextTokens: 2_000 })),
+						contextMessagesBySeq: new Map(rows.map(row => [row.seq, JSON.parse(row.message_json)])),
 					}),
 				} : {}),
 			});

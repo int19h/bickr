@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BotLoopMessageOrigin } from '@bickr/shared/model';
-import { compactionRowSelectionForEstimatedBudget, reducedCompactionRowsAfterOutputLimit, type CompactionMessageRow } from './selection';
+import { compactionRowSelectionForEstimatedBudget, extendedCompactionRows, reducedCompactionRowsAfterOutputLimit, type CompactionMessageRow } from './selection';
 
 type Row = CompactionMessageRow & { name: string };
 
@@ -8,7 +8,7 @@ function estimate(name: string, tokens: number, origin: BotLoopMessageOrigin = '
 	const row: Row = {
 		name, origin, message_json: JSON.stringify({ role: 'assistant', content: name }),
 	};
-	return { row, tokens };
+	return { row, contextTokens: tokens };
 }
 const summary = (tokens: number, name = 'summary') => estimate(name, tokens, 'compaction');
 const names = (rows: Row[]) => rows.map(row => row.name);
@@ -45,6 +45,27 @@ describe('compaction selection after an existing summary', () => {
 
 	it('still selects a summary that has no later history', () => {
 		expect(names(compactionRowSelectionForEstimatedBudget([summary(1_400)], 20_000).rows)).toEqual(['summary']);
+	});
+});
+
+describe('extension of an over-budget compaction', () => {
+	const rows = [summary(1_400), estimate('page', 50_000), estimate('small', 4_000), estimate('second page', 50_000), estimate('visit', 100)];
+	const selected = rows.slice(0, 2).map(({ row }) => row);
+	const extend = (excess: number, fits = (_rows: readonly Row[]) => true) => names(extendedCompactionRows(rows, selected, excess, fits));
+
+	it('adds nothing when the selection retires enough', () => {
+		expect(extend(0)).toEqual(['summary', 'page']);
+		expect(extend(51_400)).toEqual(['summary', 'page']);
+	});
+
+	it('stops at the group that retires enough', () => {
+		expect(extend(51_401)).toEqual(['summary', 'page', 'small']);
+		expect(extend(100_000)).toEqual(['summary', 'page', 'small', 'second page']);
+	});
+
+	it('stops before the request does not fit and never drops the selection', () => {
+		expect(extend(100_000, next => next.length <= 3)).toEqual(['summary', 'page', 'small']);
+		expect(extend(100_000, () => false)).toEqual(['summary', 'page']);
 	});
 });
 

@@ -109,7 +109,6 @@ export const defaultProviderCompactionSummaryLimits: ProviderCompactionSummaryLi
 	anticipatedSummaryTokens: 1,
 	maxSummaryTokens: 1_000,
 	tokensPerCharacter: 0.25,
-	compactedCharacterCount: 0,
 	configuredMaxCharacters: 4_000,
 	compactionSummaryPercent: 10,
 };

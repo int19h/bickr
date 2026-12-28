@@ -272,7 +272,7 @@ describe("Compaction", () => {
 					rows: unknown[],
 					providerTools?: ProviderToolDefinition[],
 					mode?: "structured_output" | "tool_call" | "tool_call_cache_friendly",
-				) => { rows: Array<{ seq: number }>; overBudgetFallback: boolean };
+				) => { rows: Array<{ seq: number }>; requestOverBudget: boolean };
 			}).compactionRowSelectionForEstimatedBudget.bind(runtime, testResultContext);
 
 			const selected = compactionRowSelectionForEstimatedBudget(
@@ -286,7 +286,7 @@ describe("Compaction", () => {
 			);
 
 			expect(selected.rows.map((row) => row.seq)).toEqual([1, 2, 3]);
-			expect(selected.overBudgetFallback).toBe(true);
+			expect(selected.requestOverBudget).toBe(true);
 		});
 
 		it("includes the next fitting atomic group instead of compacting a tiny prefix", () => {
@@ -318,7 +318,7 @@ describe("Compaction", () => {
 					rows: unknown[],
 					providerTools?: ProviderToolDefinition[],
 					mode?: "structured_output" | "tool_call" | "tool_call_cache_friendly",
-				) => { rows: Array<{ seq: number }>; overBudgetFallback: boolean };
+				) => { rows: Array<{ seq: number }>; requestOverBudget: boolean };
 			}).compactionRowSelectionForEstimatedBudget.bind(runtime, testResultContext);
 
 			const selected = compactionRowSelectionForEstimatedBudget(
@@ -330,7 +330,7 @@ describe("Compaction", () => {
 			);
 
 			expect(selected.rows.map((row) => row.seq)).toEqual([1, 2, 3]);
-			expect(selected.overBudgetFallback).toBe(false);
+			expect(selected.requestOverBudget).toBe(false);
 		});
 
 		it("does not auto-compact a tiny complete provider history", () => {
@@ -350,7 +350,7 @@ describe("Compaction", () => {
 					mode?: "structured_output" | "tool_call" | "tool_call_cache_friendly",
 					contextWindowTokens?: number,
 					options?: { requireMinimumSelectedTokens: boolean },
-				) => { rows: Array<{ seq: number }>; overBudgetFallback: boolean };
+				) => { rows: Array<{ seq: number }>; requestOverBudget: boolean };
 			}).compactionRowSelectionForEstimatedBudget.bind(runtime, testResultContext);
 
 			const selected = compactionRowSelectionForEstimatedBudget(
@@ -364,7 +364,7 @@ describe("Compaction", () => {
 			);
 
 			expect(selected.rows).toEqual([]);
-			expect(selected.overBudgetFallback).toBe(false);
+			expect(selected.requestOverBudget).toBe(false);
 		});
 
 		it("excludes a prefix group that would leave too little compaction output budget", () => {
@@ -1671,8 +1671,8 @@ describe("Compaction", () => {
 			let promptTokens = expectedLimits.nextCompactionTokens;
 			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => [], env: testEnv,
 				activeProviderRequestMessages: () => [{ role: "system", content: "System." }, { role: "assistant", content: "Old context." }],
-				currentCompactionContextEstimate: () => ({ totalTokens: 4, rowTokens: 4, rows: [{ row, tokens: 4 }], messagesBySeq: new Map([[row.seq, JSON.parse(row.message_json)]]), calibration }),
-				compactionRowSelectionForEstimatedBudget: () => ({ rows: [row], overBudgetFallback: false }),
+				currentCompactionContextEstimate: () => ({ totalTokens: 4, rowTokens: 4, rows: [{ row, contextTokens: 4 }], contextMessagesBySeq: new Map([[row.seq, JSON.parse(row.message_json)]]), calibration }),
+				compactionRowSelectionForEstimatedBudget: () => ({ rows: [row], omitServerToolItems: false, requestOverBudget: false }),
 				compactLoopMessageRows,
 				estimateProviderPromptTokens: () => providerPromptEstimateForTokens(promptTokens),
 			});
@@ -1925,7 +1925,7 @@ describe("Compaction", () => {
 			},
 				compactionRowSelectionForEstimatedBudget: () => ({
 					rows: activeMessages.some((message) => String(message.content).includes("Old history")) ? [loopMessageRowForTest(1, "run-old", "Old history that can be compacted.")] : [],
-					overBudgetFallback: false,
+					omitServerToolItems: false, requestOverBudget: false,
 				}),
 			recordInferenceSubmission,
 			recordLoopMessageLog: () => {},
@@ -2020,7 +2020,7 @@ describe("Compaction", () => {
 						rows: activeMessages.some((message) => String(message.content).includes("Large current")) ?
 							[loopMessageRowForTest(7, "run-current-compact", "Large current thread read result that overflowed the prompt.")]
 						:	[],
-						overBudgetFallback: false,
+						omitServerToolItems: false, requestOverBudget: false,
 					};
 				},
 			recordInferenceSubmission: () => {},
@@ -2283,8 +2283,8 @@ describe("Compaction", () => {
 			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(reduced ? 100 : 20_000),
 			textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 			filteredProviderHistoryRowsForSelection: (_context: unknown, candidates: typeof rows) => ({
-				estimates: candidates.map(row => ({ row, tokens: 2_000 })),
-				messagesBySeq: new Map(candidates.map(row => [row.seq, JSON.parse(row.message_json)])),
+				estimates: candidates.map(row => ({ row, contextTokens: 2_000 })),
+				contextMessagesBySeq: new Map(candidates.map(row => [row.seq, JSON.parse(row.message_json)])),
 			}),
 		});
 		const admitted = await runtime.ensureProviderPromptWithinBudget(bot,
@@ -2311,7 +2311,7 @@ describe("Compaction", () => {
 				compactCalls += 1;
 				return [row];
 			},
-				compactionRowSelectionForEstimatedBudget: () => ({ rows: [row], overBudgetFallback: false }),
+				compactionRowSelectionForEstimatedBudget: () => ({ rows: [row], omitServerToolItems: false, requestOverBudget: false }),
 			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(20_000),
 			textTokenCalibration: () => calibration,
 			throwIfStopped: (_runId: string, signal: AbortSignal) => {
@@ -2366,7 +2366,7 @@ describe("Compaction", () => {
 				callProviderForTokenProbe: vi.fn(),
 				estimateProviderPromptTokens: () => providerPromptEstimateForTokens(20_000),
 				textTokenCalibration: () => calibration,
-					compactionRowSelectionForEstimatedBudget: () => ({ rows: [], overBudgetFallback: false }),
+					compactionRowSelectionForEstimatedBudget: () => ({ rows: [], omitServerToolItems: false, requestOverBudget: false }),
 			recordInferenceSubmission,
 			recordProviderUsage: () => {},
 			throwIfStopped: (_runId: string, signal: AbortSignal) => {

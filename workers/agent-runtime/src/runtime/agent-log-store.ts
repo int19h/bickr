@@ -519,9 +519,9 @@ export class AgentLogStore {
 	}
 
 	// Notices are placed and retained by `session_id` on compaction summaries, and on
-	// an anchor that has no history link. An error row can anchor its session only
-	// through a history link, after the owner restores the rows of a later summary.
-	// So the row can name its session without moving a notice or keeping it longer.
+	// the anchor of a session. An error row is written after the session that it
+	// names, so it can be history only of a later session, never of its own. The link
+	// thus moves no notice and keeps nothing longer.
 	linkErrorToLastCompaction(messageSeq: number, runId: string): void {
 		this.assertCanWrite();
 		this.storage.sql.exec(`UPDATE loop_messages SET session_id = (
@@ -612,7 +612,8 @@ export class AgentLogStore {
 					? { kind: 'runtime_error', ...detail, sessionId: ref?.session_id ?? null }
 					: { kind: 'dropped_output', ...detail } }];
 			}
-			if (!loopMessageContributesToProviderHistory(message.origin, message.message)) return [];
+			// A summary links to the rows that it retired, so show it even when it is empty.
+			if (message.origin !== 'compaction' && !loopMessageContributesToProviderHistory(message.origin, message.message)) return [];
 			return [{ kind: 'message', position: message.position ?? message.seq, message, author: this.pageAuthor(ref?.author_json ?? null, message), requestId: ref?.request_id ?? null, sessionId: ref?.session_id ?? null, attempts: ref?.request_id ? summary(ref.request_id) : null }];
 		});
 		const live = source === null ? unlinked.filter(row => row.state === 'pending' || row.state === 'succeeded') : [];

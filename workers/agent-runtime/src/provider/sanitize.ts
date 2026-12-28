@@ -138,11 +138,6 @@ export type ProviderReasoningReplayTarget = {
 	openRouter: boolean;
 };
 
-export type ProviderHistoryOptions = {
-	/** Leave out the saved results of OpenRouter server tools. */
-	omitServerToolItems?: boolean;
-};
-
 export type SanitizedProviderMessageSource = {
 	message: ChatMessage;
 	history: ProviderHistoryMessage | null;
@@ -160,7 +155,6 @@ export function sanitizeProviderMessageSourcesForRequest(
 	messages: readonly (ChatMessage | ProviderHistoryMessage)[],
 	reasoningReplay: ReasoningHistoryReplayPolicy,
 	reasoningTarget?: ProviderReasoningReplayTarget,
-	options: ProviderHistoryOptions = {},
 ): SanitizedProviderMessageSource[] {
 	// Removing reasoning can leave an assistant turn that said nothing and called
 	// nothing. Drop only a turn that filtering made empty, and keep tool calls and
@@ -182,7 +176,6 @@ export function sanitizeProviderMessageSourcesForRequest(
 				...(reasoningDetails?.length ? { reasoning_details: reasoningDetails } : { reasoning_details: undefined }),
 			};
 		}
-		if (options.omitServerToolItems) sanitized = withoutOpenRouterServerToolItems(sanitized);
 		return isEmptyProviderAssistantMessage(sanitized) && !isEmptyProviderAssistantMessage(message) ? [] : [{ message: sanitized, history }];
 	});
 	const sanitized = sanitizeProviderMessageSequenceForRequest(replayed.map(({ message }) => message));
@@ -226,11 +219,13 @@ function isOpenRouterServerToolItem(detail: unknown): boolean {
 	return typeof data === 'string' && data.startsWith('openrouter-server-tool.');
 }
 
-function withoutOpenRouterServerToolItems(message: ChatMessage): ChatMessage {
+/** Returns null for a turn that held nothing except such items. */
+export function withoutOpenRouterServerToolItems(message: ChatMessage): ChatMessage | null {
 	if (!message.reasoning_details?.some(isOpenRouterServerToolItem)) return message;
 	const { reasoning_details: details, ...rest } = message;
 	const kept = details.filter(detail => !isOpenRouterServerToolItem(detail));
-	return kept.length ? { ...rest, reasoning_details: kept } : rest;
+	const visible = kept.length ? { ...rest, reasoning_details: kept } : rest;
+	return isEmptyProviderAssistantMessage(visible) ? null : visible;
 }
 
 function sanitizeProviderMessageSequenceForRequest(messages: readonly ChatMessage[]): ChatMessage[] {
@@ -430,7 +425,8 @@ export function loopMessageContributesToProviderHistory(
 	if (origin === 'runtime_error' || origin === 'dropped_provider_response') {
 		return false;
 	}
-	return origin !== 'provider_response' || !isEmptyProviderAssistantMessage(message);
+	// A summary is empty when compaction retired rows that had nothing visible.
+	return (origin !== 'provider_response' && origin !== 'compaction') || !isEmptyProviderAssistantMessage(message);
 }
 
 function isEmptyProviderAssistantMessage(message: ChatMessage): boolean {
