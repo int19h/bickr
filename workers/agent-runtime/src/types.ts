@@ -74,6 +74,8 @@ export type CompactionMetrics = {
 	compactionMaxCharacters?: number;
 	compactionMaxCompletionTokens?: number;
 	compactionOverBudgetFallback?: boolean;
+	/** The request leaves out the saved results of OpenRouter server tools. */
+	compactionOmitsServerToolItems?: boolean;
 	estimatedContextTokens?: number;
 	estimatedPromptTokens?: number;
 	exactPromptTokens?: number;

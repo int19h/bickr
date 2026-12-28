@@ -277,6 +277,7 @@ import {
 	repairInvalidUnicodeValue,
 	sanitizeProviderMessagesForRequest,
 	sanitizeProviderMessageSourcesForRequest,
+	type ProviderHistoryOptions,
 	stringifyProviderRequest,
 	unicodeSafeSlice,
 } from '../provider/sanitize';
@@ -361,8 +362,8 @@ import {
 	type TextTokenCalibration,
 } from '../compaction/limits';
 import {
-	compactionRowsForEstimatedBudget,
 	compactionRowSelectionForEstimatedBudget,
+	holdsOnlySummaries,
 	loopMessageStructureFromRow,
 	loopMessageCompactionGroups,
 	reducedCompactionRowsAfterOutputLimit,
@@ -1987,6 +1988,13 @@ function pendingToolFromStoredRow(row: { key: string; value_json: string }): Pen
 	return { ...value, ...(row.key === 'pending_tool_v1' ? { kind: 'legacy_single_call' as const } : {}), instructionLocale: 'en', stage: 'dispatched' };
 }
 
+function compactionSelectionMetrics(selection: RuntimeCompactionSelection): Pick<CompactionMetrics, 'compactionOverBudgetFallback' | 'compactionOmitsServerToolItems'> {
+	return {
+		...(selection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
+		...(selection.omitServerToolItems ? { compactionOmitsServerToolItems: true } : {}),
+	};
+}
+
 function sameCompactionInput(previous: unknown, next: unknown): boolean {
 	const pending: [unknown, unknown][] = [[previous, next]];
 	while (pending.length) {
@@ -2021,7 +2029,7 @@ function compactionOperationBudget(): CompactionOperationBudget {
 }
 const maxStaleCompactionPlans = 8;
 type CompactionSessionContext = { id: string };
-type RuntimeCompactionSelectionOptions = CompactionSelectionOptions<LoopMessageRow> & { excludedSeqs?: ReadonlySet<number> };
+type RuntimeCompactionSelection = CompactionRowSelection<LoopMessageRow> & { omitServerToolItems: boolean };
 type FilteredProviderHistoryRows = {
 	estimates: CompactionCandidateEstimate<LoopMessageRow>[];
 	messagesBySeq: Map<number, ChatMessage>;
@@ -8138,29 +8146,16 @@ export class BotRuntime {
 			if (options.reason === 'prompt_budget' && compactionAttempts >= providerPromptCompactionMaxAttempts) {
 				throw new PromptContextCompactionLimitError(estimate.promptTokens, allowedPromptTokens, providerPromptCompactionMaxAttempts);
 			}
-			const compactionSelection =
-				options.reason === 'threshold'
-					? {
-							rows: this.compactionRowsForEstimatedBudget(
-								context,
-								budgetBot,
-								settings,
-								providerTools,
-								compactionMode,
-								requestContextWindowTokens,
-								{ excludedSeqs: deferredSeqs },
-							),
-							overBudgetFallback: false,
-						}
-					: this.compactionRowSelectionForEstimatedBudget(
-							context,
-							budgetBot,
-							settings,
-							providerTools,
-							compactionMode,
-							requestContextWindowTokens,
-							{ requireMinimumSelectedTokens: false, excludedSeqs: deferredSeqs },
-						);
+			const compactionSelection = this.compactionRowSelectionForEstimatedBudget(
+				context,
+				budgetBot,
+				settings,
+				this.compactionCandidateRows().filter(row => !deferredSeqs.has(row.seq)),
+				providerTools,
+				compactionMode,
+				requestContextWindowTokens,
+				{ requireMinimumSelectedTokens: options.reason === 'threshold' },
+			);
 			const rowsToCompact = compactionSelection.rows;
 			if (rowsToCompact.length === 0) {
 				if (options.reason === 'threshold') {
@@ -8177,7 +8172,7 @@ export class BotRuntime {
 				threshold: allowedPromptTokens,
 				...(options.reason === 'threshold' && thresholdContextEstimate ? { estimatedContextTokens: thresholdContextEstimate.totalTokens } : {}),
 				...(options.reason === 'prompt_budget' ? { allowedPromptTokens, overBudgetTokens } : {}),
-				...(options.reason === 'prompt_budget' && compactionSelection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
+				...compactionSelectionMetrics(compactionSelection),
 			}, undefined, operation);
 			if (retired?.length === 0) {
 				if (operation.startedRequests === startedBefore) compactionAttempts -= 1;
@@ -8282,85 +8277,33 @@ export class BotRuntime {
 		return null;
 	}
 
-	private compactionRowsForEstimatedBudget(
-		context: ResultRenderContext,
-		bot: RuntimeBotDocument,
-		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
-		providerTools?: ProviderToolDefinition[],
-		mode: ProviderCompactionMode = 'structured_output',
-		contextWindowTokens?: number,
-		options: RuntimeCompactionSelectionOptions = {},
-	): LoopMessageRow[] {
-		const input = this.compactionSelectionInputForEstimatedBudget(
-			context,
-			bot,
-			settings,
-			providerTools,
-			mode,
-			contextWindowTokens,
-			options,
-		);
-		return compactionRowsForEstimatedBudget(input.rows, input.limitTokens, input.options);
-	}
-
 	private compactionRowSelectionForEstimatedBudget(
 		context: ResultRenderContext,
 		bot: RuntimeBotDocument,
 		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
+		rows: readonly LoopMessageRow[],
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
-		options: RuntimeCompactionSelectionOptions = {},
-	): CompactionRowSelection<LoopMessageRow> {
-		const input = this.compactionSelectionInputForEstimatedBudget(
-			context,
-			bot,
-			settings,
-			providerTools,
-			mode,
-			contextWindowTokens,
-			options,
-		);
-		return compactionRowSelectionForEstimatedBudget(input.rows, input.limitTokens, input.options);
-	}
-
-	private compactionSelectionInputForEstimatedBudget(
-		context: ResultRenderContext,
-		bot: RuntimeBotDocument,
-		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
-		providerTools?: ProviderToolDefinition[],
-		mode: ProviderCompactionMode = 'structured_output',
-		contextWindowTokens?: number,
-		options: RuntimeCompactionSelectionOptions = {},
-	) {
+		options: Pick<CompactionSelectionOptions, 'requireMinimumSelectedTokens'> = {},
+	): RuntimeCompactionSelection {
 		const calibration = this.textTokenCalibration(settings.model);
-		const history = this.filteredProviderHistoryRowsForSelection(context, this.compactionCandidateRows(), settings, calibration);
-		const rows = history.estimates.filter(item => !options.excludedSeqs?.has(item.row.seq));
-		return {
-			rows,
-			limitTokens: this.compactionPromptTokenLimit(
-				bot,
-				rows.map((item) => item.row),
-				history.messagesBySeq,
-				calibration,
-				providerTools,
-				mode,
-				contextWindowTokens,
-			),
-			options: {
-				canIncludeRows: (selectedRows: readonly LoopMessageRow[]) =>
-					this.compactionRowsLeaveOutputBudget(
-						bot,
-						selectedRows,
-						history.messagesBySeq,
-						calibration,
-						providerTools,
-						mode,
-						contextWindowTokens,
-					),
-				requireMinimumSelectedTokens: options.requireMinimumSelectedTokens ?? true,
-			},
+		const select = (omitServerToolItems: boolean): RuntimeCompactionSelection => {
+			const { estimates, messagesBySeq } = this.filteredProviderHistoryRowsForSelection(context, rows, settings, calibration, { omitServerToolItems });
+			const limitTokens = this.compactionPromptTokenLimit(bot, rows, messagesBySeq, calibration, providerTools, mode, contextWindowTokens);
+			return {
+				...compactionRowSelectionForEstimatedBudget<LoopMessageRow>(estimates, limitTokens, {
+					canIncludeRows: selectedRows =>
+						this.compactionRowsLeaveOutputBudget(bot, selectedRows, messagesBySeq, calibration, providerTools, mode, contextWindowTokens),
+					...options,
+				}),
+				omitServerToolItems,
+			};
 		};
+		// Saved server tool results keep the request prefix cacheable, so leave them
+		// out only when the selected rows do not fit with them.
+		const selection = select(false);
+		return selection.overBudgetFallback ? select(true) : selection;
 	}
 
 	// After the active-row census reaches zero, advance the view schema version
@@ -8487,52 +8430,22 @@ export class BotRuntime {
 		let batchIndex = 0;
 		const providerTools = providerToolsForBotRound(bot, settings).tools;
 		while (remaining.length > 0) {
-			const calibration = this.textTokenCalibration(settings.model);
 			const requestContextWindowTokens = effectiveContextWindowTokensForModel(
 				settings,
 				effectiveTickSettings(bot.tickSettings).contextWindowTokens,
 			);
 			const available = remaining.filter(row => !deferred.has(row.seq));
 			if (!available.length) break;
-			const history = this.filteredProviderHistoryRowsForSelection(context, available, settings, calibration);
-			if (history.estimates.every(item => item.tokens <= 0)) break;
-			const selection = compactionRowSelectionForEstimatedBudget<LoopMessageRow>(
-				history.estimates,
-				this.compactionPromptTokenLimit(
-					bot,
-					available,
-					history.messagesBySeq,
-					calibration,
-					providerTools,
-					providerCompactionMode(settings),
-					requestContextWindowTokens,
-				),
-				{
-					canIncludeRows: (selectedRows) =>
-						this.compactionRowsLeaveOutputBudget(
-							bot,
-							selectedRows,
-							history.messagesBySeq,
-							calibration,
-							providerTools,
-							providerCompactionMode(settings),
-							requestContextWindowTokens,
-						),
-				},
+			const selection = this.compactionRowSelectionForEstimatedBudget(
+				context, bot, settings, available, providerTools, providerCompactionMode(settings), requestContextWindowTokens,
 			);
-			const batch = selection.rows;
-			if (batch.length === 0) {
-				throw new RepositoryError(
-					'bad_request',
-					'The oldest loop message group is too large to compact within the current context budget.',
-					400,
-				);
-			}
-			const selected = batch;
+			// The selection takes the first group with content even when it does not fit.
+			const selected = selection.rows;
+			if (selected.length === 0) break;
 			const compactedRows = await this.compactLoopMessageRows(context, bot, settings, runId, signal, selected, mode, {
 				...metrics,
 				...(rows.length !== selected.length ? { batchIndex } : {}),
-				...(selection.overBudgetFallback ? { compactionOverBudgetFallback: true } : {}),
+				...compactionSelectionMetrics(selection),
 			}, legacyCost, operation);
 			if (!compactedRows.length) {
 				for (const row of selected) deferred.add(row.seq);
@@ -8663,10 +8576,13 @@ export class BotRuntime {
 			const plan = planCompactionRestoration(groups, decoded);
 			providerRows = plan.rows;
 			repairs = plan.repairs;
-			const planHistory = this.filteredProviderHistoryRowsForSelection(context, providerRows, settings, calibration);
+			const planHistory = this.filteredProviderHistoryRowsForSelection(context, providerRows, settings, calibration, { omitServerToolItems: metrics.compactionOmitsServerToolItems });
 			providerRowEstimates = planHistory.estimates;
 			compactedMessages = providerRows.flatMap(row => planHistory.messagesBySeq.has(row.seq) ? [planHistory.messagesBySeq.get(row.seq)!] : []);
-			if (compactedMessages.length === 0) {
+			// The plan can hold back a group that later rows depend on. If only the
+			// summaries remain, let the caller choose other rows.
+			const onlySummariesRemain = providerRows.length < candidates.length && holdsOnlySummaries(loopMessageCompactionGroups(providerRowEstimates));
+			if (compactedMessages.length === 0 || onlySummariesRemain) {
 				discardResponse();
 				if (summaryEvent) this.replaceEventPayload(summaryEvent, {
 					...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq), status: 'skipped',
@@ -8920,6 +8836,7 @@ export class BotRuntime {
 		rows: readonly LoopMessageRow[],
 		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
 		calibration: TextTokenCalibration,
+		options: ProviderHistoryOptions = {},
 	): FilteredProviderHistoryRows {
 		const origins = legacyResultTools(rows);
 		const writers = this.agentLogStore().reasoningWritersForMessages(rows.map(row => row.seq));
@@ -8936,6 +8853,7 @@ export class BotRuntime {
 			rowsWithHistory.map(({ history }) => history),
 			providerReasoningHistoryReplay(settings),
 			{ model: settings.model, openRouter: settingsUseOpenRouter(settings) },
+			options,
 		);
 		const messagesBySeq = new Map<number, ChatMessage>();
 		for (const { message, history } of sanitized) {

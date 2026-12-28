@@ -138,6 +138,11 @@ export type ProviderReasoningReplayTarget = {
 	openRouter: boolean;
 };
 
+export type ProviderHistoryOptions = {
+	/** Leave out the saved results of OpenRouter server tools. */
+	omitServerToolItems?: boolean;
+};
+
 export type SanitizedProviderMessageSource = {
 	message: ChatMessage;
 	history: ProviderHistoryMessage | null;
@@ -155,6 +160,7 @@ export function sanitizeProviderMessageSourcesForRequest(
 	messages: readonly (ChatMessage | ProviderHistoryMessage)[],
 	reasoningReplay: ReasoningHistoryReplayPolicy,
 	reasoningTarget?: ProviderReasoningReplayTarget,
+	options: ProviderHistoryOptions = {},
 ): SanitizedProviderMessageSource[] {
 	// Removing reasoning can leave an assistant turn that said nothing and called
 	// nothing. Drop only a turn that filtering made empty, and keep tool calls and
@@ -176,6 +182,7 @@ export function sanitizeProviderMessageSourcesForRequest(
 				...(reasoningDetails?.length ? { reasoning_details: reasoningDetails } : { reasoning_details: undefined }),
 			};
 		}
+		if (options.omitServerToolItems) sanitized = withoutOpenRouterServerToolItems(sanitized);
 		return isEmptyProviderAssistantMessage(sanitized) && !isEmptyProviderAssistantMessage(message) ? [] : [{ message: sanitized, history }];
 	});
 	const sanitized = sanitizeProviderMessageSequenceForRequest(replayed.map(({ message }) => message));
@@ -206,6 +213,24 @@ export function sanitizeProviderMessageForRequest(message: ChatMessage, reasonin
 
 function isEncryptedReasoningDetail(detail: unknown): boolean {
 	return typeof detail === 'object' && detail !== null && (detail as { type?: unknown }).type === 'reasoning.encrypted';
+}
+
+/**
+ * OpenRouter returns the full result of a server tool, such as one fetched page,
+ * as an encrypted reasoning detail. Only this prefix of `data` tells it from the
+ * reasoning of the model. OpenRouter does not document the format, so do not
+ * decode it. If the prefix changes, the item is treated as model reasoning.
+ */
+function isOpenRouterServerToolItem(detail: unknown): boolean {
+	const data = isEncryptedReasoningDetail(detail) ? (detail as { data?: unknown }).data : undefined;
+	return typeof data === 'string' && data.startsWith('openrouter-server-tool.');
+}
+
+function withoutOpenRouterServerToolItems(message: ChatMessage): ChatMessage {
+	if (!message.reasoning_details?.some(isOpenRouterServerToolItem)) return message;
+	const { reasoning_details: details, ...rest } = message;
+	const kept = details.filter(detail => !isOpenRouterServerToolItem(detail));
+	return kept.length ? { ...rest, reasoning_details: kept } : rest;
 }
 
 function sanitizeProviderMessageSequenceForRequest(messages: readonly ChatMessage[]): ChatMessage[] {

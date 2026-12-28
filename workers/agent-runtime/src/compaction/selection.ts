@@ -1,11 +1,12 @@
 import type { StoredResultViewColumns } from '../runtime/result-messages';
-import type { BotInferenceSubmissionMessage } from '@bickr/shared/model';
+import type { BotInferenceSubmissionMessage, BotLoopMessageOrigin } from '@bickr/shared/model';
 import { compactionRowTokenFraction } from './limits';
 
 type ChatMessage = BotInferenceSubmissionMessage;
 
 export type CompactionMessageRow = StoredResultViewColumns & {
 	message_json: string;
+	origin: BotLoopMessageOrigin;
 };
 
 export type CompactionCandidateEstimate<Row extends CompactionMessageRow = CompactionMessageRow> = {
@@ -13,8 +14,17 @@ export type CompactionCandidateEstimate<Row extends CompactionMessageRow = Compa
 	tokens: number;
 };
 
+/** Rows that compaction retires together. */
+export type CompactionGroup<Row extends CompactionMessageRow = CompactionMessageRow> = {
+	rows: Row[];
+	tokens: number;
+	/** The only message in the group summarizes older history. */
+	isSummary: boolean;
+};
+
 export type CompactionRowSelection<Row extends CompactionMessageRow = CompactionMessageRow> = {
 	rows: Row[];
+	/** The rows do not fit the budget, and no smaller selection makes progress. */
 	overBudgetFallback: boolean;
 };
 
@@ -25,12 +35,12 @@ export type CompactionSelectionOptions<Row extends CompactionMessageRow = Compac
 
 const compactionOverBudgetFallbackMinSelectedTokens = 1_000;
 
-export function compactionRowsForEstimatedBudget<Row extends CompactionMessageRow>(
-	rows: readonly CompactionCandidateEstimate<Row>[],
-	limitTokens: number,
-	options: CompactionSelectionOptions<Row> = {},
-): Row[] {
-	return compactionRowSelectionForEstimatedBudget(rows, limitTokens, options).rows;
+/**
+ * A request that holds only summaries rewrites them. It retires no history, and
+ * each rewrite can lose detail.
+ */
+export function holdsOnlySummaries(groups: readonly CompactionGroup[]): boolean {
+	return groups.every(group => group.isSummary);
 }
 
 export function compactionRowSelectionForEstimatedBudget<Row extends CompactionMessageRow>(
@@ -41,35 +51,25 @@ export function compactionRowSelectionForEstimatedBudget<Row extends CompactionM
 	const groups = loopMessageCompactionGroups(rows);
 	const promptLimitTokens = Math.max(1, Math.floor(limitTokens));
 	const targetTokens = Math.max(1, Math.ceil(promptLimitTokens * compactionRowTokenFraction));
-	const selected: Row[] = [];
+	const selected: CompactionGroup<Row>[] = [];
 	let selectedTokens = 0;
+	const rowsOf = (chosen: readonly CompactionGroup<Row>[]) => chosen.flatMap(group => group.rows);
 	for (const group of groups) {
 		const nextTokens = selectedTokens + group.tokens;
-		const nextRows = [...selected, ...group.rows];
-		const leavesOutputBudget = options.canIncludeRows?.(nextRows) !== false;
-		if (nextTokens > promptLimitTokens || !leavesOutputBudget) {
-			if (selectedTokens < compactionOverBudgetFallbackMinSelectedTokens && group.rows.length > 0) {
-				return {
-					rows: nextRows,
-					overBudgetFallback: true,
-				};
-			}
+		const next = [...selected, group];
+		const fits = nextTokens <= promptLimitTokens && options.canIncludeRows?.(rowsOf(next)) !== false;
+		if (!fits || nextTokens >= targetTokens) {
+			const needsGroup = selectedTokens < compactionOverBudgetFallbackMinSelectedTokens || holdsOnlySummaries(selected);
 			return {
-				rows: selected,
-				overBudgetFallback: false,
+				rows: rowsOf(needsGroup ? next : selected),
+				overBudgetFallback: needsGroup && !fits,
 			};
 		}
-		if (nextTokens >= targetTokens) {
-			return {
-				rows: selectedTokens < compactionOverBudgetFallbackMinSelectedTokens ? nextRows : selected,
-				overBudgetFallback: false,
-			};
-		}
-		selected.push(...group.rows);
+		selected.push(group);
 		selectedTokens = nextTokens;
 	}
 	return {
-		rows: options.requireMinimumSelectedTokens && selectedTokens < compactionOverBudgetFallbackMinSelectedTokens ? [] : selected,
+		rows: options.requireMinimumSelectedTokens && selectedTokens < compactionOverBudgetFallbackMinSelectedTokens ? [] : rowsOf(selected),
 		overBudgetFallback: false,
 	};
 }
@@ -101,11 +101,11 @@ export function reducedCompactionRowsAfterOutputLimit<Row extends CompactionMess
 	}
 	const totalTokens = groups.reduce((total, group) => total + Math.max(0, group.tokens), 0);
 	const targetTokens = Math.max(1, Math.floor(totalTokens / 2));
-	let selectedGroups: Array<{ rows: Row[]; tokens: number }> = [];
+	let selectedGroups: CompactionGroup<Row>[] = [];
 	let selectedTokens = 0;
 	for (const group of groups) {
 		if (
-			selectedGroups.length > 0 &&
+			!holdsOnlySummaries(selectedGroups) &&
 			selectedTokens >= compactionOverBudgetFallbackMinSelectedTokens &&
 			selectedTokens + group.tokens > targetTokens
 		) {
@@ -113,7 +113,7 @@ export function reducedCompactionRowsAfterOutputLimit<Row extends CompactionMess
 		}
 		selectedGroups.push(group);
 		selectedTokens += group.tokens;
-		if (selectedTokens >= targetTokens) {
+		if (selectedTokens >= targetTokens && !holdsOnlySummaries(selectedGroups)) {
 			break;
 		}
 	}
@@ -121,7 +121,7 @@ export function reducedCompactionRowsAfterOutputLimit<Row extends CompactionMess
 		selectedGroups = groups.slice(0, -1);
 	}
 	const reducedTokens = selectedGroups.reduce((total, group) => total + Math.max(0, group.tokens), 0);
-	if (reducedTokens < compactionOverBudgetFallbackMinSelectedTokens) {
+	if (reducedTokens < compactionOverBudgetFallbackMinSelectedTokens || holdsOnlySummaries(selectedGroups)) {
 		return estimates.map(({ row }) => row);
 	}
 	return selectedGroups.flatMap((group) => group.rows);
@@ -129,8 +129,8 @@ export function reducedCompactionRowsAfterOutputLimit<Row extends CompactionMess
 
 export function loopMessageCompactionGroups<Row extends CompactionMessageRow>(
 	rows: readonly CompactionCandidateEstimate<Row>[],
-): Array<{ rows: Row[]; tokens: number }> {
-	const groups: Array<{ rows: Row[]; tokens: number }> = [];
+): CompactionGroup<Row>[] {
+	const groups: CompactionGroup<Row>[] = [];
 	const pending: Row[] = [];
 	for (let index = 0; index < rows.length; index += 1) {
 		const current = rows[index]!;
@@ -165,7 +165,7 @@ export function loopMessageCompactionGroups<Row extends CompactionMessageRow>(
 			groupRows = [...pending, ...groupRows];
 			pending.length = 0;
 		}
-		groups.push({ rows: groupRows, tokens });
+		groups.push({ rows: groupRows, tokens, isSummary: current.row.origin === 'compaction' || current.row.origin === 'legacy_migration' });
 	}
 	return groups;
 }

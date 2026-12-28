@@ -52,7 +52,7 @@ describe('filtered compaction selection', () => {
 			}) as typeof storage.sql.exec);
 			const runtime = runtimeForSelection(storage);
 
-			const selection = runtime.compactionRowSelectionForEstimatedBudget(testResultContext, fixture(), settings, [], 'structured_output', contextWindowTokensMin);
+			const selection = runtime.compactionRowSelectionForEstimatedBudget(testResultContext, fixture(), settings, runtime.activeProviderHistoryLoopMessageRows(), [], 'structured_output', contextWindowTokensMin);
 
 			expect(selection.rows.length).toBeGreaterThan(100);
 			expect(queries.filter(query => query.includes('json_extract(a.attribution_json'))).toHaveLength(1);
@@ -85,7 +85,7 @@ describe('filtered compaction selection', () => {
 			const rawEstimate = estimateChatMessageTokens(JSON.parse(store.loopMessageRow(foreign.seq)!.message_json), calibration);
 			expect(largeEstimate.tokens).toBe(estimateChatMessageTokens({ role: 'assistant', content: 'Foreign response.' }, calibration));
 			expect(rawEstimate).toBeGreaterThan(largeEstimate.tokens + 10_000);
-			const selection = runtime.compactionRowSelectionForEstimatedBudget(testResultContext, fixture(), settings, [], 'structured_output', contextWindowTokensMin, { requireMinimumSelectedTokens: false });
+			const selection = runtime.compactionRowSelectionForEstimatedBudget(testResultContext, fixture(), settings, rows, [], 'structured_output', contextWindowTokensMin);
 			expect(selection.rows.map(row => row.seq)).toEqual(rows.map(row => row.seq));
 		} finally { storage.database.close(); }
 	});
@@ -97,7 +97,7 @@ function runtimeForSelection(storage: RuntimeTestStorage) {
 		filteredProviderHistoryRowsForSelection(context: typeof testResultContext, rows: import('../types').LoopMessageRow[], settings: SelectionSettings, calibration: TextTokenCalibration): {
 			estimates: Array<{ row: import('../types').LoopMessageRow; tokens: number }>;
 		};
-		compactionRowSelectionForEstimatedBudget(context: typeof testResultContext, bot: RuntimeBotDocument, settings: SelectionSettings, tools: [], mode: 'structured_output', contextWindow: number, options?: { requireMinimumSelectedTokens?: boolean }): {
+		compactionRowSelectionForEstimatedBudget(context: typeof testResultContext, bot: RuntimeBotDocument, settings: SelectionSettings, rows: import('../types').LoopMessageRow[], tools: [], mode: 'structured_output', contextWindow: number): {
 			rows: import('../types').LoopMessageRow[];
 		};
 	};

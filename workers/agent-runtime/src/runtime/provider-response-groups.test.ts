@@ -1,6 +1,6 @@
 import { testResultContext } from './result-render-context.test-support';
 import { botText } from '../localization';
-import { compactionRowsForEstimatedBudget } from '../compaction/selection';
+import { compactionRowSelectionForEstimatedBudget } from '../compaction/selection';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, LoopMessageGroupEntry, ToolCall } from '../types';
 import { AgentLogStore } from './agent-log-store';
@@ -47,8 +47,8 @@ describe('provider response groups', () => {
 		const first = store.appendProviderToolResult(testResultContext, ...pair('first'), null);
 		store.appendProviderToolResult(testResultContext, ...pair('second'), first.seq);
 		store.appendLoopMessage(testResultContext, 'later', { role: 'user', content: 'New visit.' }, 'synthetic_context');
-		const rows = store.loopMessagesAfter(testResultContext, 0).map((message) => ({ row: { seq: message.seq, message_json: JSON.stringify(message.message) }, tokens: 1000 }));
-		const selected = compactionRowsForEstimatedBudget(rows, 2500, { requireMinimumSelectedTokens: false });
+		const rows = store.loopMessagesAfter(testResultContext, 0).map((message) => ({ row: { seq: message.seq, origin: message.origin, message_json: JSON.stringify(message.message) }, tokens: 1000 }));
+		const selected = compactionRowSelectionForEstimatedBudget(rows, 2500, { requireMinimumSelectedTokens: false }).rows;
 		expect(selected.map((row) => row.seq)).toEqual([1]);
 	});
 
