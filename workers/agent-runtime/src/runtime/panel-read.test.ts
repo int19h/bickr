@@ -121,6 +121,7 @@ describe('panel message read', () => {
 		const sessionId = logs.startSession('run-live', { kind: 'manual' });
 		const compactionId = logs.begin({ runId: 'run-live', eventSeq: 22, purpose: 'compaction', sessionId });
 		logs.startAttempt(compactionId, 'SECRET-COMPACTION-BODY');
+		logs.linkErrorToLastCompaction(diagnostic.seq, 'run-live');
 		const runtime = runtimeFor(storage, new RuntimeEventsStore(storage), async () => ({ botId: 'participant', enabled: true, status: 'idle' as const }));
 		runtime.agentLogs = logs;
 		runtime.runtimeMessageStore = () => messages;
@@ -165,7 +166,7 @@ describe('panel message read', () => {
 			expect(compaction.notice).toMatchObject({ sessionId, requestCount: 1, attemptCount: 1, outcome: { kind: 'pending' } });
 			expect(typeof compaction.notice.createdAt).toBe('string');
 			const diagnosticNotice = body.entries.find((entry: { kind: string; notice?: { messageSeq?: number } }) => entry.kind === 'notice' && entry.notice?.messageSeq === diagnostic.seq);
-			expect(diagnosticNotice.notice).toMatchObject({ kind: 'runtime_error', message: 'diagnostic-row-text', messageSeq: diagnostic.seq });
+			expect(diagnosticNotice.notice).toMatchObject({ kind: 'runtime_error', message: 'diagnostic-row-text', messageSeq: diagnostic.seq, sessionId });
 		}
 		expect(legacy.entries.some((entry: { kind: string; message?: { seq: number } }) => entry.kind === 'message' && entry.message?.seq === visible.seq)).toBe(true);
 	});

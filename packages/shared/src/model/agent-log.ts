@@ -77,7 +77,9 @@ export type AgentLogCompactionSession = {
 	requests: AgentLogRequest[];
 };
 export type AgentLogNotice =
-	| { kind: 'runtime_error' | 'dropped_output'; message: string; messageSeq: number }
+	// The session names the compaction that the error is about, while the log keeps it.
+	| { kind: 'runtime_error'; message: string; messageSeq: number; sessionId: string | null }
+	| { kind: 'dropped_output'; message: string; messageSeq: number }
 	| { kind: 'request_failed'; requestId: string; attempts: AgentLogAttemptSummary }
 	| { kind: 'compaction_started'; sessionId: string; outcome: AgentLogCompactionOutcome; createdAt: string; requestCount: number; attemptCount: number };
 export type AgentLogEntry =

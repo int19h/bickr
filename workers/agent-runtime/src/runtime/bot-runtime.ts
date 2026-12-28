@@ -5712,6 +5712,10 @@ export class BotRuntime {
 		for (const log of logs) {
 			this.recordLoopMessageLog(loopMessage.seq, log.kind, log.text);
 		}
+		// Each compaction of this visit can succeed and still leave too much context.
+		if (typeof cause !== 'string' && (cause.kind === 'prompt_context_compaction_limit' || cause.kind === 'prompt_context_budget_exceeded')) {
+			this.agentLogStore().linkErrorToLastCompaction(loopMessage.seq, runId);
+		}
 		return this.appendEvent(runId, 'tick_failed', { ...payload, message, ...(options.cause ? { cause } : {}) });
 	}
 
@@ -9933,8 +9937,9 @@ function panelCompactionOutcome(outcome: AgentLogCompactionOutcome): AgentLogCom
 function panelNotice(notice: AgentLogNotice): AgentLogNotice {
 	switch (notice.kind) {
 		case 'runtime_error':
+			return { kind: 'runtime_error', message: notice.message, messageSeq: notice.messageSeq, sessionId: notice.sessionId };
 		case 'dropped_output':
-			return { kind: notice.kind, message: notice.message, messageSeq: notice.messageSeq };
+			return { kind: 'dropped_output', message: notice.message, messageSeq: notice.messageSeq };
 		case 'request_failed':
 			return { kind: 'request_failed', requestId: notice.requestId, attempts: panelAttemptSummary(notice.attempts) };
 		case 'compaction_started':

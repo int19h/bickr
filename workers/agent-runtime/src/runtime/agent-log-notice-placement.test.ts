@@ -8,6 +8,7 @@ import { RuntimeMessageStore } from './message-store';
 import { testResultContext } from './result-render-context.test-support';
 import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
 import { botText } from '../localization';
+import type { RuntimeErrorCause } from '@bickr/shared/runtime-errors';
 
 let storage: RuntimeTestStorage;
 let store: AgentLogStore;
@@ -53,6 +54,21 @@ function compactionRig(split = false, failure: 'always' | 'second' | null = null
 		if (manual) await runtime.compactLoopMessageRowsInBatches(...args, 'manual', {});
 		else await runtime.compactLoopMessageRows(...args, 'auto', { allowedPromptTokens: 1000 });
 	};
+}
+
+const limitCause = { kind: 'prompt_context_compaction_limit' as const, promptTokens: 200, allowedPromptTokens: 100, attempts: 3 };
+
+function failVisit(run: string, cause: RuntimeErrorCause | string = limitCause): void {
+	const events = new RuntimeEventsStore(storage);
+	Object.assign(Object.create(BotRuntime.prototype), {
+		state: { storage }, agentLogs: store, broadcast: vi.fn(), broadcastControl: vi.fn(), appendEvent: events.appendEvent.bind(events),
+	}).recordTickFailure(testResultContext, run, { message: 'The visit failed.' }, [], { cause });
+}
+
+function errorSessions(source: number | null = null): Array<string | null> {
+	const page = messages.loopMessagePageIndex().descriptors.find(item => item.sourceCompactionSeq === source)!.page;
+	return store.entries(messages.loopMessagesPage(testResultContext, { page }).messages, source)
+		.flatMap(entry => entry.kind === 'notice' && entry.notice.kind === 'runtime_error' ? [entry.notice.sessionId] : []);
 }
 
 function closeActiveWithoutSession(): number {
@@ -368,5 +384,86 @@ describe('agent-log notice placement and lifetime', () => {
 			expect(sessionIdsOn(descriptor.sourceCompactionSeq)).toEqual(descriptor.sourceCompactionSeq === summary ? [sessionId] : []);
 		}
 		expect(store.session(sessionId).requests).toHaveLength(1);
+	});
+});
+
+describe('session link of a context budget error', () => {
+	const sessionsOf = (run: string) => storage.sql.exec<{ id: string }>('SELECT id FROM compaction_sessions WHERE run_id = ? ORDER BY rowid', run).toArray().map(row => row.id);
+
+	it.each([limitCause, { kind: 'prompt_context_budget_exceeded' as const, promptTokens: 200, allowedPromptTokens: 100 }])('names the last compaction of the visit for $kind', async cause => {
+		const compact = compactionRig();
+		append('Older visit');
+		await compact('older', false);
+		for (const content of ['First', 'Second']) {
+			append(content);
+			await compact('visit', false);
+		}
+		store.settleSession(store.startSession('visit', { kind: 'admission' }), { kind: 'skipped' });
+		failVisit('visit', cause);
+		const sessions = sessionsOf('visit');
+		expect(sessions).toHaveLength(3);
+		expect(errorSessions()).toEqual([sessions[1]]);
+	});
+
+	it('has no link without a compaction in the visit or for another failure', async () => {
+		append('Older visit');
+		await compactionRig()('older', false);
+		failVisit('visit');
+		append('New reply');
+		await compactionRig()('visit', false);
+		failVisit('visit', { kind: 'service_busy' });
+		failVisit('visit', 'Unexpected failure.');
+		expect(errorSessions()).toEqual([null, null]);
+	});
+
+	it('drops the link when the session is no longer retained', async () => {
+		append('Old reply');
+		await compactionRig()('visit', false);
+		failVisit('visit');
+		store.settleDeletedLoopMessages(storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE origin != 'runtime_error'").toArray().map(row => row.seq));
+		expect(sessionsOf('visit')).toEqual([]);
+		expect(errorSessions()).toEqual([null]);
+	});
+
+	it.each(['never', 'at once', 'later'])('does not change where notices appear or how long they stay when summaries are restored %s', async restored => {
+		const latestSummary = () => storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE origin = 'compaction' AND deleted_at IS NULL ORDER BY seq DESC LIMIT 1").one().seq;
+		const outcome = async (linked: boolean) => {
+			const compact = compactionRig();
+			append('First');
+			await compact('visit', false);
+			failVisit('visit');
+			if (!linked) storage.sql.exec("UPDATE loop_messages SET session_id = NULL WHERE origin = 'runtime_error'");
+			if (restored === 'at once') messages.softDeleteLoopMessage(latestSummary());
+			const placed: string[][] = [];
+			const record = () => {
+				const order = storage.sql.exec<{ id: string }>('SELECT id FROM compaction_sessions ORDER BY rowid').toArray().map(row => row.id);
+				placed.push(messages.loopMessagePageIndex().descriptors.map(page => sessionIdsOn(page.sourceCompactionSeq).map(id => order.indexOf(id)).join()));
+			};
+			record();
+			for (let index = 0; index < 5; index++) {
+				append(`Later ${index}`);
+				await compact(`later-${index}`, false);
+				record();
+				if (index === 0 && restored === 'later') {
+					messages.softDeleteLoopMessage(latestSummary());
+					record();
+					// Leave the error row as the only restored history of its session.
+					for (const row of messages.activeLoopMessageRows()) if (row.origin !== 'runtime_error') messages.softDeleteLoopMessage(row.seq);
+					record();
+				}
+			}
+			for (const days of [30, 400]) {
+				store.prune(messages, new Date(Date.now() + days * 86_400_000));
+				record();
+			}
+			return placed;
+		};
+		const linked = await outcome(true);
+		storage.database.close();
+		storage = createRuntimeTestStorage();
+		storage.database.exec(runtimeSchema);
+		store = new AgentLogStore(storage);
+		messages = new RuntimeMessageStore(storage);
+		expect(linked).toEqual(await outcome(false));
 	});
 });

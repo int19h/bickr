@@ -205,7 +205,7 @@ describe('Loop cards', () => {
 	});
 	it('renders every notice and the fallback without a card or info button', () => {
 		render([
-			{ kind: 'notice', position: 1, notice: { kind: 'runtime_error', message: 'A runtime error', messageSeq: 1 } },
+			{ kind: 'notice', position: 1, notice: { kind: 'runtime_error', message: 'A runtime error', messageSeq: 1, sessionId: null } },
 			{ kind: 'notice', position: 2, notice: { kind: 'dropped_output', message: 'Invalid content', messageSeq: 2 } },
 			{ kind: 'notice', position: 3, notice: { kind: 'request_failed', requestId: 'failed', attempts: { count: 5, failures: [] } } },
 			{ kind: 'notice', position: 4, notice: { kind: 'future' } } as unknown as AgentLogEntry,
@@ -222,6 +222,15 @@ describe('Loop cards', () => {
 			expect(container.textContent).toContain(text);
 		act(() => [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('No response'))!.click());
 		expect(actions.onRequest).toHaveBeenCalledWith('failed', true);
+	});
+	it('opens the session log of the compaction behind an error', () => {
+		const error = (sessionId: string | null): AgentLogEntry => ({ kind: 'notice', position: 1, notice: { kind: 'runtime_error', message: 'The context is too large.', messageSeq: 1, sessionId } });
+		const link = () => [...container.querySelectorAll('.agent-log-notice button')].find((button) => button.textContent === 'Open the session log') as HTMLButtonElement | undefined;
+		render([error(null)]);
+		expect(link()).toBeUndefined();
+		render([error('last-session')]);
+		act(() => link()!.click());
+		expect(actions.onSession).toHaveBeenCalledWith('last-session');
 	});
 	it.each(['pending', 'succeeded', 'failed', 'partial', 'skipped', 'future'])('renders the compaction outcome %s', (kind) => {
 		const outcome = { ...sessionFixture.outcome, kind } as typeof sessionFixture.outcome;
