@@ -107,7 +107,7 @@ describe('visible compaction groups', () => {
 		} finally { storage.database.close(); }
 	});
 
-	it('propagates an output limit without retrying a trailing removed turn', async () => {
+	it('does not count a trailing removed turn as a smaller retry after an output limit', async () => {
 		for (const trailing of [false, true]) {
 			const storage = createRuntimeTestStorage();
 			storage.database.exec(runtimeSchema);
@@ -123,7 +123,9 @@ describe('visible compaction groups', () => {
 				});
 				await expect(runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'run', new AbortController().signal, store.activeLoopMessageRows(), 'auto', {}))
 					.rejects.toBeInstanceOf(ProviderCompactionOutputLimitError);
-				expect(requests).toHaveLength(1);
+				// The second request has a larger output limit and the same visible turn.
+				expect(requests).toHaveLength(2);
+				expect(requests[1]).toEqual(requests[0]);
 				expect(store.activeLoopMessageRows()).toHaveLength(trailing ? 2 : 1);
 			} finally { storage.database.close(); }
 		}
@@ -161,8 +163,7 @@ describe('visible compaction groups', () => {
 				if (requests.length === 1) throw new ProviderCompactionOutputLimitError('{}', 'length', 'max_output_tokens');
 				return { content: 'Unsupported summary.', compactionReasoning: { selection: { kind: 'none' } } };
 			});
-			await expect(runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'run', new AbortController().signal, store.activeLoopMessageRows(), 'auto', {}))
-				.rejects.toBeInstanceOf(ProviderCompactionOutputLimitError);
+			expect(await runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'run', new AbortController().signal, store.activeLoopMessageRows(), 'auto', {})).toEqual([]);
 			expect(requests).toHaveLength(1);
 			expect(store.activeLoopMessageRows()).toHaveLength(1);
 			expect(store.activeLoopMessageRows()[0]!.origin).toBe('provider_response');

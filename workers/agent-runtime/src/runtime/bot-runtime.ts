@@ -160,6 +160,7 @@ import {
 	effectiveCompactionModeForModel,
 	effectiveReasoningEffortForModel,
 	effectiveContextWindowForModel,
+	modelContextWindowTokensForModel,
 	effectiveToolCallsForModel,
 	modelSupportsPromptCacheControl,
 	reasoningHistoryReplayPolicyForModel,
@@ -353,6 +354,7 @@ import {
 	fallbackTokensPerCharacter,
 	maxCalibratedTokensPerCharacter,
 	minCalibratedTokensPerCharacter,
+	providerCompactionLargerCompletionTokens,
 	providerCompactionMaxCompletionTokensForRequest,
 	providerCompactionMaxPromptEstimateTokens,
 	providerCompactionRequiredCompletionTokens,
@@ -8560,13 +8562,14 @@ export class BotRuntime {
 		let providerRows: LoopMessageRow[];
 		let repairs: CompactionResultRow[];
 		let outputLimitShrinkAttempts = 0;
+		// One compaction sends at most one larger request. It applies only to the
+		// input that reached the limit, not to a new plan after a history change.
+		let largerOutput: { input: unknown; maxCompletionTokens: number } | null = null;
 		let stalePlans = 0;
 		let successfulInput: unknown;
 		const calibration = this.textTokenCalibration(settings.model);
-		const requestContextWindowTokens = effectiveContextWindowTokensForModel(
-			settings,
-			effectiveTickSettings(bot.tickSettings).contextWindowTokens,
-		);
+		const configuredContextWindowTokens = effectiveTickSettings(bot.tickSettings).contextWindowTokens;
+		const requestContextWindowTokens = effectiveContextWindowTokensForModel(settings, configuredContextWindowTokens);
 		const compactionMode = providerCompactionMode(settings);
 		let compactionReasoning: CompactionAttemptReasoningState | undefined;
 		const historyChanged = () => {
@@ -8637,18 +8640,22 @@ export class BotRuntime {
 			);
 			const compactionResponseFormat = providerCompactionResponseFormat(settings.text, baseLimits.maxLength, compactionMode);
 			const overBudgetFallback = metrics.compactionOverBudgetFallback === true;
+			const input = { messages: compactionMessages, tools: compactionTools, responseFormat: compactionResponseFormat };
+			const firstMaxCompletionTokens = overBudgetFallback
+				? providerCompactionRequiredCompletionTokens(baseLimits)
+				: providerCompactionMaxCompletionTokensForRequest(
+						requestContextWindowTokens,
+						compactionMessages,
+						compactionTools,
+						calibration,
+						compactionResponseFormat,
+					);
 			compactionLimits = {
 				...baseLimits,
 				replacedContextCharacters: chatMessagesCharacterCount(contextMessages),
-				maxCompletionTokens: overBudgetFallback
-					? providerCompactionRequiredCompletionTokens(baseLimits)
-					: providerCompactionMaxCompletionTokensForRequest(
-							requestContextWindowTokens,
-							compactionMessages,
-							compactionTools,
-							calibration,
-							compactionResponseFormat,
-						),
+				maxCompletionTokens: largerOutput && sameCompactionInput(largerOutput.input, input)
+					? largerOutput.maxCompletionTokens
+					: firstMaxCompletionTokens,
 			};
 			compactionEventPayload = {
 				fromSeq: providerRows[0]?.seq,
@@ -8667,10 +8674,6 @@ export class BotRuntime {
 				compactionReasoning: compactionReasoningDiagnostic(compactionReasoning),
 				...(outputLimitShrinkAttempts > 0 ? { outputLimitShrinkAttempts } : {}),
 				...(overBudgetFallback ? { overBudgetFallback: true } : {}),
-			};
-			const input = {
-				messages: compactionMessages, tools: compactionTools, responseFormat: compactionResponseFormat,
-				maxCompletionTokens: compactionLimits.maxCompletionTokens,
 			};
 			if (!response || !sameCompactionInput(successfulInput, input)) {
 				discardResponse();
@@ -8713,13 +8716,26 @@ export class BotRuntime {
 								content: deterministicCompactionSummary('', recentActivity),
 							};
 				} catch (error) {
-					const reducedRows = isProviderCompactionOutputLimitFailure(error)
-						? reducedCompactionRowsAfterOutputLimit(providerRowEstimates)
-						: providerRows;
-					if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
-						outputLimitShrinkAttempts += 1;
-						candidates = reducedRows;
-						continue;
+					if (isProviderCompactionOutputLimitFailure(error)) {
+						const reducedRows = reducedCompactionRowsAfterOutputLimit(providerRowEstimates);
+						if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
+							outputLimitShrinkAttempts += 1;
+							candidates = reducedRows;
+							continue;
+						}
+						// The same rows would reach the same limit on every later visit.
+						const largerMaxCompletionTokens = providerCompactionLargerCompletionTokens(
+							configuredContextWindowTokens,
+							modelContextWindowTokensForModel(settings.model, settingsUseOpenRouter(settings)),
+							compactionMessages,
+							compactionTools,
+							calibration,
+							compactionResponseFormat,
+						);
+						if (!largerOutput && largerMaxCompletionTokens > compactionLimits.maxCompletionTokens) {
+							largerOutput = { input, maxCompletionTokens: largerMaxCompletionTokens };
+							continue;
+						}
 					}
 					const failedReasoning = failedCompactionReasoningDiagnostic(error);
 					this.replaceEventPayload(summaryEvent, {

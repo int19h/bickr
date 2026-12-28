@@ -157,6 +157,33 @@ export function providerCompactionMaxCompletionTokensForRequest(
 	);
 }
 
+/**
+ * The output limit for the one larger request that follows an output limit.
+ * The first limit can come from the configured summary length, but a model can
+ * write a longer summary or reason first. The configured window is a budget, so
+ * this request can go over it, but only within the real context of the model.
+ * If that context is unknown, the configured window is the only safe bound.
+ */
+export function providerCompactionLargerCompletionTokens(
+	configuredContextWindowTokens: number,
+	modelContextWindowTokens: number | undefined,
+	messages: readonly ChatMessage[],
+	providerTools: readonly ProviderToolDefinition[],
+	calibration: TextTokenCalibration,
+	responseFormat?: ProviderJsonSchemaResponseFormat,
+): number {
+	return Math.min(
+		Math.max(1, Math.floor(configuredContextWindowTokens / 2)),
+		providerCompactionMaxCompletionTokensForRequest(
+			modelContextWindowTokens ?? configuredContextWindowTokens,
+			messages,
+			providerTools,
+			calibration,
+			responseFormat,
+		),
+	);
+}
+
 export function providerCompactionRequiredCompletionTokens(limits: Pick<ProviderCompactionSummaryLimits, 'maxSummaryTokens'>): number {
 	return Math.max(1, Math.ceil(limits.maxSummaryTokens + providerPromptEstimateSafetyTokens));
 }
