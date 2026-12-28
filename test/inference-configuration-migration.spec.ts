@@ -1023,7 +1023,7 @@ describe("restartable inference graph migration", () => {
 	it.each([
 		{
 			name: "current",
-			model: "google/gemini-3.1-flash-image",
+			model: "google/gemini-nano-banana-3",
 			expectedOverride: { kind: "target_default" },
 		},
 		{

@@ -31,7 +31,7 @@ const generatedOpenRouterImageModelConfig = new Map<string, OpenRouterImageModel
 );
 
 export const defaultAvatarImageGenerationSettings = {
-	model: "google/gemini-3.1-flash-image",
+	model: "google/gemini-nano-banana-3",
 	aspectRatio: "1:1",
 	imageSize: "1K",
 } as const satisfies Pick<BotImageGenerationSettings, "model" | "aspectRatio" | "imageSize">;

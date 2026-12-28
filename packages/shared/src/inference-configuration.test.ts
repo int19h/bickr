@@ -432,10 +432,10 @@ describe("canonical inference configuration resolution", () => {
 		const resolution = resolveInferenceConfiguration([selected, account]);
 		expect(resolution.raw.imageAspectRatio).toMatchObject({ state: "target_default" });
 		expect(resolveImageSettingsForTarget(resolution.effective.image, "participant")).toMatchObject({
-			model: "google/gemini-3.1-flash-image", aspectRatio: "1:1", imageSize: "1K", temperature: 0.44,
+			model: "google/gemini-nano-banana-3", aspectRatio: "1:1", imageSize: "1K", temperature: 0.44,
 		});
 		expect(resolveImageSettingsForTarget(resolution.effective.image, "world")).toMatchObject({
-			model: "google/gemini-3.1-flash-image", aspectRatio: "21:9", imageSize: "1K", temperature: 0.44,
+			model: "google/gemini-nano-banana-3", aspectRatio: "21:9", imageSize: "1K", temperature: 0.44,
 		});
 
 		const custom = node("custom", "custom", account.id, {
