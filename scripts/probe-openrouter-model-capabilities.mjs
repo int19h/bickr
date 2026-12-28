@@ -929,7 +929,10 @@ async function fetchOpenRouterTextModels(apiKey) {
 			const supportedParameters = stringArray(record.supported_parameters);
 			const mediaGeneratorWithoutTools = (outputModalities.includes("audio") || outputModalities.includes("video")) &&
 				!supportedParameters.includes("tools");
-			return id && outputModalities.includes("text") && !mediaGeneratorWithoutTools
+			// :tee is the same model in a protected enclave at a higher price, usually
+			// from one provider. Leave it out; an owner can still type its ID.
+			const teeVariant = id.endsWith(":tee");
+			return id && !teeVariant && outputModalities.includes("text") && !mediaGeneratorWithoutTools
 				? {
 						id,
 						contextLength: modelContextLengthForModel(record),

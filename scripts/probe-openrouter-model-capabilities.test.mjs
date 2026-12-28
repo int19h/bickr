@@ -581,6 +581,18 @@ describe('incremental probe evidence', () => {
 		});
 	});
 
+	it('skips tee variants while measuring their ordinary model rows', async () => {
+		const ordinary = { id: 'vendor/model' };
+		const tee = { id: 'vendor/model:tee' };
+		await fixture([ordinary, tee, free], successful, async ({ run, requests, endpointRequests }) => {
+			const { rows } = await run('full', ['--mode', 'full']);
+			expect([...rows.keys()]).toEqual([ordinary.id, free.id].sort());
+			expect(endpointRequests).toEqual([ordinary.id]);
+			expect(requests.length).toBeGreaterThan(0);
+			expect(requests.every(({ model }) => model === ordinary.id)).toBe(true);
+		});
+	});
+
 	it('gives each named model the same requests, row and evidence as a full remeasurement', async () => {
 		const first = { id: 'anthropic/claude-refresh-fixture' };
 		const second = { id: '~vendor/new-default', providers: [], mandatory: true };

@@ -1005,7 +1005,7 @@ describe("Meta-served Muse request rules", () => {
 		}
 	});
 
-	it.each(["meta/muse-spark-open", "meta/muse-glimmer-1.5", "meta/muse-glimmer-30b", "~meta/muse-spark-open:nitro", "meta/muse-glimmer-30b:batch"])("keeps open-weight Muse defaults for %s", (model) => {
+	it.each(["meta/muse-spark-open", "meta/muse-glimmer-1.5", "meta/muse-glimmer-1.5:tee", "meta/muse-glimmer-30b", "~meta/muse-spark-open:nitro", "meta/muse-glimmer-30b:batch"])("keeps open-weight Muse defaults for %s", (model) => {
 		expect(reasoningHistoryReplayPolicyForModel(model, true)).toEqual({ kind: "replay_all" });
 		expect(structuredCompactionToolsPolicyForModel(model, true, false)).toEqual({ kind: "retain_tools_and_disable" });
 		expect(tokenProbeCompletionTokensForModel(model, true, false)).toBe(1);
