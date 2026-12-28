@@ -43,6 +43,32 @@ describe('compaction selection after an existing summary', () => {
 		expect(selection.overBudgetFallback).toBe(false);
 	});
 
+	it.each([
+		['reaches 70% of the budget', 14_000], ['exceeds 70% of the budget', 16_000], ['exceeds the budget', 30_000],
+	])('takes later history when the summary itself %s', (_case, tokens) => {
+		const selection = compactionRowSelectionForEstimatedBudget([summary(tokens), estimate('reply', 100), estimate('page', 50_000)], 20_000);
+		expect(names(selection.rows)).toEqual(['summary', 'reply']);
+		expect(selection.overBudgetFallback).toBe(tokens > 20_000);
+	});
+
+	it('takes later history when a run of summaries exceeds 70% of the budget', () => {
+		const selection = compactionRowSelectionForEstimatedBudget([summary(8_000, 'first'), summary(8_000, 'second'), summary(1_000, 'third'), estimate('reply', 100), estimate('page', 50_000)], 20_000);
+		expect(names(selection.rows)).toEqual(['first', 'second', 'third', 'reply']);
+		expect(selection.overBudgetFallback).toBe(false);
+	});
+
+	it('fills 70% of the room that the summary leaves', () => {
+		const replies = Array.from({ length: 10 }, (_, index) => estimate(`reply ${index}`, 1_000));
+		const selection = compactionRowSelectionForEstimatedBudget([summary(15_000), ...replies], 20_000);
+		expect(names(selection.rows)).toEqual(['summary', 'reply 0', 'reply 1', 'reply 2']);
+		expect(selection.overBudgetFallback).toBe(false);
+	});
+
+	it('merges only the summaries that fit when nothing follows them', () => {
+		const selection = compactionRowSelectionForEstimatedBudget([summary(8_000, 'first'), summary(8_000, 'second'), summary(8_000, 'third')], 20_000);
+		expect(names(selection.rows)).toEqual(['first', 'second']);
+	});
+
 	it('still selects a summary that has no later history', () => {
 		expect(names(compactionRowSelectionForEstimatedBudget([summary(1_400)], 20_000).rows)).toEqual(['summary']);
 	});
@@ -75,6 +101,8 @@ describe('compaction reduction after an output limit', () => {
 		expect(names(reducedCompactionRowsAfterOutputLimit(rows))).toEqual(['summary', 'page']);
 		const longer = [...rows, estimate('later', 6_000)];
 		expect(names(reducedCompactionRowsAfterOutputLimit(longer))).toEqual(['summary', 'page']);
+		const largeSummaries = [summary(9_000, 'first'), summary(9_000, 'second'), estimate('reply', 100), estimate('later', 100)];
+		expect(names(reducedCompactionRowsAfterOutputLimit(largeSummaries))).toEqual(['first', 'second', 'reply']);
 	});
 
 	it('still halves history without a summary', () => {

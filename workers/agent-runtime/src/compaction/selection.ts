@@ -57,15 +57,20 @@ export function compactionRowSelectionForEstimatedBudget<Row extends CompactionM
 ): CompactionRowSelection<Row> {
 	const groups = loopMessageCompactionGroups(rows);
 	const promptLimitTokens = Math.max(1, Math.floor(limitTokens));
-	const targetTokens = Math.max(1, Math.ceil(promptLimitTokens * compactionRowTokenFraction));
+	// The summaries at the start are rewritten, not retired. While history follows
+	// them, do not stop inside them, and do not let them use up the target. If a
+	// long summary did, each request would rewrite it to retire one short message.
+	const firstHistoryIndex = groups.findIndex(group => !group.isSummary);
+	const summaryTokens = groups.slice(0, Math.max(0, firstHistoryIndex)).reduce((total, group) => total + group.contextTokens, 0);
+	const targetTokens = Math.max(1, summaryTokens + Math.ceil(Math.max(0, promptLimitTokens - summaryTokens) * compactionRowTokenFraction));
 	const selected: CompactionGroup<Row>[] = [];
 	let selectedTokens = 0;
 	const rowsOf = (chosen: readonly CompactionGroup<Row>[]) => chosen.flatMap(group => group.rows);
-	for (const group of groups) {
+	for (const [index, group] of groups.entries()) {
 		const nextTokens = selectedTokens + group.contextTokens;
 		const next = [...selected, group];
 		const fits = nextTokens <= promptLimitTokens && options.canIncludeRows?.(rowsOf(next)) !== false;
-		if (!fits || nextTokens >= targetTokens) {
+		if (index >= firstHistoryIndex && (!fits || nextTokens >= targetTokens)) {
 			const needsGroup = selectedTokens < compactionOverBudgetFallbackMinSelectedTokens || holdsOnlySummaries(selected);
 			return {
 				rows: rowsOf(needsGroup ? next : selected),

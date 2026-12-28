@@ -409,6 +409,8 @@ describe('session link of a context budget error', () => {
 		append('Older visit');
 		await compactionRig()('older', false);
 		failVisit('visit');
+		// The next compaction moves this error to an older page.
+		expect(errorSessions()).toEqual([null]);
 		append('New reply');
 		await compactionRig()('visit', false);
 		failVisit('visit', { kind: 'service_busy' });

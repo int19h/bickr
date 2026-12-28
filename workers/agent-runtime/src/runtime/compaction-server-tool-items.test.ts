@@ -20,7 +20,9 @@ const modelReasoning = { type: 'reasoning.encrypted', data: 'MODEL_REASONING', f
 let storage: RuntimeTestStorage;
 let store: RuntimeMessageStore;
 let log: AgentLogStore;
+let tickSettings: NonNullable<RuntimeBotDocument['tickSettings']>;
 beforeEach(() => {
+	tickSettings = { ...defaultTickSettings, contextWindowTokens: 40_000 };
 	storage = createRuntimeTestStorage();
 	storage.database.exec(runtimeSchema);
 	store = new RuntimeMessageStore(storage);
@@ -35,7 +37,7 @@ function participant(): RuntimeBotDocument {
 		homeWorldId: 'world', homeWorldHandle: 'home', handle: 'participant', language: en, instructionLocale: 'en', text,
 		displayName: localizedText('Participant', en), shortBio: localizedText('A participant.', en), prompt: localizedText('Keep useful memories.', en),
 		includeLanguageInSystemPrompt: true, inferenceSettings: {}, toolSettings: {},
-		tickSettings: { ...defaultTickSettings, contextWindowTokens: 40_000 },
+		tickSettings,
 		createdAt: '2026-10-24T00:00:00Z', updatedAt: '2026-10-24T00:00:00Z',
 	};
 }
@@ -56,7 +58,7 @@ function pageGroup(items: object[], resultLength = 20): number[] {
 	return [reply({ content: 'I read the page.', reasoning_details: [modelReasoning, ...items], tool_calls: [call('one'), call('two')] }), result('one'), result('two')];
 }
 
-type SentRequest = { messages: ChatMessage[]; response_format: { json_schema: { schema: { properties: Record<string, { minLength: number; maxLength: number }> } } } };
+type SentRequest = { messages: ChatMessage[] };
 
 /** Runs the real compaction request and its checks. Only the network is replaced. */
 function harness(summaryLength: (request: number) => number = request => request === 0 ? 2_100 : 5) {
@@ -108,9 +110,10 @@ describe('compaction of saved server tool results', () => {
 		expect(store.loopMessageRow(group[0]!)?.message_json).toContain(itemMarker);
 		// The summary can be longer than the short exchange that was sent, because it
 		// replaces the page too. But the page does not force a long summary.
-		const length = Object.values(requests[0]!.response_format.json_schema.schema.properties)[0]!;
-		expect(length.minLength).toBeLessThan(400);
-		expect(length.maxLength).toBe(4_000);
+		const limits = JSON.parse(storage.sql.exec<{ payload_json: string }>("SELECT payload_json FROM events WHERE type = 'compaction' ORDER BY seq LIMIT 1").one().payload_json);
+		expect(limits.compactionMinCharacters).toBeLessThan(400);
+		expect(limits.compactionMaxCharacters).toBe(4_000);
+		expect(sent).toContain(text.format('compaction.length.range', { minCharacters: limits.compactionMinCharacters, maxCharacters: 4_000 }));
 		expect(requests).toHaveLength(path === 'manual' ? 2 : 1);
 		expectCurrentVisit(path, visit);
 	});
@@ -181,6 +184,38 @@ describe('compaction of saved server tool results', () => {
 		const deleted = await Object.assign(runtime, { readStatus: async () => ({ status: 'idle' }) }).deleteLoopMessage('participant', compactedBy(page));
 		expect(deleted).toMatchObject({ origin: 'compaction', changedContext: true });
 		expect(activeSeqs()).toEqual([page]);
+	});
+
+	describe.each([['one summary', [15_400]], ['a run of summaries', [7_700, 7_700]]] as const)('after %s that reaches the selection target', (_case, lengths) => {
+		it.each(paths)('retires the page in the first %s request', async path => {
+			// The owner allows long summaries and then lowers the context window.
+			tickSettings = { ...tickSettings, contextWindowTokens: 20_000, compactionMaxCharacters: 16_000, maxGeneratedTokensPerRequest: 2_000 };
+			const summaries = lengths.map(length => summary(length));
+			const page = reply({ content: 'I read four articles.', reasoning_details: [0, 1, 2, 3].map(index => serverToolItem(40_000, index)) });
+			const visit = input('A new visit starts.');
+			// Each reply is shorter than the last one, so it passes the reduction check
+			// even when the request holds only the summary.
+			const { requests, run } = harness(request => path === 'manual' && request > 0 ? 5 : 15_000 - request * 100);
+			await run[path]();
+			expect(sentText(requests[0])).toContain('I read four articles.');
+			for (const seq of [...summaries, page]) expect(compactedBy(seq)).not.toBeNull();
+			expect(requests).toHaveLength(path === 'manual' ? 2 : 1);
+			expectCurrentVisit(path, [visit]);
+		});
+	});
+
+	it('reaches a page behind many short messages when the summary uses most of the budget', async () => {
+		tickSettings = { ...tickSettings, contextWindowTokens: 20_000, compactionMaxCharacters: 16_000, maxGeneratedTokensPerRequest: 2_000 };
+		const lastSummary = summary(15_400);
+		const notes = Array.from({ length: 8 }, (_, index) => reply({ content: `Short note ${index}.` }, index + 1));
+		const page = reply({ content: 'I read four articles.', reasoning_details: [0, 1, 2, 3].map(index => serverToolItem(40_000, index)) }, 9);
+		const { requests, run } = harness(request => 15_000 - request * 100);
+		await run.threshold();
+		const visit = input('A new visit starts.');
+		await run.prompt_budget();
+		for (const seq of [lastSummary, ...notes, page]) expect(compactedBy(seq)).not.toBeNull();
+		expect(requests).toHaveLength(2);
+		expectCurrentVisit('prompt_budget', [visit]);
 	});
 
 	it('retires as many oversized replies in one request as the context needs', async () => {
