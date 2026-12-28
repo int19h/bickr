@@ -57,11 +57,16 @@ describe('compaction selection after an existing summary', () => {
 		expect(selection.overBudgetFallback).toBe(false);
 	});
 
-	it('fills 70% of the room that the summary leaves', () => {
+	it('fills half of the room that the summary leaves', () => {
 		const replies = Array.from({ length: 10 }, (_, index) => estimate(`reply ${index}`, 1_000));
 		const selection = compactionRowSelectionForEstimatedBudget([summary(15_000), ...replies], 20_000);
-		expect(names(selection.rows)).toEqual(['summary', 'reply 0', 'reply 1', 'reply 2']);
+		expect(names(selection.rows)).toEqual(['summary', 'reply 0', 'reply 1']);
 		expect(selection.overBudgetFallback).toBe(false);
+	});
+
+	it('does not reach further into recent rows after a short summary', () => {
+		const selection = compactionRowSelectionForEstimatedBudget([summary(1_400), estimate('old', 10_000), estimate('last visit', 2_700), estimate('new visit', 100)], 20_000);
+		expect(names(selection.rows)).toEqual(['summary', 'old']);
 	});
 
 	it('merges only the summaries that fit when nothing follows them', () => {

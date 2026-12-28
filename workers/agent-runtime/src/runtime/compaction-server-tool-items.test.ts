@@ -218,6 +218,19 @@ describe('compaction of saved server tool results', () => {
 		expectCurrentVisit('prompt_budget', [visit]);
 	});
 
+	it('leaves a new owner instruction for the first request when older history is enough', async () => {
+		tickSettings = { ...tickSettings, contextWindowTokens: 34_000 };
+		const older = [summary(3_880), ...Array.from({ length: 8 }, (_, index) => reply({ content: `Story ${index}. ${'p'.repeat(7_260)}` }, index + 1))];
+		input('Elapsed time: 2h.');
+		const instruction = 'Remember to ask about the timetable before you reply.';
+		for (const content of [instruction, `My reference. ${'a'.repeat(6_000)}`]) store.appendLoopMessage(testResultContext, 'next', { role: 'assistant', content }, 'injection');
+		const { requests, run } = harness(() => 3_900);
+		const admitted = await run.prompt_budget();
+		expect(requests).toHaveLength(1);
+		expect(compactedBy(older[0]!)).not.toBeNull();
+		expect(admitted.requestMessages.map((message: ChatMessage) => message.content)).toContain(instruction);
+	});
+
 	it('retires as many oversized replies in one request as the context needs', async () => {
 		summary();
 		const pages = [1, 2, 3, 4, 5].flatMap(event => [
