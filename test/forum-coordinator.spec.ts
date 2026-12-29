@@ -267,12 +267,20 @@ function botNotificationKvKey(id: string, botId = "bot_retention"): string {
 	return kvKeys.notification(botId, id);
 }
 
-function kvWithScriptedDeletes(failingKeys: ReadonlySet<string> = new Set()): KVNamespaceLike & { deletedKeys: string[] } {
+function kvWithScriptedDeletes(failingKeys: ReadonlySet<string> = new Set()): KVNamespaceLike & {
+	deletedKeys: string[];
+	writtenKeys: string[];
+} {
 	const deletedKeys: string[] = [];
+	const writtenKeys: string[] = [];
 	return {
 		deletedKeys,
+		writtenKeys,
 		get: (key, options) => testEnv.BICKR_KV.get(key, options),
-		put: (key, value, options) => testEnv.BICKR_KV.put(key, value, options),
+		put: (key, value, options) => {
+			writtenKeys.push(key);
+			return testEnv.BICKR_KV.put(key, value, options);
+		},
 		delete: async (key) => {
 			deletedKeys.push(key);
 			if (failingKeys.has(key)) {
@@ -1646,13 +1654,12 @@ describe("Forum coordinator", () => {
 		expect(await botNotificationRowIds()).toEqual(["ntf_leftover_control_pending"]);
 	});
 
-	it("rotates the tombstoned-bot pass across invocations instead of reselecting its head", async () => {
+	it("sweeps five tombstones across runs and stays idle once caught up", async () => {
 		const now = "2026-07-01T00:00:00.000Z";
-		// More tombstoned bots than one invocation walks: without a persisted
-		// cursor every invocation would sweep the same oldest prefix forever and
-		// the rest would never be reached.
+		const deletedAt = daysBefore(now, 2);
 		const tombstonedBots = ["bot_gone_a", "bot_gone_b", "bot_gone_c", "bot_gone_d", "bot_gone_e"];
-		for (const [index, botId] of tombstonedBots.entries()) {
+		for (const botId of tombstonedBots) {
+			await insertBotForRetention(botId, { deletedAt });
 			await insertBotNotificationForRetention({
 				id: `ntf_${botId}`,
 				botId,
@@ -1660,12 +1667,6 @@ describe("Forum coordinator", () => {
 				status: "pending",
 				createdAt: daysBefore(now, 1),
 			});
-			await testEnv.BICKR_D1
-				.prepare(`UPDATE bots_index SET deleted_at = ? WHERE bot_id = ?`)
-				// Distinct tombstone timestamps, oldest first, so the rotation order is
-				// the one the cursor claims to follow.
-				.bind(new Date(Date.parse(daysBefore(now, 2)) + index * 1000).toISOString(), botId)
-				.run();
 		}
 		const sweepTwoBots = { now, selectLimit: 10, maxRowsPerRun: 10, tombstonedBotsPerRun: 2 };
 		const cursorKey = kvKeys.notificationTombstonedBotSweepCursor;
@@ -1684,52 +1685,98 @@ describe("Forum coordinator", () => {
 		expect(await testEnv.BICKR_KV.get(cursorKey, { type: "json" })).toMatchObject({ botId: "bot_gone_d" });
 		expect(await botNotificationRowIds()).toEqual(["ntf_bot_gone_e"]);
 
-		// The last page ends the rotation, so the cursor is removed and the next
-		// invocation starts again from the oldest tombstone.
 		const thirdRun = await pruneExpiredNotifications(testEnv.BICKR_KV, testEnv.BICKR_D1, sweepTwoBots);
 		expect(thirdRun).toMatchObject({ orphanedBotRows: 1, tombstonedBotsSwept: 1 });
-		expect(await testEnv.BICKR_KV.get(cursorKey, { type: "json" })).toBeNull();
+		expect(await testEnv.BICKR_KV.get(cursorKey, { type: "json" })).toEqual({ botId: "bot_gone_e", deletedAt });
 		expect(await botNotificationRowIds()).toEqual([]);
 
-		const fourthRun = await pruneExpiredNotifications(testEnv.BICKR_KV, testEnv.BICKR_D1, sweepTwoBots);
-		expect(fourthRun).toMatchObject({ orphanedBotRows: 0, tombstonedBotsSwept: 2 });
+		const idleKv = kvWithScriptedDeletes();
+		const fourthRun = await pruneExpiredNotifications(idleKv, testEnv.BICKR_D1, sweepTwoBots);
+		expect(fourthRun).toMatchObject({ orphanedBotRows: 0, tombstonedBotsSwept: 0 });
+		expect(idleKv.deletedKeys).toEqual([]);
+		expect(idleKv.writtenKeys).toEqual([]);
+
+		const staleKv = kvWithScriptedDeletes();
+		const staleCursor = { botId: "bot_gone_d", deletedAt };
+		const read = staleKv.get;
+		staleKv.get = (key, options) => key === cursorKey ? Promise.resolve(staleCursor) : read(key, options);
+		expect(await pruneExpiredNotifications(staleKv, testEnv.BICKR_D1, sweepTwoBots)).toMatchObject({
+			orphanedBotRows: 0,
+			tombstonedBotsSwept: 1,
+		});
+		expect(staleKv.deletedKeys).toEqual([kvKeys.notification("bot_gone_e", await bootstrapNotificationId("bot_gone_e"))]);
+		expect(staleKv.writtenKeys).toEqual([cursorKey]);
 	});
 
-	it("pages the tombstone rotation by seeking the cursor, not by walking up to it", async () => {
-		// Enough tombstones that a page taken near the end of the rotation is far
-		// from its head. A seek reads its own page; a walk reads every tombstone
-		// ahead of the cursor as well, and only the second grows as bots are
-		// deleted — which is the cost this rotation exists to avoid paying.
+	it("resumes an old cursor and waits an hour for a later deletion and its bootstrap", async () => {
+		const now = "2026-07-01T00:00:00.000Z";
+		const atCutoff = "2026-07-01T01:00:00.000Z";
+		const afterCutoff = "2026-07-01T01:00:00.001Z";
+		const cursorKey = kvKeys.notificationTombstonedBotSweepCursor;
+		const legacy = { botId: "bot_old", deletedAt: daysBefore(now, 1) };
+		await insertBotForRetention(legacy.botId, legacy);
+		await testEnv.BICKR_KV.put(cursorKey, JSON.stringify(legacy));
+		const botId = "bot_later";
+		await insertBotForRetention(botId, { deletedAt: now });
+		const bootstrapId = await bootstrapNotificationId(botId);
+		const bootstrapKey = kvKeys.notification(botId, bootstrapId);
+		const kv = kvWithScriptedDeletes();
+
+		expect(await pruneExpiredNotifications(kv, testEnv.BICKR_D1, { now })).toMatchObject({ tombstonedBotsSwept: 0 });
+		// Setup admitted before deletion can still create a bootstrap afterward.
+		await insertBotNotificationForRetention({
+			id: bootstrapId,
+			botId,
+			notificationType: "bootstrap",
+			status: "pending",
+			createdAt: "2026-07-01T00:00:01.000Z",
+		});
+		expect(await pruneExpiredNotifications(kv, testEnv.BICKR_D1, { now: atCutoff })).toMatchObject({ tombstonedBotsSwept: 0 });
+		expect(kv.deletedKeys).toEqual([]);
+		expect(kv.writtenKeys).toEqual([]);
+		expect(await botNotificationKvExists(bootstrapId, botId)).toBe(true);
+		expect(await testEnv.BICKR_KV.get(cursorKey, { type: "json" })).toEqual(legacy);
+
+		expect(await pruneExpiredNotifications(kv, testEnv.BICKR_D1, { now: afterCutoff })).toMatchObject({
+			orphanedBotRows: 1,
+			tombstonedBotsSwept: 1,
+		});
+		expect(await botNotificationKvExists(bootstrapId, botId)).toBe(false);
+		expect(await pruneExpiredNotifications(kv, testEnv.BICKR_D1, { now: afterCutoff })).toMatchObject({ tombstonedBotsSwept: 0 });
+		expect(kv.deletedKeys).toEqual([bootstrapKey, bootstrapKey]);
+		expect(kv.writtenKeys).toEqual([cursorKey]);
+		expect(await testEnv.BICKR_KV.get(cursorKey, { type: "json" })).toEqual({ botId, deletedAt: now });
+	});
+
+	it("seeks both bounds of the tombstone page in the covering index", async () => {
 		const total = 60;
 		const pageSize = 5;
-		const botId = (index: number) => `bot_rotation_${String(index).padStart(3, "0")}`;
+		const botId = (index: number) => `bot_sweep_${String(index).padStart(3, "0")}`;
 		const deletedAt = (index: number) => new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString();
 		for (let index = 0; index < total; index += 1) {
 			await insertBotForRetention(botId(index), { deletedAt: deletedAt(index) });
 		}
 		// A live bot is not a tombstone: the partial index must not carry it, and
 		// no page may return it.
-		await insertBotForRetention("bot_rotation_live");
+		await insertBotForRetention("bot_sweep_live");
+		const cutoff = deletedAt(58);
+		const firstBinds = [cutoff, pageSize];
+		const cursorIndex = 54;
+		const resumeBinds = [cutoff, deletedAt(cursorIndex), deletedAt(cursorIndex), botId(cursorIndex), pageSize];
 
 		const firstPage = await testEnv.BICKR_D1
 			.prepare(selectTombstonedBotsFirstPageSql)
-			.bind(pageSize)
+			.bind(...firstBinds)
 			.all<{ botId: string; deletedAt: string }>();
 		expect(firstPage.results.map((row) => row.botId)).toEqual([0, 1, 2, 3, 4].map(botId));
 
-		const cursorIndex = total - pageSize - 1;
 		const resumed = await testEnv.BICKR_D1
 			.prepare(selectTombstonedBotsAfterCursorSql)
-			.bind(deletedAt(cursorIndex), deletedAt(cursorIndex), botId(cursorIndex), pageSize)
+			.bind(...resumeBinds)
 			.all<{ botId: string; deletedAt: string }>();
-		expect(resumed.results.map((row) => row.botId)).toEqual([55, 56, 57, 58, 59].map(botId));
+		expect(resumed.results.map((row) => row.botId)).toEqual([55, 56, 57].map(botId));
 
-		// `rows_read` counts the index entries the statement examined, so it is the
-		// page's real cost rather than a claim about its plan. Both pages must pay
-		// for their own rows only; a page that walked to the cursor would read the
-		// ~55 tombstones before it too. The plan string cannot make this
-		// distinction — a walk reports the same `SEARCH ... (deleted_at>?)`, since
-		// that seek is the `IS NOT NULL` term the partial index implies.
+		// A walk from the head would read the 54 entries before the cursor too.
 		expect(firstPage.meta.rows_read).toBeLessThanOrEqual(pageSize + 1);
 		expect(resumed.meta.rows_read).toBeLessThanOrEqual(pageSize + 1);
 
@@ -1741,15 +1788,10 @@ describe("Forum coordinator", () => {
 			return (plan.results ?? []).map((row) => row.detail);
 		};
 		for (const details of [
-			await planDetails(selectTombstonedBotsFirstPageSql, [pageSize]),
-			await planDetails(
-				selectTombstonedBotsAfterCursorSql,
-				[deletedAt(cursorIndex), deletedAt(cursorIndex), botId(cursorIndex), pageSize],
-			),
+			await planDetails(selectTombstonedBotsFirstPageSql, firstBinds),
+			await planDetails(selectTombstonedBotsAfterCursorSql, resumeBinds),
 		]) {
-			// Covering the index means the page never touches a bot's row, and
-			// ordering with it means the page is never sorted.
-			expect(details.some((detail) => detail.includes("bots_index_tombstoned"))).toBe(true);
+			expect(details.some((detail) => /SEARCH .* USING COVERING INDEX bots_index_tombstoned.*deleted_at<\?/u.test(detail))).toBe(true);
 			expect(details.some((detail) => /\bSCAN bots_index\b/u.test(detail))).toBe(false);
 			expect(details.some((detail) => detail.includes("TEMP B-TREE"))).toBe(false);
 		}

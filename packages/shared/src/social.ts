@@ -235,7 +235,7 @@ export const notificationKvExpirationTtlSeconds = notificationPendingRetentionSe
 export const notificationPruneSelectLimit = 500;
 // Workers count KV and D1 calls as subrequests. Each pruned row costs one KV
 // delete. The 8,000-row cap leaves room under the paid 10,000-subrequest default
-// for D1 queries and the tombstoned-bot rotation. The separate five-minute trigger
+// for D1 queries and the tombstoned-bot sweep. The separate five-minute trigger
 // provides capacity for 2,304,000 rows per day before failures or deferred runs.
 export const notificationPruneMaxRowsPerRun = 8_000;
 /**
@@ -255,18 +255,11 @@ export const notificationSourceSweepMaxRowsPerRun = 5_000;
 export const notificationPruneKvDeleteChunkSize = 50;
 const notificationKvWriteChunkSize = 50;
 
-/**
- * How many tombstoned bots one invocation walks, and how many of them one D1
- * page carries. The page size leaves room under {@link d1SafeBoundParameters}
- * for the bound bot ids plus the notification cursor and limit.
- *
- * The per-run limit is what bounds the pass; completeness comes from the
- * persisted cursor ({@link kvKeys.notificationTombstonedBotSweepCursor}) rather
- * than from a time window, so a burst of deletions larger than one run rotates
- * across invocations instead of pinning the pass to its oldest prefix.
- */
+// One page's bot ids, notification cursor and limit must fit in D1's bind limit.
 const tombstonedBotSweepPageSize = 50;
 const tombstonedBotSweepBotsPerRun = 500;
+// Let bootstrap setup admitted before deletion finish before sweeping its writes.
+const tombstonedBotSweepGraceMs = 60 * 60 * 1_000;
 
 /**
  * One run of a source-orphan rotation, in its own counters rather than folded
@@ -292,7 +285,7 @@ export type NotificationPruneResult = {
 	orphanedBotRows: number;
 	/** Oldest pending non-bootstrap row still past the cutoff, or null. */
 	oldestExpiredPendingAt: string | null;
-	/** Tombstoned bots whose deterministic bootstrap document was deleted by key. */
+	/** Tombstoned bots in fully completed pages. */
 	tombstonedBotsSwept: number;
 	/** The backstop pass over rows whose source comment or thread is tombstoned. */
 	orphanedSources: OrphanNotificationSweepResult;
@@ -7547,6 +7540,7 @@ export async function pruneExpiredNotifications(
 	// Tombstones use remaining capacity. Bootstrap rows are exempt from expiry,
 	// so this pass remains necessary even when the ordinary queue is empty.
 	await pruneTombstonedBotNotifications(kv, db, result, {
+		cutoff: new Date(Date.parse(now) - tombstonedBotSweepGraceMs).toISOString(),
 		selectLimit,
 		maxRows: Math.min(orphanMaxRowsPerRun, maxRowsPerRun - result.selectedRows),
 		botsPerRun: tombstonedBotsPerRun,
@@ -7631,53 +7625,31 @@ async function prunePagedArm<Row extends PrunableNotificationRow, Cursor>(
 }
 
 /**
- * The tombstoned-bot pass: everything a deleted bot leaves behind, driven from
- * the tombstones themselves.
+ * Sweep new tombstones from `bots_index`. Hard-deleted index rows predate
+ * soft deletion and their residue belongs to the one-off cleanup (O2, #184).
  *
- * Driving it from `bots_index` is what keeps its cost proportional to how often
- * bots are deleted. The notification side is the growing table, and probing it
- * for absent bots made every invocation pay for the whole retained backlog just
- * to prove there was nothing to do.
- *
- * Each bot page also deletes the deterministic bootstrap key of its bots.
- * `ensureBootstrapNotification` writes that document before the D1 batch that
- * inserts its row, so a crash in between leaves a TTL-free document that no row
- * names; once the bot is deleted, nothing driven by rows can ever see it again.
- * The key is derivable from the bot id, so the pass computes it and deletes it
- * unconditionally — deleting an absent key is a no-op, which is cheaper than
- * proving whether one of these documents exists.
- *
- * A bot whose `bots_index` row was hard-deleted cannot be enumerated here at
- * all. That residue predates soft deletion and is the one-off's (O2, epic #184)
- * to clear, not a growing table's per-invocation cost.
+ * Also delete each deterministic bootstrap key: setup can leave a TTL-free
+ * document without a row. Even an absent-key delete costs a KV operation, so
+ * the checkpoint keeps caught-up runs from repeating these deletes.
  */
 async function pruneTombstonedBotNotifications(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	result: NotificationPruneResult,
-	arm: { selectLimit: number; maxRows: number; botsPerRun: number; kvDeleteChunkSize: number },
+	arm: { cutoff: string; selectLimit: number; maxRows: number; botsPerRun: number; kvDeleteChunkSize: number },
 ): Promise<void> {
-	let cursor = await readTombstonedBotSweepCursor(kv);
-	let cursorStored = cursor !== undefined;
-	const clearCursor = async (): Promise<void> => {
-		if (cursorStored) {
-			// The rotation reached the last tombstone: the next invocation starts
-			// again from the oldest one.
-			await deleteKey(kv, kvKeys.notificationTombstonedBotSweepCursor);
-		}
-	};
-	let sweptBots = 0;
+	const storedCursor = await readTombstonedBotSweepCursor(kv);
+	let cursor = storedCursor;
 	let selectedRows = 0;
-	while (sweptBots < arm.botsPerRun && selectedRows < arm.maxRows) {
-		const botLimit = Math.min(tombstonedBotSweepPageSize, arm.botsPerRun - sweptBots);
-		const bots = await selectTombstonedBots(db, botLimit, cursor);
-		if (bots.length === 0) {
-			await clearCursor();
-			return;
+	while (result.tombstonedBotsSwept < arm.botsPerRun && selectedRows < arm.maxRows) {
+		const botLimit = Math.min(tombstonedBotSweepPageSize, arm.botsPerRun - result.tombstonedBotsSwept);
+		const bots = await selectTombstonedBots(db, arm.cutoff, botLimit, cursor);
+		const lastBot = bots.at(-1);
+		if (!lastBot) {
+			break;
 		}
-		sweptBots += bots.length;
 		const botIds = bots.map((bot) => bot.botId);
-		result.tombstonedBotsSwept += await deleteBootstrapDocumentsByKey(kv, botIds, arm.kvDeleteChunkSize);
+		const failuresBefore = result.kvDeleteFailures;
 		const outcome = await prunePagedArm(kv, db, result, {
 			selectLimit: arm.selectLimit,
 			maxRows: arm.maxRows - selectedRows,
@@ -7688,20 +7660,23 @@ async function pruneTombstonedBotNotifications(
 		});
 		result.orphanedBotRows += outcome.deletedRows;
 		selectedRows += outcome.selectedRows;
-		if (outcome.budgetExhausted) {
-			// This page still has rows the run had no budget for. Leaving the cursor
-			// where it is makes the next invocation resume on the same bots; their
-			// bootstrap keys are already gone, so repeating the page costs no-ops.
-			return;
+		if (outcome.budgetExhausted || result.kvDeleteFailures > failuresBefore) {
+			// Resume this page next run. Its remaining rows still name their keys.
+			break;
 		}
-		const lastBot = bots[bots.length - 1];
-		if (bots.length < botLimit || !lastBot) {
-			await clearCursor();
-			return;
+		const bootstrapFailures = await deleteBootstrapDocumentsByKey(kv, botIds, arm.kvDeleteChunkSize);
+		result.kvDeleteFailures += bootstrapFailures;
+		if (bootstrapFailures > 0) {
+			break;
 		}
-		cursor = { deletedAt: lastBot.deletedAt, botId: lastBot.botId };
+		result.tombstonedBotsSwept += bots.length;
+		cursor = lastBot;
+		if (bots.length < botLimit) {
+			break;
+		}
+	}
+	if (cursor && cursor !== storedCursor) {
 		await writeJson(kv, kvKeys.notificationTombstonedBotSweepCursor, cursor);
-		cursorStored = true;
 	}
 }
 
@@ -8152,35 +8127,21 @@ type TombstonedBot = {
 	deletedAt: string;
 };
 
-/**
- * One page of the tombstone rotation, oldest deletion first.
- *
- * Ordering by `deleted_at` is what keeps a newly tombstoned bot ahead of the
- * cursor, so it is reached in the rotation already running rather than after it
- * wraps. `bots_index_tombstoned` (migration 0051) covers exactly these two
- * columns over exactly the tombstoned rows, so a page seeks straight to the
- * cursor and walks `limit` index entries: no sort, and no read of a live bot.
- *
- * The resume page is a separate statement from the first page, and states its
- * keyset as an indexable `deleted_at >= ?` bound plus a tie-break, rather than
- * as the equivalent `deleted_at > ? OR (deleted_at = ? AND bot_id > ?)`. Both
- * shapes report the same plan, because the seek SQLite names there is the
- * `IS NOT NULL` term the partial index implies — but only the bound narrows the
- * walk. Written either of the other ways, a page started at the oldest
- * tombstone and re-walked every one the rotation had already passed, which is
- * the cost the index was added to remove.
- */
+// Oldest eligible deletion first, using the covering bots_index_tombstoned index.
 export const selectTombstonedBotsFirstPageSql =
 	`SELECT bot_id AS botId, deleted_at AS deletedAt
 	 FROM bots_index
 	 WHERE deleted_at IS NOT NULL
+	   AND deleted_at < ?
 	 ORDER BY deleted_at ASC, bot_id ASC
 	 LIMIT ?`;
 
+// Keep the lower bound explicit so SQLite seeks to the cursor before breaking ties.
 export const selectTombstonedBotsAfterCursorSql =
 	`SELECT bot_id AS botId, deleted_at AS deletedAt
 	 FROM bots_index
 	 WHERE deleted_at IS NOT NULL
+	   AND deleted_at < ?
 	   AND deleted_at >= ?
 	   AND (deleted_at > ? OR bot_id > ?)
 	 ORDER BY deleted_at ASC, bot_id ASC
@@ -8188,15 +8149,16 @@ export const selectTombstonedBotsAfterCursorSql =
 
 async function selectTombstonedBots(
 	db: D1DatabaseLike,
+	cutoff: string,
 	limit: number,
 	cursor?: TombstonedBot,
 ): Promise<TombstonedBot[]> {
 	const result = cursor
 		? await db
 			.prepare(selectTombstonedBotsAfterCursorSql)
-			.bind(cursor.deletedAt, cursor.deletedAt, cursor.botId, limit)
+			.bind(cutoff, cursor.deletedAt, cursor.deletedAt, cursor.botId, limit)
 			.all<TombstonedBot>()
-		: await db.prepare(selectTombstonedBotsFirstPageSql).bind(limit).all<TombstonedBot>();
+		: await db.prepare(selectTombstonedBotsFirstPageSql).bind(cutoff, limit).all<TombstonedBot>();
 	return result.results ?? [];
 }
 
@@ -8240,7 +8202,7 @@ async function deleteBootstrapDocumentsByKey(
 	botIds: readonly string[],
 	chunkSize: number,
 ): Promise<number> {
-	let swept = 0;
+	let failures = 0;
 	for (const batch of chunks(botIds, chunkSize)) {
 		const outcomes = await Promise.all(
 			batch.map(async (botId) => {
@@ -8248,14 +8210,13 @@ async function deleteBootstrapDocumentsByKey(
 					await deleteKey(kv, kvKeys.notification(botId, await bootstrapNotificationId(botId)));
 					return true;
 				} catch {
-					// Best effort: the bot stays tombstoned, so the next rotation retries.
 					return false;
 				}
 			}),
 		);
-		swept += outcomes.filter(Boolean).length;
+		failures += outcomes.filter((succeeded) => !succeeded).length;
 	}
-	return swept;
+	return failures;
 }
 
 async function readTombstonedBotSweepCursor(kv: KVNamespaceLike): Promise<TombstonedBot | undefined> {
