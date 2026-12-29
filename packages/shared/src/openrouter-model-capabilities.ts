@@ -498,12 +498,23 @@ export function compactionReasoningCapabilitiesForModel(
 	return providerModelPolicy(model, openRouter, providerRouting).compactionReasoning;
 }
 
-export function resolveCompactionReasoningSelection(input: {
+type CompactionReasoningResolutionInput = {
 	policy: CompactionReasoningPolicy;
 	request?: CompactionReasoningFloor;
 	capabilities: CompactionReasoningCapabilities;
 	learnedFloor?: CompactionReasoningFloor;
-}): CompactionReasoningResolution {
+};
+
+function belowMinimumCompactionReasoningDecision(
+	{ request, policy, learnedFloor }: CompactionReasoningResolutionInput,
+	minimumEffort: CompactionReasoningEffort,
+): Extract<CompactionReasoningDecisionProvenance, { kind: "below_minimum_disabled" }> | undefined {
+	if (request?.kind !== "explicit_effort" || policy.selection.kind !== "reasoning_disabled" ||
+		(learnedFloor && learnedFloor.kind !== "reasoning_disabled")) return undefined;
+	return { kind: "below_minimum_disabled", requestedEffort: request.effort, minimumEffort };
+}
+
+export function resolveCompactionReasoningSelection(input: CompactionReasoningResolutionInput): CompactionReasoningResolution {
 	// The shipped quality floor corrects the unsafe disabled-reasoning request;
 	// it is not permission to rewrite an explicitly selected nonzero effort.
 	// Learned runtime evidence remains a real floor for every request.
@@ -542,11 +553,8 @@ export function resolveCompactionReasoningSelection(input: {
 	const selectionResolution = compactionReasoningSelectionForJoinedFloor(joinedFloor, input.capabilities.modelDefault);
 	const requiredSelection = selectionResolution.selection;
 
-	if (requiredSelection.kind === "reasoning_disabled") {
+	if (requiredSelection.kind !== "explicit_effort") {
 		return selected(requiredSelection, input.policy.runtimeFallback);
-	}
-	if (requiredSelection.kind === "model_default") {
-		return selected(requiredSelection, { kind: "none" });
 	}
 
 	const requiredEffort = requiredSelection.effort;
@@ -558,23 +566,14 @@ export function resolveCompactionReasoningSelection(input: {
 			// a request from below. A gap or missing level above the weakest
 			// observation is a metadata artifact, never a per-level capability.
 			const observed = orderedCompactionReasoningEfforts(input.capabilities.support.efforts);
-			const minimumObserved = observed[0];
-			if (minimumObserved === undefined) {
-				// The internal type permits incomplete partial evidence even though
-				// generated capability rows currently omit this empty shape. With no
-				// affirmative support boundary, preserve the explicit provider request.
-				return selected(requiredSelection, { kind: "none" });
-			}
+			// With no affirmative support boundary, preserve the explicit request.
+			const minimumObserved = observed[0] ?? requiredEffort;
 			if (compactionReasoningEffortRank(requiredEffort) >= compactionReasoningEffortRank(minimumObserved)) {
 				return selected(requiredSelection, { kind: "none" });
 			}
-			if (input.request?.kind === "explicit_effort" && input.policy.selection.kind === "reasoning_disabled" &&
-				(!input.learnedFloor || input.learnedFloor.kind === "reasoning_disabled")) {
-				return selected(input.policy.selection, input.policy.runtimeFallback, {
-					kind: "below_minimum_disabled",
-					requestedEffort: input.request.effort,
-					minimumEffort: minimumObserved,
-				});
+			const decision = belowMinimumCompactionReasoningDecision(input, minimumObserved);
+			if (decision) {
+				return selected(input.policy.selection, input.policy.runtimeFallback, decision);
 			}
 			return selected(
 				{ kind: "explicit_effort", effort: minimumObserved },

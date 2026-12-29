@@ -8656,7 +8656,10 @@ export class BotRuntime {
 			const compactionResponseFormat = providerCompactionResponseFormat(settings.text, baseLimits.maxLength, compactionMode);
 			const overBudgetFallback = metrics.compactionOverBudgetFallback === true;
 			const input = { messages: compactionMessages, tools: compactionTools, responseFormat: compactionResponseFormat };
-			if (largerOutput && !sameCompactionInput(largerOutput.input, input)) largerOutput = null;
+			const enlargedCompletionTokens = largerOutput && sameCompactionInput(largerOutput.input, input)
+				? largerOutput.maxCompletionTokens
+				: undefined;
+			if (enlargedCompletionTokens === undefined) largerOutput = null;
 			const firstMaxCompletionTokens = overBudgetFallback
 				? providerCompactionRequiredCompletionTokens(baseLimits)
 				: providerCompactionMaxCompletionTokensForRequest(
@@ -8669,7 +8672,7 @@ export class BotRuntime {
 			compactionLimits = {
 				...baseLimits,
 				replacedContextCharacters: chatMessagesCharacterCount(contextMessages),
-				maxCompletionTokens: largerOutput?.maxCompletionTokens ?? firstMaxCompletionTokens,
+				maxCompletionTokens: enlargedCompletionTokens ?? firstMaxCompletionTokens,
 			};
 			compactionEventPayload = {
 				fromSeq: providerRows[0]?.seq,
@@ -8724,7 +8727,7 @@ export class BotRuntime {
 								compactionReasoning,
 								requestContextWindowTokens,
 								legacyCost,
-								largerOutput && enlargement ? {
+								enlargedCompletionTokens !== undefined && enlargement ? {
 									checkHistory: () => {
 										if (!sameCompactionHistory(active, this.activeLoopMessageRows())) throw staleEnlargementPlan;
 									},
