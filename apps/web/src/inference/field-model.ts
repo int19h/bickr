@@ -482,6 +482,9 @@ function compactionReasoningPresentation(
 	if (resolution.kind === "refused") {
 		return `${raw} Compaction policy refuses the request; controlling input is ${compactionDecisionText(resolution.decision)}.`;
 	}
+	if (resolution.decision.kind === "below_minimum_disabled") {
+		return `${raw} The lowest known reasoning effort for this model is ${resolution.decision.minimumEffort}. Your setting is lower, so Bickr uses its automatic setting and turns reasoning off for summaries.`;
+	}
 	if (resolution.selection.kind === "model_default" && resolution.selection.effort === undefined &&
 		resolution.decision.kind === "model_default") {
 		return `${raw} Applied the model default.`;
@@ -591,6 +594,7 @@ export function compactionDecisionText(decision: CompactionReasoningDecisionProv
 		case "model_default": return "the model default";
 		case "safety_floor": return "the safety floor";
 		case "learned_floor": return "the learned runtime floor";
+		case "below_minimum_disabled": return "the automatic policy for a setting below the lowest known effort";
 		case "supported_effort_normalization":
 			return `supported-effort normalization (${decision.requiredEffort} to ${decision.appliedEffort})`;
 		case "baseline": return "the model or provider policy baseline";

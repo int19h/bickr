@@ -496,21 +496,50 @@ describe("canonical compaction reasoning resolution", () => {
 		});
 	});
 
-	it("normalizes a request below the weakest known-supported effort upward", () => {
+	it.each(["known", "partially_known"] as const)("uses the disabled baseline below the weakest %s effort", kind => {
 		const resolution = resolveCompactionReasoningSelection({
 			policy: disabledBaselinePolicy(),
 			request: { kind: "explicit_effort", effort: "minimal" },
-			capabilities: knownCapabilities(["xhigh", "low", "high"]),
+			capabilities: { ...knownCapabilities(), support: { kind, efforts: ["xhigh", "low", "high"] } },
 		});
 
 		expect(resolution).toMatchObject({
 			kind: "selected",
 			decision: {
-				kind: "supported_effort_normalization",
-				requiredEffort: "minimal",
-				appliedEffort: "low",
+				kind: "below_minimum_disabled",
+				requestedEffort: "minimal",
+				minimumEffort: "low",
 			},
+			selection: { kind: "reasoning_disabled" },
+			runtimeFallback: disabledBaselinePolicy().runtimeFallback,
+		});
+		expect(isCompactionReasoningResolution(JSON.parse(JSON.stringify(resolution)))).toBe(true);
+		expect(isCompactionReasoningResolution({ ...resolution, decision: { ...resolution.decision, minimumEffort: "none" } })).toBe(false);
+	});
+
+	it("raises an explicit request when a learned floor still requires reasoning", () => {
+		expect(resolveCompactionReasoningSelection({
+			policy: disabledBaselinePolicy(),
+			request: { kind: "explicit_effort", effort: "minimal" },
+			learnedFloor: { kind: "explicit_effort", effort: "minimal" },
+			capabilities: knownCapabilities(["low", "high"]),
+		})).toMatchObject({
 			selection: { kind: "explicit_effort", effort: "low" },
+			decision: { kind: "supported_effort_normalization", requiredEffort: "minimal", appliedEffort: "low" },
+		});
+	});
+
+	it("raises a below-minimum effort when the routed baseline requires reasoning", () => {
+		const model = "xiaomi/mimo-v2.6-flash";
+		const policy = compactionReasoningPolicyForModel(model, true, { only: ["xiaomi/fp8"] });
+		expect(policy.selection.kind).toBe("model_default");
+		expect(resolveCompactionReasoningSelection({
+			policy,
+			request: { kind: "explicit_effort", effort: "minimal" },
+			capabilities: knownCapabilities(["low", "high"]),
+		})).toMatchObject({
+			selection: { kind: "explicit_effort", effort: "low" },
+			decision: { kind: "supported_effort_normalization" },
 		});
 	});
 
@@ -683,12 +712,11 @@ describe("canonical compaction reasoning resolution", () => {
 		});
 	});
 
-	it("ignores the semantic disabled-reasoning floor but normalizes an unsupported explicit effort", () => {
-		const model = "openai/gpt-5.4-mini";
+	it.each([
+		["openai/gpt-5.4-mini", "low"],
+		["tencent/hy4.1-flash", "high"],
+	])("turns reasoning off for minimal on %s", (model, minimumEffort) => {
 		const capabilities = compactionReasoningCapabilitiesForModel(model, true);
-		expect(capabilities).toMatchObject({
-			modelDefault: { kind: "provider_default", relativeOrder: "below_minimal" },
-		});
 
 		expect(resolveCompactionReasoningSelection({
 			policy: compactionReasoningPolicyForModel(model, true),
@@ -697,14 +725,13 @@ describe("canonical compaction reasoning resolution", () => {
 		})).toMatchObject({
 			kind: "selected",
 			decision: {
-				kind: "supported_effort_normalization",
-				requiredEffort: "minimal",
-				appliedEffort: "low",
+				kind: "below_minimum_disabled",
+				requestedEffort: "minimal",
+				minimumEffort,
 			},
-			selection: { kind: "explicit_effort", effort: "low" },
+			selection: { kind: "reasoning_disabled" },
 			provenance: {
 				configuration: { kind: "explicit_effort", effort: "minimal" },
-				modelDefault: { kind: "provider_default", relativeOrder: "below_minimal" },
 			},
 		});
 	});
@@ -787,7 +814,8 @@ describe("canonical compaction reasoning resolution", () => {
 			capabilities,
 		})).toMatchObject({
 			kind: "selected",
-			selection: { kind: "explicit_effort", effort: "high" },
+			selection: { kind: "reasoning_disabled" },
+			decision: { kind: "below_minimum_disabled", requestedEffort: "medium", minimumEffort: "high" },
 			provenance: { support: "partially_known" },
 		});
 		expect(resolveCompactionReasoningSelection({

@@ -1,5 +1,5 @@
 import { RepositoryError } from '@bickr/shared/repository';
-import { ownerFacingRuntimeErrorMessage, toolCompatibilityProviderRequest } from '@bickr/shared/runtime-errors';
+import { ownerFacingCompactionOutputLimitMessage, ownerFacingRuntimeErrorMessage, toolCompatibilityProviderRequest } from '@bickr/shared/runtime-errors';
 import { runtimeErrorCause } from '../errors';
 import { agentLogFailure } from './agent-log-store';
 
@@ -9,7 +9,7 @@ function validationMessage(issue: string | null): string {
 		case 'compaction_history_changed': return 'The selected history kept changing during compaction. Try again after the edits finish.';
 		case 'missing_compaction_summary': return 'Compaction did not produce a summary. Try again after you add new history.';
 		case 'transcript_like_compaction': return 'Compaction returned a transcript instead of a summary. Change the compaction configuration before you try again.';
-		case 'provider_compaction_output_limit': return 'Compaction reached the provider output limit. Increase the output budget before you try again.';
+		case 'provider_compaction_output_limit': return ownerFacingCompactionOutputLimitMessage();
 		case 'provider_empty_response': return 'The inference provider returned an empty compaction response. Try again later.';
 		case 'response_body_size_limit': return 'The compaction response exceeded the response size limit. Reduce the summary size before you try again.';
 		case 'prompt_context_budget_exceeded': case 'prompt_context_compaction_limit': return 'The history exceeds the compaction context budget. Increase the context budget before you try again.';
