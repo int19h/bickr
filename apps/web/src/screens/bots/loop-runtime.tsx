@@ -49,6 +49,7 @@ import {
 	type RuntimeReadGateHost,
 } from "./runtime-read-gate";
 import {
+	automaticCompactionPendingMessage,
 	formatTickIntervalMinutes,
 	isRuntimeCompactionToast,
 	mergeLifecycleEvents,
@@ -178,6 +179,7 @@ export function BotRuntimePanel({
 	const [archiveRefreshKey, setArchiveRefreshKey] = useState(0);
 	const archiveRefreshPendingRef = useRef(false);
 	const [message, setMessage] = useState("");
+	const [automaticCompactionRun, setAutomaticCompactionRun] = useState<string | null>(null);
 	const [togglingEnabled, setTogglingEnabled] = useState(false);
 	const [clearConfirm, setClearConfirm] = useState(false);
 	const [compactConfirm, setCompactConfirm] = useState(false);
@@ -302,6 +304,7 @@ export function BotRuntimePanel({
 		setCompactConfirm(false);
 		setCompactBatch(null);
 		compactPostGate.current = null;
+		setAutomaticCompactionRun(null);
 		setMessage("");
 		setInjection('');
 		setDeletedSeqs(new Set());
@@ -411,6 +414,7 @@ export function BotRuntimePanel({
 			eventCursorReadyRef.current = false;
 			socketHighRef.current = null;
 			setMessage((current) => isRuntimeCompactionToast(current) ? "" : current);
+			setAutomaticCompactionRun(null);
 		}
 
 		function hidePanel(): void {
@@ -480,6 +484,7 @@ export function BotRuntimePanel({
 				return;
 			}
 			if (payload.type === "history_cleared") {
+				setAutomaticCompactionRun(null);
 				setChatNavigation(current => current + 1);
 				liveUpdatesRef.current.clear();
 				setEvents([]);
@@ -497,6 +502,7 @@ export function BotRuntimePanel({
 				return;
 			}
 			if (payload.type === "loop_messages_reset") {
+				setAutomaticCompactionRun(null);
 				setOpenLoopMessageLogs(null);
 				setDeletingLoopMessageSeq(null);
 				// A compaction renumbers nested pages. Preserve the generation anchor
@@ -572,16 +578,21 @@ export function BotRuntimePanel({
 					const lifecycle: PanelLifecycleEvent = { seq: event.seq, runId: event.runId, createdAt: event.createdAt, type: event.type };
 					setEvents((current) => mergeLifecycleEvents(current, [lifecycle]));
 				}
-				const manualEvent = event.type === 'compaction' && (compactPostGate.current !== null || event.runId === statusRef.current?.manualCompaction?.runId);
-				if (manualEvent) {
-					const batchIndex = (event.payload as { batchIndex?: number } | null)?.batchIndex;
+				const compactionEvent = event.type === 'compaction' ? event.payload as { mode?: unknown; status?: unknown; batchIndex?: unknown } | null : null;
+				if (compactionEvent?.mode === 'manual') {
+					const batchIndex = compactionEvent.batchIndex;
 					if (typeof batchIndex === 'number') setCompactBatch(current => ({
 						runId: event.runId, index: current?.runId === event.runId ? Math.max(current.index, batchIndex) : batchIndex,
 					}));
-				}
-				const compactionMessage = manualEvent ? null : runtimeCompactionMessage(event);
-				if (compactionMessage) {
-					setMessage(compactionMessage);
+				} else if (compactionEvent?.mode === 'auto') {
+					if (compactionEvent.status === 'pending' && !endedRunsRef.current.has(event.runId)) {
+						setMessage("");
+						setAutomaticCompactionRun(event.runId);
+					} else {
+						setAutomaticCompactionRun(current => current === event.runId ? null : current);
+						const compactionMessage = runtimeCompactionMessage(event);
+						if (compactionMessage) setMessage(compactionMessage);
+					}
 				}
 				const terminal = event.type === "tick_completed" || event.type === "tick_failed" || event.type === "tick_stopped";
 				if (terminal) {
@@ -815,6 +826,7 @@ export function BotRuntimePanel({
 	}
 
 	function rememberEndedRun(runId: string, options?: { requestUsage?: boolean }): void {
+		setAutomaticCompactionRun(current => current === runId ? null : current);
 		const added = !endedRunsRef.current.has(runId);
 		endedRunsRef.current.add(runId);
 		// Only recent runs can still have delayed socket frames or snapshots.
@@ -901,6 +913,7 @@ export function BotRuntimePanel({
 		const previous = statusRef.current;
 		statusRef.current = next;
 		setStatus(next);
+		setAutomaticCompactionRun(current => next.status === "running" && next.activeRunId === current ? current : null);
 		// The first status is the baseline. Leaving that running visit, or replacing its run,
 		// is the same ending as a terminal frame or a release.
 		if (previous?.status !== "running" || !previous.activeRunId) return;
@@ -1631,7 +1644,8 @@ export function BotRuntimePanel({
 		deletingSeq={deletingLoopMessageSeq} loadingSeq={loopMessageLogLoadingSeq}
 		source={sourceMessage?.botId === bot.id ? sourceMessage : null} sourceRef={sourceMessageRef} />;
 	const canCompact = !compactPending && currentLoopPage === 1 && status?.status !== 'running' && loopMessages.some(item => !isLiveProviderLoopMessage(item));
-	const compactionNotice = (compactPending || (!message && compaction)) && <>
+	const feedback = message || (automaticCompactionRun ? automaticCompactionPendingMessage : "");
+	const compactionNotice = (compactPending || (!feedback && compaction)) && <>
 		{submittingCompact ? compactionMessages.pending : compaction && compactionFeedback(compaction.outcome)}
 		{compaction?.outcome.kind === 'pending' && compactBatch?.runId === compaction.runId && ` ${compactionMessages.batch(compactBatch.index + 1)}`}
 		{!submittingCompact && compaction && <> <button className="btn ghost" type="button" onClick={() => void viewSession(compaction.sessionId)}>Open the session log</button></>}
@@ -1659,7 +1673,7 @@ export function BotRuntimePanel({
 					await gate.demandKeyed('archive', key);
 					return archiveBodiesRef.current.get(key) ?? null;
 				}}
-				renderPage={renderLog} logRef={logRef} pinned={shouldStickToBottomRef} onScroll={trackLogScroll} message={compactionNotice || loopMessageLogError || message} deletedSeqs={deletedSeqs} navigationKey={chatNavigation} /> :
+				renderPage={renderLog} logRef={logRef} pinned={shouldStickToBottomRef} onScroll={trackLogScroll} message={compactionNotice || loopMessageLogError || feedback} deletedSeqs={deletedSeqs} navigationKey={chatNavigation} /> :
 			<div className="runtime-card live-runtime loop-runtime">
 				<label className="switch-row runtime-switch">
 					<input
@@ -1747,7 +1761,7 @@ export function BotRuntimePanel({
 						Inject
 					</button>
 				</form>
-				{message && <div className="runtime-message">{message}</div>}
+				{feedback && <div className="runtime-message">{feedback}</div>}
 				{compactionNotice && <div className="runtime-message" role="status">{compactionNotice}</div>}
 				{loopMessageLogError && <div className="runtime-message">{loopMessageLogError}</div>}
 				<div className="event-log agent-log-scroll" onScroll={trackLogScroll} ref={logRef}>

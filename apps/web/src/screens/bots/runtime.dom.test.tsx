@@ -438,12 +438,12 @@ describe('panel event cursor', () => {
 				seq: 8,
 				runId: 'run-live',
 				type: 'compaction',
-				payload: { status: 'complete', summary: 'done' },
+				payload: { mode: 'auto', status: 'pending' },
 				tokenEstimate: 0,
 				createdAt: '2026-08-24T00:00:00.000Z',
 			},
 		}));
-		expect(container.textContent).toContain('Loop context compacted.');
+		expect(container.textContent).toContain('Compacting loop context...');
 		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
 		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=8');
 		expect(pendingMessages.at(-1)?.path).not.toContain('afterEvent=9');
@@ -458,7 +458,7 @@ describe('panel event cursor', () => {
 				seq: 1,
 				runId: 'run-live',
 				type: 'compaction',
-				payload: { status: 'pending' },
+				payload: { mode: 'auto', status: 'pending' },
 				tokenEstimate: 0,
 				createdAt: '2026-08-24T00:00:00.000Z',
 			},
@@ -472,12 +472,12 @@ describe('panel event cursor', () => {
 				seq: 2,
 				runId: 'run-live',
 				type: 'compaction',
-				payload: { status: 'complete', summary: 'fresh' },
+				payload: { mode: 'auto', status: 'failed' },
 				tokenEstimate: 0,
 				createdAt: '2026-08-24T00:00:01.000Z',
 			},
 		}));
-		expect(container.textContent).toContain('Loop context compacted.');
+		expect(container.textContent).toContain('Loop context compaction failed.');
 	});
 
 	it('keeps the newest 240 lifecycle rows and drops a stale start on the next baseline', () => {
@@ -1206,9 +1206,10 @@ it('follows the accepted session past stale snapshots, batch events, and socket 
 	expect(container.textContent).toContain('Compacting loop chat...');
 	expect(container.textContent).not.toContain('Chat compacted.');
 	await act(async () => {
-		for (const batchIndex of [0, 1]) MonitorSocket.instances[0]!.emit({
-			type: 'event', event: { ...runtimeEvent(batchIndex + 1, session.runId, 'compaction'), payload: { status: 'complete', batchIndex } },
-		});
+		const socket = MonitorSocket.instances[0]!;
+		socket.emit({ type: 'event', event: { ...runtimeEvent(1, session.runId, 'compaction'), payload: { mode: 'manual', status: 'pending', batchIndex: 0 } } });
+		socket.emit({ type: 'loop_messages_reset' });
+		socket.emit({ type: 'event', event: { ...runtimeEvent(2, session.runId, 'compaction'), payload: { mode: 'manual', status: 'pending', batchIndex: 1 } } });
 	});
 	expect(container.textContent).toContain('Batch 2.');
 	expect(container.textContent).not.toContain('Loop context compacted.');
@@ -1230,6 +1231,73 @@ it('follows the accepted session past stale snapshots, batch events, and socket 
 	await act(async () => vi.advanceTimersByTimeAsync(500));
 	expect(pendingMessages.length).toBeGreaterThan(5);
 	expect(pendingCompactions).toHaveLength(1);
+});
+
+it.each(['manual', 'auto'] as const)('settles the %s observer after reset overtakes a slow pending read', async mode => {
+	vi.useFakeTimers();
+	const runId = 'compaction-run';
+	const status: PanelRuntimeStatus = { botId: bot.id, enabled: true, status: 'idle' };
+	if (mode === 'auto') {
+		status.status = 'running';
+		status.activeRunId = runId;
+	}
+	const history = [loopMessage(1, 'Original history')];
+	await answerMessages(0, history, undefined, { status });
+	const socket = MonitorSocket.instances[0]!;
+	await act(async () => socket.emit({
+		type: 'event',
+		event: { ...runtimeEvent(1, runId, 'compaction'), payload: { mode, status: 'pending' } },
+	}));
+	if (mode === 'manual') expect(container.textContent).not.toContain('Compacting loop context...');
+	else expect(container.textContent).toContain('Compacting loop context...');
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	expect(pendingMessages).toHaveLength(2);
+
+	// The worker broadcasts reset at commit. The in-flight response still
+	// describes the state before the commit, with no completion frame to pair.
+	await act(async () => socket.emit({ type: 'loop_messages_reset' }));
+	const session = { sessionId: 'observer-session', runId };
+	await answerMessages(1, history, undefined, { status: mode === 'auto' ? status : {
+		...status, manualCompaction: { ...session, outcome: { kind: 'pending' } },
+	} });
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	expect(pendingMessages).toHaveLength(3);
+	await answerMessages(2, [{ ...loopMessage(2, 'Committed summary'), origin: 'compaction', runId }], undefined, {
+		through: 1,
+		status: mode === 'auto' ? status : {
+			...status, manualCompaction: { ...session, outcome: { kind: 'succeeded', summarySeq: 2 } },
+		},
+	});
+	expect(container.textContent).toContain('Committed summary');
+	expect(container.textContent).not.toContain('Compacting loop context...');
+	expect(container.textContent).not.toContain('Compacting loop chat...');
+	if (mode === 'manual') expect(container.querySelector('.runtime-message[role="status"]')?.textContent)
+		.toContain('Chat compacted. Open the session log');
+	await act(async () => vi.advanceTimersByTimeAsync(15_000));
+	expect(pendingMessages).toHaveLength(3);
+	expect(pendingCompactions).toHaveLength(0);
+});
+
+it.each(['compaction', 'tick_failed'] as const)('clears automatic progress on a %s failure without a history reset', async type => {
+	vi.useFakeTimers();
+	const runId = 'automatic-failure';
+	await answerMessages(0, [], undefined, { status: { botId: bot.id, enabled: true, status: 'running', activeRunId: runId } });
+	const socket = MonitorSocket.instances[0]!;
+	await act(async () => socket.emit({
+		type: 'event', event: { ...runtimeEvent(1, runId, 'compaction'), payload: { mode: 'auto', status: 'pending' } },
+	}));
+	expect(container.textContent).toContain('Compacting loop context...');
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	expect(pendingMessages).toHaveLength(2);
+	await act(async () => socket.emit({
+		type: 'event', event: { ...runtimeEvent(type === 'compaction' ? 1 : 2, runId, type), payload: { mode: 'auto', status: 'failed' } },
+	}));
+	expect(container.textContent).not.toContain('Compacting loop context...');
+	if (type === 'compaction') expect(container.textContent).toContain('Loop context compaction failed.');
+	await answerMessages(1, [], undefined, { status: { botId: bot.id, enabled: true, status: 'running', activeRunId: runId } });
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	await answerMessages(2, [], undefined, { status: { botId: bot.id, enabled: true, status: 'failed' } });
+	expect(container.textContent).not.toContain('Compacting loop context...');
 });
 
 it('adopts pending work on reload and polls even with a connected socket', async () => {
@@ -2421,7 +2489,7 @@ describe('read demands', () => {
 			expect(pendingCompactions).toHaveLength(1);
 			await act(async () => MonitorSocket.instances[0]!.emit({
 				type: 'event',
-				event: { ...runtimeEvent(1, runId, 'compaction'), payload: { status: 'pending' } },
+				event: { ...runtimeEvent(1, runId, 'compaction'), payload: { mode: 'manual', status: 'pending' } },
 			}));
 			await advance(400);
 			let next = 1;
