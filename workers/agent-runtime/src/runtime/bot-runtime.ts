@@ -2064,7 +2064,11 @@ type CompactionEnlargementAllowance = {
 	fallback?: Promise<CompactionFallbackResolution>;
 	fallbackBudget?: FallbackDispatchBudget;
 };
-type CompactionSinglePass = { quoted?: true; onDispatch?: () => void };
+type CompactionResponse = Pick<ProviderResponse, 'usage' | 'responseId' | 'responseModel' | 'responseProviderName' | 'requestBody' | 'rawResponse' | 'inferenceAttribution' | 'inferenceAttemptId'> & {
+	compactionReasoning: CompactionAttemptReasoningState;
+	content: string;
+};
+type CompactionDispatch = { onDispatch: () => void } | { tryFallback: (failure: unknown) => Promise<CompactionResponse | undefined> };
 
 type CompactionInputBoundary = { seenThroughSeq: number };
 function compactionOperationBudget(): CompactionOperationBudget {
@@ -5325,24 +5329,19 @@ export class BotRuntime {
 		requestContextWindowTokens?: number,
 		legacyCost?: LegacyHistoryCost,
 		calibration: TextTokenCalibration = { tokensPerCharacter: fallbackTokensPerCharacter, sampleCount: 0 },
-		singlePass?: CompactionSinglePass,
-	): Promise<
-		Pick<ProviderResponse, 'usage' | 'responseId' | 'responseModel' | 'responseProviderName' | 'requestBody' | 'rawResponse' | 'inferenceAttribution' | 'inferenceAttemptId'> & {
-			compactionReasoning: CompactionAttemptReasoningState;
-			content: string;
-		}
-	> {
-		const sessionId = singlePass?.quoted ? undefined : await providerRequestSessionId('compaction', messages, bot ? providerBotSessionId(bot.id) : undefined);
+		dispatch?: CompactionDispatch,
+	): Promise<CompactionResponse> {
+		const quoted = dispatch && 'onDispatch' in dispatch;
+		const sessionId = quoted ? undefined : await providerRequestSessionId('compaction', messages, bot ? providerBotSessionId(bot.id) : undefined);
 		const endpoint = providerChatCompletionsUrl(settings.baseUrl);
 		const effectiveProviderTools = providerTools ?? providerCompactionToolsForMode(settings.text, limits, undefined, mode);
 		const routingRetry = new ProviderRoutingRetry(settings.providerRouting);
 		const modelContext = modelContextWindowTokensForModel(settings.model, settingsUseOpenRouter(settings));
 		const reasoning = initialReasoning ?? this.compactionReasoningForSettings(settings);
 		let plan = CompactionAttemptPlan.start({
-			// The fallback's one request must not replace this participant's learned floor.
-			initialReasoning: singlePass?.quoted ? { ...reasoning, runtimeFallback: { kind: 'none' } } : reasoning,
-			maxProviderAttempts: singlePass ? 1 : providerMaxAttempts,
-			maxSchemaRepairAttempts: singlePass ? 0 : providerStructuredOutputRepairAttempts,
+			initialReasoning: reasoning,
+			maxProviderAttempts: providerMaxAttempts,
+			maxSchemaRepairAttempts: providerStructuredOutputRepairAttempts,
 		});
 		for (;;) {
 			const attemptState = plan.request();
@@ -5398,7 +5397,7 @@ export class BotRuntime {
 				const log = this.agentLogStore();
 				const requestId = log.begin({ runId, eventSeq: requestSeq, purpose: 'compaction', sessionId: compactionSessionScope.getStore()?.id, createdAt });
 				const attemptEvent = retryEvent ?? (!legacyCost && log.latestAttempt(requestId) !== null
-					? this.appendEvent(runId, 'provider_retry', { reason: singlePass?.quoted ? 'Try the summary fallback' : 'Retry compaction' })
+					? this.appendEvent(runId, 'provider_retry', { reason: quoted ? 'Try the summary fallback' : 'Retry compaction' })
 					: undefined);
 				const attemptSeq = attemptEvent?.seq ?? requestSeq;
 				const attemptCreatedAt = attemptEvent?.createdAt ?? createdAt;
@@ -5406,12 +5405,12 @@ export class BotRuntime {
 				const inferenceAttribution = bot ? this.recordInferenceAttribution(request, bot, runId, attemptSeq, requestContextWindowTokens) : undefined;
 				return { requestId, attemptId, attemptSeq, attemptCreatedAt, inferenceAttribution };
 			};
-			let recorded = singlePass?.onDispatch ? undefined : recordAttempt();
+			let recorded = quoted ? undefined : recordAttempt();
 			try {
 				if (legacyCost) { legacyCost.providerCalls += 1; legacyCost.usageMissingCalls += 1; }
 				const response = await this.fetchProviderCompactionResponse(
 					requestSettings, endpoint, body, signal, limits, mode, () => {
-						singlePass?.onDispatch?.();
+						if (quoted) dispatch.onDispatch();
 						recorded ??= recordAttempt();
 						this.providerProgressCallback(runId)?.();
 					},
@@ -5482,7 +5481,8 @@ export class BotRuntime {
 						requestSeq: attemptSeq, runId, settings: requestSettings, usage: failed.usage,
 					}, publishFailure);
 				} else publishFailure();
-				this.recordProviderTokenCalibrationSampleFromError({
+				// Failed fallback traffic must not affect calibration for the ordinary model.
+				if (!quoted) this.recordProviderTokenCalibrationSampleFromError({
 					attempt: attemptState.calibrationAttempt,
 					createdAt: attemptCreatedAt,
 					error,
@@ -5492,7 +5492,7 @@ export class BotRuntime {
 					runId,
 					settings: requestSettings,
 				});
-				if (error instanceof TickStoppedError || error instanceof CompactionHistoryChangedError || error instanceof CompactionFallbackFailure || isAbortError(error)) {
+				if (quoted || error instanceof TickStoppedError || error instanceof CompactionHistoryChangedError || isAbortError(error)) {
 					throw error;
 				}
 				if (legacyCost) {
@@ -5518,6 +5518,13 @@ export class BotRuntime {
 					routingRetry,
 				});
 				plan = plan.transition(input);
+				if (dispatch && 'tryFallback' in dispatch) {
+					const kind = compactionFailureClass(error);
+					if (kind === 'provider' || kind === 'summary') {
+						const fallbackResponse = await dispatch.tryFallback(error);
+						if (fallbackResponse) return fallbackResponse;
+					}
+				}
 				if (plan.state.kind === 'terminal') {
 					if (plan.state.terminal === 'paused_persistent_reduction_failure') {
 						throw new PersistentCompactionReductionFailureError(
@@ -6918,7 +6925,13 @@ export class BotRuntime {
 		if (!response.ok) {
 			const bodyText = await readProviderErrorBody(response, signal);
 			const error = providerRequestErrorFromBody(response.status, settings.model, endpoint, bodyText);
-			throw legacyHistoryRateLimit(error) ? new LegacyHistoryRateLimitError(error, legacyHistoryRetryDelay(response.headers, bodyText.text)) : error;
+			const failure = legacyHistoryRateLimit(error) ? new LegacyHistoryRateLimitError(error, legacyHistoryRetryDelay(response.headers, bodyText.text)) : error;
+			if (!bodyText.truncated) {
+				const payload = runtimeRecord(parseJsonValue(bodyText.text));
+				const { type, code } = runtimeRecord(payload.error ?? payload);
+				failure.compactionNativeAccessFields = { type, code };
+			}
+			throw failure;
 		}
 
 		const headerResponseId = openRouterGenerationIdFromHeaders(response.headers);
@@ -6936,7 +6949,11 @@ export class BotRuntime {
 			throw new ProviderRequestError(502, settings.model, endpoint, 'Provider compaction response was not valid JSON.', { rawResponse });
 		}
 		const providerError = payload && providerErrorFromEnvelope(payload, response.status);
-		if (providerError) throw providerError;
+		if (providerError) {
+			const { type, code } = runtimeRecord(payload.error);
+			providerError.compactionNativeAccessFields = { type, code };
+			throw providerError;
+		}
 		const choice = payload?.choices?.[0];
 		const finishReason = stringValue(choice?.finish_reason) ?? '';
 		const nativeFinishReason = stringValue(choice?.native_finish_reason) ?? '';
@@ -8760,12 +8777,7 @@ export class BotRuntime {
 		}
 		const providerTools = providerToolsForBotRound(bot, settings).tools;
 		const providerActive = Boolean(settings.apiKey || settings.usesCustomBaseUrl || this.env.BICKR_SIMULATION_MODE === 'provider');
-		let response:
-			| (Pick<ProviderResponse, 'usage' | 'responseId' | 'responseModel' | 'responseProviderName' | 'requestBody' | 'rawResponse' | 'inferenceAttribution' | 'inferenceAttemptId'> & {
-					compactionReasoning: CompactionAttemptReasoningState;
-					content: string;
-			  })
-			| null = null;
+		let response: CompactionResponse | null = null;
 		let summaryEvent: BotRuntimeEvent | null = null;
 		let compactionEventPayload: Record<string, unknown> | null = null;
 		let compactionLimits: (ProviderCompactionSummaryLimits & Required<Pick<ProviderCompactionValidationLimits, 'replacedContextCharacters'>>) | null = null;
@@ -8916,70 +8928,65 @@ export class BotRuntime {
 					});
 				}
 
+				const { seq, createdAt } = summaryEvent;
+				const eventPayload = compactionEventPayload;
+				const tryFallback = async (failure: unknown) => {
+					if (fallback.kind !== 'ready' || !target || !fallbackPlan || !enlargement) return;
+					const sendsBefore = enlargement.fallbackBudget?.sends ?? 0;
+					const onDispatch = () => {
+						if (!sameCompactionHistory(active, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
+						const now = Date.now();
+						if (!fallbackDispatchAvailable(enlargement.fallbackBudget, now)) throw new CompactionFallbackFailure(failure, 'unavailable');
+						(enlargement.fallbackBudget ??= { firstAt: now, sends: 0 }).sends += 1;
+					};
+					try {
+						const winner = await this.callProviderForCompaction(target.settings, fallbackPlan.messages, runId, signal, fallbackPlan.limits,
+							fallbackPlan.tools, 'tool_call', seq, createdAt, bot, target.reasoning,
+							target.contextWindowTokens, undefined, fallbackPlan.calibration, { onDispatch });
+						compactionLimits = fallbackPlan.limits;
+						Object.assign(eventPayload, {
+							...compactionLimitEventFields(compactionLimits, fallbackPlan.inputTokens), compactionMode: 'tool_call',
+							compactionMaxCompletionTokens: winner.requestBody ? JSON.parse(winner.requestBody).max_completion_tokens : compactionLimits.maxCompletionTokens,
+						});
+						return winner;
+					} catch (error) {
+						const providerFailure = compactionFailureClass(error) !== 'other';
+						if (providerFailure && !sameCompactionHistory(active, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
+						if (!(error instanceof CompactionFallbackFailure) && !providerFailure) throw error;
+						const sent = (enlargement.fallbackBudget?.sends ?? 0) > sendsBefore;
+						fallback = { kind: 'unavailable', afterSwitch: sent ? 'failed' : 'unavailable' };
+						enlargement.fallback = Promise.resolve(fallback);
+					}
+				};
 				try {
-					const callsProvider = providerActive && requestHistory.length > 0;
-					if (callsProvider) operation.startedRequests += 1;
-					const sendNormal = () => this.callProviderForCompaction(settings, compactionMessages, runId, signal, compactionLimits!,
-						compactionTools, compactionMode, summaryEvent!.seq, summaryEvent!.createdAt, bot, plannedReasoning,
-						requestContextWindowTokens, legacyCost, calibration, fallbackPlan ? {} : undefined);
-					if (!callsProvider) {
-						response = { compactionReasoning: plannedReasoning, content: deterministicCompactionSummary('', recentActivity) };
-					} else if (!fallbackPlan || !target || !enlargement) {
-						response = await sendNormal();
-					} else {
-						const wire = providerCompactionRequest(settings, compactionMessages, compactionLimits, compactionTools, compactionMode,
-							providerCompactionReasoningForSelection(plannedReasoning.selection));
-						const room = providerCompactionMaxCompletionTokensForRequest(requestContextWindowTokens,
-							wire.messages, wire.tools ?? [], calibration, wire.response_format);
-						let failure: unknown = normalRefusal ?? new PromptContextBudgetExceededError(
-							requestContextWindowTokens + providerCompactionRequiredCompletionTokens(baseLimits) - room, requestContextWindowTokens);
-						if (!normalRefusal && room >= providerCompactionRequiredCompletionTokens(baseLimits)) {
-							try { response = await sendNormal(); }
-							catch (error) {
-								const kind = compactionFailureClass(error);
-								if (kind !== 'provider' && kind !== 'summary') throw error;
-								failure = error;
+					if (providerActive && requestHistory.length) {
+						operation.startedRequests += 1;
+						if (fallbackPlan) {
+							const wire = providerCompactionRequest(settings, compactionMessages, compactionLimits, compactionTools, compactionMode,
+								providerCompactionReasoningForSelection(plannedReasoning.selection));
+							const room = providerCompactionMaxCompletionTokensForRequest(requestContextWindowTokens,
+								wire.messages, wire.tools ?? [], calibration, wire.response_format);
+							const required = providerCompactionRequiredCompletionTokens(baseLimits);
+							if (normalRefusal || room < required) {
+								response = await tryFallback(normalRefusal ?? new PromptContextBudgetExceededError(
+									requestContextWindowTokens + required - room, requestContextWindowTokens)) ?? null;
 							}
 						}
 						if (!response) {
-							const sendsBefore = enlargement.fallbackBudget?.sends ?? 0;
-							const onDispatch = () => {
-								if (!sameCompactionHistory(active, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
-								const now = Date.now();
-								if (!fallbackDispatchAvailable(enlargement.fallbackBudget, now)) throw new CompactionFallbackFailure(failure, 'unavailable');
-								(enlargement.fallbackBudget ??= { firstAt: now, sends: 0 }).sends += 1;
-							};
-							try {
-								response = await this.callProviderForCompaction(target.settings, fallbackPlan.messages, runId, signal, fallbackPlan.limits,
-									fallbackPlan.tools, 'tool_call', summaryEvent.seq, summaryEvent.createdAt, bot, target.reasoning,
-									target.contextWindowTokens, undefined, fallbackPlan.calibration, { quoted: true, onDispatch });
-							} catch (error) {
-								const capped = error instanceof CompactionFallbackFailure;
-								const providerFailure = compactionFailureClass(error) !== 'other';
-								if (error instanceof CompactionHistoryChangedError ||
-									(providerFailure && !sameCompactionHistory(active, this.activeLoopMessageRows()))) {
-									if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
-									continue;
-								}
-								if (!capped && !providerFailure) throw error;
-								const sent = (enlargement.fallbackBudget?.sends ?? 0) > sendsBefore;
-								fallback = { kind: 'unavailable', afterSwitch: sent ? 'failed' : 'unavailable' };
-								enlargement.fallback = Promise.resolve(fallback);
-								// An output limit already ended the ordinary request. Continue with shrinking.
-								if (normalRefusal || isProviderCompactionOutputLimitFailure(failure)) throw failure;
-								continue;
-							}
-							compactionLimits = fallbackPlan.limits;
-							Object.assign(compactionEventPayload, {
-								...compactionLimitEventFields(compactionLimits, fallbackPlan.inputTokens),
-								compactionMode: 'tool_call',
-							});
+							if (normalRefusal) throw normalRefusal;
+							response = await this.callProviderForCompaction(settings, compactionMessages, runId, signal, compactionLimits,
+								compactionTools, compactionMode, summaryEvent.seq, summaryEvent.createdAt, bot, plannedReasoning,
+								requestContextWindowTokens, legacyCost, calibration, fallbackPlan ? { tryFallback } : undefined);
 						}
-						compactionEventPayload.compactionMaxCompletionTokens = response.requestBody
-							? JSON.parse(response.requestBody).max_completion_tokens : compactionLimits.maxCompletionTokens;
+					} else {
+						response = { compactionReasoning: plannedReasoning, content: deterministicCompactionSummary('', recentActivity) };
 					}
 				} catch (error) {
-					if ((!fallbackPlan || fallback.kind === 'unavailable') && isProviderCompactionOutputLimitFailure(error)) {
+					if (error instanceof CompactionHistoryChangedError && fallbackPlan && !sameCompactionHistory(active, this.activeLoopMessageRows())) {
+						if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
+						continue;
+					}
+					if (isProviderCompactionOutputLimitFailure(error)) {
 						const reducedRows = reducedCompactionRowsAfterOutputLimit(providerRowEstimates);
 						if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
 							outputLimitShrinkAttempts += 1;
@@ -9007,7 +9014,7 @@ export class BotRuntime {
 					}
 					const failureClass = compactionFailureClass(error);
 					const afterSwitch = fallback.kind === 'unavailable' ? fallback.afterSwitch : undefined;
-					const terminal = enlargement && !legacyCost && (afterSwitch ? failureClass !== 'other' : !fallbackPlan && failureClass === 'summary')
+					const terminal = enlargement && !legacyCost && (afterSwitch ? failureClass !== 'other' : failureClass === 'summary')
 						? new CompactionFallbackFailure(error, afterSwitch ?? (fallback.kind === 'off' ? 'off' : 'unavailable')) : error;
 					const failedReasoning = failedCompactionReasoningDiagnostic(error);
 					this.replaceEventPayload(summaryEvent, {
@@ -11393,8 +11400,7 @@ function providerErrorCauseFromPayload(payload: unknown, fallbackStatus: number)
 	const metadata = runtimeRecord(record.metadata);
 	const status = providerErrorStatusValue(record.code) ?? fallbackStatus;
 	const message = stringValue(record.message);
-	const errorType = stringValue(metadata.error_type) ?? stringValue(record.type) ??
-		(providerErrorStatusValue(record.code) === undefined ? stringValue(record.code) : undefined);
+	const errorType = stringValue(metadata.error_type);
 	const providerName = normalizedProviderName(
 		stringValue(metadata.provider_name) ?? stringValue(metadata.provider) ?? stringValue(metadata.selected_provider),
 	);

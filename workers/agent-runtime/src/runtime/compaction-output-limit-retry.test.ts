@@ -37,12 +37,15 @@ const configuredSummaryLimit = 1_760 + 512;
 let storage: RuntimeTestStorage;
 let store: RuntimeMessageStore;
 let tickSettings: NonNullable<RuntimeBotDocument['tickSettings']>;
-beforeEach(() => {
-	vi.mocked(modelContextWindowTokensForModel).mockReturnValue(1_000_000);
-	tickSettings = { ...defaultTickSettings, contextWindowTokens };
+function openStorage() {
 	storage = createRuntimeTestStorage();
 	storage.database.exec(runtimeSchema);
 	store = new RuntimeMessageStore(storage);
+}
+beforeEach(() => {
+	vi.mocked(modelContextWindowTokensForModel).mockReturnValue(1_000_000);
+	tickSettings = { ...defaultTickSettings, contextWindowTokens };
+	openStorage();
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); storage.database.close(); });
 
@@ -71,17 +74,18 @@ type Provider = {
 	reasoningTokens?: number;
 	summaryLength?: number;
 	nativeOnly?: boolean;
-	onRequest?: (request: number, sent: SentRequest) => Response | Promise<Response> | void;
+	onRequest?: (request: number, sent: SentRequest, rawBody: string, endpoint: string) => Response | Promise<Response> | void;
 };
 
 /** Runs the real compaction request, its checks and its log. The provider stops a reply that needs more than the request allows. */
 function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nativeOnly = false, onRequest }: Provider,
 	requestSettings: LocalizedProviderSettings = settings) {
 	const requests: SentRequest[] = [];
-	vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-		const request: SentRequest = JSON.parse(String(init?.body));
+	vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+		const body = String(init?.body);
+		const request: SentRequest = JSON.parse(body);
 		requests.push(request);
-		const override = onRequest?.(requests.length, request);
+		const override = onRequest?.(requests.length, request, body, String(input));
 		if (override) return override;
 		const limited = request.max_completion_tokens < neededTokens;
 		const completion = Math.min(neededTokens, request.max_completion_tokens);
@@ -486,6 +490,25 @@ describe('fallback summary model', () => {
 		expect(requests.map(request => request.model)).toEqual([model]);
 	});
 
+	it('admits a visit after a longer fallback summary makes it need a fourth batch', async () => {
+		const turns = Array.from({ length: 12 }, (_, index) => reply(`Conversation ${index}. ` + 'x'.repeat(9_100)));
+		const { run, runtime, requests } = harness({ neededTokens: 1_300, summaryLength: 2_300, onRequest: (count, request) => {
+			if (count === 1) return Response.json({ choices: [{ message: { role: 'assistant', content: 'not-json' } }] });
+			if (request.model === destination) {
+				return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', tool_calls: [{
+					id: 'summary', type: 'function', function: { name: providerCompactionToolName,
+						arguments: JSON.stringify({ [providerCompactionSummaryProperty]: 's'.repeat(3_800) }) },
+				}] } }] });
+			}
+		} });
+		installFallback(runtime, 65_536, 16_000);
+
+		await expect(run.prompt_budget()).resolves.toMatchObject({ allowedPromptTokens: 32_000 });
+		expect(sessions()).toHaveLength(4);
+		expect(requests.map(request => request.model)).toEqual([model, destination, model, model, model]);
+		expect(turns.filter(seq => compactedBy(seq) !== null)).toHaveLength(11);
+	});
+
 	it('returns to release 1 when no complete group fits the fallback window', async () => {
 		stuckHistory();
 		const { run, runtime, requests } = harness({ neededTokens: 9_000 });
@@ -532,18 +555,24 @@ describe('fallback summary model', () => {
 	});
 
 	it.each([
-		{ status: 200, code: 402, type: 'payment_required' },
-		{ status: 502, code: 502, type: 'payment_required' },
-		{ status: 200, code: 502, type: 'authentication' },
-		{ status: 200, code: 502, type: 'permission_denied' },
-	])('keeps an upstream $type in HTTP $status on the normal route', async ({ status, code, type }) => {
+		{ status: 200, code: 402, type: 'payment_required', metadata: { error_type: 'payment_required' } },
+		{ status: 400, code: 'insufficient_quota', type: 'generic_error', metadata: { error_type: 'generic_error' } },
+		{ status: 200, code: 400, type: 'invalid_api_key', metadata: { error_type: 'generic_error' } },
+		{ status: 200, code: 'permission_denied', type: 'generic_error', metadata: { error_type: 'generic_error' } },
+	])('keeps upstream denial $code/$type in HTTP $status on the normal route', async ({ status, code, type, metadata }) => {
 		reply('Long conversation. ' + 'x'.repeat(9_000));
 		const { run, runtime, requests } = harness({ neededTokens: 1_200, summaryLength: 1_300, onRequest: count => count === 1
-			? Response.json({ error: { code, message: 'Access denied', metadata: { error_type: type } } }, { status })
+			? Response.json({ error: { code, type, message: 'Access denied', metadata } }, { status })
 			: undefined });
 		installFallback(runtime);
-		await expect(run.manual()).rejects.toMatchObject({ originalError: { providerError: { errorType: type } } });
-		expect(requests.map(request => request.model)).toEqual([model]);
+		if (status === 200 && typeof code === 'string') {
+			// The native code blocks a switch. The ordinary 502 retry still runs.
+			await run.manual();
+			expect(requests.map(request => request.model)).toEqual([model, model]);
+		} else {
+			await expect(run.manual()).rejects.toMatchObject({ originalError: { providerError: { errorType: metadata.error_type } } });
+			expect(requests.map(request => request.model)).toEqual([model]);
+		}
 	});
 
 	it('rejects a fallback summary longer than the history visible to the ordinary model', async () => {
@@ -551,12 +580,12 @@ describe('fallback summary model', () => {
 		const prior = store.appendLoopMessage(testResultContext, 'earlier', {
 			role: 'assistant', content: 'Earlier conversation. ' + 'x'.repeat(600), reasoning: 'Private thinking. '.repeat(320),
 		}, 'provider_response').seq;
-		const { run, runtime, requests } = harness({ neededTokens: 800, summaryLength: 950, onRequest: count => count !== 2
+		const { run, runtime, requests } = harness({ neededTokens: 800, summaryLength: 950, onRequest: (_count, request) => request.model === muse.model
 			? Response.json({ error: { message: 'Provider refused the request' } }, { status: 400 })
 			: undefined }, muse);
 		installFallback(runtime);
 		await expect(run.manual()).rejects.toMatchObject({ disposition: 'failed' });
-		expect(requests.map(request => request.model)).toEqual([muse.model, destination, muse.model]);
+		expect(requests.map(request => request.model)).toEqual([muse.model, destination]);
 		expect(requests.every(request => !JSON.stringify(request.messages).includes('Private thinking.'))).toBe(true);
 		expect(compactedBy(prior)).toBeNull();
 	});
@@ -679,6 +708,71 @@ describe('fallback summary model', () => {
 		expect(requests.filter(request => request.model === destination)).toHaveLength(kind === 'billing' || kind === 'truncated' ? 1 : 0);
 		expect(seqs.map(seq => compactedBy(seq) !== null)).toEqual([true, false, false, false]);
 		expect(loggedLimits()).toEqual(requests.map(request => request.max_completion_tokens));
+	});
+
+	const normalFailures = [
+		['malformed answer', () => Response.json({ choices: [{ message: { content: 'not-json' } }] })],
+		['truncated answer', () => new Response('{"choices":[{"message":')],
+		['429 with routing', () => Response.json({ error: { code: 429, metadata: { provider_name: 'Example' } } }, { status: 429 })],
+		['500', () => new Response('Provider error', { status: 500 })],
+		['503', () => new Response('Provider unavailable', { status: 503 })],
+		['timeout', () => new Promise<Response>(() => {})],
+		['empty answer', () => Response.json({ choices: [{ message: { content: '' } }] })],
+		['output limit', () => Response.json({ choices: [{ finish_reason: 'length', message: { content: '{}' } }] })],
+		['non-reducing answer', () => Response.json({ choices: [{ message: {
+			content: JSON.stringify({ [providerCompactionSummaryProperty]: 'n'.repeat(4_000) }),
+		} }] })],
+	] as const;
+
+	it.each(normalFailures)('preserves normal sends, delays and routing after a %s', async (reason, fail) => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const clock = Date.parse('2026-12-28T00:00:00Z');
+		const traces = [];
+		for (const variant of ['off', 'fails', 'cap', 'deadline'] as const) {
+			vi.useFakeTimers();
+			vi.setSystemTime(clock);
+			if (variant !== 'off') {
+				storage.database.close();
+				openStorage();
+			}
+			const turns = reason === 'output limit' ? 2 : 1;
+			for (let index = 0; index < turns; index++) reply(`Turn ${index}. ` + 'x'.repeat(reason === 'non-reducing answer' ? 3_200 : 10_000));
+			const normal: { body: string; endpoint: string; at: number }[] = [];
+			const routedSettings = { ...settings, providerRouting: { ignore: ['Owner choice'] } };
+			const { requests, runtime, signal } = harness({ neededTokens: 800, summaryLength: 1_300, onRequest: (_count, request, body, endpoint) => {
+				if (request.model === destination) return new Response('The key has no credit', { status: 402 });
+				normal.push({ body, endpoint, at: Date.now() - clock });
+				if (normal.length === 1) {
+					// A deadline can expire after the normal request was dispatched.
+					vi.setSystemTime(clock + 1);
+					return fail();
+				}
+			} }, routedSettings);
+			if (variant !== 'off') installFallback(runtime, 65_536, 16_000);
+			const allowance = { remaining: 3, fallbackBudget: variant === 'cap' ? { firstAt: clock, sends: 3 }
+				: variant === 'deadline' ? { firstAt: clock - 180_000, sends: 1 } : undefined };
+			const pending = runtime.compactLoopMessageRows(testResultContext, participant(), routedSettings,
+				'next', signal, store.activeLoopMessageRows(), 'auto', { compactionOverBudgetFallback: true }, undefined, undefined, allowance)
+				.then((rows: unknown[]) => rows.length, (error: unknown) => error);
+			await vi.waitFor(() => expect(normal.length).toBeGreaterThan(0));
+			await vi.runAllTimersAsync();
+			const result = await pending;
+			if (typeof result !== 'number') throw result;
+			expect(result).toBeGreaterThan(0);
+			const delays = storage.sql.exec<{ payload_json: string }>("SELECT payload_json FROM events WHERE type = 'provider_retry' ORDER BY seq")
+				.toArray().flatMap(({ payload_json }) => {
+					const { delayMs } = JSON.parse(payload_json);
+					return typeof delayMs === 'number' ? [delayMs] : [];
+				});
+			expect(normal.length).toBeGreaterThan(1);
+			if (reason === '429 with routing') {
+				expect(JSON.parse(normal[1]!.body).provider.ignore).toEqual(['Owner choice', 'Example']);
+			}
+			expect(requests.filter(request => request.model === destination)).toHaveLength(variant === 'fails' ? 1 : 0);
+			traces.push({ normal, delays, result });
+			vi.useRealTimers();
+		}
+		for (const trace of traces.slice(1)) expect(trace).toEqual(traces[0]);
 	});
 
 	it('bounds starts at three sends and 180 seconds from the first send', () => {

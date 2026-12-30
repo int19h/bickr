@@ -13,7 +13,8 @@ export function compactionFailureClass(error: unknown): 'summary' | 'provider' |
 		const accessTypes = ['authentication', 'authentication_error', 'invalid_api_key', 'permission_denied', 'permission_error',
 			'payment_required', 'billing_error', 'insufficient_quota'];
 		const accessDenied = [cause.status, cause.transportStatus, cause.providerError?.status].some(status => status === 401 || status === 402 || status === 403) ||
-			[cause.providerError?.errorType, cause.providerError?.providerErrorCode].some(code => code !== undefined && accessTypes.includes(code));
+			[cause.providerError?.errorType, cause.providerError?.providerErrorCode,
+				cause.compactionNativeAccessFields?.type, cause.compactionNativeAccessFields?.code].some(code => typeof code === 'string' && accessTypes.includes(code));
 		return accessDenied ? 'access' : 'provider';
 	}
 	if (cause instanceof ProviderTransportError) return cause.kind === 'connection' || cause.kind === 'redirect' ? 'provider' : 'endpoint';

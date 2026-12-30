@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { providerRequestErrorFromBody, providerStreamErrorFromChunk } from "../workers/agent-runtime/src/runtime/bot-runtime";
+import { agentLogFailure } from "../workers/agent-runtime/src/runtime/agent-log-store";
 import { readProviderErrorBody } from "../workers/agent-runtime/src/provider/sse";
-import { providerRetryKey } from "../workers/agent-runtime/src/provider/retry";
+import { ProviderRoutingRetry, providerRetryKey } from "../workers/agent-runtime/src/provider/retry";
 import allowed from "./fixtures/openrouter-routing/allowed.json";
 import ignored from "./fixtures/openrouter-routing/ignored-single.json";
 import toolCompatibility from "./fixtures/openrouter-routing/tool-compatibility.json";
@@ -78,6 +79,28 @@ describe("provider error boundary", () => {
 		expect(providerRetryKey(await httpError(500, first))).not.toBe(providerRetryKey(await httpError(500, second)));
 		expect(providerRetryKey(providerStreamErrorFromChunk({ error: { ...first.error, code: 500 } })))
 			.not.toBe(providerRetryKey(providerStreamErrorFromChunk(second)));
+	});
+
+	it.each([
+		{ status: 429, native: [{ type: "tokens", code: "rate_limit_exceeded" }, { type: "tokens", code: "rate_limit_exceeded" }], retries: [true, false] },
+		{ status: 503, native: [{ code: "unavailable" }, { code: "overloaded" }], metadata: { provider_name: "Example" }, retries: [true, true] },
+	])("preserves ordinary HTTP $status retries and streamed diagnostics for native fields", async ({ status, native, metadata, retries }) => {
+		const routing = new ProviderRoutingRetry(undefined);
+		let previousRetryKey: string | null = null;
+		const actual = [];
+		for (const [index, fields] of native.entries()) {
+			const message = `Try again in ${8 - index} seconds.`;
+			const body = { error: { ...fields, message, metadata } };
+			const http = await httpError(status, body);
+			const retry = routing.retry(http, index + 1, previousRetryKey);
+			previousRetryKey = retry?.previousRetryKey ?? null;
+			actual.push(Boolean(retry));
+			const stream = providerStreamErrorFromChunk(body)!;
+			expect(stream.body).toBe(message);
+			expect(stream.providerError?.errorType).toBeUndefined();
+			expect(agentLogFailure(stream)).toEqual(agentLogFailure(providerStreamErrorFromChunk({ error: { message, metadata } })));
+		}
+		expect(actual).toEqual(retries);
 	});
 
 	it("distinguishes unstructured failures past the display excerpt", async () => {
