@@ -2037,6 +2037,7 @@ type CompactionOperationBudget = { startedRequests: number; invalidatedRequests:
 // Allow as many enlargements as there are compactions in one admission check.
 const maxCompactionEnlargements = providerPromptCompactionMaxAttempts;
 type CompactionEnlargementAllowance = { remaining: number };
+type CompactionInputBoundary = { seenThroughSeq: number };
 function compactionOperationBudget(): CompactionOperationBudget {
 	return { startedRequests: 0, invalidatedRequests: 0 };
 }
@@ -2044,6 +2045,7 @@ const maxStaleCompactionPlans = 8;
 type CompactionSessionContext = { id: string };
 type RuntimeCompactionSelection = {
 	rows: LoopMessageRow[];
+	preferredOlderInput?: boolean;
 	/** The compaction request leaves out saved server tool results. */
 	omitServerToolItems: boolean;
 	/** The compaction request does not fit the window, even without those results. */
@@ -3220,6 +3222,7 @@ export class BotRuntime {
 	): Promise<TickRunResult> {
 		const { bot, providerSettings, runId, abortController, mode, setupMode } = admitted;
 		const enlargement: CompactionEnlargementAllowance = { remaining: maxCompactionEnlargements };
+		const inputBoundary: CompactionInputBoundary = { seenThroughSeq: 0 };
 		const beforeDispatch = () => this.throwIfStopped(runId, abortController.signal);
 		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings(beforeDispatch, abortController.signal);
 		let finalizationContext = await buildResultRenderContext(db, bot, []);
@@ -3335,7 +3338,7 @@ export class BotRuntime {
 				this.throwIfStopped(runId, abortController.signal);
 				let outcome: ProviderLoopOutcome;
 				if (providerSettings.apiKey || providerSettings.usesCustomBaseUrl || this.env.BICKR_SIMULATION_MODE === 'provider') {
-					outcome = await this.runProviderLoop(bot, providerSettings, runId, [], runContext, enlargement);
+					outcome = await this.runProviderLoop(bot, providerSettings, runId, [], runContext, enlargement, inputBoundary);
 					this.throwIfStopped(runId, abortController.signal);
 					if (providerToolCallsForSettings(providerSettings) !== 'at_will') {
 						this.recordToolUseRecoveryOutcome(runId, outcome.toolCallCount);
@@ -3345,7 +3348,7 @@ export class BotRuntime {
 				}
 
 
-				await this.compactIfNeeded(bot, providerSettings, runId, abortController.signal, enlargement);
+				await this.compactIfNeeded(bot, providerSettings, runId, abortController.signal, enlargement, inputBoundary);
 				await this.renewProgressLease(bot.id, runId, abortController.signal);
 				const ownerNotices: RuntimeOwnerNotice[] = runContext.mode === 'spotlight' && runContext.spotlightId && outcome.spotlightMutationCount === 0 && !outcome.spotlightOutcomeUncertain
 					? [{ kind: 'spotlight_no_reaction', participant: runtimeNoticeParticipant(bot), runId, spotlightId: runContext.spotlightId, now: new Date().toISOString() }]
@@ -4315,6 +4318,7 @@ export class BotRuntime {
 		_messages: ChatMessage[],
 		runContext: RunContext,
 		enlargement: CompactionEnlargementAllowance,
+		inputBoundary?: CompactionInputBoundary,
 	): Promise<ProviderLoopOutcome> {
 		let context: ResultRenderContext;
 		let consecutiveToolFailures = 0;
@@ -4370,7 +4374,7 @@ export class BotRuntime {
 			let logicalRequestId: string | undefined;
 			const routingRetry = new ProviderRoutingRetry(settings.providerRouting);
 			for (;;) {
-				const budgetCheck = await this.ensureProviderPromptWithinBudget(bot, settings, runId, runContext.signal, providerTools, enlargement);
+				const budgetCheck = await this.ensureProviderPromptWithinBudget(bot, settings, runId, runContext.signal, providerTools, enlargement, inputBoundary);
 				context = budgetCheck.renderContext;
 				runContext.onResultRenderContext?.(context);
 				providerTools = budgetCheck.providerTools;
@@ -4535,6 +4539,10 @@ export class BotRuntime {
 				}
 				allToolCallsDroppedRetried = true;
 				routingRetry.beginLoopReplay();
+			}
+			// The accepted reply covers the prompt, but its own tool results belong to the next round.
+			if (inputBoundary && responseStatus === 'complete' && !providerResponseIsEmpty(response)) {
+				inputBoundary.seenThroughSeq = this.state.storage.sql.exec<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM loop_messages').one().seq ?? 0;
 			}
 			await this.appendProviderMessages(runId, response, responseStatus, requestEvent.seq);
 			const responseGeneratedTokens = Math.max(0, Math.floor(response.usage?.completionTokens ?? 0));
@@ -8077,8 +8085,15 @@ export class BotRuntime {
 		return this.spotlightTickQueue().receipt(spotlightId, spotlightSnapshotSeenKeys);
 	}
 
-	private async compactIfNeeded(bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal, enlargement: CompactionEnlargementAllowance): Promise<void> {
-		await this.maybeCompact(bot, settings, runId, signal, { reason: 'threshold' }, enlargement);
+	private async compactIfNeeded(
+		bot: RuntimeBotDocument,
+		settings: LocalizedProviderSettings,
+		runId: string,
+		signal: AbortSignal,
+		enlargement: CompactionEnlargementAllowance,
+		inputBoundary?: CompactionInputBoundary,
+	): Promise<void> {
+		await this.maybeCompact(bot, settings, runId, signal, { reason: 'threshold' }, enlargement, inputBoundary);
 	}
 
 	private async ensureProviderPromptWithinBudget(
@@ -8088,8 +8103,9 @@ export class BotRuntime {
 		signal: AbortSignal,
 		providerTools: ProviderToolDefinition[],
 		enlargement: CompactionEnlargementAllowance,
+		inputBoundary?: CompactionInputBoundary,
 	): Promise<ProviderPromptBudgetCheck> {
-		const result = await this.maybeCompact(bot, settings, runId, signal, { reason: 'prompt_budget', providerTools }, enlargement);
+		const result = await this.maybeCompact(bot, settings, runId, signal, { reason: 'prompt_budget', providerTools }, enlargement, inputBoundary);
 		if (!result) {
 			throw new Error('Prompt-budget compaction finished without a budget check.');
 		}
@@ -8103,6 +8119,7 @@ export class BotRuntime {
 		signal: AbortSignal,
 		options: { reason: 'threshold' } | { reason: 'prompt_budget'; providerTools: ProviderToolDefinition[] },
 		enlargement: CompactionEnlargementAllowance,
+		inputBoundary?: CompactionInputBoundary,
 	): Promise<ProviderPromptBudgetCheck | null> {
 		let providerTools = options.reason === 'prompt_budget' ? options.providerTools : undefined;
 		let compactionAttempts = 0;
@@ -8181,6 +8198,7 @@ export class BotRuntime {
 			if (options.reason === 'prompt_budget' && compactionAttempts >= providerPromptCompactionMaxAttempts) {
 				throw new PromptContextCompactionLimitError(estimate.promptTokens, allowedPromptTokens, providerPromptCompactionMaxAttempts);
 			}
+			if (options.reason === 'prompt_budget' && compactionAttempts === providerPromptCompactionMaxAttempts - 1) inputBoundary = undefined;
 			const compactionSelection = this.compactionRowSelectionForEstimatedBudget(
 				context,
 				budgetBot,
@@ -8189,8 +8207,13 @@ export class BotRuntime {
 				providerTools,
 				compactionMode,
 				requestContextWindowTokens,
-				{ requireMinimumSelectedTokens: options.reason === 'threshold', excessContextTokens: overBudgetTokens },
+				{
+					requireMinimumSelectedTokens: options.reason === 'threshold',
+					excessContextTokens: overBudgetTokens,
+					olderInput: inputBoundary && { ...inputBoundary, runId },
+				},
 			);
+			if (!compactionSelection.preferredOlderInput) inputBoundary = undefined;
 			const rowsToCompact = compactionSelection.rows;
 			if (rowsToCompact.length === 0) {
 				if (options.reason === 'threshold') {
@@ -8323,19 +8346,40 @@ export class BotRuntime {
 		options: Pick<CompactionSelectionOptions, 'requireMinimumSelectedTokens'> & {
 			/** How far the ordinary prompt is over its limit. */
 			excessContextTokens?: number;
+			olderInput?: Readonly<CompactionInputBoundary> & { runId: string };
 		} = {},
 	): RuntimeCompactionSelection {
 		const calibration = this.textTokenCalibration(settings.model);
-		const { estimates, contextMessagesBySeq } = this.filteredProviderHistoryRowsForSelection(context, rows, settings, calibration);
-		const limitTokens = this.compactionPromptTokenLimit(bot, rows, contextMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
+		let { estimates, contextMessagesBySeq } = this.filteredProviderHistoryRowsForSelection(context, rows, settings, calibration);
+		let preferredOlderInput = false;
+		const { olderInput } = options;
+		if (olderInput) {
+			const olderGroups = loopMessageCompactionGroups(estimates).filter(group =>
+				group.rows.every(row => row.run_id !== olderInput.runId || row.seq <= olderInput.seenThroughSeq),
+			);
+			const olderTokens = olderGroups.reduce((total, group) => total + group.contextTokens, 0);
+			// If the older groups cannot cover the admission deficit, allow all groups immediately.
+			if (olderTokens > (options.requireMinimumSelectedTokens ? 0 : options.excessContextTokens ?? 0)) {
+				const olderRows = new Set(olderGroups.flatMap(group => group.rows));
+				estimates = estimates.filter(({ row }) => olderRows.has(row));
+				preferredOlderInput = true;
+			}
+		}
+		const selectionRows = preferredOlderInput ? estimates.map(({ row }) => row) : rows;
+		const limitTokens = this.compactionPromptTokenLimit(bot, selectionRows, contextMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
 		const selection = compactionRowSelectionForEstimatedBudget<LoopMessageRow>(estimates, limitTokens, {
 			canIncludeRows: selectedRows =>
 				this.compactionRowsLeaveOutputBudget(bot, selectedRows, contextMessagesBySeq, calibration, providerTools, mode, contextWindowTokens),
 			requireMinimumSelectedTokens: options.requireMinimumSelectedTokens,
 		});
+		if (preferredOlderInput && selection.rows.length === 0) {
+			return this.compactionRowSelectionForEstimatedBudget(context, bot, settings, rows, providerTools, mode, contextWindowTokens, {
+				...options, olderInput: undefined,
+			});
+		}
 		// Saved server tool results keep the request prefix cacheable, so leave them
 		// out only when the selected rows do not fit with them.
-		if (!selection.overBudgetFallback) return { rows: selection.rows, omitServerToolItems: false, requestOverBudget: false };
+		if (!selection.overBudgetFallback) return { rows: selection.rows, omitServerToolItems: false, requestOverBudget: false, preferredOlderInput };
 		const requestMessagesBySeq = withoutServerToolItems(contextMessagesBySeq);
 		const requestFits = (selectedRows: readonly LoopMessageRow[]) => {
 			const requestTokens = estimateChatMessagesTokens(selectedRows.flatMap(row => requestMessagesBySeq.get(row.seq) ?? []), calibration);
@@ -8343,7 +8387,7 @@ export class BotRuntime {
 				this.compactionRowsLeaveOutputBudget(bot, selectedRows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
 		};
 		const extended = extendedCompactionRows(estimates, selection.rows, options.excessContextTokens ?? 0, requestFits);
-		return { rows: extended, omitServerToolItems: true, requestOverBudget: !requestFits(extended) };
+		return { rows: extended, omitServerToolItems: true, requestOverBudget: !requestFits(extended), preferredOlderInput };
 	}
 
 	// After the active-row census reaches zero, advance the view schema version
