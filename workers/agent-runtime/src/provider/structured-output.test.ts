@@ -31,7 +31,7 @@ describe('Structured output', () => {
 			}).callProviderForCompaction.bind(runtime);
 
 			const response = await callProviderForCompaction(
-				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 				[{ role: "user", content: "Compact the retained activity." }],
 				"run-compaction-fenced-json",
 				new AbortController().signal,
@@ -68,7 +68,7 @@ describe('Structured output', () => {
 			}).callProviderForCompaction.bind(runtime);
 
 			const response = await callProviderForCompaction(
-				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 				[{ role: "user", content: "Compact the retained activity." }],
 				"run-compaction-valid-json-quotes",
 				new AbortController().signal,
@@ -105,7 +105,7 @@ describe('Structured output', () => {
 			}).callProviderForCompaction.bind(runtime);
 
 			const response = await callProviderForCompaction(
-				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 				[{ role: "user", content: "Compact the retained activity." }],
 				"run-compaction-loose-json-quotes",
 				new AbortController().signal,
@@ -152,7 +152,7 @@ describe('Structured output', () => {
 			}).callProviderForCompaction.bind(runtime);
 
 			const response = await callProviderForCompaction(
-				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 				[{ role: "user", content: "Compact the retained activity." }],
 				"run-compaction-loose-json-extra-field",
 				new AbortController().signal,
@@ -189,7 +189,7 @@ describe('Structured output', () => {
 			}).callProviderForCompaction.bind(runtime);
 
 			const response = await callProviderForCompaction(
-				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 				[{ role: "user", content: "Compact the retained activity." }],
 				"run-compaction-text-wrapped-json",
 				new AbortController().signal,
@@ -225,7 +225,7 @@ describe('Structured output', () => {
 			}).callProviderForCompaction.bind(runtime);
 
 			const response = await callProviderForCompaction(
-				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+				{ text, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 				[{ role: "user", content: "Compact the retained activity." }],
 				"run-compaction-transcript-repair",
 				new AbortController().signal,
