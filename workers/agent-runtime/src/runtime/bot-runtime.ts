@@ -11,7 +11,7 @@ import { readableReasoningFormat } from '@bickr/shared/model';
 import { reasoningTextFromDetails } from '../provider/reasoning-stream';
 import type { AgentLogStreamDelta, AgentLogStreamPayload } from '@bickr/shared/model';
 import { logStreamDelta } from './agent-log-codecs';
-import { manualCompactionError } from './manual-compaction-errors';
+import { manualCompactionError, manualCompactionStatus } from './manual-compaction-errors';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { AgentLogStore, agentLogSchema, agentLogFailure } from './agent-log-store';
 import { expired as expiredOwnerNotice, ownerNoticeMaintenanceRetryMs, PendingOwnerNotices, pendingOwnerNoticeSchema } from './pending-owner-notices';
@@ -213,6 +213,7 @@ import {
 	type AgentLogEntry,
 	type AgentLogFailure,
 	type AgentLogNotice,
+	type ManualCompactionAcceptance,
 	type PanelLifecycleEvent,
 	type PanelLogEntry,
 	type PanelRuntimeStatus,
@@ -2567,7 +2568,7 @@ export class BotRuntime {
 		}
 		if (request.method === 'GET' && url.pathname.endsWith('/status')) {
 			await this.requireOwnerOrInternal(request, botId);
-			return ok({ status: { ...await this.readStatus(botId), legacyToolRows: this.legacyToolRowCount(), agentLogMigrations: this.agentLogStore().migrationStatus() } });
+			return ok({ status: { ...await this.readStatus(botId), manualCompaction: this.latestManualCompaction(), legacyToolRows: this.legacyToolRowCount(), agentLogMigrations: this.agentLogStore().migrationStatus() } });
 		}
 
 		if (request.method === 'GET' && url.pathname.endsWith('/events')) {
@@ -2604,7 +2605,7 @@ export class BotRuntime {
 				messages: pageBody.messages,
 				entries: pageBody.entries.map(panelLogEntry),
 				page: pageBody.page,
-				status: panelStatusReply(status),
+				status: panelStatusReply({ ...status, manualCompaction: this.latestManualCompaction() }),
 				through: log.through,
 				events: log.events.map((event): PanelLifecycleEvent => ({
 					seq: event.seq,
@@ -2647,7 +2648,12 @@ export class BotRuntime {
 		const sessionDetail = url.pathname.match(/\/compaction-sessions\/([^/]+)$/);
 		if (request.method === 'GET' && sessionDetail) {
 			await this.requireOwnerOrInternal(request, botId);
-			return ok({ session: this.agentLogStore().session(decodeURIComponent(sessionDetail[1]!)) });
+			const id = decodeURIComponent(sessionDetail[1]!);
+			if (url.searchParams.get('status') === '1') {
+				const compaction = manualCompactionStatus(this.agentLogStore().sessionOutcome(id));
+				return compaction ? ok({ compaction }) : fail('not_found', 'The compaction session is not retained.', 404);
+			}
+			return ok({ session: this.agentLogStore().session(id) });
 		}
 
 		if (request.method === 'GET' && url.pathname.endsWith('/submissions')) {
@@ -2803,8 +2809,7 @@ export class BotRuntime {
 
 		if (request.method === 'POST' && url.pathname.endsWith('/compact')) {
 			await this.requireOwnerOrInternal(request, botId);
-			const compacted = await this.manualCompactLoopMessages(botId);
-			return ok({ compacted });
+			return this.manualCompactLoopMessages(botId, url.searchParams.get('async') === '1');
 		}
 
 		const eventSeq = eventSeqFromPath(url.pathname);
@@ -8496,8 +8501,15 @@ export class BotRuntime {
 		}
 	}
 
-	private async manualCompactLoopMessages(botId: string): Promise<{ fromSeq?: number; toSeq?: number; messageCount: number }> {
+	// Retention: one pointer per participant, replaced on acceptance and erased with history.
+	private latestManualCompaction() {
+		const id = this.runtimeStateValue('latest_async_manual_compaction');
+		if (typeof id === 'string') return manualCompactionStatus(this.agentLogStore().sessionOutcome(id));
+	}
+
+	private async manualCompactLoopMessages(botId: string, asynchronous: boolean): Promise<Response> {
 		await this.beginMaintenanceOperation(botId, 'manual_compaction', 'Cannot compact loop history while the bot is running.');
+		let detached = false;
 		try {
 			const bot = await this.botWithEffectivePostingSettings(await botById(this.env.BICKR_KV, this.env.BICKR_D1, botId));
 			const owner = await userById(this.env.BICKR_KV, bot.ownerUserId);
@@ -8505,24 +8517,42 @@ export class BotRuntime {
 			const rows = this.compactionCandidateRows();
 			// A lone summary has no new history to combine. Automatic admission can
 			// still shorten it when a changed context budget requires that work.
-			if (rows.length === 0 || (rows.length === 1 && rows[0]!.origin === 'compaction')) return { messageCount: 0 };
+			if (rows.length === 0 || (rows.length === 1 && rows[0]!.origin === 'compaction')) {
+				return asynchronous ? ok<{ compaction: ManualCompactionAcceptance }>({ compaction: { kind: 'skipped' } }) : ok({ compacted: { messageCount: 0 } });
+			}
 			const runId = crypto.randomUUID();
 			const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
-			try {
-				const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
-				return { fromSeq: retired[0]?.seq, toSeq: retired.at(-1)?.seq, messageCount: retired.length };
-			} finally {
+			const sessionId = asynchronous ? this.runStorageTransactionSync(() => {
+				const id = this.agentLogStore().startSession(runId, { kind: 'manual' });
+				this.setRuntimeState('latest_async_manual_compaction', id);
+				return id;
+			}) : undefined;
+			const controller = new AbortController();
+			const execute = async () => {
 				try {
-					const exportStartedAt = new Date();
-					await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
-				} catch (error) {
-					this.recordCleanupFailure(runId, 'provider_usage_export', error);
+					const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, controller.signal, rows, 'manual', {}, undefined, sessionId);
+					return { fromSeq: retired[0]?.seq, toSeq: retired.at(-1)?.seq, messageCount: retired.length };
+				} finally {
+					try {
+						const exportStartedAt = new Date();
+						await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
+					} catch (error) {
+						console.warn('runtime cleanup failed', { runId, operation: 'provider_usage_export', cause: runtimeErrorCause(error) });
+					}
 				}
+			};
+			if (sessionId) {
+				detached = true;
+				this.state.waitUntil(execute().catch(error => {
+					console.warn('manual compaction failed', { sessionId, runId, kind: agentLogFailure(error).kind });
+				}).finally(() => this.finishMaintenanceOperation('manual_compaction')));
+				return ok<{ compaction: ManualCompactionAcceptance }>({ compaction: { kind: 'accepted', sessionId, runId } }, { status: 202 });
 			}
+			return ok({ compacted: await execute() });
 		} catch (error) {
 			throw manualCompactionError(error) ?? error;
 		} finally {
-			this.finishMaintenanceOperation('manual_compaction');
+			if (!detached) this.finishMaintenanceOperation('manual_compaction');
 		}
 	}
 
@@ -8536,8 +8566,9 @@ export class BotRuntime {
 		mode: 'auto' | 'manual',
 		metrics: CompactionMetrics,
 		legacyCost?: LegacyHistoryCost,
+		existingSessionId?: string,
 	): Promise<LoopMessageRow[]> {
-		const sessionId = this.agentLogStore().startSession(runId, { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : 'visit' });
+		const sessionId = existingSessionId ?? this.agentLogStore().startSession(runId, { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : 'visit' });
 		return compactionSessionScope.run({ id: sessionId }, async () => {
 			try {
 				const retired = await this.compactLoopMessageBatchesForSession(context, bot, settings, runId, signal, rows, mode, metrics, legacyCost);
@@ -10226,6 +10257,7 @@ function panelStatusReply(status: BotRuntimeStatus): PanelRuntimeStatus {
 		...(status.pendingStopRunId !== undefined ? { pendingStopRunId: status.pendingStopRunId } : {}),
 		...(status.stopState !== undefined ? { stopState: status.stopState } : {}),
 		...(status.nextDueAt !== undefined ? { nextDueAt: status.nextDueAt } : {}),
+		...(status.manualCompaction ? { manualCompaction: status.manualCompaction } : {}),
 	};
 }
 

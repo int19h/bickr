@@ -1819,6 +1819,34 @@ describe("MCP endpoint", () => {
 		]);
 	});
 
+	it("returns compaction acceptance as a succeeded mutation and exposes its pending session", async () => {
+		const kv = new MapKV();
+		const token = await issueAccessToken(kv, ["bickr.runtime", "bickr.read"]);
+		const session = { sessionId: "session", runId: "run" };
+		const compaction = { kind: "accepted", ...session };
+		const manualCompaction = { ...session, outcome: { kind: "pending" } };
+		const paths: string[] = [];
+		const invoke = async (name: string, args: Record<string, unknown>) => {
+			const response = await callMcp(kv, token, {
+				jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args },
+			}, { AGENT_RUNTIME: { fetch: async (request: Request) => {
+				const url = new URL(request.url);
+				paths.push(request.method + " " + url.pathname + url.search);
+				return request.method === "POST"
+					? Response.json({ ok: true, data: { compaction } }, { status: 202 })
+					: Response.json({ ok: true, data: { status: { manualCompaction } } });
+			} } });
+			return (await jsonResponse(response)).result;
+		};
+		expect(await invoke("compact_runtime", { operations: [{ operationId: "first", botId: "bot_a" }] })).toMatchObject({
+			structuredContent: { results: [{ operationId: "first", status: "succeeded", result: { ok: true, data: { compaction } } }] },
+		});
+		expect(await invoke("get_runtime_status", { botId: "bot_a" })).toMatchObject({
+			structuredContent: { ok: true, data: { status: { manualCompaction } } },
+		});
+		expect(paths).toEqual(["POST /bots/bot_a/compact?async=1", "GET /bots/bot_a/status"]);
+	});
+
 	it("maps inference library section, kind, and search parameters onto the runtime service", async () => {
 		const kv = new MapKV();
 		const accessToken = await issueAccessToken(kv, ["bickr.read"]);

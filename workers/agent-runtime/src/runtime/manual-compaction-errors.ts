@@ -1,7 +1,8 @@
 import { RepositoryError } from '@bickr/shared/repository';
+import type { AgentLogFailure, ManualCompactionStatus } from '@bickr/shared/model';
 import { ownerFacingCompactionOutputLimitMessage, ownerFacingRuntimeErrorMessage, toolCompatibilityProviderRequest } from '@bickr/shared/runtime-errors';
 import { CompactionFallbackFailure, runtimeErrorCause } from '../errors';
-import { agentLogFailure } from './agent-log-store';
+import { agentLogFailure, type AgentLogStore } from './agent-log-store';
 
 function validationMessage(issue: string | null): string {
 	switch (issue) {
@@ -31,7 +32,10 @@ export function manualCompactionError(error: unknown): RepositoryError | null {
 			return new RepositoryError(original.code, error.message, original.status, { ...original.details, compactionFailure: failure });
 		}
 	}
-	const failure = agentLogFailure(error);
+	return compactionFailureError(agentLogFailure(error), error);
+}
+
+function compactionFailureError(failure: AgentLogFailure, error?: unknown): RepositoryError | null {
 	switch (failure.kind) {
 		case 'validation': {
 			const message = validationMessage(failure.issue);
@@ -53,5 +57,23 @@ export function manualCompactionError(error: unknown): RepositoryError | null {
 			return new RepositoryError('server_error', message, 502, { compactionFailure: { kind: 'provider_error', status: failure.status, errorType: failure.errorType, message } });
 		}
 		case 'unknown': case 'runtime_error': case 'dropped_invalid_output': return null;
+	}
+}
+
+const compactionFailureWithoutDetails = 'Compaction failed. Check the compaction log.';
+
+export function manualCompactionStatus(session: ReturnType<AgentLogStore['sessionOutcome']>): ManualCompactionStatus | undefined {
+	if (!session) return;
+	const { sessionId, runId, outcome } = session;
+	const reply = { sessionId, runId };
+	switch (outcome.kind) {
+		case 'pending': case 'skipped': return { ...reply, outcome: { kind: outcome.kind } };
+		case 'succeeded': return { ...reply, outcome: { kind: 'succeeded', summarySeq: outcome.summarySeq } };
+		case 'partial': case 'failed': {
+			const message = compactionFailureError(outcome.error)?.message ?? compactionFailureWithoutDetails;
+			return { ...reply, outcome: outcome.kind === 'partial'
+				? { kind: 'partial', summarySeqs: outcome.summarySeqs, message }
+				: { kind: 'failed', message } };
+		}
 	}
 }

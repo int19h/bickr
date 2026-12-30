@@ -12,8 +12,9 @@ import {
 	removeLiveProviderLoopMessagesForFinalizedMessages,
 } from "../../loop-message-streams";
 
+export const automaticCompactionPendingMessage = "Compacting loop context...";
+
 const compactionToasts = {
-	pending: "Compacting loop context...",
 	complete: "Loop context compacted.",
 	failed: "Loop context compaction failed.",
 } as const;
@@ -57,7 +58,6 @@ export function runtimeCompactionMessage(event: BotRuntimeEvent): string | null 
 		return null;
 	}
 	const status = (payload as { status?: unknown }).status;
-	if (status === "pending") return compactionToasts.pending;
 	if (status === "complete") return compactionToasts.complete;
 	if (status === "failed") return compactionToasts.failed;
 	return null;

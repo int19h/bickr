@@ -588,6 +588,11 @@ export class AgentLogStore {
 		if (outcome.kind === 'succeeded') this.storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', id, outcome.summarySeq);
 	}
 
+	sessionOutcome(id: string) {
+		const row = this.storage.sql.exec<Pick<SessionRow, 'id' | 'run_id' | 'outcome_json'>>('SELECT id, run_id, outcome_json FROM compaction_sessions WHERE id = ?', id).toArray()[0];
+		if (row) return { sessionId: row.id, runId: row.run_id, outcome: readLogCompactionOutcome(row.outcome_json) };
+	}
+
 	session(id: string): AgentLogCompactionSession {
 		const row = this.storage.sql.exec<SessionRow>('SELECT * FROM compaction_sessions WHERE id = ? LIMIT 1', id).toArray()[0];
 		if (!row) throw new RepositoryError('not_found', 'The compaction session is not retained.', 404);

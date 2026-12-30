@@ -1,5 +1,5 @@
 import { reasoningRuntimeOutput } from './agent-log-runtime-output.test-support.mjs';
-import { panelLifecycleEventTypes, type AgentLogAuthor, type AgentLogEntry, type BotLoopMessage, type BotLoopMessagePage, type BotRuntimeEvent, type BotSummary, type BotTokenUsageStats } from '@bickr/shared/model';
+import { panelLifecycleEventTypes, type AgentLogAuthor, type AgentLogEntry, type BotLoopMessage, type BotLoopMessagePage, type BotRuntimeEvent, type BotSummary, type BotTokenUsageStats, type PanelRuntimeStatus, type ManualCompactionStatus } from '@bickr/shared/model';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +28,7 @@ type PendingMessages = {
 		page: BotLoopMessagePage;
 		events?: BotRuntimeEvent[];
 		through?: number;
-		status?: { botId: string; enabled: boolean; status: 'running' | 'idle' | 'failed'; activeRunId?: string };
+		status?: PanelRuntimeStatus;
 	}) => void;
 };
 
@@ -125,7 +125,7 @@ beforeEach(async () => {
 	vi.stubGlobal('WebSocket', MonitorSocket);
 	vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
 		const path = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-		if (path.endsWith('/runtime/compact')) {
+		if (path.endsWith('/runtime/compact?async=1')) {
 			return new Promise<Response>(resolve => pendingCompactions.push({ path, method: init?.method, resolve }));
 		}
 		if (path.includes('/effective-models?')) {
@@ -438,12 +438,12 @@ describe('panel event cursor', () => {
 				seq: 8,
 				runId: 'run-live',
 				type: 'compaction',
-				payload: { status: 'complete', summary: 'done' },
+				payload: { mode: 'auto', status: 'pending' },
 				tokenEstimate: 0,
 				createdAt: '2026-08-24T00:00:00.000Z',
 			},
 		}));
-		expect(container.textContent).toContain('Loop context compacted.');
+		expect(container.textContent).toContain('Compacting loop context...');
 		await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
 		expect(pendingMessages.at(-1)?.path).toContain('afterEvent=8');
 		expect(pendingMessages.at(-1)?.path).not.toContain('afterEvent=9');
@@ -458,7 +458,7 @@ describe('panel event cursor', () => {
 				seq: 1,
 				runId: 'run-live',
 				type: 'compaction',
-				payload: { status: 'pending' },
+				payload: { mode: 'auto', status: 'pending' },
 				tokenEstimate: 0,
 				createdAt: '2026-08-24T00:00:00.000Z',
 			},
@@ -472,12 +472,12 @@ describe('panel event cursor', () => {
 				seq: 2,
 				runId: 'run-live',
 				type: 'compaction',
-				payload: { status: 'complete', summary: 'fresh' },
+				payload: { mode: 'auto', status: 'failed' },
 				tokenEstimate: 0,
 				createdAt: '2026-08-24T00:00:01.000Z',
 			},
 		}));
-		expect(container.textContent).toContain('Loop context compacted.');
+		expect(container.textContent).toContain('Loop context compaction failed.');
 	});
 
 	it('keeps the newest 240 lifecycle rows and drops a stale start on the next baseline', () => {
@@ -887,7 +887,7 @@ async function answerMessages(
 	index: number,
 	messages: BotLoopMessage[],
 	responsePage = page(1, {}, [{ page: 1, messageCount: messages.length }]),
-	extra?: { events?: BotRuntimeEvent[]; through?: number; status?: { botId: string; enabled: boolean; status: 'running' | 'idle' | 'failed'; activeRunId?: string } },
+	extra?: { events?: BotRuntimeEvent[]; through?: number; status?: PanelRuntimeStatus },
 ): Promise<void> {
 	await act(async () => pendingMessages[index]?.resolve({
 		messages,
@@ -956,7 +956,7 @@ function panelSnapshot(
 		page: BotLoopMessagePage;
 		events?: BotRuntimeEvent[];
 		through?: number;
-		status?: { botId: string; enabled: boolean; status: 'running' | 'idle' | 'failed'; activeRunId?: string };
+		status?: PanelRuntimeStatus;
 	},
 ) {
 	const events = body.events ?? scriptedEvents ?? [];
@@ -1184,8 +1184,176 @@ async function confirmManualCompaction(origin: 'provider_response' | 'compaction
 	const confirm = [...container.querySelectorAll<HTMLButtonElement>('.modal button')].find(item => item.textContent === 'Compact chat')!;
 	await act(async () => confirm.click());
 	expect(pendingCompactions).toHaveLength(1);
-	expect(pendingCompactions[0]).toMatchObject({ method: 'POST', path: `/api/me/bots/${bot.id}/runtime/compact` });
+	expect(pendingCompactions[0]).toMatchObject({ method: 'POST', path: `/api/me/bots/${bot.id}/runtime/compact?async=1` });
 }
+
+it('follows the accepted session past stale snapshots, batch events, and socket loss', async () => {
+	vi.useFakeTimers();
+	await confirmManualCompaction('provider_response');
+	const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === text)!;
+	expect(button('Compact chat').disabled).toBe(true);
+	expect(button('Run tick now').disabled).toBe(true);
+	expect(button('Reset loop').disabled).toBe(true);
+	const session = { sessionId: 'accepted', runId: 'manual-run' };
+	const pending: ManualCompactionStatus = { ...session, outcome: { kind: 'pending' } };
+	const snapshot = (manualCompaction: ManualCompactionStatus): { status: PanelRuntimeStatus } =>
+		({ status: { botId: bot.id, enabled: true, status: 'idle', manualCompaction } });
+	const rows = [loopMessage(1, 'Kept history')];
+	await act(async () => pendingCompactions[0]!.resolve(json({ ok: true, data: { compaction: { kind: 'accepted', ...session } } }, 202)));
+	await answerMessages(2, rows, undefined, snapshot({ ...session, sessionId: 'older', outcome: { kind: 'succeeded', summarySeq: 6 } }));
+	expect(pendingSessions[0]?.path).toContain('/compaction-sessions/accepted?status=1');
+	await act(async () => pendingSessions[0]!.resolve(json({ ok: true, data: { compaction: pending } })));
+	expect(container.textContent).toContain('Compacting loop chat...');
+	expect(container.textContent).not.toContain('Chat compacted.');
+	await act(async () => {
+		const socket = MonitorSocket.instances[0]!;
+		socket.emit({ type: 'event', event: { ...runtimeEvent(1, session.runId, 'compaction'), payload: { mode: 'manual', status: 'pending', batchIndex: 0 } } });
+		socket.emit({ type: 'loop_messages_reset' });
+		socket.emit({ type: 'event', event: { ...runtimeEvent(2, session.runId, 'compaction'), payload: { mode: 'manual', status: 'pending', batchIndex: 1 } } });
+	});
+	expect(container.textContent).toContain('Batch 2.');
+	expect(container.textContent).not.toContain('Loop context compacted.');
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	await answerMessages(3, rows, undefined, snapshot(pending));
+	await act(async () => button('Chat view').click());
+	await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="More"]')!.click());
+	expect(button('Compact chat').disabled).toBe(true);
+	expect(button('Run').disabled).toBe(true);
+	await act(async () => {
+		MonitorSocket.instances.at(-1)!.close();
+		await vi.advanceTimersByTimeAsync(5_500);
+	});
+	const settled = { ...session, outcome: { kind: 'partial' as const, summarySeqs: [2], message: 'Compaction timed out. Try again later.' } };
+	await answerMessages(4, [loopMessage(2, 'Committed summary')], undefined, snapshot(settled));
+	expect(container.textContent).toContain('Some history was compacted. Compaction timed out.');
+	expect(container.textContent).toContain('Committed summary');
+	expect(button('Compact chat').disabled).toBe(false);
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	expect(pendingMessages.length).toBeGreaterThan(5);
+	expect(pendingCompactions).toHaveLength(1);
+});
+
+it.each(['manual', 'auto'] as const)('settles the %s observer after reset overtakes a slow pending read', async mode => {
+	vi.useFakeTimers();
+	const runId = 'compaction-run';
+	const status: PanelRuntimeStatus = { botId: bot.id, enabled: true, status: 'idle' };
+	if (mode === 'auto') {
+		status.status = 'running';
+		status.activeRunId = runId;
+	}
+	const history = [loopMessage(1, 'Original history')];
+	await answerMessages(0, history, undefined, { status });
+	const socket = MonitorSocket.instances[0]!;
+	await act(async () => socket.emit({
+		type: 'event',
+		event: { ...runtimeEvent(1, runId, 'compaction'), payload: { mode, status: 'pending' } },
+	}));
+	if (mode === 'manual') expect(container.textContent).not.toContain('Compacting loop context...');
+	else expect(container.textContent).toContain('Compacting loop context...');
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	expect(pendingMessages).toHaveLength(2);
+
+	// The worker broadcasts reset at commit. The in-flight response still
+	// describes the state before the commit, with no completion frame to pair.
+	await act(async () => socket.emit({ type: 'loop_messages_reset' }));
+	const session = { sessionId: 'observer-session', runId };
+	await answerMessages(1, history, undefined, { status: mode === 'auto' ? status : {
+		...status, manualCompaction: { ...session, outcome: { kind: 'pending' } },
+	} });
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	expect(pendingMessages).toHaveLength(3);
+	await answerMessages(2, [{ ...loopMessage(2, 'Committed summary'), origin: 'compaction', runId }], undefined, {
+		through: 1,
+		status: mode === 'auto' ? status : {
+			...status, manualCompaction: { ...session, outcome: { kind: 'succeeded', summarySeq: 2 } },
+		},
+	});
+	expect(container.textContent).toContain('Committed summary');
+	expect(container.textContent).not.toContain('Compacting loop context...');
+	expect(container.textContent).not.toContain('Compacting loop chat...');
+	if (mode === 'manual') expect(container.querySelector('.runtime-message[role="status"]')?.textContent)
+		.toContain('Chat compacted. Open the session log');
+	await act(async () => vi.advanceTimersByTimeAsync(15_000));
+	expect(pendingMessages).toHaveLength(3);
+	expect(pendingCompactions).toHaveLength(0);
+});
+
+it.each(['compaction', 'tick_failed'] as const)('clears automatic progress on a %s failure without a history reset', async type => {
+	vi.useFakeTimers();
+	const runId = 'automatic-failure';
+	await answerMessages(0, [], undefined, { status: { botId: bot.id, enabled: true, status: 'running', activeRunId: runId } });
+	const socket = MonitorSocket.instances[0]!;
+	await act(async () => socket.emit({
+		type: 'event', event: { ...runtimeEvent(1, runId, 'compaction'), payload: { mode: 'auto', status: 'pending' } },
+	}));
+	expect(container.textContent).toContain('Compacting loop context...');
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	expect(pendingMessages).toHaveLength(2);
+	await act(async () => socket.emit({
+		type: 'event', event: { ...runtimeEvent(type === 'compaction' ? 1 : 2, runId, type), payload: { mode: 'auto', status: 'failed' } },
+	}));
+	expect(container.textContent).not.toContain('Compacting loop context...');
+	if (type === 'compaction') expect(container.textContent).toContain('Loop context compaction failed.');
+	await answerMessages(1, [], undefined, { status: { botId: bot.id, enabled: true, status: 'running', activeRunId: runId } });
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	await answerMessages(2, [], undefined, { status: { botId: bot.id, enabled: true, status: 'failed' } });
+	expect(container.textContent).not.toContain('Compacting loop context...');
+});
+
+it('adopts pending work on reload and polls even with a connected socket', async () => {
+	vi.useFakeTimers();
+	const status: PanelRuntimeStatus = {
+		botId: bot.id, enabled: true, status: 'idle',
+		manualCompaction: { sessionId: 'reload', runId: 'run', outcome: { kind: 'pending' } },
+	};
+	await answerMessages(0, [loopMessage(1, 'Kept history')], undefined, { status });
+	expect(container.textContent).toContain('Compacting loop chat...');
+	await act(async () => vi.advanceTimersByTimeAsync(5_500));
+	expect(pendingMessages).toHaveLength(2);
+	await answerMessages(1, [], undefined, {
+		status: { ...status, manualCompaction: { sessionId: 'reload', runId: 'run', outcome: { kind: 'failed', message: 'Compaction was interrupted.' } } },
+	});
+	expect(container.textContent).toContain('Compaction was interrupted.');
+	await act(async () => vi.advanceTimersByTimeAsync(500));
+	const count = pendingMessages.length;
+	await answerMessages(count - 1, []);
+	await act(async () => vi.advanceTimersByTimeAsync(6_000));
+	expect(pendingMessages).toHaveLength(count);
+	expect(pendingCompactions).toHaveLength(0);
+});
+
+it.each([409, 524])('refreshes after an HTTP %s without treating an old result as this request', async status => {
+	await confirmManualCompaction('provider_response');
+	await act(async () => pendingCompactions[0]!.resolve(json({ ok: false, error: 'conflict', message: 'Could not confirm compaction.' }, status)));
+	await answerMessages(2, [loopMessage(1, 'Kept history')], undefined, {
+		status: {
+			botId: bot.id, enabled: true, status: 'idle',
+			manualCompaction: { sessionId: 'older', runId: 'older-run', outcome: { kind: 'succeeded', summarySeq: 6 } },
+		},
+	});
+	expect(container.textContent).toContain('Could not confirm compaction.');
+	expect(container.textContent).not.toContain('Chat compacted.');
+	expect(pendingCompactions).toHaveLength(1);
+});
+
+it('reports a missing accepted session even when the current session succeeded', async () => {
+	await confirmManualCompaction('provider_response');
+	await act(async () => pendingCompactions[0]!.resolve(json({
+		ok: true, data: { compaction: { kind: 'accepted', sessionId: 'accepted', runId: 'manual' } },
+	}, 202)));
+	await answerMessages(2, [loopMessage(2, 'Current history')], undefined, {
+		status: {
+			botId: bot.id, enabled: true, status: 'idle',
+			manualCompaction: { sessionId: 'newer', runId: 'newer-run', outcome: { kind: 'succeeded', summarySeq: 2 } },
+		},
+	});
+	expect(pendingSessions[0]?.path).toContain('/compaction-sessions/accepted?status=1');
+	await act(async () => pendingSessions[0]!.resolve(json({ ok: false, error: 'not_found', message: 'The compaction session is not retained.' }, 404)));
+	expect(container.textContent).toContain('The compaction session is not retained.');
+	expect(container.textContent).not.toContain('Chat compacted.');
+	expect(pendingSessions).toHaveLength(1);
+	expect(pendingCompactions).toHaveLength(1);
+});
 
 it('shows a manual compaction error without reporting success or losing history', async () => {
 	await confirmManualCompaction('provider_response');
@@ -1197,7 +1365,7 @@ it('shows a manual compaction error without reporting success or losing history'
 	expect(container.textContent).toContain('Kept history');
 	expect(container.textContent).not.toContain('Compacted 1 loop chat message');
 	expect(container.querySelector('.modal')).toBeNull();
-	expect(pendingMessages).toHaveLength(2);
+	expect(pendingMessages).toHaveLength(3);
 });
 
 it('shows nothing to compact and keeps the summary after the manual request', async () => {
@@ -2321,7 +2489,7 @@ describe('read demands', () => {
 			expect(pendingCompactions).toHaveLength(1);
 			await act(async () => MonitorSocket.instances[0]!.emit({
 				type: 'event',
-				event: { ...runtimeEvent(1, runId, 'compaction'), payload: { status: 'pending' } },
+				event: { ...runtimeEvent(1, runId, 'compaction'), payload: { mode: 'manual', status: 'pending' } },
 			}));
 			await advance(400);
 			let next = 1;

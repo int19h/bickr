@@ -12,6 +12,8 @@ import {
 	type BotRuntimeEvent,
 	type BotRuntimeStopResult,
 	type BotRuntimeStatus,
+	type ManualCompactionAcceptance,
+	type ManualCompactionStatus,
 	type PanelLifecycleEvent,
 	type PanelLogEntry,
 	type PanelMessagesResponse,
@@ -47,6 +49,7 @@ import {
 	type RuntimeReadGateHost,
 } from "./runtime-read-gate";
 import {
+	automaticCompactionPendingMessage,
 	formatTickIntervalMinutes,
 	isRuntimeCompactionToast,
 	mergeLifecycleEvents,
@@ -71,6 +74,19 @@ export type RuntimeMonitorPayload = {
 
 const monitorOpenFallbackMs = 3_000;
 const monitorStableResetMs = 60_000;
+const compactionMessages = {
+	pending: "Compacting loop chat...",
+	succeeded: "Chat compacted.",
+	skipped: "There is no new loop history to compact.",
+	partial: "Some history was compacted.",
+	batch: (number: number) => `Batch ${number}.`,
+};
+
+function compactionFeedback(outcome: ManualCompactionStatus["outcome"]): string {
+	if (outcome.kind === "failed") return outcome.message;
+	if (outcome.kind === "partial") return `${compactionMessages.partial} ${outcome.message}`;
+	return compactionMessages[outcome.kind];
+}
 
 type PageReadPlan = {
 	token: number;
@@ -163,9 +179,13 @@ export function BotRuntimePanel({
 	const [archiveRefreshKey, setArchiveRefreshKey] = useState(0);
 	const archiveRefreshPendingRef = useRef(false);
 	const [message, setMessage] = useState("");
+	const [automaticCompactionRun, setAutomaticCompactionRun] = useState<string | null>(null);
 	const [togglingEnabled, setTogglingEnabled] = useState(false);
 	const [clearConfirm, setClearConfirm] = useState(false);
 	const [compactConfirm, setCompactConfirm] = useState(false);
+	const [submittingCompact, setSubmittingCompact] = useState(false);
+	const compactPostGate = useRef<RuntimeReadGate | null>(null);
+	const [compactBatch, setCompactBatch] = useState<{ runId: string; index: number } | null>(null);
 	const logRef = useRef<HTMLDivElement | null>(null);
 	const sessionAnchorRef = useRef<string | null>(null);
 	const sourceMessageRef = useRef<HTMLDivElement | null>(null);
@@ -217,6 +237,8 @@ export function BotRuntimePanel({
 	const sourceLookupRef = useRef<SourceLookup | null>(null);
 	const detailIntentRef = useRef<DetailIntent | null>(null);
 	const runtimeEnabled = status?.enabled ?? bot.tickSettings.enabled;
+	const compaction = status?.manualCompaction;
+	const compactPending = submittingCompact || compaction?.outcome.kind === 'pending';
 	const currentLoopPage = loopMessagePage?.currentPage ?? 1;
 	// The model this participant actually runs is resolved by the server from
 	// its configuration, so the panel and the token-usage breakdown agree with
@@ -278,6 +300,12 @@ export function BotRuntimePanel({
 		normalRestoreRef.current = null;
 		chat.normalScroll.current = 0;
 		setStartingTick(false);
+		setSubmittingCompact(false);
+		setCompactConfirm(false);
+		setCompactBatch(null);
+		compactPostGate.current = null;
+		setAutomaticCompactionRun(null);
+		setMessage("");
 		setInjection('');
 		setDeletedSeqs(new Set());
 		setStatus(null);
@@ -386,6 +414,7 @@ export function BotRuntimePanel({
 			eventCursorReadyRef.current = false;
 			socketHighRef.current = null;
 			setMessage((current) => isRuntimeCompactionToast(current) ? "" : current);
+			setAutomaticCompactionRun(null);
 		}
 
 		function hidePanel(): void {
@@ -455,6 +484,7 @@ export function BotRuntimePanel({
 				return;
 			}
 			if (payload.type === "history_cleared") {
+				setAutomaticCompactionRun(null);
 				setChatNavigation(current => current + 1);
 				liveUpdatesRef.current.clear();
 				setEvents([]);
@@ -472,6 +502,7 @@ export function BotRuntimePanel({
 				return;
 			}
 			if (payload.type === "loop_messages_reset") {
+				setAutomaticCompactionRun(null);
 				setOpenLoopMessageLogs(null);
 				setDeletingLoopMessageSeq(null);
 				// A compaction renumbers nested pages. Preserve the generation anchor
@@ -547,9 +578,21 @@ export function BotRuntimePanel({
 					const lifecycle: PanelLifecycleEvent = { seq: event.seq, runId: event.runId, createdAt: event.createdAt, type: event.type };
 					setEvents((current) => mergeLifecycleEvents(current, [lifecycle]));
 				}
-				const compactionMessage = runtimeCompactionMessage(event);
-				if (compactionMessage) {
-					setMessage(compactionMessage);
+				const compactionEvent = event.type === 'compaction' ? event.payload as { mode?: unknown; status?: unknown; batchIndex?: unknown } | null : null;
+				if (compactionEvent?.mode === 'manual') {
+					const batchIndex = compactionEvent.batchIndex;
+					if (typeof batchIndex === 'number') setCompactBatch(current => ({
+						runId: event.runId, index: current?.runId === event.runId ? Math.max(current.index, batchIndex) : batchIndex,
+					}));
+				} else if (compactionEvent?.mode === 'auto') {
+					if (compactionEvent.status === 'pending' && !endedRunsRef.current.has(event.runId)) {
+						setMessage("");
+						setAutomaticCompactionRun(event.runId);
+					} else {
+						setAutomaticCompactionRun(current => current === event.runId ? null : current);
+						const compactionMessage = runtimeCompactionMessage(event);
+						if (compactionMessage) setMessage(compactionMessage);
+					}
 				}
 				const terminal = event.type === "tick_completed" || event.type === "tick_failed" || event.type === "tick_stopped";
 				if (terminal) {
@@ -680,6 +723,12 @@ export function BotRuntimePanel({
 	}, [bot.id]);
 
 	useEffect(() => {
+		if (!panelVisible || compaction?.outcome.kind !== 'pending') return;
+		const timer = window.setInterval(() => void gateRef.current?.demandPage('soon'), 5_000);
+		return () => window.clearInterval(timer);
+	}, [bot.id, panelVisible, compaction?.sessionId, compaction?.outcome.kind]);
+
+	useEffect(() => {
 		if (!shouldStickToBottomRef.current) {
 			return undefined;
 		}
@@ -777,6 +826,7 @@ export function BotRuntimePanel({
 	}
 
 	function rememberEndedRun(runId: string, options?: { requestUsage?: boolean }): void {
+		setAutomaticCompactionRun(current => current === runId ? null : current);
 		const added = !endedRunsRef.current.has(runId);
 		endedRunsRef.current.add(runId);
 		// Only recent runs can still have delayed socket frames or snapshots.
@@ -863,6 +913,7 @@ export function BotRuntimePanel({
 		const previous = statusRef.current;
 		statusRef.current = next;
 		setStatus(next);
+		setAutomaticCompactionRun(current => next.status === "running" && next.activeRunId === current ? current : null);
 		// The first status is the baseline. Leaving that running visit, or replacing its run,
 		// is the same ending as a terminal frame or a release.
 		if (previous?.status !== "running" || !previous.activeRunId) return;
@@ -889,6 +940,8 @@ export function BotRuntimePanel({
 			current?.pendingStopRunId ?? '',
 			current?.stopState ?? '',
 			current?.nextDueAt ?? '',
+			current?.manualCompaction?.sessionId ?? '',
+			current?.manualCompaction?.outcome.kind ?? '',
 			String(latestPersistentEventSeqRef.current),
 			String(pageInfo.currentPage),
 			String(currentLoopSourceCompactionSeqRef.current ?? ''),
@@ -951,6 +1004,7 @@ export function BotRuntimePanel({
 			...(status.pendingStopRunId !== undefined ? { pendingStopRunId: status.pendingStopRunId } : {}),
 			...(status.stopState !== undefined ? { stopState: status.stopState } : {}),
 			...(status.nextDueAt !== undefined ? { nextDueAt: status.nextDueAt } : {}),
+			...(status.manualCompaction ? { manualCompaction: status.manualCompaction } : {}),
 		};
 	}
 
@@ -999,7 +1053,28 @@ export function BotRuntimePanel({
 		if (data.kind !== 'panel' || !Number.isInteger(data.through) || data.through < 0) return 'fail';
 		const attachedEntries = attachPanelEntries(data.messages, data.entries);
 		if (!attachedEntries) return 'fail';
-		rememberStatus(panelStatus(data.status));
+		const followed = statusRef.current?.manualCompaction;
+		const nextStatus = panelStatus(data.status);
+		if (followed?.outcome.kind === 'pending') {
+			if (nextStatus.manualCompaction?.sessionId !== followed.sessionId) {
+				// A stale snapshot and a replaced session both need the exact outcome.
+				const result = await panelGet<{ compaction: ManualCompactionStatus }>(
+					`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/compaction-sessions/${encodeURIComponent(followed.sessionId)}?status=1`, signal,
+				);
+				if (readStale(signal, generation)) return 'aborted';
+				if (!result.ok && result.status !== 404) return panelReadOutcome(result);
+				if (result.ok && result.data.compaction.outcome.kind === 'pending') nextStatus.manualCompaction = result.data.compaction;
+				else setMessage(result.ok ? compactionFeedback(result.data.compaction.outcome) : result.message);
+			} else if (nextStatus.manualCompaction.outcome.kind !== 'pending') {
+				setMessage("");
+			}
+			if (nextStatus.manualCompaction?.sessionId !== followed.sessionId || nextStatus.manualCompaction.outcome.kind !== 'pending') {
+				void gateRef.current?.demandPage('soon');
+				refreshOpenPendingDetailsRef.current();
+				requestTokenUsage();
+			}
+		}
+		rememberStatus(nextStatus);
 		const baselineSnapshot = eventsBaselinePendingRef.current;
 		if (baselineSnapshot) eventsBaselinePendingRef.current = false;
 		for (const event of data.events) {
@@ -1509,19 +1584,32 @@ export function BotRuntimePanel({
 	}
 
 	async function compactLoopHistory(): Promise<void> {
-		setMessage("Compacting loop chat...");
-		const result = await api<{ compacted: { messageCount: number; fromSeq?: number; toSeq?: number } }>(
-			`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/compact`,
+		const gate = gateRef.current;
+		if (!gate || compactPostGate.current || statusRef.current?.manualCompaction?.outcome.kind === 'pending') return;
+		compactPostGate.current = gate;
+		setSubmittingCompact(true);
+		setCompactConfirm(false);
+		setMessage("");
+		// Older Pages deployments can discard the flag and answer synchronously.
+		const result = await api<{ compaction: ManualCompactionAcceptance } | { compacted: { messageCount: number } }>(
+			`/api/me/bots/${encodeURIComponent(bot.id)}/runtime/compact?async=1`,
 			{ method: "POST" },
 		);
-		setCompactConfirm(false);
-		if (result.ok) {
+		if (gateRef.current !== gate) return;
+		compactPostGate.current = null;
+		setSubmittingCompact(false);
+		if (!result.ok) {
+			setMessage(result.message || "Network request failed.");
+		} else if ('compacted' in result.data) {
 			const count = result.data.compacted.messageCount;
-			setMessage(count > 0 ? `Compacted ${count} loop chat message${count === 1 ? "" : "s"}.` : "There is no new loop history to compact.");
-			await refreshAuthoritativeCurrentPage();
-			return;
+			setMessage(count > 0 ? `Compacted ${count} loop chat message${count === 1 ? "" : "s"}.` : compactionMessages.skipped);
+		} else if (result.data.compaction.kind === 'skipped') {
+			setMessage(compactionMessages.skipped);
+		} else if (statusRef.current) {
+			const { sessionId, runId } = result.data.compaction;
+			rememberStatus({ ...statusRef.current, manualCompaction: { sessionId, runId, outcome: { kind: 'pending' } } });
 		}
-		setMessage(result.message);
+		await refreshAuthoritativeCurrentPage();
 	}
 
 	async function clearHistory(): Promise<void> {
@@ -1555,11 +1643,17 @@ export function BotRuntimePanel({
 		onRequest={(id, errors) => void viewRequest(id, errors)} onSession={id => void viewSession(id)} onPage={(page, sessionId) => { sessionAnchorRef.current = sessionId ?? null; void switchLoopPage(page); }}
 		deletingSeq={deletingLoopMessageSeq} loadingSeq={loopMessageLogLoadingSeq}
 		source={sourceMessage?.botId === bot.id ? sourceMessage : null} sourceRef={sourceMessageRef} />;
-	const canCompact = currentLoopPage === 1 && status?.status !== 'running' && loopMessages.some(item => !isLiveProviderLoopMessage(item));
+	const canCompact = !compactPending && currentLoopPage === 1 && status?.status !== 'running' && loopMessages.some(item => !isLiveProviderLoopMessage(item));
+	const feedback = message || (automaticCompactionRun ? automaticCompactionPendingMessage : "");
+	const compactionNotice = (compactPending || (!feedback && compaction)) && <>
+		{submittingCompact ? compactionMessages.pending : compaction && compactionFeedback(compaction.outcome)}
+		{compaction?.outcome.kind === 'pending' && compactBatch?.runId === compaction.runId && ` ${compactionMessages.batch(compactBatch.index + 1)}`}
+		{!submittingCompact && compaction && <> <button className="btn ghost" type="button" onClick={() => void viewSession(compaction.sessionId)}>Open the session log</button></>}
+	</>;
 
 	return (
 		<>
-			{chat.open ? <LoopChatView bot={bot} status={status} connected={connected} enabled={runtimeEnabled} starting={startingTick} busy={busy || togglingEnabled}
+			{chat.open ? <LoopChatView bot={bot} status={status} connected={connected} enabled={runtimeEnabled} starting={startingTick} busy={busy || togglingEnabled} compacting={compactPending}
 				context={tokenUsage?.contextWindow} startedAt={events.find(event => event.type === 'tick_started' && event.runId === status?.activeRunId)?.createdAt}
 				entries={loopEntries} page={loopMessagePage} injection={injection} injecting={injecting} archiveRefreshKey={archiveRefreshKey} setInjection={setInjection} onInject={inject} onRun={() => void runTick()} onStop={() => void stopTick()}
 				onPause={() => void setLoopEnabled(!runtimeEnabled)} onCompact={() => setCompactConfirm(true)} canCompact={canCompact} onRefresh={() => void refreshLog({ usage: true })} onExit={chat.exit}
@@ -1579,7 +1673,7 @@ export function BotRuntimePanel({
 					await gate.demandKeyed('archive', key);
 					return archiveBodiesRef.current.get(key) ?? null;
 				}}
-				renderPage={renderLog} logRef={logRef} pinned={shouldStickToBottomRef} onScroll={trackLogScroll} message={loopMessageLogError || message} deletedSeqs={deletedSeqs} navigationKey={chatNavigation} /> :
+				renderPage={renderLog} logRef={logRef} pinned={shouldStickToBottomRef} onScroll={trackLogScroll} message={compactionNotice || loopMessageLogError || feedback} deletedSeqs={deletedSeqs} navigationKey={chatNavigation} /> :
 			<div className="runtime-card live-runtime loop-runtime">
 				<label className="switch-row runtime-switch">
 					<input
@@ -1610,7 +1704,7 @@ export function BotRuntimePanel({
 				<div className="runtime-actions">
 					<button
 						className="btn primary"
-						disabled={busy || !runtimeEnabled || status?.status === "running"}
+						disabled={compactPending || busy || !runtimeEnabled || status?.status === "running"}
 						onClick={() => void runTick()}
 						title={runtimeEnabled ? "Run tick now" : "Unpause before starting a loop run."}
 						type="button"
@@ -1631,7 +1725,7 @@ export function BotRuntimePanel({
 					</button>
 					<button
 						className="btn danger"
-						disabled={status?.status === "running"}
+						disabled={compactPending || status?.status === "running"}
 						onClick={() => setClearConfirm(true)}
 						type="button"
 					>
@@ -1639,7 +1733,7 @@ export function BotRuntimePanel({
 					</button>
 					<button
 						className="btn danger"
-						disabled={currentLoopPage !== 1 || status?.status === "running" || !loopMessages.some((item) => !isLiveProviderLoopMessage(item))}
+						disabled={!canCompact}
 						onClick={() => setCompactConfirm(true)}
 						title={currentLoopPage === 1 ? "Compact chat" : "Switch to page 1 before compacting active chat"}
 						type="button"
@@ -1667,7 +1761,8 @@ export function BotRuntimePanel({
 						Inject
 					</button>
 				</form>
-				{message && <div className="runtime-message">{message}</div>}
+				{feedback && <div className="runtime-message">{feedback}</div>}
+				{compactionNotice && <div className="runtime-message" role="status">{compactionNotice}</div>}
 				{loopMessageLogError && <div className="runtime-message">{loopMessageLogError}</div>}
 				<div className="event-log agent-log-scroll" onScroll={trackLogScroll} ref={logRef}>
 					{renderLog(loopEntries, loopMessagePage)}
