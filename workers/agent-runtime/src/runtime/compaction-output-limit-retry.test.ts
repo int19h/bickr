@@ -495,19 +495,81 @@ describe('fallback summary model', () => {
 		expect(requests[1]!.max_completion_tokens).toBe(contextWindowTokens / 2);
 	});
 
-	it('uses the smaller fallback window for a prefix and leaves later history active', async () => {
-		const older = reply('Older memory. ' + 'o'.repeat(24_000));
-		const newer = reply('Newer memory. ' + 'm'.repeat(32_000));
-		const { run, runtime, requests } = harness({ neededTokens: 1_000, summaryLength: 3_000, onRequest: count =>
-			count === 1 ? Response.json({ error: { message: 'Provider failed' } }, { status: 500 }) : undefined });
-		installFallback(runtime, 18_000, 4_000);
-		await run.threshold();
-		expect(requests.map(request => request.model)).toEqual([model, destination]);
-		expect(requests[1]!.max_completion_tokens).toBe(4_000);
-		expect(requestInputAndMargin(requests[1]!) + 4_000).toBeLessThanOrEqual(18_000);
-		expect(requests[1]!.messages.map(message => message.content).join(' ')).not.toContain('Newer memory.');
-		expect(compactedBy(older)).not.toBeNull();
-		expect(compactedBy(newer)).toBeNull();
+	it('keeps three admission batches intact for ordinary schema repair with a 10,000-token fallback', async () => {
+		const turns = Array.from({ length: 11 }, (_, index) => reply(`Conversation ${index} ` + 'x'.repeat(8_000)));
+		const { run, runtime, requests } = harness({ neededTokens: 1_300, summaryLength: 2_300, onRequest: (_count, request) => {
+			if (request.model === model && (request.messages.at(-1)?.content?.length ?? 0) > 400) {
+				return Response.json({ model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'not-json' } }] });
+			}
+		} });
+		installFallback(runtime, 10_000, 2_048);
+		await expect(run.prompt_budget()).resolves.toMatchObject({ allowedPromptTokens: 32_000 });
+		expect(requests.map(request => request.model)).toEqual(Array(6).fill(model));
+		expect(turns.filter(seq => compactedBy(seq) !== null)).toHaveLength(9);
+	});
+
+	it('enlarges the ordinary request rather than replacing only the earlier summary', async () => {
+		const seqs = stuckHistory();
+		const { run, runtime, requests, limits } = harness({ neededTokens: 9_000 });
+		installFallback(runtime, 16_384, 4_096);
+		await run.prompt_budget();
+		expect(requests.map(request => request.model)).toEqual([model, model]);
+		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2]);
+		expect(seqs.map(compactedBy)).toEqual([expect.any(Number), expect.any(Number)]);
+	});
+
+	it('keeps a short final turn with earlier history during Compact chat', async () => {
+		const seqs = [reply('Long conversation. ' + 'x'.repeat(8_000)), reply('I will check back in a few minutes.' + 'x'.repeat(1_000))];
+		const { run, runtime, requests } = harness({ neededTokens: 1_200, summaryLength: 1_300, onRequest: count => count === 1
+			? Response.json({ model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'not-json' } }] })
+			: undefined });
+		installFallback(runtime, 8_192, 2_048);
+		await run.manual();
+		expect(requests.map(request => request.model)).toEqual([model, model]);
+		expect(requests.every(request => request.messages.some(message => message.content?.startsWith('I will check back')))).toBe(true);
+		expect(compactedBy(seqs[0]!)).not.toBeNull();
+		expect(compactedBy(seqs[0]!)).toBe(compactedBy(seqs[1]!));
+	});
+
+	it.each([
+		{ status: 200, code: 402, type: 'payment_required' },
+		{ status: 502, code: 502, type: 'payment_required' },
+		{ status: 200, code: 502, type: 'authentication' },
+		{ status: 200, code: 502, type: 'permission_denied' },
+	])('keeps an upstream $type in HTTP $status on the normal route', async ({ status, code, type }) => {
+		reply('Long conversation. ' + 'x'.repeat(9_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_200, summaryLength: 1_300, onRequest: count => count === 1
+			? Response.json({ error: { code, message: 'Access denied', metadata: { error_type: type } } }, { status })
+			: undefined });
+		installFallback(runtime);
+		await expect(run.manual()).rejects.toMatchObject({ originalError: { providerError: { errorType: type } } });
+		expect(requests.map(request => request.model)).toEqual([model]);
+	});
+
+	it('rejects a fallback summary longer than the history visible to the ordinary model', async () => {
+		const muse = { ...settings, model: 'meta/muse-ember-1.1', compactionMode: 'structured_output' as const };
+		const prior = store.appendLoopMessage(testResultContext, 'earlier', {
+			role: 'assistant', content: 'Earlier conversation. ' + 'x'.repeat(600), reasoning: 'Private thinking. '.repeat(320),
+		}, 'provider_response').seq;
+		const { run, runtime, requests } = harness({ neededTokens: 800, summaryLength: 950, onRequest: count => count !== 2
+			? Response.json({ error: { message: 'Provider refused the request' } }, { status: 400 })
+			: undefined }, muse);
+		installFallback(runtime);
+		await expect(run.manual()).rejects.toMatchObject({ disposition: 'failed' });
+		expect(requests.map(request => request.model)).toEqual([muse.model, destination, muse.model]);
+		expect(requests.every(request => !JSON.stringify(request.messages).includes('Private thinking.'))).toBe(true);
+		expect(compactedBy(prior)).toBeNull();
+	});
+
+	it('uses the participant language in fallback summaries', async () => {
+		reply('Long conversation. ' + 'x'.repeat(9_000));
+		const { runtime, requests, signal } = harness({ neededTokens: 1_100, summaryLength: 1_300, onRequest: count => count === 1
+			? Response.json({ error: { message: 'Provider failed' } }, { status: 500 })
+			: undefined });
+		installFallback(runtime);
+		await runtime.compactLoopMessageRowsInBatches(testResultContext, { ...participant(), language: parseLanguageTag('es') },
+			settings, 'next', signal, store.activeLoopMessageRows(), 'manual', {});
+		expect(requests[1]!.messages[0]!.content).toContain('Write your memory in es in the first person.');
 	});
 
 	it('discards a stale fallback reply and resolves the destination once', async () => {

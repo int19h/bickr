@@ -555,7 +555,7 @@ function InferenceConfigurationEditorScreenContent({
 					</div>
 					<p className="help">{group.description}</p>
 					<div className="inference-field-grid">
-						{group.fields.map((field) => (
+						{group.fields.filter(field => dto.fields[field]).map((field) => (
 							<InferenceField
 								draft={drafts[field]}
 								dto={dto.fields[field]}

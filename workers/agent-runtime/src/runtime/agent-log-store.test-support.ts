@@ -2,6 +2,8 @@ import { AgentLogStore } from './agent-log-store';
 import { agentLogAuthor, type BotLoopMessage } from '@bickr/shared/model';
 import type { RuntimeStorage } from './message-store';
 
+const stubRequests = new WeakMap<object, Map<string, number | null>>();
+
 // Protocol tests replace storage here. Store tests use a real SQLite database.
 export function agentLogStoreStub(this: { state?: { storage?: RuntimeStorage } }) {
 	const storage = this.state?.storage;
@@ -16,8 +18,17 @@ export function agentLogStoreStub(this: { state?: { storage?: RuntimeStorage } }
 			}
 		} catch { /* The protocol fixture implements only its own queries. */ }
 	}
+	let requests = stubRequests.get(this);
+	if (!requests) stubRequests.set(this, requests = new Map());
+	const attempts = requests;
 	return {
-		begin: () => 'request', startAttempt: () => 1, latestAttempt: () => 1,
+		begin: ({ runId, eventSeq, existingId }: { runId: string; eventSeq: number; existingId?: string }) => existingId ?? JSON.stringify([runId, eventSeq]),
+		startAttempt: (id: string) => {
+			const attempt = (attempts.get(id) ?? 0) + 1;
+			attempts.set(id, attempt);
+			return attempt;
+		},
+		latestAttempt: (id: string) => attempts.get(id) ?? null,
 		stageResponsePublication: () => {}, responsePublication: () => null, completeResponsePublication: () => {}, discardResponsePublication: () => {},
 		recordAttribution: () => {}, linkUsage: () => {}, assertCanWrite: () => {}, settle: () => {}, finish: () => {}, partial: () => 'request', streamState: () => ({ kind: 'none' }),
 		failPending: () => {}, migrate: () => {}, prune: () => {}, body: () => null,
