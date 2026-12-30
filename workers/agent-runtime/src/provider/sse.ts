@@ -504,10 +504,7 @@ export async function consumeProviderResponse(
 				hasContentText ||= delta.content.trim().length > 0;
 				runtime.broadcastProviderDelta(runId, streamSeq, { kind: 'content', text: delta.content });
 			}
-			const plainValue = delta.reasoning ?? delta.reasoning_content;
-			const plainReasoning = typeof plainValue === 'string' ? plainValue : '';
-			reasoningStream.appendPlain(plainReasoning);
-			if (plainReasoning) runtime.broadcastProviderDelta(runId, streamSeq, { kind: 'reasoning', source: 'plain', text: plainReasoning });
+			// Structured details are authoritative within a chunk. Select once for the stream and the final reply.
 			if (Array.isArray(delta.reasoning_details) && delta.reasoning_details.length > 0) {
 				reasoningStream.append(delta.reasoning_details);
 				for (const detail of delta.reasoning_details) {
@@ -515,6 +512,12 @@ export async function consumeProviderResponse(
 					runtime.broadcastProviderDelta(runId, streamSeq, part.kind === 'readable'
 						? { kind: 'reasoning', source: 'detail', part, text: part.text }
 						: { kind: 'reasoning', source: 'detail', part });
+				}
+			} else {
+				const plainReasoning = delta.reasoning ?? delta.reasoning_content;
+				if (typeof plainReasoning === 'string' && plainReasoning) {
+					reasoningStream.appendPlain(plainReasoning);
+					runtime.broadcastProviderDelta(runId, streamSeq, { kind: 'reasoning', source: 'plain', text: plainReasoning });
 				}
 			}
 			for (const part of delta.tool_calls ?? []) {
