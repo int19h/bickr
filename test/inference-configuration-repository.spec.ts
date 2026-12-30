@@ -110,7 +110,7 @@ describe("inference configuration D1 repository", () => {
 			effective: 0,
 			provenance: { configured: { configuration: { configurationId: parent.id } } },
 		});
-		expect(Object.keys(dto.fields)).toHaveLength(27);
+		expect(Object.keys(dto.fields)).toHaveLength(28);
 		expect(dto.imagePreviews).toMatchObject({
 			participant: { aspectRatio: "1:1" },
 			world: { aspectRatio: "21:9" },
@@ -766,6 +766,17 @@ describe("inference configuration D1 repository", () => {
 		}).run();
 		await expect(loadInferenceConfigurationPath(testEnv.BICKR_D1, ownerId, foreignRootId))
 			.rejects.toMatchObject({ causeKind: "cross_owner", status: 409 });
+		const foreignCustom = await inferenceConfigurationMutations.createCustom(testEnv.BICKR_D1, foreignOwnerId, {
+			name: "Foreign fallback", parentId: foreignRootId,
+		}, now);
+		const rootId = await accountDefaultConfigurationId(ownerId);
+		const overrides = { compactionFallback: { kind: "value", value: {
+			kind: "configuration", configurationId: foreignCustom.id, contextWindowTokens: 16_000,
+		} } } as const;
+		await expect(inferenceConfigurationMutations.update(testEnv.BICKR_D1, ownerId, {
+			configurationId: rootId, expectedRevision: 1, overrides,
+		}, now)).rejects.toMatchObject({ status: 400, message: "Choose another custom configuration you own." });
+		expect((await loadInferenceConfigurationPath(testEnv.BICKR_D1, ownerId, rootId))[0]).toMatchObject({ revision: 1, overrides: {} });
 	});
 
 	it("removes account graph state and every credential in one FK-safe cleanup batch", async () => {

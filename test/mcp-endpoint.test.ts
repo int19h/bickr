@@ -2212,14 +2212,21 @@ describe("MCP endpoint", () => {
 		});
 	});
 
-	it("binds exhaustive reusable-inference schemas to the 27-field registry", () => {
+	it("binds exhaustive reusable-inference schemas to the 28-field registry", () => {
 		const byName = new Map(mcpToolMetadataForTest().map((tool) => [tool.name, tool]));
 		for (const toolName of ["create_inference_configuration", "update_inference_configuration"] as const) {
 			const overrides = schemaProperties(schemaProperty(byName, toolName, "overrides"));
-			expect(Object.keys(overrides)).toHaveLength(27);
+			expect(Object.keys(overrides)).toHaveLength(28);
 			expect(Object.keys(overrides)).toEqual(expect.arrayContaining([
 				"compactionReasoning", "promptCacheMode", "imageRepetitionPenalty",
 			]));
+			const fallback = schemaProperties(overrides.compactionFallback as Record<string, unknown>).value as Record<string, unknown>;
+			expect(fallback.description).toContain("private memories");
+			expect(fallback).toMatchObject({ additionalProperties: false, properties: {
+				kind: { enum: ["off", "configuration"] },
+				contextWindowTokens: { type: "integer", maximum: 1_000_000 },
+				maxOutputTokens: { type: "integer", maximum: 500_000 },
+			} });
 			expect((schemaProperties(overrides.temperature as Record<string, unknown>).value as Record<string, unknown>))
 				.toMatchObject({ type: "number", minimum: 0, maximum: 2 });
 		}

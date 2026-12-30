@@ -1,3 +1,4 @@
+import { compactionFallbackDisclosure, compactionFallbackMaxContext, compactionFallbackMaxOutput } from "@bickr/shared/compaction-fallback";
 import { maxNoteContentLength } from "@bickr/shared/note-settings";
 import {
 	extractPublicBotServiceIssue,
@@ -3413,6 +3414,15 @@ function inferenceFieldValueSchema(field: typeof inferenceConfigurationFields[nu
 				["reasoning_disabled", "model_default", "explicit_effort"],
 				{ effort: enumSchema(["minimal", "low", "medium", "high", "xhigh"], "Explicit compaction reasoning effort.") },
 			);
+		case "compactionFallback":
+			return {
+				...closedDiscriminatedValueSchema(["off", "configuration"], {
+					configurationId: stringSchema("Owner's custom configuration ID, required for configuration."),
+					contextWindowTokens: { type: "integer", minimum: 1, maximum: compactionFallbackMaxContext },
+					maxOutputTokens: { type: "integer", minimum: 1, maximum: compactionFallbackMaxOutput },
+				}),
+				description: compactionFallbackDisclosure,
+			};
 		case "toolCalls":
 			return closedDiscriminatedValueSchema(
 				["bickr_automatic", "provider_default", "strategy"],

@@ -65,8 +65,14 @@ describe("account data export", () => {
 		}) }), { path: [] }));
 		expect(createResponse.status, await createResponse.clone().text()).toBe(201);
 		const custom = ((await createResponse.json()) as { data: { configuration: { id: string } } }).data.configuration;
+		const fallback = { kind: "value", value: { kind: "configuration", configurationId: custom.id, contextWindowTokens: 16_000 } };
+		const sourceResponse = await inferenceRoute(contextFor<typeof inferenceRoute>(new Request("https://example.com/api/me/inference-configurations", { method: "POST", headers: { cookie, "content-type": "application/json" }, body: JSON.stringify({
+			name: "Uses export model", parentId: root, overrides: { compactionFallback: fallback },
+		}) }), { path: [] }));
+		expect(sourceResponse.status, await sourceResponse.clone().text()).toBe(201);
 		const configs = await payload(cookie, owner, "inferenceConfigurations");
 		expect(configs.records).toContainEqual(expect.objectContaining({ id: custom.id, parentId: root, credentialMode: "value", effectiveModel: "test/model" }));
+		expect(configs.records).toContainEqual(expect.objectContaining({ overrides: { compactionFallback: fallback } }));
 		expect(JSON.stringify(configs)).not.toContain("secret-canonical-key");
 		const profile = await payload(cookie, owner, "profile");
 		expect(profile.records).toHaveLength(1);

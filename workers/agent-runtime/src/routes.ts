@@ -759,14 +759,16 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 	'create-inference-configuration': async (context) => {
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
+			const defaults = await bickrInferenceDefaultsFromEnvironment(context.env);
 			const configuration = await createInferenceConfiguration(context.env.BICKR_D1, userId, {
 				name: requiredString(body.name, 'name'),
 				parentId: requiredString(body.parentId, 'parentId'),
 				...(body.overrides !== undefined ? { overrides: parseInferenceOverridesForRoute(body.overrides) } : {}),
+				defaults,
 				...(body.credential !== undefined ? { credential: parseCredentialUpdate(body.credential) } : {}),
 			});
 			return ok({ configuration: await inferenceConfigurationOwnerDto(
-				context.env.BICKR_D1, userId, configuration.id, await bickrInferenceDefaultsFromEnvironment(context.env),
+				context.env.BICKR_D1, userId, configuration.id, defaults,
 			), coordinator: context.objectId }, { status: 201 });
 		},
 	'inference-configuration-parent-candidates': async (context) => {
@@ -898,14 +900,16 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 			const userId = await requireInferenceGraphOwner(context);
 			const body = requiredRecord(await readJsonBody(context.request));
 			if (body.overrides === undefined && body.credential === undefined) throw new InputError('An overrides or credential update is required.');
+			const defaults = await bickrInferenceDefaultsFromEnvironment(context.env);
 			const configuration = await updateInferenceConfiguration(context.env.BICKR_D1, userId, {
 				configurationId: decodeURIComponent(context.match[2] ?? ''),
 				expectedRevision: requiredPositiveInteger(body.expectedRevision, 'expectedRevision'),
 				...(body.overrides !== undefined ? { overrides: parseInferencePatchForRoute(body.overrides) } : {}),
+				defaults,
 				...(body.credential !== undefined ? { credential: parseCredentialUpdate(body.credential) } : {}),
 			});
 			return ok({ configuration: await inferenceConfigurationOwnerDto(
-				context.env.BICKR_D1, userId, configuration.id, await bickrInferenceDefaultsFromEnvironment(context.env),
+				context.env.BICKR_D1, userId, configuration.id, defaults,
 			), coordinator: context.objectId });
 		},
 	'delete-inference-configuration': async (context) => {

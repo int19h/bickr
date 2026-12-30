@@ -101,6 +101,7 @@ export function inferenceFieldControl(field: InferenceConfigurationField): Infer
 		case "imageModel": return { control: "text", placeholderKind: "model" };
 		case "imageAspectRatio":
 		case "imageSize": return { control: "text", placeholderKind: "free" };
+		case "compactionFallback":
 		case "providerRouting":
 		case "imageProviderRouting": return { control: "json" };
 		case "supportsPrefill": return { control: "boolean" };
@@ -672,6 +673,7 @@ export const inferenceFieldLabels: Record<InferenceConfigurationField, string> =
 	providerRouting: "Provider routing",
 	reasoning: "Reasoning",
 	compactionReasoning: "Compaction reasoning",
+	compactionFallback: "Fallback for summaries",
 	toolCalls: "Tool calls",
 	compactionMode: "Compaction request mode",
 	promptCacheMode: "Prompt cache",
