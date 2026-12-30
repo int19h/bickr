@@ -21,7 +21,7 @@ const { providerResponseMessageForHistory } = createProviderSanitize({
 	safeContextText: unused, stringValue: unused,
 });
 const encrypted = { type: 'reasoning.encrypted', index: 1, data: 'OPAQUE', signature: 'EXACT_SIGNATURE' };
-const cases: Array<{ name: string; plain: string; details: Record<string, unknown>[]; expected: string; deltas?: Record<string, unknown>[] }> = [
+const cases: Array<{ name: string; plain: string; details: Record<string, unknown>[]; expected: string; deltas?: Record<string, unknown>[]; partial?: AgentLogReasoningPart[] }> = [
 	{ name: 'mirrored summary', plain: 'Summary.', details: [{ type: 'reasoning.summary', index: 0, summary: 'Summary.' }], expected: 'Summary.' },
 	{ name: 'mirrored text', plain: 'Thought.', details: [{ type: 'reasoning.text', index: 0, text: 'Thought.' }], expected: 'Thought.' },
 	{ name: 'mirrored summary with different chunk boundaries', plain: 'Summary.', expected: 'Summary.',
@@ -29,11 +29,16 @@ const cases: Array<{ name: string; plain: string; details: Record<string, unknow
 		deltas: [{ reasoning: 'Sum' }, { reasoning: 'mary.' }, { reasoning_details: [{ type: 'reasoning.summary', index: 0, summary: 'S' }] }, { reasoning_details: [{ type: 'reasoning.summary', index: 0, summary: 'ummary.' }] }] },
 	{ name: 'mirrored text with interleaved deltas', plain: 'Thought.', expected: 'Thought.',
 		details: [{ type: 'reasoning.text', index: 0, text: 'Thought.' }],
+		partial: [{ kind: 'readable', type: 'reasoning.text', index: 0, text: 'Thought.' }],
 		deltas: [{ reasoning: 'Tho', reasoning_details: [{ type: 'reasoning.text', index: 0, text: 'Tho' }] }, { reasoning: 'ught.', reasoning_details: [{ type: 'reasoning.text', index: 0, text: 'ught.' }] }] },
-	{ name: 'plain and encrypted', plain: 'Readable plain thought.', details: [encrypted], expected: 'Readable plain thought.' },
-	{ name: 'plain and summary', plain: 'Readable plain thought.', details: [{ type: 'reasoning.summary', index: 0, summary: 'Readable summary.' }], expected: 'Readable plain thought.\n\nReadable summary.' },
+	{ name: 'plain before an encrypted chunk', plain: 'Readable plain thought.', details: [encrypted], expected: 'Readable plain thought.',
+		deltas: [{ reasoning: 'Readable plain thought.' }, { reasoning_details: [encrypted] }] },
+	{ name: 'plain before a summary chunk', plain: 'Readable plain thought.', details: [{ type: 'reasoning.summary', index: 0, summary: 'Readable summary.' }], expected: 'Readable plain thought.\n\nReadable summary.',
+		deltas: [{ reasoning: 'Readable plain thought.' }, { reasoning_details: [{ type: 'reasoning.summary', index: 0, summary: 'Readable summary.' }] }] },
 	{ name: 'separate detail identities', plain: '', details: [{ type: 'reasoning.text', index: 0, text: 'Think' }, { type: 'reasoning.text', index: 1, text: 'More' }], expected: 'Think\n\nMore' },
-	{ name: 'text across an opaque barrier', plain: 'Think', details: [encrypted, { type: 'reasoning.summary', index: 0, summary: 'Summary' }], expected: 'Think\n\nSummary' },
+	{ name: 'ordered details alongside a plain field', plain: 'Unneeded compatibility text.',
+		details: [encrypted, { type: 'reasoning.summary', index: 0, summary: 'Summary' }], expected: 'Summary',
+		partial: [{ kind: 'opaque', type: 'reasoning.encrypted', index: 1 }, { kind: 'readable', type: 'reasoning.summary', index: 0, text: 'Summary' }] },
 	{ name: 'same identity joins after mirror removal', plain: '', details: [{ type: 'reasoning.summary', index: 0, summary: 'A' }, { type: 'reasoning.summary', index: 0, summary: 'B' }], expected: 'AB',
 		deltas: [{ reasoning: 'A', reasoning_details: [{ type: 'reasoning.summary', index: 0, summary: 'A' }] }, { reasoning: 'B', reasoning_details: [{ type: 'reasoning.summary', index: 0, summary: 'B' }] }] },
 	{ name: 'only encrypted', plain: '', details: [encrypted], expected: '' },
@@ -46,7 +51,7 @@ beforeEach(() => { storage = createRuntimeTestStorage(); storage.database.exec(r
 afterEach(() => storage.database.close());
 
 describe.each([true, false])('settled reasoning when completed=%s', completed => {
-	it.each(cases)('preserves $name for the owner and keeps provider replay unchanged', async ({ plain, details, expected, deltas }) => {
+	it.each(cases)('preserves $name for the owner and keeps provider replay unchanged', async ({ plain, details, expected, deltas, partial }) => {
 		const messages = new RuntimeMessageStore(storage);
 		const logs = new AgentLogStore(storage);
 		const requestId = logs.begin({ runId: 'run', eventSeq: 1, purpose: 'loop' });
@@ -88,7 +93,11 @@ describe.each([true, false])('settled reasoning when completed=%s', completed =>
 		expect(JSON.parse(stored.message_json)).toMatchObject({ reasoning: expected, reasoning_format: 'readable_v1' });
 		logs.settle(attemptId, { kind: completed ? 'success' : 'interrupted', response: JSON.stringify({ message: history }) });
 		logs.finish(requestId, completed ? 'succeeded' : 'failed');
-		const settled = new AgentLogStore(storage).request(requestId).attempts[0]!.outcome!;
+		const attempt = new AgentLogStore(storage).request(requestId).attempts[0]!;
+		if (partial) expect(JSON.parse(attempt.partialResponse!)).toMatchObject({
+			reasoning: expected, reasoningParts: partial,
+		});
+		const settled = attempt.outcome!;
 		expect(settled.kind).toBe(completed ? 'success' : 'interrupted');
 		if (settled.kind !== 'success' && settled.kind !== 'interrupted') throw new Error('Expected a settled response.');
 		expect(JSON.parse(settled.response!).message).toMatchObject({ reasoning: expected, reasoning_format: 'readable_v1' });
