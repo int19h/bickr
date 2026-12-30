@@ -136,6 +136,12 @@ function lastCompactionEvent() {
 	return JSON.parse(storage.sql.exec<{ payload_json: string }>("SELECT payload_json FROM events WHERE type = 'compaction' ORDER BY seq DESC LIMIT 1").one().payload_json);
 }
 
+function requestInputAndMargin({ messages, tools, response_format }: SentRequest): number {
+	return estimateChatMessagesTokens(messages, calibration) +
+		estimateTextTokensWithCalibration(JSON.stringify(tools ?? []), calibration) +
+		estimateTextTokensWithCalibration(JSON.stringify(response_format ?? {}), calibration) + 512;
+}
+
 describe.each<ProviderCompactionMode>(['structured_output', 'tool_call', 'tool_call_cache_friendly'])('larger %s compaction', mode => {
 	const reasonedSettings: LocalizedProviderSettings = { ...settings, compactionMode: mode, compactionReasoning: { kind: 'explicit_effort', effort: 'minimal' } };
 	it.each(['threshold', 'prompt_budget', 'manual'] as const)('recovers a %s compaction whose rows cannot shrink', async path => {
@@ -197,16 +203,62 @@ describe('compaction enlargement lifecycle', () => {
 		const { run, requests, limits } = harness({ neededTokens: 30_000 });
 		// With a large context, half of the configured window is the limit.
 		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
-		const { messages, tools, response_format } = requests[0]!;
-		const inputAndMargin = estimateChatMessagesTokens(messages, calibration) +
-			estimateTextTokensWithCalibration(JSON.stringify(tools ?? []), calibration) +
-			estimateTextTokensWithCalibration(JSON.stringify(response_format ?? {}), calibration) + 512;
+		const inputAndMargin = requestInputAndMargin(requests[0]!);
 		vi.mocked(modelContextWindowTokensForModel).mockReturnValue(inputAndMargin + 12_000);
 		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
 		// Exactly as much room as the first request is insufficient.
 		vi.mocked(modelContextWindowTokensForModel).mockReturnValue(inputAndMargin + configuredSummaryLimit);
 		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
 		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2, configuredSummaryLimit, 12_000, configuredSummaryLimit]);
+	});
+
+	it.each([
+		{ mode: 'structured_output', model: 'minimax/minimax-m2.5', context: 65_536, capped: true },
+		{ mode: 'tool_call_cache_friendly', model: 'minimax/minimax-m2.5', context: 65_536, capped: true },
+		{ mode: 'structured_output', model: 'meta/muse-ember-1.1', context: 1_048_576, capped: false },
+	] as const)('fits an enlarged $mode repair to $model', async ({ mode, model, context, capped }) => {
+		const actual = await vi.importActual<typeof import('@bickr/shared/openrouter-model-capabilities')>('@bickr/shared/openrouter-model-capabilities');
+		vi.mocked(modelContextWindowTokensForModel).mockImplementation(actual.modelContextWindowTokensForModel);
+		expect(modelContextWindowTokensForModel(model, true)).toBe(context);
+		stuckHistory();
+		const transcript = JSON.stringify({
+			[providerCompactionSummaryProperty]: 'Action: read the thread\nResult: I learned something important.\n' +
+				'The exchange concerned a difficult question of translation. '.repeat(59),
+		});
+		let eventLimitAtRepair: number | undefined;
+		const { requests, run, limits } = harness({ neededTokens: 3_000, summaryLength: 4_000, onRequest: attempt => {
+			if (attempt === 3) eventLimitAtRepair = lastCompactionEvent().compactionMaxCompletionTokens;
+			if (attempt !== 2) return;
+			return Response.json({ choices: [mode === 'structured_output'
+				? { finish_reason: 'stop', message: { role: 'assistant', content: transcript } }
+				: { finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: [
+						{ id: 'summary', type: 'function', function: { name: providerCompactionToolName, arguments: transcript } },
+					] } }] });
+		} }, { ...settings, model, compactionMode: mode });
+
+		await run.prompt_budget();
+		expect(requests).toHaveLength(3);
+		const [, enlarged, repair] = requests;
+		const room = context - requestInputAndMargin(repair!);
+		expect(repair!.messages.length).toBeGreaterThan(enlarged!.messages.length);
+		expect(room < enlarged!.max_completion_tokens).toBe(capped);
+		const expectedLimit = Math.min(enlarged!.max_completion_tokens, room);
+		expect(repair!.max_completion_tokens).toBe(expectedLimit);
+		expect(eventLimitAtRepair).toBe(expectedLimit);
+		expect(lastCompactionEvent()).toMatchObject({ status: 'complete', compactionMaxCompletionTokens: expectedLimit });
+		expect(loggedLimits()).toEqual(limits());
+	});
+
+	it('uses the existing one-token minimum and records the last ordinary limit when the request fails', async () => {
+		const actual = await vi.importActual<typeof import('@bickr/shared/openrouter-model-capabilities')>('@bickr/shared/openrouter-model-capabilities');
+		vi.mocked(modelContextWindowTokensForModel).mockImplementation(actual.modelContextWindowTokensForModel);
+		reply('Large turn. ' + 'x'.repeat(112_000));
+		const { requests, run, limits } = harness({ neededTokens: 3_000 },
+			{ ...settings, model: 'minimax/minimax-m2.5', compactionMode: 'structured_output' });
+		await expect(run.manual()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		expect(requestInputAndMargin(requests[0]!)).toBeGreaterThan(65_536);
+		expect(limits()).toEqual([1]);
+		expect(lastCompactionEvent()).toMatchObject({ status: 'failed', compactionMaxCompletionTokens: 1 });
 	});
 
 	it('stays inside the configured window when the context of the model is unknown', async () => {

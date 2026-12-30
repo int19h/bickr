@@ -2037,6 +2037,7 @@ type CompactionOperationBudget = { startedRequests: number; invalidatedRequests:
 // Allow as many enlargements as there are compactions in one admission check.
 const maxCompactionEnlargements = providerPromptCompactionMaxAttempts;
 type CompactionEnlargementAllowance = { remaining: number };
+type CompactionRequestBudget = { calibration: TextTokenCalibration; lastSentLimit?: number };
 function compactionOperationBudget(): CompactionOperationBudget {
 	return { startedRequests: 0, invalidatedRequests: 0 };
 }
@@ -5282,6 +5283,7 @@ export class BotRuntime {
 		initialReasoning?: CompactionAttemptReasoningState,
 		requestContextWindowTokens?: number,
 		legacyCost?: LegacyHistoryCost,
+		requestBudget?: CompactionRequestBudget,
 	): Promise<
 		Pick<ProviderResponse, 'usage' | 'responseId' | 'responseModel' | 'responseProviderName' | 'requestBody' | 'rawResponse' | 'inferenceAttribution' | 'inferenceAttemptId'> & {
 			compactionReasoning: CompactionAttemptReasoningState;
@@ -5292,6 +5294,8 @@ export class BotRuntime {
 		const endpoint = providerChatCompletionsUrl(settings.baseUrl);
 		const effectiveProviderTools = providerTools ?? providerCompactionToolsForMode(settings.text, limits, undefined, mode);
 		const routingRetry = new ProviderRoutingRetry(settings.providerRouting);
+		const modelContext = modelContextWindowTokensForModel(settings.model, settingsUseOpenRouter(settings));
+		const calibration = requestBudget?.calibration ?? { tokensPerCharacter: fallbackTokensPerCharacter, sampleCount: 0 };
 		let plan = CompactionAttemptPlan.start({
 			initialReasoning: initialReasoning ?? this.compactionReasoningForSettings(settings),
 			maxProviderAttempts: providerMaxAttempts,
@@ -5340,14 +5344,30 @@ export class BotRuntime {
 				providerCompactionReasoningForSelection(attemptState.reasoning.selection),
 				sessionId,
 			);
+			if (modelContext !== undefined) {
+				request.max_completion_tokens = Math.min(request.max_completion_tokens, providerCompactionMaxCompletionTokensForRequest(
+					modelContext, request.messages, request.tools ?? [], calibration, request.response_format,
+				));
+			}
 			const body = stringifyProviderRequest(request);
 			const requestId = this.agentLogStore().begin({ runId, eventSeq: requestSeq, purpose: 'compaction', sessionId: compactionSessionScope.getStore()?.id, createdAt });
 			const attemptId = this.agentLogStore().startAttempt(requestId, body);
 			const inferenceAttribution = bot ? this.recordInferenceAttribution(request, bot, runId, requestSeq, requestContextWindowTokens) : undefined;
 			try {
 				if (legacyCost) { legacyCost.providerCalls += 1; legacyCost.usageMissingCalls += 1; }
+				const progress = this.providerProgressCallback(runId);
 				const response = await this.fetchProviderCompactionResponse(
-					requestSettings, endpoint, body, signal, limits, mode, this.providerProgressCallback(runId),
+					requestSettings, endpoint, body, signal, limits, mode, () => {
+						progress?.();
+						if (!requestBudget) return;
+						const previousLimit = requestBudget.lastSentLimit ?? limits.maxCompletionTokens;
+						// Stop can publish the pending event while the request is in flight.
+						if (previousLimit !== request.max_completion_tokens) {
+							this.state.storage.sql.exec("UPDATE events SET payload_json = json_set(payload_json, '$.compactionMaxCompletionTokens', ?) WHERE seq = ? AND run_id = ?",
+								request.max_completion_tokens, requestSeq, runId);
+						}
+						requestBudget.lastSentLimit = request.max_completion_tokens;
+					},
 				);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				if (response.usage && legacyCost) {
@@ -8578,13 +8598,18 @@ export class BotRuntime {
 		let successfulInput: unknown;
 		const calibration = this.textTokenCalibration(settings.model);
 		const configuredContextWindowTokens = effectiveTickSettings(bot.tickSettings).contextWindowTokens;
+		const requestBudget: CompactionRequestBudget = { calibration };
+		const eventPayload = () => ({
+			...compactionEventPayload,
+			...(requestBudget.lastSentLimit === undefined ? {} : { compactionMaxCompletionTokens: requestBudget.lastSentLimit }),
+		});
 		const requestContextWindowTokens = effectiveContextWindowTokensForModel(settings, configuredContextWindowTokens);
 		const compactionMode = providerCompactionMode(settings);
 		let compactionReasoning: CompactionAttemptReasoningState | undefined;
 		const historyChanged = () => {
 			const error = new CompactionHistoryChangedError();
 			if (summaryEvent) this.replaceEventPayload(summaryEvent, {
-				...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
+				...eventPayload(), inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
 				status: 'failed', error: error.message, errorKind: error.kind,
 			});
 			return error;
@@ -8623,7 +8648,7 @@ export class BotRuntime {
 			if (contextMessages.length === 0 || onlySummariesRemain) {
 				discardResponse();
 				if (summaryEvent) this.replaceEventPayload(summaryEvent, {
-					...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq), status: 'skipped',
+					...eventPayload(), inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq), status: 'skipped',
 				});
 				return [];
 			}
@@ -8695,7 +8720,7 @@ export class BotRuntime {
 					});
 				} else {
 					this.replaceEventPayload(summaryEvent, {
-						...compactionEventPayload,
+						...eventPayload(),
 						inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
 						status: 'pending',
 					});
@@ -8721,6 +8746,7 @@ export class BotRuntime {
 								compactionReasoning,
 								requestContextWindowTokens,
 								legacyCost,
+								requestBudget,
 							)
 						: {
 								compactionReasoning,
@@ -8755,7 +8781,7 @@ export class BotRuntime {
 					}
 					const failedReasoning = failedCompactionReasoningDiagnostic(error);
 					this.replaceEventPayload(summaryEvent, {
-						...compactionEventPayload,
+						...eventPayload(),
 						inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
 						...(failedReasoning ? { compactionReasoning: failedReasoning } : {}),
 						status: 'failed',
@@ -8814,7 +8840,7 @@ export class BotRuntime {
 				this.recordLoopMessageLog(summaryMessage.seq, 'compaction_response', finalResponse.rawResponse);
 			}
 			this.replaceEventPayloadWithoutBroadcast(summaryEvent, {
-				...compactionEventPayload,
+				...eventPayload(),
 					inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
 				compactionReasoning: compactionReasoningDiagnostic(finalResponse.compactionReasoning),
 				status: 'complete',
