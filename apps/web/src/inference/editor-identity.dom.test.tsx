@@ -360,3 +360,54 @@ it.each(["supported", "unknown"] as const)("shows no warning for a %s tool-suppo
 	await act(async () => pending.get(toolSupportPath("google/lyria-4"))!({ support: { kind } }));
 	expect(box.querySelector(".inference-field-warning")).toBeNull();
 });
+
+
+it("loads every custom configuration page and saves the selected fallback without a JSON control", async () => {
+	const base = "/api/me/inference-configurations";
+	const patchRequests: unknown[] = [];
+	const originalFetch = globalThis.fetch;
+	vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+		if (url === `${base}/cfg_A` && init?.method === "PATCH") patchRequests.push(JSON.parse(String(init.body)));
+		return originalFetch(url, init);
+	});
+	await render("cfg_A");
+	const configuration = dto("cfg_A");
+	configuration.path = [{ id: "cfg_A", kind: "custom", identity: { kind: "custom", name: "Self" }, displayName: "Self", revision: 1 }];
+	await respondConfiguration(configuration);
+	await act(async () => pending.get(`${base}?section=custom`)!({
+		configurations: { items: [{ id: "cfg_A", displayName: "Self" }], nextCursor: "next" },
+	}));
+	await act(async () => pending.get(`${base}?section=custom&cursor=next`)!({
+		configurations: { items: [{ id: "cfg_B", displayName: "Local summaries" }], nextCursor: null },
+	}));
+	const select = (label: string) => {
+		const field = [...box.querySelectorAll("label")].find(item => item.textContent === label)!;
+		return box.querySelector<HTMLSelectElement>(`#${CSS.escape(field.htmlFor)}`)!;
+	};
+	const choose = async (label: string, value: string) => act(async () => {
+		const field = select(label);
+		field.value = value;
+		field.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+	expect(select("Fallback for summaries").value).toBe("inherit");
+	await choose("Fallback for summaries", "off");
+	expect(box.textContent).toContain("From this configuration · Off");
+	await choose("Fallback for summaries", "configuration");
+	expect([...select("Configuration").options].map(option => option.value)).toEqual(["", "cfg_B"]);
+	await choose("Configuration", "cfg_B");
+	const target = dto("cfg_B");
+	Object.assign(target.fields.model, { effective: "local/unknown" });
+	Object.assign(target.fields.baseUrl, { effective: "https://summary.example/v1" });
+	await respondConfiguration(target);
+	expect(box.textContent).toContain("Bickr cannot verify this model’s context limit. Enter a window size.");
+	const windowLabel = [...box.querySelectorAll("label")].find(item => item.textContent === "Summary window (tokens)")!;
+	await act(async () => {
+		const input = box.querySelector<HTMLInputElement>(`#${CSS.escape(windowLabel.htmlFor)}`)!;
+		Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "64000");
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await act(async () => [...box.querySelectorAll("button")].find(button => button.textContent === "Save changes")!.click());
+	expect(patchRequests).toEqual([expect.objectContaining({
+		overrides: { compactionFallback: { kind: "value", value: { kind: "configuration", configurationId: "cfg_B", contextWindowTokens: 64_000 } } },
+	})]);
+});

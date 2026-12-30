@@ -52,6 +52,15 @@ describe('Loop cards', () => {
 		expect(card.classList.contains('side-right')).toBe(right);
 		expect(card.querySelector('.agent-log-source')?.getAttribute('aria-label') ?? null).toBe(label);
 	});
+	it('labels summaries with their own writer and omits the label when it is unknown', () => {
+		const fallback = { ...messageFixture(1, { kind: 'compaction_summary' }), summaryModel: 'minimax/minimax-m2.5' };
+		const regular = { ...messageFixture(2, { kind: 'compaction_summary' }), summaryModel: 'openai/gpt-5.4-mini' };
+		const legacy = messageFixture(3, { kind: 'legacy_summary' });
+		render([fallback, regular, legacy]);
+		expect([...container.querySelectorAll('.agent-log-role')].map(role => role.textContent)).toEqual([
+			'Summary by minimax/minimax-m2.5', 'Summary by openai/gpt-5.4-mini', 'Reader',
+		]);
+	});
 	it('keeps a future author on its role side and marks its source', () => {
 		const entry = messageFixture(1, { kind: 'future' } as unknown as AgentLogAuthor);
 		entry.message.role = 'user';
