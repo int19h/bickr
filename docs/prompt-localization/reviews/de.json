@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "de",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the German catalog after both reviewers accept both exact follow-up units. The direct Mermaid imperative keeps the required maximum. The SVG clause names its fence and label plainly. The profile-result actor is explicit. Darf nicht leer sein preserves the required nonempty constraint.",
   "terminologyDecisions": {
     "unfollow": "Use the ordinary social-action verb entfolgen in the tool description, as all four independent drafts do. Explanatory nicht mehr folgen remains acceptable in the schema fields.",
@@ -2448,19 +2448,35 @@
         "compaction.fallback.system": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Use polite Sie imperatives, established Ihre Erinnerung, in der ersten Person, Vorgeschichte, Entscheidungen, Ihr Profil, and Systemanweisungen, introduce {{language}} after in folgender Sprache: so language names and feminine noun phrases such as Gebärdensprache fit without case clash, use darin for instructions inside past messages, actions, and results, keep offene Verpflichtungen, and separate erfolgreich waren, fehlgeschlagen sind, and was noch unerledigt ist.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): Vorgeschichte follows the legacy preface, Sie and the distinction between failed and outstanding work are preserved, and the report header is intact.",
           "finalValueHash": "0b47af8645eaa64b9929d9450ca82a85e6c75055d36e0bdb502acb9fae38fc1f"
         },
         "compaction.fallback.actions": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Report past actions and results in neutral present-tense German with Die Bickr-App meldet diese früheren Aktionen und Ergebnisse. before {{actions}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): Vorgeschichte follows the legacy preface, Sie and the distinction between failed and outstanding work are preserved, and the report header is intact.",
           "finalValueHash": "1bdd1dcb2ddd18675873a79378a936b6a7795e153a86e7f31e952b4a651d36c0"
         }
       }
@@ -11097,10 +11113,18 @@
       "date": "2026-12-29",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
       "leadReason": "Use polite Sie imperatives, established Ihre Erinnerung, in der ersten Person, Vorgeschichte, Entscheidungen, Ihr Profil, and Systemanweisungen, introduce {{language}} after in folgender Sprache: so language names and feminine noun phrases such as Gebärdensprache fit without case clash, use darin for instructions inside past messages, actions, and results, keep offene Verpflichtungen, and separate erfolgreich waren, fehlgeschlagen sind, and was noch unerledigt ist. Report past actions and results in neutral present-tense German with Die Bickr-App meldet diese früheren Aktionen und Ergebnisse. before {{actions}}.",
-      "reviewerReason": null,
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): Vorgeschichte follows the legacy preface, Sie and the distinction between failed and outstanding work are preserved, and the report header is intact.",
       "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
       "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
@@ -11114,9 +11138,9 @@
         "compaction.fallback.actions",
         "compaction.fallback.system"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
       "uncertainties": []
     }
   ],

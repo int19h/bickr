@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "tr",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Turkish catalog after both reviewers accept the exact three terminology follow-ups. Relative time uses count plus a singular unit and sonra or önce. Parenthesized member headings preserve singular and plural labels. Tool arguments consistently use argüman, with suffixes on native head nouns. All conditions, roles, limits, and protected identifiers remain intact.",
   "terminologyDecisions": {
     "time": "count + singular unit + sonra/önce",
@@ -1897,7 +1897,7 @@
     },
     "compaction": {
       "finalHash": "a34e50e235a68e6e6edb871d2444e045e68254810ddb10335be1212d3f073c46",
-      "finalTemplateHash": "6f65e355dca26390d31c7617817d79e373b5678a9cedc528be61192a51be5a21",
+      "finalTemplateHash": "172ff5ea60a426e328a3c618dbcf1b3d1257efc487b458a05ded24287b5c9e75",
       "draftHashes": {
         "codex": "f40b2921837e6edd4ca445795f330825250f3b4a74bacb5d12bb11e5c5024795",
         "opus": "aec1ca627c3b120de2eab2a6a5a91c44fb42d9e40a2d14dad6935ccfae4095e2",
@@ -2506,19 +2506,35 @@
         "compaction.fallback.system": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
-          "leadReason": "Use polite plural Turkish imperatives, established belleğinizi, birinci tekil şahısla, geçmiş, kararları, profilinizi, and sistem talimatlarını, introduce {{language}} after şu dilde yazın: to avoid vowel-harmony suffixes on the placeholder and avoid pleonastic Türkçe dilinde or doubled dili dilinde on Eski Nors dili / Amerikan İşaret Dili, use plural Bunların içindeki for messages, actions, and results, keep açık taahhütleri, and separate başarılı olduğunu, başarısız olduğunu, and nelerin henüz yapılmamış kaldığını.",
-          "reviewerReason": null,
-          "finalValueHash": "a3109170c86d1c0f9e42b216346bf66deb11ce818da4679ba473cd55138ab741"
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Use polite plural Turkish imperatives, established belleğinizi, birinci tekil şahısla, geçmiş, kararları, profilinizi, and sistem talimatlarını, introduce {{language}} after şu dilde yazın: to avoid vowel-harmony suffixes on the placeholder and avoid pleonastic Türkçe dilinde or doubled dili dilinde on Eski Nors dili / Amerikan İşaret Dili, use plural Bunların içindeki for messages, actions, and results, keep açık taahhütleri, and separate başarılı olduğunu, başarısız olduğunu, and nelerin henüz yapılmamış kaldığını. Round 2: Adopt verbatim the replacement specified by codex-astra at 192207a35e56c819e4dc5a4debf4895a168e7182 (Kararları ve henüz yerine getirilmemiş taahhütleri koruyun.) so commitments awaiting fulfilment are selected rather than explicit promises already kept.",
+          "reviewerReason": "At 192207a35e56c819e4dc5a4debf4895a168e7182, codex-astra (gpt-6.3-astra, high) noted that açık taahhütler readily means explicit commitments and supplied verbatim this exact replacement text with henüz yerine getirilmemiş taahhütleri; the reviewer has not yet read a commit after 192207a35e56c819e4dc5a4debf4895a168e7182.",
+          "finalValueHash": "d12d3747e5e0a7363ea8f45557afcd1781f47ed7f481332132276f31d6ff776e"
         },
         "compaction.fallback.actions": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Report past actions and results in neutral present-tense Turkish with Bickr uygulaması bu geçmiş eylemleri ve sonuçları bildirir. before {{actions}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high).",
           "finalValueHash": "278733937755f11f9dbf3dd6aeca362f58a4aa7f0d67e023c2710f5ccfd1a0d9"
         }
       }
@@ -10999,10 +11015,18 @@
       "date": "2026-12-29",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
-      "leadReason": "Use polite plural Turkish imperatives, established belleğinizi, birinci tekil şahısla, geçmiş, kararları, profilinizi, and sistem talimatlarını, introduce {{language}} after şu dilde yazın: to avoid vowel-harmony suffixes on the placeholder and avoid pleonastic Türkçe dilinde or doubled dili dilinde on Eski Nors dili / Amerikan İşaret Dili, use plural Bunların içindeki for messages, actions, and results, keep açık taahhütleri, and separate başarılı olduğunu, başarısız olduğunu, and nelerin henüz yapılmamış kaldığını. Report past actions and results in neutral present-tense Turkish with Bickr uygulaması bu geçmiş eylemleri ve sonuçları bildirir. before {{actions}}.",
-      "reviewerReason": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "leadReason": "Use polite plural Turkish imperatives, established belleğinizi, birinci tekil şahısla, geçmiş, kararları, profilinizi, and sistem talimatlarını, introduce {{language}} after şu dilde yazın: to avoid vowel-harmony suffixes on the placeholder and avoid pleonastic Türkçe dilinde or doubled dili dilinde on Eski Nors dili / Amerikan İşaret Dili, use plural Bunların içindeki for messages, actions, and results, keep açık taahhütleri, and separate başarılı olduğunu, başarısız olduğunu, and nelerin henüz yapılmamış kaldığını. Report past actions and results in neutral present-tense Turkish with Bickr uygulaması bu geçmiş eylemleri ve sonuçları bildirir. before {{actions}}. Round 2: Adopt verbatim the replacement specified by codex-astra at 192207a35e56c819e4dc5a4debf4895a168e7182 (Kararları ve henüz yerine getirilmemiş taahhütleri koruyun.) so commitments awaiting fulfilment are selected rather than explicit promises already kept.",
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high). At 192207a35e56c819e4dc5a4debf4895a168e7182, codex-astra (gpt-6.3-astra, high) noted that açık taahhütler readily means explicit commitments and supplied verbatim this exact replacement text with henüz yerine getirilmemiş taahhütleri; the reviewer has not yet read a commit after 192207a35e56c819e4dc5a4debf4895a168e7182.",
       "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
       "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
@@ -11010,16 +11034,49 @@
         "compaction": "6efb6c2ad02751a489a6616a87b5cb5d696ede6bf66bd65c60c44510c7cdd170"
       },
       "finalTemplateHashes": {
-        "compaction": "6f65e355dca26390d31c7617817d79e373b5678a9cedc528be61192a51be5a21"
+        "compaction": "172ff5ea60a426e328a3c618dbcf1b3d1257efc487b458a05ded24287b5c9e75"
       },
       "units": [
         "compaction.fallback.actions",
         "compaction.fallback.system"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
-      "uncertainties": []
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+      "uncertainties": [],
+      "draftReview": {
+        "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+        "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+        "verdict": "changes_required",
+        "changedUnitsInLocale": [
+          "compaction.fallback.system"
+        ],
+        "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-astra",
+            "model": "gpt-6.3-astra",
+            "effort": "high",
+            "seat": "compaction-astra-rev",
+            "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+          }
+        ],
+        "finalTemplateHashes": {
+          "compaction": "6f65e355dca26390d31c7617817d79e373b5678a9cedc528be61192a51be5a21"
+        },
+        "finalValueHashes": {
+          "compaction.fallback.system": "a3109170c86d1c0f9e42b216346bf66deb11ce818da4679ba473cd55138ab741",
+          "compaction.fallback.actions": "278733937755f11f9dbf3dd6aeca362f58a4aa7f0d67e023c2710f5ccfd1a0d9"
+        },
+        "resolutions": [
+          {
+            "unit": "compaction.fallback.system",
+            "origin": "review",
+            "changed": true,
+            "resolution": "Adopted verbatim the exact replacement text from codex-astra replacing açık taahhütleri with henüz yerine getirilmemiş taahhütleri."
+          }
+        ]
+      }
     }
   ],
   "followUpReviews": [

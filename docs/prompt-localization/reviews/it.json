@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "it",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Italian catalog after both reviewers accept all three exact follow-up units. Non può consistently expresses cannot. Numeric many forms do not insert an absent milione or milioni noun. The standard subjunctive and gender-neutral conviction clause preserve the speaker role. Destinatario stays the consistent action-target term.",
   "terminologyDecisions": {
     "numericMany": "Count parameters render ordinary digits. The many category does not insert milione or milioni. Use di only when the actual written numeral construction requires it. Native numeric plural forms remain correct without an automatic di.",
@@ -2458,19 +2458,35 @@
         "compaction.fallback.system": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Use singular tu imperatives, established la tua memoria, in prima persona, cronologia, decisioni, il tuo profilo, and le istruzioni di sistema, introduce {{language}} after nella lingua seguente: for capitalization and multi-word language safety, use plural al loro interno for i messaggi, le azioni e i risultati passati, keep gli impegni aperti, and separate sono riuscite, sono fallite, and che cosa resta da fare.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): singular commands retain their force, al loro interno refers back to the full set of history, and the report header is intact.",
           "finalValueHash": "829fe15b8e4470381a1a37bce340af275d3f7f7eba69fd63cb15c910b7a9aecc"
         },
         "compaction.fallback.actions": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Report past actions and results in neutral present-tense Italian with L'applicazione Bickr riferisce queste azioni e questi risultati passati. before {{actions}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): singular commands retain their force, al loro interno refers back to the full set of history, and the report header is intact.",
           "finalValueHash": "ff954be441b3bd6fe614dd56096e458ffa4646429cdf9852a8b6efde31250c28"
         }
       }
@@ -11358,10 +11374,18 @@
       "date": "2026-12-29",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
       "leadReason": "Use singular tu imperatives, established la tua memoria, in prima persona, cronologia, decisioni, il tuo profilo, and le istruzioni di sistema, introduce {{language}} after nella lingua seguente: for capitalization and multi-word language safety, use plural al loro interno for i messaggi, le azioni e i risultati passati, keep gli impegni aperti, and separate sono riuscite, sono fallite, and che cosa resta da fare. Report past actions and results in neutral present-tense Italian with L'applicazione Bickr riferisce queste azioni e questi risultati passati. before {{actions}}.",
-      "reviewerReason": null,
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): singular commands retain their force, al loro interno refers back to the full set of history, and the report header is intact.",
       "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
       "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
@@ -11375,9 +11399,9 @@
         "compaction.fallback.actions",
         "compaction.fallback.system"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
       "uncertainties": []
     }
   ],

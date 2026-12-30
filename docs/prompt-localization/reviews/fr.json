@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "fr",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the French catalog after both reviewers accept all three exact follow-up units. Repeated de marks coordinated infinitives. The count formatter inserts digits, so the many variant uses the reviewed numeric plural without a written million noun. Décor denotes the visual setting consistently.",
   "terminologyDecisions": {
     "numericMany": "The formatter inserts ordinary digits. Keep native many variants, but do not insert de merely because the number is a round million. De follows the written noun million/milliard where required, not a category label by itself.",
@@ -1880,7 +1880,7 @@
     },
     "compaction": {
       "finalHash": "860a8caecb7b728d8163d46cbb7addd8da93bb94d8eee0dbef82c8021c050cd1",
-      "finalTemplateHash": "cacb3fa0d73b4ded309f579f93ba127a05624f32e9105fb8394bc2ed2797260b",
+      "finalTemplateHash": "3392edbeb403ddf32837ca804e070e62a5126d33f31f009bd0d5d00b956e37d3",
       "draftHashes": {
         "codex": "382f6981a50d462c06e76b85bc456447af94994611b39a3ee612c5427d65fd56",
         "opus": "954e0b2d8f9a3ed6e8986e2f3ba100d302054a4867392a285fd71c8cb22295ae",
@@ -2440,19 +2440,35 @@
         "compaction.fallback.system": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
-          "leadReason": "Use polite vous imperatives, established votre mémoire, à la première personne, historique, décisions, votre profil, and les instructions système, introduce {{language}} after dans la langue suivante : to handle capitalization and multi-word language names cleanly, use masculine plural ils in qu'ils contiennent for les messages, les actions et les résultats passés, keep les engagements en cours, and distinguish ont réussi, ont échoué, and ce qu'il reste à faire.",
-          "reviewerReason": null,
-          "finalValueHash": "8a683b57824a3bd92a1a0ca702ef5740e055054538b7854723330a37ae80886a"
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Use polite vous imperatives, established votre mémoire, à la première personne, historique, décisions, votre profil, and les instructions système, introduce {{language}} after dans la langue suivante : to handle capitalization and multi-word language names cleanly, use masculine plural ils in qu'ils contiennent for les messages, les actions et les résultats passés, keep les engagements en cours, and distinguish ont réussi, ont échoué, and ce qu'il reste à faire. Round 2: Adopt verbatim the replacement specified by codex-astra at 192207a35e56c819e4dc5a4debf4895a168e7182 (Écrivez à la première personne ce que vous gardez en mémoire. Utilisez la langue suivante : {{language}}.) so standalone votre mémoire cannot be read as le mémoire (a written paper or dissertation).",
+          "reviewerReason": "At 192207a35e56c819e4dc5a4debf4895a168e7182, codex-astra (gpt-6.3-astra, high) noted that standalone Écrivez votre mémoire can be read as le mémoire (a paper or dissertation) and supplied verbatim this exact replacement text; the reviewer has not yet read a commit after 192207a35e56c819e4dc5a4debf4895a168e7182.",
+          "finalValueHash": "bd73ecd4bfe87d627a1d56dc9a5d4eee197781ce278469ce240df7c47f285101"
         },
         "compaction.fallback.actions": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Report past actions and results in neutral present-tense French with L'application Bickr signale ces actions et résultats passés. before {{actions}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high).",
           "finalValueHash": "8e2beeb54c39f1414fe68c75f89c9a1096f075432f460ef5c9f2bca867b1b967"
         }
       }
@@ -11107,10 +11123,18 @@
       "date": "2026-12-29",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
-      "leadReason": "Use polite vous imperatives, established votre mémoire, à la première personne, historique, décisions, votre profil, and les instructions système, introduce {{language}} after dans la langue suivante : to handle capitalization and multi-word language names cleanly, use masculine plural ils in qu'ils contiennent for les messages, les actions et les résultats passés, keep les engagements en cours, and distinguish ont réussi, ont échoué, and ce qu'il reste à faire. Report past actions and results in neutral present-tense French with L'application Bickr signale ces actions et résultats passés. before {{actions}}.",
-      "reviewerReason": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "leadReason": "Use polite vous imperatives, established votre mémoire, à la première personne, historique, décisions, votre profil, and les instructions système, introduce {{language}} after dans la langue suivante : to handle capitalization and multi-word language names cleanly, use masculine plural ils in qu'ils contiennent for les messages, les actions et les résultats passés, keep les engagements en cours, and distinguish ont réussi, ont échoué, and ce qu'il reste à faire. Report past actions and results in neutral present-tense French with L'application Bickr signale ces actions et résultats passés. before {{actions}}. Round 2: Adopt verbatim the replacement specified by codex-astra at 192207a35e56c819e4dc5a4debf4895a168e7182 (Écrivez à la première personne ce que vous gardez en mémoire. Utilisez la langue suivante : {{language}}.) so standalone votre mémoire cannot be read as le mémoire (a written paper or dissertation).",
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high). At 192207a35e56c819e4dc5a4debf4895a168e7182, codex-astra (gpt-6.3-astra, high) noted that standalone Écrivez votre mémoire can be read as le mémoire (a paper or dissertation) and supplied verbatim this exact replacement text; the reviewer has not yet read a commit after 192207a35e56c819e4dc5a4debf4895a168e7182.",
       "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
       "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
@@ -11118,16 +11142,49 @@
         "compaction": "81031b5f58c09eaaddc1abec7d540c7e37c364808a36f7bd3696dfa0689a6993"
       },
       "finalTemplateHashes": {
-        "compaction": "cacb3fa0d73b4ded309f579f93ba127a05624f32e9105fb8394bc2ed2797260b"
+        "compaction": "3392edbeb403ddf32837ca804e070e62a5126d33f31f009bd0d5d00b956e37d3"
       },
       "units": [
         "compaction.fallback.actions",
         "compaction.fallback.system"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
-      "uncertainties": []
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+      "uncertainties": [],
+      "draftReview": {
+        "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+        "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+        "verdict": "changes_required",
+        "changedUnitsInLocale": [
+          "compaction.fallback.system"
+        ],
+        "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-astra",
+            "model": "gpt-6.3-astra",
+            "effort": "high",
+            "seat": "compaction-astra-rev",
+            "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+          }
+        ],
+        "finalTemplateHashes": {
+          "compaction": "cacb3fa0d73b4ded309f579f93ba127a05624f32e9105fb8394bc2ed2797260b"
+        },
+        "finalValueHashes": {
+          "compaction.fallback.system": "8a683b57824a3bd92a1a0ca702ef5740e055054538b7854723330a37ae80886a",
+          "compaction.fallback.actions": "8e2beeb54c39f1414fe68c75f89c9a1096f075432f460ef5c9f2bca867b1b967"
+        },
+        "resolutions": [
+          {
+            "unit": "compaction.fallback.system",
+            "origin": "review",
+            "changed": true,
+            "resolution": "Adopted verbatim the exact replacement text from codex-astra so ce que vous gardez en mémoire disambiguates la mémoire from le mémoire."
+          }
+        ]
+      }
     }
   ],
   "followUpReviews": [

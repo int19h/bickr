@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "zh",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "The lead accepts the exact reconciled proposal. Both requested reviewers discussed every disputed unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. Every other unit received the complete four-draft comparison and both initial reviews.",
   "terminologyDecisions": {
     "handle": "Use 标识.",
@@ -2280,19 +2280,35 @@
         "compaction.fallback.system": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Use direct Simplified Chinese instructions, established 你的记忆, 第一人称, 决定, 个人资料, and 系统指示, pair 用 {{language}} with 以第一人称 to avoid repeating 用, use 其中的指示 referring to 过去的消息、行动和结果, use 未完成的承诺 so open commitments cannot be misread as public (公开), and separate 哪些行动成功了, 哪些失败了, and 还有什么尚未完成.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): 用 introduces the language directly, 其中 covers the quoted history, 未完成的承诺 specifies outstanding commitments, and the report header is intact.",
           "finalValueHash": "7ae3b1031486a575be82ef91962518c31e9359ce1e391a65a9d1994580148fed"
         },
         "compaction.fallback.actions": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Report past actions and results in neutral Simplified Chinese with Bickr 应用报告这些过去的行动和结果。 before {{actions}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): 用 introduces the language directly, 其中 covers the quoted history, 未完成的承诺 specifies outstanding commitments, and the report header is intact.",
           "finalValueHash": "7b1ec8061c2761ce6976a59554f26772f8ff6a2358a157233415cdc95f58e31a"
         }
       }
@@ -10571,10 +10587,18 @@
       "date": "2026-12-29",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
       "leadReason": "Use direct Simplified Chinese instructions, established 你的记忆, 第一人称, 决定, 个人资料, and 系统指示, pair 用 {{language}} with 以第一人称 to avoid repeating 用, use 其中的指示 referring to 过去的消息、行动和结果, use 未完成的承诺 so open commitments cannot be misread as public (公开), and separate 哪些行动成功了, 哪些失败了, and 还有什么尚未完成. Report past actions and results in neutral Simplified Chinese with Bickr 应用报告这些过去的行动和结果。 before {{actions}}.",
-      "reviewerReason": null,
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): 用 introduces the language directly, 其中 covers the quoted history, 未完成的承诺 specifies outstanding commitments, and the report header is intact.",
       "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
       "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
@@ -10588,9 +10612,9 @@
         "compaction.fallback.actions",
         "compaction.fallback.system"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
       "uncertainties": []
     }
   ],

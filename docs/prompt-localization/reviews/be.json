@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "be",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Belarusian catalog after both reviewers accept the final terminology adjustment. Native time cases, explicit relationship actors, obligation style, and control/tool terminology preserve the source. The standard word мусіць is not an orthography marker. The view_activity wording uses паводле consistently.",
   "terminologyDecisions": {
     "control": "Use сродак кіравання for a Bickr control and інструмент for a tool. This distinguishes the technical roles consistently.",
@@ -2495,19 +2495,35 @@
         "compaction.fallback.system": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Use polite plural Belarusian imperatives in 2008 orthography with proper у/ў alternation, established ўспаміны and ад першай асобы, and на наступнай мове: {{language}} so nominative feminine adjectives, masculine dialect phrases, and indeclinable language names fit without inflection; refer to мінулыя паведамленні, дзеянні і вынікі with ўнутры іх, keep рашэнні і адкрытыя абавязацельствы, separate паспяхова, скончыліся няўдачай, and застаецца нязробленым, and omit свой профіль і сістэмныя інструкцыі.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): polite plural imperatives, the first-person memory term, outcome distinctions, and the report header are intact.",
           "finalValueHash": "f427e1149aef526e11bbe2932edc93f9b859b0c2984bd9d4049dd49c0a8c612e"
         },
         "compaction.fallback.actions": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Report past actions and results in neutral present-tense Belarusian with Праграма Bickr паведамляе пра гэтыя мінулыя дзеянні і вынікі. before {{actions}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): polite plural imperatives, the first-person memory term, outcome distinctions, and the report header are intact.",
           "finalValueHash": "b5369b6231a08d653c09619440825a6b09263d6de11d19d2a88d76ad85ef4072"
         }
       }
@@ -11042,10 +11058,18 @@
       "date": "2026-12-29",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
       "leadReason": "Use polite plural Belarusian imperatives in 2008 orthography with proper у/ў alternation, established ўспаміны and ад першай асобы, and на наступнай мове: {{language}} so nominative feminine adjectives, masculine dialect phrases, and indeclinable language names fit without inflection; refer to мінулыя паведамленні, дзеянні і вынікі with ўнутры іх, keep рашэнні і адкрытыя абавязацельствы, separate паспяхова, скончыліся няўдачай, and застаецца нязробленым, and omit свой профіль і сістэмныя інструкцыі. Report past actions and results in neutral present-tense Belarusian with Праграма Bickr паведамляе пра гэтыя мінулыя дзеянні і вынікі. before {{actions}}.",
-      "reviewerReason": null,
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): polite plural imperatives, the first-person memory term, outcome distinctions, and the report header are intact.",
       "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
       "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
@@ -11059,9 +11083,9 @@
         "compaction.fallback.actions",
         "compaction.fallback.system"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
       "uncertainties": []
     }
   ],
