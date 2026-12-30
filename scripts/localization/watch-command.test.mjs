@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { expect, it } from 'vitest';
@@ -10,6 +10,19 @@ const stops = [
 	['template edits', null, 1, true],
 	...(process.platform === 'win32' ? [] : [['terminal hangup', 'SIGHUP', 129], ['terminal quit', 'SIGQUIT', 131]]),
 ];
+
+function replaceSource(root, path, contents) {
+	// Stage outside the watched source trees so generation only sees complete files.
+	const staged = join(root, 'source-edit.tmp');
+	writeFileSync(staged, contents);
+	renameSync(staged, path);
+}
+
+function killProcessGroup(pid) {
+	try { process.kill(-pid, 'SIGKILL'); }
+	catch (error) { if (error.code !== 'ESRCH') throw error; }
+}
+
 it.each(stops)('restarts with edited catalog text and stops on %s', async (_label, signal, code, templateEdit) => {
 	const temporaryRoot = join(repository, '.wrangler/localization-watch-tests');
 	mkdirSync(temporaryRoot, { recursive: true });
@@ -24,51 +37,61 @@ it.each(stops)('restarts with edited catalog text and stops on %s', async (_labe
 		writeFileSync(join(root, 'workers/agent-runtime/src/localization/templates/sample.md'), '{{! view: EmptyView }}\n---');
 	}
 	writeFileSync(join(root, 'server.mjs'), `
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, writeSync } from 'node:fs';
 import { factoryText } from './packages/shared/src/localization/index.ts';
-console.log('READY:' + process.pid + ':' + factoryText('en').format('factory.translationPrompt'));
+const text = factoryText('en').format('factory.translationPrompt');
 const templateModule = 'workers/agent-runtime/src/.generated/localization/result-templates.ts';
-if (existsSync(templateModule)) console.log('TEMPLATE:' + readFileSync(templateModule, 'utf8').includes('======='));
-process.on('SIGTERM', () => { console.log('STOP'); process.exit(0); });
+const hasDivider = ${!!templateEdit} && readFileSync(templateModule, 'utf8').includes('=======');
+process.on('SIGTERM', () => {
+	writeSync(1, 'STOP:' + process.pid + '\\n');
+	process.exit(0);
+});
 setInterval(() => {}, 1000);
+// Publish all readiness data after the handler is installed. Write both
+// markers synchronously so process.exit cannot truncate shutdown output.
+writeSync(1, 'READY:' + process.pid + ':' + hasDivider + ':' + text + '\\n');
 `);
 	const wrapper = spawn(process.execPath, ['scripts/localization/watch-command.ts', '--', 'node', 'server.mjs'], {
 		cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32',
 	});
-	let output = '';
-	wrapper.stdout.on('data', (chunk) => { output += chunk; });
-	wrapper.stderr.on('data', (chunk) => { output += chunk; });
+	let stdout = '';
+	let stderr = '';
+	wrapper.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+	wrapper.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
 	const closed = new Promise((resolve) => wrapper.once('close', (code) => resolve(code)));
-	const ready = (text) => output.split('\n').some((line) => /^READY:\d+:/.test(line) && line.endsWith(':' + text));
+	const ready = (text, hasDivider = false) => [...stdout.matchAll(/^READY:\d+:([^\n]*)\n/gm)]
+		.some(([, state]) => state === `${hasDivider}:${text}`);
+	const originalText = 'Translate to English.';
+	const editedText = originalText + ' Watch restart test.';
 	try {
-		await expect.poll(() => ready('Translate to English.'), { timeout: templateEdit ? 45000 : 15000 }).toBe(true);
+		await expect.poll(() => ready(originalText), { timeout: templateEdit ? 45000 : 15000 }).toBe(true);
 		const source = join(root, 'packages/shared/src/localization/en/factory.yaml');
 		const original = readFileSync(source, 'utf8');
-		writeFileSync(source, original.replace('Translate to English.', 'Translate to English. Watch restart test.'));
-		await expect.poll(() => ready('Translate to English. Watch restart test.'), { timeout: templateEdit ? 45000 : 15000 }).toBe(true);
-		expect(output).toMatch(/STOP\n[\s\S]*READY:\d+:Translate to English\. Watch restart test\./);
+		replaceSource(root, source, original.replace(originalText, editedText));
+		await expect.poll(() => ready(editedText), { timeout: templateEdit ? 45000 : 15000 }).toBe(true);
 		if (templateEdit) {
-			expect(output).toContain('TEMPLATE:false');
-			writeFileSync(join(root, 'workers/agent-runtime/src/localization/templates/sample.md'), '{{! view: EmptyView }}\n=======');
-			await expect.poll(() => output.includes('TEMPLATE:true'), { timeout: 30000 }).toBe(true);
+			replaceSource(root, join(root, 'workers/agent-runtime/src/localization/templates/sample.md'), '{{! view: EmptyView }}\n=======');
+			await expect.poll(() => ready(editedText, true), { timeout: 30000 }).toBe(true);
 		}
 		if (signal) wrapper.kill(signal);
-		else writeFileSync(source, original.replace('{{username}}', '{{invalidUsername}}'));
-		expect(await Promise.race([closed, delay(15000, 'timeout', { ref: false })])).toBe(code);
-		if (!signal) expect(output).toContain('Unknown instruction template parameter');
-		expect(output.match(/^STOP$/gm)).toHaveLength(templateEdit ? 3 : 2);
+		else replaceSource(root, source, original.replace('{{username}}', '{{invalidUsername}}'));
+		const exit = await Promise.race([closed, delay(15000, 'timeout', { ref: false })]);
+		expect(exit, stderr).toBe(code);
+		if (!signal) expect(stderr).toContain('Unknown instruction template parameter');
+		// A second file notification can stop a server before it announces readiness.
+		// Every server that did announce readiness must stop before the next one.
+		const readyPids = [...stdout.matchAll(/^READY:(\d+):/gm)].map(([, pid]) => pid);
+		expect(stdout.match(/^(?:READY:\d+(?=:)|STOP:\d+$)/gm))
+			.toEqual(readyPids.flatMap((pid) => [`READY:${pid}`, `STOP:${pid}`]));
 	} finally {
-		if (wrapper.exitCode === null) wrapper.kill('SIGTERM');
-		await Promise.race([closed, delay(5000, undefined, { ref: false })]);
+		if (wrapper.exitCode === null && wrapper.signalCode === null) wrapper.kill('SIGTERM');
+		const closeResult = await Promise.race([closed, delay(5000, 'timeout', { ref: false })]);
 		// Only these process groups were spawned by this fixture.
-		if (process.platform !== 'win32' && wrapper.exitCode === null) {
-			const latestServer = [...output.matchAll(/^READY:(\d+):/gm)].at(-1);
+		if (process.platform !== 'win32' && closeResult === 'timeout') {
+			const latestServer = [...stdout.matchAll(/^READY:(\d+):/gm)].at(-1);
 			const pids = latestServer ? [Number(latestServer[1])] : [];
 			if (wrapper.pid) pids.push(wrapper.pid);
-			for (const pid of pids) {
-				try { process.kill(-pid, 'SIGKILL'); }
-				catch (error) { if (error.code !== 'ESRCH') throw error; }
-			}
+			for (const pid of pids) killProcessGroup(pid);
 		}
 		rmSync(root, { recursive: true, force: true });
 	}
