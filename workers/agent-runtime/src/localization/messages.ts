@@ -585,6 +585,14 @@ export const messageParameters = { ...resultMessageDefinitions, "result.referenc
 		"kind": "text",
 		"parameters": []
 	},
+	"compaction.fallback.system": {
+		"kind": "text",
+		"parameters": ["language"]
+	},
+	"compaction.fallback.actions": {
+		"kind": "text",
+		"parameters": ["actions"]
+	},
 	"compaction.summary.call_now": {
 		"kind": "text",
 		"parameters": [
