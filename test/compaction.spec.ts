@@ -2265,15 +2265,17 @@ describe("Compaction", () => {
 		});
 	});
 
-	it("reconsiders a protected source after retiring its dependent group during admission", async () => {
+	it("reconsiders protected sources after retiring their dependent group without charging the skips", async () => {
 		const bot = fakeBotDocument({ contextWindowTokens: 16_000 });
 		let rows = [
 			loopMessageRowForTest(1, "run-source", "Protected source."),
-			loopMessageRowForTest(2, "run-dependent", "Read that depends on the source."),
+			loopMessageRowForTest(2, "run-source", "Another protected source."),
+			loopMessageRowForTest(3, "run-source", "The last protected source."),
+			loopMessageRowForTest(4, "run-dependent", "Read that depends on the sources."),
 		];
 		let reduced = false;
 		const compact = vi.fn(async (_context: unknown, _bot: unknown, _settings: unknown, _runId: string, _signal: AbortSignal, selected: typeof rows) => {
-			if (selected[0]?.seq === 1 && rows.some(row => row.seq === 2)) return [];
+			if (selected[0]?.seq !== 4 && rows.some(row => row.seq === 4)) return [];
 			rows = rows.filter(row => !selected.includes(row));
 			reduced = rows.length === 0;
 			return selected;
@@ -2283,7 +2285,7 @@ describe("Compaction", () => {
 			providerHistoryMessagesForRows: () => [{ role: "assistant", content: reduced ? "Reduced." : "Over budget." }],
 			appendEvent: vi.fn(), botWithCurrentRuntimeBudget: async () => bot,
 			compactLoopMessageRows: compact, compactionPromptTokenLimit: () => 2_000, compactionRowsLeaveOutputBudget: () => true,
-			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(reduced ? 100 : 20_000),
+			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(reduced ? 100 : 20_000 + rows.length),
 			textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 			filteredProviderHistoryRowsForSelection: (_context: unknown, candidates: typeof rows) => ({
 				estimates: candidates.map(row => ({ row, contextTokens: 2_000 })),
@@ -2294,62 +2296,45 @@ describe("Compaction", () => {
 			{ text: englishInstructions, baseUrl: "https://openrouter.ai/api/v1", model: "test-model", temperature: 0.2 },
 			"run-skip", new AbortController().signal, []);
 		expect(admitted.requestMessages).toContainEqual({ role: "assistant", content: "Reduced." });
-		expect(compact.mock.calls.map(call => call[5].map(row => row.seq))).toEqual([[1], [2], [1]]);
+		expect(compact.mock.calls.map(call => call[5].map(row => row.seq))).toEqual([[1], [2], [3], [4], [1], [2], [3]]);
 	});
 
-	it("stops prompt-budget compaction after three unsuccessful attempts", async () => {
-		const bot = fakeBotDocument({ contextWindowTokens: 16_000 });
-		const calibration = { tokensPerCharacter: 0.25, sampleCount: 0 };
-		const row = loopMessageRowForTest(1, "run-stuck-compaction", "Old summary that still cannot fit.");
-		const events: Array<{ type: string; payload: Record<string, unknown> }> = [];
-		let compactCalls = 0;
-		const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => [], env: testEnv,
-			providerHistoryMessagesForRows: () => [{ role: "assistant", content: "Still too large after compaction." }],
-			appendEvent: (runId: string, type: string, payload: Record<string, unknown>) => {
-				events.push({ type, payload });
-				return runtimeEvent(events.length, runId, type as BotRuntimeEvent["type"], payload);
-			},
-			botWithCurrentRuntimeBudget: async (current: BotDocument) => current,
-			compactLoopMessageRows: async () => {
-				compactCalls += 1;
-				return [row];
-			},
-				compactionRowSelectionForEstimatedBudget: () => ({ rows: [row], omitServerToolItems: false, requestOverBudget: false }),
-			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(20_000),
-			textTokenCalibration: () => calibration,
-			throwIfStopped: (_runId: string, signal: AbortSignal) => {
-				if (signal.aborted) {
-					throw new Error("Unexpected abort.");
-				}
-			},
+	it.each([
+		{ name: "admits the production case after the fourth cut", prompts: [62_780, 55_969, 49_496, 43_153, 42_000], attempts: 4, admitted: true },
+		{ name: "admits an exact fit after six one-token improvements", prompts: [42_006, 42_005, 42_004, 42_003, 42_002, 42_001, 42_000], attempts: 6, admitted: true },
+		{ name: "stops after six improvements when still over budget", prompts: [42_007, 42_006, 42_005, 42_004, 42_003, 42_002, 42_001], attempts: 6 },
+		{ name: "stops after three flat selections", prompts: [45_000, 45_000, 45_000, 45_000], attempts: 3 },
+		{ name: "counts an improvement from a worse estimate as a stall", prompts: [45_000, 44_500, 45_000, 44_700, 44_800], attempts: 4 },
+		{ name: "keeps stalls across intervening progress", prompts: [45_000, 45_000, 44_999, 44_999, 44_998, 44_998], attempts: 5 },
+		{ name: "measures progress against the current cutoff", prompts: [43_000, 42_900, 42_800, 42_700, 42_600],
+			cutoffs: [42_000, 41_800, 42_000, 41_900, 41_800], attempts: 4 },
+	])("$name", async ({ prompts, cutoffs, attempts, admitted }) => {
+		const bot = fakeBotDocument({ contextWindowTokens: 50_000 });
+		const row = loopMessageRowForTest(1, "older", "History eligible for compaction.");
+		const estimates: Array<{ promptTokens: number; allowedPromptTokens: number }> = [];
+		const compact = vi.fn(async () => [row]);
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), {
+			env: testEnv, activeLoopMessageRows: () => [], renewProgressLease: vi.fn(),
+			providerHistoryMessagesForRows: () => [],
+			appendEvent: (_runId: string, _type: string, payload: typeof estimates[number]) => estimates.push(payload),
+			botWithCurrentRuntimeBudget: async () => ({
+				...bot, tickSettings: { ...bot.tickSettings, contextWindowTokens: (cutoffs?.[estimates.length] ?? 42_000) + 8_000 },
+			}),
+			compactLoopMessageRows: compact,
+			compactionRowSelectionForEstimatedBudget: () => ({ rows: [row], omitServerToolItems: false, requestOverBudget: false }),
+			estimateProviderPromptTokens: () => providerPromptEstimateForTokens(prompts[estimates.length]!),
+			textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 		});
-		const ensureProviderPromptWithinBudget = (BotRuntime.prototype as unknown as {
-			ensureProviderPromptWithinBudget: (
-				bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-				settings: LocalizedProviderSettings,
-				runId: string,
-				signal: AbortSignal,
-				providerTools: ProviderToolDefinition[],
-			) => Promise<unknown>;
-		}).ensureProviderPromptWithinBudget.bind(runtime);
-
-		await expect(
-			ensureProviderPromptWithinBudget(
-				bot,
-				{ text: englishInstructions, baseUrl: "https://openrouter.ai/api/v1", model: "test-model", temperature: 0.2 },
-				"run-stuck-compaction",
-				new AbortController().signal,
-				toolDefinitionsForProviderRound(englishInstructions),
-			),
-		).rejects.toThrow("after 3 attempts");
-
-		expect(compactCalls).toBe(3);
-		expect(events.map((event) => event.type)).toEqual([
-			"provider_token_estimate",
-			"provider_token_estimate",
-			"provider_token_estimate",
-			"provider_token_estimate",
-		]);
+		const result = runtime.ensureProviderPromptWithinBudget(bot,
+			{ text: englishInstructions, baseUrl: "https://openrouter.ai/api/v1", model: "test-model", temperature: 0.2 },
+			"admission", new AbortController().signal, []);
+		const promptTokens = prompts.at(-1);
+		const allowedPromptTokens = cutoffs?.at(-1) ?? 42_000;
+		if (admitted) await expect(result).resolves.toMatchObject({ promptTokens, allowedPromptTokens });
+		else await expect(result).rejects.toMatchObject({ kind: "prompt_context_compaction_limit", attempts, promptTokens, allowedPromptTokens });
+		expect(compact).toHaveBeenCalledTimes(attempts);
+		expect(estimates.map(estimate => estimate.promptTokens)).toEqual(prompts);
+		expect(estimates.map(estimate => estimate.allowedPromptTokens)).toEqual(cutoffs ?? prompts.map(() => 42_000));
 	});
 
 		it("fails before provider inference when current context alone exceeds the estimated budget", async () => {

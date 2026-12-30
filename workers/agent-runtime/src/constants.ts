@@ -210,7 +210,9 @@ export const providerParallelToolCalls = true;
 
 export const providerRailroadNoToolMaxAttempts = 5;
 
-export const providerPromptCompactionMaxAttempts = 3;
+export const providerPromptCompactionMaxAttempts = 6;
+
+export const providerPromptCompactionMaxStalls = 3;
 
 export const providerTranslationMaxCompletionTokens = 8_192;
 

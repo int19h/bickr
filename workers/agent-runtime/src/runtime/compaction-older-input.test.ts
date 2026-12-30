@@ -240,7 +240,7 @@ it('uses the ordinary selection immediately when older history is too small to c
 	expect([retired(older), retired(fresh)]).toEqual([true, true]);
 });
 
-it('releases the hold for the third admission selection even when older history is still eligible', async () => {
+it('keeps the hold for a third improving admission selection', async () => {
 	const { admit, compactions } = harness(4_000);
 	for (const n of [1, 2, 3]) oldReply(`Older reply ${n}`, 34_000);
 	const fresh = input('A new input', 2_800);
@@ -252,8 +252,31 @@ it('releases the hold for the third admission selection even when older history 
 	expect(contents(compactions[1]!)).toContain('Older reply 2');
 	expect(contents(compactions[1]!)).not.toContain('Summary 1.');
 	expect(contents(compactions[2]!)).toContain('Older reply 3');
-	expect(contents(compactions[2]!)).toContain('Summary 1.');
+	expect(contents(compactions[2]!)).not.toContain('Summary 1.');
 	expect(retired(fresh)).toBe(false);
+});
+
+it.each([
+	{ name: 'sixth selection after five improvements', prompts: [42_006, 42_005, 42_004, 42_003, 42_002, 42_001, 42_000] },
+	{ name: 'third selection after two stalls', prompts: [42_001, 42_001, 42_001, 42_000] },
+])('releases the hold for the $name', async ({ prompts }) => {
+	const { admit, runtime } = harness(400, 50_000);
+	oldReply('Eligible old history', 8_000);
+	const rows = store.activeLoopMessageRows();
+	const held: boolean[] = [];
+	let estimateIndex = 0;
+	runtime.estimateProviderPromptTokens = () => ({ promptTokens: prompts[estimateIndex++], source: 'fixture', calibrationSampleCount: 1 });
+	runtime.compactionRowSelectionForEstimatedBudget = (
+		_context: unknown, _bot: unknown, _settings: unknown, _rows: unknown, _tools: unknown, _mode: unknown, _window: unknown,
+		{ olderInput }: { olderInput?: unknown },
+	) => {
+		held.push(Boolean(olderInput));
+		return { rows, preferredOlderInput: Boolean(olderInput) };
+	};
+	runtime.compactLoopMessageRows = async () => rows;
+
+	await expect(admit()).resolves.toMatchObject({ promptTokens: 42_000, allowedPromptTokens: 42_000 });
+	expect(held).toEqual([...Array(prompts.length - 2).fill(true), false]);
 });
 
 it.each([

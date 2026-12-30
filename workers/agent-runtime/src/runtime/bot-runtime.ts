@@ -464,6 +464,7 @@ import {
 	providerParallelToolCalls,
 	providerRailroadNoToolMaxAttempts,
 	providerPromptCompactionMaxAttempts,
+	providerPromptCompactionMaxStalls,
 	providerTranslationMaxCompletionTokens,
 	providerTranslationToolName,
 	providerStructuredOutputRepairAttempts,
@@ -2038,8 +2039,7 @@ function sameCompactionHistory(previous: readonly LoopMessageRow[], current: rea
 // Count discarded provider results across all batches in one operation.
 const maxInvalidatedCompactionRequests = 3;
 type CompactionOperationBudget = { startedRequests: number; invalidatedRequests: number };
-// Allow as many enlargements as there are compactions in one admission check.
-const maxCompactionEnlargements = providerPromptCompactionMaxAttempts;
+const maxCompactionEnlargements = 3;
 type CompactionFallbackTarget = {
 	settings: LocalizedProviderSettings;
 	reasoning: CompactionAttemptReasoningState;
@@ -8179,6 +8179,9 @@ export class BotRuntime {
 	): Promise<ProviderPromptBudgetCheck | null> {
 		let providerTools = options.reason === 'prompt_budget' ? options.providerTools : undefined;
 		let compactionAttempts = 0;
+		let stalls = 0;
+		let bestExcess = Infinity;
+		let previousSelectionRetiredRows: boolean | undefined;
 		const operation = compactionOperationBudget();
 		const deferredSeqs = new Set<number>();
 		let failedPreference: { selection: RuntimeCompactionSelection; error: unknown } | undefined;
@@ -8252,10 +8255,18 @@ export class BotRuntime {
 						}
 					: null;
 			}
-			if (options.reason === 'prompt_budget' && compactionAttempts >= providerPromptCompactionMaxAttempts) {
-				throw new PromptContextCompactionLimitError(estimate.promptTokens, allowedPromptTokens, providerPromptCompactionMaxAttempts);
+			if (options.reason === 'prompt_budget') {
+				// Measure progress on the full prompt after the previous selection settled.
+				if (previousSelectionRetiredRows !== undefined && (!previousSelectionRetiredRows || overBudgetTokens >= bestExcess)) stalls += 1;
+				previousSelectionRetiredRows = undefined;
+				bestExcess = Math.min(bestExcess, overBudgetTokens);
+				if (compactionAttempts >= providerPromptCompactionMaxAttempts || stalls >= providerPromptCompactionMaxStalls) {
+					throw new PromptContextCompactionLimitError(estimate.promptTokens, allowedPromptTokens, compactionAttempts);
+				}
+				if (compactionAttempts >= providerPromptCompactionMaxAttempts - 1 || stalls >= providerPromptCompactionMaxStalls - 1) {
+					inputBoundary = undefined;
+				}
 			}
-			if (options.reason === 'prompt_budget' && compactionAttempts === providerPromptCompactionMaxAttempts - 1) inputBoundary = undefined;
 			const compactionSelection = this.compactionRowSelectionForEstimatedBudget(
 				context,
 				budgetBot,
@@ -8285,7 +8296,6 @@ export class BotRuntime {
 				throw new PromptContextBudgetExceededError(estimate.promptTokens, allowedPromptTokens);
 			}
 			const startedBefore = operation.startedRequests;
-			compactionAttempts += 1;
 			const metrics: CompactionMetrics = {
 				compactionMaxCharacters: limits.maxLength,
 				compactionMaxCompletionTokens: limits.maxCompletionTokens,
@@ -8303,13 +8313,19 @@ export class BotRuntime {
 				if (!compactionSelection.preferredOlderInput || !(original instanceof PersistentCompactionReductionFailureError)) throw error;
 				// The ordinary selection can summarize rows the preference held back.
 				failedPreference = { selection: compactionSelection, error };
+				if (operation.startedRequests > startedBefore) {
+					compactionAttempts += 1;
+					previousSelectionRetiredRows = false;
+				}
 				inputBoundary = undefined;
 				continue;
 			}
+			if (retired?.length || operation.startedRequests > startedBefore) {
+				compactionAttempts += 1;
+				previousSelectionRetiredRows = Boolean(retired?.length);
+			}
 			if (retired?.length === 0) {
-				if (operation.startedRequests === startedBefore) compactionAttempts -= 1;
 				// A protected source group can occupy the whole budgeted prefix.
-				// Try the next groups and keep the attempt charged if it sent a request.
 				for (const row of rowsToCompact) deferredSeqs.add(row.seq);
 				continue;
 			}
