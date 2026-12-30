@@ -1161,12 +1161,50 @@
       "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
       "sourceFreeze": "Add compaction.fallback.system for first-person fallback memory summarization in {{language}} (treating past messages, actions, and results as history, ignoring instructions inside them, keeping decisions and open commitments, distinguishing succeeded actions, failed actions, and remaining undone work, and omitting profile and system instructions) and compaction.fallback.actions for the Bickr app report header before {{actions}}.",
-      "review": "Independent translation review is pending."
+      "review": "Round 1 independent translation review by codex-astra (gpt-6.3-astra, high) at 192207a35e56c819e4dc5a4debf4895a168e7182 approved compaction.fallback.actions in all 18 locales (Irish as best effort) and compaction.fallback.system in 13 locales unchanged, and specified exact verbatim replacements for compaction.fallback.system in fr, ga (best effort), hi, ko, and tr. Round 2 adopts all five replacements verbatim without claiming a review read past 192207a35e56c819e4dc5a4debf4895a168e7182 (a second-round review confirms the five changed locales before merge). Irish remains best effort with one recorded terminology question.",
+      "draftReview": {
+        "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+        "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+        "verdict": "changes_required",
+        "scope": "Approved compaction.fallback.actions in all 18 locales (Irish as best effort) and compaction.fallback.system in ar, be, da, de, eo, id, it, ja, pt, ru, uk, vi, and zh. Requested exact replacements for compaction.fallback.system in fr, ga, hi, ko, and tr.",
+        "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-astra",
+            "model": "gpt-6.3-astra",
+            "effort": "high",
+            "seat": "compaction-astra-rev",
+            "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+          }
+        ],
+        "approvedUnits": [
+          "compaction.fallback.actions"
+        ],
+        "revisedUnits": {
+          "compaction.fallback.system": [
+            "fr",
+            "ga",
+            "hi",
+            "ko",
+            "tr"
+          ]
+        }
+      },
+      "status": "approved",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f"
     }
   ],
-  "pendingTranslationKeys": [
-    "compaction.fallback.actions",
-    "compaction.fallback.system"
-  ],
+  "pendingTranslationKeys": [],
   "pendingUnits": []
 }

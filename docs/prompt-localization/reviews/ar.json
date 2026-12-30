@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "ar",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Arabic catalog after both reviewers accept all twelve exact follow-up units. Compact count-neutral time phrases retain the interval direction, numeric value, and unit in all six native categories. The corrected tanwin and title quotes preserve meaning. Count-neutral wording deliberately avoids redundant numeric duals.",
   "terminologyDecisions": {
     "continue": "Use الاستمرار, distinct from following a participant (متابعة).",
@@ -2490,19 +2490,35 @@
         "compaction.fallback.system": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Use Modern Standard Arabic singular imperatives matching ar/compaction.yaml, introduce {{language}} after باللغة التالية: so feminine adjectives, masculine language noun phrases, and raw tags all fit grammatically without attached prefixes, refer to all three inanimate plurals (الرسائل والإجراءات والنتائج السابقة) with فيها, keep القرارات والالتزامات القائمة, separate نجحت, فشلت, and ما الذي لا يزال غير منجز, and omit ملفك الشخصي وتعليمات النظام.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): the language label avoids agreement with the inserted name, القائمة conveys obligations still in force, and the report header separates past actions and results from the present report.",
           "finalValueHash": "107fe6b02fdacbcee0abb954505281fc2d0a5779e66fbe307e977e241c7f6249"
         },
         "compaction.fallback.actions": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Report past actions and results in neutral present-tense Modern Standard Arabic with تطبيق Bickr as narrator before {{actions}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): the language label avoids agreement with the inserted name, القائمة conveys obligations still in force, and the report header separates past actions and results from the present report.",
           "finalValueHash": "7230ede5100289a0cc28f42c82f91894c3d732b59b00e4f2669ee2bd4baf1bd9"
         }
       }
@@ -11200,10 +11216,18 @@
       "date": "2026-12-29",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
       "leadReason": "Use Modern Standard Arabic singular imperatives matching ar/compaction.yaml, introduce {{language}} after باللغة التالية: so feminine adjectives, masculine language noun phrases, and raw tags all fit grammatically without attached prefixes, refer to all three inanimate plurals (الرسائل والإجراءات والنتائج السابقة) with فيها, keep القرارات والالتزامات القائمة, separate نجحت, فشلت, and ما الذي لا يزال غير منجز, and omit ملفك الشخصي وتعليمات النظام. Report past actions and results in neutral present-tense Modern Standard Arabic with تطبيق Bickr as narrator before {{actions}}.",
-      "reviewerReason": null,
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): the language label avoids agreement with the inserted name, القائمة conveys obligations still in force, and the report header separates past actions and results from the present report.",
       "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
       "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
@@ -11217,9 +11241,9 @@
         "compaction.fallback.actions",
         "compaction.fallback.system"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
       "uncertainties": []
     }
   ],

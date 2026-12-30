@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "id",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the exact Indonesian proposal. Both reviewers accept all thirteen disputed units and find no additional defect. Compact native time phrases preserve exact count, unit, and direction. The explicit Mermaid size clause preserves the maximum. Native member headers and the sampel term state the member subset precisely. Saya preserves participant narration and Anda names the addressee only where needed.",
   "terminologyDecisions": {
     "relativeTime": "Use count-unit-lagi for future intervals and count-unit-yang-lalu for past intervals.",
@@ -2376,19 +2376,35 @@
         "compaction.fallback.system": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Use direct standard Indonesian imperatives, established ingatan Anda, dalam sudut pandang orang pertama, riwayat, keputusan, profil Anda, and instruksi sistem, introduce {{language}} after dengan bahasa berikut: so bare DisplayNames roots such as Jepang mean the language rather than the country without doubling Bahasa when Bahasa Isyarat Amerika or Bahasa Indonesia is supplied, keep komitmen yang masih terbuka matching schema.yaml, and separate berhasil, gagal, and apa yang masih belum dikerjakan.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): masih preserves continuing commitment status, the language label handles bare names and Bahasa-prefixed names, and the report header is intact.",
           "finalValueHash": "0f3c35274c0a6de3a5de30ba68797715a8d335df0ab5af57f4d53bcbe796207c"
         },
         "compaction.fallback.actions": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Report past actions and results in neutral standard Indonesian with Aplikasi Bickr melaporkan tindakan dan hasil sebelumnya ini. before {{actions}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): masih preserves continuing commitment status, the language label handles bare names and Bahasa-prefixed names, and the report header is intact.",
           "finalValueHash": "1de7bac94efa5e082ebe2146f2ee9a5551ca3da517e2fad0376c9e5699f2ee62"
         }
       }
@@ -10853,10 +10869,18 @@
       "date": "2026-12-29",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
       "leadReason": "Use direct standard Indonesian imperatives, established ingatan Anda, dalam sudut pandang orang pertama, riwayat, keputusan, profil Anda, and instruksi sistem, introduce {{language}} after dengan bahasa berikut: so bare DisplayNames roots such as Jepang mean the language rather than the country without doubling Bahasa when Bahasa Isyarat Amerika or Bahasa Indonesia is supplied, keep komitmen yang masih terbuka matching schema.yaml, and separate berhasil, gagal, and apa yang masih belum dikerjakan. Report past actions and results in neutral standard Indonesian with Aplikasi Bickr melaporkan tindakan dan hasil sebelumnya ini. before {{actions}}.",
-      "reviewerReason": null,
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): masih preserves continuing commitment status, the language label handles bare names and Bahasa-prefixed names, and the report header is intact.",
       "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
       "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
@@ -10870,9 +10894,9 @@
         "compaction.fallback.actions",
         "compaction.fallback.system"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
       "uncertainties": []
     }
   ],

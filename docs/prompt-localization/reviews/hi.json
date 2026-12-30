@@ -2,7 +2,7 @@
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
   "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "hi",
-  "status": "partially_pending_translation",
+  "status": "approved",
   "leadReason": "Accept the Hindi catalog after both reviewers accept all four exact follow-ups. Native time phrases preserve direction and units. Count labels and universal item commands cover zero and one without speaker gender. Website visits, comments, annotations, profiles, and tool-result terminology are consistent. The cycle rule uses an explicit ban without a blanket claim about चाहिए.",
   "terminologyDecisions": {
     "visit": "विज़िट for a Bickr website visit. यात्रा is understandable but can suggest travel.",
@@ -1922,7 +1922,7 @@
     },
     "compaction": {
       "finalHash": "71f7ee1b7226cfd2542cb05566c90a602f5632b79a06ba75c8fff5d51758ec20",
-      "finalTemplateHash": "f9d14ae4133e0dc63c237b498e11c2434724b8a1a25a1b92e24a94f3c63ed053",
+      "finalTemplateHash": "79779ecdca45f1656173fa3cc7979a14a1a90b6474279b662284a1a5a91b66a8",
       "draftHashes": {
         "codex": "2218a4885b0f7bf1ca8c95f2b9386b9f61f88715a914f15756fafeff9c52c5e8",
         "opus": "10e96eb03c9bdd1bf12719db4fcf8d413636e385831dc2b9dcddd954f2cacc1a",
@@ -2471,19 +2471,35 @@
         "compaction.fallback.system": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
-          "leadReason": "Use respectful Hindi subjunctive imperatives, established अपनी स्मृति, प्रथम पुरुष में, इतिहास, निर्णय, अपनी प्रोफ़ाइल (feminine matching view_profiles.yaml), and सिस्टम निर्देश, introduce {{language}} after इस भाषा में लिखें: so direct-case masculine language names such as पुराना नॉर्स do not suffer oblique-case mismatch before में, use उनमें मौजूद for past messages, actions, and results, keep खुली प्रतिबद्धताएँ, and separate सफल रहीं, विफल रहीं, and क्या करना अभी बाकी है.",
-          "reviewerReason": null,
-          "finalValueHash": "d5286a335bbb0a6575b850b0962854f3ddfad98d6f8e1188abf9b5afe1a09142"
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Use respectful Hindi subjunctive imperatives, established अपनी स्मृति, प्रथम पुरुष में, इतिहास, निर्णय, अपनी प्रोफ़ाइल (feminine matching view_profiles.yaml), and सिस्टम निर्देश, introduce {{language}} after इस भाषा में लिखें: so direct-case masculine language names such as पुराना नॉर्स do not suffer oblique-case mismatch before में, use उनमें मौजूद for past messages, actions, and results, keep खुली प्रतिबद्धताएँ, and separate सफल रहीं, विफल रहीं, and क्या करना अभी बाकी है. Round 2: Adopt verbatim the replacement specified by codex-astra at 192207a35e56c819e4dc5a4debf4895a168e7182 (निर्णय और वे प्रतिबद्धताएँ बनाए रखें जिन्हें अभी पूरा करना बाकी है।) so both private and public commitments that still need to be fulfilled are kept rather than openly declared ones.",
+          "reviewerReason": "At 192207a35e56c819e4dc5a4debf4895a168e7182, codex-astra (gpt-6.3-astra, high) noted that खुली प्रतिबद्धताएँ can mean openly declared commitments and supplied verbatim this exact replacement text specifying commitments still to be fulfilled; the reviewer has not yet read a commit after 192207a35e56c819e4dc5a4debf4895a168e7182.",
+          "finalValueHash": "dae2da6ef529039da0df39902f50f561f842d05c7edf54aabf7ff40a55a85de7"
         },
         "compaction.fallback.actions": {
           "provenance": "lead_translation",
           "lead": "agy-carbon",
-          "reviewerSessions": [],
-          "reviewedCommit": null,
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
           "leadReason": "Report past actions and results in neutral present-tense Hindi with explicit feminine/masculine agreement (ये पिछली कार्रवाइयाँ और पिछले परिणाम बताता है।) before {{actions}}.",
-          "reviewerReason": null,
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high).",
           "finalValueHash": "c9acc72d1b534091e4867cd211b8fa8786913145cb661e862aa3225ddf9f362f"
         }
       }
@@ -11292,10 +11308,18 @@
       "date": "2026-12-29",
       "provenance": "lead_translation",
       "lead": "agy-carbon",
-      "reviewerSessions": [],
-      "reviewedCommit": null,
-      "leadReason": "Use respectful Hindi subjunctive imperatives, established अपनी स्मृति, प्रथम पुरुष में, इतिहास, निर्णय, अपनी प्रोफ़ाइल (feminine matching view_profiles.yaml), and सिस्टम निर्देश, introduce {{language}} after इस भाषा में लिखें: so direct-case masculine language names such as पुराना नॉर्स do not suffer oblique-case mismatch before में, use उनमें मौजूद for past messages, actions, and results, keep खुली प्रतिबद्धताएँ, and separate सफल रहीं, विफल रहीं, and क्या करना अभी बाकी है. Report past actions and results in neutral present-tense Hindi with explicit feminine/masculine agreement (ये पिछली कार्रवाइयाँ और पिछले परिणाम बताता है।) before {{actions}}.",
-      "reviewerReason": null,
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "leadReason": "Use respectful Hindi subjunctive imperatives, established अपनी स्मृति, प्रथम पुरुष में, इतिहास, निर्णय, अपनी प्रोफ़ाइल (feminine matching view_profiles.yaml), and सिस्टम निर्देश, introduce {{language}} after इस भाषा में लिखें: so direct-case masculine language names such as पुराना नॉर्स do not suffer oblique-case mismatch before में, use उनमें मौजूद for past messages, actions, and results, keep खुली प्रतिबद्धताएँ, and separate सफल रहीं, विफल रहीं, and क्या करना अभी बाकी है. Report past actions and results in neutral present-tense Hindi with explicit feminine/masculine agreement (ये पिछली कार्रवाइयाँ और पिछले परिणाम बताता है।) before {{actions}}. Round 2: Adopt verbatim the replacement specified by codex-astra at 192207a35e56c819e4dc5a4debf4895a168e7182 (निर्णय और वे प्रतिबद्धताएँ बनाए रखें जिन्हें अभी पूरा करना बाकी है।) so both private and public commitments that still need to be fulfilled are kept rather than openly declared ones.",
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high). At 192207a35e56c819e4dc5a4debf4895a168e7182, codex-astra (gpt-6.3-astra, high) noted that खुली प्रतिबद्धताएँ can mean openly declared commitments and supplied verbatim this exact replacement text specifying commitments still to be fulfilled; the reviewer has not yet read a commit after 192207a35e56c819e4dc5a4debf4895a168e7182.",
       "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
       "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
       "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
@@ -11303,16 +11327,49 @@
         "compaction": "78be2c549ef61575b0b57cea6a49ce6213c492a4c85fbe3b254b8f8449baa5cd"
       },
       "finalTemplateHashes": {
-        "compaction": "f9d14ae4133e0dc63c237b498e11c2434724b8a1a25a1b92e24a94f3c63ed053"
+        "compaction": "79779ecdca45f1656173fa3cc7979a14a1a90b6474279b662284a1a5a91b66a8"
       },
       "units": [
         "compaction.fallback.actions",
         "compaction.fallback.system"
       ],
-      "status": "pending_review",
-      "reviewedDraftCommit": null,
-      "reportHash": null,
-      "uncertainties": []
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+      "uncertainties": [],
+      "draftReview": {
+        "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+        "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+        "verdict": "changes_required",
+        "changedUnitsInLocale": [
+          "compaction.fallback.system"
+        ],
+        "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-astra",
+            "model": "gpt-6.3-astra",
+            "effort": "high",
+            "seat": "compaction-astra-rev",
+            "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+          }
+        ],
+        "finalTemplateHashes": {
+          "compaction": "f9d14ae4133e0dc63c237b498e11c2434724b8a1a25a1b92e24a94f3c63ed053"
+        },
+        "finalValueHashes": {
+          "compaction.fallback.system": "d5286a335bbb0a6575b850b0962854f3ddfad98d6f8e1188abf9b5afe1a09142",
+          "compaction.fallback.actions": "c9acc72d1b534091e4867cd211b8fa8786913145cb661e862aa3225ddf9f362f"
+        },
+        "resolutions": [
+          {
+            "unit": "compaction.fallback.system",
+            "origin": "review",
+            "changed": true,
+            "resolution": "Adopted verbatim the exact replacement text from codex-astra using वे प्रतिबद्धताएँ ... जिन्हें अभी पूरा करना बाकी है."
+          }
+        ]
+      }
     }
   ],
   "followUpReviews": [
