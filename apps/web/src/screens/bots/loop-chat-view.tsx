@@ -11,6 +11,7 @@ export type LoopChatViewProps = {
 	enabled: boolean;
 	starting: boolean;
 	busy: boolean;
+	compacting?: boolean;
 	context?: BotTokenUsageStats['contextWindow'];
 	startedAt?: string;
 	entries: AgentLogEntry[];
@@ -33,7 +34,7 @@ export type LoopChatViewProps = {
 	logRef: RefObject<HTMLDivElement | null>;
 	pinned: RefObject<boolean>;
 	onScroll: () => void;
-	message: string;
+	message: ReactNode;
 	deletedSeqs: ReadonlySet<number>;
 	navigationKey?: number;
 };
@@ -335,7 +336,7 @@ export function LoopChatView(props: LoopChatViewProps) {
 						if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia('(max-width: 600px), (pointer: coarse)').matches) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
 					}} />
 					<button className="btn primary chat-inject" type="submit" aria-label="Inject" disabled={props.injecting || !props.injection.trim()}><Icon name="send" /></button>
-					<button className={`btn chat-run ${running ? 'running' : ''}`} type="button" disabled={props.starting || props.busy || (!running && !props.enabled) || (running && Boolean(props.status?.stopState))} title={!running && !props.enabled ? 'Unpause before starting a visit' : undefined} onClick={running ? props.onStop : props.onRun}>
+					<button className={`btn chat-run ${running ? 'running' : ''}`} type="button" disabled={props.starting || props.busy || (!running && (!props.enabled || props.compacting)) || (running && Boolean(props.status?.stopState))} title={!running && !props.enabled ? 'Unpause before starting a visit' : undefined} onClick={running ? props.onStop : props.onRun}>
 						{props.starting ? <span className="chat-spinner" aria-label="Starting visit" /> : <Icon name={running ? 'stop' : 'play'} />}{running ? <><span className="chat-phone">Stop</span><span className="chat-desktop">Stop visit</span></> : 'Run'}
 					</button>
 				</form>
