@@ -464,7 +464,7 @@ describe('agent log storage', () => {
 		expect(store.session(sessionId).outcome).toMatchObject({ kind: 'failed', error: { issue: 'compaction_history_changed' } });
 	});
 
-	it.each(['admission', 'threshold', 'manual', 'legacy_forced', 'manual with successes', 'admission after output limit'] as const)(
+	it.each(['admission', 'manual', 'legacy_forced', 'manual with successes', 'admission after output limit'] as const)(
 		'limits discarded requests across independent groups in %s', async trigger => {
 			const onlyInvalidated = trigger !== 'manual with successes';
 			const outputLimited = trigger === 'admission after output limit';
@@ -513,9 +513,7 @@ describe('agent log storage', () => {
 			const cost = trigger === 'legacy_forced' ? { providerCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, usageMissingCalls: 0 } : undefined;
 			const result = trigger === 'admission' || outputLimited
 				? runtime.ensureProviderPromptWithinBudget(bot, settings, 'outer', signal, [])
-				: trigger === 'threshold'
-					? runtime.compactIfNeeded(bot, settings, 'outer', signal)
-					: runtime.compactLoopMessageRowsInBatches(testResultContext, bot, settings, 'outer', signal, messages.activeLoopMessageRows(), cost ? 'auto' : 'manual', {}, cost);
+				: runtime.compactLoopMessageRowsInBatches(testResultContext, bot, settings, 'outer', signal, messages.activeLoopMessageRows(), cost ? 'auto' : 'manual', {}, cost);
 			if (outputLimited) {
 				await expect(result).rejects.toMatchObject({ kind: 'prompt_context_compaction_limit', attempts: 3 });
 				expect(callProviderForCompaction).toHaveBeenCalledTimes(3);

@@ -48,7 +48,7 @@ describe('provider response groups', () => {
 		store.appendProviderToolResult(testResultContext, ...pair('second'), first.seq);
 		store.appendLoopMessage(testResultContext, 'later', { role: 'user', content: 'New visit.' }, 'synthetic_context');
 		const rows = store.loopMessagesAfter(testResultContext, 0).map((message) => ({ row: { seq: message.seq, origin: message.origin, message_json: JSON.stringify(message.message) }, contextTokens: 1000 }));
-		const selected = compactionRowSelectionForEstimatedBudget(rows, 2500, { requireMinimumSelectedTokens: false }).rows;
+		const selected = compactionRowSelectionForEstimatedBudget(rows, 2500).rows;
 		expect(selected.map((row) => row.seq)).toEqual([1]);
 	});
 

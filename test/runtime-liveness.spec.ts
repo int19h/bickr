@@ -1,6 +1,6 @@
 import { unknownToolOutcomeMessage } from '../workers/agent-runtime/src/runtime/tool-recovery';
 import { testResultContext } from '../workers/agent-runtime/src/runtime/result-render-context.test-support';
-import { renderStoredLoopMessage } from "../workers/agent-runtime/src/runtime/result-messages";
+import { attachToolResultView, renderStoredLoopMessage } from "../workers/agent-runtime/src/runtime/result-messages";
 import { env } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { botById, rawBotById } from '@bickr/shared/repository';
 import { ExclusiveOperationQueue } from '@bickr/shared/exclusive-operation-queue';
 import { ownerFacingCompactionOutputLimitMessage } from '@bickr/shared/runtime-errors';
 import type { D1DatabaseLike } from '@bickr/shared/storage';
+import { resultViewBase } from '../workers/agent-runtime/src/runtime/tool-result-views';
 import { RunLiveness, runInactivityMs } from '../workers/agent-runtime/src/runtime/run-liveness';
 import { botText, type BotText } from '../workers/agent-runtime/src/localization';
 import type { BotInferenceSubmissionMessage, BotRuntimeEvent, BotRuntimeEventType, BotRuntimeStatus } from '@bickr/shared/model';
@@ -222,6 +223,41 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 		});
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
 		await runInDurableObject(stub, (_, state) => expect(new RunLiveness(state.storage).read()).toBeNull());
+	});
+
+	it('finalizes after a large last tool result without sending a summary', async () => {
+		const { bot, stub, runId } = await running('last-large-result');
+		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
+		const text = botText('en');
+		const participant = { ...document, text, tickSettings: { ...document.tickSettings, contextWindowTokens: 40_000 } };
+		await runInDurableObject(stub, async (instance, state) => {
+			const runtime = instance as unknown as InspectRuntime & {
+				appendLoopMessage(context: typeof testResultContext, run: string, message: BotInferenceSubmissionMessage, origin: 'provider_response' | 'tool_result'): { seq: number };
+				compactLoopMessageRows(): Promise<unknown>;
+			};
+			const provider = vi.spyOn(runtime, 'runProviderLoop').mockImplementationOnce(async () => {
+				runtime.appendLoopMessage(testResultContext, runId, {
+					role: 'assistant', tool_calls: [{ id: 'last', type: 'function', function: { name: 'read_note', arguments: '{"id":"last"}' } }],
+				}, 'provider_response');
+				runtime.appendLoopMessage(testResultContext, runId, attachToolResultView({ role: 'tool', tool_call_id: 'last', content: '' },
+					{ ...resultViewBase(text, document.createdAt), kind: 'read_note', id: 'last', content: 'Large last result. '.repeat(14_000), links: [] }), 'tool_result');
+				return { toolCallCount: 1, spotlightMutationCount: 0, logOffCalled: false };
+			});
+			const summarize = vi.spyOn(runtime, 'compactLoopMessageRows').mockRejectedValue(new Error('Unexpected visit-end summary'));
+			try {
+				expect(await runtime.runAdmittedTick(bot.id, 'manual', {}, {
+					bot: participant,
+					providerSettings: { text, apiKey: 'fixture', baseUrl: 'https://provider.test/v1', model: 'fixture', toolCalls: 'at_will', temperature: 0.2 },
+					runId, abortController: runtime.activeAbortController!, mode: 'normal', setupMode: 'continuation',
+				})).toMatchObject({ status: 'completed' });
+				expect(summarize).not.toHaveBeenCalled();
+				expect(state.storage.sql.exec("SELECT seq FROM loop_messages WHERE run_id = ? AND origin = 'tool_result' AND compacted_by IS NULL", runId).toArray()).toHaveLength(1);
+				expect(state.storage.sql.exec("SELECT seq FROM events WHERE run_id = ? AND type = 'tick_completed'", runId).toArray()).toHaveLength(1);
+			} finally {
+				summarize.mockRestore();
+				provider.mockRestore();
+			}
+		});
 	});
 
 	it.each([

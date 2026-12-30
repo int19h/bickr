@@ -3893,7 +3893,6 @@ describe("Forum coordinator", () => {
 				botWithEffectivePostingSettings: async (document: BotDocument) => document,
 				buildMessages: async () => messages,
 				clearStopRequest: () => {},
-				compactIfNeeded: async () => {},
 				effectiveProviderSettings: () => ({ settings: {
 					apiKey: "test-key",
 					baseUrl: "https://openrouter.ai/api/v1",

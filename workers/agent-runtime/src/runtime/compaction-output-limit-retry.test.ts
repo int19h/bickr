@@ -120,7 +120,6 @@ function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nat
 	const batches = (mode: 'manual' | 'auto', selectedSettings = requestSettings, ...rest: unknown[]) =>
 		runtime.compactLoopMessageRowsInBatches(testResultContext, participant(), selectedSettings, 'next', signal, store.activeLoopMessageRows(), mode, {}, ...rest);
 	const run = {
-		threshold: (allowance = { remaining: 3 }) => runtime.compactIfNeeded(participant(), requestSettings, 'next', signal, allowance),
 		prompt_budget: (allowance = { remaining: 3 }) => runtime.ensureProviderPromptWithinBudget(participant(), requestSettings, 'next', signal, [], allowance),
 		manual: (selectedSettings = requestSettings) => batches('manual', selectedSettings),
 		legacy_forced: () => batches('auto', requestSettings, cost),
@@ -156,7 +155,7 @@ function requestInputAndMargin({ messages, tools, response_format }: SentRequest
 
 describe.each<ProviderCompactionMode>(['structured_output', 'tool_call', 'tool_call_cache_friendly'])('larger %s compaction', mode => {
 	const reasonedSettings: LocalizedProviderSettings = { ...settings, compactionMode: mode, compactionReasoning: { kind: 'explicit_effort', effort: 'minimal' } };
-	it.each(['threshold', 'prompt_budget', 'manual'] as const)('recovers a %s compaction whose rows cannot shrink', async path => {
+	it.each(['prompt_budget', 'manual'] as const)('recovers a %s compaction whose rows cannot shrink', async path => {
 		const seqs = stuckHistory();
 		const { requests, run, limits } = harness({ neededTokens: 9_000, nativeOnly: mode !== 'structured_output' }, reasonedSettings);
 		await run[path]();
@@ -309,18 +308,18 @@ describe('compaction enlargement lifecycle', () => {
 		for (const seq of seqs) expect(compactedBy(seq)).not.toBeNull();
 	});
 
-	it.each(['prompt_budget', 'threshold'] as const)('shares three enlargements and stops at the fourth %s compaction', async path => {
+	it('shares three enlargements and stops at the fourth admission compaction', async () => {
 		stuckHistory();
 		const { run, limits } = harness({ neededTokens: 9_000 });
 		const visit = { remaining: 3 };
 		await run.prompt_budget(visit);
-		for (const earlierPath of ['prompt_budget', 'threshold'] as const) {
-			const seq = reply(`${earlierPath} ` + 'x'.repeat(77_000));
-			await run[earlierPath](visit);
+		for (const turn of [2, 3]) {
+			const seq = reply(`Turn ${turn}. ` + 'x'.repeat(77_000));
+			await run.prompt_budget(visit);
 			expect(compactedBy(seq)).not.toBeNull();
 		}
 		const later = reply('later turn '.repeat(7_000));
-		await expect(run[path](visit)).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
+		await expect(run.prompt_budget(visit)).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([
 			configuredSummaryLimit, contextWindowTokens / 2,
 			configuredSummaryLimit, contextWindowTokens / 2,

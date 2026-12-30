@@ -189,7 +189,6 @@ describe("Tick flow", () => {
 				createdAt: new Date().toISOString(),
 			}),
 			buildMessages: async () => Object.assign([], { deliveredNotificationIds: new Set<string>() }),
-			compactIfNeeded: async () => {},
 			currentIterationStartedSinceLastLogOff: () => true,
 			exportRecentProviderUsage: async () => {},
 			pruneRuntimeStorageAfterTick: () => {},
@@ -424,28 +423,30 @@ describe("Tick flow", () => {
 		});
 	});
 
-	it("checks cancellation before threshold compaction reads or mutates its generation", async () => {
+	it("checks cancellation before admission compaction reads or mutates its generation", async () => {
 		const botWithCurrentRuntimeBudget = vi.fn();
 		const runtime = withTestRunLiveness(Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction,
 			renewProgressLease: vi.fn(async () => { throw new TickStoppedError(); }),
 			botWithCurrentRuntimeBudget,
 		}));
-		const maybeCompact = (BotRuntime.prototype as unknown as {
-			maybeCompact(
+		const ensureBudget = (BotRuntime.prototype as unknown as {
+			ensureProviderPromptWithinBudget(
 				bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
 				settings: LocalizedProviderSettings,
 				runId: string,
 				signal: AbortSignal,
-				options: { reason: "threshold" },
+				tools: [],
+				enlargement: { remaining: number },
 			): Promise<unknown>;
-		}).maybeCompact.bind(runtime);
+		}).ensureProviderPromptWithinBudget.bind(runtime);
 
-		await expect(maybeCompact(
+		await expect(ensureBudget(
 			fakeBotDocument(),
 			{ text: englishInstructions, baseUrl: "https://openrouter.ai/api/v1", model: "test-model", temperature: 0.2 },
-			"run-threshold-stopped",
+			"run-admission-stopped",
 			new AbortController().signal,
-			{ reason: "threshold" },
+			[],
+			{ remaining: 3 },
 		)).rejects.toBeInstanceOf(TickStoppedError);
 		expect(botWithCurrentRuntimeBudget).not.toHaveBeenCalled();
 	});

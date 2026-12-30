@@ -8,7 +8,8 @@ import { RuntimeMessageStore } from './message-store';
 import { ResultContextScope } from './result-context-scope';
 import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
 import { testResultContext } from './result-render-context.test-support';
-import { toolResultViewSchemaVersion } from './tool-result-views';
+import { attachToolResultView } from './result-messages';
+import { resultViewBase, toolResultViewSchemaVersion } from './tool-result-views';
 import { botText } from '../localization';
 import { providerCompactionSummaryProperty } from '../prompt-and-tools';
 import type { ChatMessage, ProviderResponse, RuntimeBotDocument } from '../types';
@@ -89,8 +90,7 @@ function harness(summaryLength: number | ((send: number) => number) = 400, conte
 	const enlargement = { remaining: 3 };
 	return {
 		participant, runtime, compactions, charactersToGoOverBudgetBy,
-		admit: () => runtime.ensureProviderPromptWithinBudget(participant, settings, visit, signal, tools, enlargement, inputBoundary),
-		threshold: () => runtime.compactIfNeeded(participant, settings, visit, signal, enlargement, inputBoundary),
+		admit: (runId = visit) => runtime.ensureProviderPromptWithinBudget(participant, settings, runId, signal, tools, enlargement, inputBoundary),
 		loop: (runId = visit, mode: 'normal' | 'spotlight' = 'normal') =>
 			runtime.runProviderLoop(participant, settings, runId, [], { mode, signal }, enlargement, { seenThroughSeq: 0 }),
 	};
@@ -280,14 +280,14 @@ it.each([
 });
 
 it.each([
-	{ name: 'preserves fresh input when the visit-end summary is short enough', summaryLength: 1_000, sends: 1 },
-	{ name: 'retries visit-end compaction when the model cannot shorten the older prefix', summaryLength: 6_000, sends: 6 },
+	{ name: 'preserves fresh input when the admission summary is short enough', summaryLength: 1_000, sends: 1 },
+	{ name: 'retries admission compaction when the model cannot shorten the older prefix', summaryLength: 6_000, sends: 6 },
 ])('$name', async ({ summaryLength, sends }) => {
-	const { threshold, compactions, charactersToGoOverBudgetBy } = harness(summaryLength);
+	const { admit, compactions, charactersToGoOverBudgetBy } = harness(summaryLength);
 	const older = oldReply('A longer old reply', 5_000);
-	const fresh = input('The current visit input', charactersToGoOverBudgetBy(2_000));
+	const fresh = input('The current visit input', charactersToGoOverBudgetBy(1_000));
 
-	await threshold();
+	await admit();
 
 	expect(compactions).toHaveLength(sends);
 	expect(contents(compactions[0]!)).toContain('A longer old reply');
@@ -299,4 +299,39 @@ it.each([
 		expect(contents(compactions.at(-1)!)).toContain('The current visit input');
 	}
 	expect([retired(older), retired(fresh)]).toEqual([true, sends > 1]);
+});
+
+it.each([false, true])('budgets the next visit with a large last result when oversized = %s', async oversized => {
+	const { admit, compactions, charactersToGoOverBudgetBy } = harness(400, 48_000);
+	oldReply('Earlier conversation', 8_000);
+	const lastCall = { role: 'assistant', content: 'I will read the note.', tool_calls: [{
+		id: 'last-read', type: 'function', function: { name: 'read_note', arguments: '{"id":"last"}' },
+	}] } satisfies ChatMessage;
+	store.appendLoopMessage(testResultContext, visit, lastCall, 'provider_response');
+	const previous = await admit();
+	const length = charactersToGoOverBudgetBy(oversized ? 1_200 : -1_200);
+	const result = store.appendLoopMessage(testResultContext, visit, attachToolResultView(
+		{ role: 'tool', tool_call_id: 'last-read', content: '' },
+		{ ...resultViewBase(text, bot.createdAt), kind: 'read_note', id: 'last',
+			content: 'The last tool result'.padEnd(length, 'r'), links: [] },
+	), 'tool_result');
+	const fresh = input('New input from the next visit.', 200, 'next');
+
+	const admitted = await admit('next');
+
+	expect(contents(admitted.requestMessages)).toContain('New input from the next visit.');
+	expect(retired(fresh)).toBe(false);
+	if (oversized) {
+		expect(compactions.length).toBeGreaterThan(0);
+		expect(contents(compactions[0]!)).not.toContain('New input from the next visit.');
+		expect(contents(compactions[0]!)).toContain('Earlier conversation');
+		expect(contents(admitted.requestMessages)).toContain('Summary 1.');
+	} else {
+		expect(compactions).toHaveLength(0);
+		// The completed tool result takes the place of the synthetic continuation.
+		const stablePrefix = previous.requestMessages.slice(0, -1);
+		expect(admitted.requestMessages.slice(0, stablePrefix.length)).toEqual(stablePrefix);
+	}
+	expect(contents(admitted.requestMessages)).toContain('The last tool result');
+	expect(retired(result.seq)).toBe(false);
 });

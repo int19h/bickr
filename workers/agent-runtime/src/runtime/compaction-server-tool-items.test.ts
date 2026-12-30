@@ -77,14 +77,13 @@ function harness(summaryLength: (request: number) => number = request => request
 	});
 	const signal = new AbortController().signal;
 	const run = {
-		threshold: () => runtime.compactIfNeeded(participant(), settings, 'next', signal),
 		prompt_budget: () => runtime.ensureProviderPromptWithinBudget(participant(), settings, 'next', signal, []),
 		manual: () => runtime.compactLoopMessageRowsInBatches(testResultContext, participant(), settings, 'next', signal, store.activeLoopMessageRows(), 'manual', {}),
 	};
 	return { requests, run, runtime };
 }
 
-const paths = ['threshold', 'prompt_budget', 'manual'] as const;
+const paths = ['prompt_budget', 'manual'] as const;
 const sentText = (request: SentRequest | undefined) => JSON.stringify(request?.messages);
 const compactedBy = (seq: number) => store.loopMessageRow(seq)?.compacted_by ?? null;
 const activeSeqs = () => store.activeLoopMessageRows().map(row => row.seq);
@@ -97,7 +96,7 @@ it('propagates the first failure when releasing the hold selects the same rows',
 	const { runtime, requests } = harness(() => 6_000);
 	runtime.beforeProviderDispatch = (dispatch?: () => void) => dispatch?.();
 	const compact = vi.spyOn(runtime, 'compactLoopMessageRows');
-	const result = runtime.compactIfNeeded(participant(), settings, 'fetch', new AbortController().signal, { remaining: 3 }, { seenThroughSeq: older });
+	const result = runtime.ensureProviderPromptWithinBudget(participant(), settings, 'fetch', new AbortController().signal, [], { remaining: 3 }, { seenThroughSeq: older });
 
 	const failure = await result.catch((error: unknown) => error);
 	expect(failure).toMatchObject({ originalError: expect.any(PersistentCompactionReductionFailureError) });
@@ -232,7 +231,6 @@ describe('compaction of saved server tool results', () => {
 		const notes = Array.from({ length: 8 }, (_, index) => reply({ content: `Short note ${index}.` }, index + 1));
 		const page = reply({ content: 'I read four articles.', reasoning_details: [0, 1, 2, 3].map(index => serverToolItem(40_000, index)) }, 9);
 		const { requests, run } = harness(request => 15_000 - request * 100);
-		await run.threshold();
 		const visit = input('A new visit starts.');
 		await run.prompt_budget();
 		for (const seq of [lastSummary, ...notes, page]) expect(compactedBy(seq)).not.toBeNull();
