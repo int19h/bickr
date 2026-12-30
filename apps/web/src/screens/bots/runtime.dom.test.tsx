@@ -449,6 +449,17 @@ describe('panel event cursor', () => {
 		expect(pendingMessages.at(-1)?.path).not.toContain('afterEvent=9');
 	});
 
+	it('clears automatic compaction progress when the visit completes without a compaction update', async () => {
+		const runId = 'run-live';
+		await answerMessages(0, [], undefined, { status: { botId: bot.id, enabled: true, status: 'running', activeRunId: runId } });
+		const socket = MonitorSocket.instances[0]!;
+		const event = runtimeEvent(1, runId, 'compaction');
+		await act(async () => socket.emit({ type: 'event', event: { ...event, payload: { mode: 'auto', status: 'pending' } } }));
+		expect(container.textContent).toContain('Compacting loop context...');
+		await act(async () => socket.emit({ type: 'event', event: runtimeEvent(2, runId, 'tick_completed') }));
+		expect(container.textContent).not.toContain('Compacting loop context...');
+	});
+
 	it('clears a stale compaction toast when the monitor opens again', async () => {
 		await answerMessages(0, []);
 		const socket = MonitorSocket.instances[0]!;

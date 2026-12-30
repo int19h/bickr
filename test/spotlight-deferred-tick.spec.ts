@@ -63,7 +63,7 @@ function spotlightContext(threadId: string, rootCommentId: string): SpotlightSyn
 	};
 }
 
-function deferredHarness(): DeferredHarness {
+function deferredHarness(waitAtVisitEnd?: () => Promise<void>): DeferredHarness {
 	const storedSql = memoryRuntimeSql();
 	let changes = 0;
 	const sql = { ...storedSql, exec<T>(query: string, ...params: unknown[]) {
@@ -156,7 +156,17 @@ function deferredHarness(): DeferredHarness {
 			injections: { deletedInjections: 0, droppedQueueEntries: 0 },
 		}),
 		readCommentTreeTokenBudget: async () => 10_000,
-	}) as unknown as { fetch(request: Request): Promise<Response> };
+	}) as unknown as {
+		fetch(request: Request): Promise<Response>;
+		compactAtVisitEnd(...args: unknown[]): Promise<void>;
+	};
+	if (waitAtVisitEnd) {
+		const compact = runtime.compactAtVisitEnd?.bind(runtime);
+		runtime.compactAtVisitEnd = async (...args) => {
+			await waitAtVisitEnd();
+			await compact?.(...args);
+		};
+	}
 	attachTestRunLiveness(runtime);
 	return {
 		fetch: (request: Request) => runtime.fetch(request),
@@ -369,7 +379,7 @@ describe("Spotlight visits and the tick timer", () => {
 });
 
 describe("Deferred spotlight visits", () => {
-	it("queues the visit durably and drains it at the participant's next completed visit", async () => {
+	it("holds a Spotlight queued during the visit-end step until the visit completes", async () => {
 		const cookie = await authCookie();
 		await seedWorld(cookie);
 		const forum = await createForumForTest(cookie, "deferred");
@@ -377,7 +387,14 @@ describe("Deferred spotlight visits", () => {
 		const participant = await createBotForTest(cookie, "deferred-participant", { enabled: true });
 		const thread = await createThreadForTest(forum.id, author.id, "Deferred thread", "Please look at this.");
 		const bot = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, participant.id);
-		const harness = deferredHarness();
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const harness = deferredHarness(async () => {
+			started.resolve();
+			await finish.promise;
+		});
+		const running = harness.fetch(runtimeRequest(bot.id, "tick", {})).then(runPayload);
+		expect(await Promise.race([started.promise.then(() => "visit-end"), running.then(result => result.status)])).toBe("visit-end");
 		const spotlightId = "spt_deferred";
 
 		const injected = (await (
@@ -398,14 +415,15 @@ describe("Deferred spotlight visits", () => {
 			),
 		);
 
-		// Nothing ran: the request only recorded that a visit is owed.
 		expect(deferred).toEqual({ runId: "deferred", status: "queued" });
-		expect(harness.events.map((event) => event.type)).toEqual(["thought_injected"]);
+		expect(harness.runs).toHaveLength(1);
+		expect(harness.events.some(event => event.type === "tick_completed")).toBe(false);
 		expect(harness.sql.injections()).toEqual([
 			expect.objectContaining({ id: injectionId, kind: "spotlight", spotlightId, consumedAt: null }),
 		]);
 
-		const natural = await runPayload(await harness.fetch(runtimeRequest(bot.id, "tick", {})));
+		finish.resolve();
+		const natural = await running;
 		expect(natural.status).toBe("completed");
 		await harness.settle();
 

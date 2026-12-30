@@ -3901,6 +3901,7 @@ describe("Forum coordinator", () => {
 					toolCalls: "at_will" as const,
 				} }),
 				runProviderLoop: async () => outcome,
+				compactAtVisitEnd: async () => {},
 				startQueuedSpotlightTick: () => {},
 				reapStaleRun: async () => false,
 				throwIfStopped: (_runId: string, signal: AbortSignal) => {

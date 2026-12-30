@@ -18,7 +18,7 @@ import {
 	type JsonObject,
 } from '@bickr/shared/model';
 import { isOpenRouterProviderBaseUrl } from '@bickr/shared/inference-settings';
-import { planEnabled } from '@bickr/shared/note-settings';
+import { notesEnabled, planEnabled } from '@bickr/shared/note-settings';
 import {
 	isMetaCompactionToolDefinition,
 	metaCompactionToolDefinition,
@@ -187,10 +187,20 @@ function providerCompactionPersonaInstruction(text: BotText, bot: Pick<BotDocume
 	].join('\n\n');
 }
 
+export function providerLoopSystemInstruction(text: BotText, bot: BotDocument, worldPrompt: string,
+	tools: readonly ProviderToolDefinition[], toolCalls: BotInferenceToolCalls,
+): string {
+	const content = standardPrompt(text, bot, worldPrompt, {
+		includeNotesTools: notesEnabled(bot.toolSettings), includePlan: planEnabled(bot.toolSettings),
+	});
+	return toolCalls === 'at_will' ? content : appendToolRequirementInstruction(text, content, tools);
+}
+
 export function providerCompactionSystemInstruction(text: BotText,
 	bot: BotDocument & { worldPrompt?: string },
 	tools: readonly ProviderToolDefinition[],
 	mode: ProviderCompactionMode,
+	toolCalls: BotInferenceToolCalls = 'require',
 ): string {
 	const setting = bot.worldPrompt?.trim();
 	return mode === 'tool_call'
@@ -201,10 +211,7 @@ export function providerCompactionSystemInstruction(text: BotText,
 				...(setting ? [text.format("compaction.system.setting", { setting: setting })] : []),
 				text.format("compaction.system.required_tool", { toolName: providerCompactionToolName }),
 			].join('\n\n')
-		: appendToolRequirementInstruction(text, standardPrompt(text, bot, bot.worldPrompt ?? '', {
-			includeNotesTools: tools.some((tool) => 'function' in tool && tool.function.name === 'read_note'),
-			includePlan: planEnabled(bot.toolSettings),
-		}), tools);
+		: providerLoopSystemInstruction(text, bot, bot.worldPrompt ?? '', tools, toolCalls);
 }
 
 
@@ -330,12 +337,12 @@ export function providerCompactionMessages(text: BotText,
 	providerTools: ProviderToolDefinition[] = toolDefinitionsForProviderRound(text, limits.maxLength),
 	mode: ProviderCompactionMode = 'structured_output',
 	reasoning: CompactionReasoningSelection = providerCompactionReasoningDisabledSelection,
+	toolCalls?: BotInferenceToolCalls,
 ): ChatMessage[] {
-	const tools = providerCompactionToolsForMode(text, limits, providerTools, mode);
 	return [
 		{
 			role: 'system',
-			content: providerCompactionSystemInstruction(text, bot, tools, mode),
+			content: providerCompactionSystemInstruction(text, bot, providerTools, mode, toolCalls),
 		},
 		...compactedMessages,
 		{
