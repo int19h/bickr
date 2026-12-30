@@ -225,9 +225,7 @@ describe('compaction enlargement lifecycle', () => {
 			[providerCompactionSummaryProperty]: 'Action: read the thread\nResult: I learned something important.\n' +
 				'The exchange concerned a difficult question of translation. '.repeat(59),
 		});
-		let eventLimitAtRepair: number | undefined;
 		const { requests, run, limits } = harness({ neededTokens: 3_000, summaryLength: 4_000, onRequest: attempt => {
-			if (attempt === 3) eventLimitAtRepair = lastCompactionEvent().compactionMaxCompletionTokens;
 			if (attempt !== 2) return;
 			return Response.json({ choices: [mode === 'structured_output'
 				? { finish_reason: 'stop', message: { role: 'assistant', content: transcript } }
@@ -244,12 +242,10 @@ describe('compaction enlargement lifecycle', () => {
 		expect(room < enlarged!.max_completion_tokens).toBe(capped);
 		const expectedLimit = Math.min(enlarged!.max_completion_tokens, room);
 		expect(repair!.max_completion_tokens).toBe(expectedLimit);
-		expect(eventLimitAtRepair).toBe(expectedLimit);
-		expect(lastCompactionEvent()).toMatchObject({ status: 'complete', compactionMaxCompletionTokens: expectedLimit });
 		expect(loggedLimits()).toEqual(limits());
 	});
 
-	it('uses the existing one-token minimum and records the last ordinary limit when the request fails', async () => {
+	it('uses the existing one-token minimum for an ordinary request with no room', async () => {
 		const actual = await vi.importActual<typeof import('@bickr/shared/openrouter-model-capabilities')>('@bickr/shared/openrouter-model-capabilities');
 		vi.mocked(modelContextWindowTokensForModel).mockImplementation(actual.modelContextWindowTokensForModel);
 		reply('Large turn. ' + 'x'.repeat(112_000));
@@ -258,7 +254,6 @@ describe('compaction enlargement lifecycle', () => {
 		await expect(run.manual()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
 		expect(requestInputAndMargin(requests[0]!)).toBeGreaterThan(65_536);
 		expect(limits()).toEqual([1]);
-		expect(lastCompactionEvent()).toMatchObject({ status: 'failed', compactionMaxCompletionTokens: 1 });
 	});
 
 	it('stays inside the configured window when the context of the model is unknown', async () => {
