@@ -70,6 +70,7 @@ it.each([persistent, new ProviderCompactionRequestError(persistent, '{}', diagno
 	expect(payload.message).not.toContain('paused');
 	expect(JSON.stringify(payload)).not.toContain('private');
 	expect(logs.session(sessionId())).toMatchObject({ outcome: { kind: 'failed', error: { kind: 'validation', issue: 'non_reducing_compaction' } }, requests: [{ attempts: Array.from({ length: 5 }, () => ({ outcome: { kind: 'validation', issue: 'non_reducing_compaction' } })) }] });
+	expect(instance.exportRecentProviderUsage).toHaveBeenCalledOnce();
 	expect(instance.finishMaintenanceOperation).toHaveBeenCalledWith('manual_compaction');
 });
 

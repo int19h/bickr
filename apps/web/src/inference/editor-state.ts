@@ -47,7 +47,7 @@ export function conflictingFieldLabels(
 ): string[] {
 	if (!drafts) return [];
 	return inferenceEditorFields
-		.filter((field) => !sameDraft(drafts[field], draftFromOverride(field, server.fields[field].override)))
+		.filter((field) => server.fields[field] && !sameDraft(drafts[field], draftFromOverride(field, server.fields[field].override)))
 		.map((field) => inferenceFieldLabels[field]);
 }
 

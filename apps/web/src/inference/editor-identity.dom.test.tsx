@@ -411,3 +411,12 @@ it("loads every custom configuration page and saves the selected fallback withou
 		overrides: { compactionFallback: { kind: "value", value: { kind: "configuration", configurationId: "cfg_B", contextWindowTokens: 64_000 } } },
 	})]);
 });
+
+it("opens a configuration from a runtime that omits the fallback field", async () => {
+	await render("cfg_A");
+	const configuration = dto("cfg_A");
+	Reflect.deleteProperty(configuration.fields, "compactionFallback");
+	await respondConfiguration(configuration);
+	expect(box.querySelector("h1")?.textContent).toBe("cfg_ACustom");
+	expect(box.textContent).not.toContain("Fallback for summaries");
+});

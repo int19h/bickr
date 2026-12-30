@@ -138,7 +138,7 @@ export function draftFromOverride<K extends InferenceConfigurationField>(
 
 export function draftMapFromFields(fields: RedactedInferenceFieldDtoMap): InferenceFieldDraftMap {
 	return Object.fromEntries(
-		inferenceEditorFields.map((field) => [field, draftFromOverride(field, fields[field].override)]),
+		inferenceEditorFields.map((field) => [field, draftFromOverride(field, fields[field]?.override ?? { kind: "inherit" })]),
 	) as InferenceFieldDraftMap;
 }
 
@@ -287,7 +287,7 @@ export function overridePatchFromDrafts(
 	const patch: Record<string, unknown> = {};
 	for (const field of inferenceEditorFields) {
 		const draft = drafts[field];
-		if (sameDraft(draft, draftFromOverride(field, fields[field].override))) continue;
+		if (!fields[field] || sameDraft(draft, draftFromOverride(field, fields[field].override))) continue;
 		const parsed = overrideFromDraft(field, draft, labels[field]);
 		if (!parsed.ok) return parsed;
 		patch[field] = parsed.update;
@@ -303,7 +303,7 @@ export function sameDraft(left: InferenceFieldDraft, right: InferenceFieldDraft)
 }
 
 export function draftsChanged(drafts: InferenceFieldDraftMap, fields: RedactedInferenceFieldDtoMap): boolean {
-	return inferenceEditorFields.some((field) => !sameDraft(drafts[field], draftFromOverride(field, fields[field].override)));
+	return inferenceEditorFields.some((field) => fields[field] && !sameDraft(drafts[field], draftFromOverride(field, fields[field].override)));
 }
 
 /**

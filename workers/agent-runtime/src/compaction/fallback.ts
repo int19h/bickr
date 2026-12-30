@@ -10,8 +10,11 @@ import type { ChatMessage } from '../types';
 export function compactionFailureClass(error: unknown): 'summary' | 'provider' | 'access' | 'endpoint' | 'other' {
 	const cause = error instanceof ProviderCompactionRequestError ? error.originalError : error;
 	if (cause instanceof ProviderRequestError) {
-		return [cause.status, cause.transportStatus, cause.providerError?.status].some(status => status === 401 || status === 402 || status === 403)
-			? 'access' : 'provider';
+		const accessTypes = ['authentication', 'authentication_error', 'invalid_api_key', 'permission_denied', 'permission_error',
+			'payment_required', 'billing_error', 'insufficient_quota'];
+		const accessDenied = [cause.status, cause.transportStatus, cause.providerError?.status].some(status => status === 401 || status === 402 || status === 403) ||
+			[cause.providerError?.errorType, cause.providerError?.providerErrorCode].some(code => code !== undefined && accessTypes.includes(code));
+		return accessDenied ? 'access' : 'provider';
 	}
 	if (cause instanceof ProviderTransportError) return cause.kind === 'connection' || cause.kind === 'redirect' ? 'provider' : 'endpoint';
 	if (cause instanceof ProviderRequestTimeoutError || cause instanceof ProviderResponseBodyTimeoutError) return 'provider';

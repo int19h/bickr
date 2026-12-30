@@ -123,7 +123,7 @@ describe('visible compaction groups', () => {
 			const runtime = makeRuntime(storage);
 			await expect(runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'next', new AbortController().signal, store.activeLoopMessageRows(), 'auto',
 				{ compactionOverBudgetFallback: true }, undefined, undefined, { remaining: 3 }))
-				.rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+				.rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 			expect(requests.map(request => request.max_completion_tokens)).toEqual([1_512, contextWindowTokensMin / 2]);
 			expect(requests[1]!.messages).toEqual(requests[0]!.messages);
 			expect(store.activeLoopMessageRows()).toHaveLength(trailing ? 2 : 1);

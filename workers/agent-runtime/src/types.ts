@@ -225,6 +225,7 @@ export type LoopMessageGroupEntry = {
 };
 
 export type ProviderCompactionResponsePayload = {
+	error?: unknown;
 	id?: unknown;
 	model?: unknown;
 	usage?: unknown;

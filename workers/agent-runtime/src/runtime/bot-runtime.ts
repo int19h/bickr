@@ -993,6 +993,15 @@ function compactionReasoningDiagnostic(
 	};
 }
 
+function compactionLimitEventFields(limits: ProviderCompactionSummaryLimits, inputTokens = limits.compactionInputTokens) {
+	return {
+		compactionMinCharacters: limits.minLength, compactionMaxCharacters: limits.maxLength,
+		compactionMaxCompletionTokens: limits.maxCompletionTokens, compactionInputTokens: inputTokens,
+		compactionRequestOverheadTokens: limits.compactionRequestOverheadTokens,
+		anticipatedSummaryTokens: limits.anticipatedSummaryTokens, nextCompactionTokens: limits.nextCompactionTokens,
+	};
+}
+
 function failedCompactionReasoningDiagnostic(error: unknown): CompactionReasoningDiagnostic | null {
 	return error instanceof ProviderCompactionRequestError || error instanceof PersistentCompactionReductionFailureError
 		? error.compactionReasoning
@@ -6926,6 +6935,8 @@ export class BotRuntime {
 		} catch {
 			throw new ProviderRequestError(502, settings.model, endpoint, 'Provider compaction response was not valid JSON.', { rawResponse });
 		}
+		const providerError = payload && providerErrorFromEnvelope(payload, response.status);
+		if (providerError) throw providerError;
 		const choice = payload?.choices?.[0];
 		const finishReason = stringValue(choice?.finish_reason) ?? '';
 		const nativeFinishReason = stringValue(choice?.native_finish_reason) ?? '';
@@ -8550,16 +8561,17 @@ export class BotRuntime {
 			if (rows.length === 0 || (rows.length === 1 && rows[0]!.origin === 'compaction')) return { messageCount: 0 };
 			const runId = crypto.randomUUID();
 			const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
-			const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
 			try {
-				// One export time for every attempt. The export retries only a refused
-				// batch, so an earlier batch is not written again.
-				const exportStartedAt = new Date();
-				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
-			} catch (error) {
-				this.recordCleanupFailure(runId, 'provider_usage_export', error);
+				const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
+				return { fromSeq: retired[0]?.seq, toSeq: retired.at(-1)?.seq, messageCount: retired.length };
+			} finally {
+				try {
+					const exportStartedAt = new Date();
+					await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
+				} catch (error) {
+					this.recordCleanupFailure(runId, 'provider_usage_export', error);
+				}
 			}
-			return { fromSeq: retired[0]?.seq, toSeq: retired.at(-1)?.seq, messageCount: retired.length };
 		} catch (error) {
 			throw manualCompactionError(error) ?? error;
 		} finally {
@@ -8712,32 +8724,27 @@ export class BotRuntime {
 		}
 	}
 
-	private async prepareCompactionFallback(context: ResultRenderContext, bot: RuntimeBotDocument, target: CompactionFallbackTarget,
-		groups: LoopMessageRow[][], active: LoopMessageRow[],
+	private prepareCompactionFallback(context: ResultRenderContext, bot: RuntimeBotDocument, target: CompactionFallbackTarget,
+		groups: LoopMessageRow[][], active: LoopMessageRow[], keptRows: LoopMessageRow[], replacedContextCharacters: number,
 	) {
 		const { settings, reasoning, contextWindowTokens, maxOutputTokens } = target;
 		const calibration = this.textTokenCalibration(settings.model);
 		const origins = legacyResultTools(active);
-		for (let count = groups.length; count > 0; count -= 1) {
-			const prefix = groups.slice(0, count);
-			const decoded = await prepareCompactionResults(active, context.text.format('result.comment.upthread.incomplete'));
-			const { rows, repairs } = planCompactionRestoration(prefix, decoded);
-			if (!rows.length) continue;
-			const kept = new Set(rows.map(row => row.seq));
-			const rendered = prefix.filter(group => kept.has(group[0]!.seq))
-				.map(group => group.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq))));
-			const history = quotedCompactionHistory(settings.text, rendered);
-			if (!history.length) continue;
-			const base = providerCompactionSummaryLimitsForChat(bot, history, calibration, [], 'tool_call', contextWindowTokens);
-			const limits = { ...base, maxCompletionTokens: maxOutputTokens, replacedContextCharacters: chatMessagesCharacterCount(rendered.flat()) };
-			const tools = providerCompactionToolsForMode(settings.text, limits, [], 'tool_call');
-			const messages = providerCompactionMessages(settings.text, bot, history, limits, tools, 'tool_call', reasoning.selection);
-			messages[0]!.content += '\n\n' + settings.text.format('compaction.fallback.system', { language: settings.text.contentLanguage });
-			const wire = providerCompactionRequest(settings, messages, limits, tools, 'tool_call', providerCompactionReasoningForSelection(reasoning.selection));
-			const inputTokens = estimateChatMessagesTokens(wire.messages, calibration) +
-				estimateTextTokensWithCalibration(JSON.stringify(wire.tools ?? []), calibration);
-			if (inputTokens <= contextWindowTokens - maxOutputTokens - 512) return { rows, repairs, limits, tools, messages, calibration, inputTokens };
-		}
+		const kept = new Set(keptRows.map(row => row.seq));
+		const rendered = groups.filter(group => kept.has(group[0]!.seq))
+			.map(group => group.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq))));
+		const history = quotedCompactionHistory(settings.text, rendered);
+		if (!history.length) return;
+		const base = providerCompactionSummaryLimitsForChat(bot, history, calibration, [], 'tool_call', contextWindowTokens);
+		const limits = { ...base, maxCompletionTokens: maxOutputTokens, replacedContextCharacters };
+		const tools = providerCompactionToolsForMode(settings.text, limits, [], 'tool_call');
+		const messages = providerCompactionMessages(settings.text, bot, history, limits, tools, 'tool_call', reasoning.selection);
+		messages[0]!.content += '\n\n' + settings.text.format('compaction.fallback.system', { language: bot.language || settings.text.contentLanguage });
+		const wire = providerCompactionRequest(settings, messages, limits, tools, 'tool_call', providerCompactionReasoningForSelection(reasoning.selection));
+		const inputTokens = estimateChatMessagesTokens(wire.messages, calibration) +
+			estimateTextTokensWithCalibration(JSON.stringify(wire.tools ?? []), calibration);
+		// A split could spend admission attempts before the normal model can recover.
+		if (inputTokens <= contextWindowTokens - maxOutputTokens - 512) return { limits, tools, messages, calibration, inputTokens };
 	}
 
 	private async compactLoopMessageRowsForSession(
@@ -8827,7 +8834,8 @@ export class BotRuntime {
 			let fallback = providerActive && enlargement && !legacyCost && requestHistory.length
 				? await (enlargement.fallback ??= this.resolveCompactionFallback(bot, settings)) : { kind: 'off' as const };
 			const target = fallback.kind === 'ready' ? fallback.target : undefined;
-			const fallbackPlan = target ? await this.prepareCompactionFallback(context, bot, target, groups, active) : undefined;
+			const replacedContextCharacters = chatMessagesCharacterCount(contextMessages);
+			const fallbackPlan = target ? this.prepareCompactionFallback(context, bot, target, groups, active, providerRows, replacedContextCharacters) : undefined;
 			if (!sameCompactionHistory(active, this.activeLoopMessageRows())) {
 				if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
 				continue;
@@ -8878,7 +8886,7 @@ export class BotRuntime {
 					);
 			compactionLimits = {
 				...baseLimits,
-				replacedContextCharacters: chatMessagesCharacterCount(contextMessages),
+				replacedContextCharacters,
 				maxCompletionTokens: enlargedCompletionTokens ?? firstMaxCompletionTokens,
 			};
 			compactionEventPayload = {
@@ -8887,13 +8895,7 @@ export class BotRuntime {
 				messageCount: providerRows.length,
 				mode,
 				...metrics,
-				compactionMinCharacters: compactionLimits.minLength,
-				compactionMaxCharacters: compactionLimits.maxLength,
-				compactionMaxCompletionTokens: compactionLimits.maxCompletionTokens,
-				compactionInputTokens: compactionLimits.compactionInputTokens,
-				compactionRequestOverheadTokens: compactionLimits.compactionRequestOverheadTokens,
-				anticipatedSummaryTokens: compactionLimits.anticipatedSummaryTokens,
-				nextCompactionTokens: compactionLimits.nextCompactionTokens,
+				...compactionLimitEventFields(compactionLimits),
 				compactionMode,
 				compactionReasoning: compactionReasoningDiagnostic(plannedReasoning),
 				...(outputLimitShrinkAttempts > 0 ? { outputLimitShrinkAttempts } : {}),
@@ -8967,16 +8969,10 @@ export class BotRuntime {
 								if (normalRefusal || isProviderCompactionOutputLimitFailure(failure)) throw failure;
 								continue;
 							}
-							providerRows = fallbackPlan.rows;
-							repairs = fallbackPlan.repairs;
-							ledgerRows = this.compactionLedgerRows(providerRows, active);
 							compactionLimits = fallbackPlan.limits;
 							Object.assign(compactionEventPayload, {
-								fromSeq: providerRows[0]?.seq, toSeq: providerRows.at(-1)?.seq, messageCount: providerRows.length,
-								compactionMode: 'tool_call', compactionInputTokens: fallbackPlan.inputTokens,
-								compactionMinCharacters: compactionLimits.minLength, compactionMaxCharacters: compactionLimits.maxLength,
-								compactionRequestOverheadTokens: compactionLimits.compactionRequestOverheadTokens,
-								anticipatedSummaryTokens: compactionLimits.anticipatedSummaryTokens, nextCompactionTokens: compactionLimits.nextCompactionTokens,
+								...compactionLimitEventFields(compactionLimits, fallbackPlan.inputTokens),
+								compactionMode: 'tool_call',
 							});
 						}
 						compactionEventPayload.compactionMaxCompletionTokens = response.requestBody
@@ -9026,7 +9022,7 @@ export class BotRuntime {
 					throw terminal;
 				}
 				await this.renewProgressLease(bot.id, runId, signal);
-				successfulInput = providerRows === fallbackPlan?.rows ? undefined : input;
+				successfulInput = compactionLimits === fallbackPlan?.limits ? undefined : input;
 			}
 			// The provider call can overlap an owner deleting or restoring old history.
 			// Replan from the current rows before publishing any summary or repairs.
@@ -10667,6 +10663,10 @@ export function providerStreamErrorFromChunk(chunk: {
 	usage?: unknown;
 	error?: unknown;
 }, transportStatus = 200): ProviderRequestError | null {
+	return providerErrorFromEnvelope(chunk, transportStatus);
+}
+
+function providerErrorFromEnvelope(chunk: { id?: unknown; model?: unknown; usage?: unknown; error?: unknown }, transportStatus: number): ProviderRequestError | null {
 	const error = runtimeRecord(chunk.error);
 	if (Object.keys(error).length === 0) {
 		return null;
@@ -11393,7 +11393,8 @@ function providerErrorCauseFromPayload(payload: unknown, fallbackStatus: number)
 	const metadata = runtimeRecord(record.metadata);
 	const status = providerErrorStatusValue(record.code) ?? fallbackStatus;
 	const message = stringValue(record.message);
-	const errorType = stringValue(metadata.error_type);
+	const errorType = stringValue(metadata.error_type) ?? stringValue(record.type) ??
+		(providerErrorStatusValue(record.code) === undefined ? stringValue(record.code) : undefined);
 	const providerName = normalizedProviderName(
 		stringValue(metadata.provider_name) ?? stringValue(metadata.provider) ?? stringValue(metadata.selected_provider),
 	);
