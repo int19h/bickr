@@ -13,7 +13,7 @@ import type { ChatMessage, RuntimeBotDocument } from '../types';
 
 const text = botText('en');
 const model = 'openai/gpt-5.4-mini';
-const settings = { text, model, baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'fixture', toolCalls: 'at_will' as const, temperature: 0.2 };
+const settings = { text, model, baseUrl: 'https://openrouter.ai/api/v1', apiKey: 'fixture', compactionMode: 'structured_output' as const, toolCalls: 'at_will' as const, temperature: 0.2 };
 const itemMarker = 'openrouter-server-tool.';
 const serverToolItem = (length: number, index = 0) => ({ type: 'reasoning.encrypted', data: `${itemMarker}${'x'.repeat(length)}`, format: 'unknown', index });
 const modelReasoning = { type: 'reasoning.encrypted', data: 'MODEL_REASONING', format: 'anthropic-claude-v1', index: 9 };

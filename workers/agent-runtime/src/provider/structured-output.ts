@@ -1,5 +1,5 @@
 import type { BotText } from '../localization';
-import type { BotInferenceSubmissionToolCall } from '@bickr/shared/model';
+import { defaultCompactionMode, type BotInferenceSubmissionToolCall } from '@bickr/shared/model';
 import {
 	defaultProviderCompactionSummaryLimits,
 	providerCompactionToolName,
@@ -61,7 +61,7 @@ export function createProviderStructuredOutput(runtime: ProviderStructuredOutput
 		message: unknown,
 		rawResponse: string,
 		limits: ProviderCompactionValidationLimits = defaultProviderCompactionSummaryLimits,
-		mode: ProviderCompactionMode = 'structured_output',
+		mode: ProviderCompactionMode = defaultCompactionMode,
 	): string {
 		return providerSingleStringResponseFromMessage(message, providerCompactionSummarySpec(text, limits), rawResponse, mode);
 	}

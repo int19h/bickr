@@ -353,6 +353,7 @@ export type BotInferencePrefillIntent =
 	| { kind: "explicit"; enabled: boolean };
 export type BotStructuredToolCalls = Exclude<BotInferenceToolCalls, "at_will">;
 export type BotCompactionMode = "structured_output" | "tool_call" | "tool_call_cache_friendly";
+export const defaultCompactionMode = "tool_call_cache_friendly" satisfies BotCompactionMode;
 export type BotCompactionModeRequest =
 	| { kind: "bickr_automatic" }
 	| { kind: "mode"; mode: BotCompactionMode };

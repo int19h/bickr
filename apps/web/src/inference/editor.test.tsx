@@ -325,7 +325,7 @@ describe("compaction reasoning adjustment", () => {
 describe("Bickr automatic adjustment", () => {
 	it.each([
 		["reasoning", "minimal", "Bickr automatic applies Minimal."],
-		["compactionMode", "structured_output", "Bickr automatic applies Structured output."],
+		["compactionMode", "tool_call_cache_friendly", "Bickr automatic applies Tool call (cache-friendly)."],
 		["promptCacheMode", "standard", "Bickr automatic applies standard."],
 	] as const)("shows the applied %s value", (field, effective, expected) => {
 		expect(adjustmentText(field, { kind: "bickr_automatic", effective })).toBe(expected);

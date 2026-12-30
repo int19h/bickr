@@ -1,3 +1,4 @@
+import { defaultCompactionMode } from "@bickr/shared/model";
 import type { CompactionFallback } from "@bickr/shared/compaction-fallback";
 import {
 	isCompactionReasoningResolution,
@@ -645,7 +646,7 @@ export const inferenceFieldGroups = [
 	{
 		key: "compaction",
 		title: "Compaction inference",
-		description: "Set how Bickr asks for a summary. The participant editor controls the usual model’s token budgets.",
+		description: `Set how Bickr asks for a summary. Bickr automatic uses ${effectiveValueText("compactionMode", defaultCompactionMode)}. The participant editor controls the usual model’s token budgets.`,
 		fields: ["compactionReasoning", "compactionMode", "compactionFallback"],
 	},
 	{

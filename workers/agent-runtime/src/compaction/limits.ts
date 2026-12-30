@@ -1,7 +1,7 @@
 import { reasoningTextForReplay } from '../provider/reasoning-stream';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { effectiveTickSettings } from '@bickr/shared/repository';
-import type { BotEffectiveTickSettings, BotInferenceSubmissionMessage, BotInferenceToolCalls } from '@bickr/shared/model';
+import { defaultCompactionMode, type BotEffectiveTickSettings, type BotInferenceSubmissionMessage, type BotInferenceToolCalls } from '@bickr/shared/model';
 import { toolDefinitionsForProviderRound, type ProviderToolDefinition } from '../prompt-and-tools';
 import type { RuntimeBotDocument, ProviderCompactionSummaryLimits } from '../types';
 import {
@@ -31,7 +31,7 @@ export function providerCompactionSummaryLimitsForChat(
 	requestHistory: readonly ChatMessage[],
 	calibration: TextTokenCalibration,
 	providerTools?: ProviderToolDefinition[],
-	mode: ProviderCompactionMode = 'structured_output',
+	mode: ProviderCompactionMode = defaultCompactionMode,
 	contextWindowTokensOverride?: number,
 	toolCalls?: BotInferenceToolCalls,
 ): ProviderCompactionSummaryLimits {
@@ -129,7 +129,7 @@ function providerCompactionRequestOverheadTokens(
 	limits: Pick<ProviderCompactionSummaryLimits, 'minLength' | 'maxLength'>,
 	calibration: TextTokenCalibration,
 	providerTools: ProviderToolDefinition[] = toolDefinitionsForProviderRound(bot.text, limits.maxLength),
-	mode: ProviderCompactionMode = 'structured_output',
+	mode: ProviderCompactionMode = defaultCompactionMode,
 	toolCalls?: BotInferenceToolCalls,
 ): number {
 	const tools = providerCompactionToolsForMode(bot.text, limits, providerTools, mode);

@@ -49,6 +49,7 @@ import {
 } from "@bickr/shared/mcp-auth";
 import { requireMaintenanceDisabled } from "@bickr/shared/maintenance";
 import {
+	defaultCompactionMode,
 	botTickIntervalSecondsMax,
 	contextWindowTokensMin,
 	contextWindowTokensMax,
@@ -3429,10 +3430,13 @@ function inferenceFieldValueSchema(field: typeof inferenceConfigurationFields[nu
 				{ strategy: enumSchema(["require", "railroad", "at_will"], "Tool-call strategy.") },
 			);
 		case "compactionMode":
-			return closedDiscriminatedValueSchema(
-				["bickr_automatic", "mode"],
-				{ mode: enumSchema(["structured_output", "tool_call", "tool_call_cache_friendly"], "Compaction mode.") },
-			);
+			return {
+				...closedDiscriminatedValueSchema(
+					["bickr_automatic", "mode"],
+					{ mode: enumSchema(["structured_output", "tool_call", "tool_call_cache_friendly"], "Explicit compaction mode.") },
+				),
+				description: `Bickr automatic uses ${defaultCompactionMode} for every model. Explicit structured_output falls back to ${defaultCompactionMode} when unsupported.`,
+			};
 		case "promptCacheMode":
 			return closedDiscriminatedValueSchema(
 				["bickr_automatic", "provider_default", "mode"],

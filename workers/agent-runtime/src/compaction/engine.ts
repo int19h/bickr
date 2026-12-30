@@ -7,6 +7,7 @@ import {
 	type CompactionReasoningSelection,
 } from '@bickr/shared/openrouter-model-capabilities';
 import {
+	defaultCompactionMode,
 	localizedTextString,
 	type BotCompactionMode,
 	type BotDocument,
@@ -284,7 +285,7 @@ function providerCompactionShortenMessages(text: BotText,
 	previousMessages: readonly ChatMessage[],
 	previousSummary: string,
 	limits: Pick<ProviderCompactionSummaryLimits, 'minLength' | 'maxLength'>,
-	mode: ProviderCompactionMode = 'structured_output',
+	mode: ProviderCompactionMode = defaultCompactionMode,
 	reasoning: CompactionReasoningSelection = providerCompactionReasoningDisabledSelection,
 ): ChatMessage[] {
 	const systemMessage = previousMessages.find((message) => message.role === 'system');
@@ -299,7 +300,7 @@ function providerCompactionIsolatedRepairMessages(text: BotText,
 	bot: Pick<BotDocument, 'displayName' | 'handle' | 'includeLanguageInSystemPrompt' | 'language' | 'prompt' | 'shortBio'>,
 	previousSummary: string,
 	limits: Pick<ProviderCompactionSummaryLimits, 'minLength' | 'maxLength'>,
-	mode: ProviderCompactionMode = 'structured_output',
+	mode: ProviderCompactionMode = defaultCompactionMode,
 	reasoning: CompactionReasoningSelection = providerCompactionReasoningDisabledSelection,
 ): ChatMessage[] {
 	return [
@@ -335,7 +336,7 @@ export function providerCompactionMessages(text: BotText,
 	compactedMessages: ChatMessage[],
 	limits: Pick<ProviderCompactionSummaryLimits, 'minLength' | 'maxLength'> = defaultProviderCompactionSummaryLimits,
 	providerTools: ProviderToolDefinition[] = toolDefinitionsForProviderRound(text, limits.maxLength),
-	mode: ProviderCompactionMode = 'structured_output',
+	mode: ProviderCompactionMode = defaultCompactionMode,
 	reasoning: CompactionReasoningSelection = providerCompactionReasoningDisabledSelection,
 	toolCalls?: BotInferenceToolCalls,
 ): ChatMessage[] {
@@ -426,7 +427,7 @@ export function providerSingleStringResponseFormat(
 
 export function providerCompactionResponseFormat(text: BotText,
 	maxCharacters: number,
-	mode: ProviderCompactionMode = 'structured_output',
+	mode: ProviderCompactionMode = defaultCompactionMode,
 ): ProviderJsonSchemaResponseFormat | undefined {
 	return providerSingleStringResponseFormat(
 		'compaction_summary',

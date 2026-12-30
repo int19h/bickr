@@ -157,6 +157,24 @@ function requestInputAndMargin({ messages, tools, response_format }: SentRequest
 }
 
 describe('best effort visit-end compaction', () => {
+	it.each([
+		[undefined, 'tool_call_cache_friendly'],
+		['structured_output', 'structured_output'],
+	] as const)('sizes visit-end requests with the tools and format for %s', async (compactionMode, effectiveMode) => {
+		vi.mocked(modelContextWindowTokensForModel).mockReturnValue(contextWindowTokens);
+		for (let turn = 0; turn < 5; turn += 1) reply(`Conversation ${turn}. ` + 'x'.repeat(20_000));
+		const chosen = { ...settings, compactionMode };
+		const { run, requests } = harness({ neededTokens: 1_000, summaryLength: 1_800 }, chosen);
+		await run.visit_end();
+
+		expect(requests).toHaveLength(1);
+		const request = requests[0]!;
+		expect(request.tools).toEqual(providerFunctionToolsForBot(participant(), chosen));
+		expect(Boolean(request.response_format)).toBe(effectiveMode === 'structured_output');
+		expect(requestInputAndMargin(request) + request.max_completion_tokens).toBeLessThanOrEqual(contextWindowTokens);
+		expect(lastCompactionEvent()).toMatchObject({ status: 'complete', compactionMode: effectiveMode });
+	});
+
 	it('skips a prompt below the threshold', async () => {
 		reply('A new memory.');
 		const { run, requests } = harness({ neededTokens: 1_000 });
@@ -173,7 +191,7 @@ describe('best effort visit-end compaction', () => {
 			return Response.json({ choices: [{ finish_reason: failure === 'truncated' ? 'length' : 'stop',
 				message: { role: 'assistant', content: failure === 'non-reduction'
 					? JSON.stringify({ [providerCompactionSummaryProperty]: 's'.repeat(95_000) }) : '{' } }] });
-		} });
+		} }, { ...settings, compactionMode: 'structured_output' });
 		const lookup = vi.spyOn(runtime, 'resolveCompactionFallback');
 		await run.visit_end();
 		expect(requests).toHaveLength(1);
@@ -181,6 +199,9 @@ describe('best effort visit-end compaction', () => {
 		expect(seqs.map(compactedBy)).toEqual([null, null]);
 		expect(sessions()).toEqual([expect.objectContaining({ outcome: expect.objectContaining({ kind: 'failed' }) })]);
 		expect(lastCompactionEvent()).toMatchObject({ status: 'failed' });
+		if (failure === 'non-reduction') {
+			expect(sessions()[0]?.outcome).toMatchObject({ error: { kind: 'validation', issue: 'non_reducing_compaction' } });
+		}
 		await run.prompt_budget();
 		expect(seqs.every(seq => compactedBy(seq) !== null)).toBe(true);
 	});
@@ -655,7 +676,7 @@ describe('fallback summary model', () => {
 						arguments: JSON.stringify({ [providerCompactionSummaryProperty]: 's'.repeat(3_800) }) },
 				}] } }] });
 			}
-		} });
+		} }, { ...settings, compactionMode: 'structured_output' });
 		installFallback(runtime, 65_536, 16_000);
 
 		await expect(run.prompt_budget()).resolves.toMatchObject({ allowedPromptTokens: 32_000 });
@@ -893,7 +914,7 @@ describe('fallback summary model', () => {
 			const turns = reason === 'output limit' ? 2 : 1;
 			for (let index = 0; index < turns; index++) reply(`Turn ${index}. ` + 'x'.repeat(reason === 'non-reducing answer' ? 3_200 : 10_000));
 			const normal: { body: string; endpoint: string; at: number }[] = [];
-			const routedSettings = { ...settings, providerRouting: { ignore: ['Owner choice'] } };
+			const routedSettings: LocalizedProviderSettings = { ...settings, compactionMode: 'structured_output', providerRouting: { ignore: ['Owner choice'] } };
 			const { requests, runtime, signal } = harness({ neededTokens: 800, summaryLength: 1_300, onRequest: (_count, request, body, endpoint) => {
 				if (request.model === destination) return new Response('The key has no credit', { status: 402 });
 				normal.push({ body, endpoint, at: Date.now() - clock });

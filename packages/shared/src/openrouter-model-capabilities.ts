@@ -1,4 +1,5 @@
 import {
+	defaultCompactionMode,
 	type BotCompactionMode,
 	type BotCompactionReasoningEffort,
 	type BotCompactionReasoningRequest,
@@ -190,7 +191,6 @@ export type CompactAppliedPrefillPolicy =
 export type OpenRouterModelPolicy = OpenRouterModelCapabilities & {
 	compactionReasoningFloor: CompactionReasoningFloor;
 	structuredOutputCompaction: boolean;
-	defaultCompactionMode: BotCompactionMode;
 	defaultReasoningEffort?: Exclude<BotInferenceReasoningEffort, "default">;
 	defaultToolCalls: BotInferenceToolCalls;
 };
@@ -313,7 +313,6 @@ const openRouterFreeModelPolicy = {
 	...conservativeOpenRouterModelCapabilities,
 	compactionReasoningFloor: { kind: "model_default" },
 	structuredOutputCompaction: false,
-	defaultCompactionMode: "tool_call_cache_friendly",
 	defaultToolCalls: "railroad",
 } as const satisfies OpenRouterModelPolicy;
 
@@ -337,7 +336,6 @@ const permissiveCustomProviderPolicy = {
 		support: { kind: "unknown" },
 		modelDefault: { kind: "explicit_effort", effort: "minimal" },
 	},
-	defaultCompactionMode: "structured_output",
 	defaultReasoningEffort: "minimal",
 	defaultToolCalls: "require",
 } as const satisfies OpenRouterModelPolicy;
@@ -425,7 +423,6 @@ export function openRouterModelPolicy(model: string | undefined, providerRouting
 		compactionReasoning: compactionReasoningCapabilitiesWithProbeEvidence(capabilities),
 		compactionReasoningFloor,
 		structuredOutputCompaction,
-		defaultCompactionMode: structuredOutputCompaction ? "structured_output" : "tool_call_cache_friendly",
 		// Models that do not support reasoning must keep Bickr automatic as a
 		// provider-default request. Synthesizing `minimal` would misclassify the
 		// request as reasoning-on and select the wrong capability matrix column.
@@ -812,9 +809,10 @@ export function effectiveCompactionModeForModel(
 	value: BotCompactionMode | undefined,
 	providerRouting?: JsonObject,
 ): BotCompactionMode {
-	const policy = providerModelPolicy(model, openRouter, providerRouting);
-	const requested = value ?? policy.defaultCompactionMode;
-	return requested === "structured_output" && !policy.structuredOutputCompaction ? "tool_call_cache_friendly" : requested;
+	const requested = value ?? defaultCompactionMode;
+	return requested === "structured_output" && !modelSupportsStructuredCompaction(model, openRouter, providerRouting)
+		? defaultCompactionMode
+		: requested;
 }
 
 export function modelSupportsReasoningNone(model: string | undefined, openRouter: boolean, providerRouting?: JsonObject): boolean {

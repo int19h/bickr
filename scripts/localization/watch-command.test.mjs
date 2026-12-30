@@ -38,7 +38,7 @@ setInterval(() => {}, 1000);
 	let output = '';
 	wrapper.stdout.on('data', (chunk) => { output += chunk; });
 	wrapper.stderr.on('data', (chunk) => { output += chunk; });
-	const exited = new Promise((resolve) => wrapper.once('exit', (code) => resolve(code)));
+	const closed = new Promise((resolve) => wrapper.once('close', (code) => resolve(code)));
 	const ready = (text) => output.split('\n').some((line) => /^READY:\d+:/.test(line) && line.endsWith(':' + text));
 	try {
 		await expect.poll(() => ready('Translate to English.'), { timeout: templateEdit ? 45000 : 15000 }).toBe(true);
@@ -54,12 +54,12 @@ setInterval(() => {}, 1000);
 		}
 		if (signal) wrapper.kill(signal);
 		else writeFileSync(source, original.replace('{{username}}', '{{invalidUsername}}'));
-		expect(await Promise.race([exited, delay(15000, 'timeout', { ref: false })])).toBe(code);
+		expect(await Promise.race([closed, delay(15000, 'timeout', { ref: false })])).toBe(code);
 		if (!signal) expect(output).toContain('Unknown instruction template parameter');
 		expect(output.match(/^STOP$/gm)).toHaveLength(templateEdit ? 3 : 2);
 	} finally {
 		if (wrapper.exitCode === null) wrapper.kill('SIGTERM');
-		await Promise.race([exited, delay(5000, undefined, { ref: false })]);
+		await Promise.race([closed, delay(5000, undefined, { ref: false })]);
 		// Only these process groups were spawned by this fixture.
 		if (process.platform !== 'win32' && wrapper.exitCode === null) {
 			const latestServer = [...output.matchAll(/^READY:(\d+):/gm)].at(-1);
