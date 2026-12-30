@@ -49,11 +49,11 @@ export function RawInferenceSubmissionMessageView({
 	);
 }
 
-export function SubmissionJsonBlock({ label, value }: { label: string; value: unknown }) {
+export function SubmissionJsonBlock({ label, value }: { label?: string; value: unknown }) {
 	const parsed = parseJsonForDisplay(value);
 	return (
 		<div className="submission-json-block">
-			<span>{label}</span>
+			{label && <span>{label}</span>}
 			{parsed.ok ? <JsonSyntaxBlock value={parsed.value} /> : <pre>{prettyJsonText(value)}</pre>}
 		</div>
 	);

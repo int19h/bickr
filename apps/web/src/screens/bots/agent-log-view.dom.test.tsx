@@ -282,14 +282,27 @@ describe('Loop detail views', () => {
 		expect(system.open).toBe(false);
 		expect(container.textContent).toContain('Read the page before you respond.');
 	});
-	it('shows a truncated rejected answer on an earlier attempt after recovery', () => {
+	it.each([
+		{ errors: true, dropped: false },
+		{ errors: false, dropped: false },
+		{ errors: true, dropped: true },
+		{ errors: false, dropped: true },
+	])('shows the rejected answer and a collapsed partial after recovery (errors=$errors, dropped=$dropped)', ({ errors, dropped }) => {
 		const request: AgentLogRequest = { ...requestFixture, attempts: requestFixture.attempts.map((attempt, index) =>
-			index === 0 ? { ...attempt, outcome: { kind: 'validation', issue: 'output', message: 'Output cut off.',
-				rejectedResponse: { kind: 'stream', text: 'Rejected answer before recovery', truncated: true } } } : attempt) };
-		act(() => root.render(<AgentLogRequestModal request={request} errors onClose={() => {}} />));
+			index === 0 ? { ...attempt, partialResponse: 'Words saved only in the partial', outcome: {
+				...(dropped ? { kind: 'dropped_invalid_output' as const, droppedCalls: [] }
+					: { kind: 'provider_error' as const, status: 503, errorType: null, message: 'Unavailable.' }),
+				rejectedResponse: { kind: dropped ? 'stream' : 'excerpt', text: 'Rejected answer before recovery', truncated: true },
+			} } : attempt) };
+		act(() => root.render(<AgentLogRequestModal request={request} errors={errors} onClose={() => {}} />));
+		const label = dropped ? 'reconstructed stream' : 'provider excerpt';
 		const block = [...container.querySelectorAll('.submission-json-block')].find(node =>
-			node.firstElementChild?.textContent === 'Rejected response · reconstructed stream · truncated');
+			node.firstElementChild?.textContent === `Rejected response · ${label} · truncated`);
 		expect(block?.textContent).toContain('Rejected answer before recovery');
+		const partial = block?.nextElementSibling as HTMLDetailsElement | undefined;
+		expect(partial?.querySelector('summary')?.textContent).toBe('Partial response');
+		expect(partial?.open).toBe(false);
+		expect(partial?.querySelector('pre')?.textContent).toContain('Words saved only in the partial');
 	});
 
 	it('labels a partial response and missing request bodies', () => {

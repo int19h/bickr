@@ -6880,7 +6880,7 @@ export class BotRuntime {
 
 		if (response.ok) {
 			if (!response.body) {
-				throw new ProviderRequestError(502, settings.model, endpoint, 'Inference provider did not return a streaming response body.');
+				throw new ProviderRequestError(502, settings.model, endpoint, 'Inference provider did not return a streaming response body.', { rawResponse: '' });
 			}
 			const responseId = openRouterGenerationIdFromHeaders(response.headers);
 			return {
@@ -11286,7 +11286,9 @@ export function providerRequestErrorFromBody(
 ): ProviderRequestError {
 	const providerError = body.truncated ? undefined : providerErrorCauseFromPayload(parseJsonValue(body.text), status);
 	return new ProviderRequestError(status, model, endpoint, body.excerpt, {
-		retryBody: providerErrorRetryBody(body.text, body.truncated),
+		retryBody: providerErrorRetryBody(body.text || body.excerpt, body.truncated),
+		// An empty raw response keeps the diagnostic separate from provider output.
+		...(body.text === '' ? { rawResponse: '' } : {}),
 		...(providerError ? { providerError } : {}),
 	});
 }

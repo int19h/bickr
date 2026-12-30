@@ -106,7 +106,17 @@ function AttemptResponse({ attempt }: { attempt: AgentLogAttempt }) {
 	const rejected = attempt.outcome && 'rejectedResponse' in attempt.outcome ? attempt.outcome.rejectedResponse : undefined;
 	if (rejected) {
 		const kind = { body: 'provider body', excerpt: 'provider excerpt', stream: 'reconstructed stream' }[rejected.kind];
-		return <SubmissionJsonBlock label={`Rejected response · ${kind}${rejected.truncated ? ' · truncated' : ''}`} value={rejected.text} />;
+		return (
+			<>
+				<SubmissionJsonBlock label={`Rejected response · ${kind}${rejected.truncated ? ' · truncated' : ''}`} value={rejected.text} />
+				{attempt.partialResponse && (
+					<details>
+						<summary>Partial response</summary>
+						<SubmissionJsonBlock value={attempt.partialResponse} />
+					</details>
+				)}
+			</>
+		);
 	}
 	const response = attempt.outcome?.kind === 'success' || attempt.outcome?.kind === 'interrupted' ? attempt.outcome.response : null;
 	return response ? (

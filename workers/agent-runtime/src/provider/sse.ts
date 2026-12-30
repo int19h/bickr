@@ -106,7 +106,7 @@ export async function readProviderErrorBody(response: Response, signal: AbortSig
 			throw error;
 		}
 		const text = 'Failed to read the provider error response.';
-		return { text, excerpt: text, truncated: false };
+		return { text: '', excerpt: text, truncated: false };
 	}
 }
 

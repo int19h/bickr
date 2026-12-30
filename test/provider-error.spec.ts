@@ -13,6 +13,15 @@ async function httpError(status: number, body: unknown) {
 }
 
 describe("provider error boundary", () => {
+	it("keeps a body-read diagnostic separate from provider output", async () => {
+		const stream = new ReadableStream<Uint8Array>({ start(controller) { controller.error(new Error("Unreadable")); } });
+		const body = await readProviderErrorBody(new Response(stream, { status: 502 }), new AbortController().signal);
+		const error = providerRequestErrorFromBody(502, "requested-model", "endpoint", body);
+		expect(error.body).toBe("Failed to read the provider error response.");
+		expect(error.retryBody).toBe(error.body);
+		expect(error.rawResponse).toBe("");
+	});
+
 	it("parses routing metadata past the display limit", async () => {
 		const error = await httpError(404, { diagnostics: "界".repeat(1_000), ...allowed });
 		expect(error.body.endsWith("...")).toBe(true);

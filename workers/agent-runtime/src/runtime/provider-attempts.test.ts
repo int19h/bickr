@@ -122,6 +122,20 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+it('keeps the diagnostic without a rejected answer after a bodyless 204', async () => {
+	const h = await harness(attempt => attempt === 1 ? new Response(null, { status: 204 }) : loopSuccess());
+	try {
+		const result = h.loop(owner);
+		await vi.advanceTimersByTimeAsync(3_000);
+		expect(await result).toMatchObject({ content: 'Recovered.' });
+		const log = new AgentLogStore(h.runtime.state.storage);
+		expect(log.request(log.byEvent('run', 1)!.id).attempts[0]?.outcome).toEqual({
+			kind: 'provider_error', status: 502, errorType: null,
+			message: 'Inference request failed with status 502. Response: Inference provider did not return a streaming response body.',
+		});
+	} finally { h.close(); }
+});
+
 describe('routing across provider attempts', () => {
 	it.each([false, true])('restores the owner routing after an ignored-step 404 (streamed 429: %s)', async (stream) => {
 		const h = await harness(attempt => [
