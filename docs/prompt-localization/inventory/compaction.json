@@ -796,8 +796,8 @@
       },
       "sinks": [
         {
-          "file": "workers/agent-runtime/src/localization/messages.ts",
-          "line": 588,
+          "file": "workers/agent-runtime/src/runtime/bot-runtime.ts",
+          "line": 8714,
           "kind": "direct"
         }
       ],
@@ -812,8 +812,8 @@
       },
       "sinks": [
         {
-          "file": "workers/agent-runtime/src/localization/messages.ts",
-          "line": 592,
+          "file": "workers/agent-runtime/src/compaction/fallback.ts",
+          "line": 43,
           "kind": "direct"
         }
       ],
