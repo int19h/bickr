@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { SQLInputValue } from 'node:sqlite';
 import { URL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { compactionFallbackLimits } from '@bickr/shared/compaction-fallback';
 import { localizedText } from '@bickr/shared/model';
 import { modelContextWindowTokensForModel } from '@bickr/shared/openrouter-model-capabilities';
 import { defaultTickSettings } from '@bickr/shared/repository';
@@ -316,7 +317,7 @@ describe('repeated compaction summaries', () => {
 		const pending = run[trigger]();
 		if (trigger === 'manual' || trigger === 'legacy_forced') await expect(pending).rejects.toMatchObject({ kind: issue.issue });
 		else await pending;
-		expect(requests).toHaveLength(2);
+		expect(requests).toHaveLength(trigger === 'prompt_budget' ? 1 : 2);
 		if (trigger === 'prompt_budget') {
 			const summarySeq = compactedBy(seqs[0]!);
 			expect(seqs.map(compactedBy)).toEqual([summarySeq, summarySeq]);
@@ -355,20 +356,23 @@ describe('repeated compaction summaries', () => {
 		expect([earlier, edited, later].map(compactedBy)).toEqual([null, null, null]);
 	});
 
-	it.each([0, 1])('counts the separators at the join cap plus %i character', async extra => {
+	it.each([0, 1, fresh.length + 3])('counts the separators at the join cap plus %i characters', async extra => {
 		tickSettings = { ...tickSettings, contextWindowTokens: 80_000 };
 		const longMemory = 'm'.repeat(12_000 - fresh.length - 2 + extra);
+		const alreadyOverCap = longMemory.length > 12_000;
 		const seqs = [memory(longMemory), reply(activity)];
 		const { run, requests } = harness({ neededTokens: 1_000, onRequest: (count, request) => summaryReply(request, count === 1 ? longMemory : fresh) });
 		if (extra) {
 			await expect(run.manual()).rejects.toMatchObject({ kind: issue.issue });
 			expect(seqs.map(compactedBy)).toEqual([null, null]);
-			expect(sessions()[0]?.requests[0]?.attempts[1]?.outcome).toMatchObject({ kind: 'validation', message: 'The combined summary did not fit.' });
+			if (!alreadyOverCap) {
+				expect(sessions()[0]?.requests[0]?.attempts[1]?.outcome).toMatchObject({ kind: 'validation', message: 'The combined summary did not fit.' });
+			}
 		} else {
 			await run.manual();
 			expect(lastCompactionEvent().summary).toHaveLength(12_000);
 		}
-		expect(requests).toHaveLength(2);
+		expect(requests).toHaveLength(alreadyOverCap ? 1 : 2);
 	});
 
 	it('does not let the memory alone put the ordinary prompt over its cutoff', async () => {
@@ -391,8 +395,7 @@ describe('repeated compaction summaries', () => {
 		reply(activity);
 		await expect(runtime.compactLoopMessageRows(testResultContext, bot, settings, 'next', signal, store.activeLoopMessageRows(), 'manual', {}))
 			.rejects.toMatchObject({ kind: issue.issue });
-		expect(requests).toHaveLength(2);
-		expect(sessions()[0]?.requests[0]?.attempts[1]?.outcome).toMatchObject({ kind: 'validation', message: 'The combined summary did not fit.' });
+		expect(requests).toHaveLength(1);
 	});
 
 	it('shares the visit-end deadline with activity recovery', async () => {
@@ -427,17 +430,18 @@ describe('repeated compaction summaries', () => {
 describe('room for later compactions', () => {
 	const rate = 0.30;
 	const writer = { ...settings, baseUrl: 'https://provider.test/v1', model: 'custom-chat', usesCustomBaseUrl: true, toolCalls: 'require' as const };
+	function copyingReply(request: SentRequest, activitySummary: () => string, tokensPerCharacter: number) {
+		const copied = request.messages.find(message => message.content?.startsWith('I remember: '))?.content;
+		const summary = copied ?? activitySummary();
+		const needed = Math.ceil(tokensPerCharacter * summary.length) + 12;
+		return request.max_completion_tokens < needed
+			? Response.json({ choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '{' } }] })
+			: summaryReply(request, summary);
+	}
 
 	function copyingWriter(activitySummary: () => string) {
 		vi.mocked(modelContextWindowTokensForModel).mockReturnValue(undefined);
-		const fixture = harness({ neededTokens: 1_000, onRequest: (_count, request) => {
-			const copied = request.messages.find(message => message.content?.startsWith('I remember: '))?.content;
-			const summary = copied ?? activitySummary();
-			const needed = Math.ceil(rate * summary.length) + 12;
-			return request.max_completion_tokens < needed
-				? Response.json({ choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '{' } }] })
-				: summaryReply(request, summary);
-		} }, writer);
+		const fixture = harness({ neededTokens: 1_000, onRequest: (_count, request) => copyingReply(request, activitySummary, rate) }, writer);
 		fixture.runtime.textTokenCalibration = () => ({ tokensPerCharacter: rate, sampleCount: 50 });
 		return {
 			...fixture,
@@ -463,9 +467,9 @@ describe('room for later compactions', () => {
 		const saved = 'I remember: '.padEnd(9_772, 'm');
 		memory(saved);
 		expect(threadRead('older', 'a', true)).toBe(3_138);
-		const { run, admit } = copyingWriter(() => 'I read the new thread.'.padEnd(741, 'z'));
+		const { run, admit, requests } = copyingWriter(() => 'I read the new thread.'.padEnd(741, 'z'));
 		await expect(run.manual()).rejects.toMatchObject({ kind: 'repeated_summary' });
-		expect(sessions()[0]?.requests[0]?.attempts[1]?.outcome).toMatchObject({ kind: 'validation', message: 'The combined summary did not fit.' });
+		expect(requests).toHaveLength(1);
 		for (let visit = 1; visit <= 4; visit++) {
 			const runId = `day${visit}`;
 			const report = store.appendLoopMessage(testResultContext, runId, { role: 'user', content: 'The Bickr app reports that another day has passed.' }, 'input');
@@ -477,6 +481,46 @@ describe('room for later compactions', () => {
 		}
 		expect(sessions().some(session => session?.outcome.kind === 'succeeded' && session.outcome.acceptedRepeat)).toBe(true);
 		expect(store.activeLoopMessageRows().filter(row => row.origin === 'compaction').map(row => JSON.parse(row.message_json).content)).toEqual([saved]);
+	});
+
+	it.each([
+		{ contextWindowTokens: 25_000, maxCharacters: 4_000, initialCharacters: 9_772, activityCharacters: 741, reads: 4, visits: 1, refusesAfter: 0, rate: 0.30 },
+		{ contextWindowTokens: 100_000, maxCharacters: 30_000, initialCharacters: 30_000, activityCharacters: 1_034, reads: 5, visits: 25, refusesAfter: 14, rate: 0.50 },
+	])('completes $visits visits with the default fallback at $contextWindowTokens tokens', async scenario => {
+		tickSettings = { ...tickSettings, contextWindowTokens: scenario.contextWindowTokens, compactionMaxCharacters: scenario.maxCharacters };
+		const saved = 'I remember: '.padEnd(scenario.initialCharacters, 'm');
+		memory(saved);
+		const fallbackSettings = { ...settings, model: 'openai/gpt-4o', prefillRequest: { kind: 'explicit', enabled: false } } as const;
+		const limits = compactionFallbackLimits({ kind: 'configuration', configurationId: 'default' }, fallbackSettings.model, fallbackSettings.baseUrl);
+		expect(limits).toEqual({ contextWindowTokens: 128_000, maxOutputTokens: 16_000 });
+		let visit = 1;
+		const { runtime, signal, requests } = harness({ neededTokens: 1_000, onRequest: (_count, request) => {
+			if (visit > scenario.refusesAfter && request.model === writer.model) {
+				return Response.json({ error: { message: 'Provider refused the request' } }, { status: 400 });
+			}
+			return copyingReply(request, () => `I read the new thread on day ${visit}.`.padEnd(scenario.activityCharacters, 'z'), scenario.rate);
+		} }, writer);
+		runtime.textTokenCalibration = () => ({ tokensPerCharacter: scenario.rate, sampleCount: 50 });
+		runtime.resolveCompactionFallback = async () => ({ kind: 'ready', target: {
+			settings: fallbackSettings, reasoning: runtime.compactionReasoningForSettings(fallbackSettings), ...limits,
+		} });
+		for (; visit <= scenario.visits; visit++) {
+			const runId = `day${visit}`;
+			store.appendLoopMessage(testResultContext, runId, { role: 'user', content: `The Bickr app reports the start of a new visit on day ${visit}.` }, 'input');
+			const allowance = { remaining: 3 };
+			let seenThroughSeq = 0;
+			const admit = () => runtime.ensureProviderPromptWithinBudget(participant(), writer, runId, signal, [], allowance, { seenThroughSeq });
+			for (let read = 0; read < scenario.reads; read++) {
+				await admit();
+				seenThroughSeq = store.activeLoopMessageRows().at(-1)!.seq;
+				threadRead(runId, `${visit}-${read}`, true);
+			}
+			expect((await admit()).promptTokens, `visit ${visit}`).toBeLessThanOrEqual(scenario.contextWindowTokens - 8_000);
+		}
+		const fallbackSends = requests.filter(request => request.model === fallbackSettings.model);
+		if (scenario.visits === 1) expect(fallbackSends).toHaveLength(3);
+		else expect(fallbackSends.length).toBeGreaterThan(0);
+		expect(store.activeLoopMessageRows().map(row => JSON.parse(row.message_json).content)).toContain(saved);
 	});
 
 	it.each([
@@ -953,8 +997,30 @@ describe('fallback summary model', () => {
 			contextWindowTokens: window, maxOutputTokens: output,
 		} }));
 	};
+	it.each([0.44, 0.50])('checks the joined output against the fallback calibration of %f', async fallbackRate => {
+		const old = 'm'.repeat(1_700);
+		const activitySummary = 'a'.repeat(1_000);
+		memory(old);
+		reply('New activity. ' + 'x'.repeat(16_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, onRequest: (count, request) =>
+			summaryReply(request, request.model === destination ? 'A fresh merge.' : count === 1 ? old : activitySummary),
+		});
+		runtime.textTokenCalibration = (id: string) => id === destination ? { ...calibration, tokensPerCharacter: fallbackRate } : calibration;
+		installFallback(runtime, 32_000, 1_750);
+		await run.manual();
+		if (fallbackRate === 0.50) {
+			expect(requests.map(request => request.model)).toEqual([model, model, destination]);
+			expect(sessions()[0]?.requests[0]?.attempts[1]?.outcome).toMatchObject({ kind: 'validation', message: 'The combined summary did not fit.' });
+			expect(lastCompactionEvent().summary).toBe('A fresh merge.');
+		} else {
+			expect(requests.map(request => request.model)).toEqual([model, model]);
+			expect(lastCompactionEvent().summary).toBe(`${old}\n\n${activitySummary}`);
+		}
+	});
+
 	it.each(['fallback-writer', 'fresh-merge', 'repeated-merge', 'over-cap', 'access'] as const)(
 		'recovers copies without another retry loop (%s)', async scenario => {
+			if (scenario === 'over-cap') tickSettings = { ...tickSettings, contextWindowTokens: 80_000 };
 			const old = scenario === 'over-cap' ? 'm'.repeat(12_000) : 'The western gate is closed.';
 			const fresh = 'The key is under the blue tile.';
 			const seqs = [memory(old), reply(`${fresh} ${'x'.repeat(16_000)}`)];

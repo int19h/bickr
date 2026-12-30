@@ -2084,7 +2084,8 @@ type CompactionResponse = Pick<ProviderResponse, 'usage' | 'responseId' | 'respo
 	compactionReasoning: CompactionAttemptReasoningState;
 	content: string;
 };
-type CompactionAnswer = { kind: 'complete'; content: string } | { kind: 'repeated' } | { kind: 'join_rejected'; overCap: boolean };
+type CompactionJoinRejection = { kind: 'join_rejected'; overCap: boolean };
+type CompactionAnswer = { kind: 'complete'; content: string } | { kind: 'repeated' } | CompactionJoinRejection;
 type CompactionProviderResult = CompactionResponse & CompactionAnswer & { writer: 'normal' | 'fallback' };
 type CompactionDispatch = { onDispatch: () => void } | { tryFallback: (failure: unknown) => Promise<CompactionProviderResult | undefined> };
 type CompactionReview = {
@@ -9082,30 +9083,36 @@ export class BotRuntime {
 							const checkHistory = () => {
 								if (!sameCompactionHistory(active, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
 							};
+							const checkJoinLimits = (summary: string): CompactionJoinRejection | undefined => {
+								if (summary.length > 3 * baseLimits.configuredMaxCharacters) return { kind: 'join_rejected', overCap: true };
+								if (fallbackPlan && estimateTextTokensWithCalibration(summary, fallbackPlan.calibration) + providerPromptEstimateSafetyTokens > fallbackPlan.limits.maxCompletionTokens) {
+									return { kind: 'join_rejected', overCap: false };
+								}
+								const cutoff = providerCompactionSummaryLimitsForChat(bot, [{ role: 'assistant', content: summary }], calibration,
+									providerTools, compactionMode, requestContextWindowTokens, toolCalls).nextCompactionTokens;
+								const parts = contextBudgetPromptParts(bot, settings);
+								const withoutMemory = estimatedMinimumCompactedPromptTokens(parts, calibration, '');
+								const memoryTokens = estimatedMinimumCompactedPromptTokens(parts, calibration, summary) - withoutMemory;
+								// One quarter each for the input memory and an equally long copy leaves half the room for a tool exchange.
+								if (memoryTokens > (cutoff - withoutMemory) / 4) return { kind: 'join_rejected', overCap: false };
+							};
+							const selectedMemory = memories.contents.join('\n\n');
 							const reviewActivity: CompactionReview = {
 								onRecoveryDispatch: () => { checkHistory(); activityRecoverySent = true; },
 								answer: content => {
 									if (memories.repeats(content)) return { kind: 'repeated' };
-									const joined = [...memories.contents, content.trim()].join('\n\n');
-									if (joined.length > 3 * baseLimits.configuredMaxCharacters) return { kind: 'join_rejected', overCap: true };
+									const joined = `${selectedMemory}\n\n${content.trim()}`;
+									const rejection = checkJoinLimits(joined);
+									if (rejection) return rejection;
 									const reduction = providerCompactionReductionCheck({ ...baseLimits, replacedContextCharacters });
 									if (!reduction?.(joined).reduces) return { kind: 'join_rejected', overCap: false };
-									const cutoff = providerCompactionSummaryLimitsForChat(bot, [{ role: 'assistant', content: joined }], calibration,
-										providerTools, compactionMode, requestContextWindowTokens, toolCalls).nextCompactionTokens;
-									const parts = contextBudgetPromptParts(bot, settings);
-									const withoutMemory = estimatedMinimumCompactedPromptTokens(parts, calibration, '');
-									const memoryTokens = estimatedMinimumCompactedPromptTokens(parts, calibration, joined) - withoutMemory;
-									// One quarter each for the input memory and an equally long copy leaves half the room for a tool exchange.
-									if (memoryTokens > (cutoff - withoutMemory) / 4) {
-										return { kind: 'join_rejected', overCap: false };
-									}
 									return { kind: 'complete', content: joined };
 								},
 							};
-							let recovery: CompactionProviderResult | undefined;
+							let recovery: CompactionProviderResult | CompactionJoinRejection | undefined = checkJoinLimits(selectedMemory);
 							let fallbackEligible = true;
 							let failure: unknown = repeatError;
-							if (!activityRecoverySent) {
+							if (!recovery && !activityRecoverySent) {
 								const activityRows = providerRows.filter(row => !memories.bySeq.has(row.seq));
 								const activity = (bySeq: ReadonlyMap<number, ChatMessage>) => activityRows.flatMap(row => bySeq.get(row.seq) ?? []);
 								try {
