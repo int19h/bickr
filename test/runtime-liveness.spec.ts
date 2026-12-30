@@ -5,13 +5,15 @@ import { env } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
 import { botById, rawBotById } from '@bickr/shared/repository';
+import { ExclusiveOperationQueue } from '@bickr/shared/exclusive-operation-queue';
 import { ownerFacingCompactionOutputLimitMessage } from '@bickr/shared/runtime-errors';
 import type { D1DatabaseLike } from '@bickr/shared/storage';
 import { RunLiveness, runInactivityMs } from '../workers/agent-runtime/src/runtime/run-liveness';
 import { botText, type BotText } from '../workers/agent-runtime/src/localization';
 import type { BotInferenceSubmissionMessage, BotRuntimeEvent, BotRuntimeEventType, BotRuntimeStatus } from '@bickr/shared/model';
 import type { AdmittedTick, RuntimeBotDocument, TickOptions, TickRunResult } from '../workers/agent-runtime/src/types';
-import { ProviderCompactionOutputLimitError } from '../workers/agent-runtime/src/errors';
+import { PersistentCompactionReductionFailureError, ProviderCompactionOutputLimitError } from '../workers/agent-runtime/src/errors';
+import { handleAgentRuntimeRequest } from '../workers/agent-runtime/src/routes';
 import { recordD1Calls } from './helpers/d1-call-boundary';
 import { d1OverloadMessage } from './helpers/visit-recorder';
 import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
@@ -20,7 +22,7 @@ import { authCookie, createBotForTest, seedWorld, testEnv } from './helpers/inde
 const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
 type InspectRuntime = {
 	withRunExecution<T>(runId: string, signal: AbortSignal, operation: () => T): T;
-	env: { BICKR_D1: D1DatabaseLike };
+	env: { BICKR_D1: D1DatabaseLike; USER_BOTS?: object };
 	admitTick(botId: string, trigger: 'manual', options: object): Promise<{ admitted: boolean; result?: { kind: string; run?: { status: string } } }>;
 	effectiveProviderSettings: () => Promise<object>;
 	runAdmittedTick(botId: string, trigger: 'manual', options: TickOptions, admitted: AdmittedTick): Promise<TickRunResult>;
@@ -222,17 +224,44 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 		await runInDurableObject(stub, (_, state) => expect(new RunLiveness(state.storage).read()).toBeNull());
 	});
 
-	it('publishes the compaction output-limit guidance to the owner without pausing or exposing the unfinished response', async () => {
-		const { bot, stub, runId } = await running('compaction-output-notice');
+	it.each([
+		{ handle: 'compaction-output-notice', pause: false },
+		{ handle: 'compaction-reduction-notice', pause: true },
+	])('reports the terminal compaction failure for $handle in status, the log and the notice', async ({ handle, pause }) => {
+		const { bot, stub, runId } = await running(handle);
 		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
 		const text = botText('en');
 		const unfinished = 'Unfinished private response.';
-		const message = ownerFacingCompactionOutputLimitMessage('length', 'max_output_tokens');
+		const error = pause
+			? new PersistentCompactionReductionFailureError(4, '{}', {
+				decision: { kind: 'baseline', selection: { kind: 'model_default' } },
+				selection: { kind: 'model_default' },
+				provenance: {
+					configuration: null, modelDefault: { kind: 'absent' }, safetyFloor: { kind: 'model_default' },
+					learnedFloor: null, baselineSelection: { kind: 'model_default' }, support: 'unknown', policySource: 'custom_provider',
+				},
+			}, unfinished)
+			: new ProviderCompactionOutputLimitError(unfinished, 'length', 'max_output_tokens');
+		const message = pause
+			? 'Context compaction isolated repair failed to produce a shorter summary after 4 attempts. The Bickr app paused this participant.'
+			: ownerFacingCompactionOutputLimitMessage('length', 'max_output_tokens');
 		await runInDurableObject(stub, async (instance, state) => {
 			const runtime = instance as unknown as InspectRuntime;
-			const provider = vi.spyOn(runtime, 'runProviderLoop').mockRejectedValueOnce(
-				new ProviderCompactionOutputLimitError(unfinished, 'length', 'max_output_tokens'),
-			);
+			const originalEnv = runtime.env;
+			const queue = new ExclusiveOperationQueue();
+			if (pause) runtime.env = {
+				...originalEnv,
+				USER_BOTS: {
+					idFromName: (name: string) => name,
+					get: (ownerUserId: string) => ({
+						fetch: (request: Request) => handleAgentRuntimeRequest(
+							request, originalEnv as Parameters<typeof handleAgentRuntimeRequest>[1],
+							{ ownerUserId, objectId: 'test-owner', queue },
+						),
+					}),
+				},
+			};
+			const provider = vi.spyOn(runtime, 'runProviderLoop').mockRejectedValueOnce(error);
 			try {
 				expect(await runtime.runAdmittedTick(bot.id, 'manual', {}, {
 					bot: { ...document, text },
@@ -241,11 +270,16 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 				})).toMatchObject({ status: 'failed', error: message });
 			} finally {
 				provider.mockRestore();
+				runtime.env = originalEnv;
 			}
-			expect(await runtime.readStatus(bot.id)).toMatchObject({ enabled: true, status: 'failed', lastError: message });
+			expect(await runtime.readStatus(bot.id)).toMatchObject({ enabled: !pause, status: 'failed', lastError: message });
 			const { payload_json } = state.storage.sql.exec<{ payload_json: string }>("SELECT payload_json FROM events WHERE type = 'tick_failed' AND run_id = ?", runId).one();
-			expect(JSON.parse(payload_json)).toMatchObject({ message, cause: { kind: 'provider_compaction_output_limit' } });
+			expect(JSON.parse(payload_json)).toMatchObject({ message, cause: { kind: error.kind }, ...(pause ? { pauseRequested: true } : {}) });
 			expect(payload_json).not.toContain(unfinished);
+			if (pause) {
+				const row = state.storage.sql.exec<{ message_json: string }>("SELECT message_json FROM loop_messages WHERE origin = 'runtime_error' AND run_id = ?", runId).one();
+				expect(JSON.parse(row.message_json).content).toBe('The Bickr app paused this participant because context compaction did not produce a shorter summary after 4 attempts.');
+			}
 		});
 		const notice = await testEnv.BICKR_D1.prepare('SELECT body FROM human_notifications WHERE event_key = ?')
 			.bind(`bot_runtime_failed:${bot.id}:${runId}`).first<{ body: string }>();

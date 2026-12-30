@@ -3364,9 +3364,10 @@ export class BotRuntime {
 		} catch (error) {
 			const stopped = error instanceof TickStoppedError || isAbortError(error)
 				|| (error instanceof ToolOutcomeUnknownError && (error.originalError instanceof TickStoppedError || isAbortError(error.originalError)));
-			const cause = runtimeErrorCause(error);
-			const message = stopped ? 'This Bickr visit was stopped.' : ownerFacingRuntimeErrorMessage(cause) ?? 'Unexpected Bickr visit error.';
 			const pause = stopped ? null : runFailurePause(error);
+			let cause = runtimeErrorCause(error);
+			if (pause && typeof cause !== 'string' && cause.kind === 'persistent_compaction_reduction_failure') cause = { ...cause, pauseRequested: true };
+			const message = stopped ? 'This Bickr visit was stopped.' : ownerFacingRuntimeErrorMessage(cause) ?? 'Unexpected Bickr visit error.';
 			const routingFailure = stopped ? undefined : routingConfigurationFailure(cause);
 			// An overload of Bickr's own storage is not the participant's fault:
 			// keep its failure streak and send no "check your settings" notice.
@@ -8125,6 +8126,7 @@ export class BotRuntime {
 		let compactionAttempts = 0;
 		const operation = compactionOperationBudget();
 		const deferredSeqs = new Set<number>();
+		let failedPreference: { selection: RuntimeCompactionSelection; error: PersistentCompactionReductionFailureError } | undefined;
 		for (;;) {
 			// Both threshold and prompt-budget compaction mutate the authoritative
 			// transcript, so cancellation fences them identically.
@@ -8215,6 +8217,12 @@ export class BotRuntime {
 			);
 			if (!compactionSelection.preferredOlderInput) inputBoundary = undefined;
 			const rowsToCompact = compactionSelection.rows;
+			if (failedPreference) {
+				const { selection, error } = failedPreference;
+				if (selection.omitServerToolItems === compactionSelection.omitServerToolItems && selection.rows.length === rowsToCompact.length &&
+					selection.rows.every((row, index) => row.seq === rowsToCompact[index]!.seq)) throw error;
+				failedPreference = undefined;
+			}
 			if (rowsToCompact.length === 0) {
 				if (options.reason === 'threshold') {
 					return null;
@@ -8223,20 +8231,22 @@ export class BotRuntime {
 			}
 			const startedBefore = operation.startedRequests;
 			compactionAttempts += 1;
+			const metrics: CompactionMetrics = {
+				compactionMaxCharacters: limits.maxLength,
+				compactionMaxCompletionTokens: limits.maxCompletionTokens,
+				estimatedPromptTokens: estimate.promptTokens,
+				threshold: allowedPromptTokens,
+				...(options.reason === 'threshold' && thresholdContextEstimate ? { estimatedContextTokens: thresholdContextEstimate.totalTokens } : {}),
+				...(options.reason === 'prompt_budget' ? { allowedPromptTokens, overBudgetTokens } : {}),
+				...compactionSelectionMetrics(compactionSelection),
+			};
 			let retired: LoopMessageRow[];
 			try {
-				retired = await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', {
-					compactionMaxCharacters: limits.maxLength,
-					compactionMaxCompletionTokens: limits.maxCompletionTokens,
-					estimatedPromptTokens: estimate.promptTokens,
-					threshold: allowedPromptTokens,
-					...(options.reason === 'threshold' && thresholdContextEstimate ? { estimatedContextTokens: thresholdContextEstimate.totalTokens } : {}),
-					...(options.reason === 'prompt_budget' ? { allowedPromptTokens, overBudgetTokens } : {}),
-					...compactionSelectionMetrics(compactionSelection),
-				}, undefined, operation, enlargement);
+				retired = await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', metrics, undefined, operation, enlargement);
 			} catch (error) {
 				if (!compactionSelection.preferredOlderInput || !(error instanceof PersistentCompactionReductionFailureError)) throw error;
 				// The ordinary selection can summarize rows the preference held back.
+				failedPreference = { selection: compactionSelection, error };
 				inputBoundary = undefined;
 				continue;
 			}

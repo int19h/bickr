@@ -3,6 +3,7 @@ import { contextWindowTokensMin, localizedText, type SpotlightSyntheticContext }
 import { defaultTickSettings } from '@bickr/shared/repository';
 import { parseLanguageTag } from '@bickr/shared/validation';
 import { BotRuntime, providerFunctionToolsForBot, runtimeSchema } from './bot-runtime';
+import { AgentLogStore } from './agent-log-store';
 import { RuntimeMessageStore } from './message-store';
 import { ResultContextScope } from './result-context-scope';
 import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
@@ -97,6 +98,20 @@ function harness(summaryLength: number | ((send: number) => number) = 400, conte
 
 const contents = (messages: ChatMessage[]) => messages.map(message => message.content).join('\n');
 
+function expectFailedRepairsWithoutPause() {
+	const message = 'Context compaction isolated repair failed to produce a shorter summary after 4 attempts.';
+	const failedEvents = storage.sql.exec<{ error: string }>(
+		"SELECT json_extract(payload_json, '$.error') AS error FROM events WHERE type = 'compaction' AND json_extract(payload_json, '$.status') = 'failed'",
+	).toArray();
+	expect(failedEvents).toEqual([{ error: message }]);
+	const log = new AgentLogStore(storage);
+	const sessions = storage.sql.exec<{ id: string }>('SELECT id FROM compaction_sessions ORDER BY rowid').toArray();
+	expect(sessions.map(({ id }) => log.session(id).outcome)).toEqual([
+		{ kind: 'failed', error: { kind: 'validation', issue: 'non_reducing_compaction', message } },
+		expect.objectContaining({ kind: 'succeeded' }),
+	]);
+}
+
 it.each([
 	{ name: 'preserves the new Spotlight injection when a short summary is enough', reductionFailure: false },
 	{ name: 'admits the Spotlight visit when the model cannot shorten the older prefix', reductionFailure: true },
@@ -135,6 +150,7 @@ it.each([
 	expect(contents(compactions[0]!)).not.toContain('New Spotlight');
 	expect(runtime.callProvider).toHaveBeenCalledTimes(1);
 	if (reductionFailure) {
+		expectFailedRepairsWithoutPause();
 		expect(compactions.slice(0, -1).every(messages => !contents(messages).includes('New Spotlight'))).toBe(true);
 		expect(contents(compactions.at(-1)!)).toContain('Previous visit');
 		expect(contents(compactions.at(-1)!)).toContain('New Spotlight');
@@ -253,6 +269,7 @@ it.each([
 	expect(contents(compactions[0]!)).toContain('A longer old reply');
 	expect(contents(compactions[0]!)).not.toContain('The current visit input');
 	if (sends > 1) {
+		expectFailedRepairsWithoutPause();
 		expect(compactions.slice(0, -1).every(messages => !contents(messages).includes('The current visit input'))).toBe(true);
 		expect(contents(compactions.at(-1)!)).toContain('A longer old reply');
 		expect(contents(compactions.at(-1)!)).toContain('The current visit input');

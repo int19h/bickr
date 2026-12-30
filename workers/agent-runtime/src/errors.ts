@@ -473,7 +473,7 @@ export class PersistentCompactionReductionFailureError extends Error {
 		responseBody?: string,
 	) {
 		super(
-			`Context compaction isolated repair failed to produce a shorter summary after ${attempts} attempts. This participant has been paused so it does not keep retrying the same oversized context.`,
+			`Context compaction isolated repair failed to produce a shorter summary after ${attempts} attempts.`,
 		);
 		this.name = 'PersistentCompactionReductionFailureError';
 		this.attempts = attempts;
