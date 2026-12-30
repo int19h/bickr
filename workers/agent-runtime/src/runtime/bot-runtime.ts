@@ -1428,7 +1428,7 @@ function estimatedMinimumCompactedPromptTokens(parts: ContextBudgetPromptParts, 
 				providerMessagesWithReasoningPrefill(
 					[
 						{ role: 'system', content: parts.fullSystemMessage },
-						{ role: 'assistant', content: memory },
+						...(memory ? [{ role: 'assistant' as const, content: memory }] : []),
 					],
 					parts.reasoningPrefill,
 				),
@@ -9092,7 +9092,11 @@ export class BotRuntime {
 									if (!reduction?.(joined).reduces) return { kind: 'join_rejected', overCap: false };
 									const cutoff = providerCompactionSummaryLimitsForChat(bot, [{ role: 'assistant', content: joined }], calibration,
 										providerTools, compactionMode, requestContextWindowTokens, toolCalls).nextCompactionTokens;
-									if (estimatedMinimumCompactedPromptTokens(contextBudgetPromptParts(bot, settings), calibration, joined) > cutoff) {
+									const parts = contextBudgetPromptParts(bot, settings);
+									const withoutMemory = estimatedMinimumCompactedPromptTokens(parts, calibration, '');
+									const memoryTokens = estimatedMinimumCompactedPromptTokens(parts, calibration, joined) - withoutMemory;
+									// One quarter each for the input memory and an equally long copy leaves half the room for a tool exchange.
+									if (memoryTokens > (cutoff - withoutMemory) / 4) {
 										return { kind: 'join_rejected', overCap: false };
 									}
 									return { kind: 'complete', content: joined };

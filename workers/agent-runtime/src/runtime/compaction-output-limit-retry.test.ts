@@ -356,6 +356,7 @@ describe('repeated compaction summaries', () => {
 	});
 
 	it.each([0, 1])('counts the separators at the join cap plus %i character', async extra => {
+		tickSettings = { ...tickSettings, contextWindowTokens: 80_000 };
 		const longMemory = 'm'.repeat(12_000 - fresh.length - 2 + extra);
 		const seqs = [memory(longMemory), reply(activity)];
 		const { run, requests } = harness({ neededTokens: 1_000, onRequest: (count, request) => summaryReply(request, count === 1 ? longMemory : fresh) });
@@ -420,6 +421,95 @@ describe('repeated compaction summaries', () => {
 		await pending;
 		expect(seqs.map(compactedBy)).toEqual([null, null]);
 		expect(sessions()[0]?.requests[0]?.attempts[1]?.outcome).toEqual({ kind: 'timeout' });
+	});
+});
+
+describe('room for later compactions', () => {
+	const rate = 0.30;
+	const writer = { ...settings, baseUrl: 'https://provider.test/v1', model: 'custom-chat', usesCustomBaseUrl: true, toolCalls: 'require' as const };
+
+	function copyingWriter(activitySummary: () => string) {
+		vi.mocked(modelContextWindowTokensForModel).mockReturnValue(undefined);
+		const fixture = harness({ neededTokens: 1_000, onRequest: (_count, request) => {
+			const copied = request.messages.find(message => message.content?.startsWith('I remember: '))?.content;
+			const summary = copied ?? activitySummary();
+			const needed = Math.ceil(rate * summary.length) + 12;
+			return request.max_completion_tokens < needed
+				? Response.json({ choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '{' } }] })
+				: summaryReply(request, summary);
+		} }, writer);
+		fixture.runtime.textTokenCalibration = () => ({ tokensPerCharacter: rate, sampleCount: 50 });
+		return {
+			...fixture,
+			admit: (runId: string, seenThroughSeq = 0) => fixture.runtime.ensureProviderPromptWithinBudget(
+				participant(), writer, runId, fixture.signal, [], { remaining: 3 }, { seenThroughSeq },
+			) as Promise<{ promptTokens: number }>,
+		};
+	}
+
+	function threadRead(runId: string, id: string, includeArgument = false) {
+		store.appendLoopMessage(testResultContext, runId, { role: 'assistant', content: null, tool_calls: [{
+			id, type: 'function', function: { name: 'read_thread', arguments: includeArgument ? JSON.stringify({ threadId: `thr_${id}` }) : '{}' },
+		}] }, 'provider_response');
+		const content = JSON.stringify({ operation: 'read_thread', thread: { id: `thr_${id}` }, content: Array.from({ length: 3 }, (_, index) => ({
+			type: 'comment', id: `cmt_${id}${index}`, threadId: `thr_${id}`, body: 'A reply to the discussion. '.repeat(40).slice(0, 950), replies: [],
+		})) });
+		store.appendLoopMessage(testResultContext, runId, { role: 'tool', tool_call_id: id, content }, 'tool_result');
+		return content.length;
+	}
+
+	it('refuses the join at 20,000 tokens and admits all four later visits', async () => {
+		tickSettings = { ...tickSettings, contextWindowTokens: 20_000, maxGeneratedTokensPerRequest: 4_000 };
+		const saved = 'I remember: '.padEnd(9_772, 'm');
+		memory(saved);
+		expect(threadRead('older', 'a', true)).toBe(3_138);
+		const { run, admit } = copyingWriter(() => 'I read the new thread.'.padEnd(741, 'z'));
+		await expect(run.manual()).rejects.toMatchObject({ kind: 'repeated_summary' });
+		expect(sessions()[0]?.requests[0]?.attempts[1]?.outcome).toMatchObject({ kind: 'validation', message: 'The combined summary did not fit.' });
+		for (let visit = 1; visit <= 4; visit++) {
+			const runId = `day${visit}`;
+			const report = store.appendLoopMessage(testResultContext, runId, { role: 'user', content: 'The Bickr app reports that another day has passed.' }, 'input');
+			if (visit === 1) {
+				await admit(runId);
+				expect(threadRead(runId, 'b', true)).toBe(3_138);
+			}
+			expect((await admit(runId, visit === 1 ? report.seq : 0)).promptTokens).toBeLessThanOrEqual(16_000);
+		}
+		expect(sessions().some(session => session?.outcome.kind === 'succeeded' && session.outcome.acceptedRepeat)).toBe(true);
+		expect(store.activeLoopMessageRows().filter(row => row.origin === 'compaction').map(row => JSON.parse(row.message_json).content)).toEqual([saved]);
+	});
+
+	it.each([
+		{ contextWindowTokens: 20_000, reserve: 4_000, maxCharacters: 4_000, initialCharacters: 4_761, activityCharacters: 525, reads: 1 },
+		{ contextWindowTokens: 64_000, reserve: 8_000, maxCharacters: 30_000, initialCharacters: 30_000, activityCharacters: 3_000, reads: 5 },
+	])('admits all 24 visits in a $contextWindowTokens-token window', async scenario => {
+		tickSettings = { ...tickSettings, contextWindowTokens: scenario.contextWindowTokens, compactionMaxCharacters: scenario.maxCharacters, maxGeneratedTokensPerRequest: scenario.reserve };
+		memory('I remember: '.padEnd(scenario.initialCharacters, 'm'));
+		let visit = 1;
+		const { admit, requests } = copyingWriter(() => `I read the new thread on day ${visit}.`.padEnd(scenario.activityCharacters, 'z'));
+		for (; visit <= 24; visit++) {
+			const runId = `day${visit}`;
+			for (let read = 0; read < scenario.reads; read++) {
+				threadRead(`prev${visit}`, scenario.reads === 1 ? String(visit) : `${visit}-${read}`);
+			}
+			store.appendLoopMessage(testResultContext, runId, { role: 'user', content: `The Bickr app reports the start of a new visit on day ${visit}.` }, 'input');
+			expect((await admit(runId)).promptTokens, `visit ${visit}`).toBeLessThanOrEqual(scenario.contextWindowTokens - scenario.reserve);
+		}
+		expect(requests.length).toBeGreaterThan(2);
+		expect(sessions().some(session => session?.outcome.kind === 'succeeded' && session.outcome.acceptedRepeat)).toBe(true);
+	});
+
+	it.each([[80_000, 9_772], [32_000, 4_000]])('keeps a useful join at %i tokens with %i characters of memory', async (contextWindowTokens, length) => {
+		tickSettings = { ...tickSettings, contextWindowTokens };
+		const saved = 'I remember: '.padEnd(length, 'm');
+		const fresh = 'I read the new thread.'.padEnd(1_034, 'z');
+		memory(saved);
+		threadRead('older', 'a', true);
+		const { run, requests } = copyingWriter(() => fresh);
+		await run.manual();
+		expect(requests).toHaveLength(2);
+		expect(requests[1]?.tools).toHaveLength(providerFunctionToolsForBot(participant(), writer).length);
+		expect(lastCompactionEvent().summary).toBe(`${saved}\n\n${fresh}`);
 	});
 });
 
